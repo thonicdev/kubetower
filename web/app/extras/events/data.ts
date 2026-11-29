@@ -134,6 +134,10 @@ export interface Line {
 
 /** One object's cell of the Events column: `GET /column?kind=`. */
 export interface ColumnEntry {
+  /** `unreadable`: the person may not list Events in the namespace, so
+   *  `warnings` says nothing; `partial`: some were cut, so it is a floor. Absent
+   *  from an older server, which reads as `read`. */
+  state?: 'read' | 'unreadable' | 'partial';
   warnings: number;
   lastChange: Change | null;
   lastChangeAgeSeconds: number | null;

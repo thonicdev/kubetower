@@ -2,6 +2,7 @@ package events
 
 import (
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,10 @@ var columnKinds = objectKinds
 // ColumnEntry is one object's cell in the Events column: what the panel line
 // says, for every object of a list at once.
 type ColumnEntry struct {
+	// State is "read"; "unreadable" when the person may not list Events in
+	// the object's namespace, Warnings then saying nothing; or "partial" when
+	// some of its Warnings were cut (MaxGroups), Warnings then a lower bound.
+	State string `json:"state"`
 	// Warnings is the Warning Events of the last hour on the object and what
 	// it owns (a ReplicaSet's pods; a workload's ReplicaSets and pods).
 	Warnings int `json:"warnings"`
@@ -60,6 +65,32 @@ func (e *Events) column(h extension.Host) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, a.column(segment, kind))
 	})
+}
+
+// Column entry states.
+const (
+	ColumnRead       = "read"
+	ColumnUnreadable = "unreadable"
+	ColumnPartial    = "partial"
+)
+
+// rowOf is the row of a kind's list a resolved group counts on, or "".
+func rowOf(g *group, kind string) string {
+	switch kind {
+	case "Pod":
+		if g.Kind == "Pod" {
+			return g.Name
+		}
+	case "ReplicaSet":
+		if g.Kind == "ReplicaSet" || g.Kind == "Pod" {
+			return g.rs
+		}
+	default:
+		if g.WorkloadKind == kind {
+			return g.WorkloadName
+		}
+	}
+	return ""
 }
 
 // column is every object of kind with its Warnings and its latest change.
@@ -110,21 +141,7 @@ func (a *aggregate) column(segment, kind string) Column {
 	// Each Warning group counts once, on the row it is about: as the panel
 	// line's filter reads it (objectFilter.matchGroup).
 	for _, g := range a.groups {
-		var name string
-		switch kind {
-		case "Pod":
-			if g.Kind == "Pod" {
-				name = g.Name
-			}
-		case "ReplicaSet":
-			if g.Kind == "ReplicaSet" || g.Kind == "Pod" {
-				name = g.rs
-			}
-		default:
-			if g.WorkloadKind == kind {
-				name = g.WorkloadName
-			}
-		}
+		name := rowOf(g, kind)
 		if name == "" {
 			continue
 		}
@@ -179,6 +196,15 @@ func (a *aggregate) column(segment, kind string) Column {
 			keep("workload/"+c.Namespace+"/"+c.ObjectKind+"/"+c.Name, c)
 		}
 	}
+	// The rows some of whose Warnings were cut, placed as a group would be.
+	partial := map[string]bool{}
+	for o := range a.dropped {
+		g := &group{ObjectGroup: ObjectGroup{Kind: o.kind, Namespace: o.namespace, Name: o.name}}
+		a.resolve(g)
+		if name := rowOf(g, kind); name != "" {
+			partial[o.namespace+"/"+name] = true
+		}
+	}
 	later := func(best, c *Change) *Change {
 		if c != nil && (best == nil || c.Time.After(best.Time)) {
 			return c
@@ -206,7 +232,13 @@ func (a *aggregate) column(segment, kind string) Column {
 		for node := range t.nodes {
 			best = later(best, newest["node/"+node])
 		}
-		entry := ColumnEntry{Warnings: t.warnings}
+		entry := ColumnEntry{State: ColumnRead, Warnings: t.warnings}
+		switch {
+		case a.unread[ns]:
+			entry.State, entry.Warnings = ColumnUnreadable, 0
+		case a.droppedAll || partial[k]:
+			entry.State = ColumnPartial
+		}
 		if best != nil {
 			c := *best
 			age := int64(a.built.Sub(c.Time) / time.Second)
@@ -218,4 +250,58 @@ func (a *aggregate) column(segment, kind string) Column {
 		out.Objects[k] = entry
 	}
 	return out
+}
+
+// MaxDropped is the most objects whose cut Warnings are remembered; past it,
+// every row of the column is partial.
+const MaxDropped = 50000
+
+// droppedObject is an object one of whose Warning groups MaxGroups cut.
+type droppedObject struct{ kind, namespace, name string }
+
+// dropWarning remembers the object of a Warning whose group was cut.
+func (a *aggregate) dropWarning(ev event) {
+	if a.droppedAll {
+		return
+	}
+	if a.dropped == nil {
+		a.dropped = map[droppedObject]struct{}{}
+	}
+	o := droppedObject{ev.kind, ev.namespace, ev.name}
+	if _, ok := a.dropped[o]; !ok && len(a.dropped) >= MaxDropped {
+		a.droppedAll, a.dropped = true, nil
+		return
+	}
+	a.dropped[o] = struct{}{}
+}
+
+// findUnread asks, namespace by namespace, for the Events of every namespace
+// holding a pod or a ReplicaSet the person may see, once an all-namespaces
+// read came back narrowed: the core says that it was narrowed, not where. A
+// refused or failed read marks the namespace unread; one Event is enough to
+// tell, so each read stops at it.
+func (a *aggregate) findUnread(r *http.Request, h extension.Host, cluster string, rsList []*replicaSet) error {
+	seen := map[string]bool{}
+	for i := range a.pods {
+		seen[a.pods[i].namespace] = true
+	}
+	for _, rs := range rsList {
+		seen[rs.namespace] = true
+	}
+	names := make([]string, 0, len(seen))
+	for ns := range seen {
+		names = append(names, ns)
+	}
+	sort.Strings(names)
+	a.unread = map[string]bool{}
+	for _, ns := range names {
+		_, err := h.List(r, cluster, extension.ListQuery{GVR: eventsGVR, Namespace: ns, Limit: 1})
+		if err != nil && ends(r, err) {
+			return err
+		}
+		if err != nil {
+			a.unread[ns] = true
+		}
+	}
+	return nil
 }

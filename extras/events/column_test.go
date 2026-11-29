@@ -1,6 +1,7 @@
 package events
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -146,5 +147,67 @@ func TestAReferencedConfigMapEditedAfterTheRolloutIsTheLatestChange(t *testing.T
 	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=deployments", ""))
 	if d := col.Objects["shop/web"]; d.LastChange == nil || d.LastChange.Kind != ChangeConfig || d.LastChange.Name != "web-config" {
 		t.Errorf("shop/web: %+v", d.LastChange)
+	}
+}
+
+func TestANamespaceWhoseEventsThePersonMayNotListReadsUnreadableNeverZero(t *testing.T) {
+	h := columnCluster(t)
+	// Pods everywhere, Events only in "other".
+	h.allowedFor = map[string][]string{"events": {"other"}}
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	if col.Complete {
+		t.Error("a narrowed read answered complete")
+	}
+	for _, k := range []string{"shop/web-new-abcde", "shop/db-0", "shop/quiet-1", "shop/idle-0"} {
+		if e := col.Objects[k]; e.State != ColumnUnreadable || e.Warnings != 0 {
+			t.Errorf("%s: %+v, want unreadable", k, e)
+		}
+	}
+	if e := col.Objects["other/web-new-zzzzz"]; e.State != ColumnRead || e.Warnings != 1 {
+		t.Errorf("other/web-new-zzzzz: %+v, want read with 1 Warning", e)
+	}
+	deploys := decode[Column](t, serve(t, newExt(), h, "/column?kind=deployments", ""))
+	if e := deploys.Objects["shop/web"]; e.State != ColumnUnreadable {
+		t.Errorf("shop/web: %+v, want unreadable", e)
+	}
+}
+
+func TestAWholeReadSaysEveryRowRead(t *testing.T) {
+	col := decode[Column](t, serve(t, newExt(), columnCluster(t), "/column?kind=replicasets", ""))
+	for k, e := range col.Objects {
+		if e.State != ColumnRead {
+			t.Errorf("%s: %+v, want read", k, e)
+		}
+	}
+	if len(col.Objects) == 0 {
+		t.Fatal("no objects")
+	}
+}
+
+func TestARowWhoseWarningsWereCutReadsPartial(t *testing.T) {
+	h := newHost(t)
+	h.add("replicasets", replicaSetDoc("shop", "web-new", "web", 7, testNow.Add(-3*time.Hour), "app:1"))
+	at := testNow.Add(-5 * time.Minute)
+	// MaxGroups Warning groups on "busy", then one more on "late" that is cut.
+	for i := 0; i < MaxGroups; i++ {
+		h.add("events", oldEvent("shop", "Pod", "busy", "Failed", fmt.Sprintf("reason %c%c", 'a'+i%26, 'a'+i/26), "Warning", 1, at, at))
+	}
+	h.add("pods", podDoc("shop", "busy", "", "node-a", nil), podDoc("shop", "web-new-late1", "web-new", "node-a", nil),
+		podDoc("shop", "calm", "", "node-a", nil))
+	h.add("events", oldEvent("shop", "Pod", "web-new-late1", "BackOff", "late", "Warning", 3, at, at))
+	e := newExt()
+	col := decode[Column](t, serve(t, e, h, "/column?kind=pods", ""))
+	if !col.Truncated {
+		t.Fatal("the aggregate was not truncated")
+	}
+	if l := col.Objects["shop/web-new-late1"]; l.State != ColumnPartial {
+		t.Errorf("the cut pod: %+v, want partial", l)
+	}
+	if c := col.Objects["shop/calm"]; c.State != ColumnRead || c.Warnings != 0 {
+		t.Errorf("a pod nothing was cut from: %+v, want read 0", c)
+	}
+	deploys := decode[Column](t, serve(t, e, h, "/column?kind=deployments", ""))
+	if d := deploys.Objects["shop/web"]; d.State != ColumnPartial {
+		t.Errorf("the cut pod's Deployment: %+v, want partial", d)
 	}
 }

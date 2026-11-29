@@ -47,7 +47,11 @@ function answer(kind: string, objects: ColumnAnswer['objects']): ColumnAnswer {
 
 const PODS_ANSWER = answer('pods', {
   'shop/web-7f9c8d6b5-abcde': { warnings: 4, lastChange: rollout, lastChangeAgeSeconds: 1200 },
-  'shop/quiet-1': { warnings: 0, lastChange: null, lastChangeAgeSeconds: null },
+  'shop/quiet-1': { state: 'read', warnings: 0, lastChange: null, lastChangeAgeSeconds: null },
+  // Events not readable in its namespace, and Warnings cut by the read's cap.
+  'shop/batch-1': { state: 'unreadable', warnings: 0, lastChange: null, lastChangeAgeSeconds: null },
+  'shop/batch-2': { state: 'partial', warnings: 0, lastChange: rollout, lastChangeAgeSeconds: 1200 },
+  'shop/batch-3': { state: 'partial', warnings: 5, lastChange: null, lastChangeAgeSeconds: null },
 });
 
 const DEPLOYMENTS_ANSWER = answer('deployments', {
@@ -167,6 +171,12 @@ describe("the lists' Events column", () => {
     expect(none.querySelector('[title]')?.getAttribute('title')).toBe('0 Warnings, 1 h');
     // A row the answer does not name is an empty cell.
     expect(cellOf('batch-0', 'Events').textContent).toBe('');
+    // A row whose Events were not read in full is never a 0.
+    const unread = cellOf('batch-1', 'Events');
+    expect(unread.textContent).toBe('?');
+    expect(unread.querySelector('[title]')?.getAttribute('title')).toBe('Events not readable here');
+    expect(cellOf('batch-2', 'Events').textContent).toBe('0+');
+    expect(cellOf('batch-3', 'Events').textContent).toBe('5+');
 
     await settle();
     expect(columnCalls(fetch)).toHaveLength(1);
@@ -234,6 +244,15 @@ describe("the lists' Events column", () => {
     const cells = cellsFrom(PODS_ANSWER);
     expect(cells['shop/web-7f9c8d6b5-abcde']).toEqual({ text: '4', tone: 'warn', hint: '4 Warnings, 1 h · rollout web rev. 7, 20 min ago' });
     expect(cells['shop/quiet-1']).toEqual({ text: '0', hint: '0 Warnings, 1 h' });
+  });
+
+  it('never draws a 0 where the Events were not read in full', () => {
+    const cells = cellsFrom(PODS_ANSWER);
+    expect(cells['shop/batch-1']).toEqual({ text: '?', hint: 'Events not readable here' });
+    expect(cells['shop/batch-2']).toEqual({ text: '0+', hint: '0+ Warnings, 1 h, read cut short · rollout web rev. 7, 20 min ago' });
+    expect(cells['shop/batch-3']).toEqual({ text: '5+', tone: 'warn', hint: '5+ Warnings, 1 h, read cut short' });
+    const zeros = Object.entries(cells).filter(([, c]) => c.text === '0').map(([k]) => k);
+    expect(zeros).toEqual(['shop/quiet-1']);
   });
 
   it('says one Warning, and a change of this minute', () => {

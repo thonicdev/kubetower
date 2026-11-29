@@ -213,7 +213,7 @@ const MORE = {
   events: [
     { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 900 } },
     // The Pods list with the Events column ticked in Settings > Extra.
-    { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'] },
+    { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'], element: 'main' },
   ],
   // The pod view again at the width of a pod's panel, where its tab draws it.
   pending: [

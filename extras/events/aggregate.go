@@ -240,6 +240,15 @@ type aggregate struct {
 	complete  bool
 	note      string
 	sources   Sources
+
+	// unread is the namespaces whose Events the person may not list, found
+	// only when an all-namespaces read came back narrowed (column.go).
+	unread map[string]bool
+	// dropped is the objects whose Warnings were cut by MaxGroups, so a count
+	// that misses some is never shown as whole; droppedAll when even that
+	// list was cut.
+	dropped    map[droppedObject]struct{}
+	droppedAll bool
 }
 
 // aggregateFor is the cached aggregate for the person on r.
@@ -326,6 +335,13 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.Pods = sectionOf(page.Complete, page.Note, err)
+
+	if ns == "" && !a.sources.Events.Complete {
+		// The person's Events read was narrowed: which namespaces it left out.
+		if err := a.findUnread(r, h, cluster, rsList); err != nil {
+			return nil, err
+		}
+	}
 
 	var configs []configChange
 	cutoff := since.Add(-correlationWindow)
@@ -458,6 +474,9 @@ func (b *builder) ingest(ev event, namespaced bool) {
 	if g == nil {
 		if b.groupsOf[typ] >= MaxGroups {
 			a.truncated = true
+			if typ == "Warning" {
+				a.dropWarning(ev)
+			}
 			return
 		}
 		b.groupsOf[typ]++

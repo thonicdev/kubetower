@@ -291,6 +291,7 @@ const STOREFRONT_CONFIG: Change = {
 };
 
 const entry = (warnings: number, change: Change | null) => ({
+  state: 'read' as 'read' | 'unreadable' | 'partial',
   warnings,
   lastChange: change,
   lastChangeAgeSeconds: change === null ? null : Math.round((NOW - Date.parse(change.time)) / 1000),
@@ -311,7 +312,8 @@ export const EVENTS_COLUMN_ANSWERS = (cluster: string): Readonly<Record<string, 
     'observability/prometheus-0': entry(0, null),
     'payments/ledger-api-7d9f8b6c4-x2k9p': entry(12, LEDGER_ROLLOUT),
     'payments/ledger-api-7d9f8b6c4-qw4tz': entry(3, LEDGER_ROLLOUT),
-    'argocd/argocd-application-controller-0': entry(0, null),
+    // A namespace whose Events the person may not list: "?", never a 0.
+    'argocd/argocd-application-controller-0': { ...entry(0, null), state: 'unreadable' },
     'shop-prod/storefront-web-6f8d7c9b5-lm2xr': entry(1, STOREFRONT_CONFIG),
   }),
   [`${base(cluster)}column?kind=deployments`]: column('deployments', {

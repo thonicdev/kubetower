@@ -5,23 +5,39 @@ import { changeLabel } from './model';
 
 type Cells = Readonly<Record<string, ExtensionCell>>;
 
-/** "3 Warnings, 1 h · rollout web rev. 7, 20 min ago": the count, and the latest change on hover. */
-export function hintOf(entry: ColumnEntry, generatedAt: string): string {
-  const count = `${String(entry.warnings)} Warning${entry.warnings === 1 ? '' : 's'}, 1 h`;
+/** "rollout web rev. 7, 20 min ago": the latest change, or nothing. */
+function changeOf(entry: ColumnEntry, generatedAt: string): string | undefined {
   const c = entry.lastChange;
-  if (c === null) return count;
+  if (c === null) return undefined;
   const when = ago(c.time, generatedAt);
-  return `${count} · ${changeLabel(c)}, ${when === 'now' ? 'just now' : `${when} ago`}`;
+  return `${changeLabel(c)}, ${when === 'now' ? 'just now' : `${when} ago`}`;
 }
 
-/** One cell per object the answer names: its Warnings of the hour, amber above none. */
+/** The count's text: `12`, `12+` when some were cut, `?` when the Events were not readable. */
+export function countOf(entry: ColumnEntry): string {
+  if (entry.state === 'unreadable') return '?';
+  return entry.state === 'partial' ? `${String(entry.warnings)}+` : String(entry.warnings);
+}
+
+/** "3 Warnings, 1 h · rollout web rev. 7, 20 min ago": the count, and the latest change on hover. */
+export function hintOf(entry: ColumnEntry, generatedAt: string): string {
+  const count =
+    entry.state === 'unreadable'
+      ? 'Events not readable here'
+      : `${countOf(entry)} Warning${entry.warnings === 1 && entry.state !== 'partial' ? '' : 's'}, 1 h${entry.state === 'partial' ? ', read cut short' : ''}`;
+  const change = changeOf(entry, generatedAt);
+  return change === undefined ? count : `${count} · ${change}`;
+}
+
+/** One cell per object the answer names: its Warnings of the hour, amber above none;
+ *  never a 0 where the Events were not read in full. */
 export function cellsFrom(answer: ColumnAnswer): Cells {
   const out: Record<string, ExtensionCell> = {};
   for (const [key, entry] of Object.entries(answer.objects)) {
     out[key] = {
-      text: String(entry.warnings),
+      text: countOf(entry),
       hint: hintOf(entry, answer.generatedAt),
-      ...(entry.warnings > 0 ? { tone: 'warn' } : {}),
+      ...(entry.state !== 'unreadable' && entry.warnings > 0 ? { tone: 'warn' } : {}),
     };
   }
   return out;

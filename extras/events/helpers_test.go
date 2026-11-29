@@ -39,7 +39,11 @@ type fakeHost struct {
 	// allowed narrows the person to these namespaces: an all-namespaces list
 	// comes back incomplete, with a Note.
 	allowed []string
-	queries []extension.ListQuery
+	// allowedFor narrows the person to these namespaces for one resource
+	// only: an all-namespaces list comes back incomplete, and a list in
+	// another namespace is refused.
+	allowedFor map[string][]string
+	queries    []extension.ListQuery
 	// eachCalls is how many items Each was called with, per resource.
 	eachCalls map[string]int
 }
@@ -106,7 +110,14 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 		h.t.Error("secrets were listed")
 		return extension.Page{}, extension.ErrSecretsNotListed
 	}
+	only, narrowed := h.allowedFor[q.GVR.Resource]
+	if narrowed && q.Namespace != "" && !contains(only, q.Namespace) {
+		return extension.Page{}, fmt.Errorf("%w: you may not list %s in %s", extension.ErrDenied, q.GVR.Resource, q.Namespace)
+	}
 	page := extension.Page{Complete: true}
+	if narrowed && q.Namespace == "" {
+		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
+	}
 	clusterScoped := q.GVR.Resource == "nodes"
 	if len(h.allowed) > 0 && q.Namespace == "" && !clusterScoped {
 		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
@@ -117,6 +128,9 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 			continue
 		}
 		if len(h.allowed) > 0 && u.GetNamespace() != "" && !contains(h.allowed, u.GetNamespace()) {
+			continue
+		}
+		if narrowed && !contains(only, u.GetNamespace()) {
 			continue
 		}
 		if !h.matches(u, q.FieldSelector) {
