@@ -105,12 +105,20 @@ export function useWhatsNew(): {
       );
     },
     // Not kept: it would come back on the next start unannounced, so it comes back now.
-    onError: (error) => setDialog({ ...dialog, closed: undefined, failed: error.message || 'Not saved' }),
+    // Where the preferences never answered, only Infos could have opened it:
+    // it comes back as Infos opened it, or nothing would draw the failure.
+    onError: (error) =>
+      setDialog({ ...dialog, reopened: dialog.reopened || prefs.data === undefined, closed: undefined, failed: error.message || 'Not saved' }),
   });
   const seen = keeps ? prefs.data?.seenVersion : here;
   const close = (): void => {
     if (release === undefined || release === '') return;
+    // Closed again over "Not saved": it goes for this session, with no second
+    // write - a write that keeps failing would otherwise bring it back on
+    // every Close. The next start shows it again, as nothing was kept.
+    const dismissing = dialog.failed !== undefined;
     setDialog({ ...dialog, reopened: false, closed: release, failed: undefined });
+    if (dismissing) return;
     // An older build, opened from Infos, records nothing: the newer release
     // seen stays the one What's new counts from.
     if (seen !== undefined && seen !== '' && compareVersions(release, seen) <= 0) return;

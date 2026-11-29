@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { CutName, tailOf } from './parts';
+import { CutName, headOf, tailOf } from './parts';
 
 describe('a name cut in the middle', () => {
   it('leaves a short name whole', () => {
@@ -35,6 +35,34 @@ describe('a name cut in the middle', () => {
   it('keeps the last ten characters where the last segments are long', () => {
     expect(tailOf('a-name-whose-last-segments-are-both-unusually-longsegment-anotherlongone')).toBe('herlongone');
     expect(tailOf('averyveryverylongnamewithnohyphensatallreally')).toBe('tallreally');
+  });
+
+  it("keeps an EKS node's first DNS label whole, so two nodes cut stay apart (#183)", () => {
+    const one = 'ip-10-0-12-34.eu-west-1.compute.internal';
+    const other = 'ip-10-0-77-201.eu-west-1.compute.internal';
+    expect([headOf(one), headOf(other)]).toEqual(['ip-10-0-12-34', 'ip-10-0-77-201']);
+    expect([tailOf(one), tailOf(other)]).toEqual(['', '']);
+    const kept = [one, other].map((name) => {
+      const { container } = render(<CutName name={name} />);
+      const cut = container.querySelector('[data-cut-name]');
+      expect(cut?.getAttribute('title')).toBe(name);
+      expect(cut?.textContent).toBe(name);
+      expect(cut?.className).toContain('grid-cols-[auto_minmax(0,1fr)]');
+      expect(cut?.children[0]?.className).toContain('whitespace-nowrap');
+      // The domain the nodes share is what gives way, at its end.
+      expect(cut?.children[1]?.className).toContain('truncate');
+      expect(cut?.children[1]?.textContent).toBe('.eu-west-1.compute.internal');
+      return cut?.querySelector('[data-cut-name-start]')?.textContent;
+    });
+    expect(kept).toEqual(['ip-10-0-12-34', 'ip-10-0-77-201']);
+  });
+
+  it('keeps the end of a dotted name whose first label is too long to hold, or that needs no cut', () => {
+    const name = `${'a'.repeat(21)}.example.internal`;
+    expect(headOf(name)).toBe('');
+    expect(tailOf(name)).toBe('e.internal');
+    expect(headOf('ip-10-0-12-34.internal')).toBe('');
+    expect(headOf(`.${'a'.repeat(30)}`)).toBe('');
   });
 
   it('draws the start and the end apart, the whole name as its text and tooltip', () => {
