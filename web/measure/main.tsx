@@ -38,7 +38,7 @@ import { redis } from '../app/extras/redis';
 import { ACTIVITY_EXTRA, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
-import { WHATS_NEW_RELEASES, whatsNewAnswers } from './whatsnew.fixture';
+import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
@@ -1324,6 +1324,11 @@ const CONSOLES: Readonly<
       ([state, answers]) => [`console-whats-new-${state}`, { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...answers } }],
     ),
   ),
+  // The same, its preferences unread, opened again from Settings › Infos (#183).
+  'console-whats-new-failed': {
+    at: '/settings/infos',
+    answers: { ...OVERVIEW_ANSWERS, ...whatsNewFailedAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>) },
+  },
   'console-update-badge': {
     at: `/c/${OVERVIEW_CLUSTER}`,
     answers: { ...OVERVIEW_ANSWERS, ...updateSettings(UPDATE_STEPS.idle) },

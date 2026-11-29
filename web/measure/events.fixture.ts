@@ -253,7 +253,24 @@ const hashed = (page: Answer): Answer => {
   }
   return JSON.parse(text) as Answer;
 };
-export const EVENTS_LONG_PAGE: Answer = hashed(lengthen(EVENTS_PAGE));
+/**
+ * A pod whose workload was not resolved is its own lane, named by the pod:
+ * the one lane whose name ends in a ReplicaSet and pod hash, which the lane's
+ * cut must keep as the object rows do.
+ */
+const BARE_POD = 'ledger-replay-standalone-reconciliation-runner-6b7f8d9c4-z7k2m';
+const withBarePod = (page: Answer): Answer => ({
+  ...page,
+  causes: page.causes.map((cause, i) => {
+    const model = cause.groups[0];
+    if (i !== 0 || model === undefined) return cause;
+    const bare: ObjectGroup = { ...model, name: BARE_POD, count: 9 };
+    delete bare.workloadKind;
+    delete bare.workloadName;
+    return { ...cause, count: cause.count + bare.count, objects: cause.objects + 1, groups: [...cause.groups, bare] };
+  }),
+});
+export const EVENTS_LONG_PAGE: Answer = withBarePod(hashed(lengthen(EVENTS_PAGE)));
 
 /** The page with long names, by path and query, for a cluster. */
 export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
