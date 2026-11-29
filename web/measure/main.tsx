@@ -65,7 +65,7 @@ import {
   podsManyAnswers,
   podsTallAnswers,
 } from './pods.fixture';
-import { DNS_ANSWERS } from './dns.fixture';
+import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
 import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
@@ -1447,6 +1447,13 @@ const CONSOLES: Readonly<
     answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
     extensions: [dns],
     extra: DNS_ANSWERS(OVERVIEW_CLUSTER),
+  },
+  // The same list where the cluster has no Prometheus: each CoreDNS pod says so.
+  'console-pods-dns-no-prometheus': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    extensions: [dns],
+    extra: DNS_NO_PROMETHEUS_ANSWERS(OVERVIEW_CLUSTER),
   },
   // The Activity tab of a crash-looping pod, with Event Intelligence off and on.
   'console-activity-off': {

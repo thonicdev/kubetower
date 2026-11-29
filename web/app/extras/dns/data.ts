@@ -112,31 +112,25 @@ export function statsQuery(cluster: string, span: Span) {
   });
 }
 
-/** Reads still in flight or just settled, so that the Pods list's two columns,
- *  asked together, read once. Kept {@link SHARED_MS} after they settle. */
-const shared = new Map<string, { asked: Promise<Stats>; settled?: number }>();
+/** Reads still in flight, so that the Pods list's two columns, asked together,
+ *  read once. Dropped as they settle. The columns' `cells` get no query client,
+ *  so this cannot be the page's `statsQuery`; the server's cache stays shared. */
+const shared = new Map<string, Promise<Stats>>();
 
-/** How long a settled read still answers a caller that asks in the same moment. */
-export const SHARED_MS = 2_000;
-
-/** `getStats`, shared between the callers that ask within the same moment. No
+/** `getStats`, shared between the callers that ask while it is in flight. No
  *  signal: one caller leaving does not cancel the others' read. */
 export function sharedStats(cluster: string, span: Span): Promise<Stats> {
   const key = `${cluster}\u0000${span}`;
   const found = shared.get(key);
-  if (found !== undefined && (found.settled === undefined || Date.now() - found.settled < SHARED_MS)) return found.asked;
-  const one: { asked: Promise<Stats>; settled?: number } = { asked: getStats(cluster, span) };
-  shared.set(key, one);
-  const settle = () => {
-    one.settled = Date.now();
-  };
-  one.asked.then(settle, () => {
-    if (shared.get(key) === one) shared.delete(key);
-  });
-  return one.asked;
+  if (found !== undefined) return found;
+  const asked = getStats(cluster, span);
+  shared.set(key, asked);
+  const drop = () => shared.delete(key);
+  asked.then(drop, drop);
+  return asked;
 }
 
-/** Forgets every shared read: for tests. */
-export function resetSharedStats(): void {
-  shared.clear();
+/** How many reads are in flight: for tests. */
+export function sharedInFlight(): number {
+  return shared.size;
 }

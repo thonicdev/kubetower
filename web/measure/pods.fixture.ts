@@ -200,9 +200,9 @@ export function podsAnswers(arranged: boolean, create = false): Readonly<Record<
   };
 }
 
-/** CoreDNS's three pods, the DNS fixture's own names, for the DNS columns' scene. */
+/** CoreDNS's three pods, the DNS fixture's own names and nodes, for the DNS columns' scene. */
 const COREDNS_ROWS = ['4kx2m', '9tq7w', 'm2bzr'].map((tail, at) =>
-  pod(`coredns-7d9f8b6c5d-${tail}`, 'kube-system', ['1/1', 'Running', '0', `${String(4 + at)}m`, `${String(21 + at)} MiB`, '1', 'ReplicaSet/coredns-7d9f8b6c5d', 'kubeworker1', 'Burstable', '41d'], 2, 12),
+  pod(`coredns-7d9f8b6c5d-${tail}`, 'kube-system', ['1/1', 'Running', '0', `${String(4 + at)}m`, `${String(21 + at)} MiB`, '1', 'ReplicaSet/coredns-7d9f8b6c5d', `node-${String(at + 1)}`, 'Burstable', '41d'], 2, 12),
 );
 
 /** The same list with CoreDNS's pods among the others. */

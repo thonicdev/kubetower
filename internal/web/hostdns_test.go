@@ -235,10 +235,19 @@ func TestDNSWindowStates(t *testing.T) {
 	if got, err := h.DNSWindow(dnsAs(carol), "prod", extension.DNSSpan1h); err != nil || got.State != extension.WindowNoPrometheus || got.Detail == "" {
 		t.Errorf("no Prometheus: %+v, %v", got, err)
 	}
+	// The pods found are still named, unscraped, so a list can say why.
+	if got, _ := h.DNSWindow(dnsAs(carol), "prod", extension.DNSSpan1h); len(got.Pods) != 2 || got.Pods[0].Pod != "coredns-a" ||
+		got.Pods[1].Pod != "coredns-b" || got.Pods[0].Scraped || got.Namespace != "kube-system" {
+		t.Errorf("no Prometheus, pods = %+v", got.Pods)
+	}
 	// One that cannot be asked.
 	h, _ = dnsHost(t, defaultDNSPods(), &dnsSeries{err: errors.New("connection refused")})
-	if got, err := h.DNSWindow(dnsAs(carol), "prod", extension.DNSSpan1h); err != nil || got.State != extension.WindowUnreadable || !strings.Contains(got.Detail, "refused") {
+	got, err := h.DNSWindow(dnsAs(carol), "prod", extension.DNSSpan1h)
+	if err != nil || got.State != extension.WindowUnreadable || !strings.Contains(got.Detail, "refused") {
 		t.Errorf("unreadable: %+v, %v", got, err)
+	}
+	if len(got.Pods) != 2 || got.Pods[0].Pod != "coredns-a" || got.Pods[1].Scraped {
+		t.Errorf("unreadable, pods = %+v", got.Pods)
 	}
 	// No CoreDNS pod in the cluster: empty, and Prometheus is not asked.
 	series := &dnsSeries{}

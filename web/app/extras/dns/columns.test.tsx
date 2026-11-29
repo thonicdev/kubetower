@@ -8,7 +8,7 @@ import { ResourceList } from '../../../ui/src/pages/resources/ResourceList';
 import { setExtraColumnShown } from '../../../ui/src/pages/resources/extraColumnMemory';
 import { ShellProvider } from '../../../ui/src/shell/ShellContext';
 import { cellsFrom } from './columns';
-import { resetSharedStats, type Figures, type Stats } from './data';
+import { sharedInFlight, sharedStats, type Figures, type Stats } from './data';
 import { dns } from './extension';
 
 afterEach(() => {
@@ -16,7 +16,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   setExtraColumnShown('dns', 'qps', false);
   setExtraColumnShown('dns', 'servfail', false);
-  resetSharedStats();
 });
 
 const fig = (over: Partial<Figures> = {}): Figures => ({ qps: 131, nxdomain: 0.08, servfail: 0.064, p50: 0.0005, p99: 0.02, cacheHit: 0.77, ...over });
@@ -68,6 +67,8 @@ const PODS = {
       row('kube-system/coredns-aaaa-3', 'coredns-aaaa-3', 'kube-system'),
       row('kube-system/kube-proxy-bbbb', 'kube-proxy-bbbb', 'kube-system'),
       row('shop/web-cccc', 'web-cccc', 'shop'),
+      // The name of a CoreDNS pod, in another namespace: not CoreDNS's.
+      row('shop/coredns-aaaa-1', 'coredns-aaaa-1', 'shop'),
     ],
   },
 };
@@ -117,13 +118,16 @@ function tick() {
   setExtraColumnShown('dns', 'servfail', true);
 }
 
-/** The text of the cell a row draws under a heading. */
-function cellText(rowName: string, heading: string): string {
+/** The text of the cell a row (`name`, in `namespace`) draws under a heading. */
+function cellText(name: string, heading: string, namespace = 'kube-system'): string {
   const table = screen.getByRole('table');
   const headers = within(table).getAllByRole('columnheader');
   const at = headers.findIndex((h) => (h.textContent ?? '').includes(heading));
-  const tr = within(table).getByText(rowName).closest('tr');
-  if (at < 0 || tr === null) throw new Error(`no ${heading} or no ${rowName}`);
+  const tr = within(table)
+    .getAllByText(name)
+    .map((el) => el.closest('tr'))
+    .find((one) => one !== null && [...one.querySelectorAll('td, th')].some((c) => c.textContent === namespace));
+  if (at < 0 || tr === undefined || tr === null) throw new Error(`no ${heading} or no ${namespace}/${name}`);
   return tr.querySelectorAll('td, th')[at]?.textContent ?? '';
 }
 
@@ -154,15 +158,39 @@ describe("the Pods list's DNS columns", () => {
     });
     expect(cellText('kube-proxy-bbbb', 'QPS')).toBe('');
     expect(cellText('kube-proxy-bbbb', 'SERVFAIL %')).toBe('');
-    expect(cellText('web-cccc', 'QPS')).toBe('');
-    expect(cellText('web-cccc', 'SERVFAIL %')).toBe('');
+    expect(cellText('web-cccc', 'QPS', 'shop')).toBe('');
+    expect(cellText('web-cccc', 'SERVFAIL %', 'shop')).toBe('');
+  });
+
+  it('gives nothing to a pod of the same name in another namespace', async () => {
+    tick();
+    stub(true);
+    mountList();
+    await waitFor(() => {
+      expect(cellText('coredns-aaaa-1', 'QPS')).toBe('131');
+    });
+    expect(cellText('coredns-aaaa-1', 'QPS', 'shop')).toBe('');
+    expect(cellText('coredns-aaaa-1', 'SERVFAIL %', 'shop')).toBe('');
+  });
+
+  it('says on each CoreDNS pod why its figures are missing, the reason on hover', async () => {
+    tick();
+    const detail = 'No Prometheus was found for this cluster';
+    stub(true, stats({ state: 'no-prometheus', detail, pods: [{ pod: 'coredns-aaaa-1', figures: null }, { pod: 'coredns-aaaa-2', figures: null }] }));
+    mountList();
+    await waitFor(() => {
+      expect(cellText('coredns-aaaa-2', 'SERVFAIL %')).toBe('Absent');
+    });
+    expect(cellText('coredns-aaaa-1', 'QPS')).toBe('-');
+    expect(screen.getAllByTitle(`Prometheus absent: ${detail}`).length).toBeGreaterThan(0);
+    expect(cellText('web-cccc', 'QPS', 'shop')).toBe('');
   });
 
   it('draws no column and reads nothing while the extra is off', async () => {
     tick();
     const off = stub(false);
     mountList();
-    await screen.findByText('coredns-aaaa-1');
+    await screen.findByText('kube-proxy-bbbb');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole('columnheader', { name: /^QPS/ })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: /SERVFAIL %/ })).toBeNull();
@@ -195,9 +223,29 @@ describe("the Pods list's DNS columns", () => {
     expect(statsCalls(fetch)).toHaveLength(1);
   });
 
-  it('answers nothing in a state other than read', () => {
-    expect(cellsFrom('lab', stats({ state: 'no-prometheus', pods: [] }), 'qps')).toEqual({});
-    expect(cellsFrom('lab', stats({ state: 'unreadable' }), 'servfail')).toEqual({});
+  it('tells a failed read from an empty one', () => {
+    const pods = [{ pod: 'coredns-aaaa-1', figures: null }];
+    expect(cellsFrom('lab', stats({ state: 'unreadable', detail: 'Prometheus did not answer', pods }), 'servfail')['kube-system/coredns-aaaa-1']).toMatchObject({
+      text: 'Failed',
+      tone: 'warn',
+      hint: 'Unreadable: Prometheus did not answer',
+    });
+    expect(cellsFrom('lab', stats({ state: 'empty', detail: 'no series', pods }), 'servfail')['kube-system/coredns-aaaa-1']).toMatchObject({ text: 'No data', hint: 'No metrics: no series' });
+    expect(cellsFrom('lab', stats({ state: 'empty', detail: 'no series', pods }), 'servfail')['kube-system/coredns-aaaa-1']?.tone).toBeUndefined();
+    // No CoreDNS found: nothing to mark.
+    expect(cellsFrom('lab', { state: 'empty', span: '15m', pods: [], upstreams: [] }, 'qps')).toEqual({});
+  });
+
+  it('shares a read only while it is in flight, and keeps nothing after', async () => {
+    const fetch = stub(true);
+    const [a, b] = [sharedStats('lab', '15m'), sharedStats('lab', '15m')];
+    expect(a).toBe(b);
+    expect(sharedInFlight()).toBe(1);
+    await a;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sharedInFlight()).toBe(0);
+    await sharedStats('lab', '15m');
+    expect(statsCalls(fetch)).toHaveLength(2);
   });
 
   it('grades SERVFAIL as the page does and leads to the page at 15 minutes', () => {
