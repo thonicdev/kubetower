@@ -202,7 +202,7 @@ func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (
 		}
 	}
 	// This console's own marker, written whether or not the sweep runs.
-	if err := os.WriteFile(filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self)), nil, 0o600); err != nil {
+	if err := markLive(base, self); err != nil {
 		return 0, err
 	}
 	if other {
@@ -231,6 +231,11 @@ func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (
 		removed++
 	}
 	return removed, errors.Join(errs...)
+}
+
+// markLive writes this console's marker under base, which exists.
+func markLive(base string, self int) error {
+	return os.WriteFile(filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self)), nil, 0o600)
 }
 
 // processAlive is whether pid names a running process. In doubt, yes: a

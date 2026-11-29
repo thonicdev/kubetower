@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -360,6 +361,20 @@ func TestAHomeHandedOutIsTouched(t *testing.T) {
 	}
 	if removed, err := sweepAWSHomes(home.Base, time.Now(), 1, nobodyElse); err != nil || removed != 0 {
 		t.Errorf("a home just handed out was swept: removed=%d err=%v", removed, err)
+	}
+}
+
+// A console that made the base after its own start-up sweep still marks it,
+// so another console's sweep keeps its homes.
+func TestAHomeHandedOutMarksItsConsole(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home.Base, liveMarkerPrefix+strconv.Itoa(os.Getpid()))); err != nil {
+		t.Fatalf("no marker for this console: %v", err)
 	}
 }
 

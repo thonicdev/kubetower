@@ -201,6 +201,9 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	}
 	cfg.ExecProvider.Env = env
 
+	// And this console says it is running, for a console started after the
+	// base was first made here, whose sweep saw no base at all.
+	_ = markLive(h.Base, os.Getpid())
 	return dir, true, nil
 }
 
