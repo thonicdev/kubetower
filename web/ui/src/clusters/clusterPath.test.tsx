@@ -60,7 +60,7 @@ describe('clusterPath is the server spelling, byte for byte', () => {
 /**
  * The four links the issue names, for a context carrying `@`, `:` and `/` at
  * once: the rail tile, the page the rail remembers, a node's *Pods* link and
- * the menu's Pods row. Before 0.2.0 the first three wrote
+ * the menu's Pods row. Before the first release the first three wrote
  * `/c/team%40arn%3Aaws%3Aeks%3A...%2Fprod` and the menu wrote
  * `/c/team@arn:aws:eks:...:cluster--prod`.
  *
@@ -259,7 +259,7 @@ describe('every link to a cluster spells it the same way', () => {
 });
 
 /**
- * An address saved before 0.2.0 carries an old spelling: the front end's
+ * An address saved by a pre-release build carries an old spelling: the front end's
  * `encodeURIComponent` one (`%40`, `%3A`), or the server's Headlamp one (`--`).
  * Both still resolve on the server, but `NavLink` compares strings, so on such
  * an address nothing in the rail or the menu was marked current.

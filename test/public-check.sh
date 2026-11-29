@@ -14,7 +14,8 @@
 # in any case - and identifiers from its private decision and fix registers: a
 # D, O or FX, a hyphen and a number, in any case - and, in capitals only, the
 # private recommendations (`R`, a hyphen and a number) and review comments
-# (`C`, a number, a dot and a number). A reference nobody outside
+# (`C`, a number, a dot and a number, or `C` and a number after an issue
+# number in parentheses). A reference nobody outside
 # can open is worse than none, because it reads like evidence. The prototype's
 # name is refused because this console carries none of it: the rule is this
 # repository's own, so it is built in rather than left to a variable.
@@ -73,7 +74,7 @@ for w in $words; do
 done
 ids='\b(D|O|FX)-[0-9]+\b'
 # Case-sensitive: `r-2` or `c1.2` in lower case is ordinary text far more often.
-review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b'
+review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b|\(#[0-9]+, C[0-9]+\)'
 extra="${PUBLIC_CHECK_EXTRA:-}"
 
 # The allowed Closes line, lower case because it is compared lower-cased.
@@ -307,7 +308,7 @@ self_test() {
     n=$((n + 1))
   done
   # A recommendation and a review comment, in capitals.
-  for planted in "R-$((3 + 4))" "C$((10 + 2)).3"; do
+  for planted in "R-$((3 + 4))" "C$((10 + 2)).3" "(#$((170 + 8)), C$((10 + 6)))"; do
     printf 'as said in %s\n' "$planted" | match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
     n=$((n + 1))
@@ -315,6 +316,7 @@ self_test() {
   # And the things that look close and are ordinary.
   local ordinary=('sha-256' 'ISO-8601' 'a D-day' 'kubetower-helm-charts#2' 'FX rates'
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
+    'C1 controls' '(#178)'
     'covid-19' 'x-1' 'demo-1' 'utf-8' 'the KubeTower console' 'Closes #5'
     'the kubetower-extra contract' 'docs/SERVER-MODE-THREAT-MODEL.md')
   printf '%s\n' "${ordinary[@]}" | match clean > /dev/null

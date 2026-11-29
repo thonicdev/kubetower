@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The update's stop is wired before the server serves (#178, C16): a request
+// The update's stop is wired before the server serves (#178): a request
 // that installs at once would otherwise find no stop and refuse the helper.
 // run is one long function, so its source is read for the order.
 func TestTheUpdatesStopIsWiredBeforeTheServerServes(t *testing.T) {
