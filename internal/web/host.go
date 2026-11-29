@@ -326,7 +326,7 @@ func (h host) list(r *http.Request, name string, q extension.ListQuery) (extensi
 // listedNowhere is the refusal for a person who may list a kind across every
 // namespace in none: the narrowed read drew no row, and the review of every
 // namespace said no. Drawn as an empty list that would read as the cluster
-// holding nothing (R5 §5), so it is answered as a refusal, as the console's
+// holding nothing, so it is answered as a refusal, as the console's
 // own lists do. Nil where the namespaces cannot be established, or the person
 // may list the kind somewhere: the narrowed, possibly empty page then stands.
 func (h host) listedNowhere(ctx context.Context, name string, client *cluster.Client, seen access.Visible) error {
