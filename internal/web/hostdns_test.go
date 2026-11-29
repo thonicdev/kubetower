@@ -18,6 +18,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/metrics"
 )
 
 // Host.DNSWindow, reviewed for the person. The cluster holds CoreDNS in
@@ -94,6 +95,12 @@ func (s *dnsSeries) answer(promQL string, matrix bool) ([]byte, error) {
 	}
 	rows := ""
 	switch {
+	case strings.HasPrefix(promQL, "label_replace("):
+		rows = `{"metric":{"kt":"qps","zone":"cluster.local."},"value":[1,"80"]},` +
+			`{"metric":{"kt":"answers","zone":"cluster.local.","rcode":"SERVFAIL"},"value":[1,"4"]},` +
+			`{"metric":{"kt":"answers","zone":"cluster.local.","rcode":"NOERROR"},"value":[1,"76"]},` +
+			`{"metric":{"kt":"p99","zone":"cluster.local."},"value":[1,"0.003"]},` +
+			`{"metric":{"kt":"zones"},"value":[1,"52"]}`
 	case strings.Contains(promQL, "coredns_build_info"):
 		rows = `{"metric":{"instance":"10.244.0.7:9153","version":"1.12.1"},"value":[1,"1"]},` +
 			`{"metric":{"instance":"10.244.0.8:9153","version":"1.12.1"},"value":[1,"1"]}`
@@ -190,6 +197,10 @@ func TestDNSWindowReadsForAPersonWhoMayListThePods(t *testing.T) {
 	if got.Now.QPS != 125 || len(got.Series.QPS) != 2 || got.Series.QPS[1] != (extension.Sample{T: 1788200115, V: 125}) {
 		t.Errorf("figures = %+v, series = %+v", got.Now, got.Series.QPS)
 	}
+	want := extension.DNSZone{Zone: "cluster.local.", QPS: 80, ServFail: 0.05, P99: 0.003, HasShares: true, HasLatency: true}
+	if len(got.Zones) != 1 || got.Zones[0] != want || got.ZonesLeftOut != 51 || got.ZonesFailed != "" {
+		t.Errorf("zones = %+v, left out %d", got.Zones, got.ZonesLeftOut)
+	}
 	for _, q := range series.calls() {
 		if strings.Contains(q, "api-1") || strings.Contains(q, `10\\.244\\.1\\.1`) {
 			t.Errorf("a pod that is not CoreDNS reached a query: %s", q)
@@ -282,4 +293,33 @@ func TestDNSWindowRefusesWhatIsNotASpanAndWrapsAnUnknownCluster(t *testing.T) {
 	if len(series.calls()) != 0 {
 		t.Error("a refused input reached Prometheus")
 	}
+}
+
+// The cap the read holds is the one the contract promises.
+func TestTheZoneCapIsTheContracts(t *testing.T) {
+	if metrics.DNSMaxZones != extension.DNSMaxZones {
+		t.Fatalf("metrics caps zones at %d, the contract says %d", metrics.DNSMaxZones, extension.DNSMaxZones)
+	}
+}
+
+func TestDNSWindowSaysTheZonesFailed(t *testing.T) {
+	series := &zoneFailingSeries{}
+	h, _ := dnsHost(t, defaultDNSPods(), series)
+	got, err := h.DNSWindow(dnsAs(person("carol@example.com", "oidc:platform")), "prod", extension.DNSSpan15m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != extension.WindowRead || len(got.Zones) != 0 || !strings.Contains(got.ZonesFailed, "too many samples") {
+		t.Fatalf("state %s, zones %+v, failed %q", got.State, got.Zones, got.ZonesFailed)
+	}
+}
+
+// zoneFailingSeries is dnsSeries with the zone query refused.
+type zoneFailingSeries struct{ dnsSeries }
+
+func (s *zoneFailingSeries) Query(ctx context.Context, c, q string) ([]byte, error) {
+	if strings.HasPrefix(q, "label_replace(") {
+		return nil, errors.New("query processing would load too many samples into memory")
+	}
+	return s.dnsSeries.Query(ctx, c, q)
 }

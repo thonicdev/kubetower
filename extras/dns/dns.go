@@ -50,7 +50,7 @@ func (*DNS) Label() string    { return Label }
 func (*DNS) Legacy() []string { return nil }
 
 func (*DNS) Summary() string {
-	return "CoreDNS health from its Prometheus metrics: queries per second, NXDOMAIN and SERVFAIL share, p50 and p99 latency, cache hit rate, per pod and per upstream."
+	return "CoreDNS health from its Prometheus metrics: queries per second, NXDOMAIN and SERVFAIL share, p50 and p99 latency, cache hit rate, per pod, per upstream and per zone."
 }
 
 func (*DNS) Needs() string {
@@ -163,6 +163,15 @@ type Upstream struct {
 	Zones []string `json:"zones,omitempty"`
 }
 
+// Zone is one zone CoreDNS serves. ServFail is a share 0..1 of its answers;
+// a null is a figure the window did not hold.
+type Zone struct {
+	Zone     string   `json:"zone"`
+	QPS      float64  `json:"qps"`
+	ServFail *float64 `json:"servfail"`
+	P99      *float64 `json:"p99"`
+}
+
 // Series is the cluster-wide figures over the span as [unix seconds, value]
 // pairs, oldest first. A point that was not finite is left out.
 type Series struct {
@@ -187,6 +196,12 @@ type View struct {
 	Series    *Series    `json:"series,omitempty"`
 	Pods      []Pod      `json:"pods"`
 	Upstreams []Upstream `json:"upstreams"`
+	// Zones are the busiest zones, at most extension.DNSMaxZones, busiest
+	// first; ZonesLeftOut counts the others.
+	Zones        []Zone `json:"zones"`
+	ZonesLeftOut int    `json:"zonesLeftOut,omitempty"`
+	// ZonesFailed is why the zones could not be read, when only they failed.
+	ZonesFailed string `json:"zonesFailed,omitempty"`
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
@@ -223,7 +238,7 @@ func points(in []extension.Sample) [][2]float64 {
 
 func build(got extension.DNS, span extension.DNSSpan) View {
 	v := View{State: string(got.State), Detail: textutil.FirstLineN(got.Detail, 300), Span: string(span),
-		Namespace: got.Namespace, Pods: []Pod{}, Upstreams: []Upstream{}}
+		Namespace: got.Namespace, Pods: []Pod{}, Upstreams: []Upstream{}, Zones: []Zone{}}
 	if got.State != extension.WindowRead {
 		// The pods found, without figures: a list says why they have none.
 		for _, p := range got.Pods {
@@ -258,5 +273,14 @@ func build(got extension.DNS, span extension.DNSSpan) View {
 			P99: ptr(u.HasLatency && u.Answers, u.P99), HealthPS: num(u.HealthFailPS), Answers: u.Answers})
 	}
 	sort.Slice(v.Upstreams, func(i, j int) bool { return v.Upstreams[i].To < v.Upstreams[j].To })
+	for _, z := range got.Zones {
+		if len(v.Zones) == extension.DNSMaxZones {
+			break
+		}
+		v.Zones = append(v.Zones, Zone{Zone: z.Zone, QPS: num(z.QPS), ServFail: ptr(z.HasShares, z.ServFail),
+			P99: ptr(z.HasLatency, z.P99)})
+	}
+	v.ZonesLeftOut = got.ZonesLeftOut + len(got.Zones) - len(v.Zones)
+	v.ZonesFailed = textutil.FirstLineN(got.ZonesFailed, 300)
 	return v
 }

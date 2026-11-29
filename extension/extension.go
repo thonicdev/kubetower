@@ -396,7 +396,7 @@ type Host interface {
 
 	// DNSWindow is CoreDNS's own metrics over span, from the cluster's
 	// Prometheus: queries per second, the NXDOMAIN and SERVFAIL shares, p50 and
-	// p99, the cache hit rate, per pod and per upstream.
+	// p99, the cache hit rate, per pod, per upstream and per zone.
 	//
 	// **Narrow and typed, never PromQL**, for the reason UsageWindow gives:
 	// Prometheus has no RBAC. The core runs fixed queries, selected by the IPs

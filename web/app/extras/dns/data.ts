@@ -37,6 +37,14 @@ export interface Upstream {
   zones?: string[];
 }
 
+/** One zone CoreDNS serves; `servfail` is a share of its answers. */
+export interface Zone {
+  zone: string;
+  qps: number;
+  servfail: number | null;
+  p99: number | null;
+}
+
 export type Points = [number, number][];
 
 export interface Series {
@@ -60,6 +68,11 @@ export interface Stats {
   series?: Series;
   pods: Pod[];
   upstreams: Upstream[];
+  /** The busiest zones, at most 50, busiest first; `zonesLeftOut` counts the others. */
+  zones?: Zone[];
+  zonesLeftOut?: number;
+  /** Why the zones could not be read, when only they failed. */
+  zonesFailed?: string;
 }
 
 /** Seconds between two reads of an open page: the span's step, never under 15 s. */

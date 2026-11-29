@@ -26,12 +26,14 @@ import (
 // caller found in the cluster and reviewed. The caller (internal/web,
 // hostdns.go) has already refused a person who may not list the pods.
 //
-// The fourteen queries, by what they ask:
+// The fifteen queries, by what they ask:
 //
 //	5 instant  per pod: queries, answers by code, p50, p99, cache hit rate
 //	5 range    cluster-wide: queries, answers by code, p50, p99, cache hit rate
 //	3 upstream per `to`: answers by code, p99, health-check failures
 //	1 version  the pods Prometheus knows in the namespace, and their version
+//	1 zones    per zone: queries, answers by code and p99, for the busiest
+//	           DNSMaxZones zones, and how many zones there are
 //
 // A pod is told from a stale series by its IP: `instance` is `<podIP>:port`
 // with the default `kubernetes-service-endpoints` job, which sets no `pod`
@@ -93,6 +95,11 @@ const (
 	dnsParallel = 4
 	// dnsBudget is how long one read may take, every query included.
 	dnsBudget = 45 * time.Second
+	// DNSMaxZones is how many zones a read carries at most: the busiest, by
+	// queries per second. Prometheus itself is asked for no more than these,
+	// so a Corefile with a thousand server blocks costs the answer what fifty
+	// do; the others are counted, not read.
+	DNSMaxZones = 50
 )
 
 // DNSPodRef is a CoreDNS pod the caller found and reviewed.
@@ -134,6 +141,15 @@ type DNSUpstream struct {
 	Answers      bool
 }
 
+// DNSZone is one zone's figures over the last rate window. ServFail is a
+// share of the zone's answers; HasShares and HasLatency are false when the
+// window held nothing to compute them from.
+type DNSZone struct {
+	Zone                  string
+	QPS, ServFail, P99    float64
+	HasShares, HasLatency bool
+}
+
 // DNSRead is one read. Everything but State and Detail is set only for
 // WindowRead.
 type DNSRead struct {
@@ -143,9 +159,17 @@ type DNSRead struct {
 	Series    DNSSeries
 	Pods      []DNSPod
 	Upstreams []DNSUpstream
-	Version   string
-	Partial   string
-	ReadAt    time.Time
+	// Zones are the busiest zones, at most DNSMaxZones, busiest first, and
+	// ZonesLeftOut how many more Prometheus holds.
+	Zones        []DNSZone
+	ZonesLeftOut int
+	// ZonesFailed is why the zones could not be read, when their query
+	// failed and the others did not; empty otherwise. No zones and a failed
+	// read of them are different answers.
+	ZonesFailed string
+	Version     string
+	Partial     string
+	ReadAt      time.Time
 }
 
 // Query templates. %s is the selector, %s the rate window. The selector always
@@ -166,7 +190,8 @@ type dnsQuery struct {
 }
 
 // dnsQueries are the thirteen that take the pods' selector, in the order
-// DNS reads them back; the fourteenth is the version (dnsVersionQuery).
+// DNS reads them back; the fourteenth is the version (dnsVersionQuery), the
+// fifteenth the zones (dnsZoneQuery).
 func dnsQueries(sel, rw string) (instant, ranged []dnsQuery) {
 	rate := func(metric string) string { return fmt.Sprintf("rate("+metric+"[%s])", sel, rw) }
 	quantile := func(q, by string) string {
@@ -211,6 +236,26 @@ func dnsUpstreamQueries(family, sel, rw string) []dnsQuery {
 		{"upstream p99", fmt.Sprintf("histogram_quantile(0.99, sum by (le, to) (%s))", bucket)},
 		{"upstream health failures", fmt.Sprintf("sum by (to) (%s)", fails)},
 	}
+}
+
+// dnsZoneQuery is the per-zone question, one query in four parts told apart by
+// a `kt` label: the busiest zones' queries per second (`qps`), their answers by
+// code (`answers`) and their p99 (`p99`), and how many zones answered at all
+// (`zones`). The top is taken in Prometheus, so what comes back is bounded by
+// DNSMaxZones whatever the Corefile serves.
+func dnsZoneQuery(sel, rw string) dnsQuery {
+	rate := func(metric string) string { return fmt.Sprintf("rate("+metric+"[%s])", sel, rw) }
+	byZone := fmt.Sprintf("sum by (zone) (%s)", rate(dnsReq))
+	top := fmt.Sprintf("topk(%d, %s)", DNSMaxZones, byZone)
+	part := func(kind, expr string) string {
+		return fmt.Sprintf(`label_replace(%s, "kt", %q, "zone", "(.*)")`, expr, kind)
+	}
+	return dnsQuery{"zones", strings.Join([]string{
+		part("qps", top),
+		part("answers", fmt.Sprintf("sum by (zone, rcode) (%s) and on (zone) %s", rate(dnsResp), top)),
+		part("p99", fmt.Sprintf("histogram_quantile(0.99, sum by (le, zone) (%s)) and on (zone) %s", rate(dnsBucket), top)),
+		part("zones", fmt.Sprintf("count(%s)", byZone)),
+	}, " or ")}
 }
 
 // dnsVersionQuery lists the instances Prometheus knows in the namespace and
@@ -314,7 +359,7 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 	for _, x := range upstream {
 		slots = append(slots, &dnsSlot{q: x})
 	}
-	slots = append(slots, &dnsSlot{q: version})
+	slots = append(slots, &dnsSlot{q: version}, &dnsSlot{q: dnsZoneQuery(sel, rw)})
 	run := func(batch []*dnsSlot) {
 		var wg sync.WaitGroup
 		gate := make(chan struct{}, dnsParallel)
@@ -379,10 +424,15 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 		notes = append(notes, fmt.Sprintf("%d pods were left out: no address, a repeat, or beyond %d", dropped, dnsMaxPods))
 	}
 	assembleDNS(&out, live, slots[0:5], slots[5:10], up, slots[13], int(step/time.Second), &notes)
+	out.Zones, out.ZonesLeftOut = assembleZones(slots[14].rows)
+	if err := slots[14].err; err != nil {
+		out.ZonesFailed = shortError(err)
+	}
 	if !out.hasData() {
 		out.State = WindowEmpty
 		out.Detail = fmt.Sprintf("Prometheus has no CoreDNS series for the pods in %s", namespace)
 		out.Pods, out.Upstreams, out.Series, out.Now = nil, nil, DNSSeries{}, DNSFigures{}
+		out.Zones, out.ZonesLeftOut, out.ZonesFailed = nil, 0, ""
 		return out, nil
 	}
 	out.Detail = fmt.Sprintf("Prometheus, %s at %s, rate %s", short(span.Duration()), short(step), rw)
@@ -502,7 +552,7 @@ func single(rows []row) []Point {
 
 func (r DNSRead) hasData() bool {
 	return len(r.Series.QPS) > 0 || len(r.Series.ByRcode) > 0 || len(r.Series.P99) > 0 || len(r.Series.CacheHit) > 0 ||
-		len(r.Upstreams) > 0 || r.scraped()
+		len(r.Upstreams) > 0 || len(r.Zones) > 0 || r.scraped()
 }
 
 func (r DNSRead) scraped() bool {
@@ -688,4 +738,70 @@ func nowDNS(s DNSSeries) DNSFigures {
 		f.CacheHit, f.HasCache = p.V, true
 	}
 	return f
+}
+
+// assembleZones reads the per-zone answer: the busiest DNSMaxZones zones by
+// queries per second, the name breaking a tie, and how many more there are.
+// Prometheus already took the top; the cap is held here too, so an answer that
+// did not (an older Prometheus, a proxy in between) is cut, not drawn whole.
+func assembleZones(rows []row) (zones []DNSZone, leftOut int) {
+	type acc struct {
+		z         DNSZone
+		total, sf float64
+	}
+	byZone := map[string]*acc{}
+	of := func(r row) *acc {
+		name := r.labels["zone"]
+		if name == "" {
+			return nil
+		}
+		a := byZone[name]
+		if a == nil {
+			a = &acc{z: DNSZone{Zone: name}}
+			byZone[name] = a
+		}
+		return a
+	}
+	counted := 0
+	for _, r := range rows {
+		if !r.ok {
+			continue
+		}
+		switch r.labels["kt"] {
+		case "zones":
+			counted = int(r.value)
+		case "qps":
+			if a := of(r); a != nil {
+				a.z.QPS += r.value
+			}
+		case "answers":
+			if a := of(r); a != nil {
+				a.total += r.value
+				if r.labels["rcode"] == "SERVFAIL" {
+					a.sf += r.value
+				}
+			}
+		case "p99":
+			if a := of(r); a != nil {
+				a.z.P99, a.z.HasLatency = r.value, true
+			}
+		}
+	}
+	for _, a := range byZone {
+		if a.total > 0 {
+			a.z.ServFail, a.z.HasShares = a.sf/a.total, true
+		}
+		zones = append(zones, a.z)
+	}
+	sort.Slice(zones, func(i, j int) bool {
+		if zones[i].QPS != zones[j].QPS {
+			return zones[i].QPS > zones[j].QPS
+		}
+		return zones[i].Zone < zones[j].Zone
+	})
+	seen := len(zones)
+	if len(zones) > DNSMaxZones {
+		zones = zones[:DNSMaxZones]
+	}
+	return zones, max(counted, seen) - len(zones)
 }

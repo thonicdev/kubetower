@@ -86,6 +86,19 @@ var dnsPods = []DNSPodRef{
 // family.
 func healthyDNS() *dnsProm {
 	return &dnsProm{rules: []dnsRule{
+		{`label_replace(`, strings.Join([]string{
+			vec(`"kt":"qps","zone":"cluster.local."`, "125"), // more queries than answers: the share is of the answers
+			vec(`"kt":"qps","zone":"."`, "50"),
+			vec(`"kt":"qps","zone":"example.internal."`, "20"),
+			vec(`"kt":"answers","zone":"cluster.local.","rcode":"NOERROR"`, "90"),
+			vec(`"kt":"answers","zone":"cluster.local.","rcode":"SERVFAIL"`, "10"),
+			vec(`"kt":"answers","zone":".","rcode":"NOERROR"`, "50"),
+			vec(`"kt":"answers","zone":"example.internal.","rcode":"SERVFAIL"`, "20"),
+			vec(`"kt":"p99","zone":"cluster.local."`, "0.002"),
+			vec(`"kt":"p99","zone":"."`, "NaN"),
+			vec(`"kt":"p99","zone":"example.internal."`, "1.9"),
+			vec(`"kt":"zones"`, "3"),
+		}, ",")},
 		{`coredns_build_info`, strings.Join([]string{
 			vec(`"instance":"10.244.0.7:9153","version":"1.12.1"`, "1"),
 			vec(`"instance":"10.244.0.8:9153","version":"1.12.1"`, "1"),
@@ -147,9 +160,9 @@ func TestReadDNSHasFourStates(t *testing.T) {
 	if got.State != WindowEmpty || got.Detail == "" || got.Pods != nil {
 		t.Errorf("empty: %+v", got)
 	}
-	if n := len(empty.queries()); n != 17 {
-		// 14 fixed queries, and the three upstream ones again under the old family.
-		t.Errorf("an empty read asked %d queries, want 14 + 3 for the old family", n)
+	if n := len(empty.queries()); n != 18 {
+		// 15 fixed queries, and the three upstream ones again under the old family.
+		t.Errorf("an empty read asked %d queries, want 15 + 3 for the old family", n)
 	}
 	read := readDNS(t, healthyDNS(), DNSSpan15m, dnsPods)
 	if read.State != WindowRead || !strings.Contains(read.Detail, "15m at 15s") {
@@ -160,8 +173,8 @@ func TestReadDNSHasFourStates(t *testing.T) {
 func TestReadDNSFigures(t *testing.T) {
 	prom := healthyDNS()
 	got := readDNS(t, prom, DNSSpan15m, dnsPods)
-	if n := len(prom.queries()); n != 14 {
-		t.Errorf("a read with the proxy family present asked %d queries, want 14", n)
+	if n := len(prom.queries()); n != 15 {
+		t.Errorf("a read with the proxy family present asked %d queries, want 15", n)
 	}
 	if got.Version != "1.12.1" {
 		t.Errorf("version %q: the gone pod's 1.11.0 must not count", got.Version)
@@ -265,7 +278,7 @@ func TestPodAddressesAreEscapedBeforeTheyReachPromQL(t *testing.T) {
 		{Name: "c", IP: "10.244.0.7"}, {Name: "d", IP: "fd00::7"}})
 	asked := prom.queries()
 	for _, q := range asked {
-		if strings.Contains(q, "up{x") || strings.Contains(q, ` or `) {
+		if strings.Contains(q, "up{x") || strings.Contains(q, ` or up`) {
 			t.Fatalf("a hostile address reached a query: %s", q)
 		}
 	}
@@ -317,7 +330,7 @@ func TestAFailedQueryIsPartialNotEmpty(t *testing.T) {
 		return nil
 	}
 	got := readDNS(t, prom, DNSSpan15m, dnsPods)
-	if got.State != WindowRead || got.Now.HasCache || !strings.Contains(got.Partial, "1 of 14 queries could not be read: query timed out") {
+	if got.State != WindowRead || got.Now.HasCache || !strings.Contains(got.Partial, "1 of 15 queries could not be read: query timed out") {
 		t.Errorf("got %s, cache %v, partial %q", got.State, got.Now.HasCache, got.Partial)
 	}
 }
