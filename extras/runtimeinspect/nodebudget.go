@@ -19,10 +19,11 @@ import (
 //     at most cdpReadLimit bytes; the diagnostic report is the largest.
 //   - Profiler.stop's answer, the CPU profile, is never held: it is copied
 //     to the response as it is read, up to nodeProfileLimit bytes.
-//   - Across every session of the process, what is held of those messages is
-//     at most nodeBudget's bytes: an answer stays counted until its session
-//     closes, an event until it is handled, and the profile's bytes while
-//     they wait between the socket and the response.
+//   - Across every session of the process, the bytes read off the wire for
+//     those messages are at most nodeBudget's: an answer stays counted until
+//     its session closes, an event until it is handled, and the profile's
+//     bytes while they wait between the socket and the response. It counts
+//     wire bytes, not memory: a held answer is also decoded, and written out.
 //
 // A message over its cap is refused as too large, one that would take the
 // process past its budget as busy, each with its own code.
@@ -33,7 +34,8 @@ var (
 	cdpReadLimit int64 = 32 << 20
 	// nodeProfileLimit bounds Profiler.stop's answer, streamed.
 	nodeProfileLimit int64 = 256 << 20
-	// nodeBudget is what the process holds of inspector messages at most.
+	// nodeBudget bounds the wire bytes of the inspector messages the process
+	// holds at once; the memory they take decoded is a multiple of it.
 	nodeBudget = &byteBudget{free: 128 << 20}
 )
 
