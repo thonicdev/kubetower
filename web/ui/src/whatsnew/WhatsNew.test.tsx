@@ -388,6 +388,22 @@ describe("What's new", () => {
     });
   });
 
+  it('closes for this session when closed again over Not saved, with no second write', async () => {
+    const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true });
+    mountApp('/');
+    await shown('news');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const box = await shown('news');
+    await waitFor(() => {
+      expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-whats-new]')).toBeNull();
+    });
+    expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
   it('closes when another tab of this browser keeps the release (#183)', async () => {
     console('0.3.0', { desktop: false });
     mountApp('/');

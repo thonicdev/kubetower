@@ -113,7 +113,12 @@ export function useWhatsNew(): {
   const seen = keeps ? prefs.data?.seenVersion : here;
   const close = (): void => {
     if (release === undefined || release === '') return;
+    // Closed again over "Not saved": it goes for this session, with no second
+    // write - a write that keeps failing would otherwise bring it back on
+    // every Close. The next start shows it again, as nothing was kept.
+    const dismissing = dialog.failed !== undefined;
     setDialog({ ...dialog, reopened: false, closed: release, failed: undefined });
+    if (dismissing) return;
     // An older build, opened from Infos, records nothing: the newer release
     // seen stays the one What's new counts from.
     if (seen !== undefined && seen !== '' && compareVersions(release, seen) <= 0) return;
