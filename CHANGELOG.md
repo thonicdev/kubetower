@@ -31,6 +31,9 @@ dialog draws it first, as a New extra line.
   `aws.cmd` is recognised as the AWS CLI. Per-cluster AWS homes untouched for
   a week, those of 0.1.x GKE and AKS contexts included, are removed at
   start-up while no other console is running (#174).
+- **golang.org/x/crypto 0.59.0.** The cryptography module moves past
+  GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
+  `openpgp` package, which KubeTower does not use (#201).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
