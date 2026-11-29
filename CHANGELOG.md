@@ -15,6 +15,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
+  connection moves to pgx 5.9.2 (GHSA-j88v-2chj-qfwx), and the web build's
+  toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
+  2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
+  GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
