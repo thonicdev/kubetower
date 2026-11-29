@@ -1,10 +1,17 @@
 package storage
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/thonicdev/kubetower/extension"
 )
 
 const page = "/x/kind/" + Key + "/"
@@ -111,5 +118,126 @@ func TestEveryListIsCapped(t *testing.T) {
 		if !found {
 			t.Errorf("%s not read", resource)
 		}
+	}
+}
+
+// leaving is a cluster whose first reader leaves once the claims are read:
+// every read after its claims list answers the request's own cancellation, as
+// the console's Host does once a request is gone. Its first claims list waits
+// for gate, so that another request can join the read in flight.
+type leaving struct {
+	*fakeHost
+	cancel  context.CancelFunc
+	first   atomic.Bool
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (l *leaving) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	if err := r.Context().Err(); err != nil {
+		return extension.Page{}, err
+	}
+	claims := q.GVR.Resource == "persistentvolumeclaims"
+	if claims && l.first.CompareAndSwap(false, true) {
+		close(l.entered)
+		<-l.gate
+		page, err := l.fakeHost.List(r, cluster, q)
+		l.cancel()
+		return page, err
+	}
+	return l.fakeHost.List(r, cluster, q)
+}
+
+func (l *leaving) Definitions(r *http.Request, cluster string) (extension.CRDRegistry, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return l.fakeHost.Definitions(r, cluster)
+}
+
+// A read its own request left mid-way is not held, and is no answer for a
+// request that waited on it: that one, still there, gets a whole read rather
+// than the parts the leaving broke.
+func TestAReadItsRequestLeftIsNotHeld(t *testing.T) {
+	at(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &leaving{fakeHost: shop(t), cancel: cancel, entered: make(chan struct{}), gate: make(chan struct{})}
+	s := New()
+	mux := http.NewServeMux()
+	for _, route := range s.Routes(h) {
+		mux.Handle(route.Method+" /x/{cluster}/"+Key+route.Pattern, route.Handler)
+	}
+	ask := func(ctx context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, page, nil).WithContext(ctx)
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: "alice"})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	left := make(chan struct{})
+	go func() { defer close(left); ask(ctx) }()
+	<-h.entered
+	next := make(chan *httptest.ResponseRecorder)
+	go func() { next <- ask(context.Background()) }()
+	time.Sleep(50 * time.Millisecond) // the second request waits on the read in flight
+	close(h.gate)
+	<-left
+	a := decode[Answer](t, <-next)
+
+	if n := h.listsOf("persistentvolumeclaims"); n != 2 {
+		t.Errorf("%d claim reads, want the live request to read again", n)
+	}
+	for name, sec := range map[string]Section{"volumes": a.VolumesRead, "classes": a.ClassesRead, "mounts": a.MountsRead} {
+		if sec.State != StateRead {
+			t.Errorf("%s: %+v, want read", name, sec)
+		}
+	}
+	if a.Snapshots.State != StateRead || !a.Complete {
+		t.Errorf("snapshots %+v, complete %v: want a whole read", a.Snapshots, a.Complete)
+	}
+	if n := s.cache.Len(); n != 1 {
+		t.Errorf("%d entries held, want the whole read only", n)
+	}
+}
+
+// A part that failed this time is served to the request that read it, and
+// not held: the next request reads again. A refused part is held: asking
+// again would be refused again.
+func TestAReadWithAFailedPartIsServedOnceAndNotHeld(t *testing.T) {
+	at(t)
+	h := shop(t)
+	s := New()
+	h.listErr["persistentvolumes"] = errors.New("etcdserver: request timed out")
+	a := decode[Answer](t, serveAs(t, s, h, page, "alice"))
+	if a.VolumesRead.State != StateFailed {
+		t.Fatalf("volumes %+v, want failed", a.VolumesRead)
+	}
+	if n := s.cache.Len(); n != 0 {
+		t.Fatalf("a read with a failed part was held: %d entries", n)
+	}
+	delete(h.listErr, "persistentvolumes")
+	a = decode[Answer](t, serveAs(t, s, h, page, "alice"))
+	if n := h.listsOf("persistentvolumeclaims"); n != 2 || a.VolumesRead.State != StateRead {
+		t.Errorf("%d claim reads, volumes %+v: want a fresh read", n, a.VolumesRead)
+	}
+
+	for _, resource := range []string{"storageclasses", "pods", "statefulsets"} {
+		h := shop(t)
+		s := New()
+		h.listErr[resource] = errors.New("connection reset by peer")
+		serveAs(t, s, h, page, "alice")
+		if n := s.cache.Len(); n != 0 {
+			t.Errorf("%s failed and the read was held", resource)
+		}
+	}
+
+	h = shop(t)
+	s = New()
+	h.listErr["persistentvolumes"] = fmt.Errorf("%w: list persistentvolumes", extension.ErrDenied)
+	serveAs(t, s, h, page, "alice")
+	serveAs(t, s, h, page, "alice")
+	if n := h.listsOf("persistentvolumeclaims"); n != 1 {
+		t.Errorf("a refused part: %d claim reads, want it held", n)
 	}
 }

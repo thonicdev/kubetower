@@ -803,10 +803,11 @@ it. §12 is where it comes back.
 ### 6.4 The extras' held reads are per person
 
 Event Intelligence and the Storage Inspector hold what one read came to
-(`extension.ReadCache`): 30 s and 60 s, keyed by cluster, **person** and scope,
+(`extension.ReadCache`): 45 s and 60 s, keyed by cluster, **person** and scope,
 the person being the hash of the session cookie. A read was reviewed for the
 person who made it and is never served to another; a request with no session is
-read on its own and never held. The hold adds to §5.4's delay: a removed
+read on its own and never held, and so is a Storage read one of whose parts failed or
+whose request left. The hold adds to §5.4's delay: a removed
 `RoleBinding` can go on showing those two pages' answers for up to their time to
 live after the gate's own entry expires.
 
