@@ -210,9 +210,12 @@ const MORE = {
     { scene: 'extra-netinspect-service', file: 'service.png', ready: ['[data-backends]', '[data-policy-copy]'], height: 1500 },
     { scene: 'extra-netinspect-pod', file: 'pod.png' },
   ],
-  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width.
+  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width;
+  // then the Pods list's Events column.
   events: [
     { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 900 } },
+    // The Pods list with the Events column ticked in Settings > Extra.
+    { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'], element: 'main' },
   ],
   // The pod view again at the width of a pod's panel, where its tab draws it.
   pending: [

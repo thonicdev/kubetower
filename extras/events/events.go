@@ -52,7 +52,9 @@
 // seconds, 32 of them at most, and
 // concurrent requests for it share one read, so the page, the tab and the
 // panel lines open together, and the page's poll, read the cluster once
-// (cache.go). Its size is capped (limits in aggregate.go) and an answer cut
+// (cache.go); the lists' Events column reads the page's all-namespaces hour
+// (column.go), one request per list. Its size is capped (limits in
+// aggregate.go) and an answer cut
 // short says `truncated`.
 package events
 
@@ -116,12 +118,13 @@ func (*Events) Needs() string {
 	return "Nothing beyond the cluster itself; the changes need list on replicasets, controllerrevisions, configmaps, pods, nodes, horizontalpodautoscalers, poddisruptionbudgets, networkpolicies, ingresses and services"
 }
 
-// Routes are three reads, all GETs: nothing here changes a cluster.
+// Routes are four reads, all GETs: nothing here changes a cluster.
 func (e *Events) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: e.page(h)},
 		{Method: http.MethodGet, Pattern: "/object/{kind}/{namespace}/{name}", Handler: e.object(h)},
 		{Method: http.MethodGet, Pattern: "/line/{kind}/{namespace}/{name}", Handler: e.line(h)},
+		{Method: http.MethodGet, Pattern: "/column", Handler: e.column(h)},
 	}
 }
 

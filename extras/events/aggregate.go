@@ -277,6 +277,17 @@ type aggregate struct {
 	complete  bool
 	note      string
 	sources   Sources
+
+	// gaps is, per namespaced source (events, replicasets, pods, configmaps),
+	// where its read left namespaces out (column.go); podsCut and rsCut are
+	// MaxPods and MaxReplicaSets reached.
+	gaps           map[string]gap
+	podsCut, rsCut bool
+	// dropped is the objects whose Warnings were cut by MaxGroups, so a count
+	// that misses some is never shown as whole; droppedAll when even that
+	// list was cut.
+	dropped    map[droppedObject]struct{}
+	droppedAll bool
 }
 
 // aggregateFor is the cached aggregate for the person on r.
@@ -331,7 +342,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: replicaSets, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
 			if len(rsList) >= MaxReplicaSets {
-				a.truncated = true
+				a.truncated, a.rsCut = true, true
 				return nil
 			}
 			rs := readReplicaSet(&u)
@@ -374,7 +385,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 			p := readPod(&u, since)
 			b.edits.seePod(&u, &p)
 			if len(a.pods) >= MaxPods {
-				a.truncated = true
+				a.truncated, a.podsCut = true, true
 				if !(p.crashLoop || p.oomKilled) {
 					return nil
 				}
@@ -405,6 +416,11 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.ConfigMaps = sectionOf(page.Complete, page.Note, err)
+
+	// Where each read left namespaces out, for the lists' column (column.go).
+	if err := a.findGaps(r, h, cluster, ns, rsList); err != nil {
+		return nil, err
+	}
 
 	var nodes []nodeAdded
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: nodesGVR, Columns: true})
@@ -523,6 +539,9 @@ func (b *builder) ingest(ev event, namespaced bool) {
 	if g == nil {
 		if b.groupsOf[typ] >= MaxGroups {
 			a.truncated = true
+			if typ == "Warning" {
+				a.dropWarning(ev)
+			}
 			return
 		}
 		b.groupsOf[typ]++

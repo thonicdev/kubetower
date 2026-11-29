@@ -286,3 +286,63 @@ export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, un
   [`${base(cluster)}?window=15m`]: EVENTS_LONG_PAGE,
   [`${base(cluster)}?window=3h`]: EVENTS_LONG_PAGE,
 });
+
+/* -------------------------------------------------------------------------- */
+/* The Events column on the Pods and Deployments lists (pods.fixture's rows)  */
+/* -------------------------------------------------------------------------- */
+
+const LEDGER_ROLLOUT: Change = {
+  id: 'rollout/payments/ledger-api/14',
+  kind: 'rollout',
+  objectKind: 'Deployment',
+  namespace: 'payments',
+  name: 'ledger-api',
+  time: at(18),
+  revision: 14,
+  imagesBefore: ['ghcr.io/example/ledger-api:1.14.1'],
+  imagesAfter: ['ghcr.io/example/ledger-api:1.14.2'],
+  referenced: false,
+};
+
+const STOREFRONT_CONFIG: Change = {
+  id: 'config/shop-prod/storefront-config/1',
+  kind: 'config',
+  objectKind: 'ConfigMap',
+  namespace: 'shop-prod',
+  name: 'storefront-config',
+  time: at(6),
+  manager: 'kubectl-edit',
+  referenced: true,
+};
+
+const entry = (warnings: number, change: Change | null) => ({
+  state: 'read' as 'read' | 'unreadable' | 'partial',
+  warnings,
+  lastChange: change,
+  lastChangeAgeSeconds: change === null ? null : Math.round((NOW - Date.parse(change.time)) / 1000),
+});
+
+const column = (kind: string, objects: Record<string, ReturnType<typeof entry>>) => ({
+  kind,
+  generatedAt: new Date(NOW).toISOString(),
+  objects,
+  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  truncated: false,
+  complete: true,
+});
+
+/** `GET /column?kind=` for the Pods and Deployments lists of `pods.fixture.ts`. */
+export const EVENTS_COLUMN_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}column?kind=pods`]: column('pods', {
+    'observability/prometheus-0': entry(0, null),
+    'payments/ledger-api-7d9f8b6c4-x2k9p': entry(12, LEDGER_ROLLOUT),
+    'payments/ledger-api-7d9f8b6c4-qw4tz': entry(3, LEDGER_ROLLOUT),
+    // A namespace whose Events the person may not list: "?", never a 0.
+    'argocd/argocd-application-controller-0': { ...entry(0, null), state: 'unreadable' },
+    'shop-prod/storefront-web-6f8d7c9b5-lm2xr': entry(1, STOREFRONT_CONFIG),
+  }),
+  [`${base(cluster)}column?kind=deployments`]: column('deployments', {
+    'payments/ledger-api': entry(17, LEDGER_ROLLOUT),
+    'shop-prod/storefront-web': entry(1, STOREFRONT_CONFIG),
+  }),
+});
