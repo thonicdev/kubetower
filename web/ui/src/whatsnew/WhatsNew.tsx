@@ -105,7 +105,10 @@ export function useWhatsNew(): {
       );
     },
     // Not kept: it would come back on the next start unannounced, so it comes back now.
-    onError: (error) => setDialog({ ...dialog, closed: undefined, failed: error.message || 'Not saved' }),
+    // Where the preferences never answered, only Infos could have opened it:
+    // it comes back as Infos opened it, or nothing would draw the failure.
+    onError: (error) =>
+      setDialog({ ...dialog, reopened: dialog.reopened || prefs.data === undefined, closed: undefined, failed: error.message || 'Not saved' }),
   });
   const seen = keeps ? prefs.data?.seenVersion : here;
   const close = (): void => {

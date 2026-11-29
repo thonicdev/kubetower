@@ -62,8 +62,9 @@ const (
 
 // The shapes a stamped value may take. Each ends up inside `-ldflags`, which is
 // split on spaces, so anything wider could add a flag. The version is
-// release.yml's tag rule without the `v`, which is also what the console keeps
-// as the release whose What's new was seen (internal/seen): one rule.
+// release.yml's tag rule without the `v`, and without an empty pre-release
+// identifier, which is also what the console keeps as the release whose What's
+// new was seen (internal/seen): one rule.
 var (
 	versionShape = regexp.MustCompile(seen.Pattern)
 	builtShape   = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
