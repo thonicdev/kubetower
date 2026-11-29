@@ -40,10 +40,6 @@ const MaxEdits = 500
 // timeline keeps; like an unreferenced ConfigMap, they explain nothing.
 const MaxUnconcernedEdits = 100
 
-// MaxEditProbes is the most namespaces asked apart, per read, when an
-// all-namespaces read of the pods or the Services was narrowed (editGaps).
-const MaxEditProbes = 50
-
 // MaxTargets is the most workloads a change names in the answer; TargetCount
 // says how many there are.
 const MaxTargets = 20
@@ -192,69 +188,6 @@ type editReads struct {
 	// holders is, by namespace, the selectors to match pods against, by
 	// "<kind>/<name>".
 	holders map[string]map[string]*holder
-	// gapAll and gaps say, per read the workloads come from ("pods",
-	// "services"), that it left out every namespace or these ones.
-	gapAll map[string]bool
-	gaps   map[string]map[string]bool
-}
-
-// gap is whether the read named left the namespace out.
-func (o *editReads) gap(resource, ns string) bool {
-	return o.gapAll[resource] || o.gaps[resource][ns]
-}
-
-// editGaps finds where the pods' and the Services' reads left out a namespace
-// an edit's workloads are looked for in. A read refused, failed, or cut short
-// in one namespace leaves out all of them. An all-namespaces read narrowed
-// to the namespaces the person may list is asked again in each namespace of
-// an edit, for one object: refused there, that namespace is left out.
-func (a *aggregate) editGaps(r *http.Request, h extension.Host, cluster, ns string, o *editReads) error {
-	if o == nil {
-		return nil
-	}
-	o.gapAll, o.gaps = map[string]bool{}, map[string]map[string]bool{}
-	need := map[string]map[string]bool{"pods": {}, "services": {}}
-	for _, e := range o.edits {
-		switch {
-		case e.kind == "Ingress" && len(e.backends) > 0:
-			need["pods"][e.namespace], need["services"][e.namespace] = true, true
-		case e.sel != nil:
-			need["pods"][e.namespace] = true
-		}
-	}
-	for _, s := range []struct {
-		resource string
-		gvr      schema.GroupVersionResource
-		section  Section
-	}{{"pods", podsGVR, a.sources.Pods}, {"services", servicesGVR, a.sources.Services}} {
-		if whole(s.section) || len(need[s.resource]) == 0 {
-			continue
-		}
-		if s.section.State != StateRead || ns != "" {
-			o.gapAll[s.resource] = true
-			continue
-		}
-		names := make([]string, 0, len(need[s.resource]))
-		for n := range need[s.resource] {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		o.gaps[s.resource] = map[string]bool{}
-		for i, n := range names {
-			if i >= MaxEditProbes {
-				o.gaps[s.resource][n] = true
-				continue
-			}
-			_, err := h.List(r, cluster, extension.ListQuery{GVR: s.gvr, Namespace: n, Limit: 1})
-			if err != nil && ends(r, err) {
-				return err
-			}
-			if err != nil {
-				o.gaps[s.resource][n] = true
-			}
-		}
-	}
-	return nil
 }
 
 func (o *editReads) hold(ns, key string, sel labels.Selector) {
@@ -345,6 +278,10 @@ func (a *aggregate) readEdits(r *http.Request, h extension.Host, cluster, ns str
 		}
 		o.edits = append(o.edits, kept...)
 	}
+	a.editNamespaces = map[string]bool{}
+	for _, e := range o.edits {
+		a.editNamespaces[e.namespace] = true
+	}
 	if len(o.edits) > MaxEdits {
 		sort.SliceStable(o.edits, func(i, j int) bool { return o.edits[i].at.After(o.edits[j].at) })
 		o.edits = o.edits[:MaxEdits]
@@ -372,7 +309,9 @@ func (s *Sources) setEdits(kind string, sec Section) {
 func whole(s Section) bool { return s.State == StateRead && s.Complete }
 
 // editChanges is the edits as changes, each with the workloads it concerns;
-// the full list of those is kept in editTargets for the correlation.
+// the full list of those is kept in editTargets for the correlation. Where
+// the pods' read (or, for an Ingress, the Services') left the edit's
+// namespace out (findGaps), its workloads are partial.
 func (a *aggregate) editChanges(o *editReads) []Change {
 	if o == nil {
 		return nil
@@ -406,10 +345,10 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 			for _, b := range e.backends {
 				fromHolder("Service/" + b)
 			}
-			partial = len(e.backends) > 0 && (o.gap("pods", e.namespace) || o.gap("services", e.namespace))
+			partial = len(e.backends) > 0 && (a.gaps["pods"].has(e.namespace) || a.gaps["services"].has(e.namespace))
 		default:
 			fromHolder(e.kind + "/" + e.name)
-			partial = e.sel != nil && o.gap("pods", e.namespace)
+			partial = e.sel != nil && a.gaps["pods"].has(e.namespace)
 		}
 		targets := make([]string, 0, len(set))
 		for t := range set {

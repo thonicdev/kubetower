@@ -28,13 +28,14 @@ type ColumnEntry struct {
 	// it owns (a ReplicaSet's pods; a workload's ReplicaSets and pods).
 	Warnings int `json:"warnings"`
 	// LastChange is the most recent change to the object's workload, the
-	// ConfigMaps it references or the nodes carrying its pods; null when none.
+	// ConfigMaps it references, an edit that concerns it or the nodes
+	// carrying its pods; null when none.
 	LastChange *Change `json:"lastChange"`
 	// LastChangeAgeSeconds is LastChange's age at GeneratedAt; null with it.
 	LastChangeAgeSeconds *int64 `json:"lastChangeAgeSeconds"`
 	// ChangesPartial is true when a read the changes come from (ReplicaSets,
-	// pods, ConfigMaps, nodes) left the namespace out: LastChange may then
-	// miss a more recent one.
+	// pods, ConfigMaps, nodes, the five kinds of edits) left the namespace
+	// out: LastChange may then miss a more recent one.
 	ChangesPartial bool `json:"changesPartial,omitempty"`
 }
 
@@ -100,8 +101,16 @@ func (a *aggregate) ownersMissing(kind, ns string) bool {
 // changesMissing is whether a read the changes come from left ns out.
 func (a *aggregate) changesMissing(ns string) bool {
 	// Nodes are not namespaced: only a refused or failed read leaves them out.
-	return a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
-		a.sources.Nodes.State != StateRead
+	if a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
+		a.sources.Nodes.State != StateRead {
+		return true
+	}
+	for _, k := range editKinds {
+		if a.gaps[k.gvr.Resource].has(ns) {
+			return true
+		}
+	}
+	return false
 }
 
 // rowOf is the row of a kind's list a resolved group counts on, or "".
@@ -222,6 +231,12 @@ func (a *aggregate) column(segment, kind string) Column {
 			keep("config/"+c.Namespace+"/"+c.Name, c)
 		case ChangeNodeAdded, ChangeNodeNotRead:
 			keep("node/"+c.Name, c)
+		case ChangeEdit:
+			// Also on each workload it concerns.
+			keep("workload/"+c.Namespace+"/"+c.ObjectKind+"/"+c.Name, c)
+			for _, t := range a.editTargets[c.ID] {
+				keep("workload/"+t, c)
+			}
 		default:
 			keep("workload/"+c.Namespace+"/"+c.ObjectKind+"/"+c.Name, c)
 		}
@@ -331,6 +346,11 @@ func (a *aggregate) gapSources() []struct {
 		{replicaSets, a.sources.ReplicaSets, a.rsCut},
 		{podsGVR, a.sources.Pods, a.podsCut},
 		{configMapsGVR, a.sources.ConfigMaps, false},
+		{hpaGVR, a.sources.HPAs, false},
+		{pdbGVR, a.sources.PDBs, false},
+		{netpolGVR, a.sources.NetworkPolicies, false},
+		{ingressGVR, a.sources.Ingresses, false},
+		{servicesGVR, a.sources.Services, false},
 	}
 }
 
@@ -346,7 +366,9 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 	var narrowed []schema.GroupVersionResource
 	for _, s := range a.gapSources() {
 		switch {
-		case s.section.State != StateRead || s.cut:
+		case s.section.State != StateRead || s.cut, ns != "" && !s.section.Complete:
+			// A read of one namespace that came back short was cut, not
+			// narrowed: it left that namespace out.
 			a.gaps[s.gvr.Resource] = gap{all: true}
 		case ns == "" && !s.section.Complete:
 			narrowed = append(narrowed, s.gvr)
@@ -366,6 +388,9 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		if g.Namespace != "" {
 			seen[g.Namespace] = true
 		}
+	}
+	for n := range a.editNamespaces {
+		seen[n] = true
 	}
 	names := make([]string, 0, len(seen))
 	for n := range seen {

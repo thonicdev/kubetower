@@ -265,8 +265,10 @@ type aggregate struct {
 	// revisions were read.
 	revisionOwners map[string]bool
 	// editTargets is, by change ID, every workload an edit concerns, by
-	// workloadKey.
-	editTargets map[string][]string
+	// workloadKey; editNamespaces the namespaces of the edits, which
+	// findGaps asks about too.
+	editTargets    map[string][]string
+	editNamespaces map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.
 	warnings, failedScheduling int
@@ -397,9 +399,6 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.Pods = sectionOf(page.Complete, page.Note, err)
-	if err := a.editGaps(r, h, cluster, ns, b.edits); err != nil {
-		return nil, err
-	}
 
 	var configs []configChange
 	cutoff := since.Add(-correlationWindow)

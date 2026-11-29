@@ -1,13 +1,10 @@
 package events
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
-
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -247,37 +244,6 @@ func TestAnIngressWhoseServicesAreRefusedSaysItsWorkloadsArePartial(t *testing.T
 	}
 }
 
-// refusedIn is a person who may list everything but resource in ns: the
-// all-namespaces list of it comes back narrowed, without ns, and a list of it
-// in ns is refused.
-type refusedIn struct {
-	*fakeHost
-	resource, ns string
-}
-
-func (h refusedIn) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
-	if q.GVR.Resource != h.resource {
-		return h.fakeHost.List(r, cluster, q)
-	}
-	if q.Namespace == h.ns {
-		return extension.Page{}, fmt.Errorf("%w: you may not list %s in %s", extension.ErrDenied, h.resource, h.ns)
-	}
-	if q.Namespace == "" && q.Each != nil {
-		each := q.Each
-		q.Each = func(u unstructured.Unstructured) error {
-			if u.GetNamespace() == h.ns {
-				return nil
-			}
-			return each(u)
-		}
-	}
-	page, err := h.fakeHost.List(r, cluster, q)
-	if q.Namespace == "" {
-		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
-	}
-	return page, err
-}
-
 func TestASelectorEditOverRefusedOrNarrowedPodsSaysItsWorkloadsArePartial(t *testing.T) {
 	editAt := testNow.Add(-20 * time.Minute)
 	for _, k := range editKindCases {
@@ -288,16 +254,15 @@ func TestASelectorEditOverRefusedOrNarrowedPodsSaysItsWorkloadsArePartial(t *tes
 			t.Run(k.kind+"/"+how, func(t *testing.T) {
 				h := editCluster(t, editAt.Add(5*time.Minute))
 				k.add(h, editAt)
-				var host extension.Host = h
 				switch how {
 				case "denied":
 					h.denied["pods"] = true
 				case "refused in shop":
-					host = refusedIn{h, "pods", "shop"}
+					h.allowedFor = map[string][]string{"pods": {"other"}}
 				default:
 					h.allowed = []string{"shop"}
 				}
-				r := page(t, newExt(), host, "/")
+				r := page(t, newExt(), h, "/")
 				ch := changeOf(r, editID(k.kind, editAt))
 				if ch == nil {
 					t.Fatalf("no edit: %+v", r.Changes)
@@ -318,7 +283,8 @@ func TestASelectorEditOverRefusedOrNarrowedPodsSaysItsWorkloadsArePartial(t *tes
 	// An Ingress whose Services may not be listed in its namespace.
 	h := editCluster(t, editAt.Add(5*time.Minute))
 	editKindCases[3].add(h, editAt)
-	r := page(t, newExt(), refusedIn{h, "services", "shop"}, "/")
+	h.allowedFor = map[string][]string{"services": {"other"}}
+	r := page(t, newExt(), h, "/")
 	if ch := changeOf(r, editID("Ingress", editAt)); ch == nil || !ch.TargetsPartial || len(ch.Targets) != 0 {
 		t.Errorf("an Ingress whose Services are refused in its namespace: %+v", ch)
 	}
@@ -427,5 +393,76 @@ func TestAnEditOlderThanTheWindowOrOnlyAStatusWriteIsNoChange(t *testing.T) {
 		if c.Kind == ChangeEdit {
 			t.Errorf("no edit is in the window: %+v", c)
 		}
+	}
+}
+
+// cutShort is a host whose list of resource comes back cut short, whatever
+// the namespace asked.
+type cutShort struct {
+	*fakeHost
+	resource string
+}
+
+func (h cutShort) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	page, err := h.fakeHost.List(r, cluster, q)
+	if q.GVR.Resource == h.resource && q.Limit == 0 {
+		page.Complete, page.Note = false, "Cut short."
+	}
+	return page, err
+}
+
+func TestAnEditOverPodsCutShortInItsNamespaceSaysItsWorkloadsArePartial(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("services", serviceDoc("shop", "web", map[string]any{"app": "web"}, editAt))
+	r := page(t, newExt(), cutShort{h, "pods"}, "/?namespace=shop")
+	if ch := changeOf(r, editID("Service", editAt)); ch == nil || !ch.TargetsPartial {
+		t.Errorf("the pods of shop were cut short: %+v", ch)
+	}
+}
+
+func TestTheColumnGivesAWorkloadTheEditThatConcernsIt(t *testing.T) {
+	editAt := testNow.Add(-10 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("horizontalpodautoscalers", hpaDoc("shop", "web", "Deployment", "web", editAt))
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=deployments", ""))
+	if d := col.Objects["shop/web"]; d.LastChange == nil || d.LastChange.ID != editID("HorizontalPodAutoscaler", editAt) || d.ChangesPartial {
+		t.Errorf("shop/web: %+v", d)
+	}
+	if d := col.Objects["shop/api"]; d.LastChange != nil {
+		t.Errorf("shop/api is not the autoscaler's target: %+v", d.LastChange)
+	}
+	pods := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	if d := pods.Objects["shop/web-5d8f-x2k9p"]; d.LastChange == nil || d.LastChange.Kind != ChangeEdit {
+		t.Errorf("web's pod: %+v", d.LastChange)
+	}
+}
+
+func TestTheColumnSaysItsChangesArePartialWhereAnEditReadLeftTheNamespaceOut(t *testing.T) {
+	for _, k := range editKindCases {
+		t.Run(k.kind, func(t *testing.T) {
+			h := editCluster(t, testNow.Add(-5*time.Minute))
+			h.add("replicasets", replicaSetDoc("other", "web-1a2b", "web", 1, testNow.Add(-72*time.Hour), "web:1"))
+			h.add("pods", podDoc("other", "web-1a2b-zzzzz", "web-1a2b", "node-a", nil))
+			h.allowedFor = map[string][]string{k.resource: {"other"}}
+			col := decode[Column](t, serve(t, newExt(), h, "/column?kind=deployments", ""))
+			if !col.Objects["shop/web"].ChangesPartial || col.Objects["other/web"].ChangesPartial {
+				t.Errorf("%s refused in shop: shop/web %+v, other/web %+v", k.resource, col.Objects["shop/web"], col.Objects["other/web"])
+			}
+		})
+	}
+}
+
+func TestAnEditInANamespaceNothingElseShowsIsAskedAbout(t *testing.T) {
+	// The person may list pods in shop only: edge, where the Service was
+	// edited, holds nothing else they can see.
+	editAt := testNow.Add(-20 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("services", serviceDoc("edge", "gateway", map[string]any{"app": "gateway"}, editAt))
+	h.add("pods", podDoc("edge", "gateway-0", "", "node-a", labelled("app", "gateway")))
+	h.allowedFor = map[string][]string{"pods": {"shop"}}
+	r := page(t, newExt(), h, "/")
+	if ch := changeOf(r, "edit/edge/Service/gateway/"+itoa(editAt.Unix())); ch == nil || !ch.TargetsPartial || !ch.Referenced {
+		t.Errorf("edge's pods were never read: %+v", ch)
 	}
 }
