@@ -512,7 +512,7 @@ export function resetMenuMode(): void {
   the layout suite measures the drawer and the lists at.
 */
 
-/** Below 1000px: the width under which the kinds column folds (#318, #263). */
+/** Below 1000px: the width under which the kinds column folds. */
 export const NARROW_QUERY = '(max-width: 999.98px)';
 
 let narrowOpen = false;

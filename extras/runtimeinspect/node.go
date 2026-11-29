@@ -36,10 +36,13 @@ import (
 //
 //   - a heap snapshot (`HeapProfiler.takeHeapSnapshot`), confirmed: it stops
 //     the process while it is written and can double its memory;
-//   - a CPU profile (`Profiler.start`, `Profiler.stop`) of 10, 30 or 60 s;
+//   - a CPU profile (`Profiler.start`, `Profiler.stop`) of 10, 30 or 60 s,
+//     copied to the response as it is read;
 //   - the diagnostic report (`process.report.getReport()` through
-//     `Runtime.evaluate` of a fixed expression), its secret-looking
-//     environment values masked.
+//     `Runtime.evaluate` of a fixed expression), at most 32 MiB, its
+//     secret-looking environment values masked.
+//
+// What the console holds of those messages is bounded (nodebudget.go).
 //
 // No expression comes from the client.
 
@@ -366,6 +369,9 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 type cdp struct {
 	conn *websocket.Conn
 	next int
+	// held is what the answers read so far took from nodeBudget, given
+	// back on close.
+	held []*counted
 }
 
 // cdpMessage is a command's answer or an event.
@@ -378,10 +384,6 @@ type cdpMessage struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
-
-// cdpReadLimit bounds one message: a CPU profile or a report. A variable
-// for the tests, as are the limits below.
-var cdpReadLimit int64 = 256 << 20
 
 // inspectorListLimit bounds the inspector's /json/list.
 var inspectorListLimit int64 = 1 << 20
@@ -413,11 +415,17 @@ func dialInspector(ctx context.Context, tunnel extension.Tunnel) (*cdp, error) {
 	return &cdp{conn: conn}, nil
 }
 
-func (c *cdp) close() { _ = c.conn.Close() }
+func (c *cdp) close() {
+	_ = c.conn.Close()
+	for _, h := range c.held {
+		h.release()
+	}
+	c.held = nil
+}
 
-// call sends method and waits for its answer, handing every event that
-// arrives meanwhile to onEvent.
-func (c *cdp) call(ctx context.Context, method string, params any, onEvent func(cdpMessage) error) (json.RawMessage, error) {
+// call sends method and reads its answer with read: held (the answer whole)
+// or streamed (one field of it, copied out as it is read).
+func (c *cdp) call(ctx context.Context, method string, params any, read answerReader) (json.RawMessage, error) {
 	c.next++
 	id := c.next
 	if deadline, ok := ctx.Deadline(); ok {
@@ -434,19 +442,35 @@ func (c *cdp) call(ctx context.Context, method string, params any, onEvent func(
 	if err := c.conn.WriteJSON(map[string]any{"id": id, "method": method, "params": params}); err != nil {
 		return nil, err
 	}
-	for {
-		var m cdpMessage
-		if err := c.conn.ReadJSON(&m); err != nil {
-			return nil, err
-		}
-		if m.ID == id {
-			if m.Error != nil {
-				return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
+	return read(c, id, method)
+}
+
+// answerReader reads the answer to the command id.
+type answerReader func(c *cdp, id int, method string) (json.RawMessage, error)
+
+// held reads the answer whole, handing every event that arrives meanwhile to
+// onEvent.
+func held(onEvent func(cdpMessage) error) answerReader {
+	return func(c *cdp, id int, method string) (json.RawMessage, error) {
+		for {
+			var m cdpMessage
+			in, err := c.readHeld(&m)
+			if err != nil {
+				return nil, err
 			}
-			return m.Result, nil
-		}
-		if m.Method != "" && onEvent != nil {
-			if err := onEvent(m); err != nil {
+			if m.ID == id {
+				// The answer is the caller's to use until the session closes.
+				c.held = append(c.held, in)
+				if m.Error != nil {
+					return nil, fmt.Errorf("%s: %s", method, m.Error.Message)
+				}
+				return m.Result, nil
+			}
+			if m.Method != "" && onEvent != nil {
+				err = onEvent(m)
+			}
+			in.release()
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -456,8 +480,12 @@ func (c *cdp) call(ctx context.Context, method string, params any, onEvent func(
 // The reads, by the route's last segment.
 var nodeReads = map[string]bool{"heapsnapshot": true, "profile": true, "report": true}
 
-// nodeProfileSeconds are the CPU profile's durations.
-var nodeProfileSeconds = []int{10, 30, 60}
+// nodeProfileSeconds are the CPU profile's durations, in nodeProfileSecond
+// (a second; shorter in the tests).
+var (
+	nodeProfileSeconds = []int{10, 30, 60}
+	nodeProfileSecond  = time.Second
+)
 
 var (
 	// nodeSnapshotLimit is the most bytes a heap snapshot download carries.
@@ -541,7 +569,7 @@ func attachment(w http.ResponseWriter, filename string) {
 func nodeSnapshot(ctx context.Context, w http.ResponseWriter, session *cdp, filename string) {
 	written := int64(0)
 	_, err := session.call(ctx, "HeapProfiler.takeHeapSnapshot", map[string]any{"reportProgress": false},
-		func(m cdpMessage) error {
+		held(func(m cdpMessage) error {
 			if m.Method != "HeapProfiler.addHeapSnapshotChunk" {
 				return nil
 			}
@@ -563,11 +591,12 @@ func nodeSnapshot(ctx context.Context, w http.ResponseWriter, session *cdp, file
 			n, err := io.WriteString(w, p.Chunk)
 			written += int64(n)
 			return err
-		})
+		}))
 	switch {
 	case err == nil && written > 0:
 	case err == nil:
 		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The heap snapshot came back empty.", nil)
+	case written == 0 && messageRefused(w, "A heap snapshot chunk", cdpReadLimit, err):
 	case written == 0:
 		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The heap snapshot could not be taken.", err)
 	default:
@@ -577,7 +606,7 @@ func nodeSnapshot(ctx context.Context, w http.ResponseWriter, session *cdp, file
 
 func nodeProfile(ctx context.Context, w http.ResponseWriter, session *cdp, seconds int, filename string) {
 	for _, method := range []string{"Profiler.enable", "Profiler.start"} {
-		if _, err := session.call(ctx, method, map[string]any{}, nil); err != nil {
+		if _, err := session.call(ctx, method, map[string]any{}, held(nil)); err != nil {
 			writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The CPU profile could not be started.", err)
 			return
 		}
@@ -585,22 +614,26 @@ func nodeProfile(ctx context.Context, w http.ResponseWriter, session *cdp, secon
 	select {
 	case <-ctx.Done():
 		return
-	case <-time.After(time.Duration(seconds) * time.Second):
+	case <-time.After(time.Duration(seconds) * nodeProfileSecond):
 	}
-	result, err := session.call(ctx, "Profiler.stop", map[string]any{}, nil)
-	if err != nil {
+	// The profile is copied to the response as it is read, never held: a
+	// failure before its first byte is a problem, past it the response is
+	// ended broken, as a cut heap snapshot's is.
+	var written int64
+	_, err := session.call(ctx, "Profiler.stop", map[string]any{}, streamed("profile", func() io.Writer {
+		attachment(w, filename)
+		return w
+	}, &written))
+	switch {
+	case err == nil && written > 0:
+	case written > 0:
+		panic(http.ErrAbortHandler)
+	case err == nil:
+		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The CPU profile came back empty.", nil)
+	case messageRefused(w, "The CPU profile", nodeProfileLimit, err):
+	default:
 		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The CPU profile could not be read.", err)
-		return
 	}
-	var stopped struct {
-		Profile json.RawMessage `json:"profile"`
-	}
-	if err := json.Unmarshal(result, &stopped); err != nil || len(stopped.Profile) == 0 {
-		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The CPU profile came back empty.", err)
-		return
-	}
-	attachment(w, filename)
-	_, _ = w.Write(stopped.Profile)
 }
 
 // nodeReportAnswer is the diagnostic report, its environment masked.
@@ -612,7 +645,10 @@ type nodeReportAnswer struct {
 }
 
 func nodeReport(ctx context.Context, w http.ResponseWriter, session *cdp) {
-	result, err := session.call(ctx, "Runtime.evaluate", map[string]any{"expression": nodeReportExpression, "returnByValue": true}, nil)
+	result, err := session.call(ctx, "Runtime.evaluate", map[string]any{"expression": nodeReportExpression, "returnByValue": true}, held(nil))
+	if messageRefused(w, "The diagnostic report", cdpReadLimit, err) {
+		return
+	}
 	if err != nil {
 		writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The diagnostic report could not be read.", err)
 		return

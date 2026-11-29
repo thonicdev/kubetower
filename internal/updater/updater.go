@@ -1014,7 +1014,7 @@ type settings struct {
 	// ManualVersion is the release found with a folder that cannot be
 	// written, and ManualFolder where its verified file waits: kept so the
 	// next start says so again rather than downloading it once more at every
-	// start (#178, C37.5), until a person downloads again.
+	// start (#178), until a person downloads again.
 	ManualVersion string `json:"manualVersion,omitempty"`
 	ManualFolder  string `json:"manualFolder,omitempty"`
 }

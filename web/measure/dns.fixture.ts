@@ -97,3 +97,16 @@ export const DNS_REFUSED = {
   body: { code: 'list_forbidden', message: 'The cluster says you may not list the CoreDNS pods, so nothing about DNS can be shown.' },
 };
 export const DNS_FAILED = { status: 502, body: { code: 'read_failed', message: 'The DNS figures could not be read.' } };
+
+/** No Prometheus for the cluster, CoreDNS's pods found: the Pods list says so on each of them. */
+export const DNS_NO_PROMETHEUS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => {
+  const none = (span: Span): Stats => ({
+    state: 'no-prometheus',
+    span,
+    namespace: 'kube-system',
+    detail: 'No Prometheus was found for this cluster',
+    pods: ['4kx2m', '9tq7w', 'm2bzr'].map((tail) => ({ pod: `coredns-7d9f8b6c5d-${tail}`, figures: null })),
+    upstreams: [],
+  });
+  return { [`${base(cluster)}stats?span=15m`]: none('15m'), [`${base(cluster)}stats?span=1h`]: none('1h'), [`${base(cluster)}stats?span=6h`]: none('6h') };
+};

@@ -225,6 +225,11 @@ func build(got extension.DNS, span extension.DNSSpan) View {
 	v := View{State: string(got.State), Detail: textutil.FirstLineN(got.Detail, 300), Span: string(span),
 		Namespace: got.Namespace, Pods: []Pod{}, Upstreams: []Upstream{}}
 	if got.State != extension.WindowRead {
+		// The pods found, without figures: a list says why they have none.
+		for _, p := range got.Pods {
+			v.Pods = append(v.Pods, Pod{Pod: p.Pod, Node: p.Node})
+		}
+		sort.Slice(v.Pods, func(i, j int) bool { return v.Pods[i].Pod < v.Pods[j].Pod })
 		return v
 	}
 	v.Version, v.Partial = got.Version, textutil.FirstLineN(got.Partial, 300)

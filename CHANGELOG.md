@@ -28,6 +28,20 @@ dialog draws it first, as a New extra line.
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **An AWS SSO profile keeps its session on a host that cannot link it.**
+  Whether a cluster's private AWS home needs the shared SSO token cache is
+  read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
+  existing. On a Windows host without the symlink privilege, an SSO profile
+  that has never signed in keeps the shared cache, so its first
+  `aws sso login` is seen without a restart; a profile without SSO still gets
+  its own credential cache. A link that cannot be made is logged once per
+  cluster, two clusters linked at once no longer leave a dangling link, and
+  `aws.cmd` is recognised as the AWS CLI. Per-cluster AWS homes untouched for
+  a week, those of 0.1.x GKE and AKS contexts included, are removed at
+  start-up while no other console is running (#174).
+- **golang.org/x/crypto 0.59.0.** The cryptography module moves past
+  GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
+  `openpgp` package, which KubeTower does not use (#201).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 

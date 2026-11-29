@@ -1,6 +1,7 @@
 import { Pending as Waiting, type Extension } from '@kubetower/ui';
 
 import { about } from './about';
+import { qpsCells, servfailCells } from './columns';
 import { KEY } from './data';
 import { dnsLine, isCoreDNS } from './panel';
 
@@ -26,4 +27,9 @@ export const dns: Extension = {
   ],
   // One read when the panel opens, at 15 minutes; only on CoreDNS's Service and pods.
   shortcuts: [{ key: 'line', kinds: ['services', 'pods'], when: isCoreDNS, resolve: dnsLine }],
+  // On the Pods list, an answer only on CoreDNS's pods; one read of `stats` for both.
+  columns: [
+    { key: 'qps', label: 'QPS', kinds: ['pods'], cells: qpsCells },
+    { key: 'servfail', label: 'SERVFAIL %', kinds: ['pods'], cells: servfailCells },
+  ],
 };

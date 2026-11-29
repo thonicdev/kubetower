@@ -43,7 +43,7 @@ export function clusterPath(name: string): string {
  * The canonical address for one that names a cluster in another spelling, or
  * `undefined` when the address is already canonical or cannot be made so.
  *
- * **Why it exists.** Before #94 the rail and a node's Pods link wrote
+ * **Why it exists.** Before the first release the rail and a node's Pods link wrote
  * `encodeURIComponent(name)`, and the server's menu wrote the Headlamp form
  * (`/` as `--`, a space as `__`). Bookmarks and history hold both. The server
  * still resolves them (`Manager.Resolve`), but `NavLink` compares the address
@@ -125,7 +125,7 @@ function splitClusterPath(pathname: string): { raw: string; rest: string } | und
   return { raw: match[1] ?? '', rest: match[2] ?? '' };
 }
 
-/** `cluster.MakeDNSFriendly`, which the server's menu wrote until #94. */
+/** `cluster.MakeDNSFriendly`, which the server's menu wrote before the first release. */
 function headlampForm(name: string): string {
   return name.replaceAll('/', '--').replaceAll(' ', '__');
 }

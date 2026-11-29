@@ -117,10 +117,16 @@ func TestStatsAnswersFiguresAbsentAsNull(t *testing.T) {
 
 func TestStatsStatesCarryNoFigures(t *testing.T) {
 	for _, state := range []extension.WindowState{extension.WindowNoPrometheus, extension.WindowUnreadable, extension.WindowEmpty} {
-		h := &fakeHost{answer: extension.DNS{State: state, Detail: "why"}}
+		h := &fakeHost{answer: extension.DNS{State: state, Detail: "why", Namespace: "kube-system",
+			Pods: []extension.DNSPod{{Pod: "coredns-b", Node: "n2"}, {Pod: "coredns-a", Node: "n1"}}}}
 		_, v := get(t, h, "")
-		if v.State != string(state) || v.Detail != "why" || v.Now != nil || v.Series != nil || len(v.Pods) != 0 {
+		if v.State != string(state) || v.Detail != "why" || v.Now != nil || v.Series != nil {
 			t.Errorf("%s: %+v", state, v)
+		}
+		// The pods found are named, sorted, without figures: a list says why.
+		if len(v.Pods) != 2 || v.Pods[0].Pod != "coredns-a" || v.Pods[1].Pod != "coredns-b" ||
+			v.Pods[0].Figures != nil || v.Pods[1].Figures != nil {
+			t.Errorf("%s: pods = %+v", state, v.Pods)
 		}
 		if h.spans[0] != DefaultSpan {
 			t.Errorf("default span = %v", h.spans)

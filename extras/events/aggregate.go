@@ -219,7 +219,7 @@ type scalingEvent struct {
 	message                   string
 }
 
-// aggregate is everything one request computes, kept 15 s by the cache.
+// aggregate is everything one request computes, kept 45 s by the cache.
 type aggregate struct {
 	cluster, namespace, window string
 	windowDur                  time.Duration
@@ -252,13 +252,9 @@ type aggregate struct {
 
 // aggregateFor is the cached aggregate for the person on r.
 func (e *Events) aggregateFor(r *http.Request, h extension.Host, cluster, ns, window string, d time.Duration) (*aggregate, error) {
-	key, ok := personKey(r)
-	build := func() (*aggregate, error) { return e.build(r, h, cluster, ns, window, d) }
-	if !ok {
-		// Nobody to key on: a read is made, and never shared.
-		return build()
-	}
-	return e.cache.get(cacheKey{person: key, cluster: cluster, namespace: ns, window: window}, e.now(), build)
+	return e.cache.Read(r, cluster, scope(ns, window), func() (*aggregate, error) {
+		return e.build(r, h, cluster, ns, window, d)
+	})
 }
 
 // build reads the cluster and aggregates it.

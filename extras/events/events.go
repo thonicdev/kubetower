@@ -42,8 +42,9 @@
 // Events, ReplicaSets, pods and ConfigMaps are walked page by page
 // (ListQuery.Each) and only what is aggregated is kept: never a raw Event, a
 // pod's body or a ConfigMap's data. The aggregate of a (person, cluster,
-// namespace, window) is held for fifteen seconds, 32 of them at most, so the
-// page, the tab and the panel lines open together read the cluster once
+// namespace, window) is held for 45 seconds, 32 of them at most, and
+// concurrent requests for it share one read, so the page, the tab and the
+// panel lines open together, and the page's poll, read the cluster once
 // (cache.go). Its size is capped (limits in aggregate.go) and an answer cut
 // short says `truncated`.
 package events
@@ -86,11 +87,15 @@ var (
 // Events is the extension `cmd/kubetower` registers.
 type Events struct {
 	now   func() time.Time
-	cache *cache
+	cache *extension.ReadCache[*aggregate]
 }
 
 // New is the constructor `cmd/kubetower` calls.
-func New() *Events { return &Events{now: time.Now, cache: newCache(CacheEntries, CacheTTL)} }
+func New() *Events {
+	e := &Events{now: time.Now}
+	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() })
+	return e
+}
 
 func (*Events) Key() string      { return Key }
 func (*Events) Label() string    { return Label }

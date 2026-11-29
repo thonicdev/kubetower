@@ -115,7 +115,7 @@ const moveAttempts = 10
 func swapScript(pid int, next, exe string, args []string, log string, restart bool) string {
 	// The move is tried moveAttempts times, half a second apart: just after
 	// KubeTower exits, an antivirus or the indexer may still hold the old
-	// executable (#178, C14.4).
+	// executable (#178).
 	return psLog(log) + fmt.Sprintf("L %s; Wait-Process -Id %d -ErrorAction SilentlyContinue; "+
 		"L %s; $moved = $false; for ($try = 1; $try -le %d -and -not $moved; $try++) { "+
 		"try { Move-Item -LiteralPath %s -Destination %s -Force -ErrorAction Stop; $moved = $true; L 'moved' } "+
