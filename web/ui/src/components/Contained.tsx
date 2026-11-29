@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { describeError } from '../router/RouteError';
+import { CloseButton } from './CloseButton';
 
 /**
  * A boundary around one part the console does not control or does not need to
@@ -11,9 +12,14 @@ import { describeError } from '../router/RouteError';
  *
  * Keyed by its caller where the content changes identity (another object,
  * another tab), so a failure does not follow the person to the next one.
+ *
+ * `onClose` where what failed held its own way out: the drawer's × is in the
+ * object view it draws, so a drawer that failed had none, and on a phone,
+ * where the drawer is a sheet over the list, Escape is no answer (#223). The
+ * line then carries the console's ×, at the size it has everywhere else.
  */
 export class Contained extends Component<
-  { what: string; quiet?: boolean; resetKey?: unknown; children?: ReactNode },
+  { what: string; quiet?: boolean; resetKey?: unknown; onClose?: () => void; children?: ReactNode },
   { error: unknown; failed: boolean }
 > {
   override state = { error: undefined as unknown, failed: false };
@@ -35,10 +41,18 @@ export class Contained extends Component<
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     if (this.props.quiet === true) return null;
-    return (
-      <p role="alert" data-contained-failed={this.props.what} className="p-2 text-sm text-bad" title={describeError(this.state.error)}>
-        {this.props.what} failed to render.
+    const { what, onClose } = this.props;
+    const line = (
+      <p role="alert" data-contained-failed={what} className={`p-2 text-sm text-bad${onClose === undefined ? '' : ' min-w-0 flex-1'}`} title={describeError(this.state.error)}>
+        {what} failed to render.
       </p>
+    );
+    if (onClose === undefined) return line;
+    return (
+      <div className="flex items-center gap-2 py-1 pr-2">
+        {line}
+        <CloseButton onClick={onClose} escape />
+      </div>
     );
   }
 }

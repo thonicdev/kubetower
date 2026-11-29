@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Contained } from './Contained';
@@ -45,5 +45,42 @@ describe('Contained', () => {
       </Contained>,
     );
     expect(screen.getByText('the tab')).toBeDefined();
+  });
+
+  it('draws the next subject after a failure, once its reset key changes', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { rerender } = render(
+      <Contained what="This panel" resetKey="one">
+        <Broken />
+      </Contained>,
+    );
+    expect(screen.getByRole('alert').textContent).toBe('This panel failed to render.');
+    rerender(
+      <Contained what="This panel" resetKey="two">
+        <p>the next one</p>
+      </Contained>,
+    );
+    expect(screen.getByText('the next one')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('carries a × where it is given a way to close what failed, and none otherwise', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <Contained what="This panel" onClose={onClose}>
+        <Broken />
+      </Contained>,
+    );
+    expect(screen.getByRole('alert').textContent).toBe('This panel failed to render.');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    render(
+      <Contained what="Argo CD">
+        <Broken />
+      </Contained>,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

@@ -125,9 +125,11 @@ export function Drawer(): ReactNode {
       {drawer === null ? null : <DrawerGrip chosen={chosen} onDrag={setDragged} />}
       {/* Beside the page and outside its route's boundary: what the drawer
           draws failing must not take the Shell, the dock and its terminals with
-          it (#202). Reset by each drawer opened. */}
+          it (#202). Reset by each drawer opened. Its failure line carries the
+          × the failed view held, so a sheet on a phone can still be closed
+          (#223). */}
       {drawer === null ? null : (
-        <Contained what="This panel" resetKey={drawer}>
+        <Contained what="This panel" resetKey={drawer} onClose={closeDrawer}>
           {drawer}
         </Contained>
       )}
