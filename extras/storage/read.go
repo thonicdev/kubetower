@@ -443,13 +443,14 @@ func tally(a *Answer, claims []Claim, volumes []Volume, classes []Class) {
 	n.Orphans = n.OrphanClaims + n.OrphanVolumes + n.OrphanClasses
 }
 
-// readPods reads the pods in scope, one page at a time, keeping only those
+// readPods reads the pods in scope, one page at a time and at most listLimit
+// of them, keeping only those
 // that mount a claim: a `persistentVolumeClaim` volume, or a generic ephemeral
 // volume, whose claim Kubernetes names `<pod>-<volume>`. mountsKnown is false
 // when they could not all be read: then no claim is called unmounted.
 func readPods(r *http.Request, h extension.Host, cluster, ns string, a *Answer, incomplete func(string, string)) (map[string]podInfo, bool) {
 	pods := map[string]podInfo{}
-	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, Each: func(o unstructured.Unstructured) error {
+	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, Limit: listLimit, Each: func(o unstructured.Unstructured) error {
 		var p corev1.Pod
 		if runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, &p) != nil {
 			return nil
@@ -507,12 +508,13 @@ func workloadOf(p *corev1.Pod) *Workload {
 	return nil
 }
 
-// readSets reads the StatefulSets in scope, by namespace. known is false when
+// readSets reads the StatefulSets in scope, by namespace, at most listLimit of
+// them. known is false when
 // they could not all be read: then no claim is called the claim of a gone
 // StatefulSet.
 func readSets(r *http.Request, h extension.Host, cluster, ns string, incomplete func(string, string)) (map[string][]set, bool) {
 	sets := map[string][]set{}
-	page, err := h.List(r, cluster, extension.ListQuery{GVR: setsGVR, Namespace: ns, Each: func(o unstructured.Unstructured) error {
+	page, err := h.List(r, cluster, extension.ListQuery{GVR: setsGVR, Namespace: ns, Limit: listLimit, Each: func(o unstructured.Unstructured) error {
 		s := set{name: o.GetName()}
 		templates, _, _ := unstructured.NestedSlice(o.Object, "spec", "volumeClaimTemplates")
 		for _, t := range templates {

@@ -10,7 +10,12 @@
 // StorageClasses, Pods, StatefulSets and the snapshot kinds, `Definitions` to
 // tell a snapshot kind that is not installed from one that cannot be read, and
 // `Usage` for the kubelets' volume figures (`stats/summary` through the node
-// proxy). No Secret is read. The page holds no cache and starts no goroutine.
+// proxy). No Secret is read. The page starts no goroutine.
+//
+// What one read comes to is held for CacheTTL, per cluster, person and
+// namespace (extension.ReadCache): the Overview's tile, the page and the
+// claim and pod tabs, and every viewer polling them, make one read of the
+// cluster per time to live, never served to another person.
 //
 // Absent and unreadable stay two answers wherever both can happen: the
 // snapshot kinds not installed against installed and refused, and a claim no
@@ -19,6 +24,7 @@ package storage
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -27,12 +33,32 @@ import (
 // the per-cluster switch is stored under.
 const Key = "storage"
 
-// Storage is the extension `cmd/kubetower` registers. It holds nothing between
-// requests.
-type Storage struct{}
+// Storage is the extension `cmd/kubetower` registers. Between requests it
+// holds its reads, for CacheTTL.
+type Storage struct {
+	cache *extension.ReadCache[*reading]
+}
+
+// The cache: how long one read is served, and how many are held.
+const (
+	CacheTTL     = 60 * time.Second
+	CacheEntries = 32
+)
 
 // New is the constructor `cmd/kubetower` calls.
-func New() Storage { return Storage{} }
+func New() Storage {
+	return Storage{cache: extension.NewReadCache[*reading](CacheEntries, CacheTTL, func() time.Time { return now() })}
+}
+
+// read is the reading of ns in cluster for the person behind r: the one held
+// while fresh, the one another request is making, or read now. A Storage
+// with no cache (the zero value) reads every time.
+func (s Storage) read(r *http.Request, h extension.Host, cluster, ns string) (*reading, error) {
+	if s.cache == nil {
+		return read(r, h, cluster, ns, now())
+	}
+	return s.cache.Read(r, cluster, ns, func() (*reading, error) { return read(r, h, cluster, ns, now()) })
+}
 
 func (Storage) Key() string   { return Key }
 func (Storage) Label() string { return "Storage Inspector" }
@@ -53,12 +79,12 @@ func (Storage) Needs() string {
 func (Storage) Legacy() []string { return nil }
 
 // Routes are reads only, so every one is a GET.
-func (Storage) Routes(h extension.Host) []extension.Route {
+func (s Storage) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
-		{Method: http.MethodGet, Pattern: "/{$}", Handler: overviewHandler(h)},
+		{Method: http.MethodGet, Pattern: "/{$}", Handler: s.overviewHandler(h)},
 		// The Storage tab in a PersistentVolumeClaim's panel.
-		{Method: http.MethodGet, Pattern: "/claim/{namespace}/{name}", Handler: claimHandler(h)},
+		{Method: http.MethodGet, Pattern: "/claim/{namespace}/{name}", Handler: s.claimHandler(h)},
 		// The Storage tab in a Pod's panel: the claims it mounts.
-		{Method: http.MethodGet, Pattern: "/pod/{namespace}/{name}", Handler: podHandler(h)},
+		{Method: http.MethodGet, Pattern: "/pod/{namespace}/{name}", Handler: s.podHandler(h)},
 	}
 }
