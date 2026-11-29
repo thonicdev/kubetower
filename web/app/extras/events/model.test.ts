@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Cause, Change, ObjectGroup } from './data';
+import { approx } from './parts';
 import {
   BINS,
   NODE_GAP_MS,
@@ -108,6 +109,19 @@ describe('cells', () => {
     spread(across, NOW - 2 * MIN, NOW + 3 * MIN, 10, AXIS);
     expect(across.reduce((a, b) => a + b, 0)).toBeCloseTo(10);
     expect(across.slice(0, BINS - 2).every((v) => v === 0)).toBe(true);
+  });
+
+  it('says a whole share as a whole number, though floating point split it (#183)', () => {
+    // 20 Events over two cells of an axis whose cell is no whole number of milliseconds.
+    const axis: Axis = { start: 0, end: 3_599_999 };
+    const step = axis.end / BINS;
+    const bins = Array.from({ length: BINS }, () => 0);
+    spread(bins, step, step * 3, 20, axis);
+    const drawn = bins.filter((v) => v > 0);
+    expect(drawn.some((v) => !Number.isInteger(v)), 'the case no longer arises: pick another axis').toBe(true);
+    expect(drawn.map(approx)).toEqual(['10', '10']);
+    // A real fraction keeps its sign.
+    expect([approx(9.5), approx(0.4), approx(37.2)]).toEqual(['≈ 10', '<1', '≈ 37']);
   });
 
   it('takes the largest of a hundred thousand cells without spreading them as arguments', () => {
