@@ -254,10 +254,8 @@ func (a *aggregate) column(segment, kind string) Column {
 			wk, wn = kind, name
 		}
 		best := newest["workload/"+ns+"/"+wk+"/"+wn]
-		if wk == "Deployment" {
-			for cm := range a.deployConfigs[ns+"/"+wn] {
-				best = later(best, newest["config/"+ns+"/"+cm])
-			}
+		for cm := range a.workloadConfigs[workloadKey(ns, wk, wn)] {
+			best = later(best, newest["config/"+ns+"/"+cm])
 		}
 		for node := range t.nodes {
 			best = later(best, newest["node/"+node])
