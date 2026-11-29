@@ -20,6 +20,9 @@ dialog draws it first, as a New extra line.
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **golang.org/x/crypto 0.59.0.** The cryptography module moves past
+  GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
+  `openpgp` package, which KubeTower does not use (#201).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
