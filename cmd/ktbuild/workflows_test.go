@@ -2554,7 +2554,7 @@ func printsTheKey(run string) []string {
 	return out
 }
 
-// The key-leak checks see what they were missing (#178, C9.1): a job's or
+// The key-leak checks see what they were missing (#178): a job's or
 // the workflow's env, an unquoted echo and an encoder. The release workflow
 // itself, as committed, trips none (TestTheReleaseSignsChecksumsOffThePool).
 func TestTheKeyLeakChecksSeeEveryWay(t *testing.T) {

@@ -229,7 +229,7 @@ func TestAHelperThatCouldNotBeStoppedFailsTheInstall(t *testing.T) {
 	}
 }
 
-// The whole group goes, not the shell alone (#178, C32.3): a long sleep in
+// The whole group goes, not the shell alone (#178): a long sleep in
 // the shell's group is killed with it. Killing the shell's pid only would
 // leave it running.
 func TestStoppingTheRelaunchKillsItsGroupsChildren(t *testing.T) {
@@ -268,7 +268,7 @@ func alive(pid int) bool {
 	return err == nil && !strings.Contains(string(raw), ") Z ")
 }
 
-// A group that could not be killed is said (#178, C31.1): awaitExit then
+// A group that could not be killed is said (#178): awaitExit then
 // keeps the helper's files and offers no second install beside it.
 func TestARefusedGroupKillIsAnError(t *testing.T) {
 	was := killGroup
@@ -291,7 +291,7 @@ func TestARefusedGroupKillIsAnError(t *testing.T) {
 }
 
 // A kill at the bound is decided by its cause, not by exec's sentence
-// (#178, C33.2): a refused kill reworded is still not "nothing installed".
+// (#178): a refused kill reworded is still not "nothing installed".
 func TestABoundIsReadByItsCauseNotItsWords(t *testing.T) {
 	for _, c := range []struct {
 		name string

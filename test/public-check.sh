@@ -12,7 +12,9 @@
 # documents, and the name of the prototype this console was migrated from -
 # spelt with a hyphen, an underscore, a space or nothing between their words,
 # in any case - and identifiers from its private decision and fix registers: a
-# D, O or FX, a hyphen and a number, in any case. A reference nobody outside
+# D, O or FX, a hyphen and a number, in any case - and, in capitals only, the
+# private recommendations (`R`, a hyphen and a number) and review comments
+# (`C`, a number, a dot and a number). A reference nobody outside
 # can open is worse than none, because it reads like evidence. The prototype's
 # name is refused because this console carries none of it: the rule is this
 # repository's own, so it is built in rather than left to a variable.
@@ -70,6 +72,8 @@ for w in $words; do
   names="${names:+$names|}$p"
 done
 ids='\b(D|O|FX)-[0-9]+\b'
+# Case-sensitive: `r-2` or `c1.2` in lower case is ordinary text far more often.
+review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b'
 extra="${PUBLIC_CHECK_EXTRA:-}"
 
 # The allowed Closes line, lower case because it is compared lower-cased.
@@ -92,7 +96,7 @@ match() {
   local label=$1 allow=${2:-} input found=1 rc
   input=$(cat) || return 2
   [ "$allow" = closes ] && input=$(printf '%s\n' "$input" | allow_closes)
-  for spec in "i:$names" "i:$ids" ${extra:+"s:$extra"}; do
+  for spec in "i:$names" "i:$ids" "s:$review" ${extra:+"s:$extra"}; do
     local flags=-nE
     [ "${spec%%:*}" = i ] && flags=-niE
     printf '%s\n' "$input" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
@@ -302,8 +306,15 @@ self_test() {
     [ $? -eq 0 ] || { echo "self-test: an $id identifier was not caught" >&2; return 2; }
     n=$((n + 1))
   done
+  # A recommendation and a review comment, in capitals.
+  for planted in "R-$((3 + 4))" "C$((10 + 2)).3"; do
+    printf 'as said in %s\n' "$planted" | match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
+    n=$((n + 1))
+  done
   # And the things that look close and are ordinary.
   local ordinary=('sha-256' 'ISO-8601' 'a D-day' 'kubetower-helm-charts#2' 'FX rates'
+    'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
     'covid-19' 'x-1' 'demo-1' 'utf-8' 'the KubeTower console' 'Closes #5'
     'the kubetower-extra contract' 'docs/SERVER-MODE-THREAT-MODEL.md')
   printf '%s\n' "${ordinary[@]}" | match clean > /dev/null

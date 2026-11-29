@@ -2681,7 +2681,7 @@ const passwordBehindAnUnnamedIngress = "[kubetower] password sign-in is on and %
 	"ingress every attempt comes from the ingress's address, so none is counted against the person " +
 	"making it and failures are logged against the ingress. A browser that signed in before keeps a " +
 	"lane of its own, but a first-time browser shares five attempts a second with whoever sends them: " +
-	"one host sending R requests a second refuses about (R-5)/R of first sign-ins (95%% at 100 a second). " +
+	"one host sending R requests a second refuses about 1 - 5/R of first sign-ins (95%% at 100 a second). " +
 	"Set it to the ingress controller's addresses"
 
 // webUpdateReport is the update checker's answer in internal/web's own shape.
