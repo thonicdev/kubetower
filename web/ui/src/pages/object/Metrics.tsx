@@ -964,7 +964,7 @@ function PeriodButton({ offer }: { offer: PeriodOffer }): ReactNode {
 }
 
 /** What a chart with nothing to draw says on screen: two short states and no
- *  sentence (R5 section 5 keeps them apart). The server's reason, where it
+ *  sentence (they are kept apart). The server's reason, where it
  *  sent one, is the element's `title` and never on screen. */
 const NO_METRICS = 'No metrics';
 const METRICS_UNAVAILABLE = 'Metrics unavailable';

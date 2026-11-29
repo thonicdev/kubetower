@@ -40,7 +40,7 @@ type problem struct {
 }
 
 // readOrFail reads the model, or writes why it could not and answers nil.
-// Three outcomes kept apart (R5 §5): refused for the person (403/503), a
+// Three outcomes kept apart: refused for the person (403/503), a
 // read that failed (502), an unknown cluster (404). An empty cluster is none
 // of these: it is a model with nothing in it.
 func readOrFail(w http.ResponseWriter, r *http.Request, h extension.Host) *read {

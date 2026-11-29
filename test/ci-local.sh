@@ -90,11 +90,11 @@ commitlint_ready() {
 r1_messages() {
   git log --oneline "$range"
   if git log --format='%B' "$range" | grep -inE 'co-authored-by:.*(claude|anthropic)|generated with .*claude'; then
-    echo "R1 - machine attribution in a commit message"; return 1
+    echo "attribution - machine attribution in a commit message"; return 1
   fi
   echo "no machine attribution in any commit message"
 }
-run "R1 - no machine attribution in $range" r1_messages
+run "attribution - no machine attribution in $range" r1_messages
 
 # step: guards/attribution: Refuse a machine as author or committer, and report every identity
 r1_identities() {
@@ -102,10 +102,10 @@ r1_identities() {
   who=$(git log --format='%an <%ae>%n%cn <%ce>' "$range" | sort -u) || return 1
   printf '%s\n' "$who"
   if printf '%s\n' "$who" | grep -inE '(claude|anthropic)'; then
-    echo "R1 - a machine is named as author or committer"; return 1
+    echo "attribution - a machine is named as author or committer"; return 1
   fi
 }
-run "R1 - authors and committers" r1_identities
+run "attribution - authors and committers" r1_identities
 
 # step: guards/commits: npm install --no-save @commitlint/cli @commitlint/config-conventional
 # step: guards/commits: Lint the commit range
@@ -113,7 +113,7 @@ r2_commits() {
   commitlint_ready || return 1
   npx --no-install commitlint --from "$base" --to HEAD --verbose
 }
-run "R2 - conventional commits" r2_commits
+run "conventional commits" r2_commits
 
 # step: guards/pr-title: npm install --no-save @commitlint/cli @commitlint/config-conventional
 # step: guards/pr-title: Lint the pull-request title
@@ -135,7 +135,7 @@ r2_title() {
   commitlint_ready || return 1
   printf '%s' "$title" | npx --no-install commitlint --verbose
 }
-run "R2 - conventional PR title" r2_title
+run "conventional PR title" r2_title
 
 # step: guards/public-tree: The check refuses what it is meant to refuse
 run "public - the check refuses what it is meant to refuse" bash test/public-check.sh --self-test
