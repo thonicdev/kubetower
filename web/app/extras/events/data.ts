@@ -132,6 +132,24 @@ export interface Line {
   note?: string;
 }
 
+/** One object's cell of the Events column: `GET /column?kind=`. */
+export interface ColumnEntry {
+  warnings: number;
+  lastChange: Change | null;
+  lastChangeAgeSeconds: number | null;
+}
+
+/** `GET /column?kind=`: every object of a list, keyed `namespace/name`. */
+export interface ColumnAnswer {
+  kind: string;
+  generatedAt: string;
+  objects: Record<string, ColumnEntry>;
+  sources: Sources;
+  truncated: boolean;
+  complete: boolean;
+  note?: string;
+}
+
 export const WINDOWS = ['15m', '1h', '3h'] as const;
 export type Window = (typeof WINDOWS)[number];
 export const DEFAULT_WINDOW: Window = '1h';
@@ -207,6 +225,20 @@ export function getLine(cluster: string, kind: string, namespace: string, name: 
     signal,
     (b) => typeof b.warnings === 'number' && typeof b.sources === 'object',
     'Event Intelligence answered without its warnings',
+  );
+}
+
+export function columnPath(cluster: string, kind: string): string {
+  return `${base(cluster)}column?${new URLSearchParams({ kind }).toString()}`;
+}
+
+/** One read for a whole list, off the cluster-wide aggregate of the last hour. */
+export function getColumn(cluster: string, kind: string, signal?: AbortSignal): Promise<ColumnAnswer> {
+  return read<ColumnAnswer>(
+    columnPath(cluster, kind),
+    signal,
+    (b) => typeof b.objects === 'object' && b.objects !== null && typeof b.generatedAt === 'string',
+    'Event Intelligence answered the list without its objects',
   );
 }
 

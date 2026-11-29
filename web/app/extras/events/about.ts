@@ -2,6 +2,7 @@ import type { ExtensionAbout } from '@kubetower/ui';
 
 import screenshot from './assets/preview.png';
 import activity from './assets/activity.png';
+import column from './assets/column.png';
 
 /**
  * What Settings → Extra says about Event Intelligence before it is turned on.
@@ -16,6 +17,7 @@ export const about: ExtensionAbout = {
     'On the timeline each workload is a row, darker where its Events are dense, nodes that join together are one marker, ' +
     'the changes Warnings came after lead the page, and Normal Events wait behind a toggle. ' +
     'On a Pod or a workload, its Activity tab draws the same timeline and causes narrowed to it, in place of the plain list of events. ' +
+    'The Pods and workload lists can show an Events column: the Warnings of the last hour on each row and what it owns, the latest change on hover. ' +
     'It shows what came after a change, never what it caused. It reads only: nothing is changed in the cluster.',
   reads: [
     'Events, deduplicated per object and grouped per cause',
@@ -36,5 +38,6 @@ export const about: ExtensionAbout = {
   screenshot,
   gallery: [
     { src: activity, caption: 'The Activity tab of a Pod, Deployment, StatefulSet, DaemonSet, ReplicaSet or Job: the timeline and the causes, narrowed to the object and its pods' },
+    { src: column, caption: 'The Events column on the Pods list: Warnings of the last hour, the latest change on hover' },
   ],
 };
