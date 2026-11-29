@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -154,4 +155,45 @@ func TestLoadManyZonesStayWithinTheDoorsCeilings(t *testing.T) {
 		t.Errorf("the answer weighs %d bytes (cache bound %d), kept %d", size, DNSCacheBytes, cache.Len())
 	}
 	t.Logf("%d pods, %d zones: %d bytes counted, read in %v", pods, zones, size, time.Since(start))
+}
+
+// The zone query, whole: what it groups by is the point, so a change to any
+// grouping (p99 per pod rather than per zone, say) fails here.
+func TestTheZoneQueryIsExactly(t *testing.T) {
+	sel := `{namespace="kube-system",instance=~"(10\\.244\\.0\\.7):[0-9]+"}`
+	req := `rate(coredns_dns_requests_total` + sel + `[3m])`
+	top := `topk(50, sum by (zone) (` + req + `))`
+	want := `label_replace(` + top + `, "kt", "qps", "zone", "(.*)")` +
+		` or label_replace(sum by (zone, rcode) (rate(coredns_dns_responses_total` + sel + `[3m])) and on (zone) ` + top +
+		`, "kt", "answers", "zone", "(.*)")` +
+		` or label_replace(histogram_quantile(0.99, sum by (le, zone) (rate(coredns_dns_request_duration_seconds_bucket` +
+		sel + `[3m]))) and on (zone) ` + top + `, "kt", "p99", "zone", "(.*)")` +
+		` or label_replace(count(sum by (zone) (` + req + `)), "kt", "zones", "zone", "(.*)")`
+	if got := dnsZoneQuery(sel, "3m").ql; got != want {
+		t.Fatalf("zone query\n got %s\nwant %s", got, want)
+	}
+}
+
+// A zone query that failed while the others read is said, not drawn as a
+// cluster with no zones.
+func TestOnlyAFailedZoneQueryIsAFailureNotAnEmptyList(t *testing.T) {
+	prom := healthyDNS()
+	prom.err = func(q string) error {
+		if strings.HasPrefix(q, "label_replace(") {
+			return errors.New("query timed out")
+		}
+		return nil
+	}
+	got := readDNS(t, prom, DNSSpan15m, dnsPods)
+	if got.State != WindowRead || len(got.Zones) != 0 || got.ZonesFailed != "query timed out" {
+		t.Fatalf("state %s, zones %+v, failed %q", got.State, got.Zones, got.ZonesFailed)
+	}
+	if ok := readDNS(t, healthyDNS(), DNSSpan15m, dnsPods); ok.ZonesFailed != "" {
+		t.Errorf("a read zone query is not a failure: %q", ok.ZonesFailed)
+	}
+	empty := healthyDNS()
+	empty.rules[0].rows = ""
+	if none := readDNS(t, empty, DNSSpan15m, dnsPods); none.ZonesFailed != "" || len(none.Zones) != 0 {
+		t.Errorf("no zones is not a failure: %+v, %q", none.Zones, none.ZonesFailed)
+	}
 }

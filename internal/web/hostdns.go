@@ -186,6 +186,6 @@ func publicDNS(read metrics.DNSRead) extension.DNS {
 			out.Zones[i] = extension.DNSZone(z)
 		}
 	}
-	out.ZonesLeftOut = read.ZonesLeftOut
+	out.ZonesLeftOut, out.ZonesFailed = read.ZonesLeftOut, read.ZonesFailed
 	return out
 }

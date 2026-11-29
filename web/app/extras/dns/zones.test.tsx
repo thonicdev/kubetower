@@ -98,6 +98,16 @@ describe('the zone table', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('says Failed, the reason in the title, when the zones could not be read', () => {
+    render(<Zones zones={[]} leftOut={0} failed="query timed out" />);
+    const word = document.querySelector<HTMLElement>('[data-zones] [data-state="failed"]');
+    expect(word?.textContent).toBe('Failed');
+    expect(word?.title).toBe('query timed out');
+    expect(word?.className).toContain('text-warn');
+    expect(screen.queryByText('No zones')).toBeNull();
+    expect(document.querySelector('[data-zones] table')).toBeNull();
+  });
+
   it('says No zones for an empty list', () => {
     render(<Zones zones={[]} leftOut={0} />);
     expect(screen.getByText('No zones')).toBeTruthy();
@@ -138,6 +148,12 @@ describe('the DNS page', () => {
     page(stats({ zones: many(MAX_ZONES), zonesLeftOut: 3 }));
     await waitFor(() => expect(rows()).toHaveLength(SHOWN_ZONES));
     expect(partial()?.textContent).toBe('Partial · 3 omitted');
+  });
+
+  it('says Failed when only the zones could not be read', async () => {
+    page(stats({ zones: [], zonesFailed: 'query timed out' }));
+    await waitFor(() => expect(document.querySelector('[data-zones] [data-state="failed"]')?.textContent).toBe('Failed'));
+    expect(screen.queryByText('No zones')).toBeNull();
   });
 
   it('draws no zone table for an answer without zones', async () => {

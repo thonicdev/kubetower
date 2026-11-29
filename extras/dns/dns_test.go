@@ -140,6 +140,18 @@ func TestStatsAnswersZonesWithAbsentFiguresAsNull(t *testing.T) {
 	}
 }
 
+func TestStatsSaysTheZonesFailed(t *testing.T) {
+	answer := read()
+	answer.ZonesFailed = "query timed out"
+	rec, v := get(t, &fakeHost{answer: answer}, "")
+	if v.ZonesFailed != "query timed out" || len(v.Zones) != 0 || !strings.Contains(rec.Body.String(), `"zonesFailed":"query timed out"`) {
+		t.Fatalf("failed %q, zones %+v: %s", v.ZonesFailed, v.Zones, rec.Body)
+	}
+	if _, ok := get(t, &fakeHost{answer: read()}, ""); ok.ZonesFailed != "" {
+		t.Errorf("no failure: %q", ok.ZonesFailed)
+	}
+}
+
 // A door that sent more than the cap is cut to it here, and what was cut is
 // counted with what the door left out.
 func TestStatsDrawsAtMostFiftyZones(t *testing.T) {

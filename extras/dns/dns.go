@@ -200,6 +200,8 @@ type View struct {
 	// first; ZonesLeftOut counts the others.
 	Zones        []Zone `json:"zones"`
 	ZonesLeftOut int    `json:"zonesLeftOut,omitempty"`
+	// ZonesFailed is why the zones could not be read, when only they failed.
+	ZonesFailed string `json:"zonesFailed,omitempty"`
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
@@ -279,5 +281,6 @@ func build(got extension.DNS, span extension.DNSSpan) View {
 			P99: ptr(z.HasLatency, z.P99)})
 	}
 	v.ZonesLeftOut = got.ZonesLeftOut + len(got.Zones) - len(v.Zones)
+	v.ZonesFailed = textutil.FirstLineN(got.ZonesFailed, 300)
 	return v
 }

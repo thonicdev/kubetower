@@ -198,7 +198,7 @@ func TestDNSWindowReadsForAPersonWhoMayListThePods(t *testing.T) {
 		t.Errorf("figures = %+v, series = %+v", got.Now, got.Series.QPS)
 	}
 	want := extension.DNSZone{Zone: "cluster.local.", QPS: 80, ServFail: 0.05, P99: 0.003, HasShares: true, HasLatency: true}
-	if len(got.Zones) != 1 || got.Zones[0] != want || got.ZonesLeftOut != 51 {
+	if len(got.Zones) != 1 || got.Zones[0] != want || got.ZonesLeftOut != 51 || got.ZonesFailed != "" {
 		t.Errorf("zones = %+v, left out %d", got.Zones, got.ZonesLeftOut)
 	}
 	for _, q := range series.calls() {
@@ -300,4 +300,26 @@ func TestTheZoneCapIsTheContracts(t *testing.T) {
 	if metrics.DNSMaxZones != extension.DNSMaxZones {
 		t.Fatalf("metrics caps zones at %d, the contract says %d", metrics.DNSMaxZones, extension.DNSMaxZones)
 	}
+}
+
+func TestDNSWindowSaysTheZonesFailed(t *testing.T) {
+	series := &zoneFailingSeries{}
+	h, _ := dnsHost(t, defaultDNSPods(), series)
+	got, err := h.DNSWindow(dnsAs(person("carol@example.com", "oidc:platform")), "prod", extension.DNSSpan15m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != extension.WindowRead || len(got.Zones) != 0 || !strings.Contains(got.ZonesFailed, "too many samples") {
+		t.Fatalf("state %s, zones %+v, failed %q", got.State, got.Zones, got.ZonesFailed)
+	}
+}
+
+// zoneFailingSeries is dnsSeries with the zone query refused.
+type zoneFailingSeries struct{ dnsSeries }
+
+func (s *zoneFailingSeries) Query(ctx context.Context, c, q string) ([]byte, error) {
+	if strings.HasPrefix(q, "label_replace(") {
+		return nil, errors.New("query processing would load too many samples into memory")
+	}
+	return s.dnsSeries.Query(ctx, c, q)
 }

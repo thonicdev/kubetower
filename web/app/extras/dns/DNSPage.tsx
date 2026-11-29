@@ -42,7 +42,7 @@ export function DNSBody({ stats, show, onShow }: { stats: Stats; show: TileKey |
         <Bars title="CoreDNS pods" rows={pods} none={show === '' ? 'No CoreDNS' : 'None over'} />
         <Bars title="Upstreams" rows={upstreams} none={show === '' ? 'No upstreams' : 'None over'} />
       </div>
-      {stats.zones === undefined ? null : <Zones zones={stats.zones} leftOut={stats.zonesLeftOut ?? 0} />}
+      {stats.zones === undefined ? null : <Zones zones={stats.zones} leftOut={stats.zonesLeftOut ?? 0} failed={stats.zonesFailed ?? ''} />}
     </div>
   );
 }

@@ -163,9 +163,13 @@ type DNSRead struct {
 	// ZonesLeftOut how many more Prometheus holds.
 	Zones        []DNSZone
 	ZonesLeftOut int
-	Version      string
-	Partial      string
-	ReadAt       time.Time
+	// ZonesFailed is why the zones could not be read, when their query
+	// failed and the others did not; empty otherwise. No zones and a failed
+	// read of them are different answers.
+	ZonesFailed string
+	Version     string
+	Partial     string
+	ReadAt      time.Time
 }
 
 // Query templates. %s is the selector, %s the rate window. The selector always
@@ -421,11 +425,14 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 	}
 	assembleDNS(&out, live, slots[0:5], slots[5:10], up, slots[13], int(step/time.Second), &notes)
 	out.Zones, out.ZonesLeftOut = assembleZones(slots[14].rows)
+	if err := slots[14].err; err != nil {
+		out.ZonesFailed = shortError(err)
+	}
 	if !out.hasData() {
 		out.State = WindowEmpty
 		out.Detail = fmt.Sprintf("Prometheus has no CoreDNS series for the pods in %s", namespace)
 		out.Pods, out.Upstreams, out.Series, out.Now = nil, nil, DNSSeries{}, DNSFigures{}
-		out.Zones, out.ZonesLeftOut = nil, 0
+		out.Zones, out.ZonesLeftOut, out.ZonesFailed = nil, 0, ""
 		return out, nil
 	}
 	out.Detail = fmt.Sprintf("Prometheus, %s at %s, rate %s", short(span.Duration()), short(step), rw)

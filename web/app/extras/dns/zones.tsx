@@ -26,7 +26,7 @@ export function zonesLeftOutTitle(drawn: number, leftOut: number): string {
 }
 
 /** One row per zone, busiest first, as the server sent them; past MAX_ZONES, Partial and the count left out. */
-export function Zones({ zones: sent, leftOut: notSent }: { zones: Zone[]; leftOut: number }): ReactNode {
+export function Zones({ zones: sent, leftOut: notSent, failed = '' }: { zones: Zone[]; leftOut: number; failed?: string }): ReactNode {
   const zones = sent.slice(0, MAX_ZONES);
   const leftOut = notSent + sent.length - zones.length;
   const [open, setOpen] = useState(false);
@@ -43,7 +43,11 @@ export function Zones({ zones: sent, leftOut: notSent }: { zones: Zone[]; leftOu
           </span>
         ) : null}
       </h2>
-      {zones.length === 0 ? (
+      {failed !== '' ? (
+        <p data-state="failed" title={failed} className="text-xs text-warn">
+          Failed
+        </p>
+      ) : zones.length === 0 ? (
         <p className="text-xs text-muted">No zones</p>
       ) : (
         <table className={`${TABLE} w-full`} data-rows={String(zones.length)}>
