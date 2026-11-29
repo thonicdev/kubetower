@@ -102,6 +102,23 @@ func TestAFailedReadIsNeverHeld(t *testing.T) {
 	}
 }
 
+// An answer keep refuses goes to the request that read it, and is not held.
+func TestAnAnswerKeepRefusesIsServedAndNotHeld(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil).Keeping(func(v string) bool { return v != "partial" })
+	var reads counter
+	if v, err := c.Read(as("alice"), "kind", "", reads.read("partial")); v != "partial" || err != nil {
+		t.Fatalf("got %q, %v", v, err)
+	}
+	if c.Len() != 0 {
+		t.Fatal("a refused answer was held")
+	}
+	c.Read(as("alice"), "kind", "", reads.read("whole"))
+	c.Read(as("alice"), "kind", "", reads.read("whole"))
+	if n := reads.n.Load(); n != 2 || c.Len() != 1 {
+		t.Errorf("%d reads, %d held: want the refused one read again and the kept one held", n, c.Len())
+	}
+}
+
 func TestTheLeastRecentlyUsedGoesFirst(t *testing.T) {
 	c := NewReadCache[string](2, time.Minute, nil)
 	var reads counter

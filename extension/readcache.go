@@ -11,9 +11,11 @@ import (
 	"time"
 )
 
-// SessionCookie is the console's session cookie (internal/auth's default
-// name). An extension is handed no identity, so Person tells people apart by
-// the cookie their request carries.
+// SessionCookie is the console's session cookie: internal/auth's default
+// name, the only one the console sets, since nothing configures
+// auth.Config.CookieName (TestTheSessionCookieIsTheConsoles in internal/auth
+// fails when the two part). An extension is handed no identity, so Person
+// tells people apart by the cookie their request carries.
 const SessionCookie = "kubetower_session"
 
 // Person names the person behind r for a cache, from the hash of the session
@@ -48,6 +50,9 @@ func Person(r *http.Request) (key string, ok bool) {
 //   - A failed read is never held. Its error goes to the requests that waited
 //     on it, except a read ended because its own request went away: a waiter
 //     whose request is still there reads again.
+//   - An answer the cache's keep refuses (Keeping) is not held either: it goes
+//     to the request that read it and to those that waited on it, and the
+//     next request reads again.
 //   - At most entries answers are held, the least recently used going first.
 //
 // What it serves is shared by every request that hits it: never changed after
@@ -56,6 +61,7 @@ type ReadCache[V any] struct {
 	entries int
 	ttl     time.Duration
 	now     func() time.Time
+	keep    func(V) bool // nil holds every answer
 
 	mu      sync.Mutex
 	lru     *list.List // of *readEntry[V], most recently used first
@@ -88,6 +94,14 @@ func NewReadCache[V any](entries int, ttl time.Duration, now func() time.Time) *
 	}
 	return &ReadCache[V]{entries: entries, ttl: ttl, now: now, lru: list.New(),
 		by: map[readKey]*list.Element{}, flights: map[readKey]*readFlight[V]{}}
+}
+
+// Keeping makes c hold only the answers keep accepts: an answer that is whole
+// but carries a part that failed this time is served once and read again
+// next time. Set before the cache is used; it returns c.
+func (c *ReadCache[V]) Keeping(keep func(V) bool) *ReadCache[V] {
+	c.keep = keep
+	return c
 }
 
 // Read is the answer of read for the person behind r, in cluster and scope:
@@ -135,7 +149,8 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 	}
 }
 
-// lead makes the read of flight f and settles it, holding a success.
+// lead makes the read of flight f and settles it, holding a success that keep
+// accepts.
 func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read func() (V, error)) (V, error) {
 	settled := false
 	defer func() {
@@ -154,7 +169,7 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 	settled = true
 	c.mu.Lock()
 	delete(c.flights, key)
-	if f.err == nil {
+	if f.err == nil && (c.keep == nil || c.keep(f.value)) {
 		if el, ok := c.by[key]; ok {
 			c.lru.Remove(el)
 		}
