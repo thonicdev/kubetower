@@ -37,7 +37,7 @@ func Person(r *http.Request) (key string, ok bool) {
 // and shares one read between the requests that need it at once.
 //
 //   - Keyed by (cluster, person, scope). **The person is in the key**: what
-//     was read through the Host was reviewed for that person (D-17), and is
+//     was read through the Host was reviewed for that person, and is
 //     never served to anybody else. A request with no one to key on (Person)
 //     is read on its own and never held or shared.
 //   - An answer is served for the cache's time to live, counted from when its
