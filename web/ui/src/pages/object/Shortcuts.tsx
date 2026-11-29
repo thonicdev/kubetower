@@ -1,3 +1,4 @@
+import { Contained } from '../../components/Contained';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Suspense, useState, type ReactNode } from 'react';
@@ -133,9 +134,11 @@ export function Shortcuts({
       {dialog === undefined || Window === undefined ? null : (
         <Dialog title={`${dialog.one.label} · ${identity.name}`} size="viewport" layer={KeyLayer.Dialog} onClose={() => setOpened(undefined)}>
           <div data-shortcut-dialog={dialog.one.id}>
-            <Suspense fallback={<Pending what={dialog.one.label} />}>
-              <Window cluster={identity.cluster} kind={identity.kind} namespace={identity.namespace} name={identity.name} />
-            </Suspense>
+            <Contained what={dialog.one.label}>
+              <Suspense fallback={<Pending what={dialog.one.label} />}>
+                <Window cluster={identity.cluster} kind={identity.kind} namespace={identity.namespace} name={identity.name} />
+              </Suspense>
+            </Contained>
           </div>
         </Dialog>
       )}

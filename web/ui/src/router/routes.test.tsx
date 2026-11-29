@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ import { mountApp, stubFetch } from '../testing/harness';
 import { patientWithALoadedRunner } from '../testing/loadedRunner';
 import type { Extension } from '../extension';
 import { buildRoutes } from './routes';
+import { useShell } from '../shell/ShellContext';
 
 patientWithALoadedRunner();
 
@@ -430,6 +432,51 @@ describe('a page that fails to render keeps the Shell', () => {
       expect(screen.queryByText('This page failed to load.')).toBeNull();
     });
     expect(document.getElementById('dock')).toBe(dock);
+    silence.mockRestore();
+  });
+});
+
+/**
+ * The object drawer sits beside the page, outside its route's boundary: what
+ * it draws failing draws one line in the drawer, and the rail, the menu and
+ * the dock stay (#202).
+ */
+describe('a drawer that fails to render keeps the Shell', () => {
+  function Broken(): never {
+    throw new Error('the panel broke');
+  }
+  function Opens(): ReactNode {
+    const { openDrawer } = useShell();
+    return (
+      <button type="button" onClick={() => openDrawer(<Broken />)}>
+        the page that opens it
+      </button>
+    );
+  }
+
+  it('says the panel failed inside the drawer and keeps the dock', async () => {
+    stubEverything();
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [{ path: 'x/argocd', element: <Opens /> }],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    const dock = document.getElementById('dock');
+    const rail = document.getElementById('rail');
+
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'the page that opens it' }));
+    const line = await screen.findByText('This panel failed to render.');
+    expect(document.getElementById('drawer')?.contains(line)).toBe(true);
+    expect(line.getAttribute('title')).toBe('the panel broke');
+    expect(screen.getByText('the page that opens it')).toBeDefined();
+    expect(document.getElementById('dock')).toBe(dock);
+    expect(document.getElementById('rail')).toBe(rail);
     silence.mockRestore();
   });
 });

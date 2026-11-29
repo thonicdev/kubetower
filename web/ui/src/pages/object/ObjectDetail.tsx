@@ -531,7 +531,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
           <Pending what={activeContributed.label} />
         ) : activeContributed !== undefined ? (
           <div data-extension-tab={activeContributed.id}>
-            <Contained key={`${identity.cluster}/${identity.namespace ?? ''}/${identity.name}/${activeContributed.id}`} what={activeContributed.label}>
+            <Contained key={`${identity.cluster}/${identity.kind}/${identity.namespace ?? ''}/${identity.name}/${activeContributed.id}`} what={activeContributed.label}>
             <Suspense fallback={<Pending what={activeContributed.label} />}>
               <activeContributed.Component
                 cluster={identity.cluster}

@@ -12,11 +12,20 @@ import { describeError } from '../router/RouteError';
  * Keyed by its caller where the content changes identity (another object,
  * another tab), so a failure does not follow the person to the next one.
  */
-export class Contained extends Component<{ what: string; quiet?: boolean; children?: ReactNode }, { error: unknown; failed: boolean }> {
+export class Contained extends Component<
+  { what: string; quiet?: boolean; resetKey?: unknown; children?: ReactNode },
+  { error: unknown; failed: boolean }
+> {
   override state = { error: undefined as unknown, failed: false };
 
   static getDerivedStateFromError(error: unknown): { error: unknown; failed: boolean } {
     return { error, failed: true };
+  }
+
+  /** Another subject in the same place (a drawer opened on another object)
+   *  draws again rather than keep the previous one's failure. */
+  override componentDidUpdate(previous: Readonly<{ resetKey?: unknown }>): void {
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ error: undefined, failed: false });
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {

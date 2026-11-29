@@ -79,7 +79,7 @@ export function Activity({
   return (
     <div className="flex flex-col gap-4">
       {View === undefined ? null : (
-        <Contained key={`${identity.cluster}/${identity.namespace ?? ''}/${identity.name}`} what="Its activity">
+        <Contained key={`${identity.cluster}/${identity.kind}/${identity.namespace ?? ''}/${identity.name}`} what="Its activity">
           <Suspense fallback={<Pending what="its activity" />}>
             <View cluster={identity.cluster} kind={identity.kind} namespace={identity.namespace} name={identity.name} />
           </Suspense>
