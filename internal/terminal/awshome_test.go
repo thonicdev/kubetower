@@ -12,6 +12,7 @@ package terminal
 // the same `aws eks get-token` through kubectl and helm.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,7 @@ func fakeOperatorHome(t *testing.T) (home, ssoToken string) {
 	if err := os.WriteFile(ssoToken, []byte(`{"accessToken":"THE-SHARED-SSO-TOKEN"}`), 0o600); err != nil {
 		t.Fatalf("writing the fake SSO token: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile prod]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile prod]\n\n[profile prod-admin]\nsso_session = corp\n\n[profile plain]\nregion = eu-west-1\n"), 0o600); err != nil {
 		t.Fatalf("writing the fake ~/.aws/config: %v", err)
 	}
 
@@ -754,5 +755,48 @@ func TestEverySessionKubeconfigIsWrittenWithASessionAWSHome(t *testing.T) {
 	if calls < 2 {
 		t.Fatalf("found %d session-kubeconfig call sites, expected at least the shell's and "+
 			"Claude's — this test has stopped looking at anything", calls)
+	}
+}
+
+// #174 item 9: a link that fails on a ~/.aws/sso created here takes that
+// directory back out, and a profile that does not use SSO keeps the session's
+// private home.
+func TestTheSessionAWSHomeTakesBackOutWhatItMadeForALinkThatFailed(t *testing.T) {
+	operator := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(operator, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(operator, ".aws", "config"), []byte("[profile plain]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", operator)
+	t.Setenv("USERPROFILE", operator)
+	t.Setenv("AWS_CONFIG_FILE", "")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "")
+
+	workdir := t.TempDir()
+	// A real directory where the link belongs: the link fails on every platform.
+	if err := os.MkdirAll(filepath.Join(workdir, sessionAWSHomeDir, ".aws", "sso"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	home := newSessionAWSHome(workdir)
+	home.Getenv = func(string) string { return "" }
+	home.Logf = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+
+	cfg := eksConfig()
+	cfg.AuthInfos["eks"].Exec.Env = []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "plain"}}
+	changed, err := home.separate(cfg)
+	if err != nil || !changed {
+		t.Fatalf("the session lost its private home: changed=%v err=%v", changed, err)
+	}
+	if got, _ := execEnvOf(t, cfg, "HOME"); got != home.Dir {
+		t.Errorf("HOME is %q, want %q", got, home.Dir)
+	}
+	if _, err := os.Stat(filepath.Join(operator, ".aws", "sso")); err == nil {
+		t.Error("the ~/.aws/sso made for a link that failed was left behind")
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "not a link") {
+		t.Errorf("the failed link was said as %q", said)
 	}
 }

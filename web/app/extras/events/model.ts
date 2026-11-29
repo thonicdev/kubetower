@@ -218,7 +218,7 @@ export function binOf(ms: number, axis: Axis): number {
 
 /**
  * Adds `count` Events to `bins`, spread evenly over the time from `first` to
- * `last`: the answer holds an object's first and last Event and their count,
+ * `last`, or to the axis's end when `last` is past it: the answer holds an object's first and last Event and their count,
  * never the time of each one. Only the share that falls inside the axis is
  * added, so an object that began days before the window weighs what its rate
  * says, not its whole count.
@@ -234,13 +234,13 @@ export function spread(bins: number[], first: number, last: number, count: numbe
     return;
   }
   const from = Math.max(first, axis.start);
-  const to = Math.min(end, axis.end);
-  if (to < from) return;
+  // `end` is on the axis already: the part past it is spread before it, so the count is kept.
+  if (end < from) return;
   const rate = count / (end - first);
   const step = span / BINS;
-  for (let i = binOf(from, axis); i <= binOf(to, axis); i++) {
+  for (let i = binOf(from, axis); i <= binOf(end, axis); i++) {
     const lo = Math.max(from, axis.start + step * i);
-    const hi = Math.min(to, axis.start + step * (i + 1));
+    const hi = Math.min(end, axis.start + step * (i + 1));
     if (hi > lo) bins[i] = (bins[i] ?? 0) + rate * (hi - lo);
   }
 }
@@ -480,9 +480,10 @@ export function correlations(causes: readonly Cause[], changes: readonly Change[
 
 /**
  * The Warnings the lists hold against those the tile counted, when the answer
- * was cut: undefined when it was not, or when the tile has no figure. With a
- * namespace, the lists' groups in it against that namespace's tiles, which
- * the page reads apart (#100).
+ * was cut: summed over the groups the lists keep, not the causes' counts.
+ * Undefined when the answer was not cut, when the tile has no figure, or when
+ * the lists hold every Warning the tile counted. With a namespace, the lists'
+ * groups in it against that namespace's tiles, which the page reads apart (#100).
  */
 export function heldOf(
   answer: Pick<Answer, 'truncated' | 'causes' | 'tiles'>,
