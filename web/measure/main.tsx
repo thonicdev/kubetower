@@ -36,7 +36,7 @@ import { security } from '../app/extras/security';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
-import { ACTIVITY_EXTRA, activityAnswers, activityPath } from './events.fixture';
+import { ACTIVITY_EXTRA, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
 import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
@@ -1482,6 +1482,20 @@ const CONSOLES: Readonly<
     answers: withExtraOn(OVERVIEW_ANSWERS, 'storage', 'Storage Inspector'),
     extensions: [storage],
     extra: { [`/x/${OVERVIEW_CLUSTER}/storage/`]: STORAGE_OVERVIEW },
+  },
+  // The Pods and Deployments lists with Event Intelligence on: its Events
+  // column, once ticked; unticked, the lists as they were.
+  'console-pods-events': {
+    at: PODS_PATH,
+    answers: withExtraOn(podsAnswers(false), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
+  'console-deployments-events': {
+    at: DEPLOYMENTS_PATH,
+    answers: withExtraOn(listsAnswers(), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
