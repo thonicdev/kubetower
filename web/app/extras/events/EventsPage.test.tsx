@@ -92,7 +92,7 @@ function answer(causes: Cause[], over: Partial<Answer> = {}): Answer {
     causes,
     changes: [ROLLOUT],
     pods: [{ namespace: 'shop', name: 'api-1', crashLoop: true, oomKilled: false }],
-    sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+    sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
     truncated: false,
     complete: true,
     ...over,
@@ -422,7 +422,7 @@ describe('Event Intelligence', () => {
           failedScheduling: { count: 0, state: 'denied' },
           objectsTouched: { count: 0, state: 'denied' },
         },
-        sources: { events: refused, replicasets: READ, pods: refused, configmaps: READ, nodes: READ },
+        sources: { events: refused, replicasets: READ, controllerrevisions: READ, pods: refused, configmaps: READ, nodes: READ },
       }),
     );
     mount();
@@ -432,6 +432,15 @@ describe('Event Intelligence', () => {
     expect(tile('crashLoop').textContent).toContain('failed');
     expect(document.querySelector('[data-source="Events"]')?.textContent).toBe('Events: refused');
     expect(document.querySelector('[data-none]')).toBeNull();
+  });
+
+  it('says a refused controllerrevisions read, and still draws the rest', async () => {
+    const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
+    stub(answer([], { sources: { events: READ, replicasets: READ, controllerrevisions: refused, pods: READ, configmaps: READ, nodes: READ } }));
+    mount();
+    await screen.findByText('ControllerRevisions: refused');
+    expect(document.querySelector('[data-source="ControllerRevisions"]')?.getAttribute('title')).toBe(refused.note);
+    expect(tile('warnings').textContent).toContain('10');
   });
 
   it('reads an empty answer over a read source as none', async () => {

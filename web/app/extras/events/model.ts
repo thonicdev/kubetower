@@ -150,9 +150,10 @@ export function changeLabel(c: Change): string {
   }
 }
 
-/** The hover of a change: the details the label leaves out. */
+/** The hover of a change: the details the label leaves out, the workload's kind first. */
 export function changeTitle(c: Change, at: string): string {
   const parts = [changeLabel(c), at];
+  if ((c.kind === 'rollout' || c.kind === 'rollback') && c.objectKind !== '') parts.splice(1, 0, c.objectKind);
   if (c.imagesAfter !== undefined && c.imagesAfter.length > 0) parts.push(`${(c.imagesBefore ?? []).join(', ') || 'none'} → ${c.imagesAfter.join(', ')}`);
   if (c.manager !== undefined && c.manager !== '') parts.push(`by ${c.manager}`);
   if (c.detail !== undefined && c.detail !== '') parts.push(c.detail);

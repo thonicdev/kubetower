@@ -132,19 +132,26 @@ func readReplicaSet(u *unstructured.Unstructured) replicaSet {
 		}
 	}
 	rs.revision, _ = strconv.ParseInt(u.GetAnnotations()[revisionAnnotation], 10, 64)
-	spec := sub(sub(sub(u.Object, "spec"), "template"), "spec")
+	rs.images, rs.configs = readTemplate(sub(sub(sub(u.Object, "spec"), "template"), "spec"))
+	return rs
+}
+
+// readTemplate reads a pod template's spec: its containers' images, sorted,
+// and the ConfigMaps it references as a volume (also projected), an env
+// valueFrom or an envFrom.
+func readTemplate(spec map[string]any) (images, configs []string) {
 	seen := map[string]bool{}
 	addConfig := func(name string) {
 		if name != "" && !seen[name] {
 			seen[name] = true
-			rs.configs = append(rs.configs, name)
+			configs = append(configs, name)
 		}
 	}
 	if cs, ok := spec["containers"].([]any); ok {
 		for _, c := range cs {
 			cm, _ := c.(map[string]any)
 			if img := str(cm, "image"); img != "" {
-				rs.images = append(rs.images, img)
+				images = append(images, img)
 			}
 			if env, ok := cm["env"].([]any); ok {
 				for _, e := range env {
@@ -172,8 +179,49 @@ func readReplicaSet(u *unstructured.Unstructured) replicaSet {
 			}
 		}
 	}
-	sort.Strings(rs.images)
-	return rs
+	sort.Strings(images)
+	return images, configs
+}
+
+// controllerRevision is what a rollout needs of a ControllerRevision: the
+// numbered pod template a StatefulSet or DaemonSet keeps, as a Deployment
+// keeps a ReplicaSet.
+type controllerRevision struct {
+	namespace, name string
+	// kind and owner are the StatefulSet or DaemonSet that controls it.
+	kind, owner string
+	revision    int64
+	created     time.Time
+	// renumbered is the latest managedFields time: when the controller last
+	// wrote the revision, which on a rollback is when it gave an old template
+	// the next number (the revision keeps its creation date).
+	renumbered time.Time
+	images     []string
+	configs    []string
+}
+
+// readControllerRevision reads the owner, the number and the template's
+// images and ConfigMaps. The controllers store the template as a replace
+// patch, `{"spec":{"template":{…,"$patch":"replace"}}}`, so data.spec.template
+// is the whole of it. A revision no StatefulSet or DaemonSet controls is not
+// a rollout of one, and says so with an empty kind.
+func readControllerRevision(u *unstructured.Unstructured) controllerRevision {
+	cr := controllerRevision{namespace: u.GetNamespace(), name: u.GetName(), created: u.GetCreationTimestamp().Time,
+		revision: num(u.Object["revision"])}
+	for _, o := range u.GetOwnerReferences() {
+		if o.Controller != nil && *o.Controller && (o.Kind == "StatefulSet" || o.Kind == "DaemonSet") {
+			cr.kind, cr.owner = o.Kind, o.Name
+		}
+	}
+	fields, _ := sub(u.Object, "metadata")["managedFields"].([]any)
+	for _, f := range fields {
+		fm, _ := f.(map[string]any)
+		if at := ts(str(fm, "time")); at.After(cr.renumbered) {
+			cr.renumbered = at
+		}
+	}
+	cr.images, cr.configs = readTemplate(sub(sub(sub(sub(u.Object, "data"), "spec"), "template"), "spec"))
+	return cr
 }
 
 // podInfo is what the aggregate keeps of a pod: where it runs and who owns it.

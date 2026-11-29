@@ -615,6 +615,13 @@ func extraCases() []extraCase {
 				{"configmaps", map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
 					"metadata": map[string]any{"namespace": ns, "name": "cfg-" + m, "creationTimestamp": "2026-11-01T00:00:00Z",
 						"managedFields": []any{map[string]any{"manager": "kubectl", "time": now.Add(-15 * time.Minute).Format(time.RFC3339)}}}}},
+				// A StatefulSet's rollout, named with the mark.
+				{"controllerrevisions", map[string]any{"apiVersion": "apps/v1", "kind": "ControllerRevision",
+					"metadata": map[string]any{"namespace": ns, "name": "db-" + m + "-5c9d7", "creationTimestamp": now.Add(-12 * time.Minute).Format(time.RFC3339),
+						"ownerReferences": []any{map[string]any{"kind": "StatefulSet", "name": "db-" + m, "controller": true}}},
+					"revision": int64(2),
+					"data": map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
+						"containers": []any{map[string]any{"name": "db", "image": "db:" + m}}}}}}}},
 			}
 			for i := 0; i < 25; i++ {
 				name := fmt.Sprintf("web-%s-7f9c8d6b5-p%d", m, i)

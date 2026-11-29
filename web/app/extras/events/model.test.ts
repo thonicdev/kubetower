@@ -10,6 +10,7 @@ import {
   causeKey,
   causeLit,
   changeLit,
+  changeTitle,
   correlations,
   figure,
   groupNodes,
@@ -241,5 +242,14 @@ describe('the count in place of truncated', () => {
     expect(heldOf({ truncated: true, causes: two, tiles: tiles as never })).toEqual({ held: 37, total: 2058 });
     expect(figure(2012)).toBe('2 012');
     expect(figure(999)).toBe('999');
+  });
+});
+
+describe('changeTitle', () => {
+  it('names the kind of the workload a rollout or rollback changed', () => {
+    const rollout: Change = { id: 'rollout/shop/db/2', kind: 'rollout', objectKind: 'StatefulSet', namespace: 'shop', name: 'db', time: at(5), revision: 2, imagesBefore: ['db:15.4'], imagesAfter: ['db:16.1'], referenced: false };
+    expect(changeTitle(rollout, '5 min')).toBe('rollout db rev. 2 · StatefulSet · 5 min · db:15.4 → db:16.1 · shop');
+    expect(changeTitle({ ...rollout, kind: 'rollback', objectKind: 'DaemonSet' }, '5 min')).toBe('rollback db rev. 2 · DaemonSet · 5 min · db:15.4 → db:16.1 · shop');
+    expect(changeTitle(node('node-4', 3), '3 min')).toBe('node node-4 added · 3 min');
   });
 });

@@ -11,7 +11,7 @@ import activity from './assets/activity.png';
 export const about: ExtensionAbout = {
   description:
     'Makes Kubernetes Events readable. Repeats are counted once per object ("BackOff × 214"), grouped by cause across objects, and set on a timeline ' +
-    'under what changed just before: a rollout with its revision, a ConfigMap edit, scaling, a new or failing node. Tiles count warnings, ' +
+    'under what changed just before: a rollout of a Deployment, StatefulSet or DaemonSet with its revision, a ConfigMap edit, scaling, a new or failing node. Tiles count warnings, ' +
     'crash loops, OOM kills and scheduling failures and filter the list; the window is 15 minutes, 1 hour or 3 hours. ' +
     'On the timeline each workload is a row, darker where its Events are dense, nodes that join together are one marker, ' +
     'the changes Warnings came after lead the page, and Normal Events wait behind a toggle. ' +
@@ -20,6 +20,7 @@ export const about: ExtensionAbout = {
   reads: [
     'Events, deduplicated per object and grouped per cause',
     'ReplicaSets and their revisions, for rollouts and rollbacks',
+    'ControllerRevisions, for the rollouts and rollbacks of StatefulSets and DaemonSets',
     'Pods, for crash loops, OOM kills and which workload and node an Event belongs to',
     'ConfigMaps: only when each was last edited and by whom, never its data',
     'Nodes: when each appeared and when one stopped being ready',
@@ -27,6 +28,7 @@ export const about: ExtensionAbout = {
   permissions: [
     'list events',
     'list replicasets (apps)',
+    'list controllerrevisions (apps) (without it, no StatefulSet or DaemonSet rollout on the timeline)',
     'list pods',
     'list configmaps (without it, no ConfigMap edit on the timeline)',
     'list nodes (without it, no node on the timeline)',
