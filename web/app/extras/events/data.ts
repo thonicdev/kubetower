@@ -141,6 +141,8 @@ export interface ColumnEntry {
   warnings: number;
   lastChange: Change | null;
   lastChangeAgeSeconds: number | null;
+  /** A read the changes come from left the namespace out: a more recent one may be missing. */
+  changesPartial?: boolean;
 }
 
 /** `GET /column?kind=`: every object of a list, keyed `namespace/name`. */

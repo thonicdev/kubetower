@@ -1,12 +1,17 @@
 package events
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/thonicdev/kubetower/safego"
 )
 
 // columnCluster is the rollout cluster with more around it: a ReplicaSet's own
@@ -209,5 +214,142 @@ func TestARowWhoseWarningsWereCutReadsPartial(t *testing.T) {
 	deploys := decode[Column](t, serve(t, e, h, "/column?kind=deployments", ""))
 	if d := deploys.Objects["shop/web"]; d.State != ColumnPartial {
 		t.Errorf("the cut pod's Deployment: %+v, want partial", d)
+	}
+}
+
+// states is each row's state and count, for a compact comparison.
+func states(col Column) map[string]string {
+	out := map[string]string{}
+	for k, e := range col.Objects {
+		out[k] = fmt.Sprintf("%s %d", e.State, e.Warnings)
+	}
+	return out
+}
+
+func TestRowsAReadOfReplicaSetsOrPodsLeftOutAreNeverWhole(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(h *fakeHost)
+		kind  string
+		want  map[string]string
+	}{
+		{"ReplicaSets narrowed away from shop", func(h *fakeHost) { h.allowedFor = map[string][]string{"replicasets": {"other"}} },
+			"deployments", map[string]string{"shop/web": "partial", "other/web": "read 1"}},
+		{"ReplicaSets refused", func(h *fakeHost) { h.denied["replicasets"] = true },
+			"deployments", map[string]string{"shop/web": "partial"}},
+		{"pods narrowed away from shop", func(h *fakeHost) { h.allowedFor = map[string][]string{"pods": {"other"}} },
+			"statefulsets", map[string]string{"shop/db": "partial"}},
+		{"pods narrowed away from shop, deployments", func(h *fakeHost) { h.allowedFor = map[string][]string{"pods": {"other"}} },
+			"deployments", map[string]string{"shop/web": "partial", "other/web": "read 1"}},
+		{"pods narrowed away from shop, replicasets", func(h *fakeHost) { h.allowedFor = map[string][]string{"pods": {"other"}} },
+			"replicasets", map[string]string{"shop/web-new": "partial", "other/web-new": "read 1"}},
+		{"pods refused, a pod's own count still whole", func(h *fakeHost) { h.denied["pods"] = true },
+			"pods", map[string]string{"shop/web-new-abcde": "read 4", "shop/db-0": "read 3"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := columnCluster(t)
+			// A Normal Event on the StatefulSet itself, so its row exists whatever
+			// the pods read says.
+			at := testNow.Add(-5 * time.Minute)
+			h.add("events", oldEvent("shop", "StatefulSet", "db", "SuccessfulCreate", "create Pod db-0", "Normal", 1, at, at))
+			c.setup(h)
+			got := states(decode[Column](t, serve(t, newExt(), h, "/column?kind="+c.kind, "")))
+			if h.denied["replicasets"] || h.denied["pods"] {
+				for _, q := range h.queries {
+					if q.Limit == 1 && q.Namespace != "" && h.denied[q.GVR.Resource] {
+						t.Errorf("a refused read was asked again in %s", q.Namespace)
+					}
+				}
+			}
+			for k, want := range c.want {
+				g, ok := got[k]
+				if !ok || (want == "partial" && !strings.HasPrefix(g, "partial")) || (want != "partial" && g != want) {
+					t.Errorf("%s = %q (present %t), want %q", k, g, ok, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTheChangesSayWhenAReadTheyComeFromLeftTheNamespaceOut(t *testing.T) {
+	h := columnCluster(t)
+	h.allowedFor = map[string][]string{"configmaps": {"other"}}
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=deployments", ""))
+	if !col.Objects["shop/web"].ChangesPartial || col.Objects["other/web"].ChangesPartial {
+		t.Errorf("shop/web %+v, other/web %+v", col.Objects["shop/web"], col.Objects["other/web"])
+	}
+	noNodes := columnCluster(t)
+	noNodes.denied["nodes"] = true
+	if col := decode[Column](t, serve(t, newExt(), noNodes, "/column?kind=pods", "")); !col.Objects["other/web-new-zzzzz"].ChangesPartial {
+		t.Error("nodes refused, and the changes still say whole")
+	}
+	whole := decode[Column](t, serve(t, newExt(), columnCluster(t), "/column?kind=deployments", ""))
+	if whole.Objects["shop/web"].ChangesPartial {
+		t.Error("a whole read says its changes are partial")
+	}
+}
+
+func TestTheNamespacesAreAskedAboutSeveralAtATimeAndNoMore(t *testing.T) {
+	h := newHost(t)
+	at := testNow.Add(-5 * time.Minute)
+	for i := 0; i < 4*ProbeWorkers; i++ {
+		ns := fmt.Sprintf("team-%02d", i)
+		h.add("pods", podDoc(ns, "p", "", "node-a", nil))
+		h.add("events", oldEvent(ns, "Pod", "p", "Failed", "x", "Warning", 1, at, at))
+	}
+	h.allowedFor = map[string][]string{"events": {"team-00"}}
+	h.probeDelay = 20 * time.Millisecond
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	if h.maxInFlight < 2 || h.maxInFlight > ProbeWorkers {
+		t.Errorf("%d namespaces asked about at once, want 2 to %d", h.maxInFlight, ProbeWorkers)
+	}
+	if got := col.Objects["team-00/p"]; got.State != ColumnRead || got.Warnings != 1 {
+		t.Errorf("team-00/p = %+v", got)
+	}
+	for i := 1; i < 4*ProbeWorkers; i++ {
+		if got := col.Objects[fmt.Sprintf("team-%02d/p", i)]; got.State != ColumnUnreadable {
+			t.Errorf("team-%02d/p = %+v, want unreadable", i, got)
+		}
+	}
+}
+
+func TestARequestThatGoesAwayStopsAskingAboutNamespaces(t *testing.T) {
+	h := newHost(t)
+	for i := 0; i < 8*ProbeWorkers; i++ {
+		h.add("pods", podDoc(fmt.Sprintf("team-%02d", i), "p", "", "node-a", nil))
+	}
+	h.allowedFor = map[string][]string{"events": {"team-00"}}
+	h.probeDelay = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	r := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
+	safego.AfterFunc("test: cancel", 30*time.Millisecond, cancel)
+	e := newExt()
+	if _, err := e.build(r, h, "kind", "", DefaultWindow, lineWindow); err == nil {
+		t.Fatal("a request that went away built an aggregate")
+	}
+	probes := 0
+	for _, q := range h.queries {
+		if q.Limit == 1 && q.Namespace != "" {
+			probes++
+		}
+	}
+	if probes >= 8*ProbeWorkers {
+		t.Errorf("%d namespaces asked about after the request went away, of %d", probes, 8*ProbeWorkers)
+	}
+}
+
+func TestAReadCutByItsCapLeavesEveryNamespaceOut(t *testing.T) {
+	whole := Section{State: StateRead, Complete: true}
+	a := &aggregate{podsCut: true, rsCut: true,
+		sources: Sources{Events: whole, ReplicaSets: whole, Pods: whole, ConfigMaps: whole, Nodes: whole}}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	if err := a.findGaps(r, newHost(t), "kind", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !a.gaps["pods"].all || !a.gaps["replicasets"].all || a.gaps["events"].has("shop") {
+		t.Errorf("gaps = %+v", a.gaps)
+	}
+	if !a.ownersMissing("StatefulSet", "shop") || a.ownersMissing("Pod", "shop") {
+		t.Error("a capped pods read must make every workload row partial, and no pod row")
 	}
 }

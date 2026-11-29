@@ -49,6 +49,10 @@ type fakeHost struct {
 	// hold, when set, keeps every List waiting until it is closed, so that
 	// requests made together are in flight together.
 	hold chan struct{}
+	// probeDelay holds every one-object namespaced read that long, and
+	// inFlight / maxInFlight count how many were held at once.
+	probeDelay            time.Duration
+	inFlight, maxInFlight int
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -103,9 +107,22 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 	h.mu.Lock()
 	h.queries = append(h.queries, q)
 	hold := h.hold
+	probe := h.probeDelay > 0 && q.Limit == 1 && q.Namespace != ""
+	if probe {
+		h.inFlight++
+		if h.inFlight > h.maxInFlight {
+			h.maxInFlight = h.inFlight
+		}
+	}
 	h.mu.Unlock()
 	if hold != nil {
 		<-hold
+	}
+	if probe {
+		time.Sleep(h.probeDelay)
+		h.mu.Lock()
+		h.inFlight--
+		h.mu.Unlock()
 	}
 	if h.denied[q.GVR.Resource] {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s", extension.ErrDenied, q.GVR.Resource)

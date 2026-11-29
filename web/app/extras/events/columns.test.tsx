@@ -255,6 +255,13 @@ describe("the lists' Events column", () => {
     expect(zeros).toEqual(['shop/quiet-1']);
   });
 
+  it('says when the changes were not all read', () => {
+    expect(hintOf({ warnings: 2, lastChange: rollout, lastChangeAgeSeconds: 1200, changesPartial: true }, NOW)).toBe(
+      '2 Warnings, 1 h · rollout web rev. 7, 20 min ago, not all read',
+    );
+    expect(hintOf({ warnings: 0, lastChange: null, lastChangeAgeSeconds: null, changesPartial: true }, NOW)).toBe('0 Warnings, 1 h · changes, not all read');
+  });
+
   it('says one Warning, and a change of this minute', () => {
     expect(hintOf({ warnings: 1, lastChange: { ...rollout, time: NOW }, lastChangeAgeSeconds: 0 }, NOW)).toBe('1 Warning, 1 h · rollout web rev. 7, just now');
   });

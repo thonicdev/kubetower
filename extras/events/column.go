@@ -4,9 +4,13 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/safego"
 )
 
 // columnKinds is each list the Events column is drawn on, as the console's
@@ -28,6 +32,10 @@ type ColumnEntry struct {
 	LastChange *Change `json:"lastChange"`
 	// LastChangeAgeSeconds is LastChange's age at GeneratedAt; null with it.
 	LastChangeAgeSeconds *int64 `json:"lastChangeAgeSeconds"`
+	// ChangesPartial is true when a read the changes come from (ReplicaSets,
+	// pods, ConfigMaps, nodes) left the namespace out: LastChange may then
+	// miss a more recent one.
+	ChangesPartial bool `json:"changesPartial,omitempty"`
 }
 
 // Column is the answer of `GET /column?kind=`.
@@ -73,6 +81,28 @@ const (
 	ColumnUnreadable = "unreadable"
 	ColumnPartial    = "partial"
 )
+
+// ownersMissing is whether a row of kind in ns may miss Warnings because a
+// read that ties them to it left ns out: a pod's own Warnings need only the
+// Events; a ReplicaSet and a workload reach their pods' through the pods (and
+// a pod gone, by its name, through the ReplicaSets); a Deployment reaches its
+// ReplicaSets' through the ReplicaSets.
+func (a *aggregate) ownersMissing(kind, ns string) bool {
+	switch kind {
+	case "Pod":
+		return false
+	case "Deployment", "ReplicaSet":
+		return a.gaps["pods"].has(ns) || a.gaps["replicasets"].has(ns)
+	}
+	return a.gaps["pods"].has(ns)
+}
+
+// changesMissing is whether a read the changes come from left ns out.
+func (a *aggregate) changesMissing(ns string) bool {
+	// Nodes are not namespaced: only a refused or failed read leaves them out.
+	return a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
+		a.sources.Nodes.State != StateRead
+}
 
 // rowOf is the row of a kind's list a resolved group counts on, or "".
 func rowOf(g *group, kind string) string {
@@ -234,11 +264,12 @@ func (a *aggregate) column(segment, kind string) Column {
 		}
 		entry := ColumnEntry{State: ColumnRead, Warnings: t.warnings}
 		switch {
-		case a.unread[ns]:
+		case a.gaps["events"].has(ns):
 			entry.State, entry.Warnings = ColumnUnreadable, 0
-		case a.droppedAll || partial[k]:
+		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}
+		entry.ChangesPartial = a.changesMissing(ns)
 		if best != nil {
 			c := *best
 			age := int64(a.built.Sub(c.Time) / time.Second)
@@ -275,12 +306,57 @@ func (a *aggregate) dropWarning(ev event) {
 	a.dropped[o] = struct{}{}
 }
 
-// findUnread asks, namespace by namespace, for the Events of every namespace
-// holding a pod or a ReplicaSet the person may see, once an all-namespaces
-// read came back narrowed: the core says that it was narrowed, not where. A
-// refused or failed read marks the namespace unread; one Event is enough to
-// tell, so each read stops at it.
-func (a *aggregate) findUnread(r *http.Request, h extension.Host, cluster string, rsList []*replicaSet) error {
+// gap is where one source's read left namespaces out: all of them (refused,
+// failed, or cut by a cap) or the ones named.
+type gap struct {
+	all bool
+	ns  map[string]bool
+}
+
+func (g gap) has(ns string) bool { return g.all || g.ns[ns] }
+
+// ProbeWorkers is how many namespaces findGaps asks about at once.
+const ProbeWorkers = 6
+
+// gapSources are the namespaced reads behind the column, each with its section.
+func (a *aggregate) gapSources() []struct {
+	gvr     schema.GroupVersionResource
+	section Section
+	cut     bool
+} {
+	return []struct {
+		gvr     schema.GroupVersionResource
+		section Section
+		cut     bool
+	}{
+		{eventsGVR, a.sources.Events, false},
+		{replicaSets, a.sources.ReplicaSets, a.rsCut},
+		{podsGVR, a.sources.Pods, a.podsCut},
+		{configMapsGVR, a.sources.ConfigMaps, false},
+	}
+}
+
+// findGaps says, per namespaced source, where its read left namespaces out. A
+// refused, failed or capped read leaves out every one. An all-namespaces read
+// that came back narrowed says that it was narrowed, not where, so the
+// namespaces the rows can be in (those of a pod, a ReplicaSet or a Warning
+// seen) are asked about one by one, ProbeWorkers at a time; one object is
+// enough to tell, so each read stops at it, and a refused or failed one marks
+// the namespace. Nothing is asked when every read was whole.
+func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns string, rsList []*replicaSet) error {
+	a.gaps = map[string]gap{}
+	var narrowed []schema.GroupVersionResource
+	for _, s := range a.gapSources() {
+		switch {
+		case s.section.State != StateRead || s.cut:
+			a.gaps[s.gvr.Resource] = gap{all: true}
+		case ns == "" && !s.section.Complete:
+			narrowed = append(narrowed, s.gvr)
+		}
+	}
+	if len(narrowed) == 0 {
+		return nil
+	}
 	seen := map[string]bool{}
 	for i := range a.pods {
 		seen[a.pods[i].namespace] = true
@@ -288,20 +364,65 @@ func (a *aggregate) findUnread(r *http.Request, h extension.Host, cluster string
 	for _, rs := range rsList {
 		seen[rs.namespace] = true
 	}
+	for _, g := range a.groups {
+		if g.Namespace != "" {
+			seen[g.Namespace] = true
+		}
+	}
 	names := make([]string, 0, len(seen))
-	for ns := range seen {
-		names = append(names, ns)
+	for n := range seen {
+		names = append(names, n)
 	}
 	sort.Strings(names)
-	a.unread = map[string]bool{}
-	for _, ns := range names {
-		_, err := h.List(r, cluster, extension.ListQuery{GVR: eventsGVR, Namespace: ns, Limit: 1})
-		if err != nil && ends(r, err) {
-			return err
-		}
-		if err != nil {
-			a.unread[ns] = true
+
+	type job struct {
+		gvr schema.GroupVersionResource
+		ns  string
+	}
+	var (
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+		fatal error
+		slots = make(chan struct{}, ProbeWorkers)
+	)
+	for _, gvr := range narrowed {
+		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}}
+	}
+	mark := func(j job) {
+		mu.Lock()
+		a.gaps[j.gvr.Resource].ns[j.ns] = true
+		mu.Unlock()
+	}
+	for _, gvr := range narrowed {
+		for _, n := range names {
+			j := job{gvr, n}
+			slots <- struct{}{}
+			wg.Add(1)
+			safego.Go("events: a namespace's read", func() error {
+				if r.Context().Err() != nil {
+					return r.Context().Err()
+				}
+				_, err := h.List(r, cluster, extension.ListQuery{GVR: j.gvr, Namespace: j.ns, Limit: 1})
+				return err
+			}, func(err error) {
+				defer func() { <-slots; wg.Done() }()
+				switch {
+				case err == nil:
+				case ends(r, err):
+					mu.Lock()
+					if fatal == nil {
+						fatal = err
+					}
+					mu.Unlock()
+				default:
+					mark(j)
+				}
+			})
 		}
 	}
-	return nil
+	wg.Wait()
+	if fatal == nil && r.Context().Err() != nil {
+		fatal = r.Context().Err()
+	}
+	return fatal
 }

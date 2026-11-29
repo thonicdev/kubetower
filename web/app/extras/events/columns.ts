@@ -26,7 +26,8 @@ export function hintOf(entry: ColumnEntry, generatedAt: string): string {
       ? 'Events not readable here'
       : `${countOf(entry)} Warning${entry.warnings === 1 && entry.state !== 'partial' ? '' : 's'}, 1 h${entry.state === 'partial' ? ', read cut short' : ''}`;
   const change = changeOf(entry, generatedAt);
-  return change === undefined ? count : `${count} · ${change}`;
+  const changes = entry.changesPartial === true ? [change ?? 'changes', 'not all read'].join(', ') : change;
+  return changes === undefined ? count : `${count} · ${changes}`;
 }
 
 /** One cell per object the answer names: its Warnings of the hour, amber above none;

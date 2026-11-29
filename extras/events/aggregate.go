@@ -241,9 +241,11 @@ type aggregate struct {
 	note      string
 	sources   Sources
 
-	// unread is the namespaces whose Events the person may not list, found
-	// only when an all-namespaces read came back narrowed (column.go).
-	unread map[string]bool
+	// gaps is, per namespaced source (events, replicasets, pods, configmaps),
+	// where its read left namespaces out (column.go); podsCut and rsCut are
+	// MaxPods and MaxReplicaSets reached.
+	gaps           map[string]gap
+	podsCut, rsCut bool
 	// dropped is the objects whose Warnings were cut by MaxGroups, so a count
 	// that misses some is never shown as whole; droppedAll when even that
 	// list was cut.
@@ -303,7 +305,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: replicaSets, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
 			if len(rsList) >= MaxReplicaSets {
-				a.truncated = true
+				a.truncated, a.rsCut = true, true
 				return nil
 			}
 			rs := readReplicaSet(&u)
@@ -319,7 +321,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		Each: func(u unstructured.Unstructured) error {
 			p := readPod(&u, since)
 			if len(a.pods) >= MaxPods {
-				a.truncated = true
+				a.truncated, a.podsCut = true, true
 				if !(p.crashLoop || p.oomKilled) {
 					return nil
 				}
@@ -331,13 +333,6 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.Pods = sectionOf(page.Complete, page.Note, err)
-
-	if ns == "" && !a.sources.Events.Complete {
-		// The person's Events read was narrowed: which namespaces it left out.
-		if err := a.findUnread(r, h, cluster, rsList); err != nil {
-			return nil, err
-		}
-	}
 
 	var configs []configChange
 	cutoff := since.Add(-correlationWindow)
@@ -354,6 +349,11 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.ConfigMaps = sectionOf(page.Complete, page.Note, err)
+
+	// Where each read left namespaces out, for the lists' column (column.go).
+	if err := a.findGaps(r, h, cluster, ns, rsList); err != nil {
+		return nil, err
+	}
 
 	var nodes []nodeAdded
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: nodesGVR, Columns: true})
