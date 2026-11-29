@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -116,9 +117,12 @@ func defaultAWSHome() awsHome {
 	h := awsHome{Base: filepath.Join(os.TempDir(), awsHomeDirName), SSODir: filepath.Join(aws, "sso")}
 	// Asked once, before any context, whether or not ~/.aws/sso exists yet: a
 	// profile that uses SSO but has never signed in still needs the link for
-	// its first `aws sso login` to be seen (#174).
-	if err := symlinkProbe(h.Base); err != nil {
-		h.NoLink = err
+	// its first `aws sso login` to be seen (#174). Not where there is no AWS
+	// configuration at all, so the base is not made for nothing.
+	if isDir(aws) || os.Getenv("AWS_CONFIG_FILE") != "" {
+		if err := symlinkProbe(h.Base); err != nil {
+			h.NoLink = err
+		}
 	}
 	if os.Getenv("AWS_CONFIG_FILE") == "" {
 		h.ConfigFile = filepath.Join(aws, "config")
@@ -157,6 +161,10 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	if err := os.MkdirAll(filepath.Join(dir, ".aws"), 0o700); err != nil {
 		return "", false, fmt.Errorf("making an AWS home for %q: %w", context, err)
 	}
+	// Touched each time it is handed out, so a start-up sweep reads it as in
+	// use (SweepAWSHomes).
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now)
 	var noLink error
 	switch {
 	case h.SSODir == "":

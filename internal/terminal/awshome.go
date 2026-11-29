@@ -73,7 +73,7 @@ type sessionAWSHome struct {
 	Dir string
 	// SSODir is the operator's own ~/.aws/sso, linked into Dir so the session
 	// token stays shared and renewable, whether or not it exists yet
-	// (linkSessionSSO). Empty shares nothing.
+	// (cluster.ShareSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
 	// ~/.aws/credentials, set only when this process's environment does not
@@ -104,7 +104,7 @@ func newSessionAWSHome(workdir string) sessionAWSHome {
 
 	// Whether or not it exists yet: a terminal opened before the machine's first
 	// `aws sso login` is where that login is typed, and its kubectl has to see
-	// the session it writes (linkSessionSSO).
+	// the session it writes (cluster.ShareSSO).
 	h := sessionAWSHome{Dir: filepath.Join(workdir, sessionAWSHomeDir), SSODir: filepath.Join(aws, "sso")}
 	if os.Getenv("AWS_CONFIG_FILE") == "" {
 		h.ConfigFile = filepath.Join(aws, "config")

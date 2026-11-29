@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -29,6 +32,15 @@ import (
 func ProfileUsesSSO(configFile, profile string) bool {
 	if configFile == "" {
 		return true
+	}
+	// `~` as the CLI expands it, against the operator's own home: read as a
+	// literal path it would answer ENOENT, the unsafe answer.
+	if rest, ok := strings.CutPrefix(configFile, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return true
+		}
+		configFile = home + rest
 	}
 	f, err := os.Open(configFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -141,24 +153,32 @@ func ShareSSO(ssoDir, link string) error {
 }
 
 // staleAWSHomeAge is how long a per-context home may sit untouched before a
-// start-up removes it. A week: the homes of a console still running beside
-// this one are rewritten at every token refresh, and the 0.1.x homes of GKE
-// and AKS contexts, which nothing uses any more, are never touched again.
+// start-up removes it. A week: separate touches a home each time it hands it
+// out, and the 0.1.x homes of GKE and AKS contexts, which nothing uses any
+// more, are never touched again.
 const staleAWSHomeAge = 7 * 24 * time.Hour
+
+// liveMarkerPrefix names the file each console writes under the base at
+// start-up, `.live-<pid>`. **A sweep that finds another live console's marker
+// removes nothing**: that console may hold a client whose HOME is a home
+// nothing has touched for a week (an idle context, a static-key profile), and
+// removing it would fail its next token until it restarts. A marker whose
+// process is gone is removed.
+const liveMarkerPrefix = ".live-"
 
 // staleProbeAge is how long a symlink probe's directory may stay: the probe
 // removes its own within a syscall, so one left over is from a killed process.
 const staleProbeAge = time.Hour
 
 // SweepAWSHomes removes the per-context AWS homes under the temporary
-// directory that nothing has touched for a week, and leftover symlink probes.
-// It returns how many it removed. Called once at start-up, before any client
-// is built.
+// directory that nothing has touched for a week, and leftover symlink probes,
+// unless another console is running. It returns how many it removed. Called
+// once at start-up, before any client is built.
 func SweepAWSHomes() (int, error) {
-	return sweepAWSHomes(filepath.Join(os.TempDir(), awsHomeDirName), time.Now())
+	return sweepAWSHomes(filepath.Join(os.TempDir(), awsHomeDirName), time.Now(), os.Getpid(), processAlive)
 }
 
-func sweepAWSHomes(base string, now time.Time) (int, error) {
+func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (int, error) {
 	entries, err := os.ReadDir(base)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -166,9 +186,34 @@ func sweepAWSHomes(base string, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	other := false
+	for _, e := range entries {
+		pid, ok := strings.CutPrefix(e.Name(), liveMarkerPrefix)
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(pid)
+		switch {
+		case err == nil && n == self:
+		case err == nil && alive(n):
+			other = true
+		default:
+			_ = os.Remove(filepath.Join(base, e.Name()))
+		}
+	}
+	// This console's own marker, written whether or not the sweep runs.
+	if err := os.WriteFile(filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self)), nil, 0o600); err != nil {
+		return 0, err
+	}
+	if other {
+		return 0, nil
+	}
 	removed := 0
 	var errs []error
 	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), liveMarkerPrefix) {
+			continue
+		}
 		path := filepath.Join(base, e.Name())
 		maxAge := staleAWSHomeAge
 		if strings.HasPrefix(e.Name(), "symlink-probe-") {
@@ -186,6 +231,25 @@ func sweepAWSHomes(base string, now time.Time) (int, error) {
 		removed++
 	}
 	return removed, errors.Join(errs...)
+}
+
+// processAlive is whether pid names a running process. In doubt, yes: a
+// marker kept for a process that is gone only skips one sweep.
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		// Windows opens the process here, and fails for one that is gone.
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		_ = p.Release()
+		return true
+	}
+	err = p.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // newestIn is the latest modification time anywhere under path, links

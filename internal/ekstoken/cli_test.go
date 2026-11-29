@@ -67,7 +67,10 @@ func TestTheProfileAnExecBlockRunsUnder(t *testing.T) {
 		{"the flag, inline", block([]string{"--profile=inline"}), env(), "inline"},
 		{"the block's AWS_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "envp"}), env("AWS_PROFILE", "proc"), "envp"},
 		{"the block's AWS_DEFAULT_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_DEFAULT_PROFILE", Value: "dflt"}), env("AWS_PROFILE", "proc"), "dflt"},
-		{"the process's AWS_PROFILE", block(nil), env("AWS_PROFILE", "proc", "AWS_DEFAULT_PROFILE", "d"), "proc"},
+		{"AWS_DEFAULT_PROFILE before AWS_PROFILE", block(nil), env("AWS_PROFILE", "proc", "AWS_DEFAULT_PROFILE", "d"), "d"},
+		{"the process's AWS_PROFILE", block(nil), env("AWS_PROFILE", "proc"), "proc"},
+		{"the process's AWS_DEFAULT_PROFILE over the block's AWS_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "a"}), env("AWS_DEFAULT_PROFILE", "b"), "b"},
+		{"the block's empty AWS_DEFAULT_PROFILE hides the process's", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_DEFAULT_PROFILE", Value: ""}, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "a"}), env("AWS_DEFAULT_PROFILE", "b"), "a"},
 		{"the process's AWS_DEFAULT_PROFILE", block(nil), env("AWS_DEFAULT_PROFILE", "d"), "d"},
 		{"a flag with no value", block([]string{"--profile", "--region"}), env(), "default"},
 	}

@@ -207,7 +207,7 @@ func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 	probe := mk("symlink-probe-123", 2*time.Hour, false)
 	freshProbe := mk("symlink-probe-456", time.Minute, false)
 
-	removed, err := sweepAWSHomes(base, now)
+	removed, err := sweepAWSHomes(base, now, 1, nobodyElse)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 		}
 	}
 
-	if n, err := sweepAWSHomes(filepath.Join(base, "absent"), now); n != 0 || err != nil {
+	if n, err := sweepAWSHomes(filepath.Join(base, "absent"), now, 1, nobodyElse); n != 0 || err != nil {
 		t.Errorf("an absent base: %d, %v", n, err)
 	}
 }
@@ -249,7 +249,7 @@ func TestTheSweepNeverFollowsTheSSOLink(t *testing.T) {
 	if err := os.Symlink(shared, filepath.Join(dir, ".aws", "sso")); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := sweepAWSHomes(base, time.Now().Add(30*24*time.Hour)); err != nil || removed != 1 {
+	if removed, err := sweepAWSHomes(base, time.Now().Add(30*24*time.Hour), 1, nobodyElse); err != nil || removed != 1 {
 		t.Fatalf("removed=%d err=%v", removed, err)
 	}
 	if _, err := os.Stat(token); err != nil {
@@ -261,8 +261,12 @@ func TestTheSweepNeverFollowsTheSSOLink(t *testing.T) {
 // that cannot link is known before its first `aws sso login`.
 func TestTheLinkIsProbedBeforeTheFirstSSOLogin(t *testing.T) {
 	user := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(user, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", user)
 	t.Setenv("USERPROFILE", user)
+	t.Setenv("AWS_CONFIG_FILE", "")
 	probe := symlinkProbe
 	t.Cleanup(func() { symlinkProbe = probe })
 	symlinkProbe = func(string) error { return errors.New("symlink: A required privilege is not held by the client") }
@@ -270,7 +274,106 @@ func TestTheLinkIsProbedBeforeTheFirstSSOLogin(t *testing.T) {
 	if home := defaultAWSHome(); home.NoLink == nil {
 		t.Fatal("a host that cannot link was not noticed while ~/.aws/sso does not exist")
 	}
-	if _, err := os.Stat(filepath.Join(user, ".aws")); err == nil {
-		t.Error("the probe created ~/.aws")
+	if _, err := os.Stat(filepath.Join(user, ".aws", "sso")); err == nil {
+		t.Error("the probe created ~/.aws/sso")
+	}
+
+	// With no AWS configuration at all, nothing is probed, so nothing is made.
+	bare := t.TempDir()
+	t.Setenv("HOME", bare)
+	t.Setenv("USERPROFILE", bare)
+	probed := false
+	symlinkProbe = func(string) error { probed = true; return nil }
+	if home := defaultAWSHome(); probed || home.NoLink != nil {
+		t.Errorf("probed %v with no ~/.aws: %v", probed, home.NoLink)
+	}
+}
+
+func nobodyElse(int) bool { return false }
+
+// Another console running keeps every home: it may hold a client whose home
+// nothing has touched for a week. A marker of a process that is gone is
+// removed, and this console writes its own.
+func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
+	base := t.TempDir()
+	old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
+	if err := os.MkdirAll(filepath.Join(old, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Add(-30 * 24 * time.Hour)
+	for _, p := range []string{filepath.Join(old, ".aws"), old} {
+		if err := os.Chtimes(p, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".live-41", ".live-42", ".live-junk"} {
+		if err := os.WriteFile(filepath.Join(base, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(pid int) bool { return pid == 41 }
+
+	if removed, err := sweepAWSHomes(base, time.Now(), 7, running); err != nil || removed != 0 {
+		t.Fatalf("removed=%d err=%v while 41 runs", removed, err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Error("the home was removed while another console runs")
+	}
+	for name, want := range map[string]bool{".live-41": true, ".live-42": false, ".live-junk": false, ".live-7": true} {
+		if _, err := os.Stat(filepath.Join(base, name)); (err == nil) != want {
+			t.Errorf("%s present=%v, want %v", name, err == nil, want)
+		}
+	}
+
+	// 41 gone: the next start sweeps.
+	if removed, err := sweepAWSHomes(base, time.Now(), 8, nobodyElse); err != nil || removed != 1 {
+		t.Fatalf("removed=%d err=%v once 41 is gone", removed, err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the stale home was kept with no other console")
+	}
+}
+
+// A home handed out again is touched, so the sweep reads it as in use.
+func TestAHomeHandedOutIsTouched(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	// No SSO link: its own time, set when it was made, would read as recent.
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	dir, _, err := home.separate(cfg, "SHOP-EKS-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Add(-30 * 24 * time.Hour)
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
+		if d != nil && d.Type()&os.ModeSymlink == 0 {
+			_ = os.Chtimes(p, when, when)
+		}
+		return nil
+	})
+	if newestIn(dir).After(when.Add(time.Minute)) {
+		t.Fatalf("setup: the home still reads as recent (%v)", newestIn(dir))
+	}
+	cfg = &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-1"); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := sweepAWSHomes(home.Base, time.Now(), 1, nobodyElse); err != nil || removed != 0 {
+		t.Errorf("a home just handed out was swept: removed=%d err=%v", removed, err)
+	}
+}
+
+func TestAConfigFileUnderTildeIsReadInTheOperatorsHome(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	if err := os.MkdirAll(filepath.Join(user, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(user, ".aws", "config"), []byte(testAWSConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !ProfileUsesSSO("~/.aws/config", "prodDevOps") || ProfileUsesSSO("~/.aws/config", "plain") {
+		t.Error("~/.aws/config was not read in the operator's home")
 	}
 }

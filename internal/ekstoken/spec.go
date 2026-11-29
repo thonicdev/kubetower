@@ -133,9 +133,9 @@ func UsesAWSCLI(exec *clientcmdapi.ExecConfig) bool {
 }
 
 // Profile is the AWS profile an exec block runs under, as the CLI picks it:
-// `--profile` in the arguments, then `AWS_PROFILE` and `AWS_DEFAULT_PROFILE`
-// in the block's environment, then in this process's (which the plugin
-// inherits), then `default`.
+// `--profile` in the arguments, then `AWS_DEFAULT_PROFILE`, then `AWS_PROFILE`
+// (botocore's order), each read from the environment the plugin runs with: the
+// block's value, else this process's, which it inherits. Then `default`.
 func Profile(exec *clientcmdapi.ExecConfig, getenv func(string) string) string {
 	if exec == nil {
 		return "default"
@@ -149,16 +149,13 @@ func Profile(exec *clientcmdapi.ExecConfig, getenv func(string) string) string {
 			return exec.Args[i+1]
 		}
 	}
-	for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
-		if v := envValue(exec.Env, name); v != "" {
-			return v
+	for _, name := range []string{"AWS_DEFAULT_PROFILE", "AWS_PROFILE"} {
+		v, set := envLookup(exec.Env, name)
+		if !set && getenv != nil {
+			v = getenv(name)
 		}
-	}
-	if getenv != nil {
-		for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
-			if v := getenv(name); v != "" {
-				return v
-			}
+		if v != "" {
+			return v
 		}
 	}
 	return "default"
@@ -278,6 +275,16 @@ func resolveOption(name string) (full string, takesValue, ok bool) {
 		}
 	}
 	return "", false, false
+}
+
+// envLookup is a variable of an exec block, and whether the block sets it.
+func envLookup(env []clientcmdapi.ExecEnvVar, name string) (string, bool) {
+	for _, v := range env {
+		if v.Name == name {
+			return v.Value, true
+		}
+	}
+	return "", false
 }
 
 func envValue(env []clientcmdapi.ExecEnvVar, name string) string {

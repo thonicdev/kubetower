@@ -30,7 +30,7 @@ dialog draws it first, as a New extra line.
   cluster, two clusters linked at once no longer leave a dangling link, and
   `aws.cmd` is recognised as the AWS CLI. Per-cluster AWS homes untouched for
   a week, those of 0.1.x GKE and AKS contexts included, are removed at
-  start-up (#174).
+  start-up while no other console is running (#174).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
