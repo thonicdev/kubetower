@@ -129,7 +129,7 @@ export function Drawer(): ReactNode {
           × the failed view held, so a sheet on a phone can still be closed
           (#223). */}
       {drawer === null ? null : (
-        <Contained what="This panel" resetKey={drawer} onClose={closeDrawer}>
+        <Contained what="This panel" resetKey={drawer} onClose={closeDrawer} closesOnEscape>
           {drawer}
         </Contained>
       )}

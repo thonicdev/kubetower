@@ -73,9 +73,18 @@ describe('Contained', () => {
       </Contained>,
     );
     expect(screen.getByRole('alert').textContent).toBe('This panel failed to render.');
+    // No Escape named where the caller does not close it with Escape.
+    expect(screen.getByRole('button', { name: 'Close' }).getAttribute('title')).toBe('Close');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     unmount();
+    const escaped = render(
+      <Contained what="This panel" onClose={onClose} closesOnEscape>
+        <Broken />
+      </Contained>,
+    );
+    expect(screen.getByRole('button', { name: 'Close' }).getAttribute('title')).toBe('Close (Escape)');
+    escaped.unmount();
     render(
       <Contained what="Argo CD">
         <Broken />

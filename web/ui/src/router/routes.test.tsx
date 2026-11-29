@@ -506,6 +506,8 @@ describe('a drawer that fails to render keeps the Shell', () => {
     const { shell } = await openBroken();
     expect(shell.drawer.hidden).toBe(false);
     const close = within(shell.drawer).getByRole('button', { name: 'Close' });
+    // The drawer closes with Escape too, so its × says so.
+    expect(close.getAttribute('title')).toBe('Close (Escape)');
     expect(close.closest('[hidden]')).toBeNull();
     fireEvent.click(close);
     expect(shell.drawer.hidden).toBe(true);
