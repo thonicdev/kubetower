@@ -153,8 +153,7 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 		if err := cluster.ShareSSO(h.SSODir, filepath.Join(h.Dir, ".aws", "sso")); err != nil {
 			kept := targets[:0]
 			for _, exec := range targets {
-				profile := ekstoken.Profile(exec, h.getenv)
-				if cluster.ProfileUsesSSO(h.configFile(exec.Env), profile) {
+				if sso, _ := cluster.AnyProfileUsesSSO(h.configFile(exec.Env), ekstoken.Profiles(exec, h.getenv)); sso {
 					continue
 				}
 				kept = append(kept, exec)

@@ -132,33 +132,43 @@ func UsesAWSCLI(exec *clientcmdapi.ExecConfig) bool {
 	return exec != nil && isAWS(exec.Command)
 }
 
-// Profile is the AWS profile an exec block runs under, as the CLI picks it:
-// `--profile` in the arguments, then `AWS_DEFAULT_PROFILE`, then `AWS_PROFILE`
-// (botocore's order), each read from the environment the plugin runs with: the
-// block's value, else this process's, which it inherits. Then `default`.
-func Profile(exec *clientcmdapi.ExecConfig, getenv func(string) string) string {
+// Profiles are the AWS profiles an exec block may run under: `--profile` in
+// the arguments alone when it is there; else `AWS_PROFILE` and
+// `AWS_DEFAULT_PROFILE`, each read from the environment the plugin runs with
+// (the block's value, else this process's, which it inherits); else `default`.
+//
+// **Both variables, not one.** The AWS CLI v2 reads `AWS_PROFILE` first and
+// v1 `AWS_DEFAULT_PROFILE` first, and which one runs is not known here. A
+// caller deciding whether the SSO token cache is needed asks of every profile
+// listed, so a profile that needs it is never missed. `AWS_PROFILE` comes
+// first, the v2 order.
+func Profiles(exec *clientcmdapi.ExecConfig, getenv func(string) string) []string {
 	if exec == nil {
-		return "default"
+		return []string{"default"}
 	}
 	for i := 0; i < len(exec.Args); i++ {
 		arg := exec.Args[i]
 		if value, ok := strings.CutPrefix(arg, "--profile="); ok && value != "" {
-			return value
+			return []string{value}
 		}
 		if arg == "--profile" && i+1 < len(exec.Args) && !strings.HasPrefix(exec.Args[i+1], "-") {
-			return exec.Args[i+1]
+			return []string{exec.Args[i+1]}
 		}
 	}
-	for _, name := range []string{"AWS_DEFAULT_PROFILE", "AWS_PROFILE"} {
+	var out []string
+	for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
 		v, set := envLookup(exec.Env, name)
 		if !set && getenv != nil {
 			v = getenv(name)
 		}
-		if v != "" {
-			return v
+		if v != "" && (len(out) == 0 || out[0] != v) {
+			out = append(out, v)
 		}
 	}
-	return "default"
+	if len(out) == 0 {
+		return []string{"default"}
+	}
+	return out
 }
 
 // isAWS recognizes the CLI however it is written down.

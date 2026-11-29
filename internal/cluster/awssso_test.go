@@ -392,3 +392,37 @@ func TestAConfigFileUnderTildeIsReadInTheOperatorsHome(t *testing.T) {
 		t.Error("~/.aws/config was not read in the operator's home")
 	}
 }
+
+// AWS_PROFILE and AWS_DEFAULT_PROFILE naming different profiles: the CLI v2
+// runs the first, v1 the second, so where no link can be made the redirect
+// is refused when either one uses SSO, in whichever variable it sits.
+func TestEitherProfileVariableUsingSSOKeepsTheSharedCache(t *testing.T) {
+	for _, c := range []struct{ profile, dflt string }{{"prodDevOps", "plain"}, {"plain", "prodDevOps"}} {
+		home, _ := awsHomeForTest(t)
+		home.NoLink = errors.New("symlink: A required privilege is not held by the client")
+		home.Getenv = func(name string) string {
+			if name == "AWS_DEFAULT_PROFILE" {
+				return c.dflt
+			}
+			return ""
+		}
+		cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: c.profile})}
+		_, changed, err := home.separate(cfg, "SHOP-EKS-1")
+		if err == nil || changed || envOf(cfg)["HOME"] != "" {
+			t.Errorf("AWS_PROFILE=%s AWS_DEFAULT_PROFILE=%s: changed=%v err=%v HOME=%q", c.profile, c.dflt, changed, err, envOf(cfg)["HOME"])
+		}
+	}
+	// Both plain: the home is made.
+	home, _ := awsHomeForTest(t)
+	home.NoLink = errors.New("no symlinks")
+	home.Getenv = func(name string) string {
+		if name == "AWS_DEFAULT_PROFILE" {
+			return "plain"
+		}
+		return ""
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Errorf("two plain profiles: changed=%v err=%v", changed, err)
+	}
+}

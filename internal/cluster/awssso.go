@@ -19,6 +19,20 @@ import (
 // one place that links it in, for the in-process clients (awscache.go) and the
 // dock's terminals (internal/terminal/awshome.go) alike.
 
+// AnyProfileUsesSSO is ProfileUsesSSO of each profile, true when one is; with
+// the first such profile, or the first profile when none is.
+func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
+	for _, profile := range profiles {
+		if ProfileUsesSSO(configFile, profile) {
+			return true, profile
+		}
+	}
+	if len(profiles) == 0 {
+		return ProfileUsesSSO(configFile, "default"), "default"
+	}
+	return false, profiles[0]
+}
+
 // ProfileUsesSSO reports whether an AWS profile signs in through AWS SSO, read
 // from the shared config file: an `sso_session` or `sso_start_url` key on the
 // profile, or on the profile its `source_profile` chain starts from.

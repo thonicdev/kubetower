@@ -1,6 +1,7 @@
 package ekstoken
 
 import (
+	"strings"
 	"testing"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -55,28 +56,30 @@ func TestTheProfileAnExecBlockRunsUnder(t *testing.T) {
 	block := func(args []string, env ...clientcmdapi.ExecEnvVar) *clientcmdapi.ExecConfig {
 		return &clientcmdapi.ExecConfig{Command: "aws", Args: args, Env: env}
 	}
+	E := func(name, value string) clientcmdapi.ExecEnvVar {
+		return clientcmdapi.ExecEnvVar{Name: name, Value: value}
+	}
 	cases := []struct {
 		name   string
 		exec   *clientcmdapi.ExecConfig
 		getenv func(string) string
-		want   string
+		want   []string
 	}{
-		{"nothing", block(nil), env(), "default"},
-		{"no block", nil, env("AWS_PROFILE", "x"), "default"},
-		{"the flag", block([]string{"--profile", "flag"}, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "envp"}), env(), "flag"},
-		{"the flag, inline", block([]string{"--profile=inline"}), env(), "inline"},
-		{"the block's AWS_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "envp"}), env("AWS_PROFILE", "proc"), "envp"},
-		{"the block's AWS_DEFAULT_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_DEFAULT_PROFILE", Value: "dflt"}), env("AWS_PROFILE", "proc"), "dflt"},
-		{"AWS_DEFAULT_PROFILE before AWS_PROFILE", block(nil), env("AWS_PROFILE", "proc", "AWS_DEFAULT_PROFILE", "d"), "d"},
-		{"the process's AWS_PROFILE", block(nil), env("AWS_PROFILE", "proc"), "proc"},
-		{"the process's AWS_DEFAULT_PROFILE over the block's AWS_PROFILE", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "a"}), env("AWS_DEFAULT_PROFILE", "b"), "b"},
-		{"the block's empty AWS_DEFAULT_PROFILE hides the process's", block(nil, clientcmdapi.ExecEnvVar{Name: "AWS_DEFAULT_PROFILE", Value: ""}, clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "a"}), env("AWS_DEFAULT_PROFILE", "b"), "a"},
-		{"the process's AWS_DEFAULT_PROFILE", block(nil), env("AWS_DEFAULT_PROFILE", "d"), "d"},
-		{"a flag with no value", block([]string{"--profile", "--region"}), env(), "default"},
+		{"nothing", block(nil), env(), []string{"default"}},
+		{"no block", nil, env("AWS_PROFILE", "x"), []string{"default"}},
+		{"the flag alone", block([]string{"--profile", "flag"}, E("AWS_PROFILE", "envp")), env("AWS_DEFAULT_PROFILE", "d"), []string{"flag"}},
+		{"the flag, inline", block([]string{"--profile=inline"}), env(), []string{"inline"}},
+		{"the block's AWS_PROFILE over the process's", block(nil, E("AWS_PROFILE", "envp")), env("AWS_PROFILE", "proc"), []string{"envp"}},
+		{"AWS_PROFILE first, the CLI v2 order, and AWS_DEFAULT_PROFILE too", block(nil), env("AWS_PROFILE", "proc", "AWS_DEFAULT_PROFILE", "d"), []string{"proc", "d"}},
+		{"the block's AWS_PROFILE with the process's AWS_DEFAULT_PROFILE", block(nil, E("AWS_PROFILE", "a")), env("AWS_DEFAULT_PROFILE", "b"), []string{"a", "b"}},
+		{"the same profile twice is one", block(nil, E("AWS_PROFILE", "a"), E("AWS_DEFAULT_PROFILE", "a")), env(), []string{"a"}},
+		{"the block's empty AWS_DEFAULT_PROFILE hides the process's", block(nil, E("AWS_DEFAULT_PROFILE", ""), E("AWS_PROFILE", "a")), env("AWS_DEFAULT_PROFILE", "b"), []string{"a"}},
+		{"the process's AWS_DEFAULT_PROFILE alone", block(nil), env("AWS_DEFAULT_PROFILE", "d"), []string{"d"}},
+		{"a flag with no value", block([]string{"--profile", "--region"}), env(), []string{"default"}},
 	}
 	for _, tc := range cases {
-		if got := Profile(tc.exec, tc.getenv); got != tc.want {
-			t.Errorf("%s: Profile = %q, want %q", tc.name, got, tc.want)
+		if got := Profiles(tc.exec, tc.getenv); strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Errorf("%s: Profiles = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

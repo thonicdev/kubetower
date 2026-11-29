@@ -176,8 +176,7 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 		noLink = ShareSSO(h.SSODir, filepath.Join(dir, ".aws", "sso"))
 	}
 	if noLink != nil {
-		profile := ekstoken.Profile(cfg.ExecProvider, h.getenv)
-		if ProfileUsesSSO(h.configFile(cfg.ExecProvider.Env), profile) {
+		if sso, profile := AnyProfileUsesSSO(h.configFile(cfg.ExecProvider.Env), ekstoken.Profiles(cfg.ExecProvider, h.getenv)); sso {
 			// A home without the session authenticates nothing on this profile.
 			// Remove it: nothing else prunes it before a restart.
 			_ = os.RemoveAll(dir)
