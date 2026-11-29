@@ -10,7 +10,7 @@ import {
   CERTMANAGER_OVERVIEW,
   CERTMANAGER_TAB,
 } from './certmanager.fixture';
-import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
+import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
@@ -1238,6 +1238,7 @@ export const EXTRA_SCENES = {
   'extra-dns': { key: 'dns', answers: DNS_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-no-metrics': { key: 'dns', answers: DNS_NO_METRICS_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-forward': { key: 'dns', answers: DNS_FORWARD_ANSWERS(EXTRA_CLUSTER) },
+  'extra-dns-zones': { key: 'dns', answers: DNS_MANY_ZONES_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-refused': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_REFUSED.status, DNS_REFUSED.body)) },
   'extra-dns-failed': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_FAILED.status, DNS_FAILED.body)) },
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },

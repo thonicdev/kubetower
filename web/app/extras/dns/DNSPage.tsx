@@ -7,6 +7,7 @@ import { DEFAULT_SPAN, SPANS, isRefused, statsQuery, type Span, type Stats } fro
 import { EnableMetrics } from './EnableMetrics';
 import { TILE_KEYS, podBars, stateWord, upstreamBars, type TileKey } from './model';
 import { Bars, CacheChart, LatencyChart, RcodeChart, SpanControl, Tiles } from './parts';
+import { Zones } from './zones';
 
 /** A short state in place of figures; the reason is the hover. */
 function State({ word, title }: { word: string; title: string }): ReactNode {
@@ -41,6 +42,7 @@ export function DNSBody({ stats, show, onShow }: { stats: Stats; show: TileKey |
         <Bars title="CoreDNS pods" rows={pods} none={show === '' ? 'No CoreDNS' : 'None over'} />
         <Bars title="Upstreams" rows={upstreams} none={show === '' ? 'No upstreams' : 'None over'} />
       </div>
+      {stats.zones === undefined ? null : <Zones zones={stats.zones} leftOut={stats.zonesLeftOut ?? 0} />}
     </div>
   );
 }

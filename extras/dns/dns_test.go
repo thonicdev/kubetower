@@ -115,6 +115,49 @@ func TestStatsAnswersFiguresAbsentAsNull(t *testing.T) {
 	}
 }
 
+func TestStatsAnswersZonesWithAbsentFiguresAsNull(t *testing.T) {
+	answer := read()
+	answer.Zones = []extension.DNSZone{
+		{Zone: "cluster.local.", QPS: 80, ServFail: 0.05, P99: 0.003, HasShares: true, HasLatency: true},
+		{Zone: ".", QPS: math.NaN(), P99: math.NaN(), HasLatency: true},
+	}
+	answer.ZonesLeftOut = 3
+	rec, v := get(t, &fakeHost{answer: answer}, "")
+	if len(v.Zones) != 2 || v.ZonesLeftOut != 3 {
+		t.Fatalf("zones = %+v, left out %d", v.Zones, v.ZonesLeftOut)
+	}
+	if z := v.Zones[0]; z.Zone != "cluster.local." || z.QPS != 80 || z.ServFail == nil || *z.ServFail != 0.05 || z.P99 == nil || *z.P99 != 0.003 {
+		t.Errorf("cluster.local. = %+v", z)
+	}
+	// No shares and a NaN p99 are null, a NaN rate is 0: never a NaN in the JSON.
+	if z := v.Zones[1]; z.QPS != 0 || z.ServFail != nil || z.P99 != nil {
+		t.Errorf(". = %+v", z)
+	}
+	for _, field := range []string{`"zones":[{"zone":"cluster.local.","qps":80,"servfail":0.05,"p99":0.003}`, `"zonesLeftOut":3`} {
+		if !strings.Contains(rec.Body.String(), field) {
+			t.Errorf("the answer lacks %s: %s", field, rec.Body)
+		}
+	}
+}
+
+// A door that sent more than the cap is cut to it here, and what was cut is
+// counted with what the door left out.
+func TestStatsDrawsAtMostFiftyZones(t *testing.T) {
+	answer := read()
+	for i := range 60 {
+		answer.Zones = append(answer.Zones, extension.DNSZone{Zone: fmt.Sprintf("z%02d.", i), QPS: float64(60 - i)})
+	}
+	answer.ZonesLeftOut = 5
+	_, v := get(t, &fakeHost{answer: answer}, "")
+	if len(v.Zones) != extension.DNSMaxZones || v.ZonesLeftOut != 15 || v.Zones[49].Zone != "z49." {
+		t.Fatalf("%d zones, %d left out, last %+v", len(v.Zones), v.ZonesLeftOut, v.Zones[len(v.Zones)-1])
+	}
+	_, none := get(t, &fakeHost{answer: read()}, "")
+	if none.Zones == nil || len(none.Zones) != 0 || none.ZonesLeftOut != 0 {
+		t.Errorf("no zones: %+v, %d", none.Zones, none.ZonesLeftOut)
+	}
+}
+
 func TestStatsStatesCarryNoFigures(t *testing.T) {
 	for _, state := range []extension.WindowState{extension.WindowNoPrometheus, extension.WindowUnreadable, extension.WindowEmpty} {
 		h := &fakeHost{answer: extension.DNS{State: state, Detail: "why"}}
