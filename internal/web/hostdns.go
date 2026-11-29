@@ -172,5 +172,12 @@ func publicDNS(read metrics.DNSRead) extension.DNS {
 	for i, u := range read.Upstreams {
 		out.Upstreams[i] = extension.DNSUpstream(u)
 	}
+	if len(read.Zones) > 0 {
+		out.Zones = make([]extension.DNSZone, len(read.Zones))
+		for i, z := range read.Zones {
+			out.Zones[i] = extension.DNSZone(z)
+		}
+	}
+	out.ZonesLeftOut = read.ZonesLeftOut
 	return out
 }
