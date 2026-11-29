@@ -41,7 +41,7 @@
 // Events, ReplicaSets, pods and ConfigMaps are walked page by page
 // (ListQuery.Each) and only what is aggregated is kept: never a raw Event, a
 // pod's body or a ConfigMap's data. The aggregate of a (person, cluster,
-// namespace, window) is held for thirty seconds, 32 of them at most, and
+// namespace, window) is held for 45 seconds, 32 of them at most, and
 // concurrent requests for it share one read, so the page, the tab and the
 // panel lines open together, and the page's poll, read the cluster once
 // (cache.go). Its size is capped (limits in aggregate.go) and an answer cut

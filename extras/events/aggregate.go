@@ -214,7 +214,7 @@ type scalingEvent struct {
 	message                   string
 }
 
-// aggregate is everything one request computes, kept 30 s by the cache.
+// aggregate is everything one request computes, kept 45 s by the cache.
 type aggregate struct {
 	cluster, namespace, window string
 	windowDur                  time.Duration

@@ -2,15 +2,17 @@ package events
 
 import "time"
 
-// The aggregate of a (cluster, person, namespace, window) is held for thirty
+// The aggregate of a (cluster, person, namespace, window) is held for 45
 // seconds, 32 of them at most, through extension.ReadCache: the page, the tab
 // and the panel lines open together, and the page polling every POLL_MS
 // (web/app/extras/events/data.ts), read the cluster once per time to live, and
 // concurrent requests for one aggregate share its read.
 const (
-	// CacheTTL is how long an aggregate is served. At least the page's poll,
-	// or every poll misses (TestTheCacheOutlivesThePoll).
-	CacheTTL = 30 * time.Second
+	// CacheTTL is how long an aggregate is served. Strictly longer than the
+	// page's poll: its age counts from the start of the read and the poll
+	// fires at POLL_MS or later, so a time to live equal to the poll misses
+	// (TestTheCacheOutlivesThePoll).
+	CacheTTL = 45 * time.Second
 	// CacheEntries is how many aggregates are held, least recently used out.
 	CacheEntries = 32
 )

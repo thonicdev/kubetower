@@ -54,21 +54,21 @@ func TestARequestWithNoSessionIsNeverCached(t *testing.T) {
 	}
 }
 
-func TestTheCacheExpiresAfterThirtySeconds(t *testing.T) {
+func TestTheCacheExpiresAfterItsTimeToLive(t *testing.T) {
 	h := rolloutCluster(t, testNow.Add(-20*time.Minute), testNow.Add(-15*time.Minute))
 	now := testNow
 	e := newExt()
 	e.now = func() time.Time { return now }
 	serve(t, e, h, "/", "alice")
-	now = now.Add(29 * time.Second)
+	now = now.Add(CacheTTL - time.Second)
 	serve(t, e, h, "/", "alice")
 	if n := h.listsOf("events"); n != 1 {
-		t.Errorf("at 29 s: %d reads", n)
+		t.Errorf("a second before %v: %d reads", CacheTTL, n)
 	}
 	now = now.Add(2 * time.Second)
 	serve(t, e, h, "/", "alice")
 	if n := h.listsOf("events"); n != 2 {
-		t.Errorf("at 31 s: %d reads, want a fresh one", n)
+		t.Errorf("a second after %v: %d reads, want a fresh one", CacheTTL, n)
 	}
 }
 
@@ -105,8 +105,8 @@ func TestAFailedBuildIsNotHeld(t *testing.T) {
 	}
 }
 
-// The page polls every POLL_MS; an aggregate held for less than that is gone
-// at every poll, and each poll reads the cluster again.
+// The page polls every POLL_MS; an aggregate held for that long or less is
+// gone at every poll, and each poll reads the cluster again.
 func TestTheCacheOutlivesThePoll(t *testing.T) {
 	src, err := os.ReadFile("../../web/app/extras/events/data.ts")
 	if err != nil {
@@ -120,8 +120,8 @@ func TestTheCacheOutlivesThePoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if poll := time.Duration(ms) * time.Millisecond; CacheTTL < poll {
-		t.Errorf("CacheTTL %v is shorter than the page's poll %v", CacheTTL, poll)
+	if poll := time.Duration(ms) * time.Millisecond; CacheTTL <= poll {
+		t.Errorf("CacheTTL %v is not longer than the page's poll %v", CacheTTL, poll)
 	}
 }
 
