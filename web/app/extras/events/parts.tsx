@@ -154,8 +154,13 @@ export function Sources({ answer }: { answer: Answer }): ReactNode {
     ['Pods', s.pods],
     ['ConfigMaps', s.configmaps],
     ['Nodes', s.nodes],
+    ['HPAs', s.horizontalpodautoscalers],
+    ['PDBs', s.poddisruptionbudgets],
+    ['NetworkPolicies', s.networkpolicies],
+    ['Ingresses', s.ingresses],
+    ['Services', s.services],
   ] as const;
-  const shown = notes.filter(([, sec]) => !(sec.state === 'read' && sec.complete));
+  const shown = notes.filter(([, sec]) => sec !== undefined && !(sec.state === 'read' && sec.complete));
   if (shown.length === 0) return null;
   return (
     <div data-sources="" className="flex flex-wrap gap-x-3 gap-y-1">
@@ -465,7 +470,7 @@ export function Timeline({
   compact?: boolean;
 }): ReactNode {
   const gutter = compact ? 'w-36' : 'w-36 sm:w-56';
-  const changes = useMemo(() => answer.changes.filter((c) => c.kind !== 'config' || c.referenced), [answer.changes]);
+  const changes = useMemo(() => answer.changes.filter((c) => (c.kind !== 'config' && c.kind !== 'edit') || c.referenced), [answer.changes]);
   const axis = useMemo(() => axisOf(causes, changes, answer.since, answer.generatedAt), [causes, changes, answer.since, answer.generatedAt]);
   const nodes = useMemo(() => groupNodes(changes), [changes]);
   const lanes = useMemo(() => lanesOf(causes, axis), [causes, axis]);

@@ -44,6 +44,9 @@ const (
 	ChangeScaling     = "scaling"
 	ChangeNodeAdded   = "node-added"
 	ChangeNodeNotRead = "node-notready"
+	// ChangeEdit is the latest write to a HorizontalPodAutoscaler,
+	// PodDisruptionBudget, NetworkPolicy, Ingress or Service.
+	ChangeEdit = "edit"
 )
 
 // Change is something that changed in the cluster, read from what it already
@@ -54,13 +57,16 @@ type Change struct {
 	// ID is stable for the same change: "<kind>/<namespace>/<name>/<n>"; a
 	// StatefulSet's or DaemonSet's rollout or rollback names the workload's
 	// kind before its name ("rollout/shop/StatefulSet/db/2"), so it is never
-	// taken for a Deployment's of the same name.
+	// taken for a Deployment's of the same name. An edit names the object's
+	// kind too ("edit/shop/Service/web/1763200000").
 	ID string `json:"id"`
-	// Kind is rollout, rollback, config, scaling, node-added or node-notready.
+	// Kind is rollout, rollback, config, scaling, node-added, node-notready or
+	// edit.
 	Kind string `json:"kind"`
 	// ObjectKind, Namespace and Name are what changed: a Deployment, a
-	// StatefulSet, a DaemonSet, a ConfigMap, a HorizontalPodAutoscaler or a
-	// Node (no namespace).
+	// StatefulSet, a DaemonSet, a ConfigMap, a HorizontalPodAutoscaler, a
+	// PodDisruptionBudget, a NetworkPolicy, an Ingress, a Service or a Node
+	// (no namespace).
 	ObjectKind string    `json:"objectKind"`
 	Namespace  string    `json:"namespace,omitempty"`
 	Name       string    `json:"name"`
@@ -72,14 +78,25 @@ type Change struct {
 	// revision's (before is empty for a first revision).
 	ImagesBefore []string `json:"imagesBefore,omitempty"`
 	ImagesAfter  []string `json:"imagesAfter,omitempty"`
-	// Manager is the field manager that last wrote a ConfigMap.
+	// Manager is the field manager that last wrote a ConfigMap or the object
+	// of an edit.
 	Manager string `json:"manager,omitempty"`
 	// Detail is a scaling's own message.
 	Detail string `json:"detail,omitempty"`
 	// Referenced is, for a ConfigMap, whether the current template of a
 	// Deployment, StatefulSet or DaemonSet in the namespace uses it. An unreferenced one explains
 	// nothing and the page leaves it off the timeline unless asked.
+	// An edit's: whether it concerns a workload, as for a ConfigMap.
 	Referenced bool `json:"referenced"`
+	// Targets are, for an edit, the workloads it concerns, "<kind>/<name>",
+	// at most MaxTargets of them; TargetCount is how many there are. An
+	// autoscaler's is its scale target; a budget's, a policy's or a Service's
+	// the owners of the live pods its selector matches; an Ingress's those of
+	// its backend Services. TargetsPartial is true when a read they come from
+	// (the pods, the Services) was refused or narrowed: there may be more.
+	Targets        []string `json:"targets,omitempty"`
+	TargetCount    int      `json:"targetCount,omitempty"`
+	TargetsPartial bool     `json:"targetsPartial,omitempty"`
 }
 
 // ObjectGroup is one row of a cause: one object's Events for that cause,
@@ -167,6 +184,12 @@ type Sources struct {
 	Pods                Section `json:"pods"`
 	ConfigMaps          Section `json:"configmaps"`
 	Nodes               Section `json:"nodes"`
+	// The edits' five reads.
+	HPAs            Section `json:"horizontalpodautoscalers"`
+	PDBs            Section `json:"poddisruptionbudgets"`
+	NetworkPolicies Section `json:"networkpolicies"`
+	Ingresses       Section `json:"ingresses"`
+	Services        Section `json:"services"`
 }
 
 // Response is the answer of `GET /` and `GET /object/...`.
@@ -241,6 +264,9 @@ type aggregate struct {
 	// revisionOwners is, by workloadKey, each StatefulSet and DaemonSet whose
 	// revisions were read.
 	revisionOwners map[string]bool
+	// editTargets is, by change ID, every workload an edit concerns, by
+	// workloadKey.
+	editTargets map[string][]string
 
 	// totals over every Event read, whatever was cut from the lists.
 	warnings, failedScheduling int
@@ -336,9 +362,17 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	}
 	a.sources.ControllerRevisions = sectionOf(page.Complete, page.Note, err)
 
+	// The five kinds whose edits are changes, before the pods their
+	// selectors are matched against.
+	b.edits, err = a.readEdits(r, h, cluster, ns, since)
+	if err != nil {
+		return nil, err
+	}
+
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
 			p := readPod(&u, since)
+			b.edits.seePod(&u, &p)
 			if len(a.pods) >= MaxPods {
 				a.truncated = true
 				if !(p.crashLoop || p.oomKilled) {
@@ -352,6 +386,9 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		return nil, err
 	}
 	a.sources.Pods = sectionOf(page.Complete, page.Note, err)
+	if err := a.editGaps(r, h, cluster, ns, b.edits); err != nil {
+		return nil, err
+	}
 
 	var configs []configChange
 	cutoff := since.Add(-correlationWindow)
@@ -406,6 +443,8 @@ type builder struct {
 	rescales []Change
 	notReady []Change
 	nodeSeen map[string]bool
+	// edits are the five kinds' reads, for the pods' walk and the changes.
+	edits *editReads
 }
 
 // ingest adds one Event to the aggregate.

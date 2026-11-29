@@ -20,7 +20,7 @@ export interface Section {
   note?: string;
 }
 
-export type ChangeKind = 'rollout' | 'rollback' | 'config' | 'scaling' | 'node-added' | 'node-notready';
+export type ChangeKind = 'rollout' | 'rollback' | 'config' | 'scaling' | 'node-added' | 'node-notready' | 'edit';
 
 export interface Change {
   id: string;
@@ -35,6 +35,11 @@ export interface Change {
   manager?: string;
   detail?: string;
   referenced: boolean;
+  /** An edit's workloads, `Kind/name`, at most twenty of `targetCount`;
+   *  `targetsPartial` when a read they come from was refused or narrowed. */
+  targets?: string[];
+  targetCount?: number;
+  targetsPartial?: boolean;
 }
 
 export interface ObjectGroup {
@@ -95,6 +100,12 @@ export interface Sources {
   pods: Section;
   configmaps: Section;
   nodes: Section;
+  /** The edits' reads; absent from an older server. */
+  horizontalpodautoscalers?: Section;
+  poddisruptionbudgets?: Section;
+  networkpolicies?: Section;
+  ingresses?: Section;
+  services?: Section;
 }
 
 export interface ObjectRef {

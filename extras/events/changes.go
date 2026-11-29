@@ -97,8 +97,8 @@ func workloadKey(ns, kind, name string) string { return ns + "/" + kind + "/" + 
 
 // deriveChanges is every change the aggregate knows of, newest first, from the
 // ReplicaSets and ControllerRevisions (rollouts and rollbacks), the Events
-// kept while ingesting (scaling, rescale, NotReady), the ConfigMaps and the
-// nodes.
+// kept while ingesting (scaling, rescale, NotReady), the ConfigMaps, the
+// nodes and the edits of the five kinds (objects.go).
 func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*controllerRevision, configs []configChange, nodes []nodeAdded) {
 	cutoff := b.since.Add(-correlationWindow)
 	byDeploy := map[string][]*replicaSet{}
@@ -215,6 +215,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 			ObjectKind: "ConfigMap", Namespace: c.namespace, Name: c.name, Time: c.at, Manager: c.manager,
 			Referenced: used[c.namespace+"/"+c.name]})
 	}
+	out = append(out, a.editChanges(b.edits)...)
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Time.Equal(out[j].Time) {
@@ -223,7 +224,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		return out[i].ID < out[j].ID
 	})
 	seen := map[string]bool{}
-	unreferenced := 0
+	unreferenced, unconcerned := 0, 0
 	for _, c := range out {
 		if seen[c.ID] {
 			continue
@@ -231,6 +232,12 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		seen[c.ID] = true
 		if c.Kind == ChangeConfig && !c.Referenced {
 			if unreferenced++; unreferenced > MaxUnreferencedConfigs {
+				a.truncated = true
+				continue
+			}
+		}
+		if c.Kind == ChangeEdit && !c.Referenced {
+			if unconcerned++; unconcerned > MaxUnconcernedEdits {
 				a.truncated = true
 				continue
 			}
@@ -323,8 +330,8 @@ func (a *aggregate) resolve(g *group) {
 }
 
 // correlate relates each group to the most recent change that precedes it:
-// the same workload, a ConfigMap the workload references, or the node carrying
-// its pods - and the group's first seen no later than thirty minutes after the
+// the same workload, a ConfigMap the workload references, an edit that
+// concerns the workload, or the node carrying its pods - and the group's first seen no later than thirty minutes after the
 // change. It is a correlation in time.
 func (a *aggregate) correlate() {
 	byWorkload := map[string][]*Change{}
@@ -337,6 +344,13 @@ func (a *aggregate) correlate() {
 			byConfig[c.Namespace+"/"+c.Name] = append(byConfig[c.Namespace+"/"+c.Name], c)
 		case ChangeNodeAdded, ChangeNodeNotRead:
 			byNode[c.Name] = append(byNode[c.Name], c)
+		case ChangeEdit:
+			// The object itself (its own Events), and every workload it concerns.
+			k := workloadKey(c.Namespace, c.ObjectKind, c.Name)
+			byWorkload[k] = append(byWorkload[k], c)
+			for _, t := range a.editTargets[c.ID] {
+				byWorkload[t] = append(byWorkload[t], c)
+			}
 		default:
 			k := workloadKey(c.Namespace, c.ObjectKind, c.Name)
 			byWorkload[k] = append(byWorkload[k], c)
