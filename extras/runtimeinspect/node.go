@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -60,6 +61,12 @@ const (
 	CodeChooseProcess     = "choose_process"
 	CodeNoNodeProcess     = "no_node_process"
 	CodeBadInspectorQuery = "bad_inspector_query"
+	// CodeInspectorExposed: the process would open its inspector on an
+	// address beyond the pod's loopback, so it is not opened.
+	CodeInspectorExposed = "inspector_exposed"
+	// CodeInspectorUnread: the process's command line or environment cannot
+	// be read, so where its inspector would listen is unknown.
+	CodeInspectorUnread = "inspector_unread"
 )
 
 // nodeOpenScript opens the inspector of the one Node.js process of the
@@ -69,6 +76,14 @@ const (
 // except a package manager's (npm start, npx, pnpm, yarn), which runs on
 // node too and only launches the application. It reads /proc and calls
 // process._debugProcess; it sends nothing else.
+//
+// **Before the signal it reads where the inspector would listen**: SIGUSR1
+// opens it on the host of the process's own `--inspect*` options, from its
+// command line, else from NODE_OPTIONS in its environment (an image's `ENV`
+// included, which the spec does not show), else 127.0.0.1. A host that is not
+// loopback would open an unauthenticated debugger to anything that reaches
+// the pod, so the script says `exposed` and signals nothing; a command line
+// or environment it cannot read says `unread`, and signals nothing either.
 const nodeOpenScript = `const fs=require('fs');` +
 	`const self=process.pid,parent=process.ppid,want=Number(process.argv[1]||0);` +
 	`const pids=fs.readdirSync('/proc').filter(d=>/^[0-9]+$/.test(d)).map(Number)` +
@@ -78,6 +93,20 @@ const nodeOpenScript = `const fs=require('fs');` +
 	`try{return n(require('path').basename(fs.readlinkSync('/proc/'+p+'/exe')))}catch(e){return false}});` +
 	`const pick=want?(pids.includes(want)?want:0):(pids.length===1?pids[0]:0);` +
 	`if(!pick){console.log(JSON.stringify({state:'choose',pids}));process.exit(0)}` +
+	`const hostOf=v=>{const b=/^\[([^\]]*)\](:[0-9]*)?$/.exec(v);if(b)return b[1];const i=v.lastIndexOf(':');` +
+	`if(i>=0)return v.slice(0,i);return /^[0-9]+$/.test(v)?null:v};` +
+	`const flagHost=t=>{let h=null;for(let i=0;i<t.length;i++){` +
+	`const m=/^--(inspect|inspect-brk|inspect-wait|inspect-port|debug-port)(?:=(.*))?$/.exec(t[i]);if(!m)continue;` +
+	`let v=m[2];if(v===undefined&&/port$/.test(m[1])&&i+1<t.length)v=t[++i];if(!v)continue;` +
+	`const x=hostOf(v);if(x!==null)h=x}return h};` +
+	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0');` +
+	`env=fs.readFileSync('/proc/'+pick+'/environ','utf8').split('\0')}` +
+	`catch(e){console.log(JSON.stringify({state:'unread',pid:pick}));process.exit(0)}` +
+	`const opts=env.filter(e=>e.startsWith('NODE_OPTIONS=')).map(e=>e.slice(13)).join(' ').split(/\s+/);` +
+	`const cmdHost=flagHost(cmd),envHost=flagHost(opts);` +
+	`const host=cmdHost!==null?cmdHost:envHost!==null?envHost:'127.0.0.1';` +
+	`if(!/^(127\.[0-9]+\.[0-9]+\.[0-9]+|localhost|::1)$/i.test(host)){` +
+	`console.log(JSON.stringify({state:'exposed',pid:pick,host}));process.exit(0)}` +
 	`process._debugProcess(pick);console.log(JSON.stringify({state:'signalled',pid:pick}));`
 
 // nodeLaunchers are the ways the script is started, tried in turn while the
@@ -104,6 +133,9 @@ func nodeOpenArgv(launcher []string, pid int) []string {
 // on and what set it, whether the process starts with it open, and whether
 // SIGUSR1 is disabled.
 type nodeFlags struct {
+	// host is the address the inspector would listen on; empty is the
+	// default, 127.0.0.1.
+	host      string
 	port      int
 	source    string
 	started   bool
@@ -139,19 +171,48 @@ func readNodeFlags(c corev1.Container) nodeFlags {
 	return f
 }
 
-// setPort reads `9230` or `0.0.0.0:9230`.
+// setPort reads `9230`, `0.0.0.0:9230`, `[::1]:9230` or a host alone, as
+// Node.js does: the host is kept as well as the port.
 func (f *nodeFlags) setPort(value, source string) {
-	if i := strings.LastIndex(value, ":"); i >= 0 {
-		value = value[i+1:]
+	host, port := "", value
+	if i := strings.LastIndex(value, ":"); i >= 0 && !strings.HasSuffix(value, "]") {
+		host, port = value[:i], value[i+1:]
+	} else if _, err := strconv.Atoi(value); err != nil {
+		host, port = value, ""
 	}
-	if n, err := strconv.Atoi(value); err == nil && n > 0 && n < 65536 {
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if host != "" {
+		f.host = host
+	}
+	if n, err := strconv.Atoi(port); err == nil && n > 0 && n < 65536 {
 		f.port, f.source = n, source
 	}
 }
 
+// address is where the inspector would listen, `host:port`.
+func (f nodeFlags) address() string {
+	host := f.host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, strconv.Itoa(f.port))
+}
+
+// loopbackHost is whether host is the pod's own loopback, the only place an
+// inspector is opened on.
+func loopbackHost(host string) bool {
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 // nodeAnswer is `POST …/node`.
 type nodeAnswer struct {
-	Port int `json:"port"`
+	// Address is where the inspector listens or would: `host:port`.
+	Address string `json:"address"`
+	Port    int    `json:"port"`
 	// Source is what set the port: `command`, `env` or `default`.
 	Source string `json:"source"`
 	// Started is the process started with `--inspect`.
@@ -240,7 +301,7 @@ func (JVM) nodeState(h extension.Host) http.Handler {
 		if !ok {
 			return
 		}
-		answer := nodeAnswer{Port: n.flags.port, Source: n.flags.source, Started: n.flags.started,
+		answer := nodeAnswer{Address: n.flags.address(), Port: n.flags.port, Source: n.flags.source, Started: n.flags.started,
 			Sigusr1Disabled: n.flags.noSigusr1}
 		tunnel, ok := tunnelTo(w, r, h, n.cluster, n.namespace, n.name, n.flags.port)
 		if !ok {
@@ -285,6 +346,11 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 				"The process starts with --disable-sigusr1, so its inspector cannot be opened.", nil)
 			return
 		}
+		if !loopbackHost(n.flags.host) {
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
+				"The inspector would listen on "+n.flags.address()+", beyond the pod's loopback, so it is not opened.", nil)
+			return
+		}
 		var res extension.ExecResult
 		var err error
 		for _, launcher := range nodeLaunchers {
@@ -311,6 +377,7 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 			State string `json:"state"`
 			Pid   int    `json:"pid"`
 			Pids  []int  `json:"pids"`
+			Host  string `json:"host"`
 		}
 		if res.ExitCode != 0 || json.Unmarshal([]byte(strings.TrimSpace(string(res.Stdout))), &said) != nil {
 			writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The inspector could not be opened.",
@@ -325,6 +392,23 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 				message = "Process " + strconv.Itoa(pid) + " is no longer running, and no other Node.js process was found in this container."
 			}
 			writeProblem(w, http.StatusUnprocessableEntity, CodeNoNodeProcess, message, nil)
+			return
+		}
+		switch said.State {
+		case "exposed":
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
+				"Process "+strconv.Itoa(said.Pid)+"'s inspector would listen on "+quote(said.Host)+
+					", beyond the pod's loopback, so it is not opened.", nil)
+			return
+		case "unread":
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,
+				"Process "+strconv.Itoa(said.Pid)+"'s command line and environment cannot be read, so where its "+
+					"inspector would listen is unknown and it is not opened.", nil)
+			return
+		case "signalled", "choose":
+		default:
+			writeProblem(w, http.StatusBadGateway, CodeInspectorFailed, "The inspector could not be opened.",
+				errors.New("unexpected answer "+quote(said.State)))
 			return
 		}
 		if said.State == "choose" {
@@ -358,7 +442,7 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 					strconv.Itoa(n.flags.port)+".", last)
 			return
 		}
-		writeJSON(w, http.StatusOK, nodeAnswer{Port: n.flags.port, Source: n.flags.source, Started: n.flags.started,
+		writeJSON(w, http.StatusOK, nodeAnswer{Address: n.flags.address(), Port: n.flags.port, Source: n.flags.source, Started: n.flags.started,
 			Open: true, Pid: said.Pid})
 	})
 }

@@ -448,7 +448,8 @@ func TestOpeningTheInspectorEdges(t *testing.T) {
 }
 
 // procHarness stands a fake /proc in front of the opening script: the
-// processes PROCS names (pid -> [comm, exe]), the script's own pid and its
+// processes PROCS names (pid -> [comm, exe, cmdline, environ], the last two
+// space-separated and optional, "!" for unreadable), the script's own pid and its
 // parent's as node, and process._debugProcess saying which pid it was handed.
 const procHarness = `const fs=require('fs');const procs=JSON.parse(process.env.PROCS);` +
 	`procs[process.pid]=['node','/usr/local/bin/node'];procs[process.ppid]=['node','/usr/local/bin/node'];` +
@@ -456,13 +457,17 @@ const procHarness = `const fs=require('fs');const procs=JSON.parse(process.env.P
 	`const at=(f,i)=>{const m=/^\/proc\/([0-9]+)\//.exec(String(f));if(!m)return undefined;` +
 	`const e=procs[m[1]];if(!e||e[i]===''){const x=new Error('ENOENT');x.code='ENOENT';throw x}return e[i]};` +
 	`fs.readdirSync=(d,...a)=>d==='/proc'?Object.keys(procs).concat(['self','cpuinfo']):rd(d,...a);` +
-	`fs.readFileSync=(f,...a)=>{const v=at(f,0);return v===undefined?rf(f,...a):v+'\n'};` +
+	`fs.readFileSync=(f,...a)=>{const k=/\/(cmdline|environ)$/.exec(String(f));` +
+	`if(k&&/^\/proc\/[0-9]+\//.test(String(f))){const e=procs[/^\/proc\/([0-9]+)\//.exec(String(f))[1]]||[];` +
+	`const v=e[k[1]==='cmdline'?2:3];if(v==='!'){const x=new Error('EACCES');x.code='EACCES';throw x}` +
+	`return (v||'').split(' ').join('\0')}` +
+	`const v=at(f,0);return v===undefined?rf(f,...a):v+'\n'};` +
 	`fs.readlinkSync=(f,...a)=>{const v=at(f,1);return v===undefined?rl(f,...a):v};` +
 	`process._debugProcess=p=>{process.stderr.write('debugged '+p)};`
 
 // runOpenScript runs nodeOpenScript under node against procs, and answers
 // what it printed and which pid it opened, "" for none.
-func runOpenScript(t *testing.T, procs map[string][2]string, pid int) (string, string) {
+func runOpenScript[P ~[2]string | ~[]string](t *testing.T, procs map[string]P, pid int) (string, string) {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -695,5 +700,80 @@ func TestTheInspectorsShareOneByteBudget(t *testing.T) {
 	}
 	if free := nodeBudget.available(); free != 1<<20 {
 		t.Errorf("the budget is %d after the report, want all of it back", free)
+	}
+}
+
+// The opening script reads where the inspector would listen, from the chosen
+// process's command line and then NODE_OPTIONS in its environment (an image's
+// ENV included), and signals nothing unless it is loopback.
+func TestTheOpeningScriptRefusesAnInspectorBeyondLoopback(t *testing.T) {
+	const node = "/usr/local/bin/node"
+	for _, c := range []struct {
+		name, cmdline, environ, out, opened string
+	}{
+		{"no flag", "node app.js", "PATH=/usr/bin", `{"state":"signalled","pid":1}`, "1"},
+		{"a port only", "node --inspect-port=9230 app.js", "", `{"state":"signalled","pid":1}`, "1"},
+		{"127.0.0.1", "node --inspect=127.0.0.1:9229 app.js", "", `{"state":"signalled","pid":1}`, "1"},
+		{"localhost", "node --inspect-port=localhost:9229 app.js", "", `{"state":"signalled","pid":1}`, "1"},
+		{"[::1]", "node --inspect=[::1]:9229 app.js", "", `{"state":"signalled","pid":1}`, "1"},
+		{"0.0.0.0 on the command line", "node --inspect=0.0.0.0:9229 app.js", "",
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"[::] on the command line", "node --inspect-brk=[::]:9229 app.js", "",
+			`{"state":"exposed","pid":1,"host":"::"}`, ""},
+		{"a pod address, port as its own word", "node --inspect-port 10.0.12.34:9229 app.js", "",
+			`{"state":"exposed","pid":1,"host":"10.0.12.34"}`, ""},
+		{"a host alone", "node --inspect=0.0.0.0 app.js", "", `{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"only in the image's NODE_OPTIONS", "node app.js", "PATH=/usr/bin NODE_OPTIONS=--inspect-port=0.0.0.0:9229",
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"the command line over NODE_OPTIONS", "node --inspect-port=127.0.0.1:9229 app.js", "NODE_OPTIONS=--inspect-port=0.0.0.0:9229",
+			`{"state":"signalled","pid":1}`, "1"},
+		{"unreadable environment", "node app.js", "!", `{"state":"unread","pid":1}`, ""},
+		{"unreadable command line", "!", "", `{"state":"unread","pid":1}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, opened := runOpenScript(t, map[string][]string{"1": {"node", node, c.cmdline, c.environ}}, 0)
+			if out != c.out || opened != c.opened {
+				t.Errorf("printed %s and opened %q, want %s and %q", out, opened, c.out, c.opened)
+			}
+		})
+	}
+}
+
+// The route refuses an inspector beyond loopback, from the spec before any
+// exec, and from the script's answer otherwise; the state names the address.
+func TestOpeningAnInspectorBeyondLoopbackIsRefused(t *testing.T) {
+	in := newInspector(t, true)
+
+	h := newNodeHost(t, in, nodeContainer(corev1.EnvVar{Name: "NODE_OPTIONS", Value: "--inspect-port=0.0.0.0:9229"}))
+	rec := post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorExposed) ||
+		!strings.Contains(rec.Body.String(), "0.0.0.0:9229") {
+		t.Errorf("from the spec: %d %s", rec.Code, rec.Body)
+	}
+	if len(h.ran) != 0 {
+		t.Errorf("ran %v before refusing", h.ran)
+	}
+
+	h = newNodeHost(t, in, nodeContainer())
+	open := strings.Join(nodeOpenArgv(nodeLaunchers[0], 0), " ")
+	h.execs = map[string]execAnswer{open: {res: extension.ExecResult{Stdout: []byte(`{"state":"exposed","pid":7,"host":"10.0.12.34"}`)}}}
+	rec = post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorExposed) ||
+		!strings.Contains(rec.Body.String(), "10.0.12.34") {
+		t.Errorf("from the process: %d %s", rec.Code, rec.Body)
+	}
+
+	h.execs = map[string]execAnswer{open: {res: extension.ExecResult{Stdout: []byte(`{"state":"unread","pid":7}`)}}}
+	rec = post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorUnread) {
+		t.Errorf("unread: %d %s", rec.Code, rec.Body)
+	}
+
+	f := readNodeFlags(nodeContainer(corev1.EnvVar{Name: "NODE_OPTIONS", Value: "--inspect=[::1]:9300"}))
+	if f.address() != "[::1]:9300" || !loopbackHost(f.host) {
+		t.Errorf("[::1]:9300 read as %q", f.address())
+	}
+	if got := readNodeFlags(nodeContainer()).address(); got != "127.0.0.1:9229" {
+		t.Errorf("the default address is %q", got)
 	}
 }

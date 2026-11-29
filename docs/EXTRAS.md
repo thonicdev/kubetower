@@ -207,7 +207,12 @@ from the command line or `NODE_OPTIONS`, else 9229.
 that calls `process._debugProcess(pid)` on the container's Node.js process, as
 `node inspect -p` does. The inspector then **stays open until the process
 restarts**, on the pod's loopback, and anyone who reaches that port can run
-code in the process. A process started with `--disable-sigusr1` cannot be
+code in the process. **It is opened on loopback only**: before the signal,
+the script reads the process's own command line and environment (an image's
+`ENV` included) and refuses when an `--inspect*` host there is not
+`127.0.0.0/8`, `localhost` or `::1`, as it does when it cannot read them; a
+host in the pod spec is refused before anything runs. The confirmation names
+the address. A process started with `--disable-sigusr1` cannot be
 opened, and the button is greyed. No `SIGUSR2` is ever sent: without
 `--report-on-signal` it ends the process. With several Node.js processes the
 tab offers each pid; one that exited before it was opened is marked
