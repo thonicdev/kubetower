@@ -17,6 +17,7 @@ import { clusterPath } from '../../clusters/clusterPath';
 import { backHere } from '../../components/back';
 import { BackLink } from '../../components/BackLink';
 import { CloseButton } from '../../components/CloseButton';
+import { Contained } from '../../components/Contained';
 import { CopyButton } from '../../components/CopyButton';
 import { Message } from '../../components/FoldedMessage';
 import { PageHeader } from '../../components/PageHeader';
@@ -530,6 +531,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
           <Pending what={activeContributed.label} />
         ) : activeContributed !== undefined ? (
           <div data-extension-tab={activeContributed.id}>
+            <Contained key={`${identity.cluster}/${identity.kind}/${identity.namespace ?? ''}/${identity.name}/${activeContributed.id}`} what={activeContributed.label}>
             <Suspense fallback={<Pending what={activeContributed.label} />}>
               <activeContributed.Component
                 cluster={identity.cluster}
@@ -539,6 +541,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
                 readOnly={readOnly}
               />
             </Suspense>
+            </Contained>
           </div>
         ) : waiting ? (
           <Pending what="this tab" />

@@ -209,7 +209,7 @@ describe('Event Intelligence', () => {
     const cells = [...document.querySelectorAll<HTMLElement>('[data-lane="shop/api-1/BackOff"] [data-cell][data-count]')];
     expect(cells.length).toBeGreaterThan(1);
     expect(cells.reduce((n, c) => n + Number(c.getAttribute('data-count')), 0)).toBeCloseTo(30, 0);
-    expect(cells[0]?.getAttribute('title')).toMatch(/^(<1|(≈ )?\d+) · −\d+ min( \d+ s)? to −\d+ min( \d+ s)?\nSpread evenly from each object’s first to last Event$/);
+    expect(cells[0]?.getAttribute('title')).toMatch(/^(<1|(≈ )?\d+) · −\d+ min( \d+ s)? to −\d+ min( \d+ s)?\nSpread evenly from each object’s first to last Event, up to now at the latest$/);
   });
 
   it('draws an Event dated after the answer was built in the last cell, not outside the row', async () => {

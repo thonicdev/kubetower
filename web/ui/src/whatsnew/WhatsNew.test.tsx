@@ -37,7 +37,7 @@ interface Console {
 }
 
 /** A signed-in console on `release`, the desktop (`seen` kept by the server) or a server one. */
-function console(release: string | undefined, where: { desktop: boolean; seen?: string; refuse?: boolean }): Console {
+function console(release: string | undefined, where: { desktop: boolean; seen?: string; refuse?: boolean; unread?: boolean }): Console {
   const out: Console = { sent: [] };
   let seen = where.seen;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -80,6 +80,7 @@ function console(release: string | undefined, where: { desktop: boolean; seen?: 
           ...(release === undefined ? {} : { release }),
         });
       case '/api/preferences':
+        if (where.unread === true) return json(500, { status: 500, title: 'Internal Server Error', code: 'unreadable', detail: 'state directory not readable' });
         return json(200, {
           rail: { barCount: 9, activeBar: 1, bars: [[]] },
           columns: { density: 'comfortable', kinds: {} },
@@ -370,6 +371,50 @@ describe("What's new", () => {
     });
     // Inside a status region that was there before it, so it is announced.
     expect(box.querySelector('[data-whats-new-failed]')?.closest('[role="status"]')).not.toBeNull();
+  });
+
+  it('comes back saying so when the desktop could not keep it, its preferences never read, opened from Infos (#183)', async () => {
+    const c = console('0.3.0', { desktop: true, refuse: true, unread: true });
+    mountApp('/settings/infos');
+    fireEvent.click(await openButton());
+    await shown('news');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+    });
+    const box = await shown('news');
+    await waitFor(() => {
+      expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
+    });
+  });
+
+  it('closes for this session when closed again over Not saved, with no second write', async () => {
+    const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true });
+    mountApp('/');
+    await shown('news');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const box = await shown('news');
+    await waitFor(() => {
+      expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-whats-new]')).toBeNull();
+    });
+    expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
+  it('closes when another tab of this browser keeps the release (#183)', async () => {
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    await shown('welcome');
+    localStorage.setItem('kubetower.seenVersion', '0.3.0');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'kubetower.seenVersion', newValue: '0.3.0' }));
+    });
+    await waitFor(() => {
+      expect(content()).toBeNull();
+    });
   });
 });
 

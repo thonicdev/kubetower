@@ -3,7 +3,8 @@ import type { Release } from '../ui/src/whatsnew/changelog';
 /**
  * What's new (#80), for the `console-whats-new-<state>` scenes: fake releases
  * and the desktop's answers for a first visit, an upgrade across two releases
- * with highlights, and a release with nothing notable.
+ * with highlights, and a release with nothing notable. The release seen is
+ * never kept: `/api/preferences/seen-version` has no answer here, so it fails.
  */
 
 export const WHATS_NEW_RELEASES: readonly Release[] = [
@@ -38,5 +39,17 @@ export function whatsNewAnswers(capabilities: Readonly<Record<string, unknown>>)
     // The changelog link is drawn from the settings' repository address.
     news: { ...on(capabilities, '0.3.0', '0.1.2'), '/api/settings': { info: { repositoryUrl: 'https://github.com/thonicdev/kubetower' } } },
     tour: on(capabilities, '0.2.1', '0.2.0'),
+  };
+}
+
+/**
+ * The desktop whose preferences never answer, on Settings › Infos: What's new
+ * opened from there and closed is not kept, and comes back saying so (#183).
+ */
+export function whatsNewFailedAnswers(capabilities: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return {
+    '/api/capabilities': { ...capabilities, mode: 'desktop', preferences: true, release: '0.3.0' },
+    '/api/preferences': undefined,
+    '/api/settings': { info: { version: '0.3.0', repositoryUrl: 'https://github.com/thonicdev/kubetower' } },
   };
 }

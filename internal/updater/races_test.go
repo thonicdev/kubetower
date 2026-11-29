@@ -256,7 +256,7 @@ func TestALeftoversAgeIsTheOneInItsName(t *testing.T) {
 }
 
 // The stop is read by a request's goroutine while the console wires it from
-// its own (#178, C16): held atomically, which -race checks here.
+// its own (#178): held atomically, which -race checks here.
 func TestSetStopAndItsReadRaceFree(t *testing.T) {
 	was := stopper.Load()
 	t.Cleanup(func() { stopper.Store(was) })

@@ -54,7 +54,7 @@ type PodAnswer struct {
 	Snapshots SnapshotSection `json:"snapshots"`
 }
 
-func overviewHandler(h extension.Host) http.Handler {
+func (s Storage) overviewHandler(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster := r.PathValue("cluster")
 		ns := r.URL.Query().Get("ns")
@@ -62,7 +62,7 @@ func overviewHandler(h extension.Host) http.Handler {
 			writeProblem(w, http.StatusBadRequest, CodeBadNamespace, "That is not a namespace name.", nil)
 			return
 		}
-		got, err := read(r, h, cluster, ns, now())
+		got, err := s.read(r, h, cluster, ns)
 		if err != nil {
 			writeFailure(w, cluster, err)
 			return
@@ -72,7 +72,7 @@ func overviewHandler(h extension.Host) http.Handler {
 }
 
 // object reads the scope one tab is about, after checking its address.
-func object(w http.ResponseWriter, r *http.Request, h extension.Host) (*reading, string, string, bool) {
+func (s Storage) object(w http.ResponseWriter, r *http.Request, h extension.Host) (*reading, string, string, bool) {
 	cluster, ns, name := r.PathValue("cluster"), r.PathValue("namespace"), r.PathValue("name")
 	if len(validation.IsDNS1123Label(ns)) > 0 {
 		writeProblem(w, http.StatusBadRequest, CodeBadNamespace, "That is not a namespace name.", nil)
@@ -82,7 +82,7 @@ func object(w http.ResponseWriter, r *http.Request, h extension.Host) (*reading,
 		writeProblem(w, http.StatusBadRequest, CodeBadName, "That is not an object name.", nil)
 		return nil, "", "", false
 	}
-	got, err := read(r, h, cluster, ns, now())
+	got, err := s.read(r, h, cluster, ns)
 	if err != nil {
 		writeFailure(w, cluster, err)
 		return nil, "", "", false
@@ -90,9 +90,9 @@ func object(w http.ResponseWriter, r *http.Request, h extension.Host) (*reading,
 	return got, ns, name, true
 }
 
-func claimHandler(h extension.Host) http.Handler {
+func (s Storage) claimHandler(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ns, name, ok := object(w, r, h)
+		got, ns, name, ok := s.object(w, r, h)
 		if !ok {
 			return
 		}
@@ -128,9 +128,9 @@ func claimHandler(h extension.Host) http.Handler {
 	})
 }
 
-func podHandler(h extension.Host) http.Handler {
+func (s Storage) podHandler(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ns, name, ok := object(w, r, h)
+		got, ns, name, ok := s.object(w, r, h)
 		if !ok {
 			return
 		}

@@ -55,12 +55,12 @@ function menu(...extras: string[]): StubReply {
   };
 }
 
-function mount(identity: ObjectIdentity, address = '/c/prod/pods'): void {
+function mount(identity: ObjectIdentity, address = '/c/prod/pods', extensions: Extension[] = [kubecron]): void {
   const router = createMemoryRouter([{ path: '/c/:cluster/:kind', element: <ObjectDetail identity={identity} chrome="drawer" /> }], {
     initialEntries: [address],
   });
   renderWithClient(
-    <ShellProvider extensions={[kubecron]}>
+    <ShellProvider extensions={extensions}>
       <RouterProvider router={router} />
     </ShellProvider>,
   );
@@ -251,5 +251,26 @@ describe('a tab drawn only when its probe says yes', () => {
     stubFetch({ [POD]: reply, '/api/c/prod/nav': menu('argocd') });
     mountProbed(true, '/c/prod/pods?tab=x.argocd.owner');
     expect(await screen.findByTestId('runs')).toBeTruthy();
+  });
+});
+
+describe('a tab that fails to render', () => {
+  function Broken(): never {
+    throw new Error('the tab broke');
+  }
+  const broken: Extension = {
+    ...kubecron,
+    tabs: [{ key: 'runs', label: 'KubeCron', kinds: ['pods'], Component: Broken }],
+  };
+
+  it('draws one line in its place and keeps the panel and its tabs (#202)', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubFetch({ [PATH]: ok, '/api/c/prod/nav': menu('kubecron') });
+    mount(pod, '/c/prod/pods?tab=x.kubecron.runs', [broken]);
+    const line = await screen.findByText('KubeCron failed to render.');
+    expect(line.getAttribute('title')).toBe('the tab broke');
+    expect(document.querySelector('[data-extension-tab="x.kubecron.runs"]')?.contains(line)).toBe(true);
+    expect(screen.getByRole('tab', { name: 'KubeCron' })).toBeDefined();
+    silence.mockRestore();
   });
 });

@@ -76,6 +76,7 @@ test('a table fills its panel whether or not a column is stored, and a stored wi
       `a table is the sum of its columns: ${px(sized.width)} drawn against ${px(drawn)} summed`,
     ).toBeLessThanOrEqual(1.5);
 
+    expect(sized.columns.length, 'no column is drawn, so no column is tested').toBeGreaterThan(1);
     for (const column of sized.columns) {
       expect(
         Math.abs(column.drawn - column.declared * factor),
@@ -108,6 +109,7 @@ test('a table fills its panel whether or not a column is stored, and a stored wi
       `at a panel of ${px(narrow.panel)} the table is still exactly its panel: ${px(narrow.width)}`,
     ).toBeLessThanOrEqual(1);
 
+    expect(narrow.columns.length, 'no column is drawn, so no column is tested').toBeGreaterThan(1);
     for (const column of narrow.columns) {
       const want = (column.declared / shares) * narrow.panel;
       expect(
@@ -214,6 +216,7 @@ test('a drag takes the difference from the columns after it, and what it posts f
 
     // And the arrangement came back, not only the width: every column in the
     // same share of the table it was left in.
+    expect(after.columns.length, 'no column is drawn, so no column is tested').toBeGreaterThan(1);
     for (const column of after.columns) {
       const now = widthOf(column.label, reloaded);
       expect(
@@ -463,7 +466,6 @@ test('a table wider than its panel fades at the cut, and only while there is mor
   // The fade is drawn a render after its ResizeObserver sees the wider table.
   await expect(page.locator('[data-sideways="after"]'), 'no fade at the right of a table that goes on past it').toHaveCount(1);
   const start = await fades(page);
-  expect(start.after, 'no fade at the right of a table that goes on past it').not.toBeNull();
   expect(
     Math.abs((start.after ?? 0) - start.edge),
     `the fade ends at ${px(start.after ?? 0)}, the panel at ${px(start.edge)}`,
@@ -477,7 +479,6 @@ test('a table wider than its panel fades at the cut, and only while there is mor
   await expect(page.locator('[data-sideways="after"]')).toHaveCount(0);
   await expect(page.locator('[data-sideways="before"]'), 'no fade at the left once scrolled to the end').toHaveCount(1);
   const end = await fades(page);
-  expect(end.before, 'no fade at the left once scrolled to the end').not.toBeNull();
   expect(end.held - end.left, 'no column is held at the left edge').toBeGreaterThan(50);
   expect(
     Math.abs((end.before ?? 0) - end.held),

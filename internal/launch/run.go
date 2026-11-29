@@ -2558,6 +2558,15 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 	}
 	kubeconfig = discovered
 
+	// The per-context AWS homes a week untouched, before any is built: those
+	// of a console no longer running, and the 0.1.x homes of GKE and AKS
+	// contexts nothing reads any more.
+	if removed, err := cluster.SweepAWSHomes(); err != nil {
+		log.Printf("[kubetower] removing stale AWS homes: %v", err)
+	} else if removed > 0 {
+		log.Printf("[kubetower] removed %d stale AWS homes", removed)
+	}
+
 	clusters, err := cluster.NewManager(kubeconfig...)
 	if err != nil {
 		// **Say what was on disk, and in the container say what to do about it.**
@@ -2681,7 +2690,7 @@ const passwordBehindAnUnnamedIngress = "[kubetower] password sign-in is on and %
 	"ingress every attempt comes from the ingress's address, so none is counted against the person " +
 	"making it and failures are logged against the ingress. A browser that signed in before keeps a " +
 	"lane of its own, but a first-time browser shares five attempts a second with whoever sends them: " +
-	"one host sending R requests a second refuses about (R-5)/R of first sign-ins (95%% at 100 a second). " +
+	"one host sending R requests a second refuses about 1 - 5/R of first sign-ins (95%% at 100 a second). " +
 	"Set it to the ingress controller's addresses"
 
 // webUpdateReport is the update checker's answer in internal/web's own shape.
