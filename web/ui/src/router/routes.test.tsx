@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ import { mountApp, stubFetch } from '../testing/harness';
 import { patientWithALoadedRunner } from '../testing/loadedRunner';
 import type { Extension } from '../extension';
 import { buildRoutes } from './routes';
+import { useShell } from '../shell/ShellContext';
 
 patientWithALoadedRunner();
 
@@ -150,8 +152,9 @@ describe('the pages arrive as chunks of their own', () => {
     // The second layout is the one over `/` that opens an in-cluster console
     // on its cluster: it decides before any page is drawn, so it cannot wait
     // on a chunk either. `/health` is a redirect to `/`, and a redirect has
-    // nothing to load.
-    expect(eager).toEqual(['/login', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
+    // nothing to load. The third is the pages' own error boundary under the
+    // Shell (#202), which renders nothing of its own.
+    expect(eager).toEqual(['/login', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -383,5 +386,97 @@ describe("an extension's routes stay under x/<key>", () => {
     expect(() => buildRoutes([first, second])).toThrow(/Two extensions share the key "argocd"/);
     const bad = { ...extensionWith([{ path: 'x/delivery', element: null }], 'delivery'), legacyKeys: ['Old?'] };
     expect(() => buildRoutes([bad])).toThrow(/cannot name a route/);
+  });
+});
+
+/**
+ * A page that throws while it renders is drawn in the page slot (#202): the
+ * rail, the menu and the dock - the very same elements, so its terminals -
+ * stay mounted.
+ */
+describe('a page that fails to render keeps the Shell', () => {
+  function Broken(): never {
+    throw new Error('the page broke');
+  }
+
+  it('keeps the same rail, menu and dock and says the page failed', async () => {
+    stubEverything();
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [{ path: 'x/argocd', element: <Broken /> }],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    const dock = document.getElementById('dock');
+    const rail = document.getElementById('rail');
+    const menu = document.getElementById('menu');
+    expect(dock).not.toBeNull();
+
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+
+    const alert = await screen.findByText('This page failed to load.');
+    expect(document.getElementById('page')?.contains(alert)).toBe(true);
+    expect(screen.getByText('the page broke')).toBeDefined();
+    expect(document.getElementById('dock')).toBe(dock);
+    expect(document.getElementById('rail')).toBe(rail);
+    expect(document.getElementById('menu')).toBe(menu);
+
+    // And the next page draws again, in the same Shell.
+    await act(async () => {
+      await router.navigate('/c/staging');
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('This page failed to load.')).toBeNull();
+    });
+    expect(document.getElementById('dock')).toBe(dock);
+    silence.mockRestore();
+  });
+});
+
+/**
+ * The object drawer sits beside the page, outside its route's boundary: what
+ * it draws failing draws one line in the drawer, and the rail, the menu and
+ * the dock stay (#202).
+ */
+describe('a drawer that fails to render keeps the Shell', () => {
+  function Broken(): never {
+    throw new Error('the panel broke');
+  }
+  function Opens(): ReactNode {
+    const { openDrawer } = useShell();
+    return (
+      <button type="button" onClick={() => openDrawer(<Broken />)}>
+        the page that opens it
+      </button>
+    );
+  }
+
+  it('says the panel failed inside the drawer and keeps the dock', async () => {
+    stubEverything();
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [{ path: 'x/argocd', element: <Opens /> }],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    const dock = document.getElementById('dock');
+    const rail = document.getElementById('rail');
+
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'the page that opens it' }));
+    const line = await screen.findByText('This panel failed to render.');
+    expect(document.getElementById('drawer')?.contains(line)).toBe(true);
+    expect(line.getAttribute('title')).toBe('the panel broke');
+    expect(screen.getByText('the page that opens it')).toBeDefined();
+    expect(document.getElementById('dock')).toBe(dock);
+    expect(document.getElementById('rail')).toBe(rail);
+    silence.mockRestore();
   });
 });
