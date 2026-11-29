@@ -326,7 +326,7 @@ const column = (kind: string, objects: Record<string, ReturnType<typeof entry>>)
   kind,
   generatedAt: new Date(NOW).toISOString(),
   objects,
-  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
   truncated: false,
   complete: true,
 });
