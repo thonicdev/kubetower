@@ -1,11 +1,14 @@
-import type { ReactNode } from 'react';
-import { HEAD_ROW, ROW, TABLE, bodyCell, headCell } from '@kubetower/ui';
+import { useId, useState, type ReactNode } from 'react';
+import { HEAD_ROW, ROW, TABLE, bodyCell, btnGhost, focusRing, headCell } from '@kubetower/ui';
 
 import type { Zone } from './data';
 import { P99_BAD, P99_WARN, SERVFAIL_BAD, SERVFAIL_WARN, millis, percent, rate, type Tone } from './model';
 
 /** The most rows the table draws: the server's own cap, held here too. */
 export const MAX_ZONES = 50;
+
+/** The rows drawn before `+N` unfolds the rest. */
+export const SHOWN_ZONES = 10;
 
 const TONE_TEXT: Record<Tone, string> = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', none: '' };
 
@@ -26,6 +29,10 @@ export function zonesLeftOutTitle(drawn: number, leftOut: number): string {
 export function Zones({ zones: sent, leftOut: notSent }: { zones: Zone[]; leftOut: number }): ReactNode {
   const zones = sent.slice(0, MAX_ZONES);
   const leftOut = notSent + sent.length - zones.length;
+  const [open, setOpen] = useState(false);
+  const body = useId();
+  const folded = zones.length - SHOWN_ZONES;
+  const drawn = open || folded <= 0 ? zones : zones.slice(0, SHOWN_ZONES);
   return (
     <section aria-label="Zones" data-zones="" className="min-w-0">
       <h2 className="mb-1 flex items-baseline gap-2 text-sm font-medium">
@@ -48,8 +55,8 @@ export function Zones({ zones: sent, leftOut: notSent }: { zones: Zone[]; leftOu
               <th className={`${headCell()} w-28 text-right`}>p99</th>
             </tr>
           </thead>
-          <tbody>
-            {zones.map((z) => (
+          <tbody id={body}>
+            {drawn.map((z) => (
               <tr key={z.zone} data-zone={z.zone} className={ROW}>
                 <td className={`${bodyCell()} truncate font-mono`} title={z.zone}>
                   {z.zone}
@@ -66,6 +73,19 @@ export function Zones({ zones: sent, leftOut: notSent }: { zones: Zone[]; leftOu
           </tbody>
         </table>
       )}
+      {folded > 0 ? (
+        <button
+          type="button"
+          data-zones-more=""
+          aria-expanded={open}
+          aria-controls={body}
+          title={open ? `Show the first ${String(SHOWN_ZONES)}` : `Show all ${String(zones.length)}`}
+          onClick={() => setOpen((o) => !o)}
+          className={`mt-1 ${btnGhost} ${focusRing} tabular-nums`}
+        >
+          {open ? `−${String(folded)}` : `+${String(folded)}`}
+        </button>
+      ) : null}
     </section>
   );
 }

@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Stats, Zone } from './data';
 import { DNSPage } from './DNSPage';
-import { MAX_ZONES, Zones, zoneTone } from './zones';
+import { MAX_ZONES, SHOWN_ZONES, Zones, zoneTone } from './zones';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -17,6 +17,12 @@ const many = (n: number): Zone[] => Array.from({ length: n }, (_, i) => zone(`z$
 
 const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-zones] tbody tr'));
 const heading = () => document.querySelector('[data-zones] h2')?.textContent;
+const more = () => document.querySelector<HTMLButtonElement>('[data-zones-more]');
+const unfold = () => {
+  const button = more();
+  if (button === null) throw new Error('no +N');
+  fireEvent.click(button);
+};
 const partial = () => document.querySelector<HTMLElement>('[data-zones-partial]');
 
 describe('the zone table', () => {
@@ -40,6 +46,9 @@ describe('the zone table', () => {
 
   it('says Partial with the count left out, the detail only in the title', () => {
     render(<Zones zones={many(MAX_ZONES)} leftOut={12} />);
+    expect(rows()).toHaveLength(SHOWN_ZONES);
+    expect(partial()?.textContent).toBe('Partial · 12 omitted');
+    unfold();
     expect(rows()).toHaveLength(50);
     expect(partial()?.textContent).toBe('Partial · 12 omitted');
     expect(partial()?.title).toMatch(/50 busiest.*12 quieter/);
@@ -48,9 +57,45 @@ describe('the zone table', () => {
 
   it('draws at most fifty zones and counts the rest when more are sent', () => {
     render(<Zones zones={many(60)} leftOut={2} />);
+    expect(more()?.textContent).toBe('+40');
+    unfold();
     expect(rows()).toHaveLength(50);
     expect(rows()[49]?.dataset.zone).toBe('z49.example.');
     expect(partial()?.textContent).toBe('Partial · 12 omitted');
+  });
+
+  it('draws ten rows, and +N unfolds the rest and folds them again, Partial staying', () => {
+    render(<Zones zones={many(MAX_ZONES)} leftOut={7} />);
+    expect(rows().map((r) => r.dataset.zone)).toEqual(many(SHOWN_ZONES).map((z) => z.zone));
+    const button = more();
+    expect(button?.textContent).toBe('+40');
+    expect(button?.getAttribute('aria-expanded')).toBe('false');
+    expect(button?.getAttribute('aria-controls')).toBe(document.querySelector('[data-zones] tbody')?.id);
+    expect(button?.title).not.toBe('');
+    expect(partial()?.textContent).toBe('Partial · 7 omitted');
+    unfold();
+    expect(rows()).toHaveLength(50);
+    expect(rows()[49]?.dataset.zone).toBe('z49.example.');
+    expect(more()?.getAttribute('aria-expanded')).toBe('true');
+    expect(partial()?.textContent).toBe('Partial · 7 omitted');
+    unfold();
+    expect(rows()).toHaveLength(SHOWN_ZONES);
+    expect(more()?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('has no +N when ten zones or fewer are sent', () => {
+    render(<Zones zones={many(SHOWN_ZONES)} leftOut={0} />);
+    expect(rows()).toHaveLength(SHOWN_ZONES);
+    expect(more()).toBeNull();
+  });
+
+  it('unfolds from the keyboard: +N is a button', () => {
+    render(<Zones zones={many(12)} leftOut={0} />);
+    const button = more();
+    expect(button?.tagName).toBe('BUTTON');
+    expect(button?.type).toBe('button');
+    button?.focus();
+    expect(document.activeElement).toBe(button);
   });
 
   it('says No zones for an empty list', () => {
@@ -91,7 +136,7 @@ function page(body: Stats): void {
 describe('the DNS page', () => {
   it('draws the zones it was sent, Partial beyond the cap', async () => {
     page(stats({ zones: many(MAX_ZONES), zonesLeftOut: 3 }));
-    await waitFor(() => expect(rows()).toHaveLength(50));
+    await waitFor(() => expect(rows()).toHaveLength(SHOWN_ZONES));
     expect(partial()?.textContent).toBe('Partial · 3 omitted');
   });
 
