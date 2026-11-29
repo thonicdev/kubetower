@@ -91,6 +91,7 @@ export interface PodState {
 export interface Sources {
   events: Section;
   replicasets: Section;
+  controllerrevisions: Section;
   pods: Section;
   configmaps: Section;
   nodes: Section;

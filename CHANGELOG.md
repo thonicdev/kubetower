@@ -13,6 +13,14 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **StatefulSet and DaemonSet rollouts in Event Intelligence.** Their
+  revisions, read from `controllerrevisions.apps`, are on the timeline with the
+  image before and after, and the Warnings that follow are related to them as
+  a Deployment's are. Without `list controllerrevisions` the page says the
+  read was refused and shows the rest (#218).
+
 ### Fixed
 
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL

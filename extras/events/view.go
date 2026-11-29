@@ -122,7 +122,7 @@ func (a *aggregate) changesFor(wk, wn string, nodes map[string]bool) []Change {
 	for _, c := range a.changes {
 		switch c.Kind {
 		case ChangeConfig:
-			if wk == "Deployment" && a.deployConfigs[a.namespace+"/"+wn][c.Name] {
+			if a.workloadConfigs[workloadKey(a.namespace, wk, wn)][c.Name] {
 				out = append(out, c)
 			}
 		case ChangeNodeAdded, ChangeNodeNotRead:
@@ -143,7 +143,8 @@ func (a *aggregate) line(kind, ns, name string) Line {
 	f := &objectFilter{kind: kind, name: name}
 	out := Line{Kind: kind, Namespace: ns, Name: name, GeneratedAt: a.built, Complete: a.complete, Note: a.note,
 		Sources: map[string]Section{"events": a.sources.Events, "replicasets": a.sources.ReplicaSets,
-			"pods": a.sources.Pods, "configmaps": a.sources.ConfigMaps, "nodes": a.sources.Nodes}}
+			"controllerrevisions": a.sources.ControllerRevisions, "pods": a.sources.Pods,
+			"configmaps": a.sources.ConfigMaps, "nodes": a.sources.Nodes}}
 	nodes := map[string]bool{}
 	for _, g := range a.groups {
 		if !f.matchGroup(g) {

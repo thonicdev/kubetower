@@ -150,6 +150,7 @@ export function Sources({ answer }: { answer: Answer }): ReactNode {
   const notes = [
     ['Events', s.events],
     ['ReplicaSets', s.replicasets],
+    ['ControllerRevisions', s.controllerrevisions],
     ['Pods', s.pods],
     ['ConfigMaps', s.configmaps],
     ['Nodes', s.nodes],
