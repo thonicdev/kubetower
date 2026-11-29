@@ -470,6 +470,21 @@ export function drawerAnswers(): Readonly<Record<string, unknown>> {
 }
 
 /**
+ * The pod's drawer, its payload a shape the object view cannot draw: what the
+ * drawer shows when what it holds throws while it renders (#223), and the ×
+ * that closes it.
+ */
+export function drawerFailedAnswers(): Readonly<Record<string, unknown>> {
+  const answers: Record<string, unknown> = { ...drawerAnswers() };
+  const { namespace, name, title } = DRAWER_OBJECTS.pods;
+  answers[`/api/c/${CLUSTER}/r/pods/${namespace}/${name}`] = {
+    state: 'ok',
+    data: { kind: 'pods', namespace, name, title, tabs: 'not a list', sections: 'not a list' },
+  };
+  return answers;
+}
+
+/**
  * A pod whose app has no shell, for the debug container (#147): a distroless
  * app and its sidecar; the same pod once a debug container joined the app; and
  * the same pod with a shell in its app image, where Debug is in the Shell menu
