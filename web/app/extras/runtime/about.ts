@@ -12,8 +12,9 @@ import memoryHistory from './assets/memory-history.png';
  * What Settings → Extra says about the Runtime Inspector before it is turned on.
  * The permissions follow the Go half's reads (`extras/runtimeinspect`): keep the two in
  * step when a read is added. `create pods/exec` is what the JVM tab on a pod
- * needs to run `jcmd` in the container, on a click; metrics-server's pod
- * metrics give the working set its memory bar is drawn against.
+ * needs to run `jcmd` in the container, and the Python tab its /proc script,
+ * each on a click; metrics-server's pod metrics give the working set its
+ * memory bar is drawn against.
  */
 export const about: ExtensionAbout = {
   description:
@@ -36,6 +37,7 @@ export const about: ExtensionAbout = {
   reads: [
     'On a Node.js pod’s tab: whether its inspector answers, once when the tab opens; once it is open, on a click, a heap snapshot (confirmed), a CPU profile, and the diagnostic report with its secret-looking environment values masked',
     'On a Go pod’s tab: whether net/http/pprof answers, once when the tab opens; on a click, its goroutines and profiles (the port from kubetower.io/pprof-port, a port named pprof, or 6060)',
+    'On a Python pod’s tab, on a click of Read: its Python processes, read out of /proc by a fixed script run in the container; on a click of Check: its prometheus_client series, through a tunnel (the port from kubetower.io/metrics-port, a port named metrics, or 8000)',
     'Pods, and their containers’ images, command lines, environment and memory requests and limits',
     'Each Java container’s working set now, from metrics-server, where the cluster runs one',
     'On a Java pod’s JVM tab, on a click: what the JVM says about itself, through jcmd run in its container',
@@ -46,10 +48,11 @@ export const about: ExtensionAbout = {
   ],
   permissions: [
     'create pods/exec, for the Node.js tab, which opens the inspector with node in the container on a confirmed click (process._debugProcess, recorded)',
-    'create pods/portforward, for the Go tab, which reads net/http/pprof through a tunnel to the pod (Goroutines, Heap profile, CPU profile, Trace), and for the Node.js tab, which reaches the inspector through one (Heap snapshot, CPU profile, Diagnostic report)',
+    'create pods/portforward, for the Go tab, which reads net/http/pprof through a tunnel to the pod (Goroutines, Heap profile, CPU profile, Trace), for the Node.js tab, which reaches the inspector through one (Heap snapshot, CPU profile, Diagnostic report), and for the Python tab, which reads /metrics through one (Check)',
+    'create pods/exec, for the Python tab, which reads the container’s processes out of /proc with a fixed script (Read)',
     'list pods',
     'list pods (metrics.k8s.io), for the working sets',
-    'create pods/exec, for the JVM tab on a pod, which runs jcmd in the container (Inspect, Thread dump, Class histogram)',
+    'create pods/exec, for the JVM tab on a pod, which runs jcmd in the container on a click only (Inspect, Thread dump, Class histogram)',
   ],
   requires: [],
   // Drawn by `pnpm shots:extras` from the measure harness's fake data.
