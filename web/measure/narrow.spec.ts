@@ -271,3 +271,46 @@ test('at 900 with the drawer open the name stays at the left edge of a table hel
   expect(ring.top).toBe(ring.row[0]);
   expect(ring.right).toBe('0px');
 });
+
+/* -------------------------------------------------------------------------- */
+/* A drawer that failed to render keeps a × a finger can reach (#223)         */
+/* -------------------------------------------------------------------------- */
+
+/** The failed drawer's ×, its box, and the window it has to be inside. */
+async function failedClose(page: Page): Promise<{ x: number; y: number; width: number; height: number; window: { width: number; height: number } }> {
+  await show(page, 'console-drawer-failed');
+  await page.locator('#drawer:not([hidden]) [data-contained-failed="This panel"]').waitFor();
+  const box = await page.locator('#drawer').getByRole('button', { name: 'Close' }).boundingBox();
+  if (box === null) throw new Error('the failed drawer draws no ×');
+  const view = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  return { ...box, window: view };
+}
+
+test.describe('a failed drawer under a coarse pointer', () => {
+  // Touch without `isMobile`: the harness's document has no viewport meta, so a
+  // mobile page would be laid out 980px wide and measure a desktop.
+  test.use({ hasTouch: true, viewport: { width: 390, height: 800 } });
+  test('at 390 its × is inside the window, 44px, and a tap closes the sheet', async ({ page }) => {
+    const close = await failedClose(page);
+    console.log(`390, failed drawer: × at ${px(close.x)},${px(close.y)}, ${px(close.width)} by ${px(close.height)}`);
+    expect(close.window.width, 'the window is not a phone').toBe(390);
+    expect(close.x, 'the × starts left of the window').toBeGreaterThanOrEqual(0);
+    expect(close.y, 'the × starts above the window').toBeGreaterThanOrEqual(0);
+    expect(close.x + close.width, 'the × ends right of the window').toBeLessThanOrEqual(close.window.width);
+    expect(close.y + close.height, 'the × ends below the window').toBeLessThanOrEqual(close.window.height);
+    expect(close.width, 'the × is not a finger wide').toBeGreaterThanOrEqual(44);
+    expect(close.height, 'the × is not a finger tall').toBeGreaterThanOrEqual(44);
+    await page.locator('#drawer').getByRole('button', { name: 'Close' }).tap();
+    await expect(page.locator('#drawer')).toBeHidden();
+  });
+});
+
+test('at 1280 the failed drawer\'s × is the 32px one of a panel\'s header, and a click closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const close = await failedClose(page);
+  expect(close.x + close.width, 'the × ends right of the window').toBeLessThanOrEqual(1280);
+  expect(close.width, 'the × is not the header\'s 32px').toBe(32);
+  expect(close.height, 'the × is not the header\'s 32px').toBe(32);
+  await page.locator('#drawer').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('#drawer')).toBeHidden();
+});
