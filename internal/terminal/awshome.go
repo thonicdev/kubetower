@@ -7,6 +7,7 @@ import (
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
@@ -47,9 +48,10 @@ import (
 //     only when this process's environment does not already name them.
 //   - `~/.aws/sso/cache` holds the SSO token, renewed in place, so it must
 //     stay shared. It has no variable either (a constant in botocore), so it is
-//     linked into the new home. If the link cannot be made the redirect is not
-//     done at all: breaking every SSO context to fix the assume-role cache is
-//     worse. On Windows without the symlink privilege, the separation is off.
+//     linked into the new home. If the link cannot be made, an exec block whose
+//     profile uses SSO keeps the real HOME: breaking every SSO context to fix
+//     the assume-role cache is worse. Any other block gets the home without
+//     the link, which it does not read (cluster.ProfileUsesSSO).
 //
 // Cost: a session's cache starts empty, so a terminal on an EKS cluster costs
 // one AssumeRole; the CLI caches within the session after that.
@@ -79,6 +81,11 @@ type sessionAWSHome struct {
 	// supplied must not be second-guessed.
 	ConfigFile      string
 	CredentialsFile string
+	// Getenv reads this process's environment, which the plugin inherits; nil
+	// is os.Getenv.
+	Getenv func(string) string
+	// Logf, when set, is told when the SSO link could not be made.
+	Logf func(string, ...any)
 }
 
 // newSessionAWSHome describes the private home a session's exec plugins get,
@@ -142,10 +149,24 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 	}
 	if h.SSODir != "" {
 		// Before any environment is written: without its SSO token cache the home
-		// authenticates nothing on an SSO profile, so if this fails the redirect must
-		// not happen.
-		if err := linkSessionSSO(h.SSODir, filepath.Join(h.Dir, ".aws", "sso")); err != nil {
-			return false, fmt.Errorf("sharing the SSO token cache into the session AWS home: %w", err)
+		// authenticates nothing on an SSO profile.
+		if err := cluster.ShareSSO(h.SSODir, filepath.Join(h.Dir, ".aws", "sso")); err != nil {
+			kept := targets[:0]
+			for _, exec := range targets {
+				profile := ekstoken.Profile(exec, h.getenv)
+				if cluster.ProfileUsesSSO(h.configFile(exec.Env), profile) {
+					continue
+				}
+				kept = append(kept, exec)
+			}
+			if len(kept) == 0 {
+				return false, fmt.Errorf("sharing the SSO token cache into the session AWS home: %w", err)
+			}
+			if h.Logf != nil {
+				h.Logf("terminal: the session AWS home does not share the SSO token cache, "+
+					"which %d of its %d AWS profiles use: %v", len(targets)-len(kept), len(targets), err)
+			}
+			targets = kept
 		}
 	}
 
@@ -166,6 +187,27 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 	return true, nil
 }
 
+func (h sessionAWSHome) getenv(name string) string {
+	if h.Getenv != nil {
+		return h.Getenv(name)
+	}
+	return os.Getenv(name)
+}
+
+// configFile is the AWS config the plugin will read: the exec block's own
+// AWS_CONFIG_FILE, then the one this home points it at, then the process's.
+func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
+	for _, v := range env {
+		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
+			return v.Value
+		}
+	}
+	if h.ConfigFile != "" {
+		return h.ConfigFile
+	}
+	return h.getenv("AWS_CONFIG_FILE")
+}
+
 // hasExecEnv reports whether an exec block already names a variable.
 func hasExecEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
 	for _, v := range env {
@@ -184,51 +226,4 @@ func addExecEnv(env []clientcmdapi.ExecEnvVar, name, value string) []clientcmdap
 		return env
 	}
 	return append(env, clientcmdapi.ExecEnvVar{Name: name, Value: value})
-}
-
-// linkSessionSSO is internal/cluster's linkSSO for a session's home: created
-// when missing, taken back out with no link where the link cannot be made on a
-// directory created here.
-func linkSessionSSO(ssoDir, link string) error {
-	if isAWSDir(ssoDir) {
-		return shareAWSDirectory(ssoDir, link)
-	}
-	parent := filepath.Dir(ssoDir)
-	hadParent := isAWSDir(parent)
-	if err := os.MkdirAll(ssoDir, 0o700); err != nil {
-		return fmt.Errorf("making the SSO token cache at %s: %w", ssoDir, err)
-	}
-	if err := shareAWSDirectory(ssoDir, link); err != nil {
-		// Empty directories only: os.Remove refuses anything else.
-		_ = os.Remove(ssoDir)
-		if !hadParent {
-			_ = os.Remove(parent)
-		}
-	}
-	return nil
-}
-
-func isAWSDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
-// shareAWSDirectory makes link a symlink to target, idempotently.
-func shareAWSDirectory(target, link string) error {
-	if existing, err := os.Readlink(link); err == nil {
-		if existing == target {
-			return nil
-		}
-		if err := os.Remove(link); err != nil {
-			return fmt.Errorf("replacing the link at %s: %w", link, err)
-		}
-	} else if _, err := os.Lstat(link); err == nil {
-		// Something that is not a link is there. Refuse rather than delete a real
-		// directory that may hold someone's session tokens.
-		return fmt.Errorf("%s exists and is not a link to %s", link, target)
-	}
-	if err := os.Symlink(target, link); err != nil {
-		return fmt.Errorf("linking %s to %s: %w", link, target, err)
-	}
-	return nil
 }

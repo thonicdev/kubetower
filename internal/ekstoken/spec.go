@@ -114,24 +114,73 @@ func Parse(exec *clientcmdapi.ExecConfig) (Spec, bool) {
 // subcommand: wider than Parse, which answers only for the `eks get-token`
 // shape it can replace in process.
 //
-// It reads the exec command alone, so a wrapper that runs the CLI
-// (`aws-vault exec … -- aws`, `aws-iam-authenticator`, `granted`, a shell
-// script) is not recognized.
+// It reads the exec command alone. What is decided for the neighbours (#174):
+//
+//   - `aws.cmd` (a pip install on Windows) is the CLI and is recognised.
+//   - `aws-iam-authenticator` is not the CLI: it signs with the AWS SDK for Go,
+//     which keeps no `~/.aws/cli/cache` to corrupt and reads the SSO token
+//     where the operator's own login wrote it. A private home would protect
+//     nothing, so it keeps the real one.
+//   - `aws-vault exec <profile> -- aws …` hands the inner `aws` credentials in
+//     its environment, so that `aws` assumes no role and writes no cache entry;
+//     aws-vault itself keeps its keyring under HOME (`~/.awsvault`). A private
+//     home would break the keyring and protect nothing: it keeps the real one.
+//
+// Other wrappers (`granted`, `env … aws`, a shell script) are not recognised
+// either and keep the real HOME.
 func UsesAWSCLI(exec *clientcmdapi.ExecConfig) bool {
 	return exec != nil && isAWS(exec.Command)
 }
 
+// Profile is the AWS profile an exec block runs under, as the CLI picks it:
+// `--profile` in the arguments, then `AWS_PROFILE` and `AWS_DEFAULT_PROFILE`
+// in the block's environment, then in this process's (which the plugin
+// inherits), then `default`.
+func Profile(exec *clientcmdapi.ExecConfig, getenv func(string) string) string {
+	if exec == nil {
+		return "default"
+	}
+	for i := 0; i < len(exec.Args); i++ {
+		arg := exec.Args[i]
+		if value, ok := strings.CutPrefix(arg, "--profile="); ok && value != "" {
+			return value
+		}
+		if arg == "--profile" && i+1 < len(exec.Args) && !strings.HasPrefix(exec.Args[i+1], "-") {
+			return exec.Args[i+1]
+		}
+	}
+	for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
+		if v := envValue(exec.Env, name); v != "" {
+			return v
+		}
+	}
+	if getenv != nil {
+		for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
+			if v := getenv(name); v != "" {
+				return v
+			}
+		}
+	}
+	return "default"
+}
+
 // isAWS recognizes the CLI however it is written down.
 //
-// `aws`, a path to it, and `aws.exe` are the same tool. A wrapper called
-// `aws-sso` or `aws-vault` is not: it does something this package does not,
-// and replacing it would quietly change how the operator authenticates.
+// `aws`, a path to it, `aws.exe` and `aws.cmd` are the same tool. A wrapper
+// called `aws-sso` or `aws-vault` is not: it does something this package does
+// not, and replacing it would quietly change how the operator authenticates.
 func isAWS(command string) bool {
 	base := command
 	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
 		base = base[i+1:]
 	}
-	base = strings.TrimSuffix(strings.ToLower(base), ".exe")
+	base = strings.ToLower(base)
+	for _, suffix := range []string{".exe", ".cmd"} {
+		if trimmed, ok := strings.CutSuffix(base, suffix); ok {
+			base = trimmed
+			break
+		}
+	}
 	return base == "aws"
 }
 

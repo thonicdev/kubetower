@@ -479,13 +479,22 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 				context, spec.Cluster, spec.Region, profileNote(spec.Profile))
 		}
 	} else {
-		// Said once for the process when the separation is off on this host,
-		// not once per cluster.
-		if m.awsHome.Off != "" && m.firstMention("aws-cache", "") {
-			log.Printf("[kubetower] AWS credential caches are shared: %s", m.awsHome.Off)
+		// Said once for the process when no link can be made on this host; each
+		// context then says what that meant for it.
+		if m.awsHome.SSODir != "" && m.awsHome.NoLink != nil && m.firstMention("aws-cache", "") {
+			log.Printf("[kubetower] this host cannot create the symlink that shares the AWS SSO token "+
+				"cache (%v): contexts whose profile uses SSO keep the shared AWS credential cache. "+
+				"On Windows that is the symlink privilege; Developer Mode grants it", m.awsHome.NoLink)
 		}
 
-		if dir, changed, err := m.awsHome.separate(cfg, context); err != nil {
+		home := m.awsHome
+		home.OnNoLink = func(context string, why error) {
+			if m.firstMention("aws-sso-link", context) {
+				log.Printf("[kubetower] %s: its AWS home does not share the SSO token cache, "+
+					"which its profile does not use: %v", context, why)
+			}
+		}
+		if dir, changed, err := home.separate(cfg, context); err != nil {
 			// Not fatal: the shared cache is the CLI's own behavior, and refusing
 			// a client would make the cluster unreachable.
 			if m.firstMention("aws-cache", context) {
