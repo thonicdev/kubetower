@@ -459,7 +459,7 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 		if err == nil && len(page.Items) > 0 {
 			cr := readControllerRevision(&page.Items[0])
 			if cr.kind != "" && !cr.created.Before(since.Add(-correlationWindow)) {
-				out.LastChange = &Change{ID: changeID(ChangeRollout, ns, cr.owner, cr.revision),
+				out.LastChange = &Change{ID: workloadChangeID(ChangeRollout, ns, cr.kind, cr.owner, cr.revision),
 					Kind: ChangeRollout, ObjectKind: cr.kind, Namespace: ns, Name: cr.owner,
 					Time: cr.created, Revision: cr.revision, ImagesAfter: cr.images}
 			}

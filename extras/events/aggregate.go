@@ -51,7 +51,10 @@ const (
 // correlation's word (`since` on a cause or an object group), never the
 // change's.
 type Change struct {
-	// ID is stable for the same change: "<kind>/<namespace>/<name>/<n>".
+	// ID is stable for the same change: "<kind>/<namespace>/<name>/<n>"; a
+	// StatefulSet's or DaemonSet's rollout or rollback names the workload's
+	// kind before its name ("rollout/shop/StatefulSet/db/2"), so it is never
+	// taken for a Deployment's of the same name.
 	ID string `json:"id"`
 	// Kind is rollout, rollback, config, scaling, node-added or node-notready.
 	Kind string `json:"kind"`
@@ -235,9 +238,9 @@ type aggregate struct {
 	// workloadConfigs is the ConfigMaps each workload's current template
 	// references, by workloadKey.
 	workloadConfigs map[string]map[string]bool
-	// revisionOwners is the kind of each StatefulSet and DaemonSet whose
-	// revisions were read, by namespace/name.
-	revisionOwners map[string]string
+	// revisionOwners is, by workloadKey, each StatefulSet and DaemonSet whose
+	// revisions were read.
+	revisionOwners map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.
 	warnings, failedScheduling int
@@ -564,6 +567,15 @@ func (a *aggregate) finish(b *builder, rsList []*replicaSet, revs []*controllerR
 
 func changeID(kind, ns, name string, n int64) string {
 	return kind + "/" + ns + "/" + name + "/" + itoa(n)
+}
+
+// workloadChangeID is a rollout's or rollback's ID. A Deployment's keeps the
+// shape it had before the other kinds had rollouts; any other kind is named.
+func workloadChangeID(change, ns, kind, name string, n int64) string {
+	if kind != "Deployment" {
+		name = kind + "/" + name
+	}
+	return changeID(change, ns, name, n)
 }
 
 // setConfigs files the ConfigMaps a workload's current template references.

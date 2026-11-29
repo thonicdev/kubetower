@@ -73,19 +73,19 @@ func TestAStatefulSetOrDaemonSetRolloutIsReadFromTwoRevisions(t *testing.T) {
 				e := newExt()
 				e.now = func() time.Time { return rolloutAt.Add(40 * time.Minute) }
 				r := page(t, e, h, "/")
-				ch := changeOf(r, "rollout/shop/db/2")
+				ch := changeOf(r, "rollout/shop/"+k.kind+"/db/2")
 				if ch == nil || ch.ObjectKind != k.kind || ch.Revision != 2 || !ch.Time.Equal(rolloutAt) ||
 					len(ch.ImagesBefore) != 1 || ch.ImagesBefore[0] != "db:15.4" || len(ch.ImagesAfter) != 1 || ch.ImagesAfter[0] != "db:16.1" {
 					t.Fatalf("rollout change = %+v; changes %+v", ch, r.Changes)
 				}
-				if changeOf(r, "rollout/shop/db/1") != nil {
+				if changeOf(r, "rollout/shop/"+k.kind+"/db/1") != nil {
 					t.Error("a revision older than the window is not a change")
 				}
 				bo := causeOf(r, "BackOff")
 				if bo == nil {
 					t.Fatalf("no BackOff cause: %+v", r.Causes)
 				}
-				if got := bo.Since == "rollout/shop/db/2"; got != c.related {
+				if got := bo.Since == "rollout/shop/"+k.kind+"/db/2"; got != c.related {
 					t.Errorf("since = %q, want related %v", bo.Since, c.related)
 				}
 				if g := bo.Groups[0]; g.WorkloadKind != k.kind || g.WorkloadName != "db" {
@@ -109,12 +109,12 @@ func TestARevisionRolledBackToIsDatedByItsLastWrite(t *testing.T) {
 				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-72*time.Hour), testNow.Add(-12*time.Minute), "db:1"),
 				revisionDoc("shop", k.kind, "db", 2, testNow.Add(-2*time.Hour), testNow.Add(-2*time.Hour), "db:2"))
 			r := page(t, newExt(), h, "/")
-			ch := changeOf(r, "rollback/shop/db/3")
+			ch := changeOf(r, "rollback/shop/"+k.kind+"/db/3")
 			if ch == nil || ch.ObjectKind != k.kind || !ch.Time.Equal(testNow.Add(-12*time.Minute)) ||
 				ch.ImagesBefore[0] != "db:2" || ch.ImagesAfter[0] != "db:1" {
 				t.Fatalf("rollback change = %+v; changes %+v", ch, r.Changes)
 			}
-			if changeOf(r, "rollout/shop/db/3") != nil {
+			if changeOf(r, "rollout/shop/"+k.kind+"/db/3") != nil {
 				t.Error("a rollback read as a rollout dated by its creation")
 			}
 		})
@@ -147,7 +147,7 @@ func TestARefusedControllerRevisionsReadNarrowsTheAnswer(t *testing.T) {
 	if changeOf(r, "rollout/shop/web/7") == nil || causeOf(r, "BackOff") == nil {
 		t.Errorf("the rest of the answer must stand: changes %+v", r.Changes)
 	}
-	if changeOf(r, "rollout/shop/db/2") != nil {
+	if changeOf(r, "rollout/shop/StatefulSet/db/2") != nil {
 		t.Error("a refused read produced a change")
 	}
 
@@ -165,7 +165,7 @@ func TestAGonePodIsPlacedOnItsStatefulSetOrDaemonSet(t *testing.T) {
 			delete(h.objects, "pods")
 			r := page(t, newExt(), h, "/")
 			bo := causeOf(r, "BackOff")
-			if bo == nil || bo.Groups[0].WorkloadKind != k.kind || bo.Groups[0].WorkloadName != "db" || bo.Since != "rollout/shop/db/2" {
+			if bo == nil || bo.Groups[0].WorkloadKind != k.kind || bo.Groups[0].WorkloadName != "db" || bo.Since != "rollout/shop/"+k.kind+"/db/2" {
 				t.Errorf("cause = %+v", bo)
 			}
 		})
@@ -192,7 +192,7 @@ func TestAConfigMapAStatefulSetOrDaemonSetMountsIsReferenced(t *testing.T) {
 				t.Errorf("the ConfigMap edit, more recent than the rollout, must win: %+v", bo)
 			}
 			o := page(t, newExt(), h, "/object/"+k.plural+"/shop/db")
-			if changeOf(o, id) == nil || changeOf(o, "rollout/shop/db/2") == nil {
+			if changeOf(o, id) == nil || changeOf(o, "rollout/shop/"+k.kind+"/db/2") == nil {
 				t.Errorf("object changes = %+v", o.Changes)
 			}
 		})
@@ -211,12 +211,12 @@ func TestTheLineOfAStatefulSetOrDaemonSetAndOfItsPod(t *testing.T) {
 			}
 			e := newExt()
 			l := decode[Line](t, serve(t, e, h, "/line/"+k.plural+"/shop/db", ""))
-			if l.Warnings != 4 || l.LastChange == nil || l.LastChange.ID != "rollout/shop/db/2" {
+			if l.Warnings != 4 || l.LastChange == nil || l.LastChange.ID != "rollout/shop/"+k.kind+"/db/2" {
 				t.Errorf("workload line = %+v", l)
 			}
 			rec := serve(t, e, h, "/line/pods/shop/"+k.pod, "")
 			l = decode[Line](t, rec)
-			if rec.Code != 200 || l.LastChange == nil || l.LastChange.ID != "rollout/shop/db/2" || l.LastChange.ObjectKind != k.kind ||
+			if rec.Code != 200 || l.LastChange == nil || l.LastChange.ID != "rollout/shop/"+k.kind+"/db/2" || l.LastChange.ObjectKind != k.kind ||
 				l.LastChange.ImagesAfter[0] != "db:16.1" || l.Sources["controllerrevisions"].State != StateRead {
 				t.Errorf("pod line = %+v (%s)", l, rec.Body.String())
 			}
@@ -242,5 +242,64 @@ func TestRevisionName(t *testing.T) {
 		if got := revisionName(c.owner, c.hash); got != c.want {
 			t.Errorf("revisionName(%q, %q) = %q, want %q", c.owner, c.hash, got, c.want)
 		}
+	}
+}
+
+func TestADeploymentAndAStatefulSetOrDaemonSetOfOneNameKeepTheirRollouts(t *testing.T) {
+	rolloutAt := testNow.Add(-20 * time.Minute)
+	for _, k := range revisionKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			h := revisionCluster(t, k.kind, k.pod, rolloutAt, rolloutAt.Add(5*time.Minute))
+			h.add("replicasets",
+				replicaSetDoc("shop", "db-old", "db", 1, rolloutAt.Add(-48*time.Hour), "api:1"),
+				replicaSetDoc("shop", "db-new", "db", 2, rolloutAt.Add(-time.Minute), "api:2"))
+			r := page(t, newExt(), h, "/")
+			d, w := changeOf(r, "rollout/shop/db/2"), changeOf(r, "rollout/shop/"+k.kind+"/db/2")
+			if d == nil || d.ObjectKind != "Deployment" || w == nil || w.ObjectKind != k.kind {
+				t.Fatalf("Deployment %+v, %s %+v; changes %+v", d, k.kind, w, r.Changes)
+			}
+			// The pod is the other kind's: its cause names that rollout, not the Deployment's.
+			if bo := causeOf(r, "BackOff"); bo == nil || bo.Since != w.ID {
+				t.Errorf("cause = %+v", bo)
+			}
+		})
+	}
+}
+
+func TestAGonePodOfAStatefulSetAndADaemonSetOfOneName(t *testing.T) {
+	at := testNow.Add(-20 * time.Minute)
+	for i := 0; i < 20; i++ { // map order must not decide it
+		h := newHost(t)
+		h.add("controllerrevisions",
+			revisionDoc("shop", "StatefulSet", "agent", 1, at, at, "agent:1"),
+			revisionDoc("shop", "DaemonSet", "agent", 1, at, at, "agent:1"))
+		for _, pod := range []string{"agent-0", "agent-12", "agent-x7k2p", "agent-01"} {
+			h.add("events", oldEvent("shop", "Pod", pod, "BackOff", "back-off "+pod, "Warning", 1, at.Add(time.Minute), at.Add(time.Minute)))
+		}
+		r := page(t, newExt(), h, "/")
+		got := map[string]string{}
+		for _, c := range r.Causes {
+			for _, g := range c.Groups {
+				got[g.Name] = g.WorkloadKind + "/" + g.WorkloadName
+			}
+		}
+		want := map[string]string{"agent-0": "StatefulSet/agent", "agent-12": "StatefulSet/agent",
+			"agent-x7k2p": "DaemonSet/agent", "agent-01": "DaemonSet/agent"}
+		for pod, w := range want {
+			if got[pod] != w {
+				t.Fatalf("run %d: %s placed on %q, want %q", i, pod, got[pod], w)
+			}
+		}
+	}
+}
+
+func TestAGonePodWhoseSuffixNoOwnerExplainsStaysAPod(t *testing.T) {
+	at := testNow.Add(-20 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions", revisionDoc("shop", "StatefulSet", "db", 1, at, at, "db:1"))
+	h.add("events", oldEvent("shop", "Pod", "db-x7k2p", "BackOff", "back-off", "Warning", 1, at.Add(time.Minute), at.Add(time.Minute)))
+	r := page(t, newExt(), h, "/")
+	if g := causeOf(r, "BackOff").Groups[0]; g.WorkloadKind != "Pod" {
+		t.Errorf("a StatefulSet never names a pod db-x7k2p: placed on %s/%s", g.WorkloadKind, g.WorkloadName)
 	}
 }

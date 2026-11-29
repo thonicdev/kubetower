@@ -73,7 +73,7 @@ func rollouts(kind, ns, owner string, list []step, cutoff time.Time, backAt func
 		if prev != nil && s.created.Before(prev.created) {
 			back = append(back, s.name)
 			if at := backAt(s); !at.IsZero() && !at.Before(cutoff) {
-				out = append(out, Change{ID: changeID(ChangeRollback, ns, owner, s.number),
+				out = append(out, Change{ID: workloadChangeID(ChangeRollback, ns, kind, owner, s.number),
 					Kind: ChangeRollback, ObjectKind: kind, Namespace: ns, Name: owner, Time: at,
 					Revision: s.number, ImagesBefore: prev.images, ImagesAfter: s.images})
 			}
@@ -82,7 +82,7 @@ func rollouts(kind, ns, owner string, list []step, cutoff time.Time, backAt func
 		if s.created.Before(cutoff) {
 			continue
 		}
-		c := Change{ID: changeID(ChangeRollout, ns, owner, s.number), Kind: ChangeRollout,
+		c := Change{ID: workloadChangeID(ChangeRollout, ns, kind, owner, s.number), Kind: ChangeRollout,
 			ObjectKind: kind, Namespace: ns, Name: owner, Time: s.created, Revision: s.number, ImagesAfter: s.images}
 		if prev != nil {
 			c.ImagesBefore = prev.images
@@ -155,9 +155,9 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		}
 	}
 	keys = keys[:0]
-	a.revisionOwners = map[string]string{}
-	for k, list := range byOwner {
-		a.revisionOwners[list[0].namespace+"/"+list[0].owner] = list[0].kind
+	a.revisionOwners = map[string]bool{}
+	for k := range byOwner {
+		a.revisionOwners[k] = true
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -272,12 +272,39 @@ func (a *aggregate) podOwner(ns, name string) (rs, wk, wn, node string) {
 			wk, wn = a.rsWorkload(ns, name[:i])
 			return name[:i], wk, wn, ""
 		}
-		// `<statefulset>-<ordinal>`, `<daemonset>-<suffix>`.
-		if kind := a.revisionOwners[ns+"/"+name[:i]]; kind != "" {
+		if kind := a.revisionOwnerOf(ns, name[:i], name[i+1:]); kind != "" {
 			return "", kind, name[:i], ""
 		}
 	}
 	return "", "Pod", name, ""
+}
+
+// revisionOwnerOf is the StatefulSet or DaemonSet named owner whose gone pod
+// had this name suffix, or empty. A StatefulSet names its pods
+// `<name>-<ordinal>`, a DaemonSet `<name>-<random suffix>`: an ordinal is a
+// StatefulSet's when one of that name was read, and anything else a
+// DaemonSet's, never the other way round.
+func (a *aggregate) revisionOwnerOf(ns, owner, suffix string) string {
+	if ordinal(suffix) && a.revisionOwners[workloadKey(ns, "StatefulSet", owner)] {
+		return "StatefulSet"
+	}
+	if a.revisionOwners[workloadKey(ns, "DaemonSet", owner)] {
+		return "DaemonSet"
+	}
+	return ""
+}
+
+// ordinal is a StatefulSet pod's ordinal: decimal digits, no leading zero.
+func ordinal(s string) bool {
+	if s == "" || (len(s) > 1 && s[0] == '0') {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // resolve fills a group's workload and node.
