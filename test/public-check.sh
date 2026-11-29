@@ -78,7 +78,7 @@ ids='\b(D|O|FX)-[0-9]+\b'
 # Each alternative is anchored so that what only looks like one passes: a
 # hyphenated name before a recommendation, path data (a C, a decimal, a space
 # and a number) after a review comment, a certificate's CN= before a rule.
-review='(^|[^-[:alnum:]])R-[0-9]+\b|\bC[0-9]+\.[0-9]+([^0-9 .]|$| [^0-9])|\(#[0-9]+[,;] ?C[0-9]+|#[0-9]+ C[0-9]+\b|(^|[^=[:alnum:]_-])R[1-6]\b'
+review='(^|[^-[:alnum:]])R-[0-9]+\b|\bC[0-9]+\.[0-9]+([^0-9 ]|$| [^0-9])|\(#[0-9]+[,;] ?C[0-9]+|#[0-9]+ C[0-9]+\b|(^|[^=[:alnum:]_-])R[1-6]\b'
 extra="${PUBLIC_CHECK_EXTRA:-}"
 
 # The allowed Closes line, lower case because it is compared lower-cased.
@@ -315,7 +315,8 @@ self_test() {
   for planted in "R-$((3 + 4))" "C$((10 + 2)).3" "(#$((170 + 8)), C$((10 + 6)))" \
       "(#$((170 + 8)),C$((10 + 6)))" "(#$((170 + 8)), C$((10 + 6)), C$((10 + 7)))" \
       "(#$((170 + 8)); C$((10 + 6)))" "#$((170 + 8)) C$((10 + 6))" "R$((5 + 1)) requires it" \
-      "(R$((4 + 1)) §$((4 + 1)))" "a rule (R$((1 + 1)))"; do
+      "(R$((4 + 1)) §$((4 + 1)))" "a rule (R$((1 + 1)))" "as noted in C$((10 + 2)).3." \
+      "R$((0 + 1)) §$((1 + 1))"; do
     printf 'as said in %s\n' "$planted" | match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
     n=$((n + 1))
@@ -324,6 +325,7 @@ self_test() {
   local ordinary=('sha-256' 'ISO-8601' 'a D-day' 'kubetower-helm-charts#2' 'FX rates'
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
     'C1 controls' '(#178)' 'M 1 1 C1.5 2 3 4' 'node-R-2' 'Issuer: CN=R3' 'BR-24 cable'
+    'node-R2' 'an R23 line' 'gas #4 C2H6 sample'
     'covid-19' 'x-1' 'demo-1' 'utf-8' 'the KubeTower console' 'Closes #5'
     'the kubetower-extra contract' 'docs/SERVER-MODE-THREAT-MODEL.md')
   printf '%s\n' "${ordinary[@]}" | match clean > /dev/null
