@@ -85,6 +85,8 @@ const MORE = {
     { scene: 'extra-storage-claim-tab', file: 'claim-tab.png', ready: ['[data-storage-claim] [data-snapshot]'], element: '[data-shot]' },
     { scene: 'console-overview-storage', file: 'overview-tile.png', ready: ['[data-extra-tile="storage"]'], element: '[data-extra-tiles]' },
   ],
+  // The Pods list with DNS's two columns ticked, CoreDNS's pods among the others.
+  dns: [{ scene: 'console-pods-dns', file: 'column.png', ready: ['text=SERVFAIL %'], viewport: { width: 1760, height: 420 }, columns: ['dns/qps', 'dns/servfail'] }],
   // The Argo CD tab of an OutOfSync Deployment, alone.
   argocd: [{ scene: 'extra-argocd-tab', file: 'tab.png', ready: ['[data-argo-verdict]'], element: '[data-shot]' }],
   // One namespace's suggestions, with the commands opened.
