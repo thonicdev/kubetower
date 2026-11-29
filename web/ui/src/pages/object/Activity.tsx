@@ -1,6 +1,7 @@
 import { Suspense, type ComponentType, type ReactNode } from 'react';
 
 import { useChangesPanel, type ObjectEvent } from '../../api';
+import { Contained } from '../../components/Contained';
 import type { ExtensionTabProps } from '../../extension';
 import { ValueView } from '../../state/Result';
 import { Pending, StateNotice } from '../../state/StateNotice';
@@ -78,9 +79,11 @@ export function Activity({
   return (
     <div className="flex flex-col gap-4">
       {View === undefined ? null : (
-        <Suspense fallback={<Pending what="its activity" />}>
-          <View cluster={identity.cluster} kind={identity.kind} namespace={identity.namespace} name={identity.name} />
-        </Suspense>
+        <Contained key={`${identity.cluster}/${identity.namespace ?? ''}/${identity.name}`} what="Its activity">
+          <Suspense fallback={<Pending what="its activity" />}>
+            <View cluster={identity.cluster} kind={identity.kind} namespace={identity.namespace} name={identity.name} />
+          </Suspense>
+        </Contained>
       )}
       {lines.length === 0 ? null : (
         <ol className="flex flex-col gap-2">
