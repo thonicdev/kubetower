@@ -243,7 +243,7 @@ func TestTheWindowsHelperFollowsTheMoment(t *testing.T) {
 	}
 }
 
-// The move is retried (#178, C14.4): just after KubeTower exits, an antivirus
+// The move is retried (#178): just after KubeTower exits, an antivirus
 // or the indexer may still hold the old executable for a moment. The loop
 // stops at the first success, and the start follows it.
 func TestTheZipSwapRetriesTheMove(t *testing.T) {

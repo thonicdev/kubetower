@@ -113,7 +113,14 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
     {
       element: <Shell />,
       errorElement: <RouteError />,
+      // **The pages sit under a pathless child with an errorElement of its
+      // own** (#202), so a page that throws is drawn in the page slot and the
+      // Shell - rail, menu, dock and its terminals - stays mounted. The Shell's
+      // own errorElement is left for a failure of the Shell itself.
       children: [
+        {
+          errorElement: <RouteError />,
+          children: [
         {
           // The page about which clusters there are, under a pathless layout
           // that sends an in-cluster console to its one cluster instead: it has
@@ -212,6 +219,8 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // `x/<key>`: a static path outranks every dynamic one here, so a
             // route `pods` would replace the core's page.
             ...extensionRoutes(extensions),
+          ],
+        },
           ],
         },
       ],

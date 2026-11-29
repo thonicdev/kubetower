@@ -9,7 +9,7 @@ import (
 )
 
 // systemTool is the absolute path of a system program the updater starts
-// (#178, C14.3 and C15.1): the package tools and pkexec, xdg-open, open,
+// (#178): the package tools and pkexec, xdg-open, open,
 // explorer.exe and powershell.exe. It is looked for only where the system
 // keeps it, never through PATH: an update runs these with the person's
 // session, some as root through pkexec, and a PATH entry the person or a

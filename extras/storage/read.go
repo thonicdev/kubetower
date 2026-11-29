@@ -162,7 +162,13 @@ type reading struct {
 	// only when the pod owns it.
 	mounts  map[string][]string
 	history map[string][]Snapshot
+	// failed is whether a part was unreadable this time (a section, or the
+	// StatefulSets), rather than refused or absent: the next read may answer.
+	failed bool
 }
+
+// settled is whether r may be held: no part of it failed this time.
+func (r *reading) settled() bool { return !r.failed }
 
 // failure is a read the request cannot answer without: the claims.
 type failure struct {
@@ -319,7 +325,7 @@ func read(r *http.Request, h extension.Host, cluster, ns string, at time.Time) (
 			out.mounts[p.namespace+"/"+p.name] = append(out.mounts[p.namespace+"/"+p.name], c)
 		}
 	}
-	sets, setsKnown := readSets(r, h, cluster, ns, incomplete)
+	sets, setsKnown, setsFailed := readSets(r, h, cluster, ns, incomplete)
 
 	for i := range claims {
 		c := &claims[i]
@@ -388,6 +394,17 @@ func read(r *http.Request, h extension.Host, cluster, ns string, at time.Time) (
 	}
 	a.Claims, a.Volumes, a.Classes = claims, volumes, classes
 	a.Shown = len(claims)
+	// A request that went away mid-read broke the reads after it: what they
+	// came to is not an answer, for it or for anybody waiting on it.
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	out.failed = setsFailed
+	for _, state := range []string{a.VolumesRead.State, a.ClassesRead.State, a.MountsRead.State, a.Snapshots.State} {
+		if state == StateFailed {
+			out.failed = true
+		}
+	}
 	return out, nil
 }
 
@@ -443,13 +460,14 @@ func tally(a *Answer, claims []Claim, volumes []Volume, classes []Class) {
 	n.Orphans = n.OrphanClaims + n.OrphanVolumes + n.OrphanClasses
 }
 
-// readPods reads the pods in scope, one page at a time, keeping only those
+// readPods reads the pods in scope, one page at a time and at most listLimit
+// of them, keeping only those
 // that mount a claim: a `persistentVolumeClaim` volume, or a generic ephemeral
 // volume, whose claim Kubernetes names `<pod>-<volume>`. mountsKnown is false
 // when they could not all be read: then no claim is called unmounted.
 func readPods(r *http.Request, h extension.Host, cluster, ns string, a *Answer, incomplete func(string, string)) (map[string]podInfo, bool) {
 	pods := map[string]podInfo{}
-	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, Each: func(o unstructured.Unstructured) error {
+	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, Limit: listLimit, Each: func(o unstructured.Unstructured) error {
 		var p corev1.Pod
 		if runtime.DefaultUnstructuredConverter.FromUnstructured(o.Object, &p) != nil {
 			return nil
@@ -507,12 +525,13 @@ func workloadOf(p *corev1.Pod) *Workload {
 	return nil
 }
 
-// readSets reads the StatefulSets in scope, by namespace. known is false when
+// readSets reads the StatefulSets in scope, by namespace, at most listLimit of
+// them. known is false when
 // they could not all be read: then no claim is called the claim of a gone
-// StatefulSet.
-func readSets(r *http.Request, h extension.Host, cluster, ns string, incomplete func(string, string)) (map[string][]set, bool) {
-	sets := map[string][]set{}
-	page, err := h.List(r, cluster, extension.ListQuery{GVR: setsGVR, Namespace: ns, Each: func(o unstructured.Unstructured) error {
+// StatefulSet. failed is whether the read failed, rather than was refused.
+func readSets(r *http.Request, h extension.Host, cluster, ns string, incomplete func(string, string)) (sets map[string][]set, known, failed bool) {
+	sets = map[string][]set{}
+	page, err := h.List(r, cluster, extension.ListQuery{GVR: setsGVR, Namespace: ns, Limit: listLimit, Each: func(o unstructured.Unstructured) error {
 		s := set{name: o.GetName()}
 		templates, _, _ := unstructured.NestedSlice(o.Object, "spec", "volumeClaimTemplates")
 		for _, t := range templates {
@@ -526,14 +545,15 @@ func readSets(r *http.Request, h extension.Host, cluster, ns string, incomplete 
 		return nil
 	}})
 	if err != nil {
-		incomplete("StatefulSets", sectionOf(err).Message)
-		return nil, false
+		sec := sectionOf(err)
+		incomplete("StatefulSets", sec.Message)
+		return nil, false, sec.State == StateFailed
 	}
 	if !page.Complete {
 		incomplete("StatefulSets", page.Note)
-		return sets, false
+		return sets, false, false
 	}
-	return sets, true
+	return sets, true, false
 }
 
 // ordinal is the shape a StatefulSet gives its claims: `<template>-<set>-<n>`,

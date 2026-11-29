@@ -42,6 +42,9 @@ type fakeHost struct {
 	queries []extension.ListQuery
 	// eachCalls is how many items Each was called with, per resource.
 	eachCalls map[string]int
+	// hold, when set, keeps every List waiting until it is closed, so that
+	// requests made together are in flight together.
+	hold chan struct{}
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -95,7 +98,11 @@ func (h *fakeHost) matches(u *unstructured.Unstructured, selector string) bool {
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
 	h.mu.Lock()
 	h.queries = append(h.queries, q)
+	hold := h.hold
 	h.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if h.denied[q.GVR.Resource] {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s", extension.ErrDenied, q.GVR.Resource)
 	}
@@ -325,7 +332,7 @@ func serve(t *testing.T, e *Events, h extension.Host, path, cookie string) *http
 	}
 	req := httptest.NewRequest(http.MethodGet, "/x/kind/events"+path, nil)
 	if cookie != "" {
-		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: cookie})
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

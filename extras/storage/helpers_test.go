@@ -65,6 +65,9 @@ type fakeHost struct {
 	fill    extension.VolumeFill
 	fillErr error
 	filled  [][]extension.ClaimRef
+	// hold, when set, keeps every List waiting until it is closed, so that
+	// requests made together are in flight together.
+	hold chan struct{}
 }
 
 func newHost() *fakeHost {
@@ -99,7 +102,11 @@ func (h *fakeHost) Definitions(*http.Request, string) (extension.CRDRegistry, er
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
 	h.mu.Lock()
 	h.listed = append(h.listed, q)
+	hold := h.hold
 	h.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if q.GVR.Group == "" && q.GVR.Resource == "secrets" {
 		return extension.Page{}, extension.ErrSecretsNotListed
 	}
@@ -322,6 +329,36 @@ func serve(t testing.TB, h extension.Host, target string) *httptest.ResponseReco
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 	return rec
+}
+
+// serveAs sends target through the routes of s, as the person whose session
+// cookie is person (none when empty).
+func serveAs(t testing.TB, s Storage, h extension.Host, target, person string) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	for _, route := range s.Routes(h) {
+		mux.Handle(route.Method+" /x/{cluster}/"+Key+route.Pattern, route.Handler)
+	}
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if person != "" {
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: person})
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+// listsOf is how many List calls asked for resource.
+func (h *fakeHost) listsOf(resource string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, q := range h.listed {
+		if q.GVR.Resource == resource {
+			n++
+		}
+	}
+	return n
 }
 
 func decode[T any](t testing.TB, rec *httptest.ResponseRecorder) T {

@@ -1,11 +1,13 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Extension, ExtensionShortcutTarget } from '../../extension';
+import { createQueryClient } from '../../query/client';
 import { ShellProvider } from '../../shell/ShellContext';
 import { renderWithClient, stubFetch, type StubReply } from '../../testing/harness';
-import { ExtraTiles } from './ExtraTiles';
+import { ExtraTiles, TILE_STALE_MS } from './ExtraTiles';
 
 /**
  * An extension's tile on the Overview (`Extension.overview`): drawn only while
@@ -16,6 +18,8 @@ import { ExtraTiles } from './ExtraTiles';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  focusManager.setFocused(undefined);
 });
 
 function menu(...extras: string[]): StubReply {
@@ -89,5 +93,59 @@ describe("an extension's tile on the Overview", () => {
     );
     await new Promise((settle) => setTimeout(settle, 20));
     expect(fetches).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A tile can stand on a whole-cluster read, so it is asked again neither when
+ * the window takes the focus back nor on a return to the Overview within its
+ * five minutes.
+ */
+describe("an extension's tile is not asked again", () => {
+  type Resolve = (cluster: string, signal: AbortSignal) => Promise<ExtensionShortcutTarget | null>;
+  function mountIn(client: ReturnType<typeof createQueryClient>, spy: Resolve, key: string): void {
+    const storage: Extension = { key: 'storage', nav: { label: 'Storage Inspector', path: 'x/storage' }, routes: [], overview: { resolve: spy } };
+    const router = createMemoryRouter([{ path: '*', element: <ExtraTiles cluster="prod" /> }], { initialEntries: ['/c/prod'] });
+    render(
+      <QueryClientProvider client={client}>
+        <ShellProvider key={key} extensions={[storage]}>
+          <RouterProvider router={router} />
+        </ShellProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  function later(ms: number): void {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + ms);
+  }
+
+  it('when the window takes the focus back, even once the answer is stale', async () => {
+    stubFetch({ '/api/c/prod/nav': menu('storage') });
+    const spy = vi.fn<Resolve>(() => Promise.resolve(target));
+    mountIn(createQueryClient(), spy, 'one');
+    await screen.findByRole('link', { name: 'Storage Inspector: 42 claims' });
+    later(TILE_STALE_MS + 60_000);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a return to the Overview within five minutes', async () => {
+    expect(TILE_STALE_MS).toBe(5 * 60_000);
+    stubFetch({ '/api/c/prod/nav': menu('storage') });
+    const client = createQueryClient();
+    const spy = vi.fn<Resolve>(() => Promise.resolve(target));
+    mountIn(client, spy, 'one');
+    await screen.findByRole('link', { name: 'Storage Inspector: 42 claims' });
+    cleanup();
+    later(TILE_STALE_MS - 60_000);
+    mountIn(client, spy, 'two');
+    await screen.findByRole('link', { name: 'Storage Inspector: 42 claims' });
+    await new Promise((settle) => setTimeout(settle, 50));
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

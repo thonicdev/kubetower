@@ -133,10 +133,12 @@ type DNS struct {
 	State WindowState
 	// Detail is a short reason for every state, and for DNSWindow's read the
 	// window and step it covers.
-	Detail    string
-	Now       DNSFigures
-	Series    DNSSeries
-	Pods      []DNSPod      // sorted by name
+	Detail string
+	Now    DNSFigures
+	Series DNSSeries
+	// Pods is sorted by name. Outside WindowRead it still names the pods
+	// found, unscraped, so a list can say why their figures are missing.
+	Pods      []DNSPod
 	Upstreams []DNSUpstream // sorted by address
 	// Zones are the busiest zones, at most DNSMaxZones, busiest first;
 	// ZonesLeftOut counts the others, which were not read.

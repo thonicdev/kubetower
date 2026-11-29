@@ -89,8 +89,7 @@ func installPackage(ctx context.Context, plan Plan) error {
 // killedAtTheBound says the process was stopped at the context's deadline:
 // exec returns the context's error then. A kill the process refused carries
 // that refusal (EPERM: pkexec runs the manager as root), however exec words
-// its error, so it is decided by the cause and not by the sentence (#178,
-// C33.2).
+// its error, so it is decided by the cause and not by the sentence (#178).
 func killedAtTheBound(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, syscall.EPERM) && !errors.Is(err, os.ErrPermission)
 }

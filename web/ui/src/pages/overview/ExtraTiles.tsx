@@ -24,6 +24,12 @@ export function offeredTiles(extensions: readonly Extension[]): Offered[] {
   );
 }
 
+/** How long a tile's answer is fresh. A tile can stand on a whole-cluster
+ *  read (the Storage Inspector's: every claim, volume, pod and StatefulSet),
+ *  so it is asked again only past this, and never because the window took
+ *  the focus back. */
+export const TILE_STALE_MS = 5 * 60_000;
+
 /**
  * The extensions' tiles on the Overview (`Extension.overview`), one each, in a
  * panel of their own. Asks the menu only when some extension offers one, asks
@@ -42,7 +48,8 @@ export function ExtraTiles({ cluster }: { cluster: string }): ReactNode {
       queryKey: ['extension-overview', one.key, cluster] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => one.resolve(cluster, signal),
       retry: false,
-      staleTime: 60_000,
+      staleTime: TILE_STALE_MS,
+      refetchOnWindowFocus: false,
     })),
   });
   const drawn = eligible.flatMap((one, i) => {

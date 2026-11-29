@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,10 @@ type inspector struct {
 	chunks []string
 	drop   bool
 	stall  bool
+	// profile is Profiler.stop's profile; profileEvent sends an event
+	// before the answer.
+	profile      any
+	profileEvent bool
 }
 
 func newInspector(t *testing.T, open bool) *inspector {
@@ -85,7 +90,16 @@ func newInspector(t *testing.T, open bool) *inspector {
 					}
 					_ = conn.WriteJSON(map[string]any{"id": m.ID, "result": map[string]any{}})
 				case "Profiler.stop":
-					_ = conn.WriteJSON(map[string]any{"id": m.ID, "result": map[string]any{"profile": map[string]any{"nodes": []any{}, "startTime": 1}}})
+					in.mu.Lock()
+					profile, event := in.profile, in.profileEvent
+					in.mu.Unlock()
+					if profile == nil {
+						profile = map[string]any{"nodes": []any{}, "startTime": 1}
+					}
+					if event {
+						_ = conn.WriteJSON(map[string]any{"method": "Profiler.consoleProfileFinished", "params": map[string]any{"id": "x", "profile": map[string]any{"nodes": []any{}}}})
+					}
+					_ = conn.WriteJSON(map[string]any{"id": m.ID, "result": map[string]any{"profile": profile}})
 				case "Runtime.evaluate":
 					// Only the one fixed expression, by value, is answered.
 					var p struct {
@@ -371,10 +385,10 @@ func TestTheInspectorSessionIsBounded(t *testing.T) {
 	h := newNodeHost(t, in, nodeContainer())
 
 	setFor(t, &cdpReadLimit, 64)
-	if rec := post(t, h, nodeBase+"/report", ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeInspectorFailed) {
+	if rec := post(t, h, nodeBase+"/report", ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeInspectorTooLarge) {
 		t.Errorf("a report past the read limit: %d %s", rec.Code, rec.Body)
 	}
-	setFor(t, &cdpReadLimit, 256<<20)
+	setFor(t, &cdpReadLimit, 32<<20)
 
 	setFor(t, &inspectorListLimit, 8)
 	if rec := post(t, h, nodeBase+"/report", ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorClosed) {
@@ -594,5 +608,92 @@ func TestOnlyAWsTargetIsDialled(t *testing.T) {
 		if upgraded {
 			t.Errorf("%s was dialled", target)
 		}
+	}
+}
+
+// bigProfile is a CPU profile of n nodes, a few dozen bytes each.
+func bigProfile(n int) map[string]any {
+	nodes := make([]any, n)
+	for i := range nodes {
+		nodes[i] = map[string]any{"id": i, "callFrame": map[string]any{"functionName": "handler <" + strconv.Itoa(i) + ">", "url": "file:///app/server.js"}, "hitCount": 1.5, "deopt": nil, "ok": true}
+	}
+	return map[string]any{"nodes": nodes, "startTime": 1, "samples": []int{1, 2, 3}}
+}
+
+// The CPU profile is copied to the response as it is read: the whole of it,
+// as JSON, while the process holds no more than a sliver of it at a time.
+func TestTheCPUProfileIsStreamed(t *testing.T) {
+	setFor(t, &nodeProfileSecond, time.Millisecond)
+	in := newInspector(t, true)
+	h := newNodeHost(t, in, nodeContainer())
+
+	rec := post(t, h, nodeBase+"/profile?seconds=10", "")
+	if rec.Code != http.StatusOK || rec.Body.String() != `{"nodes":[],"startTime":1}` ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), ".cpuprofile") {
+		t.Errorf("profile: %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+
+	// A profile of about 2 MiB, through a budget of 64 KiB: read whole, it
+	// would be refused.
+	profile := bigProfile(20000)
+	want, _ := json.Marshal(profile)
+	in.set(func(in *inspector) { in.profile = profile; in.profileEvent = true })
+	setFor(t, &nodeBudget, &byteBudget{free: 64 << 10})
+	rec = post(t, h, nodeBase+"/profile?seconds=10", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a large profile: %d %s", rec.Code, rec.Body)
+	}
+	var got, expected any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("the streamed profile is not JSON: %v", err)
+	}
+	_ = json.Unmarshal(want, &expected)
+	if !reflect.DeepEqual(got, expected) || rec.Body.Len() < 1<<20 {
+		t.Errorf("the streamed profile differs from the one sent (%d bytes)", rec.Body.Len())
+	}
+	if free := nodeBudget.available(); free != 64<<10 {
+		t.Errorf("the budget is %d after the profile, want all of it back", free)
+	}
+}
+
+// A profile past its own limit is refused by name, before any byte.
+func TestAProfilePastItsLimitIsRefusedByName(t *testing.T) {
+	setFor(t, &nodeProfileSecond, time.Millisecond)
+	in := newInspector(t, true)
+	h := newNodeHost(t, in, nodeContainer())
+	in.set(func(in *inspector) { in.profile = bigProfile(2000) })
+	setFor(t, &nodeProfileLimit, 4<<10)
+	rec, broke := aborted(t, h, nodeBase+"/profile?seconds=10")
+	if broke || rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeInspectorTooLarge) {
+		t.Errorf("a profile past its limit: broke %v, %d %s", broke, rec.Code, rec.Body)
+	}
+}
+
+// The diagnostic report is held whole, so it is capped at 32 MiB; and what
+// every session holds together is bounded: past the process's budget a
+// report is refused as busy, and what a read took is given back once it is
+// answered.
+func TestTheInspectorsShareOneByteBudget(t *testing.T) {
+	if cdpReadLimit != 32<<20 {
+		t.Errorf("a message held whole is capped at %d bytes, want 32 MiB", cdpReadLimit)
+	}
+	in := newInspector(t, true)
+	h := newNodeHost(t, in, nodeContainer())
+
+	setFor(t, &nodeBudget, &byteBudget{free: 64})
+	rec := post(t, h, nodeBase+"/report", "")
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), CodeInspectorBusy) {
+		t.Errorf("a report past the budget: %d %s", rec.Code, rec.Body)
+	}
+	if free := nodeBudget.available(); free != 64 {
+		t.Errorf("a refused read kept %d bytes of the budget", 64-free)
+	}
+
+	nodeBudget = &byteBudget{free: 1 << 20}
+	if rec := post(t, h, nodeBase+"/report", ""); rec.Code != http.StatusOK {
+		t.Fatalf("a report within the budget: %d %s", rec.Code, rec.Body)
+	}
+	if free := nodeBudget.available(); free != 1<<20 {
+		t.Errorf("the budget is %d after the report, want all of it back", free)
 	}
 }

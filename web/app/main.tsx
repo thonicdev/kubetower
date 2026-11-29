@@ -16,6 +16,6 @@ import { extras } from './extras';
 const root = document.getElementById('root');
 if (root === null) throw new Error('#root is missing from index.html');
 
-// The extras this console ships: one written-out list (R-7), in
+// The extras this console ships: one written-out list, in
 // `./extras/index.ts`, which says why and what it must agree with.
 createApp(root, extras);

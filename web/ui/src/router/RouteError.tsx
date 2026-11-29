@@ -51,7 +51,7 @@ export function RouteError(): ReactNode {
             ? 'This page was updated, and one reload did not bring it back. The server is serving a build that lacks this file.'
             : 'This page failed to load.'}
       </p>
-      <p className="text-muted text-xs">{describe(error)}</p>
+      <p className="text-muted text-xs">{describeError(error)}</p>
     </div>
   );
 }
@@ -64,7 +64,7 @@ export function RouteError(): ReactNode {
  * wrote, and an object carries at least its own fields. `[object Object]` is the
  * one answer this function may never give.
  */
-function describe(error: unknown): string {
+export function describeError(error: unknown): string {
   if (isRouteResponse(error)) {
     const carried = typeof error.data === 'string' && error.data !== '' ? `: ${error.data}` : '';
     // 404 here means *no route matched this address*, which is a client-side

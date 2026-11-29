@@ -579,7 +579,7 @@ func TestAnInstallThatMovedOnIsNotFailedByTheWait(t *testing.T) {
 }
 
 // An update installed and not started again says so in the install log
-// (#178, C31.1): the line a person reads to know the next start runs it.
+// (#178): the line a person reads to know the next start runs it.
 func TestInstalledNotRestartedIsLogged(t *testing.T) {
 	was := abandonHelper
 	abandonHelper = func() error { return nil }
