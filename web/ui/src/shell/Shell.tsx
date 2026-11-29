@@ -3,6 +3,7 @@ import { Outlet } from 'react-router';
 
 import { useClusters } from '../api';
 import { SessionWatch } from '../auth/SessionWatch';
+import { Contained } from '../components/Contained';
 import { Dock } from '../dock/Dock';
 import { DockProvider } from '../dock/DockContext';
 import { IconSprite } from '../components/Icon';
@@ -138,11 +139,15 @@ export function Shell(): ReactNode {
           <Topbar />
           {/* Welcome and What's new (#80), on the first visit of a release:
               a dialog over the page (#107), not a band in it. */}
-          <WhatsNewDialog />
+          <Contained what="What's new" quiet>
+            <WhatsNewDialog />
+          </Contained>
           {/* An extension the cluster gives a reason to turn on,
               above the page and outside it, like the
               breadcrumb: it stays while one navigates the cluster. */}
-          <Suggestions />
+          <Contained what="Suggestions" quiet>
+            <Suggestions />
+          </Contained>
           {/* The only region a navigation replaces. */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <main id="page" className="relative min-h-0 flex-1 overflow-auto overscroll-contain">
