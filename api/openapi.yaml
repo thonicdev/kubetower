@@ -2258,8 +2258,8 @@ paths:
       tags: [act]
       summary: What opening a shell on this node would do. Touches nothing.
       description: >-
-        The only plan whose act is not an operation in this document: the shell
-        itself is a WebSocket upgrade, specified in `api/websocket.md`. The token
+        A plan whose act is not an operation in this document, as is
+        `previewDebug`'s: the shell itself is a WebSocket upgrade, specified in `api/websocket.md`. The token
         this returns is what that upgrade carries, so the confirmation and the act
         are still bound together across the two protocols.
       parameters:
@@ -2270,6 +2270,38 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NodeShellRequest' }
+      responses:
+        '200':
+          description: The plan, and the channel to open with it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmationPlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '409': { $ref: '#/components/responses/LimitReached' }
+
+  /api/c/{cluster}/debug/preview:
+    post:
+      operationId: previewDebug
+      tags: [act]
+      summary: What adding this debug container to this pod would do. Touches nothing.
+      description: >-
+        The node shell's pair for a debug container. The change, an ephemeral
+        container nothing can remove, is made by the `debug` channel's upgrade
+        (`api/websocket.md`), which carries this token and reads the pod, the
+        image and the target out of the plan, never off its own URL. The request
+        is checked as the channel checks it, so no plan is minted for one the
+        channel would refuse; whether the pod exists and whether the person may
+        add the container are the channel's to say.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DebugRequest' }
       responses:
         '200':
           description: The plan, and the channel to open with it.
@@ -8677,6 +8709,24 @@ components:
       required: [node]
       properties:
         node: { type: string, maxLength: 253 }
+
+    DebugRequest:
+      type: object
+      additionalProperties: false
+      required: [namespace, pod, image]
+      properties:
+        namespace: { type: string, maxLength: 253 }
+        pod: { type: string, maxLength: 253 }
+        image:
+          type: string
+          maxLength: 4096
+          description: The image the debug container runs.
+        target:
+          type: string
+          maxLength: 253
+          description: >-
+            The container whose processes the debug container joins. Absent
+            for none.
 
     ActResult:
       type: object

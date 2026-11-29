@@ -123,6 +123,11 @@ type Terminal struct {
 	// is the bound in production and no test should wait it out.
 	debugWait time.Duration
 	debugPoll time.Duration
+	// debugDir and debugGrace, when set, replace /tmp and debugShellGrace in a
+	// debug container's commands, for tests that run those commands on this
+	// machine.
+	debugDir   string
+	debugGrace int
 
 	// open is every live session's stream, by the person who opened it, so
 	// signing a person out can close theirs. See hold and EndSessionsOf.

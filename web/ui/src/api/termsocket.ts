@@ -67,20 +67,16 @@ export interface TerminalSocketQuery {
    *  and what keeps two sessions on two pods from mixing their context. */
   readonly kind?: string;
   readonly name?: string;
-  /** The plan token, on `nodeshell` only. **The node is not sent**: the server
-   *  reads it out of the plan the operator agreed to, which is the only thing
-   *  binding the confirmation to what happens. */
+  /** The plan token, on `nodeshell` and `debug`. **The node, or the pod, image
+   *  and target, are not sent**: the server reads them out of the plan the
+   *  operator agreed to, which is the only thing binding the confirmation to
+   *  what happens. */
   readonly token?: string;
   /** The conversation, on `assistant` only: the UUID the tab drew when it was
    *  first opened. The server looks for its transcript and decides between
    *  `--session-id` and `--resume` - this side never says which
    *  (`api/websocket.md`). */
   readonly session?: string;
-  /** On `debug` only: the image the debug container runs, and the container
-   *  whose processes it joins. `target` absent is "none", never the server's
-   *  pick - the debug channel picks nothing. */
-  readonly image?: string;
-  readonly target?: string;
 }
 
 export interface TerminalSocketHandlers {
@@ -117,6 +113,12 @@ export interface TerminalSocket {
  *  `x-channels`. Built here so that no component composes one. */
 export function channelPath(query: TerminalSocketQuery): string {
   const params = new URLSearchParams();
+  if (query.channel === 'debug') {
+    // The plan alone: the server reads the pod, the image and the target out
+    // of it, so nothing else is sent for it to ignore.
+    const base = `${API_PREFIX}c/${encodeURIComponent(query.cluster ?? '')}/ws/debug`;
+    return query.token === undefined || query.token === '' ? base : `${base}?token=${encodeURIComponent(query.token)}`;
+  }
   if (query.namespace !== undefined && query.namespace !== '') {
     params.set('namespace', query.namespace);
   }
@@ -125,10 +127,6 @@ export function channelPath(query: TerminalSocketQuery): string {
     params.set('container', query.container);
   }
   if (query.token !== undefined && query.token !== '') params.set('token', query.token);
-  if (query.channel === 'debug') {
-    if (query.image !== undefined && query.image !== '') params.set('image', query.image);
-    if (query.target !== undefined && query.target !== '') params.set('target', query.target);
-  }
 
   if (query.channel === 'assistant') {
     /*

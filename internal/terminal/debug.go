@@ -19,10 +19,38 @@ package terminal
 //   - the PATCH goes through Access.Perform, which records it with the image,
 //     the target and the container's name;
 //   - the shell is the exec path's own (runExec), reviewed and recorded as
-//     every pod shell is. `pods/attach` is never asked: the container runs
-//     `sh` on a terminal of its own so that it stays up, and the person's
-//     shell is a second `sh` beside it, which an exec gives without a second
-//     grant to review.
+//     every pod shell is. `pods/attach` is never asked, and nothing is left to
+//     attach to: the container has no stdin and no terminal of its own.
+//
+// It ends with its session. A container that outlives the shell it was added
+// for is one more process in the pod for every session, holding whatever the
+// image brought, so the container's own process is a keeper bound to the
+// person's shell rather than a second `sh` waiting on a terminal nobody holds:
+//
+//   - the shell, exec-ed with the container's own `sh`, writes its pid into a
+//     file of the container's filesystem and becomes the shell (`exec sh`), so
+//     the pid is the person's shell for as long as it lives;
+//   - the keeper waits for that pid, then polls it once a second and ends when
+//     it is gone: the container then stops, and the runtime ends whatever the
+//     shell left behind in it. A shell that never says it started (the socket
+//     went during the pull) ends the keeper after debugShellGrace;
+//   - when the session closes any other way than the shell's own exit (the
+//     browser gone, the re-check, a sign-out), the console ends that shell itself (stopDebug: an exec reviewed and recorded
+//     like the shell's), because a runtime keeps an exec-ed process running when
+//     its stream drops, and a shell outliving its socket would keep the keeper
+//     up with it.
+//
+// Never `kill 1`: with a target, the container shares the target's process
+// namespace and pid 1 is the target's own process. The keeper and the shell are
+// named by the pid file alone, in the debug container's own filesystem, which no
+// other container shares. An image whose filesystem cannot be written ends the
+// keeper at once, and the wait reports a container that did not start, rather
+// than a container nobody can end. Deleting the container is out of reach:
+// Kubernetes keeps an ephemeral container in the pod's spec, stopped.
+//
+// Started from a plan (`POST .../debug/preview`): the pod, the image and the
+// target are read out of the plan the person agreed to, never off the
+// upgrade's query, as for the node shell.
 //
 // The refusals keep their cause apart, because each has a different remedy and
 // a different person to ask: RBAC (verb_denied), the namespace's Pod Security
@@ -65,25 +93,97 @@ const debugStartPoll = 500 * time.Millisecond
 // pod -o yaml` says which ones the console added.
 const debugContainerPrefix = "kt-debug-"
 
-// debugContainerCommand is what the debug container itself runs: the image's
-// `sh`, on stdin and a terminal of its own, so it waits on its input and stays
-// up for the shell exec-ed beside it. busybox, alpine and netshoot all carry
-// one; an image without it ends at once, which the wait reports.
-var debugContainerCommand = []string{"sh"}
+// debugShellGrace is how long the keeper waits for the shell to say it has
+// started, in seconds. The shell is exec-ed as soon as the wait sees the
+// container running, a second or two later; a minute covers a slow review, and
+// is the most a container nobody opened stays up.
+const debugShellGrace = 60
 
-// FramedDebugHandler serves a shell in a new debug container over
-// api/websocket.md's frame vocabulary.
-//
-// Parameters: cluster, namespace, pod, image, and optionally target, the
-// container whose process namespace the debug container joins.
+// debugStopTimeout bounds the exec that ends a session's shell: one short
+// command, sent after the browser has gone.
+const debugStopTimeout = 15 * time.Second
+
+// debugLife is how one debug container's process is tied to its session: the
+// file, in the container's own filesystem, where the shell writes its pid, and
+// the three commands that read it. All run the image's `sh`, found on its PATH:
+// busybox, alpine and netshoot carry one, and a distroless :debug has it under
+// /busybox.
+type debugLife struct {
+	// file is <dir>/<container>.shell. Both are the console's own, a fixed
+	// directory and a name it drew (debugContainerName), so neither is quoted.
+	file string
+	// grace is debugShellGrace, shorter in tests.
+	grace int
+}
+
+func (t *Terminal) debugLife(container string) debugLife {
+	dir, grace := t.debugDir, t.debugGrace
+	if dir == "" {
+		dir = "/tmp"
+	}
+	if grace <= 0 {
+		grace = debugShellGrace
+	}
+	return debugLife{file: dir + "/" + container + ".shell", grace: grace}
+}
+
+// container is the keeper, what the debug container itself runs. It empties
+// the file, waits for a pid in it (at most grace seconds), then lives as long
+// as that process does. A TERM (the pod deleted) ends it within a second, and
+// an image with no `sleep` ends it at once rather than spinning.
+func (l debugLife) container() []string {
+	return []string{"sh", "-c", fmt.Sprintf(`trap 'exit 0' TERM INT HUP
+f=%s
+: > "$f" || exit 1
+i=0
+while [ ! -s "$f" ]; do
+  [ "$i" -ge %d ] && exit 0
+  i=$((i+1))
+  sleep 1 || exit 1
+done
+read -r p < "$f" || exit 1
+while kill -0 "$p" 2>/dev/null; do sleep 1 || exit 1; done`, l.file, l.grace)}
+}
+
+// shell is the person's shell: it writes its own pid, then becomes `sh`, so
+// the pid stays the shell's. The same `sh` as the keeper's, never /bin/sh: an
+// image whose sh is on its PATH elsewhere starts the container, and a second
+// lookup would leave it there with no shell (#188).
+func (l debugLife) shell() []string {
+	return []string{"sh", "-c", fmt.Sprintf(`echo $$ > %s && exec sh`, l.file)}
+}
+
+// stop ends the shell the file names. The keeper follows within a second.
+func (l debugLife) stop() []string {
+	return []string{"sh", "-c", fmt.Sprintf(`read -r p < %s && kill -KILL "$p"`, l.file)}
+}
+
+// DebugSpec is what a debug session adds: the pod, the image the container
+// runs, and the container whose processes it joins (empty for none). It comes
+// out of the plan the person agreed to, never off the upgrade's query.
+type DebugSpec struct {
+	Namespace string
+	Pod       string
+	Image     string
+	Target    string
+}
+
+// Invalid says what is wrong with the spec, or "" when nothing is: the
+// preview's check, so a plan is never made for a request the socket would
+// refuse. The socket asks it again.
+func (d DebugSpec) Invalid() string {
+	return debugTarget{namespace: d.Namespace, pod: d.Pod, image: d.Image, target: d.Target}.invalid()
+}
+
+// FramedDebug serves a shell in a new debug container over api/websocket.md's
+// frame vocabulary, for the spec internal/api read out of a spent plan. The
+// cluster is the request's, as for every channel.
 //
 // Framed only, with no raw twin: the SPA reaches every pod shell through
 // `/api/c/{cluster}/ws/...` on both profiles, and a raw route nobody calls is
 // a door to keep shut for nothing.
-func (t *Terminal) FramedDebugHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.serveDebug(w, r, wireFramed)
-	})
+func (t *Terminal) FramedDebug(w http.ResponseWriter, r *http.Request, spec DebugSpec) {
+	t.serveDebug(w, r, wireFramed, spec)
 }
 
 // debugAttributes is the review the change needs: `patch` on the pod's
@@ -115,20 +215,19 @@ type debugRefusal struct {
 
 func (d *debugRefusal) Error() string { return d.message }
 
-func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wire) {
+func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wire, spec DebugSpec) {
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
 		return
 	}
 
-	q := r.URL.Query()
 	target := debugTarget{
 		cluster:   name,
-		namespace: pathOrQuery(r, "namespace"),
-		pod:       pathOrQuery(r, "pod"),
-		image:     q.Get("image"),
-		target:    q.Get("target"),
+		namespace: spec.Namespace,
+		pod:       spec.Pod,
+		image:     spec.Image,
+		target:    spec.Target,
 	}
 	// Every record of this session carries the image and the target: the
 	// read-only refusal below, the reviews' refusals, and the PATCH's.
@@ -229,6 +328,7 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 	// before it read as one session. A context of its own: the re-check above
 	// holds ctx.
 	shellCtx := access.WithNote(ctx, access.Note{Image: target.image, Target: target.target, Container: container})
+	life := t.debugLife(container)
 	opened := false
 	open := func() {
 		opened = true
@@ -239,10 +339,8 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 		namespace: target.namespace,
 		pod:       target.pod,
 		container: container,
-		// The container's own command, never /bin/sh: an image whose sh is on
-		// its PATH elsewhere (a distroless :debug, under /busybox) starts the
-		// container, and a second lookup would leave it there with no shell.
-		command: debugContainerCommand,
+		// The container's own `sh`, never /bin/sh (debugLife.shell).
+		command: life.shell(),
 	}, open)
 	if !opened {
 		t.logf("%s", identity.Line(shellCtx, "debug shell refused on %q %s/%s: %v", name, target.namespace, target.pod, err))
@@ -254,7 +352,36 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 	if err != nil {
 		stream.refuse(stateUnreachable, codeUnclassified, fmt.Sprintf("exec ended: %v", err))
 	}
+	// A shell that ended on its own has taken the keeper with it. Any other end
+	// (the browser gone, the re-check, a sign-out, the stream failing) leaves the
+	// shell running in the pod, since the runtime does not end an exec whose
+	// stream dropped, so the console ends it.
+	if !stream.commandEnded() {
+		t.stopDebug(shellCtx, target, container, life)
+	}
 	t.logf("%s", identity.Line(shellCtx, "debug closed on %q %s/%s container %s", name, target.namespace, target.pod, container))
+}
+
+// stopDebug ends a session's shell, and with it the debug container: one exec
+// of debugLife.stop, through the same review and record as the shell's, with
+// no stdin and no terminal. Its own deadline, since the browser has gone and
+// nothing else would end it.
+//
+// A stop that fails is logged and left: the container then lives as long as
+// the shell the runtime kept, and no longer.
+func (t *Terminal) stopDebug(ctx context.Context, d debugTarget, container string, life debugLife) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), debugStopTimeout)
+	defer cancel()
+	_, err := t.opts.Access.Perform(ctx, d.cluster, execAttributes(d.namespace, d.pod),
+		func(ctx context.Context) error {
+			return t.runCommand(ctx, d.cluster, d.namespace, d.pod, container, life.stop())
+		})
+	if err != nil {
+		t.logf("%s", identity.Line(ctx, "CANNOT STOP debug container %s on %q %s/%s: %v - it ends when its shell does",
+			container, d.cluster, d.namespace, d.pod, err))
+		return
+	}
+	t.logf("%s", identity.Line(ctx, "debug container %s stopped on %q %s/%s", container, d.cluster, d.namespace, d.pod))
 }
 
 // invalid says what is wrong with the request, or "" when nothing is. Refused
@@ -324,7 +451,7 @@ func (t *Terminal) startDebug(ctx context.Context, s *stream, d debugTarget) (st
 	}
 
 	container := debugContainerName()
-	body, err := debugPatch(container, d.image, d.target)
+	body, err := debugPatch(container, d.image, d.target, t.debugLife(container).container())
 	if err != nil {
 		return "", &debugRefusal{stateUnreadable, codeUnclassified, "the debug container was not added: " + err.Error()}
 	}
@@ -406,14 +533,14 @@ func debugContainerName() string {
 // No securityContext is set: the container gets the namespace's defaults, and
 // a namespace that forbids them says so (pod_security). IfNotPresent, as for
 // the node shell: a node that has the image opens in a second.
-func debugPatch(name, image, target string) ([]byte, error) {
+func debugPatch(name, image, target string, command []string) ([]byte, error) {
 	container := corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
-			Name:                     name,
-			Image:                    image,
-			Command:                  debugContainerCommand,
-			Stdin:                    true,
-			TTY:                      true,
+			Name:  name,
+			Image: image,
+			// No stdin and no terminal: the keeper reads neither, and a container
+			// that has them is one `kubectl attach` could type into.
+			Command:                  command,
 			ImagePullPolicy:          corev1.PullIfNotPresent,
 			TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 		},
