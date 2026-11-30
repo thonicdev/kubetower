@@ -356,15 +356,20 @@ describe('Kinds at the foot of the rail, and no Log out with no way back in', ()
     // Its glyph alone at 56px, with its name and its shortcut kept.
     expect(button.textContent).toBe('');
     expect(button.getAttribute('aria-label')).toBe('Kinds');
-    expect(button.getAttribute('title')).toBe('Hide the kinds column (Ctrl+B)');
+    expect(button.getAttribute('title')).toBe('Hide kinds (Ctrl+B)');
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    // Open and folded draw two glyphs, and only open is pressed.
+    expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-open');
+    expect(button.hasAttribute('data-kinds-open')).toBe(true);
 
     fireEvent.click(button);
     await waitFor(() => {
       expect(document.getElementById('menu')?.dataset['hidden']).toBe('');
     });
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(button.getAttribute('title')).toBe('Show the kinds column (Ctrl+B)');
+    expect(button.getAttribute('title')).toBe('Show kinds (Ctrl+B)');
+    expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-closed');
+    expect(button.hasAttribute('data-kinds-open')).toBe(false);
   });
 
   it('puts Kinds in the bottom left corner where there is no rail', async () => {

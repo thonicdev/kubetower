@@ -1080,10 +1080,10 @@ describe("the rail's foot controls wear the console's treatments", () => {
     expect(rail().contains(kinds)).toBe(true);
     expect(arrange().compareDocumentPosition(kinds) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(kinds.querySelector('span')).toBeNull();
-    expect(kinds.querySelector('use')?.getAttribute('href')).toBe('#i-workloads');
+    expect(kinds.querySelector('use')?.getAttribute('href')).toBe('#i-panel-open');
     expect(kinds.getAttribute('aria-label')).toBe('Kinds');
     expect(kinds.getAttribute('aria-controls')).toBe('menu');
-    expect(kinds.getAttribute('title')).toBe('Hide the kinds column (Ctrl+B)');
+    expect(kinds.getAttribute('title')).toBe('Hide kinds (Ctrl+B)');
     expect(kinds.className).toContain('hover:bg-panel-2');
     expect(kinds.className).not.toContain('hover:text-fg');
     expect(kinds.className).not.toContain('hover:border-accent');
