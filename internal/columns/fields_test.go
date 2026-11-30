@@ -252,3 +252,19 @@ func TestAPlacedExtensionColumnKeepsItsPlaceThroughAnotherDrag(t *testing.T) {
 		}
 	}
 }
+
+func TestAKindStoresABoundedNumberOfExtensionColumns(t *testing.T) {
+	store := New(t.TempDir(), t.Logf)
+	for i := range MaxExtras {
+		if _, err := store.SetLabel("deployments", "x.made-up.c"+strings.Repeat("x", i), "L", deployments); err != nil {
+			t.Fatalf("extension column %d: %v", i, err)
+		}
+	}
+	if _, err := store.SetLabel("deployments", "x.made-up.one-more", "L", deployments); err == nil {
+		t.Errorf("a %dth extension column was stored", MaxExtras+1)
+	}
+	// One it already holds is still renamed.
+	if _, err := store.SetLabel("deployments", "x.made-up.c", "M", deployments); err != nil {
+		t.Errorf("renaming a stored extension column: %v", err)
+	}
+}

@@ -101,6 +101,11 @@ const (
 // it projects.
 const MaxFields = 16
 
+// MaxExtras bounds the extension columns stored for one kind: a gesture names
+// one by a key no list declared to the server, so the file is held to this
+// many rather than to whatever a client sends.
+const MaxExtras = 32
+
 // MaxLabel bounds a heading the operator types, in characters.
 const MaxLabel = 64
 
@@ -506,8 +511,10 @@ func (s *Store) own(kind string, titles []string, named ...string) []string {
 			}
 		}
 	}
+	// A key no extension may have declared still costs a line of the file: a
+	// new one is taken only while the kind holds fewer than MaxExtras.
 	for _, key := range named {
-		if ExtraKey(key) {
+		if ExtraKey(key) && (have[key] || extras(more) < MaxExtras) {
 			add(key)
 		}
 	}
@@ -526,6 +533,17 @@ func BeforeAge(titles, more []string) []string {
 	out = append(out, titles[:at]...)
 	out = append(out, more...)
 	return append(out, titles[at:]...)
+}
+
+// extras counts the extension keys among titles.
+func extras(titles []string) int {
+	n := 0
+	for _, title := range titles {
+		if ExtraKey(title) {
+			n++
+		}
+	}
+	return n
 }
 
 func titlesOfColumns(columns []Column) []string {
