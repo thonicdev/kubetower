@@ -1,6 +1,9 @@
 package columns
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -266,5 +269,84 @@ func TestAKindStoresABoundedNumberOfExtensionColumns(t *testing.T) {
 	// One it already holds is still renamed.
 	if _, err := store.SetLabel("deployments", "x.made-up.c", "M", deployments); err != nil {
 		t.Errorf("renaming a stored extension column: %v", err)
+	}
+}
+
+// A recursive descent is never kept: not added, not read back from a file
+// written by hand, and not an extension's key.
+func TestARecursiveDescentIsNeverKept(t *testing.T) {
+	dir := t.TempDir()
+	store := New(dir, t.Logf)
+	if _, err := store.AddField("deployments", "value:..name", "", deployments); err == nil {
+		t.Error("a field with `..` was kept")
+	}
+	if got := store.Fields("deployments"); len(got) != 0 {
+		t.Errorf("fields = %v, want none", got)
+	}
+	raw := `{"kinds":{"deployments":{"fields":["value:.spec..name","` + pull + `"]}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := New(dir, t.Logf).Fields("deployments"); !same(got, []string{pull}) {
+		t.Errorf("read back = %v, want only %s", got, pull)
+	}
+	for _, key := range []string{"x.events..warnings", "x.events.warn..ings"} {
+		if ExtraKey(key) {
+			t.Errorf("%q is taken for an extension's column", key)
+		}
+	}
+	if !ExtraKey(extra) {
+		t.Errorf("%q is refused", extra)
+	}
+}
+
+// The review of #255 stored a heading for 200 made-up kinds out of 200. A kind
+// the file does not hold is taken only while it holds fewer than MaxKinds,
+// whatever the gesture; one it holds is still arranged.
+func TestTheFileKeepsAtMostMaxKinds(t *testing.T) {
+	dir := t.TempDir()
+	store := New(dir, t.Logf)
+	for i := range MaxKinds {
+		if _, err := store.SetLabel(fmt.Sprintf("things%d.example.com", i), extra, "W", nil); err != nil {
+			t.Fatalf("kind %d: %v", i, err)
+		}
+	}
+	one := "one-more.example.com"
+	if _, err := store.SetLabel(one, extra, "W", nil); err == nil || !strings.Contains(err.Error(), "kinds already") {
+		t.Error("SetLabel stored a kind past MaxKinds")
+	}
+	if _, err := store.AddField(one, pull, "", nil); err == nil || !strings.Contains(err.Error(), "kinds already") {
+		t.Error("AddField stored a kind past MaxKinds")
+	}
+	if _, err := store.Resize(one, []Column{{Title: extra, Width: 120}}, nil); err == nil || !strings.Contains(err.Error(), "kinds already") {
+		t.Error("Resize stored a kind past MaxKinds")
+	}
+	if _, err := store.Place(one, extra, extra, false, nil); err == nil || !strings.Contains(err.Error(), "kinds already") {
+		t.Error("Place stored a kind past MaxKinds")
+	}
+	if _, err := store.SetVisible(one, extra, false, false, []string{"Name", "Age"}); err == nil || !strings.Contains(err.Error(), "kinds already") {
+		t.Error("SetVisible stored a kind past MaxKinds")
+	}
+	if got := len(New(dir, t.Logf).Kinds()); got != MaxKinds {
+		t.Errorf("the file holds %d kinds, want %d", got, MaxKinds)
+	}
+	if _, err := store.SetLabel("things0.example.com", extra, "Warnings", nil); err != nil {
+		t.Errorf("a kind the file holds is refused: %v", err)
+	}
+	// A file written by hand past the bound is read up to it.
+	var raw strings.Builder
+	raw.WriteString(`{"kinds":{`)
+	for i := range MaxKinds + 5 {
+		if i > 0 {
+			raw.WriteString(",")
+		}
+		fmt.Fprintf(&raw, `"k%d.example.com":{"fields":[%q]}`, i, pull)
+	}
+	raw.WriteString(`}}`)
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(raw.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(New(dir, t.Logf).Kinds()); got != MaxKinds {
+		t.Errorf("a file of %d kinds is read as %d, want %d", MaxKinds+5, got, MaxKinds)
 	}
 }

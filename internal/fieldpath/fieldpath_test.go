@@ -274,3 +274,26 @@ func TestASecondTemplateBlockIsNeverAField(t *testing.T) {
 		t.Error("a label key is refused on a Secret")
 	}
 }
+
+// The review of #255 timed sixteen columns of `..spec..containers..name` over
+// 2,000 Deployments at 4.9 s a read, every refresh. A recursive descent is
+// refused on every kind, wherever it sits; a path that names each step is not.
+func TestARecursiveDescentIsNeverAField(t *testing.T) {
+	for _, path := range []string{
+		"..name", ".spec..containers..name", ".metadata.annotations..x", ".spec.template..image",
+	} {
+		for _, render := range Renders {
+			if _, err := Parse(string(render) + ":" + path); !errors.Is(err, ErrField) || !strings.Contains(err.Error(), "recursively") {
+				t.Errorf("Parse(%s:%s) = %v, want ErrField for its descent", render, path, err)
+			}
+		}
+	}
+	if _, err := Parse("value:.spec.template.spec.containers[*].name"); err != nil {
+		t.Errorf("a path naming each step is refused: %v", err)
+	}
+	// A CRD's printer column is compiled, not parsed: one holding a descent
+	// still draws.
+	if text, _ := Compile("..replicas").Text(map[string]any{"spec": map[string]any{"replicas": int64(3)}}, "", time.Now()); text != "3" {
+		t.Errorf("a printer column's descent draws %q, want 3", text)
+	}
+}

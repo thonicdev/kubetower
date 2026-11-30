@@ -94,6 +94,13 @@ func Parse(spec string) (Field, error) {
 	if strings.ContainsAny(path, "{}") {
 		return Field{}, fmt.Errorf("%w: %q holds a brace; a field is one path", ErrField, path)
 	}
+	// No recursive descent, on any kind: `..` walks the whole object at every
+	// step, so a few of them in one path cost seconds per read on a large list,
+	// repeated on every refresh. The picker never offers one; a CRD's printer
+	// column that holds one is drawn by its own path (Compile), not by this.
+	if strings.Contains(path, "..") {
+		return Field{}, fmt.Errorf("%w: %q descends recursively; name each step of the path", ErrField, path)
+	}
 	if !onePath(path) {
 		return Field{}, fmt.Errorf("%w: %q is not one path", ErrField, path)
 	}

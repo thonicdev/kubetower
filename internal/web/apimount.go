@@ -1685,6 +1685,9 @@ func (p apiPrefs) SetRailNameplate(body api.RailNameplateWrite) error {
 // their key, which is the same on every table of the kind (#232); the store
 // says whether the kind has it.
 func columnTitle(kind, key string) (string, error) {
+	if err := columnKind(kind); err != nil {
+		return "", err
+	}
 	if added(key) {
 		return key, nil
 	}
@@ -1802,6 +1805,9 @@ func (p apiPrefs) SetSeenVersion(version string) error {
 // AddColumnField keeps a custom column (#232). The field is read here, so the
 // store keeps only one a list read would project.
 func (p apiPrefs) AddColumnField(kind, spec, label string) error {
+	if err := columnKind(kind); err != nil {
+		return err
+	}
 	field, err := fieldpath.Parse(spec)
 	if err != nil {
 		return fmt.Errorf("%w: %s", api.ErrInvalid, err.Error())
@@ -1843,6 +1849,9 @@ func (p apiPrefs) SetColumnLabel(kind, column, label string) error {
 // anything but the four, so a vocabulary that drifted between the handler and
 // the store is a refusal here and not a silent "forget everything".
 func (p apiPrefs) ResetColumns(kind, scope string) error {
+	if err := columnKind(kind); err != nil {
+		return err
+	}
 	if _, err := p.s.columns.Reset(kind, columns.Scope(scope), titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}

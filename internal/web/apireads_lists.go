@@ -95,7 +95,7 @@ func (r apiReads) ListResources(ctx context.Context, q api.ListQuery) (api.ListP
 		within = selection
 	}
 	table, err := kind.fetch(ctx, client, listAsk{namespace: asked, within: within, selector: q.Selector,
-		search: q.Search, filters: parseFilters(q.Filters), project: projector(fields, isSecretKind(q.Kind))})
+		search: q.Search, filters: parseFilters(q.Filters), project: projector(ctx, fields, isSecretKind(q.Kind))})
 	if err != nil {
 		return api.ListPage{}, stateOf(err, scope)
 	}

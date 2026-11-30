@@ -106,6 +106,11 @@ const MaxFields = 16
 // many rather than to whatever a client sends.
 const MaxExtras = 32
 
+// MaxKinds bounds the kinds the file keeps an arrangement for. A kind is
+// named by the client, and a well-formed custom resource name is not proof one
+// exists, so a new kind is taken only while the file holds fewer than this.
+const MaxKinds = 512
+
 // MaxLabel bounds a heading the operator types, in characters.
 const MaxLabel = 64
 
@@ -117,7 +122,7 @@ func ExtraKey(key string) bool {
 		return false
 	}
 	extension, column, ok := strings.Cut(rest, ".")
-	return ok && extension != "" && column != "" && !strings.ContainsAny(column, " ")
+	return ok && extension != "" && column != "" && !strings.ContainsAny(column, " ") && !strings.Contains(rest, "..")
 }
 
 // Sized reports whether any column has a width of the operator's choosing, so
@@ -292,7 +297,7 @@ func (s *Store) load() {
 			}
 		}
 		for _, field := range stored.Fields {
-			if field != "" && !slices.Contains(entry.fields, field) && len(entry.fields) < MaxFields {
+			if field != "" && !strings.Contains(field, "..") && !slices.Contains(entry.fields, field) && len(entry.fields) < MaxFields {
 				entry.fields = append(entry.fields, field)
 			}
 		}
@@ -313,7 +318,7 @@ func (s *Store) load() {
 				}
 			}
 		}
-		if entry.empty() {
+		if entry.empty() || len(s.kinds) >= MaxKinds {
 			continue
 		}
 		s.kinds[kind] = entry
@@ -357,6 +362,9 @@ func (s *Store) Resize(kind string, sizes []Column, titles []string) (Layout, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.room(kind); err != nil {
+		return s.reconcile(kind, titles), err
+	}
 	entry := s.entry(kind)
 	for _, c := range sizes {
 		if w := clampWidth(c.Width); w > 0 {
@@ -419,6 +427,9 @@ func (s *Store) Place(kind, title, target string, after bool, titles []string) (
 		order = statefile.Insert(order, at, title)
 	}
 
+	if err := s.room(kind); err != nil {
+		return s.reconcile(kind, titles), err
+	}
 	entry := s.entry(kind)
 	// The ghosts the file already knew are kept at the end, so arranging a
 	// CRD's table on one cluster does not forget another cluster's columns.
@@ -460,6 +471,9 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 		}
 	}
 
+	if err := s.room(kind); err != nil {
+		return s.reconcile(kind, titles), err
+	}
 	entry := s.entry(kind)
 	if entry.hidden == nil {
 		entry.hidden = map[string]bool{}
@@ -583,11 +597,19 @@ func (s *Store) AddField(kind, spec, label string, titles []string) (Layout, err
 	if strings.TrimSpace(kind) == "" || strings.TrimSpace(spec) == "" {
 		return Layout{}, fmt.Errorf("which field, on which kind?")
 	}
+	// The one check on a path this package makes: a recursive descent is never
+	// kept, whatever the caller let through (fieldpath.Parse refuses it too).
+	if strings.Contains(spec, "..") {
+		return Layout{}, fmt.Errorf("%q descends recursively; it is not kept", spec)
+	}
 	key := FieldPrefix + spec
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.room(kind); err != nil {
+		return s.reconcile(kind, s.own(kind, titles)), err
+	}
 	entry := s.entry(kind)
 	if !slices.Contains(entry.fields, spec) {
 		if len(entry.fields) >= MaxFields {
@@ -647,6 +669,9 @@ func (s *Store) SetLabel(kind, title, label string, titles []string) (Layout, er
 	titles = s.own(kind, titles, title)
 	if !set(titles)[title] {
 		return s.reconcile(kind, titles), fmt.Errorf("%q is not a column of %s", title, kind)
+	}
+	if err := s.room(kind); err != nil {
+		return s.reconcile(kind, titles), err
 	}
 	setLabel(s.entry(kind), title, label)
 	s.forget(kind)
@@ -769,6 +794,15 @@ func (s *Store) Reset(kind string, scope Scope, titles []string) (Layout, error)
 	s.forget(kind)
 	err := s.save()
 	return s.reconcile(kind, titles), err
+}
+
+// room refuses a kind the file does not hold yet once it holds MaxKinds. The
+// caller holds the lock.
+func (s *Store) room(kind string) error {
+	if _, ok := s.kinds[kind]; ok || len(s.kinds) < MaxKinds {
+		return nil
+	}
+	return fmt.Errorf("columns are kept for %d kinds already; reset one first", MaxKinds)
 }
 
 // entry is one kind's arrangement, created empty if there is none. The caller

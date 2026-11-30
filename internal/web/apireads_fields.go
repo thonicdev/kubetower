@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/customresources"
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
@@ -62,15 +63,7 @@ func (r apiReads) Fields(ctx context.Context, q api.FieldsQuery) (api.FieldTree,
 			}
 			sample = append(sample, items[i].Object)
 		}
-		for _, column := range definition.Columns {
-			tree.PrinterColumns = append(tree.PrinterColumns, api.PrinterColumn{
-				Name: column.Name, JSONPath: column.JSONPath, Type: column.Type,
-				Description: column.Description, Priority: int(column.Priority),
-				// A wide column is the one the list leaves out, as kubectl does
-				// without `-o wide`; every other one is drawn, Age included.
-				Shown: !column.Wide(),
-			})
-		}
+		tree.PrinterColumns = offeredPrinterColumns(definition.Columns)
 	}
 	// As a view may show them, before the tree and the preview read them.
 	for i := range sample {
@@ -89,6 +82,26 @@ func (r apiReads) Fields(ctx context.Context, q api.FieldsQuery) (api.FieldTree,
 		}
 	}
 	return tree, nil
+}
+
+// offeredPrinterColumns is a CRD's printer columns as the picker offers them:
+// only those a custom column could read. One with a recursive descent is still
+// drawn by the list, by its own path, and never added.
+func offeredPrinterColumns(columns []customresources.PrinterColumn) []api.PrinterColumn {
+	var out []api.PrinterColumn
+	for _, column := range columns {
+		if _, err := fieldpath.Parse(string(fieldpath.RenderValue) + ":" + column.JSONPath); err != nil {
+			continue
+		}
+		out = append(out, api.PrinterColumn{
+			Name: column.Name, JSONPath: column.JSONPath, Type: column.Type,
+			Description: column.Description, Priority: int(column.Priority),
+			// A wide column is the one the list leaves out, as kubectl does
+			// without `-o wide`; every other one is drawn, Age included.
+			Shown: !column.Wide(),
+		})
+	}
+	return out
 }
 
 func treeOf(nodes []fieldpath.Node) []api.FieldNode {

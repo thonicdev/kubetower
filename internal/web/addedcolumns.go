@@ -11,10 +11,13 @@ package web
 // it wants, and `internal/columns` keeps what the operator decided about them.
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/columns"
@@ -71,13 +74,38 @@ func parseExtras(keys []string) []string {
 	return out
 }
 
+// columnKind refuses a kind no list can have, before the column store keeps
+// anything against it: a built-in kind by any alias, the Helm releases, or a
+// custom resource by its full name, `<plural>.<group>`.
+func columnKind(kind string) error {
+	if kind == helmKind {
+		return nil
+	}
+	if _, ok := resources.Lookup(kind); ok {
+		return nil
+	}
+	if strings.Contains(kind, ".") && len(validation.IsDNS1123Subdomain(kind)) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %q is not a kind", api.ErrInvalid, kind)
+}
+
 // projector draws the custom columns of one object, in the order asked, on the
-// object as a view may show it (shown).
-func projector(fields []fieldpath.Field, secret bool) resources.Projector {
+// object as a view may show it (shown). Once ctx is done (the client left, or
+// the read failed) it reads nothing more: every cell is the em dash, and the
+// rows are thrown away with the read.
+func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resources.Projector {
 	if len(fields) == 0 {
 		return nil
 	}
 	return func(object map[string]any, now time.Time) []resources.Cell {
+		if ctx.Err() != nil {
+			cells := make([]resources.Cell, len(fields))
+			for i := range cells {
+				cells[i] = resources.Cell{Text: fieldpath.Missing}
+			}
+			return cells
+		}
 		object = shown(object, secret)
 		cells := make([]resources.Cell, 0, len(fields))
 		for _, field := range fields {
