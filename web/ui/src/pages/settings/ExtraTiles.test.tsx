@@ -287,6 +287,33 @@ describe("an extra's settings window", () => {
   });
 });
 
+describe("an extra's status in its window", () => {
+  it('draws one line in its place when it fails to render, and keeps the window (#223)', () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const Broken = (): never => {
+      throw new Error('the status broke');
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <KeyboardStack>
+            <ShellProvider extensions={[{ key: 'kubecron', nav: { label: 'KubeCron', path: 'x/kubecron' }, routes: [], SettingsStatus: Broken }]}>
+              <ExtraTab cluster="prod" clusters={[]} items={items} />
+            </ShellProvider>
+          </KeyboardStack>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(edit('kubecron'));
+    const line = modal().querySelector('[role="alert"]');
+    expect(line?.textContent).toBe('Its status failed to render.');
+    expect(line?.getAttribute('title')).toBe('the status broke');
+    expect(modal().querySelector('h2')?.textContent).toBe('KubeCron');
+    expect(modal().querySelector('[data-extra-setting="checks"]')).not.toBeNull();
+    silence.mockRestore();
+  });
+});
+
 describe("an extra's tool badges", () => {
   const withBadges = (badges?: string[]): Extension[] => [
     {

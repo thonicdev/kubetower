@@ -1,0 +1,296 @@
+package cluster
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// What decides whether a private AWS home needs the SSO token cache, and the
+// one place that links it in, for the in-process clients (awscache.go) and the
+// dock's terminals (internal/terminal/awshome.go) alike.
+
+// AnyProfileUsesSSO is ProfileUsesSSO of each profile, true when one is; with
+// the first such profile, or the first profile when none is.
+func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
+	for _, profile := range profiles {
+		if ProfileUsesSSO(configFile, profile) {
+			return true, profile
+		}
+	}
+	if len(profiles) == 0 {
+		return ProfileUsesSSO(configFile, "default"), "default"
+	}
+	return false, profiles[0]
+}
+
+// ProfileUsesSSO reports whether an AWS profile signs in through AWS SSO, read
+// from the shared config file: an `sso_session` or `sso_start_url` key on the
+// profile, or on the profile its `source_profile` chain starts from.
+//
+// **An answer that cannot be read is yes.** A profile wrongly taken for SSO
+// keeps the shared credential cache when its home cannot be linked, which is
+// the CLI's own behaviour; one wrongly taken for not-SSO gets a home with no
+// session in it and fails as an expired login. So an unreadable file, or a
+// chain that loops, answers true. A config file that does not exist, or a
+// profile it does not define, answers false: SSO needs the file.
+func ProfileUsesSSO(configFile, profile string) bool {
+	if configFile == "" {
+		return true
+	}
+	// `~` as the CLI expands it, against the operator's own home: read as a
+	// literal path it would answer ENOENT, the unsafe answer.
+	if rest, ok := strings.CutPrefix(configFile, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return true
+		}
+		configFile = home + rest
+	}
+	f, err := os.Open(configFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	profiles, err := readAWSProfiles(f)
+	if err != nil {
+		return true
+	}
+
+	seen := map[string]bool{}
+	for name := profile; name != ""; {
+		if seen[name] {
+			return true
+		}
+		seen[name] = true
+		keys, ok := profiles[name]
+		if !ok {
+			return false
+		}
+		if keys["sso_session"] != "" || keys["sso_start_url"] != "" {
+			return true
+		}
+		name = keys["source_profile"]
+	}
+	return false
+}
+
+// readAWSProfiles reads the profile sections of an AWS config file: `[default]`
+// and `[profile <name>]`, each key lower-cased as the CLI reads it.
+func readAWSProfiles(f *os.File) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
+	var section map[string]string
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || line[0] == '#' || line[0] == ';' {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			name := strings.TrimSpace(line[1 : len(line)-1])
+			section = nil
+			switch {
+			case name == "default":
+			case strings.HasPrefix(name, "profile "):
+				name = strings.TrimSpace(strings.TrimPrefix(name, "profile "))
+			default:
+				// `[sso-session …]`, `[services …]`: not a profile.
+				continue
+			}
+			if out[name] == nil {
+				out[name] = map[string]string{}
+			}
+			section = out[name]
+			continue
+		}
+		if section == nil {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		section[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
+	}
+	return out, scanner.Err()
+}
+
+// ssoLinkMu serialises ShareSSO across the whole process.
+//
+// Without it, two homes built at once on a host where a link can fail race on
+// the shared directory: one creates `~/.aws/sso`, the other links it, the
+// first fails its own link and removes the directory it made, and the second
+// is left with a dangling link and every SSO login missed (#174).
+var ssoLinkMu sync.Mutex
+
+// ShareSSO links the operator's SSO token cache, ssoDir, into a private home at
+// link.
+//
+// When ssoDir does not exist yet it is created, 0700 as the CLI makes it, so
+// the first `aws sso login` lands where the link points. When the link cannot
+// be made after that, what was created here is taken back out (empty
+// directories only) and the error is returned; the caller decides by the
+// profile whether a home without the link is still worth having.
+func ShareSSO(ssoDir, link string) error {
+	ssoLinkMu.Lock()
+	defer ssoLinkMu.Unlock()
+
+	if isDir(ssoDir) {
+		return shareDirectory(ssoDir, link)
+	}
+	parent := filepath.Dir(ssoDir)
+	hadParent := isDir(parent)
+	if err := os.MkdirAll(ssoDir, 0o700); err != nil {
+		return fmt.Errorf("making the SSO token cache at %s: %w", ssoDir, err)
+	}
+	if err := shareDirectory(ssoDir, link); err != nil {
+		// Empty directories only: os.Remove refuses anything else.
+		_ = os.Remove(ssoDir)
+		if !hadParent {
+			_ = os.Remove(parent)
+		}
+		return err
+	}
+	return nil
+}
+
+// staleAWSHomeAge is how long a per-context home may sit untouched before a
+// start-up removes it. A week: separate touches a home each time it hands it
+// out, and the 0.1.x homes of GKE and AKS contexts, which nothing uses any
+// more, are never touched again.
+const staleAWSHomeAge = 7 * 24 * time.Hour
+
+// liveMarkerPrefix names the file each console writes under the base at
+// start-up, `.live-<pid>`. **A sweep that finds another live console's marker
+// removes nothing**: that console may hold a client whose HOME is a home
+// nothing has touched for a week (an idle context, a static-key profile), and
+// removing it would fail its next token until it restarts. A marker whose
+// process is gone is removed.
+const liveMarkerPrefix = ".live-"
+
+// staleProbeAge is how long a symlink probe's directory may stay: the probe
+// removes its own within a syscall, so one left over is from a killed process.
+const staleProbeAge = time.Hour
+
+// SweepAWSHomes removes the per-context AWS homes under the temporary
+// directory that nothing has touched for a week, and leftover symlink probes,
+// unless another console is running. It returns how many it removed. Called
+// once at start-up, before any client is built.
+func SweepAWSHomes() (int, error) {
+	return sweepAWSHomes(filepath.Join(os.TempDir(), awsHomeDirName), time.Now(), os.Getpid(), processAlive)
+}
+
+func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (int, error) {
+	entries, err := os.ReadDir(base)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	other := false
+	for _, e := range entries {
+		pid, ok := strings.CutPrefix(e.Name(), liveMarkerPrefix)
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(pid)
+		switch {
+		case err == nil && n == self:
+		case err == nil && alive(n):
+			other = true
+		default:
+			_ = os.Remove(filepath.Join(base, e.Name()))
+		}
+	}
+	// This console's own marker, written whether or not the sweep runs.
+	if err := markLive(base, self); err != nil {
+		return 0, err
+	}
+	if other {
+		return 0, nil
+	}
+	removed := 0
+	var errs []error
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), liveMarkerPrefix) {
+			continue
+		}
+		path := filepath.Join(base, e.Name())
+		maxAge := staleAWSHomeAge
+		if strings.HasPrefix(e.Name(), "symlink-probe-") {
+			maxAge = staleProbeAge
+		}
+		if now.Sub(newestIn(path)) < maxAge {
+			continue
+		}
+		// RemoveAll removes a symlink, never what it points at: the shared
+		// `~/.aws/sso` linked into a home is left alone.
+		if err := os.RemoveAll(path); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		removed++
+	}
+	return removed, errors.Join(errs...)
+}
+
+// markLive writes this console's marker under base, which exists.
+func markLive(base string, self int) error {
+	return os.WriteFile(filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self)), nil, 0o600)
+}
+
+// processAlive is whether pid names a running process. In doubt, yes: a
+// marker kept for a process that is gone only skips one sweep.
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		// Windows opens the process here, and fails for one that is gone.
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		_ = p.Release()
+		return true
+	}
+	err = p.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// newestIn is the latest modification time anywhere under path, links
+// included but never followed. An entry that cannot be read counts as now, so
+// nothing is removed on a guess.
+func newestIn(path string) time.Time {
+	var newest time.Time
+	err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	if err != nil {
+		return time.Now()
+	}
+	return newest
+}

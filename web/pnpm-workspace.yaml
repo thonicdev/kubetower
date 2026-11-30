@@ -11,3 +11,11 @@ packages:
   - ui
 minimumReleaseAgeExclude:
   - vite@8.3.0
+# Security fixes a parent's range does not reach yet (#193). Each selector names
+# only the vulnerable range, so a parent that moves past it leaves the override
+# by itself; drop an entry once the lockfile resolves the fix without it.
+overrides:
+  source-map-js@<1.2.2: ^1.2.2
+  minimatch@>=7.0.0 <11.0.1: ^11.0.1
+  brace-expansion@>=2.0.0 <2.1.7: ^2.1.7
+  brace-expansion@>=4.0.0 <5.0.12: ^5.0.12

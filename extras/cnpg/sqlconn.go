@@ -23,7 +23,7 @@ import (
 //     Service (`<name>-rw`, port 5432), through Host.Forward: a person who
 //     may not port-forward into the namespace reads nothing.
 //   - **The password of the cluster's application Secret** (`<name>-app`, or
-//     the one `spec.bootstrap.initdb.secret` names), read through
+//     the one its bootstrap's `secret` names), read through
 //     Host.Reveal for the person and audited, and never kept: it goes down
 //     that one tunnel and is dropped with the request. It is sent only once
 //     the tunnel says which pod it reached and that pod is one of this
@@ -111,7 +111,8 @@ type credential struct {
 // openSQL opens the door to one cluster for the request, or answers the
 // request itself and returns false.
 //
-// database is the database to open, or "" for the Secret's own. It only ever
+// database is the database to open, or "" for the cluster's own: the one its
+// bootstrap names, else the Secret's `dbname`, else `app`. It only ever
 // reaches the connection's startup message, never a statement, and Postgres
 // itself checks the user may connect to it.
 func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, name, database string) (*sqlSession, bool) {
@@ -123,7 +124,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	if !ok {
 		return nil, false
 	}
-	secret := str(c.Object, "spec", "bootstrap", "initdb", "secret", "name")
+	secret, bootDatabase := bootstrapped(c.Object)
 	if secret == "" {
 		secret = name + "-app"
 	}
@@ -158,8 +159,13 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		s.close()
 		return nil, false
 	}
-	if database != "" {
+	switch {
+	case database != "":
 		cred.database = database
+	case bootDatabase != "":
+		cred.database = bootDatabase
+	case cred.database == "":
+		cred.database = "app"
 	}
 	s.database = cred.database
 
@@ -201,7 +207,8 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 }
 
 // readCredential reads the application Secret's user, password and database
-// for the person. Its absence and its refusal are answers of their own.
+// for the person; the database is "" when the Secret holds no `dbname`. Its
+// absence and its refusal are answers of their own.
 func readCredential(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, secret string) (credential, bool) {
 	var c credential
 	for _, field := range []struct {
@@ -228,10 +235,33 @@ func readCredential(w http.ResponseWriter, r *http.Request, h extension.Host, cl
 			return c, false
 		}
 	}
-	if c.database == "" {
-		c.database = "app"
-	}
 	return c, true
+}
+
+// bootstrapMethods are CloudNativePG's ways of making a cluster; its spec
+// names one.
+var bootstrapMethods = []string{"initdb", "recovery", "pg_basebackup"}
+
+// bootstrapped is the Secret and the database the cluster's bootstrap names,
+// either "" when it names none. The database is the one the operator made
+// for the application user: CloudNativePG never reads a `dbname` key from a
+// Secret written by hand, so that key, when there is one, only comes second
+// (openSQL), and `app`, the operator's own default, last.
+//
+// The Secret and the database are each the first a method names, read apart:
+// they can only come from two different methods in a spec that names two,
+// and CloudNativePG's webhook refuses such a spec, so both are the one
+// method's.
+func bootstrapped(cluster map[string]any) (secret, database string) {
+	for _, method := range bootstrapMethods {
+		if secret == "" {
+			secret = str(cluster, "spec", "bootstrap", method, "secret", "name")
+		}
+		if database == "" {
+			database = str(cluster, "spec", "bootstrap", method, "database")
+		}
+	}
+	return secret, database
 }
 
 // isInstance is whether pod is one of the cluster's instances, as the person

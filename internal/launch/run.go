@@ -2558,6 +2558,15 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 	}
 	kubeconfig = discovered
 
+	// The per-context AWS homes a week untouched, before any is built: those
+	// of a console no longer running, and the 0.1.x homes of GKE and AKS
+	// contexts nothing reads any more.
+	if removed, err := cluster.SweepAWSHomes(); err != nil {
+		log.Printf("[kubetower] removing stale AWS homes: %v", err)
+	} else if removed > 0 {
+		log.Printf("[kubetower] removed %d stale AWS homes", removed)
+	}
+
 	clusters, err := cluster.NewManager(kubeconfig...)
 	if err != nil {
 		// **Say what was on disk, and in the container say what to do about it.**
