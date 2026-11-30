@@ -61,6 +61,8 @@ var memorySource = map[string]string{
 	"metrics-server": "metrics-server",
 	"node-exporter":  "node-exporter: MemTotal - MemAvailable",
 	"containers":     "containers' working set: a floor",
+	// Prometheus failed a node-exporter query: an exporter may be there.
+	"containers-prometheus-error": "containers' working set: a floor (Prometheus error)",
 }
 
 func nodeMemory(usage *Usage, allocatable int64) Cell {

@@ -279,10 +279,11 @@ func TestAGaugeSaysUsedOverTotalOnHover(t *testing.T) {
 // over allocatable line; no visible text changes.
 func TestANodesMemorySaysItsSourceOnHover(t *testing.T) {
 	for from, want := range map[string]string{
-		"metrics-server": "8 / 16 GiB allocatable\nmetrics-server",
-		"node-exporter":  "8 / 16 GiB allocatable\nnode-exporter: MemTotal - MemAvailable",
-		"containers":     "8 / 16 GiB allocatable\ncontainers' working set: a floor",
-		"":               "8 / 16 GiB allocatable",
+		"metrics-server":              "8 / 16 GiB allocatable\nmetrics-server",
+		"node-exporter":               "8 / 16 GiB allocatable\nnode-exporter: MemTotal - MemAvailable",
+		"containers":                  "8 / 16 GiB allocatable\ncontainers' working set: a floor",
+		"containers-prometheus-error": "8 / 16 GiB allocatable\ncontainers' working set: a floor (Prometheus error)",
+		"":                            "8 / 16 GiB allocatable",
 	} {
 		table := nodeTable(t, gaugeNode("ip-10-0-1-5", 8000, 16<<30), map[string]Usage{
 			"ip-10-0-1-5": {CPUMillicores: 2000, MemoryBytes: 8 << 30, MemoryFrom: from},
