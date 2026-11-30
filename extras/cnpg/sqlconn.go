@@ -247,6 +247,11 @@ var bootstrapMethods = []string{"initdb", "recovery", "pg_basebackup"}
 // for the application user: CloudNativePG never reads a `dbname` key from a
 // Secret written by hand, so that key, when there is one, only comes second
 // (openSQL), and `app`, the operator's own default, last.
+//
+// The Secret and the database are each the first a method names, read apart:
+// they can only come from two different methods in a spec that names two,
+// and CloudNativePG's webhook refuses such a spec, so both are the one
+// method's.
 func bootstrapped(cluster map[string]any) (secret, database string) {
 	for _, method := range bootstrapMethods {
 		if secret == "" {
