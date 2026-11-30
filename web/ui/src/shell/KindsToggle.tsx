@@ -32,8 +32,8 @@ import { setColumnHidden, useMenuHidden } from './menuMemory';
  * this button is.
  *
  * One control for both directions, saying which it is: `aria-expanded` on a
- * button that `aria-controls` the column, named *Kinds*, and the shortcut on
- * its `title`.
+ * button that `aria-controls` the column, named *Kinds*, a glyph of its own
+ * for each state, and the shortcut on its `title`.
  */
 export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
@@ -43,9 +43,13 @@ export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
   const hidden = useMenuHidden();
   if (cluster === undefined || down !== undefined) return null;
 
-  const title = hidden ? 'Show the kinds column (Ctrl+B)' : 'Hide the kinds column (Ctrl+B)';
+  const title = hidden ? 'Show kinds (Ctrl+B)' : 'Hide kinds (Ctrl+B)';
   // The same button in both places, the glyph alone as Arrange is: the word is
-  // never printed at 56px, so the name it would have given is the label's.
+  // never printed at 56px, so the name it would have given is the label's. A
+  // side panel drawn open or folded, and pressed while the column is open -
+  // `btnToggle`'s mark, the accent border, without its padding or its hover
+  // colour, which a glyph-only control here does not take - so the state
+  // reads without hovering.
   return (
     <button
       type="button"
@@ -55,9 +59,12 @@ export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
       title={title}
       data-kinds-at={form}
       onClick={() => setColumnHidden(!hidden)}
-      className={`flex min-h-6 items-center justify-center rounded-md border border-line px-1 py-1 text-xs text-muted hover:bg-panel-2 pointer-coarse:min-h-11 ${focusRing}`}
+      data-kinds-open={hidden ? undefined : ''}
+      className={`flex min-h-6 items-center justify-center rounded-md border px-1 py-1 text-xs hover:bg-panel-2 pointer-coarse:min-h-11 ${
+        hidden ? 'border-line text-muted' : 'border-accent text-fg'
+      } ${focusRing}`}
     >
-      <Icon name="workloads" />
+      <Icon name={hidden ? 'panel-closed' : 'panel-open'} />
     </button>
   );
 }
