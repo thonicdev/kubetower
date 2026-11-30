@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/client-go/util/jsonpath"
+
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
@@ -86,6 +88,15 @@ func Parse(spec string) (Field, error) {
 	if !strings.HasPrefix(path, ".") {
 		return Field{}, fmt.Errorf("%w: %q does not start at the object, with a dot", ErrField, path)
 	}
+	// One path, never a template: a brace would close the block this path is
+	// compiled into and open another, which no check on the text before it
+	// reads.
+	if strings.ContainsAny(path, "{}") {
+		return Field{}, fmt.Errorf("%w: %q holds a brace; a field is one path", ErrField, path)
+	}
+	if !onePath(path) {
+		return Field{}, fmt.Errorf("%w: %q is not one path", ErrField, path)
+	}
 	compiled := Compile(path)
 	if compiled == nil {
 		return Field{}, fmt.Errorf("%w: %q is not a JSONPath", ErrField, path)
@@ -114,10 +125,14 @@ func ParseKey(key string) (Field, error) {
 var secretRoots = map[string]bool{"metadata": true, "type": true, "immutable": true, "kind": true, "apiVersion": true}
 
 // ReadsSecretData says a path could reach a Secret's values. Decided on the
-// path alone, so a refusal never depends on what the object holds.
+// path alone, so a refusal never depends on what the object holds: on its text
+// and on every node of the template it compiles into.
 func ReadsSecretData(path string) bool {
 	path = Normalise(path)
-	if strings.Contains(path, "..") {
+	if strings.Contains(path, "..") || strings.ContainsAny(path, "{}") {
+		return true
+	}
+	if !onePath(path) || nodesReachData(path) {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, ".")
@@ -129,6 +144,70 @@ func ReadsSecretData(path string) bool {
 		end = len(rest)
 	}
 	return !secretRoots[rest[:end]]
+}
+
+// template is the parsed form of a path, as Compile parses it.
+func template(path string) *jsonpath.Parser {
+	parsed, err := jsonpath.Parse("field", "{"+path+"}")
+	if err != nil {
+		return nil
+	}
+	return parsed
+}
+
+// onePath says a path compiles into exactly one block holding no action
+// (`range`, `end`): one path, read once.
+func onePath(path string) bool {
+	parsed := template(path)
+	if parsed == nil || len(parsed.Root.Nodes) != 1 {
+		return false
+	}
+	block, ok := parsed.Root.Nodes[0].(*jsonpath.ListNode)
+	if !ok {
+		return false
+	}
+	for _, node := range block.Nodes {
+		if node.Type() == jsonpath.NodeIdentifier || node.Type() == jsonpath.NodeText {
+			return false
+		}
+	}
+	return true
+}
+
+// nodesReachData says some node of the template names `data` or `stringData`,
+// descends recursively or takes every field: what could read a Secret's values,
+// wherever in the path it sits. Conservative: a label named `data` is refused
+// on a Secret too.
+func nodesReachData(path string) bool {
+	parsed := template(path)
+	if parsed == nil {
+		return true
+	}
+	var reaches func(node jsonpath.Node) bool
+	reaches = func(node jsonpath.Node) bool {
+		switch typed := node.(type) {
+		case *jsonpath.ListNode:
+			for _, child := range typed.Nodes {
+				if reaches(child) {
+					return true
+				}
+			}
+		case *jsonpath.FieldNode:
+			return typed.Value == "data" || typed.Value == "stringData"
+		case *jsonpath.RecursiveNode, *jsonpath.WildcardNode, *jsonpath.IdentifierNode:
+			return true
+		case *jsonpath.FilterNode:
+			return reaches(typed.Left) || reaches(typed.Right)
+		case *jsonpath.UnionNode:
+			for _, child := range typed.Nodes {
+				if reaches(child) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return reaches(parsed.Root)
 }
 
 // Heading is the field's own name: the last named segment of its path.

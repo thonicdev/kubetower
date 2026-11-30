@@ -34,8 +34,14 @@ func annotationsOf(raw *unstructured.Unstructured, gvk schema.GroupVersionKind) 
 
 	// The same test as `maskSecretValues`: a CRD whose Kind is "Secret" in
 	// another group is not a core Secret.
-	secret := gvk.Group == "" && gvk.Kind == "Secret"
+	return SafeAnnotations(stored, gvk.Group == "" && gvk.Kind == "Secret")
+}
 
+// SafeAnnotations is annotations as any view may show them, by the two rules
+// above: last-applied withheld, and on a core Secret every value masked. The
+// one copy of the rule, which a list's custom columns apply too (#232). Nil
+// where nothing is left.
+func SafeAnnotations(stored map[string]string, secret bool) map[string]string {
 	out := make(map[string]string, len(stored))
 	for key, value := range stored {
 		if key == LastAppliedAnnotation {
@@ -51,6 +57,5 @@ func annotationsOf(raw *unstructured.Unstructured, gvk schema.GroupVersionKind) 
 	if len(out) == 0 {
 		out = nil
 	}
-
 	return out
 }

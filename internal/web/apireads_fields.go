@@ -72,6 +72,10 @@ func (r apiReads) Fields(ctx context.Context, q api.FieldsQuery) (api.FieldTree,
 			})
 		}
 	}
+	// As a view may show them, before the tree and the preview read them.
+	for i := range sample {
+		sample[i] = shown(sample[i], secret)
+	}
 	tree.Sampled = len(sample)
 	tree.Fields = treeOf(fieldpath.Tree(sample, fieldpath.TreeOptions{Secret: secret}))
 

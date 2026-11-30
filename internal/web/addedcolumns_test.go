@@ -22,6 +22,14 @@ import (
 // API server that records every request, so "nothing is written" is read back
 // rather than assumed.
 
+// A fictional Secret's values, as they would travel: none may appear in any
+// answer below.
+const (
+	lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
+	secretB64   = "ZmljdGlvbmFs"
+	secretToken = "fictional-token-7f3a"
+)
+
 const (
 	pullField  = "value:.spec.template.spec.containers[*].imagePullPolicy"
 	envField   = "count:.spec.template.spec.containers[*].env"
@@ -60,7 +68,11 @@ func fictionalDeployment(name string, env bool, probes ...bool) appsv1.Deploymen
 	}
 	return appsv1.Deployment{
 		TypeMeta:   metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"},
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: name, Namespace: "shop",
+			Annotations:   map[string]string{lastApplied: `{"kind":"Deployment","note":"last-applied-marker"}`},
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubectl-client-side-apply", Operation: "Update"}},
+		},
 		Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{
 			Spec: corev1.PodSpec{Containers: containers}}},
 	}
@@ -85,9 +97,18 @@ func (c *recordingCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(corev1.SecretList{
 			TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
 			Items: []corev1.Secret{{
-				ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "shop"},
-				Type:       corev1.SecretTypeOpaque,
-				Data:       map[string][]byte{"password": []byte("fictional")},
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "creds", Namespace: "shop",
+					// What `kubectl apply` leaves: the whole object again, its data
+					// included, and an annotation holding a credential.
+					Annotations: map[string]string{
+						lastApplied: `{"apiVersion":"v1","data":{"password":"` + secretB64 + `"},"kind":"Secret"}`,
+						"example.com/token": secretToken,
+					},
+					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubectl-client-side-apply", Operation: "Update"}},
+				},
+				Type: corev1.SecretTypeOpaque,
+				Data: map[string][]byte{"password": []byte("fictional")},
 			}},
 		})
 	default:
@@ -373,6 +394,181 @@ func TestTheFieldTreeIsTheUnionOfTheObjectsWithNoValue(t *testing.T) {
 	for _, node := range secrets.Fields {
 		if node.Name == "data" || node.Name == "stringData" {
 			t.Errorf("a Secret's tree offers %s", node.Name)
+		}
+	}
+}
+
+
+// leaks says an answer carries a value of the fictional Secret: its data, in
+// base64 or in clear, or its token annotation.
+func leaks(t *testing.T, answer any) bool {
+	t.Helper()
+	wire, err := json.Marshal(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{secretB64, "fictional\"", secretToken} {
+		if strings.Contains(string(wire), value) {
+			t.Logf("the answer carries %q: %s", value, wire)
+			return true
+		}
+	}
+	return false
+}
+
+// The review of #255: a second template block read `.data` past the Secret
+// check. Each form it reported is refused before the cluster is asked, and
+// nothing of the Secret comes back.
+func TestATemplateInjectionNeverReadsASecret(t *testing.T) {
+	server, fake := recordedServer(t)
+	for _, field := range []string{
+		"value:.metadata.name}{.data.password",
+		"value:{.metadata.name}{.data.password}",
+		"value:.metadata.name}{$.data.password",
+		"present:.type}{.data",
+	} {
+		page, fail := apiReads{server}.ListResources(context.Background(), api.ListQuery{
+			Cluster: "prod", Kind: "secrets", Fields: []string{field},
+		})
+		if !fail.Invalid() {
+			t.Errorf("%s answered %+v, want a bad request", field, fail)
+		}
+		if leaks(t, page) {
+			t.Errorf("%s: the page carries a Secret's value", field)
+		}
+		if err := (apiPrefs{server}).AddColumnField("secrets", field, ""); err == nil {
+			t.Errorf("%s was kept as a custom column", field)
+		}
+	}
+	if asked := fake.requests(); len(asked) != 0 {
+		t.Errorf("a refused field still read the cluster: %v", asked)
+	}
+}
+
+// The review of #255: `.metadata` read off the raw object gave last-applied,
+// the whole Secret again, and its annotations in clear. A custom column reads
+// what the Details tab shows: no managedFields, no last-applied, a Secret's
+// annotation values masked.
+func TestASecretsMetadataIsReadAsTheDrawerShowsIt(t *testing.T) {
+	server, _ := recordedServer(t)
+	fields := []string{
+		"value:.metadata",
+		"value:.metadata.annotations",
+		`value:.metadata.annotations['kubectl\.kubernetes\.io/last-applied-configuration']`,
+		"value:.metadata.annotations.kubectl\\.kubernetes\\.io/last-applied-configuration",
+		"value:.metadata.annotations['example\\.com/token']",
+		"count:.metadata.annotations",
+		"present:.metadata.managedFields",
+	}
+	page, fail := apiReads{server}.ListResources(context.Background(), api.ListQuery{
+		Cluster: "prod", Kind: "secrets", Fields: fields,
+	})
+	if fail != nil {
+		t.Fatalf("the list failed: %+v", fail.Reason)
+	}
+	if leaks(t, page) {
+		t.Fatal("a custom column on a Secret's metadata carries one of its values")
+	}
+	row := func(field string) string { return cellOfRow(t, page, "creds", "f:"+field).Text }
+	if got := row(fields[4]); got != "<masked>" {
+		t.Errorf("a Secret's annotation reads %q, want it masked as the drawer masks it", got)
+	}
+	if got := row(fields[2]); got != "—" {
+		t.Errorf("last-applied reads %q, want the dash: it never leaves the process", got)
+	}
+	if got := row(fields[5]); got != "1" {
+		t.Errorf("the annotations count %q, want the token alone", got)
+	}
+	if got := row(fields[6]); got != "—" {
+		t.Errorf("managedFields reads %q, want the dash", got)
+	}
+}
+
+func TestTheFieldTreeHoldsNoLastAppliedNorManagedFields(t *testing.T) {
+	server, _ := recordedServer(t)
+	tree, fail := apiReads{server}.Fields(context.Background(), api.FieldsQuery{
+		Cluster: "prod", Kind: "secrets", Preview: "value:.metadata.annotations",
+	})
+	if fail != nil {
+		t.Fatalf("the tree failed: %+v", fail.Reason)
+	}
+	if leaks(t, tree) {
+		t.Fatal("a Secret's tree carries one of its values")
+	}
+	if len(tree.Preview) != 0 {
+		t.Errorf("a Secret's preview = %+v", tree.Preview)
+	}
+	wire, _ := json.Marshal(tree)
+	for _, held := range []string{"managedFields", "last-applied"} {
+		if strings.Contains(string(wire), held) {
+			t.Errorf("the tree names %s", held)
+		}
+	}
+
+	// On another kind the preview reads the same safe object, every kind.
+	for _, preview := range []string{
+		`value:.metadata.annotations['kubectl\.kubernetes\.io/last-applied-configuration']`,
+		"present:.metadata.managedFields",
+		"count:.metadata.annotations",
+	} {
+		deployments, fail := apiReads{server}.Fields(context.Background(), api.FieldsQuery{
+			Cluster: "prod", Kind: "deployments", Preview: preview,
+		})
+		if fail != nil {
+			t.Fatalf("the tree failed: %+v", fail.Reason)
+		}
+		if len(deployments.Preview) == 0 {
+			t.Fatalf("%s: no preview", preview)
+		}
+		for _, cell := range deployments.Preview {
+			if cell.Text != "—" {
+				t.Errorf("%s previews %q on %s, want the dash", preview, cell.Text, cell.Name)
+			}
+		}
+	}
+}
+
+// At most 16 custom columns are projected; a 17th refuses the read before the
+// cluster is asked, rather than drawing a list without some of them.
+func TestASeventeenthFieldIsRefused(t *testing.T) {
+	server, fake := recordedServer(t)
+	var fields []string
+	for i := range 17 {
+		fields = append(fields, "value:.metadata.labels.l"+strings.Repeat("x", i))
+	}
+	if _, fail := (apiReads{server}).ListResources(context.Background(), api.ListQuery{
+		Cluster: "prod", Kind: "deployments", Fields: fields,
+	}); !fail.Invalid() {
+		t.Errorf("17 fields answered %+v, want a bad request", fail)
+	}
+	if asked := fake.requests(); len(asked) != 0 {
+		t.Errorf("a refused read still asked the cluster: %v", asked)
+	}
+	if _, fail := (apiReads{server}).ListResources(context.Background(), api.ListQuery{
+		Cluster: "prod", Kind: "deployments", Fields: fields[:16],
+	}); fail != nil {
+		t.Errorf("16 fields answered %+v, want the list", fail)
+	}
+}
+
+// Last-applied and managedFields are withheld on every kind, not on Secrets
+// alone: on a Deployment they are the whole object again, and a ConfigMap's or
+// a custom resource's can hold what its owner did not mean to list.
+func TestEveryKindsLastAppliedIsWithheldFromACustomColumn(t *testing.T) {
+	server, _ := recordedServer(t)
+	fields := []string{
+		`value:.metadata.annotations['kubectl\.kubernetes\.io/last-applied-configuration']`,
+		"present:.metadata.managedFields",
+	}
+	page, fail := apiReads{server}.ListResources(context.Background(), api.ListQuery{
+		Cluster: "prod", Kind: "deployments", Fields: fields,
+	})
+	if fail != nil {
+		t.Fatalf("the list failed: %+v", fail.Reason)
+	}
+	for _, field := range fields {
+		if got := cellOfRow(t, page, "ledger", "f:"+field).Text; got != "—" {
+			t.Errorf("%s reads %q on a Deployment, want the dash", field, got)
 		}
 	}
 }

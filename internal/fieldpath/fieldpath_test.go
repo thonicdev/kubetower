@@ -237,3 +237,40 @@ func TestTreeIsBounded(t *testing.T) {
 		t.Errorf("one map lists %d keys, want at most %d", got, maxKeys)
 	}
 }
+
+// The review of #255 found a path that closes the block it is compiled into
+// and opens another: the text before the brace passed the Secret check, and
+// the second block read `.data`. Every variant it reported is refused, by
+// Parse and by the Secret check on its own.
+func TestASecondTemplateBlockIsNeverAField(t *testing.T) {
+	for _, path := range []string{
+		".metadata.name}{.data.password",
+		"{.metadata.name}{.data.password}",
+		".metadata.name}{$.data.password",
+		".type}{.data",
+		".kind}{range .data}{@}{end",
+		".metadata.name}{..password",
+	} {
+		if _, err := Parse("value:" + path); !errors.Is(err, ErrField) || !strings.Contains(err.Error(), "brace") {
+			t.Errorf("Parse(value:%s) = %v, want ErrField for its brace", path, err)
+		}
+		if !ReadsSecretData(path) {
+			t.Errorf("%q passes the Secret check", path)
+		}
+	}
+	// An action inside the one block is not a path either.
+	for _, path := range []string{".metadata.name range .data", ".type end"} {
+		if _, err := Parse("value:" + path); !errors.Is(err, ErrField) {
+			t.Errorf("Parse(value:%s) = %v, want ErrField", path, err)
+		}
+	}
+	// A node anywhere in the path, not only the first segment.
+	for _, path := range []string{".metadata['data']", ".metadata.annotations.*", ".metadata[?(@.data)]"} {
+		if !ReadsSecretData(path) {
+			t.Errorf("%q passes the Secret check; a node of it could read a value", path)
+		}
+	}
+	if ReadsSecretData(".metadata.labels['app\\.kubernetes\\.io/name']") {
+		t.Error("a label key is refused on a Secret")
+	}
+}

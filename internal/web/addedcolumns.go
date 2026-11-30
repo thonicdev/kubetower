@@ -18,6 +18,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/columns"
+	"github.com/thonicdev/kubetower/internal/detail"
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
@@ -70,18 +71,63 @@ func parseExtras(keys []string) []string {
 	return out
 }
 
-// projector draws the custom columns of one object, in the order asked.
-func projector(fields []fieldpath.Field) resources.Projector {
+// projector draws the custom columns of one object, in the order asked, on the
+// object as a view may show it (shown).
+func projector(fields []fieldpath.Field, secret bool) resources.Projector {
 	if len(fields) == 0 {
 		return nil
 	}
 	return func(object map[string]any, now time.Time) []resources.Cell {
+		object = shown(object, secret)
 		cells := make([]resources.Cell, 0, len(fields))
 		for _, field := range fields {
 			cells = append(cells, field.Cell(object, now))
 		}
 		return cells
 	}
+}
+
+// shown is an object as a custom column or the field tree may read it, for
+// every kind: no `metadata.managedFields`, and its annotations as the Details
+// tab shows them (detail.SafeAnnotations) - last-applied withheld, since it is
+// the whole object again, `data` included, and on a Secret every value
+// masked. The object is copied where it changes, never edited: it may be a
+// cache's.
+func shown(object map[string]any, secret bool) map[string]any {
+	meta, ok := object["metadata"].(map[string]any)
+	if !ok {
+		return object
+	}
+	out := make(map[string]any, len(object))
+	for key, value := range object {
+		out[key] = value
+	}
+	cleaned := make(map[string]any, len(meta))
+	for key, value := range meta {
+		if key != "managedFields" {
+			cleaned[key] = value
+		}
+	}
+	if annotations, ok := meta["annotations"].(map[string]any); ok {
+		stored := make(map[string]string, len(annotations))
+		for key, value := range annotations {
+			if text, ok := value.(string); ok {
+				stored[key] = text
+			}
+		}
+		safe := detail.SafeAnnotations(stored, secret)
+		if safe == nil {
+			delete(cleaned, "annotations")
+		} else {
+			kept := make(map[string]any, len(safe))
+			for key, value := range safe {
+				kept[key] = value
+			}
+			cleaned["annotations"] = kept
+		}
+	}
+	out["metadata"] = cleaned
+	return out
 }
 
 // withAddedColumns declares the custom columns and the extensions' after the
