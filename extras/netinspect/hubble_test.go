@@ -33,6 +33,7 @@ type testFlow struct {
 	reply                        bool
 	deniedBy                     string // "namespace/name"
 	at                           time.Time
+	node                         string // Flow.node_name
 }
 
 func (t testFlow) encode() []byte {
@@ -53,7 +54,8 @@ func (t testFlow) encode() []byte {
 	ts = protowire.AppendTag(ts, 1, protowire.VarintType)
 	at := t.at
 	if at.IsZero() {
-		at = time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+		// Inside every period the page may ask for.
+		at = time.Now().Add(-10 * time.Second)
 	}
 	ts = protowire.AppendVarint(ts, uint64(at.Unix()))
 	if ns := at.Nanosecond(); ns != 0 {
@@ -64,6 +66,10 @@ func (t testFlow) encode() []byte {
 	f = protowire.AppendBytes(f, ts)
 	f = protowire.AppendTag(f, 2, protowire.VarintType)
 	f = protowire.AppendVarint(f, uint64(t.verdict))
+	if t.node != "" {
+		f = protowire.AppendTag(f, 11, protowire.BytesType)
+		f = protowire.AppendString(f, t.node)
+	}
 	var ip []byte
 	ip = protowire.AppendTag(ip, 1, protowire.BytesType)
 	ip = protowire.AppendString(ip, t.srcIP)
@@ -121,7 +127,9 @@ type fakeRelay struct {
 	mu    sync.Mutex
 	flows []testFlow
 	// nodes, when set, stands for a Relay of several nodes in place of
-	// flows: each node answers its last `number` flows, never cut back to
+	// flows: each node answers its last `number` flows - or, asked a since,
+	// its first `number` from since on, as a Hubble node reads forward from
+	// it - never cut back to
 	// `number` in all, and they come node after node, in the order the nodes
 	// answer - not sorted across nodes, as Relay's window of a hundred is
 	// not.
@@ -184,16 +192,36 @@ func startRelay(t *testing.T, flows ...testFlow) *fakeRelay {
 // last `number` flows, node after node.
 func (fr *fakeRelay) merged(body []byte) []testFlow {
 	var number uint64
+	var since time.Time
 	if len(body) > 5 {
-		each(body[5:], func(num protowire.Number, _ protowire.Type, _ []byte, n uint64) {
-			if num == 1 {
+		each(body[5:], func(num protowire.Number, _ protowire.Type, b []byte, n uint64) {
+			switch num {
+			case 1:
 				number = n
+			case 7:
+				each(b, func(n protowire.Number, _ protowire.Type, _ []byte, v uint64) {
+					if n == 1 {
+						since = time.Unix(int64(v), 0)
+					}
+				})
 			}
 		})
 	}
 	var out []testFlow
 	for _, node := range fr.nodes {
-		if number > 0 && uint64(len(node)) > number {
+		if !since.IsZero() {
+			from := len(node)
+			for i, f := range node {
+				if !f.at.Before(since) {
+					from = i
+					break
+				}
+			}
+			node = node[from:]
+			if number > 0 && uint64(len(node)) > number {
+				node = node[:number]
+			}
+		} else if number > 0 && uint64(len(node)) > number {
 			node = node[uint64(len(node))-number:]
 		}
 		out = append(out, node...)
@@ -439,16 +467,18 @@ func TestFlowsTakeTheWindowAsked(t *testing.T) {
 	if got := flowsOf(t, h, ""); got.Window != 300 || got.State != flowsRead {
 		t.Fatalf("no window: %d (%s)", got.Window, got.State)
 	}
-	if ago := time.Now().Unix() - sinceOf(0); ago < 295 || ago > 305 {
-		t.Errorf("no window asked Relay for %d s back, want 300", ago)
+	// Relay is never given since (#253): the period is cut from what the
+	// nodes answer.
+	if since := sinceOf(0); since != 0 {
+		t.Errorf("no window asked Relay for since %d", since)
 	}
 	for i, window := range []int{60, 900, 3600} {
 		got := flowsOf(t, h, fmt.Sprintf("?ns=shop&window=%d", window))
 		if got.Window != window || got.State != flowsRead {
 			t.Errorf("window %d: answered %d (%s)", window, got.Window, got.State)
 		}
-		if ago := time.Now().Unix() - sinceOf(i+1); ago < int64(window)-5 || ago > int64(window)+5 {
-			t.Errorf("window %d asked Relay for %d s back", window, ago)
+		if since := sinceOf(i + 1); since != 0 {
+			t.Errorf("window %d asked Relay for since %d", window, since)
 		}
 	}
 	before := h.tunnels
@@ -498,7 +528,9 @@ func TestRelayIsAskedForTheNamespaceRead(t *testing.T) {
 // since - and the answer says it is live and how far back the flows it read
 // reach: the oldest one the person may see, not one they may not.
 func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
-	at := func(m int) time.Time { return time.Date(2026, 3, 11, 9, m, 0, 0, time.UTC) }
+	base := time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)
+	at := func(m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }
+	stamp := func(m int) string { return at(m).Format(time.RFC3339) }
 	fr := startRelay(t,
 		testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at(30)},
 		testFlow{srcNS: "secret", srcPod: "vault", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at(2)},
@@ -512,8 +544,8 @@ func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
 	}
 	// The reply is a flow the buffers held and the person may see; the one
 	// from "secret", older still, is not.
-	if got.Oldest != "2026-03-11T09:09:00Z" {
-		t.Errorf("oldest %q, want 2026-03-11T09:09:00Z", got.Oldest)
+	if got.Oldest != stamp(9) {
+		t.Errorf("oldest %q, want %s", got.Oldest, stamp(9))
 	}
 	fr.mu.Lock()
 	asked := fr.asked[0][5:]
@@ -531,9 +563,10 @@ func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
 	if number != flowCap || since {
 		t.Errorf("live asked Relay for %d flows, since %v; want %d and no since", number, since, flowCap)
 	}
-	// A period still says how far back it asked, and is not live.
-	if got := flowsOf(t, h, "?ns=shop&window=900"); got.Live || got.Window != 900 || got.Oldest != "2026-03-11T09:09:00Z" {
-		t.Errorf("15 min read: live %v, window %d, oldest %q", got.Live, got.Window, got.Oldest)
+	// A period is not live, and keeps only what is inside it: the reply, 21
+	// minutes old, is not in the last 15.
+	if got := flowsOf(t, h, "?ns=shop&window=900"); got.Live || got.Window != 900 || got.Oldest != stamp(17) {
+		t.Errorf("15 min read: live %v, window %d, oldest %q, want %s", got.Live, got.Window, got.Oldest, stamp(17))
 	}
 	// Nothing read, nothing to reach back to.
 	empty := withRelay(t, startRelay(t))
@@ -628,27 +661,124 @@ func TestLiveReadOnSeveralNodesKeepsTheNewestFlowsByTime(t *testing.T) {
 	}
 }
 
-// A node too slow to finish within the deadline: a live read answers what it
-// read, marked partial; a period read still fails.
-func TestALiveReadTheDeadlineCutsIsPartialNotFailed(t *testing.T) {
+// A node too slow to finish within the deadline: a read answers what it
+// read, marked partial, live or over a period.
+func TestAReadTheDeadlineCutsIsPartialNotFailed(t *testing.T) {
 	was := flowDeadline
 	flowDeadline = 500 * time.Millisecond
 	t.Cleanup(func() { flowDeadline = was })
 	fr := startRelay(t)
-	fr.nodes = [][]testFlow{busyAndQuiet()[0][:300]}
+	fresh := make([]testFlow, 300)
+	for i := range fresh {
+		fresh[i] = testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1,
+			at: time.Now().Add(-time.Minute + time.Duration(i)*100*time.Millisecond)}
+	}
+	fr.nodes = [][]testFlow{fresh}
 	fr.hang = true
 	h := withRelay(t, fr)
 	got := flowsOf(t, h, "?ns=shop&window=live")
 	if got.State != flowsRead || !got.Partial || got.Read != 300 || got.Truncated {
 		t.Errorf("live: %s, partial %v, read %d, truncated %v", got.State, got.Partial, got.Read, got.Truncated)
 	}
-	if got := flowsOf(t, h, "?ns=shop&window=300"); got.State != flowsUnreachable || got.Partial {
-		t.Errorf("period: %s, partial %v", got.State, got.Partial)
+	if got := flowsOf(t, h, "?ns=shop&window=300"); got.State != flowsRead || !got.Partial || got.Read != 300 {
+		t.Errorf("period: %s, partial %v, read %d", got.State, got.Partial, got.Read)
 	}
 	// Nothing read before the deadline is a failure, not an empty read.
 	none := startRelay(t)
 	none.nodes, none.hang = [][]testFlow{{}}, true
 	if got := flowsOf(t, withRelay(t, none), "?ns=shop&window=live"); got.State != flowsUnreachable {
 		t.Errorf("nothing read: %s", got.State)
+	}
+}
+
+// periodNode is a node's buffer: n flows, one every step, the newest a
+// second ago.
+func periodNode(pod string, n int, step time.Duration) []testFlow {
+	end := time.Now().Add(-time.Second)
+	out := make([]testFlow, n)
+	for i := range out {
+		out[i] = testFlow{srcNS: "shop", srcPod: pod, dstNS: "shop", dstPod: "api", port: 80, verdict: 1,
+			at: end.Add(-time.Duration(n-1-i) * step), node: "node-" + pod}
+	}
+	return out
+}
+
+// A period holding more flows than the cap answers its newest, and says it
+// was cut (#253). A node reading forward from the period's start, as Relay
+// does when given since, would answer its oldest.
+func TestAPeriodReadOverTheCapKeepsItsNewestFlows(t *testing.T) {
+	fr := startRelay(t)
+	// 5 000 flows over the last 250 s, all inside 5 minutes.
+	fr.nodes = [][]testFlow{periodNode("web", 5_000, 50*time.Millisecond)}
+	node := fr.nodes[0]
+	got, truncated, err := getFlows(context.Background(), fr.addr(), flowCap, time.Now().Add(-5*time.Minute), nil)
+	if err != nil || !truncated || len(got) != flowCap {
+		t.Fatalf("read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+	newest := node[len(node)-flowCap:]
+	for i := range got {
+		if !got[i].time.Equal(newest[i].at) {
+			t.Fatalf("flow %d at %s, want %s", i, got[i].time, newest[i].at)
+		}
+	}
+	page := flowsOf(t, withRelay(t, fr), "?ns=shop&window=300")
+	want := newest[0].at.UTC().Format(time.RFC3339)
+	if page.Read != flowCap || !page.Truncated || page.Oldest != want {
+		t.Errorf("page: read %d, truncated %v, oldest %q; want %d, true, %q", page.Read, page.Truncated, page.Oldest, flowCap, want)
+	}
+}
+
+// A period the nodes answer whole is not truncated, and keeps nothing older
+// than its start: a node whose answer reaches past the start has given all
+// of the period it holds, even when it answered the cap.
+func TestAPeriodReadTheNodesCoverIsWholeAndBounded(t *testing.T) {
+	fr := startRelay(t)
+	// 3 000 flows over the last 10 min: its last 2 000 reach back 400 s, past
+	// a 5 min start, so the 1 500 of the period are all there. A quiet node
+	// holds 3 flows, one an hour old.
+	busy := periodNode("web", 3_000, 200*time.Millisecond)
+	quiet := []testFlow{
+		{srcNS: "shop", srcPod: "cron", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: time.Now().Add(-time.Hour)},
+		{srcNS: "shop", srcPod: "cron", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: time.Now().Add(-2 * time.Minute)},
+		{srcNS: "shop", srcPod: "cron", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: time.Now().Add(-time.Minute)},
+	}
+	fr.nodes = [][]testFlow{busy, quiet}
+	since := time.Now().Add(-5 * time.Minute)
+	got, truncated, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil)
+	if err != nil || truncated {
+		t.Fatalf("read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+	inside := 0
+	for _, f := range append(append([]testFlow{}, busy...), quiet...) {
+		if !f.at.Before(since) {
+			inside++
+		}
+	}
+	if len(got) != inside {
+		t.Errorf("read %d, want the %d inside the period", len(got), inside)
+	}
+	for _, f := range got {
+		if f.time.Before(since) {
+			t.Fatalf("a flow from %s, before the period's start %s", f.time, since)
+		}
+	}
+	if !sort.SliceIsSorted(got, func(i, j int) bool { return got[i].time.Before(got[j].time) }) {
+		t.Error("not oldest first")
+	}
+	// A node that answered the cap with every flow inside the period may hold
+	// older ones in it: truncated, though nothing read was left out - even
+	// when another node's answer reaches past the start, which says nothing
+	// of this one.
+	full := startRelay(t)
+	old := periodNode("cron", 2, 10*time.Minute)[:1] // ten minutes old
+	full.nodes = [][]testFlow{periodNode("web", flowCap, 100*time.Millisecond), old}
+	if got, truncated, err := getFlows(context.Background(), full.addr(), flowCap, since, nil); err != nil || !truncated || len(got) != flowCap {
+		t.Errorf("full node: read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+	// One node less than the cap, all inside: whole.
+	few := startRelay(t)
+	few.nodes = [][]testFlow{periodNode("web", 1_999, 100*time.Millisecond)}
+	if got, truncated, err := getFlows(context.Background(), few.addr(), flowCap, since, nil); err != nil || truncated || len(got) != 1_999 {
+		t.Errorf("few: read %d, truncated %v, err %v", len(got), truncated, err)
 	}
 }

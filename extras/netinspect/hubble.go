@@ -51,7 +51,7 @@ import (
 // slow node outlast it.
 var flowDeadline = 10 * time.Second
 
-// errPartialRead is a live read the deadline cut: what was read is answered,
+// errPartialRead is a read the deadline cut: what was read is answered,
 // marked partial, rather than nothing.
 var errPartialRead = errors.New("the deadline cut the read")
 
@@ -113,7 +113,7 @@ type Flows struct {
 	// Truncated says flowCap was reached: there may be more. Live, it says
 	// more than flowCap came and the oldest were left out.
 	Truncated bool `json:"truncated"`
-	// Partial says the deadline cut a live read: a slow node's newest flows
+	// Partial says the deadline cut the read: a slow node's newest flows
 	// may be missing from what is shown.
 	Partial   bool       `json:"partial,omitempty"`
 	Forwarded int        `json:"forwarded"`
@@ -166,6 +166,8 @@ type flow struct {
 	deniedBy    []string
 	srcIdentity uint32
 	dstIdentity uint32
+	// node is the Hubble node that saw it (Flow.node_name).
+	node string
 	// count is how many connections this record stands for: Goldmane
 	// aggregates them, Hubble sends one record per flow (0 reads as 1).
 	count int
@@ -293,8 +295,9 @@ func hubbleFeed(rl relay) feed {
 				}
 				sort.Strings(whitelist)
 			}
-			// Live names no since: each node answers the last flowCap flows
-			// its buffer holds, and getFlows keeps the newest flowCap.
+			// Relay is never given since (#253): each node answers the last
+			// flowCap flows its buffer holds, and getFlows keeps the newest
+			// flowCap of those inside the period - all of them, live.
 			var since time.Time
 			if window != liveWindow {
 				since = time.Now().Add(-window)
@@ -567,19 +570,23 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 // --- the call -----------------------------------------------------------------
 
 // getFlows calls observer.Observer/GetFlows on addr (a plaintext HTTP/2
-// listener, Hubble Relay's default) and reads at most limit flows since the
-// given time, truncated when the limit was reached. namespaces, when not
-// empty, asks Relay for flows touching them only.
+// listener, Hubble Relay's default) and answers the newest limit flows it
+// read that are not older than since (all of them, with a zero since: live),
+// oldest first. namespaces, when not empty, asks Relay for flows touching
+// them only.
 //
-// **With a zero since, the read is live: the newest limit flows, by their
-// time.** Relay passes `number` to every node and does not cut what they
-// answer back to `number`, so a cluster of several nodes answers up to
-// nodes × limit flows; and it orders them only inside a sort window of a
-// hundred, so across nodes they come in the order the nodes answer, a busy
-// node's last seconds before a quiet node's last hours. So the stream is read
-// to its end and the newest limit by time are kept (a min-heap), answered
-// oldest first; truncated says flows were left out. When the deadline cuts
-// it, what was read is answered with errPartialRead.
+// **Relay is asked for `number` with no `since`, and the stream is read to
+// its end.** With `since`, each node reads forward from it, so a period
+// holding more than `number` would answer its oldest flows (#253). Without,
+// each node answers its last `number`; Relay does not cut what they answer
+// back to `number`, and orders it only inside a sort window of a hundred, so
+// across nodes flows come in the order the nodes answer. So the newest limit
+// by time are kept (a min-heap).
+//
+// truncated says flows of the period may be missing: some were read and left
+// out, or a node answered `number` flows all inside the period, so it may
+// hold older ones in it. When the deadline cuts the read, what was read is
+// answered with errPartialRead.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, bool, error) {
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -589,44 +596,58 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		},
 	}
 	defer transport.CloseIdleConnections()
-	live := since.IsZero()
-	var out []flow
+	type node struct {
+		read int
+		// reached says the node answered a flow older than since: its answer
+		// covers the period from its start.
+		reached bool
+	}
+	nodes := map[string]*node{}
 	newest := &flowHeap{}
-	read := 0
-	stopped, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
-		flowsRequest(uint64(limit), since, namespaces), maxMessage, func(msg []byte) bool {
+	left := false
+	_, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
+		flowsRequest(uint64(limit), namespaces), maxMessage, func(msg []byte) bool {
 			f, ok := decodeResponse(msg)
 			if !ok {
 				return true
 			}
-			read++
-			if !live {
-				out = append(out, f)
-				return len(out) < limit
+			n := nodes[f.node]
+			if n == nil {
+				n = &node{}
+				nodes[f.node] = n
 			}
-			if newest.Len() < limit {
+			n.read++
+			if !since.IsZero() && f.time.Before(since) {
+				n.reached = true
+				return true
+			}
+			switch {
+			case newest.Len() < limit:
 				heap.Push(newest, f)
-			} else if f.time.After((*newest)[0].time) {
+			case f.time.After((*newest)[0].time):
 				(*newest)[0] = f
 				heap.Fix(newest, 0)
+				left = true
+			default:
+				left = true
 			}
 			return true
 		})
-	if !live {
-		if err != nil {
-			return nil, false, err
-		}
-		return out, stopped, nil
-	}
 	if err != nil && (newest.Len() == 0 || !errors.Is(ctx.Err(), context.DeadlineExceeded)) {
 		return nil, false, err
 	}
-	out = append(out, *newest...)
+	out := append([]flow(nil), *newest...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
-	if err != nil {
-		return out, read > limit, errPartialRead
+	truncated := left
+	for _, n := range nodes {
+		if !since.IsZero() && n.read >= limit && !n.reached {
+			truncated = true
+		}
 	}
-	return out, read > limit, nil
+	if err != nil {
+		return out, truncated, errPartialRead
+	}
+	return out, truncated, nil
 }
 
 // flowHeap is a min-heap of flows by time: its root is the oldest kept.
@@ -702,11 +723,11 @@ func grpcFrame(msg []byte) []byte {
 	return append(out, msg...)
 }
 
-// flowsRequest is a GetFlowsRequest: number (1), since (7) unless since is
-// zero, and one whitelist FlowFilter (6) per namespace and side, source_pod
-// (2) or destination_pod (4) set to "<namespace>/", a prefix. With no since,
-// Relay answers the most recent `number` flows (observer.proto, `number`).
-func flowsRequest(number uint64, since time.Time, namespaces []string) []byte {
+// flowsRequest is a GetFlowsRequest: number (1), and one whitelist
+// FlowFilter (6) per namespace and side, source_pod (2) or destination_pod (4)
+// set to "<namespace>/", a prefix. It names no since (7): Relay then answers
+// each node's most recent `number` flows (observer.proto, `number`).
+func flowsRequest(number uint64, namespaces []string) []byte {
 	var b []byte
 	b = protowire.AppendTag(b, 1, protowire.VarintType)
 	b = protowire.AppendVarint(b, number)
@@ -719,14 +740,6 @@ func flowsRequest(number uint64, since time.Time, namespaces []string) []byte {
 			b = protowire.AppendBytes(b, filter)
 		}
 	}
-	if since.IsZero() {
-		return b
-	}
-	var ts []byte
-	ts = protowire.AppendTag(ts, 1, protowire.VarintType)
-	ts = protowire.AppendVarint(ts, uint64(since.Unix()))
-	b = protowire.AppendTag(b, 7, protowire.BytesType)
-	b = protowire.AppendBytes(b, ts)
 	return b
 }
 
@@ -758,6 +771,8 @@ func decodeFlow(b []byte) flow {
 				}
 			})
 			f.time = time.Unix(int64(sec), int64(nsec))
+		case num == 11 && typ == protowire.BytesType: // node_name
+			f.node = string(v)
 		case num == 2 && typ == protowire.VarintType: // verdict
 			f.verdict = int(n)
 		case num == 25 && typ == protowire.VarintType: // drop_reason_desc
