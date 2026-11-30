@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { formatClock } from '../../../ui/src/components/instant';
+
 import { installKeyboardStack } from '../../../ui/src/keyboard/stack';
 import { Shortcuts } from '../../../ui/src/pages/object/Shortcuts';
 import { ShellProvider } from '../../../ui/src/shell/ShellContext';
@@ -18,6 +20,7 @@ afterAll(() => release());
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const pods = (selector: string, ns: string, n = 3): PeerView => ({ kind: 'pods', label: `pods ${selector} in namespace ${ns}`, pods: n, namespaces: [ns] });
@@ -40,9 +43,12 @@ const ANSWER: PodAnswer = {
 };
 
 const row = (from: string, to: string, port: number, verdict: string, count: number): FlowRow => ({ from, to, port, protocol: 'TCP', verdict, deniedBy: verdict === 'DROPPED' ? ['shop/deny-batch'] : [], count, last: '2026-03-11T09:38:00Z' });
-const flows = (rows: FlowRow[]): Flows => ({ mode: 'observed', source: 'hubble', state: 'read', window: 300, read: 10, narrowed: false, truncated: false, forwarded: 0, dropped: 0, rows, edges: [] });
+const flows = (rows: FlowRow[], over: Partial<Flows> = {}): Flows => ({ mode: 'observed', source: 'hubble', state: 'read', window: 0, live: true, read: 10, narrowed: false, truncated: false, forwarded: 0, dropped: 0, rows, edges: [], ...over });
 
-function stubFlows(): ReturnType<typeof vi.fn> {
+/** What Goldmane answers: a period, never live, whatever was asked. */
+const calico = (url: string): Partial<Flows> => ({ source: 'calico', live: false, window: Number(new URL(url, 'http://x').searchParams.get('window') ?? '300') || 300 });
+
+function stubFlows(source: 'hubble' | 'calico' = 'hubble'): ReturnType<typeof vi.fn> {
   const fetch = vi.fn((input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
     const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -54,7 +60,7 @@ function stubFlows(): ReturnType<typeof vi.fn> {
           row('jobs/batch-1', 'shop/api-0', 8080, 'DROPPED', 4),
           row('shop/api-0', 'payments/ledger-db-0', 5432, 'FORWARDED', 60),
           row('shop/web-1', 'shop/cart-0', 6379, 'FORWARDED', 999),
-        ]),
+        ], source === 'calico' ? calico(url) : { oldest: '2026-03-11T09:21:00Z' }),
       );
     }
     // The Flow UI buttons read their own list: left pending.
@@ -131,18 +137,46 @@ describe('the enlarged pod picture', () => {
     expect(inDialog('[data-pod-flow]').map((r) => r.getAttribute('data-verdict'))).toEqual(['FORWARDED']);
   });
 
-  it('shows the pod flows only, and reads them again over the period picked', async () => {
-    const fetch = stubFlows();
+  it('follows Hubble live, with no period, says since when, and reads again while open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = stubFlows('hubble');
     mount();
     fireEvent.click(document.querySelector('[data-enlarge]') as Element);
     await waitFor(() => expect(inDialog('[data-pod-flow]')).toHaveLength(3));
     expect(dialog()?.querySelector('[data-pod-flow-counts]')?.textContent).toBe('1804');
-    fireEvent.click(dialog()?.querySelector('[data-window="900"]') as Element);
-    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flow-counts]')?.textContent).toBe('9604'));
-    expect(fetch.mock.calls.map((c) => String(c[0]))).toEqual(expect.arrayContaining(['/x/kind/netinspect/flows?ns=shop', '/x/kind/netinspect/flows?ns=shop&window=900']));
+    expect(dialog()?.querySelector('[data-flow-windows]')).toBeNull();
+    expect(dialog()?.querySelector('[data-flow-live]')?.textContent).toContain('Live');
+    const since = dialog()?.querySelector('[data-pod-flows-since]');
+    expect(since?.textContent).toBe(`since ${formatClock('2026-03-11T09:21:00Z', { seconds: false })}`);
+    expect(since?.getAttribute('title')).toContain('2026');
+    const reads = () => fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/x/kind/netinspect/flows'));
+    expect(reads()).toEqual(['/x/kind/netinspect/flows?ns=shop&window=live']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1]).toBe('/x/kind/netinspect/flows?ns=shop&window=live');
     const first = inDialog('[data-pod-flow]')[0] as Element;
     fireEvent.click(first);
     expect(first.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('keeps the periods for Calico, which holds an hour, and reads them again over the period picked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = stubFlows('calico');
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(inDialog('[data-pod-flow]')).toHaveLength(3));
+    expect(dialog()?.querySelector('[data-flow-live]')).toBeNull();
+    expect(dialog()?.querySelector('[data-pod-flows-since]')).toBeNull();
+    expect(dialog()?.querySelector('[data-window="300"]')?.getAttribute('aria-pressed')).toBe('true');
+    const reads = () => fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/x/kind/netinspect/flows'));
+    // The period it answered is pressed already: no second read for it, and none on a timer.
+    fireEvent.click(dialog()?.querySelector('[data-window="300"]') as Element);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(reads()).toEqual(['/x/kind/netinspect/flows?ns=shop&window=live']);
+    fireEvent.click(dialog()?.querySelector('[data-window="900"]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flow-counts]')?.textContent).toBe('9604'));
+    expect(dialog()?.querySelector('[data-window="900"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(reads()).toEqual(['/x/kind/netinspect/flows?ns=shop&window=live', '/x/kind/netinspect/flows?ns=shop&window=900']);
   });
 
   it("keeps a host-network pod's flows, which the flow source names by its node's address", async () => {

@@ -30,6 +30,7 @@ type testFlow struct {
 	reason                       int
 	reply                        bool
 	deniedBy                     string // "namespace/name"
+	at                           time.Time
 }
 
 func (t testFlow) encode() []byte {
@@ -48,7 +49,11 @@ func (t testFlow) encode() []byte {
 	var f []byte
 	var ts []byte
 	ts = protowire.AppendTag(ts, 1, protowire.VarintType)
-	ts = protowire.AppendVarint(ts, uint64(time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC).Unix()))
+	at := t.at
+	if at.IsZero() {
+		at = time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+	}
+	ts = protowire.AppendVarint(ts, uint64(at.Unix()))
 	f = protowire.AppendTag(f, 1, protowire.BytesType)
 	f = protowire.AppendBytes(f, ts)
 	f = protowire.AppendTag(f, 2, protowire.VarintType)
@@ -402,7 +407,7 @@ func TestFlowsTakeTheWindowAsked(t *testing.T) {
 		}
 	}
 	before := h.tunnels
-	for _, bad := range []string{"7", "-60", "1h", "86400"} {
+	for _, bad := range []string{"7", "-60", "1h", "86400", "Live", "live=1"} {
 		if w := serve(t, h, "/x/kind/netinspect/flows?window="+bad); w.Code != http.StatusBadRequest {
 			t.Errorf("window=%s: %d, want 400", bad, w.Code)
 		}
@@ -441,5 +446,53 @@ func TestRelayIsAskedForTheNamespaceRead(t *testing.T) {
 	flowsOf(t, h, "?ns=shop&window=3600")
 	if got := strings.Join(filters(1), ","); got != "2:shop/,4:shop/" {
 		t.Errorf("shop read filters %s, want shop only", got)
+	}
+}
+
+// Live asks Relay for what its buffers hold - its last flowCap flows, with no
+// since - and the answer says it is live and how far back the flows it read
+// reach: the oldest one the person may see, not one they may not.
+func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 3, 11, 9, m, 0, 0, time.UTC) }
+	fr := startRelay(t,
+		testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at(30)},
+		testFlow{srcNS: "secret", srcPod: "vault", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at(2)},
+		testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at(17)},
+		testFlow{srcNS: "shop", srcPod: "api", dstNS: "shop", dstPod: "web", port: 41000, verdict: 1, reply: true, at: at(9)},
+	)
+	h := withRelay(t, fr)
+	got := flowsOf(t, h, "?ns=shop&window=live")
+	if !got.Live || got.Window != 0 || got.State != flowsRead || got.Source != "hubble" {
+		t.Fatalf("live read: live %v, window %d, %s from %q", got.Live, got.Window, got.State, got.Source)
+	}
+	// The reply is a flow the buffers held and the person may see; the one
+	// from "secret", older still, is not.
+	if got.Oldest != "2026-03-11T09:09:00Z" {
+		t.Errorf("oldest %q, want 2026-03-11T09:09:00Z", got.Oldest)
+	}
+	fr.mu.Lock()
+	asked := fr.asked[0][5:]
+	fr.mu.Unlock()
+	var number uint64
+	since := false
+	each(asked, func(num protowire.Number, _ protowire.Type, _ []byte, n uint64) {
+		switch num {
+		case 1:
+			number = n
+		case 7:
+			since = true
+		}
+	})
+	if number != flowCap || since {
+		t.Errorf("live asked Relay for %d flows, since %v; want %d and no since", number, since, flowCap)
+	}
+	// A period still says how far back it asked, and is not live.
+	if got := flowsOf(t, h, "?ns=shop&window=900"); got.Live || got.Window != 900 || got.Oldest != "2026-03-11T09:09:00Z" {
+		t.Errorf("15 min read: live %v, window %d, oldest %q", got.Live, got.Window, got.Oldest)
+	}
+	// Nothing read, nothing to reach back to.
+	empty := withRelay(t, startRelay(t))
+	if got := flowsOf(t, empty, "?ns=shop&window=live"); got.State != flowsEmpty || !got.Live || got.Oldest != "" {
+		t.Errorf("empty live read: %s, live %v, oldest %q", got.State, got.Live, got.Oldest)
 	}
 }

@@ -158,13 +158,15 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 }
 
 // flowsHandler is `POST /flows?ns=&window=`: what Hubble saw, over the last
-// `window` seconds (one of flowWindows, five minutes when absent). The
+// `window` seconds (one of flowWindows, five minutes when absent), or, with
+// `window=live`, what its buffers hold (a source with history, Goldmane,
+// answers its five minutes). The
 // person's own listing is read first (readOrFail), so the flows are filtered
 // by what they may see before the tunnel to Relay is opened.
 func flowsHandler(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := windowOf(r); !ok {
-			writeProblem(w, http.StatusBadRequest, CodeBadRequest, "window is one of 60, 300, 900 and 3600 seconds.", nil)
+			writeProblem(w, http.StatusBadRequest, CodeBadRequest, "window is live, or one of 60, 300, 900 and 3600 seconds.", nil)
 			return
 		}
 		rd := readOrFail(w, r, h)

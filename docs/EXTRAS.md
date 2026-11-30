@@ -422,6 +422,10 @@ list, and says when that is part of the cluster.
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from
   "no flows seen". The rules (dashed) and the flows (solid) can each be hidden.
+  On a pod's enlarged view, the *Observed* panel follows Relay **live** rather
+  than over a period, since Hubble keeps no history beyond its per-node
+  buffers: it reads the last 2 000 flows they hold, again every five seconds
+  while the panel is open, and shows `since HH:MM`, the oldest flow read.
 - **Hubble UI and Whisker**, where they run, open through a port-forward. In
   the desktop on Windows and macOS they open in a KubeTower window of their
   own, which keeps no console session, stays on the tunnel's address (a
@@ -443,6 +447,9 @@ list, and says when that is part of the cluster.
   cluster or in a namespace where you may list pods. Goldmane names a group
   of pods (`web-6f9c4-*`), not a pod. Absent, refused (the Secret, the CA or
   the tunnel), a TLS failure, unreachable, and empty are each said apart.
+  Goldmane keeps an hour in memory (242 buckets of its `AGGREGATION_WINDOW`,
+  15 s by default), so a pod's *Observed* panel keeps its periods, 1 min to
+  1 h, for Calico.
 - **What Cilium rules are not evaluated**, and are drawn and answered as
   *not evaluated*, never as an allow or a deny: `toFQDNs`, `toServices`,
   `toGroups`, `toNodes`/`fromNodes`, `toRequires`/`fromRequires`, layer-7 rules

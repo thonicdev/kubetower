@@ -37,9 +37,9 @@ import (
 // `api/v1/observer/observer.proto` (Apache-2.0); nothing of those files is
 // copied.
 //
-// **Bounded**: at most flowCap flows, from the last flowWindow, within
-// flowDeadline, through one tunnel opened and closed inside the request;
-// nothing is kept between requests.
+// **Bounded**: at most flowCap flows, from the last flowWindow (or, live, the
+// last flowCap the buffers hold), within flowDeadline, through one tunnel
+// opened and closed inside the request; nothing is kept between requests.
 //
 // **Filtered for the person** before anything is shown: a flow is served
 // only when each of its ends is outside the cluster or in a namespace where
@@ -87,8 +87,15 @@ type Flows struct {
 	State  string `json:"state"`
 	// Detail says why for any state but read and empty.
 	Detail string `json:"detail,omitempty"`
-	// Window is how far back the flows go, in seconds.
+	// Window is how far back the flows go, in seconds; 0 when Live.
 	Window int `json:"window"`
+	// Live says the source was asked for what it holds now, not for a
+	// period: Hubble, whose buffers keep no history (`?window=live`).
+	Live bool `json:"live"`
+	// Oldest is the time of the oldest flow read whose every end the person
+	// may see, RFC 3339: how far back the answer reaches. Empty when none
+	// was read.
+	Oldest string `json:"oldest,omitempty"`
 	// Read is how many flows were read whose every end the person may see.
 	// Narrowed says flows with an end in a namespace the person may not list
 	// were left out: not how many, which would tell them how busy a namespace
@@ -206,16 +213,27 @@ func findRelay(r *http.Request, h extension.Host, cluster string) relay {
 }
 
 // flowWindows are the periods a read may ask for, as the metrics' span
-// buttons offer them. Beyond an hour Hubble's ring buffer and Goldmane's
-// aggregation hold little anyway, and the read is bounded by flowCap.
+// buttons offer them. Goldmane keeps an hour: 242 buckets of
+// AGGREGATION_WINDOW, 15 s by default (Calico's goldmane/pkg/goldmane
+// numBuckets, goldmane/pkg/daemon AggregationWindow).
 var flowWindows = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
 
+// liveWindow is `?window=live`: what the source holds now rather than a
+// period. Hubble keeps one ring buffer per node and no history, so a period
+// promises a reach its buffers may not have; live asks Relay for the last
+// flowCap flows they hold. A source that does keep history (feed.history)
+// reads its default period instead.
+const liveWindow time.Duration = 0
+
 // windowOf is the period `?window=` names, in seconds: flowWindow when it is
-// absent, and false when it names anything but one of flowWindows.
+// absent, liveWindow for "live", and false when it names anything else.
 func windowOf(r *http.Request) (time.Duration, bool) {
 	raw := r.URL.Query().Get("window")
 	if raw == "" {
 		return flowWindow, true
+	}
+	if raw == "live" {
+		return liveWindow, true
 	}
 	for _, w := range flowWindows {
 		if raw == strconv.Itoa(int(w/time.Second)) {
@@ -226,7 +244,8 @@ func windowOf(r *http.Request) (time.Duration, bool) {
 }
 
 // fetcher reads the flows through the tunnel at addr: at most flowCap, from
-// the last flowWindow, truncated when there may be more.
+// the window asked (or what the source holds, live), truncated when there
+// may be more.
 type fetcher func(ctx context.Context, addr string) ([]flow, bool, error)
 
 // feed is one source of observed traffic, found and ready to be dug to: the
@@ -236,16 +255,20 @@ type feed struct {
 	source, namespace, service string
 	port                       int
 	state, detail              string
+	// history says the source keeps the periods of flowWindows (Goldmane),
+	// so a live read is its default period rather than its buffers.
+	history bool
 	// prepare makes what the read needs from the person before any tunnel is
 	// dug: nothing for Hubble Relay's plaintext, a client certificate for
-	// Goldmane. It answers the fetcher, or the state that says why not.
-	prepare func(r *http.Request, h extension.Host, cluster string, allowed map[string]bool) (fetcher, string, string)
+	// Goldmane. It answers the fetcher for window, or the state that says why
+	// not.
+	prepare func(r *http.Request, h extension.Host, cluster string, allowed map[string]bool, window time.Duration) (fetcher, string, string)
 }
 
 // hubbleFeed is Hubble Relay as findRelay found it.
 func hubbleFeed(rl relay) feed {
 	return feed{source: "hubble", namespace: relayNamespace, service: relayService, port: rl.port, state: rl.state, detail: rl.detail,
-		prepare: func(r *http.Request, _ extension.Host, _ string, allowed map[string]bool) (fetcher, string, string) {
+		prepare: func(r *http.Request, _ extension.Host, _ string, allowed map[string]bool, window time.Duration) (fetcher, string, string) {
 			var whitelist []string
 			if ns := r.URL.Query().Get("ns"); ns != "" {
 				// One namespace's read asks Relay for that namespace only:
@@ -258,9 +281,14 @@ func hubbleFeed(rl relay) feed {
 				}
 				sort.Strings(whitelist)
 			}
-			window, _ := windowOf(r)
+			// Live names no since: Relay answers the last flowCap flows its
+			// buffers hold.
+			var since time.Time
+			if window != liveWindow {
+				since = time.Now().Add(-window)
+			}
 			return func(ctx context.Context, addr string) ([]flow, bool, error) {
-				return getFlows(ctx, addr, flowCap, time.Now().Add(-window), whitelist)
+				return getFlows(ctx, addr, flowCap, since, whitelist)
 			}, "", ""
 		}}
 }
@@ -289,8 +317,11 @@ func findFeed(r *http.Request, h extension.Host, cluster string) feed {
 // the person through rd, whose listing was made before this is called.
 func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace string) Flows {
 	window, _ := windowOf(r)
-	out := Flows{Mode: "observed", Window: int(window / time.Second), Rows: []FlowRow{}, Edges: []FlowEdge{}}
 	fd := findFeed(r, h, cluster)
+	if window == liveWindow && fd.history {
+		window = flowWindow
+	}
+	out := Flows{Mode: "observed", Window: int(window / time.Second), Live: window == liveWindow, Rows: []FlowRow{}, Edges: []FlowEdge{}}
 	if fd.state != "" {
 		if fd.state != flowsAbsent {
 			out.Source = fd.source
@@ -317,7 +348,7 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 	}
 	// What the read needs from the person is read before the tunnel: a
 	// refusal costs no tunnel.
-	fetch, state, detail := fd.prepare(r, h, cluster, allowed)
+	fetch, state, detail := fd.prepare(r, h, cluster, allowed, window)
 	if state != "" {
 		out.State, out.Detail = state, detail
 		return out
@@ -367,6 +398,7 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 	edges := map[[2]string]*FlowEdge{}
 	edgePorts := map[[2]string]map[string]bool{}
 	edgeDenied := map[[2]string]map[string]bool{}
+	var oldest time.Time
 	for i := range flows {
 		f := &flows[i]
 		if (f.srcNS != "" && !allowed[f.srcNS]) || (f.dstNS != "" && !allowed[f.dstNS]) {
@@ -375,6 +407,9 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 		}
 		w := max(f.count, 1)
 		out.Read += w
+		if !f.time.IsZero() && (oldest.IsZero() || f.time.Before(oldest)) {
+			oldest = f.time
+		}
 		if f.reply {
 			continue
 		}
@@ -442,6 +477,9 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 				edgeDenied[ek][p] = true
 			}
 		}
+	}
+	if !oldest.IsZero() {
+		out.Oldest = oldest.UTC().Format(time.RFC3339)
 	}
 	for _, row := range rows {
 		out.Rows = append(out.Rows, *row)
@@ -515,8 +553,9 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 
 // getFlows calls observer.Observer/GetFlows on addr (a plaintext HTTP/2
 // listener, Hubble Relay's default) and reads at most limit flows since the
-// given time; truncated says the limit was reached. namespaces, when not
-// empty, asks Relay for flows touching them only.
+// given time, or, with a zero since, the last limit flows the buffers hold;
+// truncated says the limit was reached. namespaces, when not empty, asks
+// Relay for flows touching them only.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, bool, error) {
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -596,9 +635,10 @@ func grpcFrame(msg []byte) []byte {
 	return append(out, msg...)
 }
 
-// flowsRequest is a GetFlowsRequest: number (1), since (7), and one
-// whitelist FlowFilter (6) per namespace and side, source_pod (2) or
-// destination_pod (4) set to "<namespace>/", a prefix.
+// flowsRequest is a GetFlowsRequest: number (1), since (7) unless since is
+// zero, and one whitelist FlowFilter (6) per namespace and side, source_pod
+// (2) or destination_pod (4) set to "<namespace>/", a prefix. With no since,
+// Relay answers the most recent `number` flows (observer.proto, `number`).
 func flowsRequest(number uint64, since time.Time, namespaces []string) []byte {
 	var b []byte
 	b = protowire.AppendTag(b, 1, protowire.VarintType)
@@ -611,6 +651,9 @@ func flowsRequest(number uint64, since time.Time, namespaces []string) []byte {
 			b = protowire.AppendTag(b, 6, protowire.BytesType)
 			b = protowire.AppendBytes(b, filter)
 		}
+	}
+	if since.IsZero() {
+		return b
 	}
 	var ts []byte
 	ts = protowire.AppendTag(ts, 1, protowire.VarintType)

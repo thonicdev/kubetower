@@ -491,8 +491,12 @@ export interface Flows {
   source: 'hubble' | 'calico' | '';
   state: FlowsState;
   detail?: string;
-  /** Seconds back from now. */
+  /** Seconds back from now; 0 when `live`. */
   window: number;
+  /** The source was read for what it holds now, not over a period: Hubble, whose buffers keep no history. */
+  live: boolean;
+  /** The oldest flow read, RFC 3339: how far back the answer reaches. Absent when none was read. */
+  oldest?: string;
   read: number;
   /** Flows with an end in a namespace the person may not list were left out. */
   narrowed: boolean;
@@ -509,7 +513,17 @@ export const FLOW_WINDOWS: readonly number[] = [60, 300, 900, 3600];
 /** The period asked when none is named: the server's own default. */
 export const DEFAULT_FLOW_WINDOW = 300;
 
-export function flowsPath(cluster: string, ns: string, window = DEFAULT_FLOW_WINDOW): string {
+/**
+ * A period in seconds, or `live`: what the source holds now. Hubble answers
+ * `live` from its buffers; a source that keeps history (Goldmane) answers its
+ * default period, and says so with `live: false`.
+ */
+export type FlowWindow = number | 'live';
+
+/** How often a live read is asked again while it is on screen. */
+export const LIVE_FLOWS_EVERY_MS = 5_000;
+
+export function flowsPath(cluster: string, ns: string, window: FlowWindow = DEFAULT_FLOW_WINDOW): string {
   const query = new URLSearchParams();
   if (ns !== '') query.set('ns', ns);
   if (window !== DEFAULT_FLOW_WINDOW) query.set('window', String(window));
@@ -517,7 +531,7 @@ export function flowsPath(cluster: string, ns: string, window = DEFAULT_FLOW_WIN
   return tail === '' ? `${base(cluster)}flows` : `${base(cluster)}flows?${tail}`;
 }
 
-export async function getFlows(cluster: string, ns: string, signal?: AbortSignal, window = DEFAULT_FLOW_WINDOW): Promise<Flows> {
+export async function getFlows(cluster: string, ns: string, signal?: AbortSignal, window: FlowWindow = DEFAULT_FLOW_WINDOW): Promise<Flows> {
   let body: Flows;
   try {
     body = await request<Flows>(flowsPath(cluster, ns, window), signal === undefined ? { method: 'POST' } : { method: 'POST', signal });
@@ -531,10 +545,12 @@ export async function getFlows(cluster: string, ns: string, signal?: AbortSignal
 }
 
 /**
- * Observed traffic: one read when the page opens and on "Check again",
- * never on an interval - each read opens a tunnel to the flow source.
+ * Observed traffic: one read when the page opens and on "Check again" - each
+ * read opens a tunnel to the flow source. The one exception is a live read
+ * on screen (the pod's Observed panel), asked again every
+ * LIVE_FLOWS_EVERY_MS while it says `live`.
  */
-export const flowsQuery = (cluster: string, ns: string, window = DEFAULT_FLOW_WINDOW) =>
+export const flowsQuery = (cluster: string, ns: string, window: FlowWindow = DEFAULT_FLOW_WINDOW) =>
   queryOptions({
     queryKey: [KEY, cluster, 'flows', ns, window],
     queryFn: ({ signal }) => getFlows(cluster, ns, signal, window),
