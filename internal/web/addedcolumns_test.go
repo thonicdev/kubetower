@@ -67,7 +67,7 @@ func fictionalDeployment(name string, env bool, probes ...bool) appsv1.Deploymen
 		containers = append(containers, container)
 	}
 	return appsv1.Deployment{
-		TypeMeta:   metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"},
+		TypeMeta: metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"},
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: "shop",
 			Annotations:   map[string]string{lastApplied: `{"kind":"Deployment","note":"last-applied-marker"}`},
@@ -102,7 +102,7 @@ func (c *recordingCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					// What `kubectl apply` leaves: the whole object again, its data
 					// included, and an annotation holding a credential.
 					Annotations: map[string]string{
-						lastApplied: `{"apiVersion":"v1","data":{"password":"` + secretB64 + `"},"kind":"Secret"}`,
+						lastApplied:         `{"apiVersion":"v1","data":{"password":"` + secretB64 + `"},"kind":"Secret"}`,
 						"example.com/token": secretToken,
 					},
 					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubectl-client-side-apply", Operation: "Update"}},
@@ -397,7 +397,6 @@ func TestTheFieldTreeIsTheUnionOfTheObjectsWithNoValue(t *testing.T) {
 		}
 	}
 }
-
 
 // leaks says an answer carries a value of the fictional Secret: its data, in
 // base64 or in clear, or its token annotation.
