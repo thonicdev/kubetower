@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Usage is what one pod or node is using at this moment.
@@ -115,7 +114,8 @@ func (m *Metrics) PodUsage(ctx context.Context, name, namespace string) (map[str
 // Prometheus, it is node-exporter's MemTotal - MemAvailable where node-exporter
 // covers the node - what the node has in use, the kubelet, the runtime and the
 // system included - and the sum of its containers' working set only where it
-// does not, a floor (#256). MemoryFrom says which.
+// does not, a floor (#256). MemoryFrom says which. Only nodes the containers
+// have a row for are answered: one cadvisor says nothing of would read 0m.
 func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage, error) {
 	usage, err := m.usage(ctx, name, metricsAPIPath+"/nodes", "", nodeKinded)
 	if err != nil {
@@ -135,7 +135,7 @@ func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage,
 		return usage, nil
 	}
 	resolved, _ := m.clusters.Resolve(name)
-	exporter, err := m.nodeExporterMemory(ctx, resolved)
+	exporter, err := m.nodeExporterMemory(ctx, resolved, usage)
 	if err != nil {
 		// The containers' sum stands, and says so on every node: node-exporter
 		// is a refinement, and a list refreshing every few seconds would log
@@ -143,12 +143,7 @@ func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage,
 		return usage, nil
 	}
 	for node, bytes := range exporter {
-		u, ok := usage[node]
-		if !ok {
-			// A node cadvisor said nothing of has no CPU figure: its row
-			// would read 0m. Leave it out, as before.
-			continue
-		}
+		u := usage[node]
 		u.MemoryBytes, u.MemoryFrom = bytes, MemoryFromNodeExporter
 		usage[node] = u
 	}
@@ -162,13 +157,19 @@ func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage,
 const (
 	queryExporterMemory = `avg by (instance) (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)`
 	queryExporterNames  = `max by (instance, nodename) (node_uname_info)`
+	// kube-state-metrics' node addresses: the join for an exporter whose
+	// node_uname_info is not scraped. Read from Prometheus rather than the
+	// cluster, which would be a read outside the person's review.
+	queryNodeAddresses = `max by (node, internal_ip) (kube_node_info)`
 )
 
 // nodeExporterMemory is node-exporter's memory in use per node, keyed by the
-// node's name. An instance is a node by node_uname_info's nodename, or else
-// by its host - the instance without its port - when that is a node's name or
-// one of its addresses. An instance that is no node is left out.
-func (m *Metrics) nodeExporterMemory(ctx context.Context, name string) (map[string]int64, error) {
+// node's name, for the nodes known (the containers' rows). An instance is a
+// node by node_uname_info's nodename, or else by its host - the instance
+// without its port - when that is a known node's name or, by
+// kube_node_info, its internal address. An instance that is no known node is
+// left out.
+func (m *Metrics) nodeExporterMemory(ctx context.Context, name string, known map[string]Usage) (map[string]int64, error) {
 	session, release, err := m.acquire(ctx, name)
 	if err != nil {
 		return nil, err
@@ -196,18 +197,26 @@ func (m *Metrics) nodeExporterMemory(ctx context.Context, name string) (map[stri
 			}
 		}
 	}
-	nodes := m.nodeNames(ctx, name)
-	out := map[string]int64{}
-	for instance, value := range used {
-		node := ""
-		if n := named[instance]; n != "" {
-			// A nodename the node list does not know (the list refused, a
-			// short name) is kept as it is: NodeUsage keeps only the nodes it
-			// has a row for.
-			if node = nodes[n]; node == "" {
-				node = n
+	nodes := map[string]string{}
+	for node := range known {
+		nodes[node] = node
+	}
+	if raw, err := session.Query(ctx, queryNodeAddresses); err == nil {
+		var parsed promSeries
+		if json.Unmarshal(raw, &parsed) == nil {
+			for _, series := range parsed.Data.Result {
+				node, ip := series.Metric["node"], series.Metric["internal_ip"]
+				if _, ok := known[node]; ok && ip != "" {
+					if _, taken := nodes[ip]; !taken {
+						nodes[ip] = node
+					}
+				}
 			}
 		}
+	}
+	out := map[string]int64{}
+	for instance, value := range used {
+		node := nodes[named[instance]]
 		if node == "" {
 			node = nodes[instanceHost(instance)]
 		}
@@ -217,32 +226,6 @@ func (m *Metrics) nodeExporterMemory(ctx context.Context, name string) (map[stri
 		out[node] = int64(value)
 	}
 	return out, nil
-}
-
-// nodeNames maps each node's name and each of its addresses to its name. A
-// list that cannot be read maps nothing: no instance is then a node, and the
-// containers' sum stands.
-func (m *Metrics) nodeNames(ctx context.Context, name string) map[string]string {
-	out := map[string]string{}
-	client, err := m.clusters.Client(name)
-	if err != nil {
-		return out
-	}
-	list, err := client.Clients.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return out
-	}
-	for _, node := range list.Items {
-		out[node.Name] = node.Name
-		for _, address := range node.Status.Addresses {
-			if address.Address != "" {
-				if _, taken := out[address.Address]; !taken {
-					out[address.Address] = node.Name
-				}
-			}
-		}
-	}
-	return out
 }
 
 // instanceHost is an instance label without its port: `10.0.1.2:9100` and

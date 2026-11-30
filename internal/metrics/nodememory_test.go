@@ -7,10 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // A node's memory through Prometheus (#256): node-exporter's MemTotal -
@@ -70,22 +66,24 @@ var cadvisor = [][2]string{
 		`{"metric":{"node":"node-c"},"value":[1755400000,"1073741824"]}`)},
 }
 
-func nodeAt(name string, addresses ...string) *corev1.Node {
-	n := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	for _, a := range addresses {
-		n.Status.Addresses = append(n.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: a})
+// kubeNodeInfo is kube-state-metrics' kube_node_info for each node=ip pair.
+func kubeNodeInfo(pairs ...string) [2]string {
+	var series []string
+	for _, pair := range pairs {
+		node, ip, _ := strings.Cut(pair, "=")
+		series = append(series, `{"metric":{"node":"`+node+`","internal_ip":"`+ip+`"},"value":[1755400000,"1"]}`)
 	}
-	return n
+	return [2]string{"kube_node_info", vector(series...)}
 }
 
 // nodeUsageThroughProm reads NodeUsage with no metrics-server, Prometheus
-// answering answers after cadvisor's.
-func nodeUsageThroughProm(t *testing.T, answers [][2]string, objects ...runtime.Object) (map[string]Usage, *exporterProm) {
+// answering answers after cadvisor's. No Node object is in the cluster: the
+// join is Prometheus's own, never a read of the cluster.
+func nodeUsageThroughProm(t *testing.T, answers [][2]string) (map[string]Usage, *exporterProm) {
 	t.Helper()
 	prom := &exporterProm{answers: append(append([][2]string{}, answers...), cadvisor...)}
 	server := prom.start(t)
-	objects = append(objects, promService("monitoring", "prometheus", map[string]string{"app": "prometheus"}, "web", 9090))
-	h := newHarness(t, objects...)
+	h := newHarness(t, promService("monitoring", "prometheus", map[string]string{"app": "prometheus"}, "web", 9090))
 	h.tunnels.addr = strings.TrimPrefix(server.URL, "http://")
 	usage, err := h.metrics.NodeUsage(context.Background(), testCluster)
 	if err != nil {
@@ -114,13 +112,15 @@ func TestANodesMemoryIsNodeExportersJoinedByUnameAndTheContainersWhereItIsNot(t 
 			`{"metric":{"instance":"10.0.0.2:9100"},"value":[1755400000,"4294967296"]}`,
 			// An exporter on no node of this cluster: left out.
 			`{"metric":{"instance":"10.9.9.9:9100"},"value":[1755400000,"9663676416"]}`,
-			// node-d is listed, but cadvisor has no row for it: no row is
-			// made for it, which would read 0m of CPU.
+			// node-d is in kube_node_info, but cadvisor has no row for it:
+			// no row is made for it, which would read 0m of CPU.
 			`{"metric":{"instance":"10.0.0.4:9100"},"value":[1755400000,"2147483648"]}`)},
 		{"node_uname_info", vector(
 			`{"metric":{"instance":"10.0.0.1:9100","nodename":"node-a"},"value":[1755400000,"1"]}`,
-			`{"metric":{"instance":"10.0.0.2:9100","nodename":"node-b"},"value":[1755400000,"1"]}`)},
-	}, nodeAt("node-a", "10.0.0.1"), nodeAt("node-b", "10.0.0.2"), nodeAt("node-c", "10.0.0.3"), nodeAt("node-d", "10.0.0.4"))
+			`{"metric":{"instance":"10.0.0.2:9100","nodename":"node-b"},"value":[1755400000,"1"]}`,
+			`{"metric":{"instance":"10.0.0.4:9100","nodename":"node-d"},"value":[1755400000,"1"]}`)},
+		kubeNodeInfo("node-d=10.0.0.4"),
+	})
 	wantMemory(t, usage, "node-a", 6*gib, MemoryFromNodeExporter)
 	wantMemory(t, usage, "node-b", 4*gib, MemoryFromNodeExporter)
 	// node-c runs no exporter: its containers' sum, said as such.
@@ -136,15 +136,16 @@ func TestANodesMemoryIsNodeExportersJoinedByUnameAndTheContainersWhereItIsNot(t 
 	}
 }
 
-// Without node_uname_info, an instance is a node by its host: an address of
-// the node's, or the node's name, with the port stripped (IPv6 too).
+// Without node_uname_info, an instance is a node by its host, the port
+// stripped (IPv6 too): its internal address by kube_node_info, or its name.
 func TestWithoutUnameAnInstanceIsANodeByItsAddressOrName(t *testing.T) {
 	usage, _ := nodeUsageThroughProm(t, [][2]string{
 		{"node_memory_MemTotal_bytes", vector(
 			`{"metric":{"instance":"10.0.0.1:9100"},"value":[1755400000,"6442450944"]}`,
 			`{"metric":{"instance":"node-b:9100"},"value":[1755400000,"4294967296"]}`,
 			`{"metric":{"instance":"[fd00::3]:9100"},"value":[1755400000,"3221225472"]}`)},
-	}, nodeAt("node-a", "10.0.0.1"), nodeAt("node-b", "10.0.0.2"), nodeAt("node-c", "fd00::3"))
+		kubeNodeInfo("node-a=10.0.0.1", "node-b=10.0.0.2", "node-c=fd00::3"),
+	})
 	wantMemory(t, usage, "node-a", 6*gib, MemoryFromNodeExporter)
 	wantMemory(t, usage, "node-b", 4*gib, MemoryFromNodeExporter)
 	wantMemory(t, usage, "node-c", 3*gib, MemoryFromNodeExporter)
@@ -153,7 +154,7 @@ func TestWithoutUnameAnInstanceIsANodeByItsAddressOrName(t *testing.T) {
 // No node-exporter at all, or one without MemAvailable (the subtraction then
 // has no series): every node keeps its containers' sum, never 100 %.
 func TestWithoutNodeExporterEveryNodeKeepsItsContainersSum(t *testing.T) {
-	usage, prom := nodeUsageThroughProm(t, nil, nodeAt("node-a", "10.0.0.1"), nodeAt("node-b", "10.0.0.2"), nodeAt("node-c", "10.0.0.3"))
+	usage, prom := nodeUsageThroughProm(t, [][2]string{kubeNodeInfo("node-a=10.0.0.1", "node-b=10.0.0.2", "node-c=10.0.0.3")})
 	for _, n := range []string{"node-a", "node-b", "node-c"} {
 		wantMemory(t, usage, n, gib, MemoryFromContainers)
 	}
@@ -168,9 +169,9 @@ func TestWithoutNodeExporterEveryNodeKeepsItsContainersSum(t *testing.T) {
 	}
 }
 
-// No node listed (the list empty or refused): an instance is a node only by
-// node_uname_info's nodename, kept when the containers have a row for it.
-func TestWithNoNodeListedUnameStillNamesTheNode(t *testing.T) {
+// Without kube_node_info, an instance named by an address only is no known
+// node: its node keeps the containers' sum. node_uname_info still names one.
+func TestWithoutKubeNodeInfoAnAddressNamesNoNode(t *testing.T) {
 	usage, _ := nodeUsageThroughProm(t, [][2]string{
 		{"node_memory_MemTotal_bytes", vector(
 			`{"metric":{"instance":"10.0.0.1:9100"},"value":[1755400000,"6442450944"]}`,
@@ -187,7 +188,7 @@ func TestWithNoNodeListedUnameStillNamesTheNode(t *testing.T) {
 func TestMetricsServerKeepsPriorityOverNodeExporter(t *testing.T) {
 	prom := &exporterProm{answers: cadvisor}
 	server := prom.start(t)
-	h := newHarness(t, promService("monitoring", "prometheus", map[string]string{"app": "prometheus"}, "web", 9090), nodeAt("ip-10-0-1-2", "10.0.1.2"))
+	h := newHarness(t, promService("monitoring", "prometheus", map[string]string{"app": "prometheus"}, "web", 9090))
 	h.tunnels.addr = strings.TrimPrefix(server.URL, "http://")
 	h.answer(rawAnswers{metricsAPIPath + "/nodes": {body: []byte(nodeUsageJSON)}})
 	usage, err := h.metrics.NodeUsage(context.Background(), testCluster)
