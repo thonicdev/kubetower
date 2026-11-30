@@ -23,6 +23,12 @@ dialog draws it first, as a New extra line.
 - **golang.org/x/crypto 0.59.0.** The cryptography module moves past
   GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
   `openpgp` package, which KubeTower does not use (#201).
+- **Postgres tables of a cluster whose database is not `app`.** The Postgres
+  (CNPG) page opens the database the cluster's bootstrap made (`initdb`,
+  `recovery` or `pg_basebackup`), and reads the Secret that bootstrap names
+  whichever method it is. A cluster bootstrapped with its own database and a
+  Secret holding only a username and a password no longer answers that there
+  is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
