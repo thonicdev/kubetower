@@ -54,6 +54,15 @@ func nodeCPU(usage *Usage, allocatable int64) Cell {
 	return withGauge(cell, usage.CPUMillicores, allocatable)
 }
 
+// memorySource names what a node's memory figure is, on hover (#256): the
+// keys are metrics.MemoryFrom*, spelt here since resources does not import
+// metrics.
+var memorySource = map[string]string{
+	"metrics-server": "metrics-server",
+	"node-exporter":  "node-exporter: MemTotal - MemAvailable",
+	"containers":     "containers' working set: a floor",
+}
+
 func nodeMemory(usage *Usage, allocatable int64) Cell {
 	cell := memoryCell(usage)
 	if !measured(usage) {
@@ -61,6 +70,12 @@ func nodeMemory(usage *Usage, allocatable int64) Cell {
 	}
 	if allocatable > 0 {
 		cell.Hint = BytesFraction(float64(usage.MemoryBytes), allocatable) + " allocatable"
+	}
+	if from := memorySource[usage.MemoryFrom]; from != "" {
+		if cell.Hint != "" {
+			cell.Hint += "\n"
+		}
+		cell.Hint += from
 	}
 	return withGauge(cell, usage.MemoryBytes, allocatable)
 }

@@ -16,10 +16,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Usage is what one pod or node is using at this moment.
@@ -30,7 +32,18 @@ type Usage struct {
 	// From is KindMetricsServer or KindPrometheus, which do not measure quite
 	// the same thing.
 	From string `json:"from"`
+	// MemoryFrom says, for a node, what MemoryBytes is: MemoryFromMetricsServer,
+	// MemoryFromNodeExporter (the node's own figure) or MemoryFromContainers
+	// (the sum of its containers' working set, a floor). Empty for a pod.
+	MemoryFrom string `json:"memoryFrom,omitempty"`
 }
+
+// What a node's memory was read from, in order of preference (#256).
+const (
+	MemoryFromMetricsServer = "metrics-server"
+	MemoryFromNodeExporter  = "node-exporter"
+	MemoryFromContainers    = "containers"
+)
 
 // ErrNoMetrics is the answer to "what is this using?" on a cluster that has no
 // metrics backend installed. It is an absence, not a failure: test for it with
@@ -97,8 +110,169 @@ func (m *Metrics) PodUsage(ctx context.Context, name, namespace string) (map[str
 }
 
 // NodeUsage reports what every node is using.
+//
+// A node's memory is metrics-server's where it answers. Otherwise, through
+// Prometheus, it is node-exporter's MemTotal - MemAvailable where node-exporter
+// covers the node - what the node has in use, the kubelet, the runtime and the
+// system included - and the sum of its containers' working set only where it
+// does not, a floor (#256). MemoryFrom says which.
 func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage, error) {
-	return m.usage(ctx, name, metricsAPIPath+"/nodes", "", nodeKinded)
+	usage, err := m.usage(ctx, name, metricsAPIPath+"/nodes", "", nodeKinded)
+	if err != nil {
+		return nil, err
+	}
+	prom := false
+	for key, u := range usage {
+		if u.From == KindPrometheus {
+			prom = true
+			u.MemoryFrom = MemoryFromContainers
+		} else {
+			u.MemoryFrom = MemoryFromMetricsServer
+		}
+		usage[key] = u
+	}
+	if !prom {
+		return usage, nil
+	}
+	resolved, _ := m.clusters.Resolve(name)
+	exporter, err := m.nodeExporterMemory(ctx, resolved)
+	if err != nil {
+		// The containers' sum stands, and says so on every node: node-exporter
+		// is a refinement, and a list refreshing every few seconds would log
+		// the same line each time.
+		return usage, nil
+	}
+	for node, bytes := range exporter {
+		u, ok := usage[node]
+		if !ok {
+			// A node cadvisor said nothing of has no CPU figure: its row
+			// would read 0m. Leave it out, as before.
+			continue
+		}
+		u.MemoryBytes, u.MemoryFrom = bytes, MemoryFromNodeExporter
+		usage[node] = u
+	}
+	return usage, nil
+}
+
+// The node-exporter queries (#256). Each is averaged by instance, so two
+// scrapes of one exporter (two Prometheus jobs over it) count once. A node
+// without MemAvailable (an old kernel, a filtered exporter) has no series in
+// the first, and keeps its containers' sum rather than a figure of 100 %.
+const (
+	queryExporterMemory = `avg by (instance) (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)`
+	queryExporterNames  = `max by (instance, nodename) (node_uname_info)`
+)
+
+// nodeExporterMemory is node-exporter's memory in use per node, keyed by the
+// node's name. An instance is a node by node_uname_info's nodename, or else
+// by its host - the instance without its port - when that is a node's name or
+// one of its addresses. An instance that is no node is left out.
+func (m *Metrics) nodeExporterMemory(ctx context.Context, name string) (map[string]int64, error) {
+	session, release, err := m.acquire(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	memory, err := session.Query(ctx, queryExporterMemory)
+	if err != nil {
+		return nil, err
+	}
+	used, err := seriesBy(memory, "instance")
+	if err != nil {
+		return nil, err
+	}
+	if len(used) == 0 {
+		return nil, nil
+	}
+	named := map[string]string{}
+	if raw, err := session.Query(ctx, queryExporterNames); err == nil {
+		var parsed promSeries
+		if json.Unmarshal(raw, &parsed) == nil {
+			for _, series := range parsed.Data.Result {
+				if i, n := series.Metric["instance"], series.Metric["nodename"]; i != "" && n != "" {
+					named[i] = n
+				}
+			}
+		}
+	}
+	nodes := m.nodeNames(ctx, name)
+	out := map[string]int64{}
+	for instance, value := range used {
+		node := ""
+		if n := named[instance]; n != "" {
+			// A nodename the node list does not know (the list refused, a
+			// short name) is kept as it is: NodeUsage keeps only the nodes it
+			// has a row for.
+			if node = nodes[n]; node == "" {
+				node = n
+			}
+		}
+		if node == "" {
+			node = nodes[instanceHost(instance)]
+		}
+		if node == "" || value <= 0 {
+			continue
+		}
+		out[node] = int64(value)
+	}
+	return out, nil
+}
+
+// nodeNames maps each node's name and each of its addresses to its name. A
+// list that cannot be read maps nothing: no instance is then a node, and the
+// containers' sum stands.
+func (m *Metrics) nodeNames(ctx context.Context, name string) map[string]string {
+	out := map[string]string{}
+	client, err := m.clusters.Client(name)
+	if err != nil {
+		return out
+	}
+	list, err := client.Clients.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return out
+	}
+	for _, node := range list.Items {
+		out[node.Name] = node.Name
+		for _, address := range node.Status.Addresses {
+			if address.Address != "" {
+				if _, taken := out[address.Address]; !taken {
+					out[address.Address] = node.Name
+				}
+			}
+		}
+	}
+	return out
+}
+
+// instanceHost is an instance label without its port: `10.0.1.2:9100` and
+// `[fd00::2]:9100` give the address, a bare host stays as it is.
+func instanceHost(instance string) string {
+	if host, _, err := net.SplitHostPort(instance); err == nil {
+		return host
+	}
+	return instance
+}
+
+// seriesBy reads an instant query's answer as one value per label value.
+func seriesBy(raw []byte, label string) (map[string]float64, error) {
+	var parsed promSeries
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("Prometheus answered with something unreadable: %w", err)
+	}
+	if parsed.Status != "success" {
+		return nil, fmt.Errorf("Prometheus rejected the query: %s", parsed.Error)
+	}
+	out := map[string]float64{}
+	for _, series := range parsed.Data.Result {
+		key := series.Metric[label]
+		value, ok := sampleValue(series.Value)
+		if key == "" || !ok {
+			continue
+		}
+		out[key] = value
+	}
+	return out, nil
 }
 
 // kinded is what differs between the pod and node cases, so the flow
