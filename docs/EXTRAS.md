@@ -419,7 +419,9 @@ list, and says when that is part of the cluster.
   dropping one, and a *Flows* table. The flows are read through the console's
   own tunnel to Relay (`observer.Observer/GetFlows`), at most 2 000 per read:
   when the period held more, the newest 2 000 of it, marked as cut. Within
-  ten seconds, nothing kept between reads, and shown only when both
+  ten seconds: a node too slow to answer in them leaves what was read, the
+  *Observed* count in orange, the reason on hover. Nothing is kept between
+  reads, and flows are shown only when both
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from
   "no flows seen". The rules (dashed) and the flows (solid) can each be hidden.

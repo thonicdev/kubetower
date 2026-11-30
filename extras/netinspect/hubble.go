@@ -596,6 +596,9 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		},
 	}
 	defer transport.CloseIdleConnections()
+	if limit < 1 {
+		return nil, false, fmt.Errorf("a read of %d flows", limit)
+	}
 	type node struct {
 		read int
 		// reached says the node answered a flow older than since: its answer
@@ -633,14 +636,24 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 			}
 			return true
 		})
-	if err != nil && (newest.Len() == 0 || !errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+	// Partial only when the deadline is what ended the stream: a reset, an
+	// oversized message or a gRPC error arriving as the deadline passes is a
+	// failure, not a cut.
+	if err != nil && (newest.Len() == 0 || !errors.Is(err, context.DeadlineExceeded)) {
 		return nil, false, err
 	}
 	out := append([]flow(nil), *newest...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
 	truncated := left
-	for _, n := range nodes {
-		if !since.IsZero() && n.read >= limit && !n.reached {
+	for name, n := range nodes {
+		if since.IsZero() || n.read < limit {
+			continue
+		}
+		// A node that answered the cap with every flow inside the period may
+		// hold older ones in it. Flows with no node_name (an older Hubble)
+		// share one bucket, where one node reaching back says nothing of the
+		// others: the cap reached there is enough.
+		if !n.reached || name == "" {
 			truncated = true
 		}
 	}

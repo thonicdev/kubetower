@@ -782,3 +782,58 @@ func TestAPeriodReadTheNodesCoverIsWholeAndBounded(t *testing.T) {
 		t.Errorf("few: read %d, truncated %v, err %v", len(got), truncated, err)
 	}
 }
+
+// A gRPC error after some flows (Grpc-Status 14, unavailable) fails the read,
+// live or over a period: only the deadline makes a read partial.
+func TestAnErrorMidStreamFailsTheReadRatherThanCuttingIt(t *testing.T) {
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{periodNode("web", 300, 100*time.Millisecond)}
+	fr.status = "14"
+	h := withRelay(t, fr)
+	for _, window := range []string{"live", "300"} {
+		if got := flowsOf(t, h, "?ns=shop&window="+window); got.State != flowsUnreachable || got.Partial {
+			t.Errorf("%s: %s, partial %v", window, got.State, got.Partial)
+		}
+	}
+}
+
+// The period's start is inclusive: a flow at since is in it, one a moment
+// before is not.
+func TestThePeriodStartsAtSince(t *testing.T) {
+	since := time.Now().Add(-time.Minute).Truncate(time.Second)
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{{
+		{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: since.Add(-time.Millisecond)},
+		{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: since},
+	}}
+	got, _, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil)
+	if err != nil || len(got) != 1 || !got[0].time.Equal(since) {
+		t.Errorf("read %v, err %v; want the one flow at %s", got, err, since)
+	}
+}
+
+// A read of no flows is refused, not a panic.
+func TestAReadOfNoFlowsIsRefused(t *testing.T) {
+	fr := startRelay(t, testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1})
+	if _, _, err := getFlows(context.Background(), fr.addr(), 0, time.Now().Add(-time.Minute), nil); err == nil {
+		t.Error("a read of 0 flows was not refused")
+	}
+}
+
+// Without node_name, flows of every node share one bucket: one node reaching
+// past the start says nothing of another at the cap, so the cap reached there
+// is truncated.
+func TestWithoutNodeNamesTheCapReachedIsTruncated(t *testing.T) {
+	since := time.Now().Add(-5 * time.Minute)
+	busy := periodNode("web", flowCap, 100*time.Millisecond)
+	for i := range busy {
+		busy[i].node = ""
+	}
+	old := periodNode("cron", 2, 10*time.Minute)[:1]
+	old[0].node = ""
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{busy, old}
+	if got, truncated, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil); err != nil || !truncated || len(got) != flowCap {
+		t.Errorf("read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+}
