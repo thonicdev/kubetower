@@ -481,7 +481,7 @@ func TestAtOnceSettlesTheFolderBeforeInstalling(t *testing.T) {
 	}
 }
 
-// A folder found not writable is kept for the next start (#178, C37.5): it
+// A folder found not writable is kept for the next start (#178): it
 // says the manual phase again, with the folder, and the automatic update does
 // not download that release once more at every start. A person's download
 // clears it, and a release this build is not older than, or a folder gone,

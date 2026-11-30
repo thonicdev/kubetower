@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { Pending as Waiting, type Extension } from '@kubetower/ui';
 
 import { about } from './about';
+import { eventsCells } from './columns';
 import { KEY, OBJECT_KINDS } from './data';
 
 /**
@@ -13,7 +14,7 @@ import { KEY, OBJECT_KINDS } from './data';
  * with an entry in the menu, and, drawn by the core while this extension is on
  * for the cluster, its view in the Activity tab of a Pod, Deployment,
  * StatefulSet, DaemonSet, ReplicaSet and Job, in place of the core's event
- * lines. The Go routes answer JSON at
+ * lines, and an Events column on the same kinds' lists. The Go routes answer JSON at
  * `/x/{cluster}/events/…`, a different address (see the argocd extra's
  * extension.tsx for why the two must not coincide).
  */
@@ -33,4 +34,7 @@ export const events: Extension = {
   ],
   // The timeline and the causes narrowed to the object, in the Activity tab.
   activity: { kinds: OBJECT_KINDS, Component: lazy(() => import('./ActivityView')) },
+  // The Warnings of the hour on each row and what it owns, the latest change
+  // on hover: one read per list, hidden until ticked in Settings > Extra.
+  columns: [{ key: 'warnings', label: 'Events', kinds: OBJECT_KINDS, cells: eventsCells }],
 };

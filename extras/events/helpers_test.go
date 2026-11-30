@@ -39,9 +39,20 @@ type fakeHost struct {
 	// allowed narrows the person to these namespaces: an all-namespaces list
 	// comes back incomplete, with a Note.
 	allowed []string
-	queries []extension.ListQuery
+	// allowedFor narrows the person to these namespaces for one resource
+	// only: an all-namespaces list comes back incomplete, and a list in
+	// another namespace is refused.
+	allowedFor map[string][]string
+	queries    []extension.ListQuery
 	// eachCalls is how many items Each was called with, per resource.
 	eachCalls map[string]int
+	// hold, when set, keeps every List waiting until it is closed, so that
+	// requests made together are in flight together.
+	hold chan struct{}
+	// probeDelay holds every one-object namespaced read that long, and
+	// inFlight / maxInFlight count how many were held at once.
+	probeDelay            time.Duration
+	inFlight, maxInFlight int
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -95,7 +106,24 @@ func (h *fakeHost) matches(u *unstructured.Unstructured, selector string) bool {
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
 	h.mu.Lock()
 	h.queries = append(h.queries, q)
+	hold := h.hold
+	probe := h.probeDelay > 0 && q.Limit == 1 && q.Namespace != ""
+	if probe {
+		h.inFlight++
+		if h.inFlight > h.maxInFlight {
+			h.maxInFlight = h.inFlight
+		}
+	}
 	h.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	if probe {
+		time.Sleep(h.probeDelay)
+		h.mu.Lock()
+		h.inFlight--
+		h.mu.Unlock()
+	}
 	if h.denied[q.GVR.Resource] {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s", extension.ErrDenied, q.GVR.Resource)
 	}
@@ -106,7 +134,14 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 		h.t.Error("secrets were listed")
 		return extension.Page{}, extension.ErrSecretsNotListed
 	}
+	only, narrowed := h.allowedFor[q.GVR.Resource]
+	if narrowed && q.Namespace != "" && !contains(only, q.Namespace) {
+		return extension.Page{}, fmt.Errorf("%w: you may not list %s in %s", extension.ErrDenied, q.GVR.Resource, q.Namespace)
+	}
 	page := extension.Page{Complete: true}
+	if narrowed && q.Namespace == "" {
+		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
+	}
 	clusterScoped := q.GVR.Resource == "nodes"
 	if len(h.allowed) > 0 && q.Namespace == "" && !clusterScoped {
 		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
@@ -117,6 +152,9 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 			continue
 		}
 		if len(h.allowed) > 0 && u.GetNamespace() != "" && !contains(h.allowed, u.GetNamespace()) {
+			continue
+		}
+		if narrowed && !contains(only, u.GetNamespace()) {
 			continue
 		}
 		if !h.matches(u, q.FieldSelector) {
@@ -325,7 +363,7 @@ func serve(t *testing.T, e *Events, h extension.Host, path, cookie string) *http
 	}
 	req := httptest.NewRequest(http.MethodGet, "/x/kind/events"+path, nil)
 	if cookie != "" {
-		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: cookie})
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

@@ -128,6 +128,14 @@ func (h host) DNSWindow(r *http.Request, name string, span extension.DNSSpan) (e
 	}
 	out := publicDNS(read)
 	out.Namespace = namespace
+	if read.State != metrics.WindowRead {
+		// No figures, but the pods are known: named, unscraped.
+		out.Pods = make([]extension.DNSPod, 0, len(pods))
+		for _, p := range pods {
+			out.Pods = append(out.Pods, extension.DNSPod{Pod: p.Name, Node: p.Spec.NodeName, IP: p.Status.PodIP})
+		}
+		sort.Slice(out.Pods, func(i, j int) bool { return out.Pods[i].Pod < out.Pods[j].Pod })
+	}
 	if others > 0 && read.State == metrics.WindowRead {
 		out.Partial = joinNotes(out.Partial, fmt.Sprintf("%d other namespaces hold CoreDNS pods and were not read", others))
 	}
@@ -172,5 +180,12 @@ func publicDNS(read metrics.DNSRead) extension.DNS {
 	for i, u := range read.Upstreams {
 		out.Upstreams[i] = extension.DNSUpstream(u)
 	}
+	if len(read.Zones) > 0 {
+		out.Zones = make([]extension.DNSZone, len(read.Zones))
+		for i, z := range read.Zones {
+			out.Zones[i] = extension.DNSZone(z)
+		}
+	}
+	out.ZonesLeftOut, out.ZonesFailed = read.ZonesLeftOut, read.ZonesFailed
 	return out
 }

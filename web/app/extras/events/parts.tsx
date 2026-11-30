@@ -57,10 +57,11 @@ const select = `rounded-md border border-line bg-panel px-2 py-1 text-xs ${focus
 /**
  * The end of a name that tells it from its siblings: a pod's ReplicaSet and pod
  * hashes (`-7f9c6d8b5-x2k9q`), else its last ten characters. None for a name
- * short enough to need no cut in the middle.
+ * short enough to need no cut in the middle, nor for a dotted name whose first
+ * DNS label is kept instead (`headOf`).
  */
 export function tailOf(name: string): string {
-  if (name.length <= 24) return '';
+  if (name.length <= 24 || headOf(name) !== '') return '';
   const parts = name.split('-');
   if (parts.length >= 3) {
     const hashes = `-${parts.slice(-2).join('-')}`;
@@ -69,17 +70,48 @@ export function tailOf(name: string): string {
   return name.slice(-10);
 }
 
+/** The longest first DNS label kept whole: an EKS node's `ip-192-168-255-255` and some room. */
+const HEAD_MAX = 20;
+
 /**
- * A name cut in the middle: its start gives way with an ellipsis, its end
- * stays. The whole name is its tooltip, and its text.
+ * The start of a dotted name that tells it from its siblings: its first DNS
+ * label, as the Overview keeps a node's (`ip-10-0-12-34` of
+ * `ip-10-0-12-34.eu-west-1.compute.internal`), the domain after it being what
+ * the nodes of one cluster share. None for a name short enough to need no cut,
+ * for a name with no dot, or for a first label longer than HEAD_MAX, which
+ * would hold its row open: that one keeps its end (`tailOf`).
+ */
+export function headOf(name: string): string {
+  if (name.length <= 24) return '';
+  const dot = name.indexOf('.');
+  if (dot <= 0 || dot > HEAD_MAX) return '';
+  return name.slice(0, dot);
+}
+
+/**
+ * A name cut where it says least: a pod's in the middle, its start giving way
+ * with an ellipsis and its end staying; a dotted name's at its end, its first
+ * DNS label staying. The whole name is its tooltip, and its text.
  *
- * **The end is never cut.** The box is a grid of a `minmax(0,1fr)` start and
- * an `auto` end: at its smallest (a parent's min-content) the start's track is
- * zero and only the end counts, and at its widest the whole name fits. With no
- * `min-w-0` on the box, a flex or grid parent cannot make it narrower than its
- * end; what sits beside it yields instead.
+ * **The part kept is never cut.** The box is a grid of a `minmax(0,1fr)` part
+ * that gives way and an `auto` part kept: at its smallest (a parent's
+ * min-content) the first track is zero and only the kept part counts, and at
+ * its widest the whole name fits. With no `min-w-0` on the box, a flex or grid
+ * parent cannot make it narrower than what it keeps; what sits beside it
+ * yields instead.
  */
 export function CutName({ name, className = '' }: { name: string; className?: string }): ReactNode {
+  const head = headOf(name);
+  if (head !== '') {
+    return (
+      <span data-cut-name="" title={name} className={`grid grid-cols-[auto_minmax(0,1fr)] ${className}`}>
+        <span className="whitespace-nowrap" data-cut-name-start="">
+          {head}
+        </span>
+        <span className="min-w-0 truncate">{name.slice(head.length)}</span>
+      </span>
+    );
+  }
   const tail = tailOf(name);
   if (tail === '') {
     return (
@@ -118,6 +150,7 @@ export function Sources({ answer }: { answer: Answer }): ReactNode {
   const notes = [
     ['Events', s.events],
     ['ReplicaSets', s.replicasets],
+    ['ControllerRevisions', s.controllerrevisions],
     ['Pods', s.pods],
     ['ConfigMaps', s.configmaps],
     ['Nodes', s.nodes],
@@ -275,14 +308,24 @@ export function useHighlight(): Highlight {
 
 const same = (a: Focus, kind: NonNullable<Focus>['kind'], id: string): boolean => a !== null && a.kind === kind && a.id === id;
 
-/** A cell's figure: "<1" for a sliver, "≈ 37" where the spread split an Event. */
-function approx(v: number): string {
+/**
+ * A cell's figure: "<1" for a sliver, "≈ 37" where the spread split an Event.
+ * A share is a sum of floating-point products, so a whole count can arrive as
+ * 9.999999999999998: within a millionth of a whole number it is that number.
+ */
+export function approx(v: number): string {
+  const whole = Math.round(v);
+  if (whole !== 0 && Math.abs(v - whole) < 1e-6) return figure(whole);
   if (v > 0 && v < 1) return '<1';
   return Number.isInteger(v) ? figure(v) : `≈ ${figure(v)}`;
 }
 
-/** Why a cell holds a fraction: the answer has each object's first and last Event, not each Event's time. */
-const SPREAD = 'Spread evenly from each object’s first to last Event';
+/**
+ * Why a cell holds a fraction: the answer has each object's first and last
+ * Event, not each Event's time. An Event dated past now (a node's clock ahead)
+ * is spread up to now, so the whole count stays on the axis.
+ */
+export const SPREAD = 'Spread evenly from each object’s first to last Event, up to now at the latest';
 
 /** A row's cells, darker where its Events are more; each cell's hover says how many, and when. */
 function Strip({ bins, max, warning, axis }: { bins: readonly number[]; max: number; warning: boolean; axis: Axis }): ReactNode {

@@ -15,7 +15,12 @@ import { expect, test } from '@playwright/test';
  *   timeline's workload rows: the end's box lies inside the name's own box, which lies
  *   inside its row or lane, and the end is not clipped within itself. That
  *   end, the pod hash, is what tells two pods of one ReplicaSet apart. The
- *   timeline's rows are named by workload, and keep their end the same way.
+ *   timeline's rows are named by workload, and keep their end the same way:
+ *   a lane whose name is long enough to be cut draws an end, and the scene's
+ *   bare pod, its own lane, keeps its hashes there.
+ *
+ * Nothing here passes for want of an end: a name without one where it is cut
+ * fails, so a renamed `data-cut-name-end` fails the spec.
  */
 for (const width of [1440, 1024, 390]) {
   test(`long names keep the page in its width and every name its end, at ${String(width)}px`, async ({ page }) => {
@@ -41,11 +46,13 @@ for (const width of [1440, 1024, 390]) {
           oneLine: box === undefined || box.height <= line + 1,
           title: name?.getAttribute('title') ?? '',
           text: name?.textContent ?? '',
+          hasEnd: end !== null,
           end: end?.textContent ?? '',
           // The end is drawn whole: not clipped within itself, inside the
-          // name's box, and the name's box inside its row or lane.
-          endWhole: end === null || end.scrollWidth <= end.clientWidth + 0.5,
-          endInName: endBox === undefined || box === undefined || (endBox.left >= box.left - 0.5 && endBox.right <= box.right + 0.5),
+          // name's box, and the name's box inside its row or lane. No end is
+          // no end drawn whole.
+          endWhole: end !== null && end.scrollWidth <= end.clientWidth + 0.5,
+          endInName: endBox !== undefined && box !== undefined && endBox.left >= box.left - 0.5 && endBox.right <= box.right + 0.5,
           nameInside: box === undefined || box.right <= outer.right + 0.5,
         };
       };
@@ -75,9 +82,19 @@ for (const width of [1440, 1024, 390]) {
       expect(row.end, `${row.title}: a pod keeps its ReplicaSet and pod hashes`).toMatch(/^-[0-9a-z]{9}-[0-9a-z]{5}$/);
       expect([row.endWhole, row.endInName, row.nameInside, row.oneLine], `${row.title}: its end is cut, or it wraps, on its row`).toEqual([true, true, true, true]);
     }
+    // A name of 24 characters or fewer is drawn whole, with no end of its own (`tailOf`).
+    const cut = reading.lanes.filter((lane) => lane.title.length > 24);
+    expect(cut.length, 'no lane is long enough to be cut, so no lane end is tested').toBeGreaterThan(0);
+    expect(
+      reading.lanes.some((lane) => /^-[0-9a-z]{9}-[0-9a-z]{5}$/.test(lane.end)),
+      'no lane keeps a ReplicaSet and pod hash as its end',
+    ).toBe(true);
     for (const lane of reading.lanes) {
       expect(lane.text).toBe(lane.title);
-      expect([lane.endWhole, lane.endInName, lane.nameInside, lane.oneLine], `${lane.title}: its end is cut, or it wraps, on its lane`).toEqual([true, true, true, true]);
+      expect([lane.nameInside, lane.oneLine], `${lane.title}: it is cut, or it wraps, on its lane`).toEqual([true, true]);
+    }
+    for (const lane of cut) {
+      expect([lane.hasEnd, lane.endWhole, lane.endInName], `${lane.title}: its end is missing or cut, on its lane`).toEqual([true, true, true]);
     }
   });
 }

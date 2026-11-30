@@ -92,7 +92,7 @@ function answer(causes: Cause[], over: Partial<Answer> = {}): Answer {
     causes,
     changes: [ROLLOUT],
     pods: [{ namespace: 'shop', name: 'api-1', crashLoop: true, oomKilled: false }],
-    sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+    sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
     truncated: false,
     complete: true,
     ...over,
@@ -209,7 +209,7 @@ describe('Event Intelligence', () => {
     const cells = [...document.querySelectorAll<HTMLElement>('[data-lane="shop/api-1/BackOff"] [data-cell][data-count]')];
     expect(cells.length).toBeGreaterThan(1);
     expect(cells.reduce((n, c) => n + Number(c.getAttribute('data-count')), 0)).toBeCloseTo(30, 0);
-    expect(cells[0]?.getAttribute('title')).toMatch(/^(<1|(≈ )?\d+) · −\d+ min( \d+ s)? to −\d+ min( \d+ s)?\nSpread evenly from each object’s first to last Event$/);
+    expect(cells[0]?.getAttribute('title')).toMatch(/^(<1|(≈ )?\d+) · −\d+ min( \d+ s)? to −\d+ min( \d+ s)?\nSpread evenly from each object’s first to last Event, up to now at the latest$/);
   });
 
   it('draws an Event dated after the answer was built in the last cell, not outside the row', async () => {
@@ -422,7 +422,7 @@ describe('Event Intelligence', () => {
           failedScheduling: { count: 0, state: 'denied' },
           objectsTouched: { count: 0, state: 'denied' },
         },
-        sources: { events: refused, replicasets: READ, pods: refused, configmaps: READ, nodes: READ },
+        sources: { events: refused, replicasets: READ, controllerrevisions: READ, pods: refused, configmaps: READ, nodes: READ },
       }),
     );
     mount();
@@ -432,6 +432,15 @@ describe('Event Intelligence', () => {
     expect(tile('crashLoop').textContent).toContain('failed');
     expect(document.querySelector('[data-source="Events"]')?.textContent).toBe('Events: refused');
     expect(document.querySelector('[data-none]')).toBeNull();
+  });
+
+  it('says a refused controllerrevisions read, and still draws the rest', async () => {
+    const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
+    stub(answer([], { sources: { events: READ, replicasets: READ, controllerrevisions: refused, pods: READ, configmaps: READ, nodes: READ } }));
+    mount();
+    await screen.findByText('ControllerRevisions: refused');
+    expect(document.querySelector('[data-source="ControllerRevisions"]')?.getAttribute('title')).toBe(refused.note);
+    expect(tile('warnings').textContent).toContain('10');
   });
 
   it('reads an empty answer over a read source as none', async () => {

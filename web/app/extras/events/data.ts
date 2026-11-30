@@ -91,6 +91,7 @@ export interface PodState {
 export interface Sources {
   events: Section;
   replicasets: Section;
+  controllerrevisions: Section;
   pods: Section;
   configmaps: Section;
   nodes: Section;
@@ -128,6 +129,30 @@ export interface Line {
   lastChangeAgeSeconds: number | null;
   generatedAt: string;
   sources: Record<string, Section>;
+  complete: boolean;
+  note?: string;
+}
+
+/** One object's cell of the Events column: `GET /column?kind=`. */
+export interface ColumnEntry {
+  /** `unreadable`: the person may not list Events in the namespace, so
+   *  `warnings` says nothing; `partial`: some were cut, so it is a floor. Absent
+   *  from an older server, which reads as `read`. */
+  state?: 'read' | 'unreadable' | 'partial';
+  warnings: number;
+  lastChange: Change | null;
+  lastChangeAgeSeconds: number | null;
+  /** A read the changes come from left the namespace out: a more recent one may be missing. */
+  changesPartial?: boolean;
+}
+
+/** `GET /column?kind=`: every object of a list, keyed `namespace/name`. */
+export interface ColumnAnswer {
+  kind: string;
+  generatedAt: string;
+  objects: Record<string, ColumnEntry>;
+  sources: Sources;
+  truncated: boolean;
   complete: boolean;
   note?: string;
 }
@@ -207,6 +232,20 @@ export function getLine(cluster: string, kind: string, namespace: string, name: 
     signal,
     (b) => typeof b.warnings === 'number' && typeof b.sources === 'object',
     'Event Intelligence answered without its warnings',
+  );
+}
+
+export function columnPath(cluster: string, kind: string): string {
+  return `${base(cluster)}column?${new URLSearchParams({ kind }).toString()}`;
+}
+
+/** One read for a whole list, off the cluster-wide aggregate of the last hour. */
+export function getColumn(cluster: string, kind: string, signal?: AbortSignal): Promise<ColumnAnswer> {
+  return read<ColumnAnswer>(
+    columnPath(cluster, kind),
+    signal,
+    (b) => typeof b.objects === 'object' && b.objects !== null && typeof b.generatedAt === 'string',
+    'Event Intelligence answered the list without its objects',
   );
 }
 

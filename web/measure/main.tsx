@@ -30,21 +30,23 @@ import { Rail } from '../ui/src/shell/Rail';
 import type { Extension } from '../ui/src/extension';
 import { extras } from '../app/extras';
 import { events as eventsExtra } from '../app/extras/events';
+import { dns } from '../app/extras/dns';
 import { pending } from '../app/extras/pending';
 import { security } from '../app/extras/security';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
-import { ACTIVITY_EXTRA, activityAnswers, activityPath } from './events.fixture';
+import { ACTIVITY_EXTRA, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
-import { WHATS_NEW_RELEASES, whatsNewAnswers } from './whatsnew.fixture';
+import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
+  drawerFailedAnswers,
   debugAnswers,
   CLUSTER_ROLES_PATH,
   DEPLOYMENTS_PATH,
@@ -59,10 +61,12 @@ import {
   POD_IMAGE_PAGE,
   podImageAnswers,
   podsAnswers,
+  podsWithCoreDNSAnswers,
   podsLongStatusAnswers,
   podsManyAnswers,
   podsTallAnswers,
 } from './pods.fixture';
+import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
 import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
@@ -1324,6 +1328,11 @@ const CONSOLES: Readonly<
       ([state, answers]) => [`console-whats-new-${state}`, { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...answers } }],
     ),
   ),
+  // The same, its preferences unread, opened again from Settings › Infos (#183).
+  'console-whats-new-failed': {
+    at: '/settings/infos',
+    answers: { ...OVERVIEW_ANSWERS, ...whatsNewFailedAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>) },
+  },
   'console-update-badge': {
     at: `/c/${OVERVIEW_CLUSTER}`,
     answers: { ...OVERVIEW_ANSWERS, ...updateSettings(UPDATE_STEPS.idle) },
@@ -1427,6 +1436,8 @@ const CONSOLES: Readonly<
   'console-debug-shell': { at: debugPath(), answers: debugAnswers(false, true) },
   'console-drawer-services': { at: drawerPath('services'), answers: drawerAnswers() },
   'console-drawer-secrets': { at: drawerPath('secrets'), answers: drawerAnswers() },
+  // The pod's drawer failing to render: one line and its × (#223).
+  'console-drawer-failed': { at: drawerPath('pods'), answers: drawerFailedAnswers() },
   // Two more lists with short headings over short values, for the headings'
   // width at 900px.
   'console-deployments': { at: DEPLOYMENTS_PATH, answers: listsAnswers() },
@@ -1437,6 +1448,20 @@ const CONSOLES: Readonly<
     answers: withExtraOn(podsAnswers(false), 'security', 'Security Center'),
     extensions: [security],
     extra: { [`/x/${OVERVIEW_CLUSTER}/security/cells?kind=pods`]: securityPodCells(OVERVIEW_CLUSTER) },
+  },
+  // The Pods list with DNS on: its QPS and SERVFAIL % columns, on CoreDNS's pods only.
+  'console-pods-dns': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    extensions: [dns],
+    extra: DNS_ANSWERS(OVERVIEW_CLUSTER),
+  },
+  // The same list where the cluster has no Prometheus: each CoreDNS pod says so.
+  'console-pods-dns-no-prometheus': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    extensions: [dns],
+    extra: DNS_NO_PROMETHEUS_ANSWERS(OVERVIEW_CLUSTER),
   },
   // The Activity tab of a crash-looping pod, with Event Intelligence off and on.
   'console-activity-off': {
@@ -1457,6 +1482,20 @@ const CONSOLES: Readonly<
     answers: withExtraOn(OVERVIEW_ANSWERS, 'storage', 'Storage Inspector'),
     extensions: [storage],
     extra: { [`/x/${OVERVIEW_CLUSTER}/storage/`]: STORAGE_OVERVIEW },
+  },
+  // The Pods and Deployments lists with Event Intelligence on: its Events
+  // column, once ticked; unticked, the lists as they were.
+  'console-pods-events': {
+    at: PODS_PATH,
+    answers: withExtraOn(podsAnswers(false), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
+  'console-deployments-events': {
+    at: DEPLOYMENTS_PATH,
+    answers: withExtraOn(listsAnswers(), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {

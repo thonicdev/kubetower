@@ -85,6 +85,8 @@ const MORE = {
     { scene: 'extra-storage-claim-tab', file: 'claim-tab.png', ready: ['[data-storage-claim] [data-snapshot]'], element: '[data-shot]' },
     { scene: 'console-overview-storage', file: 'overview-tile.png', ready: ['[data-extra-tile="storage"]'], element: '[data-extra-tiles]' },
   ],
+  // The Pods list with DNS's two columns ticked, CoreDNS's pods among the others.
+  dns: [{ scene: 'console-pods-dns', file: 'column.png', ready: ['text=SERVFAIL %'], viewport: { width: 1760, height: 420 }, columns: ['dns/qps', 'dns/servfail'] }],
   // The Argo CD tab of an OutOfSync Deployment, alone.
   argocd: [{ scene: 'extra-argocd-tab', file: 'tab.png', ready: ['[data-argo-verdict]'], element: '[data-shot]' }],
   // One namespace's suggestions, with the commands opened.
@@ -208,9 +210,12 @@ const MORE = {
     { scene: 'extra-netinspect-service', file: 'service.png', ready: ['[data-backends]', '[data-policy-copy]'], height: 1500 },
     { scene: 'extra-netinspect-pod', file: 'pod.png' },
   ],
-  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width.
+  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width;
+  // then the Pods list's Events column.
   events: [
     { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 900 } },
+    // The Pods list with the Events column ticked in Settings > Extra.
+    { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'], element: 'main' },
   ],
   // The pod view again at the width of a pod's panel, where its tab draws it.
   pending: [

@@ -190,8 +190,8 @@ export function StateNotice({ state, reason, onRetry, compact = false, title: he
       {/* Bordered, like the console's other small controls. */}
       {retry !== undefined ? (
         <button type="button" onClick={retry} className={`mt-2 ${btnSecondary}`}>
-          {/* "Not installed" over "Try again" read as a failure to retry
-              (#133 item 7). Nothing failed: whether it is installed is read
+          {/* "Not installed" over "Try again" read as a failure to retry.
+              Nothing failed: whether it is installed is read
               again, the console's Refresh. */}
           {state === 'absent' ? 'Refresh' : 'Try again'}
         </button>

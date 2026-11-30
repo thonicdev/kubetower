@@ -29,7 +29,9 @@ func TestTheVersionSeenSurvivesARestart(t *testing.T) {
 
 func TestOnlyAReleaseVersionIsKept(t *testing.T) {
 	s := New(t.TempDir(), nil)
-	for _, bad := range []string{"", "dev", "v0.2.0", "0.2", "0.2.0 ", "0.2.0-rc.1;rm", "0.2.0-rc-1", "0.2.0-"} {
+	for _, bad := range []string{"", "dev", "v0.2.0", "0.2", "0.2.0 ", "0.2.0-rc.1;rm", "0.2.0-rc-1", "0.2.0-",
+		// An empty pre-release identifier: no release is spelt so (#183).
+		"0.2.0-rc..1", "0.2.0-rc.", "0.2.0-.rc", "0.2.0-."} {
 		if err := s.Set(bad); err == nil {
 			t.Errorf("%q kept", bad)
 		}
@@ -39,7 +41,7 @@ func TestOnlyAReleaseVersionIsKept(t *testing.T) {
 	}
 	// Whatever cmd/ktbuild stamps is kept: release.yml bounds neither the
 	// digits nor the pre-release, so neither does the store.
-	for _, good := range []string{"1234567.0.0", "0.2.0-" + strings.Repeat("rc.10", 10)} {
+	for _, good := range []string{"1234567.0.0", "0.2.0-" + strings.Repeat("rc.10", 10), "0.2.0-rc.1.2", "0.2.0-1"} {
 		if err := s.Set(good); err != nil || s.Version() != good {
 			t.Errorf("%q: %v %q", good, err, s.Version())
 		}

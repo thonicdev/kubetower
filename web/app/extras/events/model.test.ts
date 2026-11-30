@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Cause, Change, ObjectGroup } from './data';
+import { approx } from './parts';
 import {
   BINS,
   NODE_GAP_MS,
@@ -9,6 +10,7 @@ import {
   causeKey,
   causeLit,
   changeLit,
+  changeTitle,
   correlations,
   figure,
   groupNodes,
@@ -108,6 +110,19 @@ describe('cells', () => {
     spread(across, NOW - 2 * MIN, NOW + 3 * MIN, 10, AXIS);
     expect(across.reduce((a, b) => a + b, 0)).toBeCloseTo(10);
     expect(across.slice(0, BINS - 2).every((v) => v === 0)).toBe(true);
+  });
+
+  it('says a whole share as a whole number, though floating point split it (#183)', () => {
+    // 20 Events over two cells of an axis whose cell is no whole number of milliseconds.
+    const axis: Axis = { start: 0, end: 3_599_999 };
+    const step = axis.end / BINS;
+    const bins = Array.from({ length: BINS }, () => 0);
+    spread(bins, step, step * 3, 20, axis);
+    const drawn = bins.filter((v) => v > 0);
+    expect(drawn.some((v) => !Number.isInteger(v)), 'the case no longer arises: pick another axis').toBe(true);
+    expect(drawn.map(approx)).toEqual(['10', '10']);
+    // A real fraction keeps its sign.
+    expect([approx(9.5), approx(0.4), approx(37.2)]).toEqual(['≈ 10', '<1', '≈ 37']);
   });
 
   it('takes the largest of a hundred thousand cells without spreading them as arguments', () => {
@@ -227,5 +242,14 @@ describe('the count in place of truncated', () => {
     expect(heldOf({ truncated: true, causes: two, tiles: tiles as never })).toEqual({ held: 37, total: 2058 });
     expect(figure(2012)).toBe('2 012');
     expect(figure(999)).toBe('999');
+  });
+});
+
+describe('changeTitle', () => {
+  it('names the kind of the workload a rollout or rollback changed', () => {
+    const rollout: Change = { id: 'rollout/shop/db/2', kind: 'rollout', objectKind: 'StatefulSet', namespace: 'shop', name: 'db', time: at(5), revision: 2, imagesBefore: ['db:15.4'], imagesAfter: ['db:16.1'], referenced: false };
+    expect(changeTitle(rollout, '5 min')).toBe('rollout db rev. 2 · StatefulSet · 5 min · db:15.4 → db:16.1 · shop');
+    expect(changeTitle({ ...rollout, kind: 'rollback', objectKind: 'DaemonSet' }, '5 min')).toBe('rollback db rev. 2 · DaemonSet · 5 min · db:15.4 → db:16.1 · shop');
+    expect(changeTitle(node('node-4', 3), '3 min')).toBe('node node-4 added · 3 min');
   });
 });

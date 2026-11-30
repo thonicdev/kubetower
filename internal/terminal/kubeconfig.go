@@ -100,6 +100,9 @@ func minifyKubeconfig(raw *clientcmdapi.Config, context string, aws sessionAWSHo
 	// This session's own AWS CLI credential cache (awshome.go). Also after the
 	// flatten fallback, for the same reason: both corrections sit between the last
 	// rebuild and clientcmd.Write, so no path skips them.
+	if aws.Logf == nil {
+		aws.Logf = logf
+	}
 	if changed, err := aws.separate(cfg); err != nil {
 		// Not fatal: the shared cache may get corrupted, while refusing would make the
 		// cluster certainly unreachable from the terminal.

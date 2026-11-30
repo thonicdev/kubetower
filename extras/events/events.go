@@ -19,7 +19,8 @@
 // # What changed just before
 //
 // Changes are read from what the cluster already holds (changes.go): a
-// Deployment's rollouts and rollbacks from its ReplicaSets, a ConfigMap's
+// Deployment's rollouts and rollbacks from its ReplicaSets, a StatefulSet's
+// and a DaemonSet's from their ControllerRevisions, a ConfigMap's
 // latest edit from managedFields (never its data), scaling from the
 // ScalingReplicaSet and SuccessfulRescale Events, nodes from their creation
 // and NodeNotReady. A group of Events is related to the most recent change that
@@ -33,7 +34,7 @@
 // Every read goes through Host.List, reviewed for the person behind the
 // request and narrowed to the namespaces they may list; Host.Client is never
 // called and nothing here writes. Secrets are not read. A secondary read that
-// is refused (nodes, ConfigMaps, ReplicaSets, pods) marks its source refused
+// is refused (nodes, ConfigMaps, ReplicaSets, ControllerRevisions, pods) marks its source refused
 // in the answer and never reads as an empty one.
 //
 // # What it costs
@@ -41,9 +42,12 @@
 // Events, ReplicaSets, pods and ConfigMaps are walked page by page
 // (ListQuery.Each) and only what is aggregated is kept: never a raw Event, a
 // pod's body or a ConfigMap's data. The aggregate of a (person, cluster,
-// namespace, window) is held for fifteen seconds, 32 of them at most, so the
-// page, the tab and the panel lines open together read the cluster once
-// (cache.go). Its size is capped (limits in aggregate.go) and an answer cut
+// namespace, window) is held for 45 seconds, 32 of them at most, and
+// concurrent requests for it share one read, so the page, the tab and the
+// panel lines open together, and the page's poll, read the cluster once
+// (cache.go); the lists' Events column reads the page's all-namespaces hour
+// (column.go), one request per list. Its size is capped (limits in
+// aggregate.go) and an answer cut
 // short says `truncated`.
 package events
 
@@ -78,35 +82,42 @@ var (
 	nodesGVR      = schema.GroupVersionResource{Version: "v1", Resource: "nodes"}
 	configMapsGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 	replicaSets   = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+
+	controllerRevisionsGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "controllerrevisions"}
 )
 
 // Events is the extension `cmd/kubetower` registers.
 type Events struct {
 	now   func() time.Time
-	cache *cache
+	cache *extension.ReadCache[*aggregate]
 }
 
 // New is the constructor `cmd/kubetower` calls.
-func New() *Events { return &Events{now: time.Now, cache: newCache(CacheEntries, CacheTTL)} }
+func New() *Events {
+	e := &Events{now: time.Now}
+	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() })
+	return e
+}
 
 func (*Events) Key() string      { return Key }
 func (*Events) Label() string    { return Label }
 func (*Events) Legacy() []string { return nil }
 
 func (*Events) Summary() string {
-	return "Kubernetes Events deduplicated per object and grouped per cause, related to what changed just before: rollouts, ConfigMap edits, scaling and new nodes."
+	return "Kubernetes Events deduplicated per object and grouped per cause, related to what changed just before: rollouts of Deployments, StatefulSets and DaemonSets, ConfigMap edits, scaling and new nodes."
 }
 
 func (*Events) Needs() string {
-	return "Nothing beyond the cluster itself; the changes need list on replicasets, configmaps, pods and nodes"
+	return "Nothing beyond the cluster itself; the changes need list on replicasets, controllerrevisions, configmaps, pods and nodes"
 }
 
-// Routes are three reads, all GETs: nothing here changes a cluster.
+// Routes are four reads, all GETs: nothing here changes a cluster.
 func (e *Events) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: e.page(h)},
 		{Method: http.MethodGet, Pattern: "/object/{kind}/{namespace}/{name}", Handler: e.object(h)},
 		{Method: http.MethodGet, Pattern: "/line/{kind}/{namespace}/{name}", Handler: e.line(h)},
+		{Method: http.MethodGet, Pattern: "/column", Handler: e.column(h)},
 	}
 }
 
@@ -380,13 +391,13 @@ func (e *Events) line(h extension.Host) http.Handler {
 }
 
 // podLine reads one pod's own Events (by field selector on the name), the
-// pod, and its ReplicaSet for the rollout that made it.
+// pod, and its ReplicaSet or ControllerRevision for the rollout that made it.
 func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name string) (Line, error) {
 	now := e.now()
 	since := now.Add(-lineWindow)
 	out := Line{Kind: "Pod", Namespace: ns, Name: name, GeneratedAt: now, Sources: map[string]Section{}, Complete: true}
 
-	var uid, rsName string
+	var uid, rsName, revName string
 	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, FieldSelector: "metadata.name=" + name, Limit: 1})
 	if err != nil && ends(r, err) {
 		return out, err
@@ -396,8 +407,11 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 		u := page.Items[0]
 		uid = string(u.GetUID())
 		for _, o := range u.GetOwnerReferences() {
-			if o.Kind == "ReplicaSet" {
+			switch o.Kind {
+			case "ReplicaSet":
 				rsName = o.Name
+			case "StatefulSet", "DaemonSet":
+				revName = revisionName(o.Name, u.GetLabels()[revisionHashLabel])
 			}
 		}
 	}
@@ -439,5 +453,34 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 			}
 		}
 	}
+	if revName != "" {
+		page, err = h.List(r, cluster, extension.ListQuery{GVR: controllerRevisionsGVR, Namespace: ns, FieldSelector: "metadata.name=" + revName, Limit: 1})
+		if err != nil && ends(r, err) {
+			return out, err
+		}
+		out.Sources["controllerrevisions"] = sectionOf(page.Complete, page.Note, err)
+		if err == nil && len(page.Items) > 0 {
+			cr := readControllerRevision(&page.Items[0])
+			if cr.kind != "" && !cr.created.Before(since.Add(-correlationWindow)) {
+				out.LastChange = &Change{ID: workloadChangeID(ChangeRollout, ns, cr.kind, cr.owner, cr.revision),
+					Kind: ChangeRollout, ObjectKind: cr.kind, Namespace: ns, Name: cr.owner,
+					Time: cr.created, Revision: cr.revision, ImagesAfter: cr.images}
+			}
+		}
+	}
 	return out, nil
+}
+
+// revisionHashLabel names the ControllerRevision a StatefulSet's or
+// DaemonSet's pod was made from.
+const revisionHashLabel = "controller-revision-hash"
+
+// revisionName is the ControllerRevision a pod's label names: a StatefulSet
+// writes the revision's whole name, a DaemonSet only its hash, after its own
+// name. Empty when the pod carries none.
+func revisionName(owner, hash string) string {
+	if hash == "" || strings.HasPrefix(hash, owner+"-") {
+		return hash
+	}
+	return owner + "-" + hash
 }

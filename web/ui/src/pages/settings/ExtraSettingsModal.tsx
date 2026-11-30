@@ -1,3 +1,4 @@
+import { Contained } from '../../components/Contained';
 import { Suspense, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
@@ -262,9 +263,11 @@ export function ExtraSettingsModal({
         )}
 
         {Status === undefined ? null : (
-          <Suspense fallback={<p className="text-xs text-muted">Checking…</p>}>
-            <Status cluster={cluster} revision={revision} />
-          </Suspense>
+          <Contained what="Its status">
+            <Suspense fallback={<p className="text-xs text-muted">Checking…</p>}>
+              <Status cluster={cluster} revision={revision} />
+            </Suspense>
+          </Contained>
         )}
 
         {refusal === null ? null : (

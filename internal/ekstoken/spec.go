@@ -114,24 +114,80 @@ func Parse(exec *clientcmdapi.ExecConfig) (Spec, bool) {
 // subcommand: wider than Parse, which answers only for the `eks get-token`
 // shape it can replace in process.
 //
-// It reads the exec command alone, so a wrapper that runs the CLI
-// (`aws-vault exec … -- aws`, `aws-iam-authenticator`, `granted`, a shell
-// script) is not recognized.
+// It reads the exec command alone. What is decided for the neighbours (#174):
+//
+//   - `aws.cmd` (a pip install on Windows) is the CLI and is recognised.
+//   - `aws-iam-authenticator` is not the CLI: it signs with the AWS SDK for Go,
+//     which keeps no `~/.aws/cli/cache` to corrupt and reads the SSO token
+//     where the operator's own login wrote it. A private home would protect
+//     nothing, so it keeps the real one.
+//   - `aws-vault exec <profile> -- aws …` hands the inner `aws` credentials in
+//     its environment, so that `aws` assumes no role and writes no cache entry;
+//     aws-vault itself keeps its keyring under HOME (`~/.awsvault`). A private
+//     home would break the keyring and protect nothing: it keeps the real one.
+//
+// Other wrappers (`granted`, `env … aws`, a shell script) are not recognised
+// either and keep the real HOME.
 func UsesAWSCLI(exec *clientcmdapi.ExecConfig) bool {
 	return exec != nil && isAWS(exec.Command)
 }
 
+// Profiles are the AWS profiles an exec block may run under: `--profile` in
+// the arguments alone when it is there; else `AWS_PROFILE` and
+// `AWS_DEFAULT_PROFILE`, each read from the environment the plugin runs with
+// (the block's value, else this process's, which it inherits); else `default`.
+//
+// **Both variables, not one.** The AWS CLI v2 reads `AWS_PROFILE` first and
+// v1 `AWS_DEFAULT_PROFILE` first, and which one runs is not known here. A
+// caller deciding whether the SSO token cache is needed asks of every profile
+// listed, so a profile that needs it is never missed. `AWS_PROFILE` comes
+// first, the v2 order.
+func Profiles(exec *clientcmdapi.ExecConfig, getenv func(string) string) []string {
+	if exec == nil {
+		return []string{"default"}
+	}
+	for i := 0; i < len(exec.Args); i++ {
+		arg := exec.Args[i]
+		if value, ok := strings.CutPrefix(arg, "--profile="); ok && value != "" {
+			return []string{value}
+		}
+		if arg == "--profile" && i+1 < len(exec.Args) && !strings.HasPrefix(exec.Args[i+1], "-") {
+			return []string{exec.Args[i+1]}
+		}
+	}
+	var out []string
+	for _, name := range []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} {
+		v, set := envLookup(exec.Env, name)
+		if !set && getenv != nil {
+			v = getenv(name)
+		}
+		if v != "" && (len(out) == 0 || out[0] != v) {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"default"}
+	}
+	return out
+}
+
 // isAWS recognizes the CLI however it is written down.
 //
-// `aws`, a path to it, and `aws.exe` are the same tool. A wrapper called
-// `aws-sso` or `aws-vault` is not: it does something this package does not,
-// and replacing it would quietly change how the operator authenticates.
+// `aws`, a path to it, `aws.exe` and `aws.cmd` are the same tool. A wrapper
+// called `aws-sso` or `aws-vault` is not: it does something this package does
+// not, and replacing it would quietly change how the operator authenticates.
 func isAWS(command string) bool {
 	base := command
 	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
 		base = base[i+1:]
 	}
-	base = strings.TrimSuffix(strings.ToLower(base), ".exe")
+	base = strings.ToLower(base)
+	for _, suffix := range []string{".exe", ".cmd"} {
+		if trimmed, ok := strings.CutSuffix(base, suffix); ok {
+			base = trimmed
+			break
+		}
+	}
 	return base == "aws"
 }
 
@@ -229,6 +285,16 @@ func resolveOption(name string) (full string, takesValue, ok bool) {
 		}
 	}
 	return "", false, false
+}
+
+// envLookup is a variable of an exec block, and whether the block sets it.
+func envLookup(env []clientcmdapi.ExecEnvVar, name string) (string, bool) {
+	for _, v := range env {
+		if v.Name == name {
+			return v.Value, true
+		}
+	}
+	return "", false
 }
 
 func envValue(env []clientcmdapi.ExecEnvVar, name string) string {

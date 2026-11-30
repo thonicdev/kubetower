@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -59,11 +60,17 @@ func awsHomeForTest(t *testing.T) (awsHome, string) {
 	if err := os.MkdirAll(filepath.Join(shared, "sso", "cache"), 0o700); err != nil {
 		t.Fatalf("making the shared SSO cache: %v", err)
 	}
+	// The default profile and prodDevOps sign in through SSO; plain does not.
+	if err := os.WriteFile(filepath.Join(shared, "config"), []byte(testAWSConfig), 0o600); err != nil {
+		t.Fatalf("writing the shared config: %v", err)
+	}
 	h := awsHome{
 		Base:            filepath.Join(root, "homes"),
 		SSODir:          filepath.Join(shared, "sso"),
 		ConfigFile:      filepath.Join(shared, "config"),
 		CredentialsFile: filepath.Join(shared, "credentials"),
+		// Not the machine's AWS_PROFILE: the profile is the exec block's.
+		Getenv: func(string) string { return "" },
 	}
 	if !symlinksWork(t) {
 		t.Log("no directory symlinks on this host; testing with no shared SSO cache")
@@ -71,6 +78,22 @@ func awsHomeForTest(t *testing.T) (awsHome, string) {
 	}
 	return h, root
 }
+
+const testAWSConfig = `[default]
+sso_session = corp
+sso_account_id = 123456789012
+sso_role_name = Admin
+
+[profile prodDevOps]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+
+[profile plain]
+region = eu-west-1
+
+[sso-session corp]
+sso_start_url = https://example.awsapps.com/start
+`
 
 func execConfig(env ...clientcmdapi.ExecEnvVar) *clientcmdapi.ExecConfig {
 	return &clientcmdapi.ExecConfig{
@@ -426,8 +449,8 @@ func TestASessionCreatedAfterStartIsSeenThroughThePrivateHome(t *testing.T) {
 
 	home := defaultAWSHome()
 	home.Base = filepath.Join(t.TempDir(), "homes")
-	if home.Off != "" {
-		t.Fatalf("the separation is off on a host that can symlink: %s", home.Off)
+	if home.NoLink != nil {
+		t.Fatalf("no link on a host that can symlink: %v", home.NoLink)
 	}
 
 	cfg := &rest.Config{ExecProvider: execConfig()}
@@ -515,8 +538,8 @@ func TestNoHomeIsMadeForAnotherPlugin(t *testing.T) {
 }
 
 // Where the link cannot be made (a Windows host without the symlink
-// privilege), a directory created here is taken back out and the context
-// keeps its private home without the link, as such a host always had.
+// privilege), a directory created here is taken back out, and a context whose
+// profile does not use SSO keeps its private home without the link.
 func TestASSOCacheThatCannotBeLinkedIsTakenBackOut(t *testing.T) {
 	home, root := awsHomeForTest(t)
 	user := filepath.Join(root, "user")
@@ -529,7 +552,8 @@ func TestASSOCacheThatCannotBeLinkedIsTakenBackOut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &rest.Config{ExecProvider: execConfig()}
+	// A profile that does not use SSO: it reads nothing through the link.
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
 	_, changed, err := home.separate(cfg, "SHOP-EKS-1")
 	if err != nil || !changed {
 		t.Fatalf("the context lost its private home: changed=%v err=%v", changed, err)
@@ -835,19 +859,25 @@ users:
 // exec block.
 func TestASeparationThatCannotWorkCreatesNothing(t *testing.T) {
 	base := t.TempDir()
+	config := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(config, []byte(testAWSConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	h := awsHome{
-		Base:   base,
-		SSODir: filepath.Join(base, "sso-source"),
-		Off:    "this host cannot create the symlink that shares the SSO token cache",
+		Base:       base,
+		SSODir:     filepath.Join(base, "sso-source"),
+		ConfigFile: config,
+		NoLink:     errors.New("symlink: A required privilege is not held by the client"),
+		Getenv:     func(string) string { return "" },
 	}
 	cfg := &rest.Config{ExecProvider: &clientcmdapi.ExecConfig{
 		Command: "aws",
-		Env:     []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "prod"}},
+		Env:     []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "prodDevOps"}},
 	}}
 
 	dir, changed, err := h.separate(cfg, "SHOP-EKS-1")
-	if err != nil {
-		t.Fatalf("a mechanism that is switched off reported an error: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "prodDevOps") || !strings.Contains(err.Error(), "privilege") {
+		t.Errorf("the refusal does not name the profile and the reason: %v", err)
 	}
 	if changed || dir != "" {
 		t.Errorf("separate reported a change (%q, %v) while switched off", dir, changed)

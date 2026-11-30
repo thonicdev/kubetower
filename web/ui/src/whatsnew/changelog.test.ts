@@ -76,6 +76,18 @@ describe('the changelog', () => {
     ]);
   });
 
+  it('reads `<!--` inside code as text, never as a marker (#183)', () => {
+    const [one] = parseChangelog(
+      '## 1.0.0\n\n### Added\n\n- **Writes `<!-- extra: storage -->` markers**\n- Reads `<!--` in a template. More. <!-- extra: views -->\n\n' +
+        '### Fixed\n\n- **Documents `<!-- highlight -->`.**\n- Keeps ``a `<!--` b`` whole. <!-- highlight -->\n',
+    );
+    expect(one?.highlights).toEqual([
+      { title: 'Reads <!-- in a template', kind: 'added', extra: 'views' },
+      { title: 'Writes <!-- extra: storage --> markers', kind: 'added' },
+      { title: 'Keeps a <!-- b whole', kind: 'fixed' },
+    ]);
+  });
+
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
     const plain = ['One', 'Two', 'Three', 'Four', 'Five'].map((word) => `- **${word}.**`).join('\n');
     const [one] = parseChangelog(`## 1.0.0\n\n### Added\n\n${plain}\n- **Storage Inspector** <!-- extra: storage -->\n`);
@@ -165,5 +177,10 @@ describe('the release pattern', () => {
     while (!existsSync(join(root, 'go.mod')) && dirname(root) !== root) root = dirname(root);
     const contract = readFileSync(join(root, 'api', 'openapi.yaml'), 'utf8');
     expect(contract).toContain(`pattern: '${RELEASE.source}'`);
+  });
+
+  it('refuses an empty pre-release identifier, and keeps every dotted one (#183)', () => {
+    for (const bad of ['0.2.0-rc..1', '0.2.0-rc.', '0.2.0-.rc', '0.2.0-', 'v0.2.0', '0.2']) expect(RELEASE.test(bad), bad).toBe(false);
+    for (const good of ['0.2.0', '0.2.0-rc.1', '0.2.0-rc.1.2', '0.2.0-1']) expect(RELEASE.test(good), good).toBe(true);
   });
 });
