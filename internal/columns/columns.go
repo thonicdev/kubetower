@@ -15,8 +15,10 @@ package columns
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +66,8 @@ type Column struct {
 	// At is this column's index in the list the caller handed in, what the
 	// caller permutes its cells by. Not a title: a CRD can repeat a title.
 	At int
+	// Label is the heading the operator gave this column, or "" for its own.
+	Label string
 }
 
 // Layout is one kind's arrangement, a permutation of the columns the caller
@@ -72,7 +76,43 @@ type Layout struct {
 	Kind    string
 	Columns []Column
 	// Custom says something is stored for this kind, so the page offers a reset.
+	// The custom columns themselves do not count: a reset keeps them.
 	Custom bool
+	// Fields is this kind's custom columns, each `<render>:<path>` as the list
+	// read's `field` parameter carries it, in the order they were added. The
+	// column's key is FieldPrefix followed by it.
+	Fields []string
+}
+
+// The two kinds of column a table can hold besides its declared ones, by key.
+//
+// This package does not read a path or know an extension: a key is a string.
+// What it knows is that such a column is a column of every table of its kind,
+// whatever titles the caller handed in, so a drag, a tick, a width or a
+// heading is stored against it like any other (#232).
+const (
+	// FieldPrefix starts a custom column's key: `f:<render>:<path>`.
+	FieldPrefix = "f:"
+	// ExtraPrefix starts an extension's column: `x.<extension>.<column>`.
+	ExtraPrefix = "x."
+)
+
+// MaxFields bounds a kind's custom columns, as the list read bounds the fields
+// it projects.
+const MaxFields = 16
+
+// MaxLabel bounds a heading the operator types, in characters.
+const MaxLabel = 64
+
+// ExtraKey reports whether key names an extension's column: `x.`, then two
+// non-empty parts.
+func ExtraKey(key string) bool {
+	rest, ok := strings.CutPrefix(key, ExtraPrefix)
+	if !ok {
+		return false
+	}
+	extension, column, ok := strings.Cut(rest, ".")
+	return ok && extension != "" && column != "" && !strings.ContainsAny(column, " ")
 }
 
 // Sized reports whether any column has a width of the operator's choosing, so
@@ -119,14 +159,36 @@ type arrangement struct {
 	// `resources.Column.Secondary`), true is hidden on purpose, false is shown
 	// on purpose.
 	hidden map[string]bool
+	// labels is the operator's heading by title or key; absent is the column's
+	// own.
+	labels map[string]string
+	// fields is the custom columns, `<render>:<path>`, in the order added.
+	fields []string
 }
 
-// empty says this kind holds nothing of the operator's: no order, no widths and
-// nothing hidden or explicitly shown.
+// empty says this kind holds nothing of the operator's: no order, no widths,
+// nothing hidden or explicitly shown, no heading and no custom column.
 // A nil arrangement is empty. It is the one "nothing stored" predicate for
 // every caller.
 func (a *arrangement) empty() bool {
-	return a == nil || (len(a.order) == 0 && len(a.widths) == 0 && len(a.hidden) == 0)
+	return !a.arranged() && (a == nil || (len(a.fields) == 0 && len(a.labels) == 0))
+}
+
+// arranged says this kind holds something a reset forgets: everything but the
+// custom columns and their headings, which are what the column is.
+func (a *arrangement) arranged() bool {
+	if a == nil {
+		return false
+	}
+	if len(a.order) > 0 || len(a.widths) > 0 || len(a.hidden) > 0 {
+		return true
+	}
+	for title := range a.labels {
+		if !strings.HasPrefix(title, FieldPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Dir is where the arrangement is kept: KT_STATE_DIR, or a per-user path when
@@ -179,6 +241,10 @@ type persistedKind struct {
 	// The shares are not normalized: the bounds are in pixels, so a normalized
 	// 3 would be clamped to 56 and the arrangement lost.
 	Widths map[string]int `json:"widths,omitempty"`
+	// Labels is the operator's headings, by title or key.
+	Labels map[string]string `json:"labels,omitempty"`
+	// Fields is the custom columns, `<render>:<path>` (#232).
+	Fields []string `json:"fields,omitempty"`
 }
 
 func (s *Store) load() {
@@ -214,7 +280,17 @@ func (s *Store) load() {
 		// The order is read as written, repeats included: a CRD with two
 		// `Status` columns stores two, and `reconcile` places each. Deduping
 		// would move the second to the end on every restart.
-		entry := &arrangement{order: append([]string(nil), stored.Order...), widths: map[string]int{}, hidden: map[string]bool{}}
+		entry := &arrangement{order: append([]string(nil), stored.Order...), widths: map[string]int{}, hidden: map[string]bool{}, labels: map[string]string{}}
+		for title, label := range stored.Labels {
+			if label = clampLabel(label); label != "" && label != title {
+				entry.labels[title] = label
+			}
+		}
+		for _, field := range stored.Fields {
+			if field != "" && !slices.Contains(entry.fields, field) && len(entry.fields) < MaxFields {
+				entry.fields = append(entry.fields, field)
+			}
+		}
 		for _, title := range stored.Hidden {
 			entry.hidden[title] = true
 		}
@@ -263,6 +339,9 @@ func (s *Store) Resize(kind string, sizes []Column, titles []string) (Layout, er
 	if strings.TrimSpace(kind) == "" {
 		return Layout{}, fmt.Errorf("which kind's columns?")
 	}
+	s.mu.RLock()
+	titles = s.own(kind, titles, titlesOfColumns(sizes)...)
+	s.mu.RUnlock()
 	live := set(titles)
 	for _, c := range sizes {
 		if !live[c.Title] {
@@ -297,6 +376,9 @@ func (s *Store) Place(kind, title, target string, after bool, titles []string) (
 	if strings.TrimSpace(kind) == "" {
 		return Layout{}, fmt.Errorf("which kind's columns?")
 	}
+	s.mu.RLock()
+	titles = s.own(kind, titles, title, target)
+	s.mu.RUnlock()
 	live := set(titles)
 	if !live[title] {
 		return Layout{}, fmt.Errorf("%q is not a column of %s", title, kind)
@@ -358,8 +440,10 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	declared := titles
+	titles = s.own(kind, titles, title)
 	if !visible {
-		if len(titles) > 0 && titles[0] == title {
+		if len(declared) > 0 && declared[0] == title {
 			return s.reconcile(kind, titles), fmt.Errorf(
 				"%s is what says which object each row is — it carries the link to the object, "+
 					"the checkbox that selects it, and the way back from anything you do here. "+
@@ -386,6 +470,192 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 	s.forget(kind)
 	err := s.save()
 	return s.reconcile(kind, titles), err
+}
+
+// own is the titles a caller handed in, plus the columns this store knows the
+// kind has whatever the caller declared: its custom columns, the extensions'
+// columns it has stored something against, and the extension keys a gesture
+// names. A custom column is drawn before Age where nothing placed it, as it is
+// on a list read. The caller holds a lock.
+func (s *Store) own(kind string, titles []string, named ...string) []string {
+	var more []string
+	have := set(titles)
+	add := func(key string) {
+		if !have[key] {
+			have[key] = true
+			more = append(more, key)
+		}
+	}
+	if stored := s.kinds[kind]; stored != nil {
+		for _, field := range stored.fields {
+			add(FieldPrefix + field)
+		}
+		for _, key := range stored.order {
+			if ExtraKey(key) {
+				add(key)
+			}
+		}
+		for key := range stored.hidden {
+			if ExtraKey(key) {
+				add(key)
+			}
+		}
+		for key := range stored.labels {
+			if ExtraKey(key) {
+				add(key)
+			}
+		}
+	}
+	for _, key := range named {
+		if ExtraKey(key) {
+			add(key)
+		}
+	}
+	return BeforeAge(titles, more)
+}
+
+// BeforeAge is a table's declared titles with more columns drawn before its
+// Age, or at the end where it has none: where a column the operator added goes
+// until it is dragged elsewhere.
+func BeforeAge(titles, more []string) []string {
+	out := make([]string, 0, len(titles)+len(more))
+	at := slices.Index(titles, "Age")
+	if at < 0 {
+		at = len(titles)
+	}
+	out = append(out, titles[:at]...)
+	out = append(out, more...)
+	return append(out, titles[at:]...)
+}
+
+func titlesOfColumns(columns []Column) []string {
+	out := make([]string, 0, len(columns))
+	for _, c := range columns {
+		out = append(out, c.Title)
+	}
+	return out
+}
+
+// Own is the titles a caller handed in plus this kind's custom columns and the
+// extension columns stored for it: every column the kind's preferences name.
+func (s *Store) Own(kind string, titles []string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.own(kind, titles)
+}
+
+// Fields is one kind's custom columns, `<render>:<path>`, in the order added.
+func (s *Store) Fields(kind string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if stored := s.kinds[kind]; stored != nil {
+		return append([]string(nil), stored.fields...)
+	}
+	return nil
+}
+
+// AddField keeps a custom column for one kind, with its heading ("" for the
+// field's own name), and places it before Age where the operator has arranged
+// the table; an unarranged table draws it there by itself (`own`, and the list
+// read). Adding a column the kind already has changes only its heading.
+//
+// spec is `<render>:<path>`; this package does not read it, so the caller
+// validates it first.
+func (s *Store) AddField(kind, spec, label string, titles []string) (Layout, error) {
+	if strings.TrimSpace(kind) == "" || strings.TrimSpace(spec) == "" {
+		return Layout{}, fmt.Errorf("which field, on which kind?")
+	}
+	key := FieldPrefix + spec
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry := s.entry(kind)
+	if !slices.Contains(entry.fields, spec) {
+		if len(entry.fields) >= MaxFields {
+			return s.reconcile(kind, s.own(kind, titles)), fmt.Errorf(
+				"%s already has %d custom columns; remove one first", kind, MaxFields)
+		}
+		entry.fields = append(entry.fields, spec)
+		if len(entry.order) > 0 {
+			at := statefile.Index(entry.order, "Age")
+			if at < 0 {
+				at = len(entry.order)
+			}
+			entry.order = statefile.Insert(statefile.RemoveOne(entry.order, key), at, key)
+		}
+	}
+	setLabel(entry, key, label)
+	s.forget(kind)
+	err := s.save()
+	return s.reconcile(kind, s.own(kind, titles)), err
+}
+
+// RemoveField forgets a custom column and everything stored against it.
+func (s *Store) RemoveField(kind, key string, titles []string) (Layout, error) {
+	spec, ok := strings.CutPrefix(key, FieldPrefix)
+	if !ok {
+		return Layout{}, fmt.Errorf("%q is not a custom column", key)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry, ok := s.kinds[kind]
+	if !ok || !slices.Contains(entry.fields, spec) {
+		return s.reconcile(kind, s.own(kind, titles)), fmt.Errorf("%q is not a column of %s", key, kind)
+	}
+	entry.fields = slices.DeleteFunc(entry.fields, func(field string) bool { return field == spec })
+	entry.order = slices.DeleteFunc(entry.order, func(title string) bool { return title == key })
+	delete(entry.widths, key)
+	delete(entry.hidden, key)
+	delete(entry.labels, key)
+	s.forget(kind)
+	err := s.save()
+	return s.reconcile(kind, s.own(kind, titles)), err
+}
+
+// SetLabel gives one column a heading of the operator's, or takes it back to
+// its own with "". Every column takes one: a declared one, a custom one, an
+// extension's.
+func (s *Store) SetLabel(kind, title, label string, titles []string) (Layout, error) {
+	if strings.TrimSpace(kind) == "" || title == "" {
+		return Layout{}, fmt.Errorf("which column, on which kind?")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	titles = s.own(kind, titles, title)
+	if !set(titles)[title] {
+		return s.reconcile(kind, titles), fmt.Errorf("%q is not a column of %s", title, kind)
+	}
+	setLabel(s.entry(kind), title, label)
+	s.forget(kind)
+	err := s.save()
+	return s.reconcile(kind, titles), err
+}
+
+// setLabel stores a heading, or forgets it when it is empty or the column's
+// own title.
+func setLabel(entry *arrangement, title, label string) {
+	if entry.labels == nil {
+		entry.labels = map[string]string{}
+	}
+	if label = clampLabel(label); label == "" || label == title {
+		delete(entry.labels, title)
+		return
+	}
+	entry.labels[title] = label
+}
+
+// clampLabel trims a heading and holds it to MaxLabel characters.
+func clampLabel(label string) string {
+	label = strings.Join(strings.Fields(label), " ")
+	if runes := []rune(label); len(runes) > MaxLabel {
+		label = string(runes[:MaxLabel])
+	}
+	return label
 }
 
 // visibleCount is how many of these titles are still drawn. The caller holds the
@@ -460,10 +730,11 @@ func (s *Store) Reset(kind string, scope Scope, titles []string) (Layout, error)
 	changed := false
 	switch scope {
 	case ScopeAll:
-		changed = !found.empty()
-		if changed {
-			delete(s.kinds, kind)
-		}
+		// The custom columns stay: a reset puts the table back as drawn, and a
+		// column the operator added is removed with its own ×.
+		changed = found.arranged()
+		found.order, found.widths, found.hidden = nil, nil, nil
+		maps.DeleteFunc(found.labels, func(title, _ string) bool { return !strings.HasPrefix(title, FieldPrefix) })
 	case ScopeWidths:
 		changed = len(found.widths) > 0
 		found.widths = nil
@@ -521,7 +792,10 @@ func (s *Store) forget(kind string) {
 func (s *Store) reconcile(kind string, titles []string) Layout {
 	layout := Layout{Kind: kind}
 	stored := s.kinds[kind]
-	layout.Custom = !stored.empty()
+	layout.Custom = stored.arranged()
+	if stored != nil {
+		layout.Fields = append([]string(nil), stored.fields...)
+	}
 
 	taken := make([]bool, len(titles))
 	byTitle := map[string][]int{}
@@ -545,6 +819,7 @@ func (s *Store) reconcile(kind string, titles []string) Layout {
 			// Clamped again, so a caller can use it in a stylesheet as is.
 			column.Width = clampWidth(stored.widths[titles[at]])
 			column.Hidden, column.Decided = stored.hidden[titles[at]]
+			column.Label = stored.labels[titles[at]]
 		}
 		layout.Columns = append(layout.Columns, column)
 	}
@@ -584,9 +859,12 @@ func (s *Store) save() error {
 		WidthsAreShares: true,
 	}
 	for kind, entry := range s.kinds {
-		stored := persistedKind{Order: entry.order}
+		stored := persistedKind{Order: entry.order, Fields: entry.fields}
 		if len(entry.widths) > 0 {
 			stored.Widths = entry.widths
+		}
+		if len(entry.labels) > 0 {
+			stored.Labels = entry.labels
 		}
 		for title, hidden := range entry.hidden {
 			if hidden {
