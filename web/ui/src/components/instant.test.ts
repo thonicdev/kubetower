@@ -38,6 +38,7 @@ describe('formatInstant', () => {
 describe('formatClock and formatDay', () => {
   it('write the time of day and the day, in the same shape', () => {
     expect(formatClock(AT)).toBe('14:03:05');
+    expect(formatClock(AT, { seconds: false })).toBe('14:03');
     expect(formatDay(AT)).toBe('Oct 10, 2026');
   });
 });
