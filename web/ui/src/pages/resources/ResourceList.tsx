@@ -224,6 +224,7 @@ export function ResourceList(): ReactNode {
           label={title ?? kind}
           namespaces={namespaces}
           existing={new Set((shown?.columns ?? []).map((column) => column.key))}
+          secret={page === undefined ? undefined : page.kind === 'secrets'}
           onAdd={onAddField}
           onClose={() => {
             setPicking(false);

@@ -32,6 +32,7 @@ export function FieldPicker({
   label,
   namespaces,
   existing,
+  secret: secretKind,
   onAdd,
   onClose,
 }: {
@@ -43,6 +44,8 @@ export function FieldPicker({
   namespaces: readonly string[];
   /** The keys of the columns the table has, a custom one's included. */
   existing: ReadonlySet<string>;
+  /** The kind is the core Secrets, by the list's own answer (any alias). */
+  secret?: boolean | undefined;
   onAdd: (field: CustomField, heading: string) => void;
   onClose: () => void;
 }): ReactNode {
@@ -58,7 +61,7 @@ export function FieldPicker({
 
   // A Secret's cells are never previewed: the server would not answer, and
   // asking is a read for nothing.
-  const secret = kind === 'secrets' || kind === 'secret';
+  const secret = secretKind ?? (kind === 'secrets' || kind === 'secret');
   const previewed = chosen === undefined || secret ? undefined : fieldParam({ render, path: chosen.path });
   const preview = useFieldTree(cluster, kind, namespaces, previewed);
   const previewCells =
