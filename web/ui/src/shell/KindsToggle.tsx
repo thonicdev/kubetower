@@ -46,8 +46,10 @@ export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
   const title = hidden ? 'Show kinds (Ctrl+B)' : 'Hide kinds (Ctrl+B)';
   // The same button in both places, the glyph alone as Arrange is: the word is
   // never printed at 56px, so the name it would have given is the label's. A
-  // side panel drawn open or folded, and pressed while the column is open, so
-  // the state reads without hovering.
+  // side panel drawn open or folded, and pressed while the column is open -
+  // `btnToggle`'s mark, the accent border, without its padding or its hover
+  // colour, which a glyph-only control here does not take - so the state
+  // reads without hovering.
   return (
     <button
       type="button"
@@ -59,7 +61,7 @@ export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
       onClick={() => setColumnHidden(!hidden)}
       data-kinds-open={hidden ? undefined : ''}
       className={`flex min-h-6 items-center justify-center rounded-md border px-1 py-1 text-xs hover:bg-panel-2 pointer-coarse:min-h-11 ${
-        hidden ? 'border-line text-muted' : 'border-fg/35 bg-panel-2 text-fg shadow-inner'
+        hidden ? 'border-line text-muted' : 'border-accent text-fg'
       } ${focusRing}`}
     >
       <Icon name={hidden ? 'panel-closed' : 'panel-open'} />

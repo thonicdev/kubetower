@@ -361,6 +361,8 @@ describe('Kinds at the foot of the rail, and no Log out with no way back in', ()
     // Open and folded draw two glyphs, and only open is pressed.
     expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-open');
     expect(button.hasAttribute('data-kinds-open')).toBe(true);
+    expect(button.className).toContain('border-accent');
+    expect(button.className).not.toContain('border-line');
 
     fireEvent.click(button);
     await waitFor(() => {
@@ -370,6 +372,8 @@ describe('Kinds at the foot of the rail, and no Log out with no way back in', ()
     expect(button.getAttribute('title')).toBe('Show kinds (Ctrl+B)');
     expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-closed');
     expect(button.hasAttribute('data-kinds-open')).toBe(false);
+    expect(button.className).toContain('border-line');
+    expect(button.className).not.toContain('border-accent');
   });
 
   it('puts Kinds in the bottom left corner where there is no rail', async () => {
