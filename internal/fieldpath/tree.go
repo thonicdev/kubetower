@@ -156,6 +156,11 @@ func visit(node *building, key string, value any, object, depth int, options Tre
 		walk(node, node.path, typed, object, depth+1, options, nodes)
 	case []any:
 		node.kind = TypeArray
+		if strings.Count(node.path, "*") >= MaxWildcards {
+			// Its elements would be read through one wildcard too many
+			// (MaxWildcards): the list itself is offered, counted or present.
+			return
+		}
 		for _, element := range typed {
 			if fields, ok := element.(map[string]any); ok {
 				// The elements' fields gather under the list itself, each read

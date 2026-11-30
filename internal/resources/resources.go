@@ -300,7 +300,10 @@ type Query struct {
 }
 
 // Projector draws the custom columns of one object, read as its JSON tree.
-type Projector func(object map[string]any, now time.Time) []Cell
+//
+// The object is read through a call, so a projector that draws nothing (the
+// read's client has left) does not pay for converting it.
+type Projector func(object func() map[string]any, now time.Time) []Cell
 
 // Descriptor is everything the console knows about one kind.
 type Descriptor struct {
@@ -486,7 +489,7 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 			continue
 		}
 		if project != nil {
-			cells = append(cells, project(tree(o.meta), now)...)
+			cells = append(cells, project(func() map[string]any { return tree(o.meta) }, now)...)
 		}
 
 		rows = append(rows, Row{

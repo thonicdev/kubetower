@@ -88,7 +88,7 @@ func (d Definition) renderWith(items []unstructured.Unstructured, namespace stri
 			continue
 		}
 		if project != nil {
-			cells = append(cells, project(object.Object, now)...)
+			cells = append(cells, project(func() map[string]any { return object.Object }, now)...)
 		}
 
 		table.Rows = append(table.Rows, resources.Row{

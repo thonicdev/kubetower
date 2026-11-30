@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -346,7 +347,15 @@ func TestTheFileKeepsAtMostMaxKinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(raw.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(New(dir, t.Logf).Kinds()); got != MaxKinds {
-		t.Errorf("a file of %d kinds is read as %d, want %d", MaxKinds+5, got, MaxKinds)
+	// The same kinds on every start: the first MaxKinds by name.
+	var names []string
+	for i := range MaxKinds + 5 {
+		names = append(names, fmt.Sprintf("k%d.example.com", i))
+	}
+	slices.Sort(names)
+	for range 5 {
+		if got := New(dir, t.Logf).Kinds(); !same(got, names[:MaxKinds]) {
+			t.Fatalf("a file of %d kinds is read as %d kinds, want the first %d by name", MaxKinds+5, len(got), MaxKinds)
+		}
 	}
 }

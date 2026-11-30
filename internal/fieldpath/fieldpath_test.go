@@ -297,3 +297,53 @@ func TestARecursiveDescentIsNeverAField(t *testing.T) {
 		t.Errorf("a printer column's descent draws %q, want 3", text)
 	}
 }
+
+// The review of 082e3193 timed `.spec.*.*.*.*.*.*` at 1.15 s a read: a path
+// holds at most MaxWildcards `*`, `[*]` and `.*` alike, and the tree offers no
+// path with more.
+func TestAPathHoldsAtMostTwoWildcards(t *testing.T) {
+	for _, path := range []string{
+		".*.*.*", ".spec.*.*.*.*.*.*", ".spec.template.spec.containers[*].*.*",
+		".spec.template.spec.containers[*].env[?(@.*)].*",
+		".spec.template.spec.volumes[*].projected.sources[*].configMap.items[*].key",
+	} {
+		if _, err := Parse("value:" + path); !errors.Is(err, ErrField) || !strings.Contains(err.Error(), "wildcards") {
+			t.Errorf("Parse(value:%s) = %v, want ErrField for its wildcards", path, err)
+		}
+	}
+	for _, path := range []string{".spec.template.spec.containers[*].ports[*].containerPort", ".metadata.labels.*"} {
+		if _, err := Parse("value:" + path); err != nil {
+			t.Errorf("Parse(value:%s) = %v, want it read", path, err)
+		}
+	}
+	pod := map[string]any{"spec": map[string]any{"volumes": []any{map[string]any{
+		"name": "config",
+		"projected": map[string]any{"sources": []any{map[string]any{
+			"configMap": map[string]any{"name": "app", "items": []any{map[string]any{"key": "a", "path": "a"}}},
+		}}},
+	}}}}
+	var paths []string
+	var collect func(nodes []Node)
+	collect = func(nodes []Node) {
+		for _, node := range nodes {
+			paths = append(paths, node.Path)
+			collect(node.Children)
+		}
+	}
+	collect(Tree([]map[string]any{pod}, TreeOptions{}))
+	offered := false
+	for _, path := range paths {
+		if strings.Count(path, "*") > MaxWildcards {
+			t.Errorf("the tree offers %s", path)
+		}
+		if _, err := Parse("count:" + path); err != nil {
+			t.Errorf("the tree offers %s, which Parse refuses: %v", path, err)
+		}
+		if path == ".spec.volumes[*].projected.sources[*].configMap.items" {
+			offered = true
+		}
+	}
+	if !offered {
+		t.Errorf("the list past the last wildcard is not offered itself: %v", paths)
+	}
+}

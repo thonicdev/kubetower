@@ -61,13 +61,20 @@ func TestCellsStopOnceTheReadsContextEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	project := projector(ctx, []fieldpath.Field{field}, false)
-	object := map[string]any{"metadata": map[string]any{"name": "cart"}, "spec": map[string]any{"replicas": int64(3)}}
+	reads := 0
+	object := func() map[string]any {
+		reads++
+		return map[string]any{"metadata": map[string]any{"name": "cart"}, "spec": map[string]any{"replicas": int64(3)}}
+	}
 	if cells := project(object, time.Now()); len(cells) != 1 || cells[0].Text != "3" {
 		t.Fatalf("before the end = %+v, want 3", cells)
 	}
 	cancel()
 	if cells := project(object, time.Now()); len(cells) != 1 || cells[0].Text != fieldpath.Missing {
 		t.Errorf("after the end = %+v, want one em dash", cells)
+	}
+	if reads != 1 {
+		t.Errorf("the object was converted %d times, want once: not after the end", reads)
 	}
 }
 
@@ -76,7 +83,7 @@ func TestColumnsAreKeptOnlyForAKindAListCanHave(t *testing.T) {
 	server, _ := recordedServer(t)
 	prefs := apiPrefs{server}
 	width := 120
-	for _, kind := range []string{"made-up", "Made.Up", "x", "a..b", "spaces here.example.com", ""} {
+	for _, kind := range []string{"Made.Up", "Podtemplates", "a..b", "spaces here.example.com", "x/y", "-bad", ""} {
 		for name, err := range map[string]error{
 			"AddColumnField":    prefs.AddColumnField(kind, pullField, ""),
 			"RemoveColumnField": prefs.RemoveColumnField(kind, "f:"+pullField),
@@ -93,11 +100,41 @@ func TestColumnsAreKeptOnlyForAKindAListCanHave(t *testing.T) {
 		}
 	}
 	if got := server.columns.Kinds(); len(got) != 0 {
-		t.Errorf("the store holds %v, want no made-up kind", got)
+		t.Errorf("the store holds %v, want no malformed kind", got)
 	}
-	for _, kind := range []string{"deployments", "deploy", "helm", "clusters.cluster.x-k8s.io"} {
+	// The review of 082e3193: the core kinds discovery serves without a group
+	// are lists the console offers, and arranged like any other.
+	for _, kind := range []string{"deployments", "deploy", "helm", "clusters.cluster.x-k8s.io", "podtemplates", "componentstatuses"} {
 		if err := prefs.SetColumnLabel(kind, "x.events.warnings", "Warnings"); err != nil {
 			t.Errorf("SetColumnLabel(%q) = %v, want it kept", kind, err)
 		}
+		if err := prefs.AddColumnField(kind, pullField, ""); err != nil {
+			t.Errorf("AddColumnField(%q) = %v, want it kept", kind, err)
+		}
+		if err := prefs.SetColumnVisible(kind, "x.events.warnings", false); err != nil {
+			t.Errorf("SetColumnVisible(%q) = %v, want it kept", kind, err)
+		}
+		if err := prefs.ResetColumns(kind, "all"); err != nil {
+			t.Errorf("ResetColumns(%q) = %v, want it done", kind, err)
+		}
+	}
+}
+
+// The list read builds its fetch with its own request's context: a client that
+// left gets no field read (review of 082e3193, nit 3).
+func TestAListReadsFetchStopsReadingFieldsOnceItsClientLeft(t *testing.T) {
+	fields, err := parseFields("deployments", []string{"value:.spec.replicas"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ask := listAskOf(ctx, api.ListQuery{Kind: "deployments", Selector: "app=cart"}, "shop", nil, fields)
+	if ask.namespace != "shop" || ask.selector != "app=cart" {
+		t.Errorf("ask = %+v, want the query's namespace and selector", ask)
+	}
+	object := func() map[string]any { return map[string]any{"spec": map[string]any{"replicas": int64(3)}} }
+	if cells := ask.project(object, time.Now()); len(cells) != 1 || cells[0].Text != fieldpath.Missing {
+		t.Errorf("a read whose client left drew %+v, want one em dash", cells)
 	}
 }

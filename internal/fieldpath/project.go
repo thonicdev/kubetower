@@ -37,6 +37,12 @@ var Renders = []Render{RenderValue, RenderCount, RenderPresent, RenderPerContain
 // the same number.
 const MaxFields = 16
 
+// MaxWildcards bounds the `*` of one path, `[*]` and `.*` alike: each fans the
+// read out over every element or key below it, and a chain of them costs a
+// second a read on a large list, every refresh. The field tree offers no path
+// with more.
+const MaxWildcards = 2
+
 // MaxPathLength bounds one path, in bytes.
 const MaxPathLength = 256
 
@@ -100,6 +106,9 @@ func Parse(spec string) (Field, error) {
 	// column that holds one is drawn by its own path (Compile), not by this.
 	if strings.Contains(path, "..") {
 		return Field{}, fmt.Errorf("%w: %q descends recursively; name each step of the path", ErrField, path)
+	}
+	if strings.Count(path, "*") > MaxWildcards {
+		return Field{}, fmt.Errorf("%w: %q has more than %d wildcards", ErrField, path, MaxWildcards)
 	}
 	if !onePath(path) {
 		return Field{}, fmt.Errorf("%w: %q is not one path", ErrField, path)

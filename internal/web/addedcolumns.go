@@ -74,9 +74,12 @@ func parseExtras(keys []string) []string {
 	return out
 }
 
-// columnKind refuses a kind no list can have, before the column store keeps
-// anything against it: a built-in kind by any alias, the Helm releases, or a
-// custom resource by its full name, `<plural>.<group>`.
+// columnKind refuses a name no list can have, before the column store keeps
+// anything against it: a built-in kind by any alias, the Helm releases, a kind
+// discovery serves without a group (`podtemplates`), or a custom resource by
+// its full name, `<plural>.<group>`. Which of those a cluster serves is the
+// cluster's to say, and preferences are kept for every cluster: the store's
+// MaxKinds bounds what a well-formed name still costs.
 func columnKind(kind string) error {
 	if kind == helmKind {
 		return nil
@@ -84,7 +87,7 @@ func columnKind(kind string) error {
 	if _, ok := resources.Lookup(kind); ok {
 		return nil
 	}
-	if strings.Contains(kind, ".") && len(validation.IsDNS1123Subdomain(kind)) == 0 {
+	if len(validation.IsDNS1123Subdomain(kind)) == 0 {
 		return nil
 	}
 	return fmt.Errorf("%w: %q is not a kind", api.ErrInvalid, kind)
@@ -98,7 +101,7 @@ func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resou
 	if len(fields) == 0 {
 		return nil
 	}
-	return func(object map[string]any, now time.Time) []resources.Cell {
+	return func(read func() map[string]any, now time.Time) []resources.Cell {
 		if ctx.Err() != nil {
 			cells := make([]resources.Cell, len(fields))
 			for i := range cells {
@@ -106,7 +109,7 @@ func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resou
 			}
 			return cells
 		}
-		object = shown(object, secret)
+		object := shown(read(), secret)
 		cells := make([]resources.Cell, 0, len(fields))
 		for _, field := range fields {
 			cells = append(cells, field.Cell(object, now))

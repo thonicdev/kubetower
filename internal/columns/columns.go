@@ -286,7 +286,10 @@ func (s *Store) load() {
 			"stored all of them on one resize, so they are a side effect rather than a choice. " +
 			"The order and the hidden columns are kept, and widths set from now on stick")
 	}
-	for kind, stored := range file.Kinds {
+	// In name order, so which kinds a file past MaxKinds keeps is the same on
+	// every start.
+	for _, kind := range slices.Sorted(maps.Keys(file.Kinds)) {
+		stored := file.Kinds[kind]
 		// The order is read as written, repeats included: a CRD with two
 		// `Status` columns stores two, and `reconcile` places each. Deduping
 		// would move the second to the end on every restart.

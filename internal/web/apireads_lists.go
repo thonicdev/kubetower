@@ -11,6 +11,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/columns"
+	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
@@ -94,8 +95,7 @@ func (r apiReads) ListResources(ctx context.Context, q api.ListQuery) (api.ListP
 	if len(selection) > 1 {
 		within = selection
 	}
-	table, err := kind.fetch(ctx, client, listAsk{namespace: asked, within: within, selector: q.Selector,
-		search: q.Search, filters: parseFilters(q.Filters), project: projector(ctx, fields, isSecretKind(q.Kind))})
+	table, err := kind.fetch(ctx, client, listAskOf(ctx, q, asked, within, fields))
 	if err != nil {
 		return api.ListPage{}, stateOf(err, scope)
 	}
@@ -514,4 +514,11 @@ func bulkAffordance(cluster, kind string, readOnly bool) *api.BulkAffordance {
 		return nil
 	}
 	return out
+}
+
+// listAskOf is what a list read asks its kind's fetch for. The custom columns
+// are drawn under the read's own context, so a client that leaves stops them.
+func listAskOf(ctx context.Context, q api.ListQuery, namespace string, within []string, fields []fieldpath.Field) listAsk {
+	return listAsk{namespace: namespace, within: within, selector: q.Selector,
+		search: q.Search, filters: parseFilters(q.Filters), project: projector(ctx, fields, isSecretKind(q.Kind))}
 }
