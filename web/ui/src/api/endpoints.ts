@@ -16,6 +16,7 @@ import type {
   EnvValue,
   ExtensionInfo,
   ExtensionSuggestion,
+  FieldTree,
   Forward,
   ForwardRequest,
   ForwardWindowRequest,
@@ -437,6 +438,15 @@ export interface ListResourcesParams {
    * are all. Server-side, so the count stays the server's.
    */
   filter?: readonly string[] | undefined;
+  /**
+   * Custom columns, each `<render>:<JSONPath>`, repeated (#232): the server
+   * projects each into a cell of every row, under the key
+   * `f:<render>:<JSONPath>`. Sent on every read; the server keeps none.
+   */
+  field?: readonly string[] | undefined;
+  /** The extensions' columns this list offers, `x.<extension>.<column>`, so
+   *  the server arranges them with its own. */
+  extra?: readonly string[] | undefined;
 }
 
 /**
@@ -457,6 +467,27 @@ export async function listResources(
     selector: params.selector,
     search: params.search,
     filter: params.filter,
+    field: params.field,
+    extra: params.extra,
+  });
+  return asValue(await request(path, signal ? { signal } : {}));
+}
+
+/**
+ * The fields of one kind's objects, to choose a custom column from (#232):
+ * names, types and presence, never a value. `preview` asks for the first cells
+ * of one `<render>:<JSONPath>`, never answered for a Secret.
+ */
+export async function getFields(
+  cluster: string,
+  kind: string,
+  params: { namespace?: readonly string[] | undefined; preview?: string | undefined } = {},
+  signal?: AbortSignal,
+): Promise<ValueResult<FieldTree>> {
+  const path = withQuery(url('/api/c/{cluster}/fields', { cluster }), {
+    kind,
+    namespace: params.namespace,
+    preview: params.preview,
   });
   return asValue(await request(path, signal ? { signal } : {}));
 }
@@ -545,6 +576,21 @@ export function setColumnDensity(density: 'comfortable' | 'compact'): Promise<vo
  *  whole-console reset by accident. */
 export function resetColumns(kind: string): Promise<void> {
   return request<void>(url('/api/preferences/columns/reset'), { method: 'POST', body: { kind } });
+}
+
+/** Keep a custom column for one kind: `<render>:<JSONPath>` and its heading. */
+export function addColumnField(kind: string, field: string, label: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/add'), { method: 'POST', body: { kind, field, label } });
+}
+
+/** Forget one custom column, by its key. */
+export function removeColumnField(kind: string, column: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/remove'), { method: 'POST', body: { kind, column } });
+}
+
+/** Rename one column; an empty label is its own heading again. */
+export function setColumnLabel(kind: string, column: string, label: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/label'), { method: 'POST', body: { kind, column, label } });
 }
 
 // ---- One object ---------------------------------------------------------
