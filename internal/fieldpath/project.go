@@ -1,0 +1,336 @@
+package fieldpath
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/thonicdev/kubetower/internal/resources"
+)
+
+// Render is how a custom column draws the field it reads.
+type Render string
+
+const (
+	// RenderValue prints the field as written; several values are joined.
+	RenderValue Render = "value"
+	// RenderCount prints how many entries a list or a map holds, summed over
+	// every match: `containers[*].env` is the pod template's whole environment.
+	RenderCount Render = "count"
+	// RenderPresent says whether the field is set: ✓, or under a list of
+	// containers `1/2` where only some have it, or the em dash.
+	RenderPresent Render = "present"
+	// RenderPerContainer prints one value per element of the list the path
+	// goes through, named: `app: Always, envoy: IfNotPresent`.
+	RenderPerContainer Render = "per-container"
+)
+
+// Renders is every rendering, in the order the picker offers them.
+var Renders = []Render{RenderValue, RenderCount, RenderPresent, RenderPerContainer}
+
+// MaxFields bounds the custom columns one list read projects; the API declares
+// the same number.
+const MaxFields = 16
+
+// MaxPathLength bounds one path, in bytes.
+const MaxPathLength = 256
+
+// KeyPrefix starts a custom column's key, in a list's columns and in the
+// column store: `f:<render>:<path>`.
+const KeyPrefix = "f:"
+
+// Field is one custom column: a path and how it is drawn.
+type Field struct {
+	Render Render
+	Path   string
+	path   *Path
+	// list and each are the path cut at its first `[*]`, compiled once: the
+	// list it goes through and the path read in each element. Nil for a path
+	// through no list.
+	list, each *Path
+	// whole says the path ends at the element itself (`containers[*]`).
+	whole bool
+}
+
+// Spec is the field as the list read's `field` parameter carries it:
+// `<render>:<path>`.
+func (f Field) Spec() string { return string(f.Render) + ":" + f.Path }
+
+// Key is the column's key: `f:<render>:<path>`.
+func (f Field) Key() string { return KeyPrefix + f.Spec() }
+
+// ErrField is a field the list read refuses: it does not parse, or it is not
+// one this console will read.
+var ErrField = errors.New("invalid field")
+
+// Parse reads a `<render>:<path>` spec. The path must compile and start at the
+// object's root.
+func Parse(spec string) (Field, error) {
+	render, path, ok := strings.Cut(spec, ":")
+	if !ok {
+		return Field{}, fmt.Errorf("%w: %q is not <render>:<path>", ErrField, spec)
+	}
+	r := Render(strings.TrimSpace(render))
+	switch r {
+	case RenderValue, RenderCount, RenderPresent, RenderPerContainer:
+	default:
+		return Field{}, fmt.Errorf("%w: %q is not a rendering; it is value, count, present or per-container", ErrField, render)
+	}
+	path = Normalise(path)
+	if len(path) > MaxPathLength {
+		return Field{}, fmt.Errorf("%w: a path is at most %d characters", ErrField, MaxPathLength)
+	}
+	if !strings.HasPrefix(path, ".") {
+		return Field{}, fmt.Errorf("%w: %q does not start at the object, with a dot", ErrField, path)
+	}
+	compiled := Compile(path)
+	if compiled == nil {
+		return Field{}, fmt.Errorf("%w: %q is not a JSONPath", ErrField, path)
+	}
+	field := Field{Render: r, Path: path, path: compiled}
+	if list, each, ok := split(path); ok {
+		field.list = Compile(list)
+		field.each = Compile(each)
+		field.whole = each == ""
+	}
+	return field, nil
+}
+
+// ParseKey reads a column key, `f:<render>:<path>`.
+func ParseKey(key string) (Field, error) {
+	spec, ok := strings.CutPrefix(key, KeyPrefix)
+	if !ok {
+		return Field{}, fmt.Errorf("%w: %q is not a custom column", ErrField, key)
+	}
+	return Parse(spec)
+}
+
+// secretRoots is what a field of a Secret may start with. Everything else -
+// `.data`, `.stringData`, a wildcard or a recursive descent that could reach
+// them - is refused before anything is read.
+var secretRoots = map[string]bool{"metadata": true, "type": true, "immutable": true, "kind": true, "apiVersion": true}
+
+// ReadsSecretData says a path could reach a Secret's values. Decided on the
+// path alone, so a refusal never depends on what the object holds.
+func ReadsSecretData(path string) bool {
+	path = Normalise(path)
+	if strings.Contains(path, "..") {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, ".")
+	if !ok {
+		return true
+	}
+	end := strings.IndexAny(rest, ".[")
+	if end < 0 {
+		end = len(rest)
+	}
+	return !secretRoots[rest[:end]]
+}
+
+// Heading is the field's own name: the last named segment of its path.
+func Heading(path string) string {
+	path = Normalise(path)
+	// A filter's own dots are not segments.
+	depth, cut := 0, -1
+	for i, r := range path {
+		switch r {
+		case '[', '(':
+			depth++
+		case ']', ')':
+			depth--
+		case '.':
+			if depth == 0 {
+				cut = i
+			}
+		}
+	}
+	last := path[cut+1:]
+	// A key named in brackets is the heading itself: a label's name.
+	if open := strings.LastIndex(last, "['"); open >= 0 && strings.HasSuffix(last, "']") {
+		return strings.NewReplacer(`\.`, ".", `\'`, "'").Replace(last[open+2 : len(last)-2])
+	}
+	if at := strings.IndexByte(last, '['); at >= 0 {
+		last = last[:at]
+	}
+	if last == "" {
+		return path
+	}
+	return last
+}
+
+// Cell draws this field for one object.
+func (f Field) Cell(object map[string]any, now time.Time) resources.Cell {
+	if f.path == nil {
+		if parsed, err := Parse(f.Spec()); err == nil {
+			f = parsed
+		}
+	}
+	switch f.Render {
+	case RenderCount:
+		return f.count(object)
+	case RenderPresent:
+		return f.present(object)
+	case RenderPerContainer:
+		return f.perContainer(object, now)
+	default:
+		return f.value(object, now)
+	}
+}
+
+func (f Field) value(object map[string]any, now time.Time) resources.Cell {
+	var values []string
+	seen := map[string]bool{}
+	for _, value := range f.path.Find(object) {
+		text, ok := Format(value, "", now)
+		// The same value from two containers is said once.
+		if !ok || seen[text] {
+			continue
+		}
+		seen[text] = true
+		values = append(values, text)
+	}
+	if len(values) == 0 {
+		return resources.Cell{Text: Missing}
+	}
+	cell := resources.Cell{Text: resources.Clip(resources.JoinCapped(values, ValueLimit), CellLimit)}
+	if len(values) == 1 {
+		if n, err := strconv.ParseFloat(values[0], 64); err == nil {
+			cell.Value = n
+		}
+	}
+	return cell
+}
+
+func (f Field) count(object map[string]any) resources.Cell {
+	found := f.path.Find(object)
+	if len(found) == 0 {
+		return resources.Cell{Text: Missing}
+	}
+	n := 0
+	for _, value := range found {
+		switch value.Kind() {
+		case reflect.Slice, reflect.Array, reflect.Map:
+			n += value.Len()
+		default:
+			n++
+		}
+	}
+	return resources.Cell{Text: strconv.Itoa(n), Value: float64(n)}
+}
+
+// split cuts a path at its first `[*]`: the list it goes through, and the
+// path read in each element. ok is false for a path through no list.
+func split(path string) (list, each string, ok bool) {
+	at := strings.Index(path, "[*]")
+	if at < 0 {
+		return "", "", false
+	}
+	list, each = path[:at], path[at+len("[*]"):]
+	if each == "" {
+		// The element itself: `@` in jsonpath's terms is not supported, so
+		// the element is read as the whole.
+		return list, "", true
+	}
+	return list, each, true
+}
+
+// elements is the list a path goes through, each element named by its `name`
+// field or its index.
+func elements(object map[string]any, path *Path) ([]map[string]any, []string, bool) {
+	if path == nil {
+		return nil, nil, false
+	}
+	found := path.Find(object)
+	if len(found) == 0 {
+		return nil, nil, true
+	}
+	var out []map[string]any
+	var names []string
+	for _, value := range found {
+		if value.Kind() != reflect.Slice && value.Kind() != reflect.Array {
+			continue
+		}
+		for i := range value.Len() {
+			element, _ := deref(value.Index(i)).Interface().(map[string]any)
+			name, _ := element["name"].(string)
+			if name == "" {
+				name = strconv.Itoa(i)
+			}
+			out = append(out, element)
+			names = append(names, name)
+		}
+	}
+	return out, names, true
+}
+
+func (f Field) present(object map[string]any) resources.Cell {
+	if f.list == nil || f.whole {
+		if len(f.path.Find(object)) == 0 {
+			return resources.Cell{Text: Missing}
+		}
+		return resources.Cell{Text: "✓", Class: resources.ClassOK, Value: 1}
+	}
+	items, names, ok := elements(object, f.list)
+	if !ok || len(items) == 0 {
+		return resources.Cell{Text: Missing}
+	}
+	inner := f.each
+	have := 0
+	marks := make([]string, 0, len(items))
+	for i, item := range items {
+		set := item != nil && len(inner.Find(item)) > 0
+		mark := "—"
+		if set {
+			have++
+			mark = "✓"
+		}
+		marks = append(marks, names[i]+": "+mark)
+	}
+	switch {
+	case have == 0:
+		return resources.Cell{Text: Missing}
+	case have == len(items):
+		return resources.Cell{Text: "✓", Class: resources.ClassOK, Value: 1}
+	}
+	return resources.Cell{
+		Text:  strconv.Itoa(have) + "/" + strconv.Itoa(len(items)),
+		Class: resources.ClassWarn,
+		Value: float64(have) / float64(len(items)),
+		Hint:  strings.Join(marks, "\n"),
+	}
+}
+
+func (f Field) perContainer(object map[string]any, now time.Time) resources.Cell {
+	if f.list == nil {
+		return f.value(object, now)
+	}
+	items, names, ok := elements(object, f.list)
+	if !ok || len(items) == 0 {
+		return resources.Cell{Text: Missing}
+	}
+	inner := f.each
+	var parts []string
+	shown := false
+	for i, item := range items {
+		text := Missing
+		if f.whole {
+			if s, ok := Format(reflect.ValueOf(item), "", now); ok {
+				text = s
+			}
+		} else if found, _ := inner.Text(item, "", now); found != Missing {
+			text = found
+		}
+		if text != Missing {
+			shown = true
+		}
+		parts = append(parts, names[i]+": "+text)
+	}
+	if !shown {
+		return resources.Cell{Text: Missing}
+	}
+	return resources.Cell{Text: resources.Clip(resources.JoinCapped(parts, ValueLimit), CellLimit)}
+}

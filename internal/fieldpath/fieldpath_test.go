@@ -1,0 +1,239 @@
+package fieldpath
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thonicdev/kubetower/internal/resources"
+)
+
+// deployment is a fictional Deployment as a dynamic client returns it: two
+// containers, a readiness probe on one, an environment on the first.
+func deployment(name string, probes ...bool) map[string]any {
+	containers := []any{}
+	for i, probed := range probes {
+		container := map[string]any{
+			"name":            []string{"app", "envoy", "sidecar"}[i],
+			"image":           "registry.example/" + name + ":1.0",
+			"imagePullPolicy": []string{"IfNotPresent", "Always", "IfNotPresent"}[i],
+		}
+		if i == 0 {
+			container["env"] = []any{
+				map[string]any{"name": "MODE", "value": "fictional"},
+				map[string]any{"name": "LEVEL", "value": "info"},
+			}
+		}
+		if probed {
+			container["readinessProbe"] = map[string]any{"httpGet": map[string]any{"path": "/ready", "port": int64(8080)}}
+		}
+		containers = append(containers, container)
+	}
+	return map[string]any{
+		"apiVersion": "apps/v1",
+		"kind":       "Deployment",
+		"metadata": map[string]any{
+			"name":      name,
+			"namespace": "shop",
+			"labels":    map[string]any{"app.kubernetes.io/name": name, "tier": "web"},
+			"managedFields": []any{
+				map[string]any{"manager": "kubectl"},
+			},
+		},
+		"spec": map[string]any{
+			"replicas": int64(2),
+			"template": map[string]any{
+				"spec": map[string]any{"containers": containers},
+			},
+		},
+	}
+}
+
+const containers = ".spec.template.spec.containers"
+
+func cell(t *testing.T, spec string, object map[string]any) resources.Cell {
+	t.Helper()
+	field, err := Parse(spec)
+	if err != nil {
+		t.Fatalf("Parse(%q): %v", spec, err)
+	}
+	return field.Cell(object, time.Now())
+}
+
+func TestValueJoinsTheValuesOnceEach(t *testing.T) {
+	got := cell(t, "value:"+containers+"[*].imagePullPolicy", deployment("web", false, false, false))
+	if got.Text != "IfNotPresent, Always" {
+		t.Errorf("value = %q, want each value once, in order: %q", got.Text, "IfNotPresent, Always")
+	}
+	if got := cell(t, "value:.spec.replicas", deployment("web", false)); got.Text != "2" || got.Value != 2 {
+		t.Errorf("a number = %+v, want text 2 and sort value 2", got)
+	}
+}
+
+func TestAMissingFieldIsTheDashNeverAnError(t *testing.T) {
+	for _, spec := range []string{
+		"value:.spec.paused",
+		"count:" + containers + "[*].envFrom",
+		"present:.spec.strategy",
+		"present:" + containers + "[*].livenessProbe",
+		"per-container:" + containers + "[*].workingDir",
+	} {
+		if got := cell(t, spec, deployment("web", true)); got.Text != Missing || got.Class != "" {
+			t.Errorf("%s = %+v, want the em dash with no grade", spec, got)
+		}
+	}
+}
+
+func TestCountIsTheTotalOverEveryContainer(t *testing.T) {
+	got := cell(t, "count:"+containers+"[*].env", deployment("web", false, false))
+	if got.Text != "2" || got.Value != 2 {
+		t.Errorf("count = %+v, want 2", got)
+	}
+	if got := cell(t, "count:.metadata.labels", deployment("web", false)); got.Text != "2" {
+		t.Errorf("a map's count = %q, want its two keys", got.Text)
+	}
+}
+
+func TestPresentUnderContainers(t *testing.T) {
+	spec := "present:" + containers + "[*].readinessProbe"
+	all := cell(t, spec, deployment("web", true, true))
+	if all.Text != "✓" || all.Class != resources.ClassOK {
+		t.Errorf("every container probed = %+v, want ✓ ok", all)
+	}
+	some := cell(t, spec, deployment("web", true, false))
+	if some.Text != "1/2" || some.Class != resources.ClassWarn {
+		t.Errorf("one of two probed = %+v, want 1/2 warn", some)
+	}
+	if some.Hint != "app: ✓\nenvoy: —" {
+		t.Errorf("hint = %q, want each container named", some.Hint)
+	}
+	none := cell(t, spec, deployment("web", false, false))
+	if none.Text != Missing || none.Class != "" {
+		t.Errorf("no container probed = %+v, want the dash", none)
+	}
+	top := cell(t, "present:.metadata.labels", deployment("web", false))
+	if top.Text != "✓" || top.Class != resources.ClassOK {
+		t.Errorf("a set field outside containers = %+v, want ✓", top)
+	}
+}
+
+func TestPerContainerNamesEachContainer(t *testing.T) {
+	got := cell(t, "per-container:"+containers+"[*].imagePullPolicy", deployment("web", false, false))
+	if got.Text != "app: IfNotPresent, envoy: Always" {
+		t.Errorf("per container = %q", got.Text)
+	}
+}
+
+func TestParseRefusesWhatIsNotAField(t *testing.T) {
+	for _, spec := range []string{
+		"", "value", "colour:.spec", "value:spec.replicas", "value:.spec[", "value:" + strings.Repeat(".a", 200),
+	} {
+		if _, err := Parse(spec); !errors.Is(err, ErrField) {
+			t.Errorf("Parse(%q) = %v, want ErrField", spec, err)
+		}
+	}
+	field, err := Parse("value:{.spec.replicas}")
+	if err != nil || field.Key() != "f:value:.spec.replicas" {
+		t.Errorf("braces = %v %q, want the normalised key", err, field.Key())
+	}
+	if back, err := ParseKey(field.Key()); err != nil || back.Spec() != field.Spec() {
+		t.Errorf("ParseKey round trip = %v %q", err, back.Spec())
+	}
+}
+
+func TestASecretsValuesCannotBeNamed(t *testing.T) {
+	for _, path := range []string{
+		".data", ".data.password", ".stringData", ".data['tls.key']", "..password", ".*", "[*]",
+		".metadata..data",
+	} {
+		if !ReadsSecretData(path) {
+			t.Errorf("%q is allowed on a Secret; it could read its values", path)
+		}
+	}
+	for _, path := range []string{".type", ".metadata.labels", ".metadata.name", ".immutable"} {
+		if ReadsSecretData(path) {
+			t.Errorf("%q is refused on a Secret; it reads no value of it", path)
+		}
+	}
+}
+
+func TestHeadingIsTheLastNamedSegment(t *testing.T) {
+	for path, want := range map[string]string{
+		containers + "[*].imagePullPolicy":                "imagePullPolicy",
+		containers + "[*].env":                            "env",
+		".status.conditions[?(@.type==\"Ready\")].status": "status",
+		`.metadata.labels['app\.kubernetes\.io/name']`:    "app.kubernetes.io/name",
+		".spec": "spec",
+	} {
+		if got := Heading(path); got != want {
+			t.Errorf("Heading(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestTreeIsTheUnionWithPresenceAndNoValue(t *testing.T) {
+	objects := []map[string]any{deployment("a", true, false), deployment("b", false), deployment("c", true)}
+	tree := Tree(objects, TreeOptions{})
+	found := map[string]Node{}
+	var walk func([]Node)
+	walk = func(nodes []Node) {
+		for _, node := range nodes {
+			found[node.Path] = node
+			walk(node.Children)
+		}
+	}
+	walk(tree)
+
+	probe := found[containers+"[*].readinessProbe"]
+	if probe.Seen != 2 || probe.Type != TypeObject {
+		t.Errorf("readinessProbe = %+v, want seen on 2 of 3 objects, an object", probe)
+	}
+	if got := found[containers]; got.Type != TypeArray || got.Seen != 3 {
+		t.Errorf("containers = %+v, want an array on all 3", got)
+	}
+	if got := found[".spec.replicas"]; got.Type != TypeInteger {
+		t.Errorf("replicas = %+v, want an integer", got)
+	}
+	if got := found[".metadata.labels"]; got.Type != TypeMap {
+		t.Errorf("labels = %+v, want a map", got)
+	}
+	key := `.metadata.labels['app\.kubernetes\.io/name']`
+	if _, ok := found[key]; !ok {
+		t.Errorf("a label key with dots is not in the tree as %s", key)
+	} else if got := cell(t, "value:"+key, objects[0]); got.Text != "a" {
+		t.Errorf("the tree's path for a dotted key reads %q, want the label's value", got.Text)
+	}
+	if _, ok := found[".metadata.managedFields"]; ok {
+		t.Error("managedFields is in the tree")
+	}
+	if tree[0].Name != "apiVersion" || tree[2].Name != "metadata" {
+		t.Errorf("top level = %s, %s..., want kubectl's order", tree[0].Name, tree[1].Name)
+	}
+}
+
+func TestASecretsTreeHasNoDataKeys(t *testing.T) {
+	secret := map[string]any{
+		"type":       "Opaque",
+		"data":       map[string]any{"password": "c2VjcmV0"},
+		"stringData": map[string]any{"token": "fictional"},
+		"metadata":   map[string]any{"name": "creds"},
+	}
+	for _, node := range Tree([]map[string]any{secret}, TreeOptions{Secret: true}) {
+		if node.Name == "data" || node.Name == "stringData" {
+			t.Errorf("a Secret's tree has %s", node.Name)
+		}
+	}
+}
+
+func TestTreeIsBounded(t *testing.T) {
+	annotations := map[string]any{}
+	for i := range 500 {
+		annotations[strings.Repeat("k", 1+i%40)+string(rune('a'+i%26))+strings.Repeat("x", i)] = "v"
+	}
+	object := map[string]any{"metadata": map[string]any{"annotations": annotations}}
+	tree := Tree([]map[string]any{object}, TreeOptions{})
+	if got := len(tree[0].Children[0].Children); got > maxKeys {
+		t.Errorf("one map lists %d keys, want at most %d", got, maxKeys)
+	}
+}

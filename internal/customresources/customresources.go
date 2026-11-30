@@ -378,17 +378,46 @@ func unnamedCore(kind string) bool {
 // is a label selector, refused with resources.InvalidSelector when it does not
 // parse.
 func (r *Registry) List(ctx context.Context, gate *access.Gate, client *cluster.Client, kind, namespace string, within []string, selector, query string, filters []resources.Filter) (resources.Table, error) {
-	selector, err := resources.ParseSelector(selector)
+	return r.ListProjected(ctx, gate, client, kind, namespace, within, selector, query, filters, nil)
+}
+
+// ListProjected is List with a custom column's cells appended to every row:
+// project reads each object as the API server returned it (#232). Nil adds
+// nothing.
+func (r *Registry) ListProjected(ctx context.Context, gate *access.Gate, client *cluster.Client, kind, namespace string, within []string, selector, query string, filters []resources.Filter, project resources.Projector) (resources.Table, error) {
+	definition, items, visible, err := r.instances(ctx, gate, client, kind, namespace, selector)
 	if err != nil {
 		return resources.Table{}, err
+	}
+	if !definition.Namespaced {
+		namespace = ""
+	}
+	table := definition.renderWith(items, namespace, within, query, filters, time.Now(), project)
+	table.Access = visible
+	return table, nil
+}
+
+// Objects is every instance of one custom kind as the API server returned it,
+// reviewed as List is, for the field tree a custom column is chosen from.
+func (r *Registry) Objects(ctx context.Context, gate *access.Gate, client *cluster.Client, kind, namespace string) (Definition, []unstructured.Unstructured, error) {
+	definition, items, _, err := r.instances(ctx, gate, client, kind, namespace, "")
+	return definition, items, err
+}
+
+// instances is List's read: the definition, and its instances as the person
+// may list them.
+func (r *Registry) instances(ctx context.Context, gate *access.Gate, client *cluster.Client, kind, namespace, selector string) (Definition, []unstructured.Unstructured, access.Visible, error) {
+	selector, err := resources.ParseSelector(selector)
+	if err != nil {
+		return Definition{}, nil, access.Visible{}, err
 	}
 	definition, err := r.Definition(ctx, client, kind)
 	if err != nil {
-		return resources.Table{}, err
+		return Definition{}, nil, access.Visible{}, err
 	}
 	dyn, err := r.dynamicFor(client)
 	if err != nil {
-		return resources.Table{}, err
+		return Definition{}, nil, access.Visible{}, err
 	}
 
 	if !definition.Namespaced {
@@ -414,12 +443,9 @@ func (r *Registry) List(ctx context.Context, gate *access.Gate, client *cluster.
 	if err != nil {
 		// Named: a Forbidden on one CRD of forty is ordinary under tight
 		// RBAC, and the caller needs to know which kind failed.
-		return resources.Table{}, fmt.Errorf("listing %s: %w", definition.Slug(), err)
+		return Definition{}, nil, access.Visible{}, fmt.Errorf("listing %s: %w", definition.Slug(), err)
 	}
-
-	table := definition.render(items, namespace, within, query, filters, time.Now())
-	table.Access = visible
-	return table, nil
+	return definition, items, visible, nil
 }
 
 // Get fetches one instance for a detail view, reviewed by name for the person

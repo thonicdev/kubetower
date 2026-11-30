@@ -13,16 +13,14 @@ package customresources
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/util/jsonpath"
 	"sigs.k8s.io/yaml"
 
+	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
@@ -32,17 +30,16 @@ import (
 // custom and built-in rows read alike.
 const missing = resources.Missing
 
-// cellLimit caps one cell in characters: a field may hold a certificate chain
-// or a full error.
-const cellLimit = 120
-
-// valueLimit caps how many results one JSONPath contributes before the cell
-// says how many it left out.
-const valueLimit = 4
-
 // render builds the table for one list of instances. now is a parameter so the
 // age column is testable.
 func (d Definition) render(items []unstructured.Unstructured, namespace string, within []string, query string, filters []resources.Filter, now time.Time) resources.Table {
+	return d.renderWith(items, namespace, within, query, filters, now, nil)
+}
+
+// renderWith is render with a custom column's cells appended to every row kept
+// (#232). They come after the matcher, so the search reads the CRD's own
+// columns only, as it does on a built-in kind.
+func (d Definition) renderWith(items []unstructured.Unstructured, namespace string, within []string, query string, filters []resources.Filter, now time.Time, project resources.Projector) resources.Table {
 	shown := d.shownColumns()
 
 	table := resources.Table{
@@ -89,6 +86,9 @@ func (d Definition) render(items []unstructured.Unstructured, namespace string, 
 
 		if !match.Keep(name, cells, object.GetLabels(), offered) {
 			continue
+		}
+		if project != nil {
+			cells = append(cells, project(object.Object, now)...)
 		}
 
 		table.Rows = append(table.Rows, resources.Row{
@@ -168,11 +168,15 @@ func numericType(t string) bool {
 
 // --- JSONPath ---------------------------------------------------------------
 
-// resolver is one printer column with its expression compiled, or nil when it
-// does not parse: the API server does not validate JSONPath at admission.
+// The JSONPath engine is internal/fieldpath, which every list's custom columns
+// share (#232); a printer column is one of its paths with the CRD's type.
+
+// resolver is one printer column with its expression compiled, or a nil path
+// when it does not parse: the API server does not validate JSONPath at
+// admission.
 type resolver struct {
 	column PrinterColumn
-	path   *jsonpath.JSONPath
+	path   *fieldpath.Path
 	// phase is set for a `.status.phase` column, the one this file grades.
 	phase bool
 }
@@ -180,27 +184,18 @@ type resolver struct {
 func compile(columns []PrinterColumn) []resolver {
 	out := make([]resolver, 0, len(columns))
 	for _, c := range columns {
-		r := resolver{column: c, phase: normalisePath(c.JSONPath) == ".status.phase"}
-		p := jsonpath.New(c.Name)
-		// Missing keys are normal: unreconciled objects have no status yet.
-		p.AllowMissingKeys(true)
-		if err := p.Parse("{" + normalisePath(c.JSONPath) + "}"); err == nil {
-			r.path = p
-		}
-		out = append(out, r)
+		out = append(out, resolver{
+			column: c,
+			path:   fieldpath.Compile(c.JSONPath),
+			phase:  normalisePath(c.JSONPath) == ".status.phase",
+		})
 	}
 	return out
 }
 
 // normalisePath accepts `.spec.replicas` and `{.spec.replicas}`, the form
 // `kubectl -o jsonpath` users type.
-func normalisePath(path string) string {
-	path = strings.TrimSpace(path)
-	if strings.HasPrefix(path, "{") && strings.HasSuffix(path, "}") {
-		path = strings.TrimSuffix(strings.TrimPrefix(path, "{"), "}")
-	}
-	return strings.TrimSpace(path)
-}
+func normalisePath(path string) string { return fieldpath.Normalise(path) }
 
 // cell resolves one column against one object. Every failure is an em dash,
 // never an error: one bad expression must not take down the table, nor leave
@@ -209,23 +204,8 @@ func (r resolver) cell(object *unstructured.Unstructured, now time.Time) resourc
 	if r.path == nil || object == nil {
 		return resources.Cell{Text: missing}
 	}
-	results, err := r.path.FindResults(object.Object)
-	if err != nil {
-		return resources.Cell{Text: missing}
-	}
-
-	var values []string
-	for _, group := range results {
-		for _, value := range group {
-			if text, ok := format(value, r.column.Type, now); ok {
-				values = append(values, text)
-			}
-		}
-	}
-	if len(values) == 0 {
-		return resources.Cell{Text: missing}
-	}
-	cell := resources.Cell{Text: resources.Clip(resources.JoinCapped(values, valueLimit), cellLimit)}
+	text, values := r.path.Text(object.Object, r.column.Type, now)
+	cell := resources.Cell{Text: text}
 	if r.phase && len(values) == 1 {
 		cell.Class = phaseClass(values[0])
 	}
@@ -245,57 +225,6 @@ func phaseClass(word string) string {
 		// "Pending" included: neutral, drawn as the quiet chip.
 		return resources.ClassNone
 	}
-}
-
-// format renders one resolved value. A scalar is printed; anything else is
-// described by its shape, since a custom resource may hold a token or a whole
-// kubeconfig and this code cannot judge what is safe to show.
-func format(value reflect.Value, columnType string, now time.Time) (string, bool) {
-	for value.Kind() == reflect.Interface || value.Kind() == reflect.Pointer {
-		if value.IsNil() {
-			return "", false
-		}
-		value = value.Elem()
-	}
-
-	switch value.Kind() {
-	case reflect.Invalid:
-		return "", false
-	case reflect.String:
-		s := value.String()
-		if strings.TrimSpace(s) == "" {
-			return "", false
-		}
-		if strings.EqualFold(columnType, "date") {
-			return asAge(s, now), true
-		}
-		return s, true
-	case reflect.Bool:
-		return strconv.FormatBool(value.Bool()), true
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(value.Int(), 10), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return strconv.FormatUint(value.Uint(), 10), true
-	case reflect.Float32, reflect.Float64:
-		// -1 precision: a JSON 3 arrives as float64 and must print as "3".
-		return strconv.FormatFloat(value.Float(), 'f', -1, 64), true
-	case reflect.Map, reflect.Struct:
-		return "{object}", true
-	case reflect.Slice, reflect.Array:
-		return fmt.Sprintf("[%d items]", value.Len()), true
-	default:
-		return "", false
-	}
-}
-
-// asAge renders a `type: date` column as kubectl does: an age, not a date.
-func asAge(value string, now time.Time) string {
-	t, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		// Not RFC3339 (a controller wrote what it liked): printed as is.
-		return value
-	}
-	return resources.ShortDuration(now.Sub(t))
 }
 
 func ageOf(object *unstructured.Unstructured, now time.Time) string {
