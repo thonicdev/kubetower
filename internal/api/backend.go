@@ -417,6 +417,14 @@ type PreferenceStore interface {
 	// arrives — the handler defaults an absent one to "all" and refuses anything
 	// else, so an implementation never sees "".
 	ResetColumns(kind, scope string) error
+	// AddColumnField keeps a custom column for one kind (#232): a field, how it
+	// is drawn, and its heading ("" for the field's own name).
+	AddColumnField(kind, field, label string) error
+	// RemoveColumnField forgets one custom column, by its key.
+	RemoveColumnField(kind, column string) error
+	// SetColumnLabel renames one column, any kind of column; "" is its own
+	// heading again.
+	SetColumnLabel(kind, column, label string) error
 }
 
 // ListQuery is everything `listResources` was asked.
@@ -429,6 +437,23 @@ type ListQuery struct {
 	// Filters is the repeatable `filter` parameter, each `<column>:<value>` as
 	// it was sent. Parsed where the columns are known.
 	Filters []string
+	// Fields is the repeatable `field` parameter, each `<render>:<JSONPath>`:
+	// the custom columns projected into every row (#232). Parsed by the
+	// backend, which refuses one it will not read.
+	Fields []string
+	// Extras is the repeatable `extra` parameter, each `x.<extension>.<column>`:
+	// the extensions' columns this list offers, arranged with the others.
+	Extras []string
+}
+
+// FieldsQuery is what the field tree of one kind was asked.
+type FieldsQuery struct {
+	Cluster   string
+	Kind      string
+	Namespace string
+	// Preview is one `<render>:<JSONPath>` whose first few cells come back with
+	// the tree, or "".
+	Preview string
 }
 
 // ObjectRef names one object.
@@ -467,6 +492,10 @@ type Reads interface {
 	Namespaces(ctx context.Context, cluster string) (NamespaceReading, *Failure)
 
 	ListResources(ctx context.Context, q ListQuery) (ListPage, *Failure)
+	// Fields is the field tree of one kind's objects, for a custom column:
+	// the union of their paths with types and presence, never a value, and a
+	// CRD's printer columns (#232).
+	Fields(ctx context.Context, q FieldsQuery) (FieldTree, *Failure)
 	GetResource(ctx context.Context, ref ObjectRef) (DetailPage, *Failure)
 
 	// HelmReleases takes a **selection** and not a namespace. `Namespace` is a

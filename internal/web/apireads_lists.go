@@ -57,6 +57,12 @@ func (r apiReads) ListResources(ctx context.Context, q api.ListQuery) (api.ListP
 	if _, err := resources.ParseSelector(q.Selector); err != nil {
 		return api.ListPage{}, api.InvalidSelector(err.Error()).Within(scope)
 	}
+	// The custom columns, refused before anything is read: one that does not
+	// parse, or one that could reach a Secret's values (#232).
+	fields, refused := parseFields(q.Kind, q.Fields)
+	if refused != nil {
+		return api.ListPage{}, api.InvalidRequest(refused.Error()).Within(scope)
+	}
 	client, fail := r.client(q.Cluster)
 	if fail != nil {
 		return api.ListPage{}, fail
@@ -89,10 +95,11 @@ func (r apiReads) ListResources(ctx context.Context, q api.ListQuery) (api.ListP
 		within = selection
 	}
 	table, err := kind.fetch(ctx, client, listAsk{namespace: asked, within: within, selector: q.Selector,
-		search: q.Search, filters: parseFilters(q.Filters)})
+		search: q.Search, filters: parseFilters(q.Filters), project: projector(fields)})
 	if err != nil {
 		return api.ListPage{}, stateOf(err, scope)
 	}
+	table = withAddedColumns(table, fields, parseExtras(q.Extras))
 	if len(selection) > 1 {
 		table.Rows = rowsInNamespaces(table.Rows, selection)
 	}
@@ -207,7 +214,7 @@ func pick(n int, one, many string) string {
 // column cannot be hidden) travel with it: a client cannot re-derive them from
 // the cells.
 func (r apiReads) pageOf(ctx context.Context, q api.ListQuery, kind listKind, table resources.Table) api.ListPage {
-	arrangement := r.s.columns.Arrangement(table.Kind, titlesOfTable(table))
+	arrangement := r.arrangementOf(table)
 
 	page := api.ListPage{
 		Kind:       kind.slug,
@@ -299,6 +306,10 @@ func arrangedColumns(declared []resources.Column, arrangement columns.Layout, of
 	namespaceAt := namespaceColumn(declared)
 
 	for i, column := range declared {
+		if added(column.Title) {
+			out = append(out, addedColumn(column, i, stored, order))
+			continue
+		}
 		key := columnKey(column.Title, i)
 		one := api.Column{
 			Key: key, Label: column.Title, Visible: true, Order: i, Sortable: boolOf(true),
@@ -343,6 +354,9 @@ func arrangedColumns(declared []resources.Column, arrangement columns.Layout, of
 			if held.Width > 0 {
 				width := held.Width
 				one.Width = &width
+			}
+			if held.Label != "" {
+				one.Label, one.Original = held.Label, column.Title
 			}
 		}
 		out = append(out, one)

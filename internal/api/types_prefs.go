@@ -41,12 +41,17 @@ type ColumnCell struct {
 	Width   *int   `json:"width,omitempty"`
 	Order   int    `json:"order,omitempty"`
 	Visible *bool  `json:"visible,omitempty"`
+	// Label is the operator's heading for it, absent where it keeps its own.
+	Label string `json:"label,omitempty"`
 }
 
 // KindColumns is one kind's stored cells. Density is not here: it is one
 // setting for every table.
 type KindColumns struct {
 	Cells []ColumnCell `json:"cells,omitempty"`
+	// Fields is this kind's custom columns, in the order added (#232): what a
+	// client sends as the list read's `field` parameter.
+	Fields []ColumnField `json:"fields,omitempty"`
 }
 
 // ColumnPreferences is every table's arrangement, plus two facts about all of
@@ -174,6 +179,28 @@ type ColumnResetWrite struct {
 	// as "all", which would forget what the client meant to keep. Separate scopes
 	// so resetting widths does not also cost the column order (columns.Scope).
 	Scope *string `json:"scope,omitempty"`
+}
+
+// ColumnAddWrite keeps one custom column for one kind (#232).
+type ColumnAddWrite struct {
+	Kind string `json:"kind"`
+	// Field is `<render>:<JSONPath>`, as the list read's `field` parameter.
+	Field string `json:"field"`
+	// Label is its heading; absent or "" is the field's own name.
+	Label *string `json:"label"`
+}
+
+// ColumnRemoveWrite forgets one custom column, by its key.
+type ColumnRemoveWrite struct {
+	Kind   string `json:"kind"`
+	Column string `json:"column"`
+}
+
+// ColumnLabelWrite renames one column; "" is its own heading again.
+type ColumnLabelWrite struct {
+	Kind   string  `json:"kind"`
+	Column string  `json:"column"`
+	Label  *string `json:"label"`
 }
 
 // ExtensionEnabledWrite is one extension on one cluster.
