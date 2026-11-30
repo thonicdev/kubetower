@@ -501,6 +501,8 @@ export interface Flows {
   /** Flows with an end in a namespace the person may not list were left out. */
   narrowed: boolean;
   truncated: boolean;
+  /** A live read the deadline cut: a slow node's newest flows may be missing. */
+  partial?: boolean;
   forwarded: number;
   dropped: number;
   rows: FlowRow[];

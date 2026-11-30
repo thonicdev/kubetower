@@ -424,10 +424,12 @@ list, and says when that is part of the cluster.
   "no flows seen". The rules (dashed) and the flows (solid) can each be hidden.
   On a pod's enlarged view, the *Observed* panel follows Relay **live** rather
   than over a period, since Hubble keeps no history beyond its per-node
-  buffers: it reads the newest 2 000 flows they hold, across every node,
-  again every five seconds while the panel is open, and shows `since HH:MM`,
-  the oldest flow read. A read that fails stops the following and says
-  *failed* over the last flows read, dimmed; **↻** reads again.
+  buffers: each node answers the last 2 000 flows it holds, and the panel
+  keeps the newest 2 000 of them by time, again every five seconds while it
+  is open, and shows `since HH:MM`, the oldest flow kept. A node too slow to
+  answer within the ten seconds leaves what was read, with `since` in orange.
+  A read that fails stops the following and says *failed* over the last
+  flows read, dimmed; **↻** reads again.
 - **Hubble UI and Whisker**, where they run, open through a port-forward. In
   the desktop on Windows and macOS they open in a KubeTower window of their
   own, which keeps no console session, stays on the tunnel's address (a

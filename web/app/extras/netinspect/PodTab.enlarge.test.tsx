@@ -182,7 +182,9 @@ describe('the enlarged pod picture', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await waitFor(() => expect(dialog()?.querySelector('[data-flow-failed]')).not.toBeNull());
     expect(dialog()?.querySelector('[data-flow-live]')).toBeNull();
-    expect(dialog()?.querySelector('[data-pod-flows-stale]')).not.toBeNull();
+    // The last rows stay, dimmed, with how far back they reached.
+    expect(dialog()?.querySelector('[data-pod-flows-stale]')?.className).toContain('opacity-60');
+    expect(dialog()?.querySelector('[data-pod-flows-since]')?.textContent).toBe(`since ${formatClock('2026-03-11T09:21:00Z', { seconds: false })}`);
     expect(inDialog('[data-pod-flow]')).toHaveLength(1);
     expect(reads()).toHaveLength(2);
     // Stopped: no read on the timer while it stays failed.
@@ -193,6 +195,7 @@ describe('the enlarged pod picture', () => {
     await waitFor(() => expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull());
     expect(dialog()?.querySelector('[data-flow-failed]')).toBeNull();
     expect(dialog()?.querySelector('[data-pod-flows-stale]')).toBeNull();
+    expect(dialog()?.querySelector('[data-pod-flows-panel] > div:last-child')?.className ?? '').not.toContain('opacity-60');
     expect(reads()).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(5_000);
     await waitFor(() => expect(reads()).toHaveLength(4));
@@ -204,7 +207,7 @@ describe('the enlarged pod picture', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
       if (!url.startsWith('/x/kind/netinspect/flows')) return new Promise<Response>(() => undefined);
       return Promise.resolve(
-        new Response(JSON.stringify(flows([], { state: 'unreachable', detail: 'kube-system/hubble-relay did not answer' })), {
+        new Response(JSON.stringify(flows([], { state: 'unreachable', detail: 'kube-system/hubble-relay did not answer', oldest: '2026-03-11T09:21:00Z' })), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -216,10 +219,52 @@ describe('the enlarged pod picture', () => {
     fireEvent.click(document.querySelector('[data-enlarge]') as Element);
     await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-state="unreachable"]')).not.toBeNull());
     expect(dialog()?.querySelector('[data-flow-live]')).toBeNull();
+    // A source that failed has no rows to say how far back they reach.
+    expect(dialog()?.querySelector('[data-pod-flows-since]')).toBeNull();
+    expect(dialog()?.querySelector('[data-flow-failed]')).toBeNull();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(reads()).toHaveLength(1);
     fireEvent.click(dialog()?.querySelector('[data-flow-retry]') as Element);
     await waitFor(() => expect(reads()).toHaveLength(2));
+  });
+
+  it('draws no + on a live read, which always holds more, and marks since on a read the deadline cut', async () => {
+    let over: Partial<Flows> = { truncated: true, oldest: '2026-03-11T09:21:00Z' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
+        if (!url.startsWith('/x/kind/netinspect/flows')) return new Promise<Response>(() => undefined);
+        return Promise.resolve(
+          new Response(JSON.stringify(flows([row('shop/web-1', 'shop/api-0', 8080, 'FORWARDED', 120)], over)), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }),
+    );
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-pod-flow-counts]')?.textContent).toBe('1200');
+    expect(dialog()?.querySelector('[data-pod-flows-partial]')).toBeNull();
+    expect(dialog()?.querySelector('[data-pod-flows-since]')?.className).toContain('text-muted');
+    cleanup();
+    over = { truncated: false, partial: true, oldest: '2026-03-11T09:21:00Z' };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
+    const since = dialog()?.querySelector('[data-pod-flows-since]');
+    expect(since?.className).toContain('text-warn');
+    expect(since?.getAttribute('title')).toContain('partial');
+    expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull();
+    // A period read that reached the cap still says so.
+    cleanup();
+    over = { source: 'calico', live: false, window: 300, truncated: true };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-windows]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-pod-flow-counts]')?.textContent).toBe('1200+');
   });
 
   it('keeps the periods for Calico, which holds an hour, and reads them again over the period picked', async () => {

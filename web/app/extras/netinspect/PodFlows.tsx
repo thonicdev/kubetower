@@ -95,7 +95,12 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
     periods = (
       <span className="flex items-center gap-2 text-xs" data-flow-live="">
         {data.oldest === undefined || data.oldest === '' ? null : (
-          <span className="text-muted tabular-nums" data-pod-flows-since={data.oldest} title={formatInstant(data.oldest, { seconds: true, year: true })}>
+          <span
+            className={`${data.partial === true ? 'text-warn' : 'text-muted'} tabular-nums`}
+            data-pod-flows-since={data.oldest}
+            data-pod-flows-partial={data.partial === true ? '' : undefined}
+            title={`${formatInstant(data.oldest, { seconds: true, year: true })}${data.partial === true ? '\npartial: a node did not answer in time' : ''}`}
+          >
             since {formatClock(data.oldest, { seconds: false })}
           </span>
         )}
@@ -136,8 +141,10 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
           <span aria-hidden="true" className="inline-block size-1.5 rounded-full bg-bad" />
           {dropped}
         </span>
-        {data.truncated ? (
-          <span className="text-warn" title={data.live ? 'Older flows left out' : 'The source held more flows than were read'}>
+        {/* Live, how far back the read reaches is `since`: a busy cluster
+            always holds more than is read, and a + there would never go. */}
+        {data.truncated && !data.live ? (
+          <span className="text-warn" title="The source held more flows than were read">
             +
           </span>
         ) : null}
