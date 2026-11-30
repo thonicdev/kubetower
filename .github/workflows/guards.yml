@@ -11,9 +11,10 @@ on:
   # plan cannot enforce that: branch protection answers 403 here. So R6 is
   # discipline, and a direct push would otherwise arrive with no check at all -
   # which is the one case where an unenforced rule looks enforced. It runs
-  # after the commit rather than before it; that is what the gap costs.
+  # after the commit rather than before it; that is what the gap costs. A
+  # release branch takes changes the same way, and is checked the same way.
   push:
-    branches: [main]
+    branches: [main, 'release-*']
 
 # A pull request's newer push cancels its older run; anything else is grouped
 # by commit and never canceled (ci.yml says why). The same lines in every
