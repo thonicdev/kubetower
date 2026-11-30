@@ -155,6 +155,24 @@ func TestAReferencedConfigMapEditedAfterTheRolloutIsTheLatestChange(t *testing.T
 	}
 }
 
+func TestAConfigMapAStatefulSetOrDaemonSetReferencesCountsInItsColumn(t *testing.T) {
+	rolloutAt := testNow.Add(-25 * time.Minute)
+	for _, k := range revisionKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 1, rolloutAt.Add(-48*time.Hour), rolloutAt.Add(-48*time.Hour), "db:15.4", "db-config"),
+				revisionDoc("shop", k.kind, "db", 2, rolloutAt, rolloutAt, "db:16.1", "db-config"))
+			h.add("pods", ownedPod("shop", k.pod, k.kind, "db", "2abc", "node-a"))
+			h.add("configmaps", configMapDoc("shop", "db-config", "kubectl-edit", testNow.Add(-10*time.Minute)))
+			col := decode[Column](t, serve(t, newExt(), h, "/column?kind="+k.plural, ""))
+			if d := col.Objects["shop/db"]; d.LastChange == nil || d.LastChange.Kind != ChangeConfig || d.LastChange.Name != "db-config" {
+				t.Errorf("shop/db: %+v", d.LastChange)
+			}
+		})
+	}
+}
+
 func TestANamespaceWhoseEventsThePersonMayNotListReadsUnreadableNeverZero(t *testing.T) {
 	h := columnCluster(t)
 	// Pods everywhere, Events only in "other".
