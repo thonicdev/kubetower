@@ -79,6 +79,10 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
       verbs: [use]
   ```
 
+- **An extra's list column**, once ticked under its extra, is in the list's
+  **Columns** menu under *Extra*, with the extra's name: shown or hidden,
+  dragged to its place, sized and renamed like any other column, and kept
+  under the key `x.<extra>.<column>` with the kind's other column choices.
 - **An extra's own settings** (Argo CD's column in the lists, off by default)
   are kept per cluster. `KT_EXTRA_SETTINGS`, a comma-separated list of
   `<extra>.<setting>=on|off` read at start-up, pins one for every cluster on any
