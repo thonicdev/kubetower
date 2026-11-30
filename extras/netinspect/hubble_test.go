@@ -1,6 +1,7 @@
 package netinspect
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -55,6 +56,10 @@ func (t testFlow) encode() []byte {
 		at = time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
 	}
 	ts = protowire.AppendVarint(ts, uint64(at.Unix()))
+	if ns := at.Nanosecond(); ns != 0 {
+		ts = protowire.AppendTag(ts, 2, protowire.VarintType)
+		ts = protowire.AppendVarint(ts, uint64(ns))
+	}
 	f = protowire.AppendTag(f, 1, protowire.BytesType)
 	f = protowire.AppendBytes(f, ts)
 	f = protowire.AppendTag(f, 2, protowire.VarintType)
@@ -116,9 +121,14 @@ type fakeRelay struct {
 	mu    sync.Mutex
 	flows []testFlow
 	// nodes, when set, stands for a Relay of several nodes in place of
-	// flows: each node answers its last `number` flows, and the merge is
-	// sent oldest first, never cut back to `number`.
-	nodes   [][]testFlow
+	// flows: each node answers its last `number` flows, never cut back to
+	// `number` in all, and they come node after node, in the order the nodes
+	// answer - not sorted across nodes, as Relay's window of a hundred is
+	// not.
+	nodes [][]testFlow
+	// hang keeps the stream open once its flows are sent, as a node too slow
+	// to finish does, until the client goes away.
+	hang    bool
 	asked   [][]byte
 	status  string
 	server  *httptest.Server
@@ -156,6 +166,11 @@ func startRelay(t *testing.T, flows ...testFlow) *fakeRelay {
 				return // the client went away: what a cap or a cancel does
 			}
 		}
+		if fr.hang {
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
 		w.Header().Set("Grpc-Status", status)
 		w.Header().Set("Grpc-Message", "")
 	})
@@ -166,7 +181,7 @@ func startRelay(t *testing.T, flows ...testFlow) *fakeRelay {
 }
 
 // merged is what Relay sends for the request framed in body: each node's
-// last `number` flows, merged oldest first.
+// last `number` flows, node after node.
 func (fr *fakeRelay) merged(body []byte) []testFlow {
 	var number uint64
 	if len(body) > 5 {
@@ -183,7 +198,6 @@ func (fr *fakeRelay) merged(body []byte) []testFlow {
 		}
 		out = append(out, node...)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	return out
 }
 
@@ -528,41 +542,113 @@ func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
 	}
 }
 
-// Three nodes each hold more than flowCap flows: Relay sends each one's last
-// flowCap, merged oldest first, 6 000 in all. Live keeps the newest flowCap
-// of them, not the first flowCap to arrive.
-func TestLiveReadOnSeveralNodesKeepsTheNewestFlows(t *testing.T) {
-	base := time.Date(2026, 3, 11, 9, 0, 0, 0, time.UTC)
-	const perNode = flowCap + 500
+// busyAndQuiet is a busy node that answers first, 2 000 flows over its last
+// 20 s, then a quiet one holding 2 001 over the last two hours, its last
+// 2 000 sent; a third, smaller node answers last with 1 001 over an hour that
+// ended ten minutes ago, all older than what is kept. 5 001 flows in all: the
+// newest 2 000 by time are the busy node's and the quiet one's last, not the
+// last 2 000 to arrive.
+func busyAndQuiet() [][]testFlow {
+	end := time.Date(2026, 3, 11, 11, 0, 0, 0, time.UTC)
+	node := func(pod string, n int, span, ago time.Duration) []testFlow {
+		out := make([]testFlow, n)
+		for i := range out {
+			at := end.Add(-ago - span + time.Duration(i+1)*span/time.Duration(n)).Add(time.Duration(len(pod)) * time.Millisecond)
+			out[i] = testFlow{srcNS: "shop", srcPod: pod, dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: at}
+		}
+		return out
+	}
+	return [][]testFlow{node("busy", flowCap, 20*time.Second, 0), node("quiet", flowCap+1, 2*time.Hour, 0), node("calm", 1_001, time.Hour, 10*time.Minute)}
+}
+
+// newestOf is the reference: what each node sends, the newest limit by time.
+func newestOf(nodes [][]testFlow, limit int) []testFlow {
+	var all []testFlow
+	for _, n := range nodes {
+		if len(n) > limit {
+			n = n[len(n)-limit:]
+		}
+		all = append(all, n...)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+	return all[len(all)-limit:]
+}
+
+func TestLiveReadOnSeveralNodesKeepsTheNewestFlowsByTime(t *testing.T) {
 	fr := startRelay(t)
-	for k := 0; k < 3; k++ {
-		node := make([]testFlow, perNode)
-		for i := range node {
-			node[i] = testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1,
-				at: base.Add(time.Duration(3*i+k) * time.Second)}
+	fr.nodes = busyAndQuiet()
+	want := newestOf(fr.nodes, flowCap)
+	kept := map[string]int{}
+	for _, f := range want {
+		kept[f.srcPod]++
+	}
+	if kept["busy"] == flowCap || kept["quiet"] == 0 || kept["calm"] != 0 {
+		t.Fatalf("the scene does not mix the nodes: %v", kept)
+	}
+
+	// Straight from the read: the newest flowCap, oldest first.
+	got, truncated, err := getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, nil)
+	if err != nil || !truncated || len(got) != flowCap {
+		t.Fatalf("read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+	for i := range got {
+		if !got[i].time.Equal(want[i].at) {
+			t.Fatalf("flow %d at %s, want %s", i, got[i].time, want[i].at)
 		}
-		fr.nodes = append(fr.nodes, node)
 	}
-	got := flowsOf(t, withRelay(t, fr), "?ns=shop&window=live")
-	// Sent: seconds 1 500 to 7 499. Kept: the last flowCap, 5 500 to 7 499.
-	newest := base.Add((3*perNode - 1) * time.Second).Format(time.RFC3339)
-	oldest := base.Add((3*perNode - flowCap) * time.Second).Format(time.RFC3339)
-	if got.Read != flowCap || !got.Truncated || got.Oldest != oldest {
-		t.Errorf("read %d, truncated %v, oldest %q; want %d, true, %q", got.Read, got.Truncated, got.Oldest, flowCap, oldest)
+
+	// And through the page: since is the oldest kept, each node's share is
+	// what it holds of the newest.
+	page := flowsOf(t, withRelay(t, fr), "?ns=shop&window=live")
+	if page.Read != flowCap || !page.Truncated || page.Partial || page.Oldest != want[0].at.Truncate(time.Second).Format(time.RFC3339) {
+		t.Errorf("read %d, truncated %v, partial %v, oldest %q; want %s", page.Read, page.Truncated, page.Partial, page.Oldest, want[0].at)
 	}
-	last := ""
-	for _, r := range got.Rows {
-		if r.Last > last {
-			last = r.Last
+	for _, r := range page.Rows {
+		pod := strings.TrimPrefix(r.From, "shop/")
+		if r.Count != kept[pod] {
+			t.Errorf("%s: %d flows, want %d", pod, r.Count, kept[pod])
 		}
 	}
-	if last != newest {
-		t.Errorf("last flow %q, want %q", last, newest)
+
+	// Less than flowCap in all: all of it, in order, nothing left out.
+	small := startRelay(t)
+	small.nodes = [][]testFlow{fr.nodes[2][:700], fr.nodes[0][:601]}
+	got, truncated, err = getFlows(context.Background(), small.addr(), flowCap, time.Time{}, nil)
+	if err != nil || truncated || len(got) != 1_301 {
+		t.Fatalf("small: read %d, truncated %v, err %v", len(got), truncated, err)
 	}
-	// One node holding exactly flowCap: all of it, and nothing left out.
-	one := startRelay(t)
-	one.nodes = [][]testFlow{fr.nodes[0][:flowCap]}
-	if got := flowsOf(t, withRelay(t, one), "?ns=shop&window=live"); got.Read != flowCap || got.Truncated {
-		t.Errorf("one full node: read %d, truncated %v", got.Read, got.Truncated)
+	if !sort.SliceIsSorted(got, func(i, j int) bool { return got[i].time.Before(got[j].time) }) {
+		t.Error("small: not oldest first")
+	}
+	// Exactly flowCap: all of it, nothing left out.
+	exact := startRelay(t)
+	exact.nodes = [][]testFlow{fr.nodes[2][:1_000], fr.nodes[0][:1_000]}
+	if got, truncated, err := getFlows(context.Background(), exact.addr(), flowCap, time.Time{}, nil); err != nil || truncated || len(got) != flowCap {
+		t.Errorf("exact: read %d, truncated %v, err %v", len(got), truncated, err)
+	}
+}
+
+// A node too slow to finish within the deadline: a live read answers what it
+// read, marked partial; a period read still fails.
+func TestALiveReadTheDeadlineCutsIsPartialNotFailed(t *testing.T) {
+	was := flowDeadline
+	flowDeadline = 500 * time.Millisecond
+	t.Cleanup(func() { flowDeadline = was })
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{busyAndQuiet()[0][:300]}
+	fr.hang = true
+	h := withRelay(t, fr)
+	got := flowsOf(t, h, "?ns=shop&window=live")
+	if got.State != flowsRead || !got.Partial || got.Read != 300 || got.Truncated {
+		t.Errorf("live: %s, partial %v, read %d, truncated %v", got.State, got.Partial, got.Read, got.Truncated)
+	}
+	if got := flowsOf(t, h, "?ns=shop&window=300"); got.State != flowsUnreachable || got.Partial {
+		t.Errorf("period: %s, partial %v", got.State, got.Partial)
+	}
+	// Nothing read before the deadline is a failure, not an empty read.
+	none := startRelay(t)
+	none.nodes, none.hang = [][]testFlow{{}}, true
+	if got := flowsOf(t, withRelay(t, none), "?ns=shop&window=live"); got.State != flowsUnreachable {
+		t.Errorf("nothing read: %s", got.State)
 	}
 }

@@ -3,6 +3,7 @@ package netinspect
 import (
 	"bufio"
 	"bytes"
+	"container/heap"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
@@ -46,12 +47,19 @@ import (
 // the person may list pods, as their own reviewed listing says. That
 // listing is made before the tunnel is opened.
 
+// flowDeadline bounds one read, tunnel included. A var so a test can make a
+// slow node outlast it.
+var flowDeadline = 10 * time.Second
+
+// errPartialRead is a live read the deadline cut: what was read is answered,
+// marked partial, rather than nothing.
+var errPartialRead = errors.New("the deadline cut the read")
+
 const (
 	flowCap = 2_000
 	// flowWindow is how far back the flows go when the page names no
 	// window; flowWindows are the ones it may name (`?window=`, seconds).
-	flowWindow   = 5 * time.Minute
-	flowDeadline = 10 * time.Second
+	flowWindow = 5 * time.Minute
 	// maxMessage is the largest one GetFlows answer may be: a flow is a few
 	// hundred bytes; past this the stream is not read further.
 	maxMessage = 1 << 20
@@ -104,7 +112,10 @@ type Flows struct {
 	Narrowed bool `json:"narrowed"`
 	// Truncated says flowCap was reached: there may be more. Live, it says
 	// more than flowCap came and the oldest were left out.
-	Truncated bool       `json:"truncated"`
+	Truncated bool `json:"truncated"`
+	// Partial says the deadline cut a live read: a slow node's newest flows
+	// may be missing from what is shown.
+	Partial   bool       `json:"partial,omitempty"`
 	Forwarded int        `json:"forwarded"`
 	Dropped   int        `json:"dropped"`
 	Rows      []FlowRow  `json:"rows"`
@@ -370,6 +381,9 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 	}
 	defer tunnel.Stop()
 	flows, truncated, err := fetch(ctx, tunnel.Addr)
+	if errors.Is(err, errPartialRead) {
+		out.Partial, err = true, nil
+	}
 	if err != nil {
 		if fd.source == "calico" && isTLSFailure(err) {
 			out.State, out.Detail = flowsTLS, "Goldmane did not accept the TLS handshake: "+short(err)
@@ -557,12 +571,15 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 // given time, truncated when the limit was reached. namespaces, when not
 // empty, asks Relay for flows touching them only.
 //
-// **With a zero since, the read is live: the last limit flows the buffers
-// hold.** Relay passes `number` to every node and merges what they answer
-// oldest first, without cutting the merge back to `number`, so a cluster of
-// several nodes answers up to nodes × limit flows, the newest last. The
-// stream is read to its end and only the last limit are kept; truncated
-// says more than limit came and the oldest were dropped.
+// **With a zero since, the read is live: the newest limit flows, by their
+// time.** Relay passes `number` to every node and does not cut what they
+// answer back to `number`, so a cluster of several nodes answers up to
+// nodes × limit flows; and it orders them only inside a sort window of a
+// hundred, so across nodes they come in the order the nodes answer, a busy
+// node's last seconds before a quiet node's last hours. So the stream is read
+// to its end and the newest limit by time are kept (a min-heap), answered
+// oldest first; truncated says flows were left out. When the deadline cuts
+// it, what was read is answered with errPartialRead.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, bool, error) {
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -574,6 +591,7 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	defer transport.CloseIdleConnections()
 	live := since.IsZero()
 	var out []flow
+	newest := &flowHeap{}
 	read := 0
 	stopped, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
 		flowsRequest(uint64(limit), since, namespaces), maxMessage, func(msg []byte) bool {
@@ -582,26 +600,47 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 				return true
 			}
 			read++
-			if len(out) < limit {
+			if !live {
 				out = append(out, f)
-			} else {
-				// Full, live only: the newest replaces the oldest.
-				out[(read-1)%limit] = f
+				return len(out) < limit
 			}
-			return live || len(out) < limit
+			if newest.Len() < limit {
+				heap.Push(newest, f)
+			} else if f.time.After((*newest)[0].time) {
+				(*newest)[0] = f
+				heap.Fix(newest, 0)
+			}
+			return true
 		})
-	if err != nil {
-		return nil, false, err
-	}
 	if !live {
+		if err != nil {
+			return nil, false, err
+		}
 		return out, stopped, nil
 	}
-	if read > limit {
-		// Oldest first again, as Relay sent them.
-		start := read % limit
-		out = append(out[start:len(out):len(out)], out[:start]...)
+	if err != nil && (newest.Len() == 0 || !errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+		return nil, false, err
+	}
+	out = append(out, *newest...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
+	if err != nil {
+		return out, read > limit, errPartialRead
 	}
 	return out, read > limit, nil
+}
+
+// flowHeap is a min-heap of flows by time: its root is the oldest kept.
+type flowHeap []flow
+
+func (h flowHeap) Len() int           { return len(h) }
+func (h flowHeap) Less(i, j int) bool { return h[i].time.Before(h[j].time) }
+func (h flowHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *flowHeap) Push(x any)        { *h = append(*h, x.(flow)) }
+func (h *flowHeap) Pop() any {
+	old := *h
+	f := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return f
 }
 
 // grpcStream posts one gRPC request and hands each answer message to
