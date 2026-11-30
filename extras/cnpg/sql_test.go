@@ -197,6 +197,47 @@ func TestACustomBootstrapSecretIsTheOneRead(t *testing.T) {
 	}
 }
 
+// The database the bootstrap made is the one opened: CloudNativePG reads no
+// `dbname` from a Secret written by hand, and `app` is only its default.
+func TestTheBootstrapsDatabaseIsTheOneOpened(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		bootstrap map[string]any
+		secrets   map[string]string
+		ask       string
+		user, db  string
+	}{
+		{"initdb with a hand-written Secret", map[string]any{"initdb": map[string]any{"database": "shop", "owner": "shop", "secret": map[string]any{"name": "shop-secret"}}},
+			map[string]string{"db/shop-secret#username": "shop", "db/shop-secret#password": "x"}, "", "shop", "shop"},
+		{"recovery with its own Secret", map[string]any{"recovery": map[string]any{"source": "origin", "database": "ledger", "secret": map[string]any{"name": "ledger-secret"}}},
+			map[string]string{"db/ledger-secret#username": "ledger", "db/ledger-secret#password": "x"}, "", "ledger", "ledger"},
+		{"pg_basebackup with the operator's Secret", map[string]any{"pg_basebackup": map[string]any{"source": "origin", "database": "stock"}},
+			map[string]string{"db/pg-app#username": "stock", "db/pg-app#password": "x"}, "", "stock", "stock"},
+		{"the bootstrap over a dbname key", map[string]any{"initdb": map[string]any{"database": "shop"}},
+			map[string]string{"db/pg-app#username": "app", "db/pg-app#password": "x", "db/pg-app#dbname": "other"}, "", "app", "shop"},
+		{"a dbname key when the bootstrap names none", nil,
+			map[string]string{"db/pg-app#username": "app", "db/pg-app#password": "x", "db/pg-app#dbname": "other"}, "", "app", "other"},
+		{"the page's pick over the bootstrap", map[string]any{"initdb": map[string]any{"database": "shop"}},
+			map[string]string{"db/pg-app#username": "app", "db/pg-app#password": "x"}, "?db=postgres", "app", "postgres"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sqlHost()
+			h.objects["clusters"] = nil
+			spec := map[string]any{}
+			if c.bootstrap != nil {
+				spec["bootstrap"] = c.bootstrap
+			}
+			h.add("clusters", pgCluster("db", "pg", 3, spec, nil))
+			h.secrets = c.secrets
+			var cred credential
+			rec := serveWith(t, withDB(&fakeDB{}, &cred), h, "/x/kind/cnpg/clusters/db/pg/tables"+c.ask)
+			if rec.Code != http.StatusOK || cred.user != c.user || cred.database != c.db {
+				t.Fatalf("answered %d %s, credential %+v", rec.Code, rec.Body.String(), cred)
+			}
+		})
+	}
+}
+
 func TestTablesListWhatTheUserMaySelect(t *testing.T) {
 	db := &fakeDB{answers: map[string]func([]string, func([]column, [][]byte) error) error{
 		sqlSchemas: rowsOf([]string{"public"}, []string{"sales"}),
