@@ -102,7 +102,8 @@ type Flows struct {
 	// they may not read is.
 	Read     int  `json:"read"`
 	Narrowed bool `json:"narrowed"`
-	// Truncated says flowCap was reached: there may be more.
+	// Truncated says flowCap was reached: there may be more. Live, it says
+	// more than flowCap came and the oldest were left out.
 	Truncated bool       `json:"truncated"`
 	Forwarded int        `json:"forwarded"`
 	Dropped   int        `json:"dropped"`
@@ -281,8 +282,8 @@ func hubbleFeed(rl relay) feed {
 				}
 				sort.Strings(whitelist)
 			}
-			// Live names no since: Relay answers the last flowCap flows its
-			// buffers hold.
+			// Live names no since: each node answers the last flowCap flows
+			// its buffer holds, and getFlows keeps the newest flowCap.
 			var since time.Time
 			if window != liveWindow {
 				since = time.Now().Add(-window)
@@ -553,9 +554,15 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 
 // getFlows calls observer.Observer/GetFlows on addr (a plaintext HTTP/2
 // listener, Hubble Relay's default) and reads at most limit flows since the
-// given time, or, with a zero since, the last limit flows the buffers hold;
-// truncated says the limit was reached. namespaces, when not empty, asks
-// Relay for flows touching them only.
+// given time, truncated when the limit was reached. namespaces, when not
+// empty, asks Relay for flows touching them only.
+//
+// **With a zero since, the read is live: the last limit flows the buffers
+// hold.** Relay passes `number` to every node and merges what they answer
+// oldest first, without cutting the merge back to `number`, so a cluster of
+// several nodes answers up to nodes × limit flows, the newest last. The
+// stream is read to its end and only the last limit are kept; truncated
+// says more than limit came and the oldest were dropped.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, bool, error) {
 	transport := &http2.Transport{
 		AllowHTTP: true,
@@ -565,15 +572,36 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		},
 	}
 	defer transport.CloseIdleConnections()
+	live := since.IsZero()
 	var out []flow
-	truncated, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
+	read := 0
+	stopped, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
 		flowsRequest(uint64(limit), since, namespaces), maxMessage, func(msg []byte) bool {
-			if f, ok := decodeResponse(msg); ok {
-				out = append(out, f)
+			f, ok := decodeResponse(msg)
+			if !ok {
+				return true
 			}
-			return len(out) < limit
+			read++
+			if len(out) < limit {
+				out = append(out, f)
+			} else {
+				// Full, live only: the newest replaces the oldest.
+				out[(read-1)%limit] = f
+			}
+			return live || len(out) < limit
 		})
-	return out, truncated, err
+	if err != nil {
+		return nil, false, err
+	}
+	if !live {
+		return out, stopped, nil
+	}
+	if read > limit {
+		// Oldest first again, as Relay sent them.
+		start := read % limit
+		out = append(out[start:len(out):len(out)], out[:start]...)
+	}
+	return out, read > limit, nil
 }
 
 // grpcStream posts one gRPC request and hands each answer message to

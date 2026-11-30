@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -112,8 +113,12 @@ func (t testFlow) encode() []byte {
 // the request and streams the flows, framed as gRPC does, with a status in
 // the trailers.
 type fakeRelay struct {
-	mu      sync.Mutex
-	flows   []testFlow
+	mu    sync.Mutex
+	flows []testFlow
+	// nodes, when set, stands for a Relay of several nodes in place of
+	// flows: each node answers its last `number` flows, and the merge is
+	// sent oldest first, never cut back to `number`.
+	nodes   [][]testFlow
 	asked   [][]byte
 	status  string
 	server  *httptest.Server
@@ -135,11 +140,15 @@ func startRelay(t *testing.T, flows ...testFlow) *fakeRelay {
 		fr.mu.Lock()
 		fr.asked = append(fr.asked, body)
 		status := fr.status
+		flows := fr.flows
+		if fr.nodes != nil {
+			flows = fr.merged(body)
+		}
 		fr.mu.Unlock()
 		w.Header().Set("Content-Type", "application/grpc")
 		w.Header().Set("Trailer", "Grpc-Status, Grpc-Message")
 		w.WriteHeader(http.StatusOK)
-		for _, f := range fr.flows {
+		for _, f := range flows {
 			msg := f.encode()
 			head := make([]byte, 5)
 			binary.BigEndian.PutUint32(head[1:], uint32(len(msg)))
@@ -154,6 +163,28 @@ func startRelay(t *testing.T, flows ...testFlow) *fakeRelay {
 	fr.server.Start()
 	t.Cleanup(fr.server.Close)
 	return fr
+}
+
+// merged is what Relay sends for the request framed in body: each node's
+// last `number` flows, merged oldest first.
+func (fr *fakeRelay) merged(body []byte) []testFlow {
+	var number uint64
+	if len(body) > 5 {
+		each(body[5:], func(num protowire.Number, _ protowire.Type, _ []byte, n uint64) {
+			if num == 1 {
+				number = n
+			}
+		})
+	}
+	var out []testFlow
+	for _, node := range fr.nodes {
+		if number > 0 && uint64(len(node)) > number {
+			node = node[uint64(len(node))-number:]
+		}
+		out = append(out, node...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
+	return out
 }
 
 func (fr *fakeRelay) addr() string { return strings.TrimPrefix(fr.server.URL, "http://") }
@@ -494,5 +525,44 @@ func TestLiveReadAsksRelayForItsBuffers(t *testing.T) {
 	empty := withRelay(t, startRelay(t))
 	if got := flowsOf(t, empty, "?ns=shop&window=live"); got.State != flowsEmpty || !got.Live || got.Oldest != "" {
 		t.Errorf("empty live read: %s, live %v, oldest %q", got.State, got.Live, got.Oldest)
+	}
+}
+
+// Three nodes each hold more than flowCap flows: Relay sends each one's last
+// flowCap, merged oldest first, 6 000 in all. Live keeps the newest flowCap
+// of them, not the first flowCap to arrive.
+func TestLiveReadOnSeveralNodesKeepsTheNewestFlows(t *testing.T) {
+	base := time.Date(2026, 3, 11, 9, 0, 0, 0, time.UTC)
+	const perNode = flowCap + 500
+	fr := startRelay(t)
+	for k := 0; k < 3; k++ {
+		node := make([]testFlow, perNode)
+		for i := range node {
+			node[i] = testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1,
+				at: base.Add(time.Duration(3*i+k) * time.Second)}
+		}
+		fr.nodes = append(fr.nodes, node)
+	}
+	got := flowsOf(t, withRelay(t, fr), "?ns=shop&window=live")
+	// Sent: seconds 1 500 to 7 499. Kept: the last flowCap, 5 500 to 7 499.
+	newest := base.Add((3*perNode - 1) * time.Second).Format(time.RFC3339)
+	oldest := base.Add((3*perNode - flowCap) * time.Second).Format(time.RFC3339)
+	if got.Read != flowCap || !got.Truncated || got.Oldest != oldest {
+		t.Errorf("read %d, truncated %v, oldest %q; want %d, true, %q", got.Read, got.Truncated, got.Oldest, flowCap, oldest)
+	}
+	last := ""
+	for _, r := range got.Rows {
+		if r.Last > last {
+			last = r.Last
+		}
+	}
+	if last != newest {
+		t.Errorf("last flow %q, want %q", last, newest)
+	}
+	// One node holding exactly flowCap: all of it, and nothing left out.
+	one := startRelay(t)
+	one.nodes = [][]testFlow{fr.nodes[0][:flowCap]}
+	if got := flowsOf(t, withRelay(t, one), "?ns=shop&window=live"); got.Read != flowCap || got.Truncated {
+		t.Errorf("one full node: read %d, truncated %v", got.Read, got.Truncated)
 	}
 }
