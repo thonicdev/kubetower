@@ -159,6 +159,69 @@ describe('the enlarged pod picture', () => {
     expect(first.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('stops following when a live read fails, keeps the last rows dimmed, and follows again from the retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = false;
+    const fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
+      if (!url.startsWith('/x/kind/netinspect/flows')) return new Promise<Response>(() => undefined);
+      if (fail) return Promise.resolve(new Response('upstream gone', { status: 502 }));
+      return Promise.resolve(
+        new Response(JSON.stringify(flows([row('shop/web-1', 'shop/api-0', 8080, 'FORWARDED', 120)], { oldest: '2026-03-11T09:21:00Z' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const reads = () => fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/x/kind/netinspect/flows'));
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull());
+    fail = true;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-failed]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-flow-live]')).toBeNull();
+    expect(dialog()?.querySelector('[data-pod-flows-stale]')).not.toBeNull();
+    expect(inDialog('[data-pod-flow]')).toHaveLength(1);
+    expect(reads()).toHaveLength(2);
+    // Stopped: no read on the timer while it stays failed.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reads()).toHaveLength(2);
+    fail = false;
+    fireEvent.click(dialog()?.querySelector('[data-flow-retry]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-flow-failed]')).toBeNull();
+    expect(dialog()?.querySelector('[data-pod-flows-stale]')).toBeNull();
+    expect(reads()).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(reads()).toHaveLength(4));
+  });
+
+  it('does not follow a live read the source answered with a failure, and reads it again from the retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = vi.fn((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
+      if (!url.startsWith('/x/kind/netinspect/flows')) return new Promise<Response>(() => undefined);
+      return Promise.resolve(
+        new Response(JSON.stringify(flows([], { state: 'unreachable', detail: 'kube-system/hubble-relay did not answer' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const reads = () => fetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/x/kind/netinspect/flows'));
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-state="unreachable"]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-flow-live]')).toBeNull();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reads()).toHaveLength(1);
+    fireEvent.click(dialog()?.querySelector('[data-flow-retry]') as Element);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+  });
+
   it('keeps the periods for Calico, which holds an hour, and reads them again over the period picked', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetch = stubFlows('calico');

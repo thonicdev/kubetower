@@ -28,11 +28,21 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
   const flows = useQuery({
     ...flowsQuery(cluster, namespace, window),
     placeholderData: (previous) => previous,
-    // Live is followed while it answers; a failure is not asked again on a timer.
-    refetchInterval: (q) => (q.state.data?.live === true && (q.state.data.state === 'read' || q.state.data.state === 'empty') ? LIVE_FLOWS_EVERY_MS : false),
+    // Live is followed while it answers. A failure - the source's state, or
+    // the request itself, which keeps the last answer in `data` - is not
+    // asked again on a timer: the retry button asks.
+    refetchInterval: (q) =>
+      q.state.status !== 'error' && q.state.data?.live === true && (q.state.data.state === 'read' || q.state.data.state === 'empty') ? LIVE_FLOWS_EVERY_MS : false,
   });
   const id = `${namespace}/${pod}`;
   const data = flows.data;
+  // A read that failed after an answer: what is drawn is that answer, stale.
+  const failed = flows.isError && data !== undefined;
+  const retry = (
+    <button type="button" data-flow-retry="" aria-label="Retry" title="Retry" onClick={() => void flows.refetch()} className={btnToggle(false)}>
+      ↻
+    </button>
+  );
   // Nothing until the first answer: a cluster with no flow source would
   // otherwise flash a panel that then goes away.
   if (data?.state === 'absent' || (data === undefined && !flows.isError)) return null;
@@ -40,10 +50,17 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
   // A live ask answered with a period (a source with history) reads as that
   // period's button pressed, and pressing it reads nothing again.
   const shown = window === 'live' && data !== undefined && !data.live ? data.window : window;
-  let periods: ReactNode = null;
+  const failedPill = failed ? (
+    <span data-flow-failed="" title={flows.error instanceof Error ? flows.error.message : undefined}>
+      <Pill tone="bad">failed</Pill>
+    </span>
+  ) : null;
+  let periods: ReactNode;
   if (data?.live !== true) {
     periods = (
-      <div role="group" aria-label="Period" className="flex gap-1" data-flow-windows="">
+      <div role="group" aria-label="Period" className="flex items-center gap-1" data-flow-windows="">
+        {failedPill}
+        {failed ? retry : null}
         {FLOW_WINDOWS.map((w) => (
           <button
             key={w}
@@ -60,7 +77,21 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
         ))}
       </div>
     );
-  } else if (data.state === 'read' || data.state === 'empty') {
+  } else if (failed || (data.state !== 'read' && data.state !== 'empty')) {
+    // Live stopped: the request failed (the last answer stays, dimmed), or
+    // the source answered a failure. Either way nothing polls until asked.
+    periods = (
+      <span className="flex items-center gap-2 text-xs" data-flow-live-stopped="">
+        {failed && data.oldest !== undefined && data.oldest !== '' ? (
+          <span className="text-muted tabular-nums" data-pod-flows-since={data.oldest} title={formatInstant(data.oldest, { seconds: true, year: true })}>
+            since {formatClock(data.oldest, { seconds: false })}
+          </span>
+        ) : null}
+        {failedPill}
+        {retry}
+      </span>
+    );
+  } else {
     periods = (
       <span className="flex items-center gap-2 text-xs" data-flow-live="">
         {data.oldest === undefined || data.oldest === '' ? null : (
@@ -106,7 +137,7 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
           {dropped}
         </span>
         {data.truncated ? (
-          <span className="text-warn" title="The source held more flows than were read">
+          <span className="text-warn" title={data.live ? 'Older flows left out' : 'The source held more flows than were read'}>
             +
           </span>
         ) : null}
@@ -205,7 +236,9 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
         {counts}
         <span className="ml-auto">{periods}</span>
       </div>
-      <div className={flows.isPlaceholderData ? 'opacity-60' : undefined}>{body}</div>
+      <div className={flows.isPlaceholderData || failed ? 'opacity-60' : undefined} data-pod-flows-stale={failed ? '' : undefined}>
+        {body}
+      </div>
     </section>
   );
 }
