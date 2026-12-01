@@ -213,13 +213,11 @@ func (t *Terminal) Close() {
 	case <-done:
 	case <-time.After(wait):
 		// A debug container's stop may take up to its own deadline, and one cut
-		// short leaves the container running: wait for those, and only those.
-		if t.stopping.Load() > 0 {
-			select {
-			case <-done:
-				return
-			case <-time.After(debugStopTimeout):
-			}
+		// short leaves the container running: past the wait, Close waits on
+		// for the stops then in flight until none is left, and for nothing
+		// else - a PTY that will not die does not hold it up further.
+		if t.waitForStops(done, debugStopTimeout) {
+			return
 		}
 		t.openMu.Lock()
 		left := 0
@@ -228,6 +226,31 @@ func (t *Terminal) Close() {
 		}
 		t.openMu.Unlock()
 		t.logf("terminal: %d of %d session(s) had not finished cleaning up %s after shutdown", left, len(streams), wait)
+	}
+}
+
+// waitForStops waits until no debug stop is in flight, at most limit, and
+// answers true when every session finished meanwhile. It polls the count:
+// stops are few and short, and a WaitGroup cannot be waited on while a stop
+// may still be added to it.
+func (t *Terminal) waitForStops(done <-chan struct{}, limit time.Duration) bool {
+	deadline := time.After(limit)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for t.stopping.Load() > 0 {
+		select {
+		case <-done:
+			return true
+		case <-deadline:
+			return false
+		case <-tick.C:
+		}
+	}
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }
 

@@ -398,3 +398,34 @@ func TestShuttingDownWaitsForADebugStop(t *testing.T) {
 	}
 	rt.allEnded(t, 5*time.Second)
 }
+
+// Close's extra wait is for debug stops only: with none in flight it does not
+// wait at all, whatever session is still stuck, and with one it waits until
+// it ends or its deadline passes.
+func TestCloseWaitsForStopsAndNothingElse(t *testing.T) {
+	term := &Terminal{}
+	stuck := make(chan struct{})
+	start := time.Now()
+	if term.waitForStops(stuck, 5*time.Second) || time.Since(start) > time.Second {
+		t.Errorf("with no stop in flight, waited %s", time.Since(start))
+	}
+
+	term.stopping.Add(1)
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		term.stopping.Add(-1)
+	}()
+	start = time.Now()
+	term.waitForStops(stuck, 5*time.Second)
+	if took := time.Since(start); took < 150*time.Millisecond || took > 3*time.Second {
+		t.Errorf("a stop of 200ms was waited %s", took)
+	}
+
+	term.stopping.Add(1)
+	defer term.stopping.Add(-1)
+	start = time.Now()
+	term.waitForStops(stuck, 100*time.Millisecond)
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("a stop past its deadline held Close %s", took)
+	}
+}

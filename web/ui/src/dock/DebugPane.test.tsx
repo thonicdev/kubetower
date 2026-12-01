@@ -375,6 +375,44 @@ describe('a debug tab across a reload', () => {
     expect(probe.api?.state.tabs[0]).toMatchObject({ kind: 'debug', live: true, target: 'web', token: 'plan-debug-2' });
   });
 
+  it('asks again on the next Start once a preview was refused', async () => {
+    let previews = 0;
+    const served = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      if (path.startsWith('/api/c/prod/debug/preview')) {
+        previews++;
+        if (previews === 1) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ status: 403, title: 'Forbidden', code: 'forbidden', detail: 'not allowed here' }), {
+              status: 403,
+              headers: { 'Content-Type': 'application/problem+json' },
+            }),
+          );
+        }
+      }
+      return served(input, init);
+    });
+    mount();
+    openDebug('web');
+    await socket(0);
+    reload();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    const button = screen.getByRole('button', { name: 'Start again' }) as HTMLButtonElement;
+    act(() => {
+      button.click();
+    });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/not allowed here/));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    act(() => {
+      button.click();
+    });
+    await agree();
+    expect(previews).toBe(2);
+  });
+
   it('asks one plan for a double press of Start again, and is busy until it comes', async () => {
     let previews = 0;
     let answer: (() => void) | undefined;
