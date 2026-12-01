@@ -33,10 +33,10 @@ function stub(replies: Record<string, { status?: number; body: unknown }>): Aske
   return asked;
 }
 
-function mount(): HTMLElement {
+function mount(readOnly = false): HTMLElement {
   const { container } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PythonPanel cluster="kind" namespace="shop" name="py-0" container="app" readOnly={false} />
+      <PythonPanel cluster="kind" namespace="shop" name="py-0" container="app" readOnly={readOnly} />
     </QueryClientProvider>,
   );
   return container;
@@ -175,5 +175,19 @@ describe('the Python panel', () => {
     await waitFor(() => {
       expect(asked.filter((a) => a.call === `POST ${BASE}`)).toHaveLength(2);
     });
+  });
+});
+
+describe('PythonPanel on a read-only cluster', () => {
+  it('disables Read and Check, saying why, and asks nothing', () => {
+    const asked = stub({});
+    const view = mount(true);
+    for (const selector of ['[data-python-read]', '[data-python-check]']) {
+      const button = view.querySelector(selector) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('title')).toMatch(/^Read-only cluster/);
+    }
+    readBoth(view);
+    expect(asked).toEqual([]);
   });
 });

@@ -144,12 +144,14 @@ describe('the runtime tabs', () => {
     expect(document.body.textContent).not.toMatch(/read-only/);
   });
 
-  it('python: on a read-only cluster, a click is refused here and asks nothing (#157)', async () => {
+  it('python: on a read-only cluster, Read and Check are disabled and a click asks nothing (#157)', async () => {
     const asked = stub(withPython);
     const Python = tabFor('python');
     mount(<Python cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Read' }));
-    expect((await screen.findAllByText(/kind is read-only/)).length).toBeGreaterThan(0);
+    const read = await screen.findByRole('button', { name: 'Read' });
+    expect((read as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(read);
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });
 

@@ -1203,8 +1203,8 @@ const ONCE = {
   staleTime: 30_000,
   gcTime: 60_000,
   retry: false,
-  // Each read runs an audited command or opens an audited tunnel: once when
-  // the tab opens, and on Refresh, never because the window came back.
+  // Each read runs an audited command or opens an audited tunnel: on a click
+  // of Read or Check, never because the tab opened or the window came back.
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;

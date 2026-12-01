@@ -581,7 +581,11 @@ verb and the same held answers:
   or `none`) or that carries a foreign `Origin` (`api.RefuseForged`): the
   CloudNativePG SQL and lag reads and Argo CD's object read are GETs that open a
   tunnel, run `psql` or read a configured Secret. A browser that sends neither
-  header is held by the Origin check alone.
+  header is held by the Origin check alone. Sign-out goes through the same
+  check, so a sign-out started from another site, a sibling subdomain or
+  another port of the same host included, is refused too: `same-site` is not
+  accepted, since an application the console forwards to 127.0.0.1 shares its
+  site.
 - **A hostile extra.** The guard holds honest code to the contract - the
   core's own and an extra's - and turns a mistake into a refusal. It is not a
   boundary against an extra that means harm: one is compiled into this

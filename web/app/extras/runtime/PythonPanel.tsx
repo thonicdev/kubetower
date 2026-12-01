@@ -26,6 +26,9 @@ const READER_TITLE: Readonly<Record<string, string>> = {
   python3: "Read out of /proc by the container's python3: it has no sh",
 };
 
+/** The tooltip of a button that would run something on a read-only cluster. */
+const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
+
 function Processes({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   const read = useQuery({ ...pythonProcessesQuery(cluster, namespace, name, container, readOnly), enabled: false });
   const idle = read.data === undefined && !read.isError && !read.isFetching;
@@ -50,9 +53,9 @@ function Processes({ cluster, namespace, name, container, readOnly }: { cluster:
           type="button"
           data-python-read=""
           className={`ml-auto ${btnSecondary}`}
-          title={`Runs a fixed script in container ${container} (pods/exec, recorded in the audit log)`}
+          title={readOnly ? READ_ONLY_TITLE : `Runs a fixed script in container ${container} (pods/exec, recorded in the audit log)`}
           onClick={() => void read.refetch()}
-          disabled={read.isFetching}
+          disabled={readOnly || read.isFetching}
         >
           {idle ? 'Read' : 'Refresh'}
         </button>
@@ -152,9 +155,9 @@ function Metrics({ cluster, namespace, name, container, readOnly }: { cluster: s
           type="button"
           data-python-check=""
           className={`ml-auto ${btnSecondary}`}
-          title="Reads /metrics through a tunnel to the pod (pods/portforward, recorded in the audit log)"
+          title={readOnly ? READ_ONLY_TITLE : 'Reads /metrics through a tunnel to the pod (pods/portforward, recorded in the audit log)'}
           onClick={() => void state.refetch()}
-          disabled={state.isFetching}
+          disabled={readOnly || state.isFetching}
         >
           {idle ? 'Check' : 'Check again'}
         </button>
