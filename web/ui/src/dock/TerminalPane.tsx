@@ -138,7 +138,7 @@ function Dormant({ tab }: { tab: Tab }): ReactNode {
         <button
           type="button"
           className={btnSecondary}
-          disabled={namespace === undefined || pod === undefined || image === undefined}
+          disabled={debug.pending || namespace === undefined || pod === undefined || image === undefined}
           title={`Add another debug container to ${pod ?? 'the pod'}${image === undefined ? '' : ` from ${image}`}`}
           onClick={() => {
             if (namespace === undefined || pod === undefined || image === undefined) return;

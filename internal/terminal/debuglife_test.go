@@ -329,3 +329,72 @@ func TestTheDebugCommandsNeverNamePid1(t *testing.T) {
 		t.Errorf("the stop does not kill the pid it read: %q", life.stop())
 	}
 }
+
+// The stop and the keeper act only on a pid above 1: a file holding 1, 0, a
+// negative number or anything else kills nothing, and the keeper ends rather
+// than watching it. `kill` is a function here that says what it was asked.
+func TestTheStopAndTheKeeperActOnlyOnAPidAbove1(t *testing.T) {
+	newLocalRuntime(t)
+	dir := t.TempDir()
+	run := func(command []string, content string) string {
+		t.Helper()
+		file := dir + "/kt-debug-abcde.shell"
+		if err := os.WriteFile(file, []byte(content+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		script := `kill() { echo "kill $*"; [ "$1" = -0 ] && return 1; return 0; }
+` + command[2]
+		out, _ := exec.Command("sh", "-c", script).Output()
+		return strings.TrimSpace(string(out))
+	}
+	life := debugLife{file: dir + "/kt-debug-abcde.shell", grace: 1}
+	for _, bad := range []string{"1", "0", "-1", "", "1 2", "abc", "$$"} {
+		if got := run(life.stop(), bad); got != "" {
+			t.Errorf("the stop on %q ran %q, want nothing", bad, got)
+		}
+		// The keeper empties the file first, so its check is run on the
+		// part after the wait: the file is written again under it.
+		keeper := strings.Replace(life.container()[2], `: > "$f" || exit 1`, ":", 1)
+		if got := run([]string{"sh", "-c", keeper}, bad); got != "" {
+			t.Errorf("the keeper on %q ran %q, want it to end", bad, got)
+		}
+	}
+	if got := run(life.stop(), "4242"); got != "kill -KILL 4242" {
+		t.Errorf("the stop on 4242 ran %q, want kill -KILL 4242", got)
+	}
+}
+
+// slowExec is an exec that waits before it runs: a stop on a slow API server.
+type slowExec struct {
+	remotecommand.Executor
+	wait time.Duration
+}
+
+func (e slowExec) StreamWithContext(ctx context.Context, opts remotecommand.StreamOptions) error {
+	select {
+	case <-time.After(e.wait):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return e.Executor.StreamWithContext(ctx, opts)
+}
+
+// Shutting down waits for a debug container's stop past its usual bound: a
+// stop cut short would leave the container running.
+func TestShuttingDownWaitsForADebugStop(t *testing.T) {
+	rig, rt := newLifeRig(t)
+	rig.term.closeWaitFor = 100 * time.Millisecond
+	rig.term.openExec = func(_ *rest.Config, target *url.URL) (remotecommand.Executor, error) {
+		ex := rt.executor(target)
+		if strings.Contains(strings.Join(target.Query()["command"], " "), "kill -KILL") {
+			return slowExec{Executor: ex, wait: time.Second}, nil
+		}
+		return ex, nil
+	}
+	openShell(t, rig)
+	rig.term.Close()
+	if !rig.log.has("debug container", "stopped") {
+		t.Errorf("Close returned before the stop finished: %v", rig.log.lines)
+	}
+	rt.allEnded(t, 5*time.Second)
+}

@@ -374,4 +374,40 @@ describe('a debug tab across a reload', () => {
     expect(probe.api?.state.tabs).toHaveLength(1);
     expect(probe.api?.state.tabs[0]).toMatchObject({ kind: 'debug', live: true, target: 'web', token: 'plan-debug-2' });
   });
+
+  it('asks one plan for a double press of Start again, and is busy until it comes', async () => {
+    let previews = 0;
+    let answer: (() => void) | undefined;
+    const served = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      if (path.startsWith('/api/c/prod/debug/preview')) {
+        previews++;
+        return new Promise<Response>((resolve) => {
+          answer = () => void served(input, init).then(resolve);
+        });
+      }
+      return served(input, init);
+    });
+    mount();
+    openDebug('web');
+    await socket(0);
+    reload();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    const button = screen.getByRole('button', { name: 'Start again' }) as HTMLButtonElement;
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(button.disabled).toBe(true));
+    act(() => {
+      button.click();
+    });
+    expect(previews).toBe(1);
+    act(() => answer?.());
+    await agree();
+    expect(previews).toBe(1);
+  });
 });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
 import { previewDebug, type ConfirmationPlan } from '../api';
@@ -26,9 +26,13 @@ export interface DebugOn {
  * The plan is held **with the pod and the choice it was made for**, as the
  * node shell's is: whatever the caller shows by the time the dialog is agreed
  * to, the tab names what the token adds.
+ *
+ * **One plan at a time**: while a preview is asked, `pending` is true and a
+ * second Start is ignored, so a double press mints one plan.
  */
 export function useDebugStart(onOpened?: (opened: boolean) => void): {
   start: (on: DebugOn, choice: DebugChoice) => void;
+  pending: boolean;
   dialog: ReactNode;
   failure: string | null;
 } {
@@ -37,6 +41,9 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
     undefined,
   );
   const [failure, setFailure] = useState<string | null>(null);
+  // Set at the press itself, not at the next render: two presses in one
+  // frame would both read a mutation not yet pending.
+  const asking = useRef(false);
 
   const review = useMutation({
     mutationFn: (asked: { on: DebugOn; choice: DebugChoice }) =>
@@ -51,9 +58,14 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
       setFailure(null);
     },
     onError: (error: Error) => setFailure(error.message),
+    onSettled: () => {
+      asking.current = false;
+    },
   });
 
   const start = (on: DebugOn, choice: DebugChoice): void => {
+    if (asking.current) return;
+    asking.current = true;
     setFailure(null);
     review.mutate({ on, choice });
   };
@@ -77,5 +89,5 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
       />
     );
 
-  return { start, dialog, failure };
+  return { start, pending: review.isPending, dialog, failure };
 }

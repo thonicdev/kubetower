@@ -128,6 +128,11 @@ type Terminal struct {
 	// machine.
 	debugDir   string
 	debugGrace int
+	// stopping counts the debug stops in flight, so Close waits for them past
+	// closeWait: a container whose stop was cut short stays up. closeWaitFor,
+	// when set, replaces closeWait, for tests.
+	stopping     atomic.Int32
+	closeWaitFor time.Duration
 
 	// open is every live session's stream, by the person who opened it, so
 	// signing a person out can close theirs. See hold and EndSessionsOf.

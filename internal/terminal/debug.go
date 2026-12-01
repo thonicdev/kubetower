@@ -129,7 +129,7 @@ func (t *Terminal) debugLife(container string) debugLife {
 
 // container is the keeper, what the debug container itself runs. It empties
 // the file, waits for a pid in it (at most grace seconds), then lives as long
-// as that process does. A TERM (the pod deleted) ends it within a second, and
+// as that process does. A file holding anything but a pid above 1 ends it. A TERM (the pod deleted) ends it within a second, and
 // an image with no `sleep` ends it at once rather than spinning.
 func (l debugLife) container() []string {
 	return []string{"sh", "-c", fmt.Sprintf(`trap 'exit 0' TERM INT HUP
@@ -142,6 +142,7 @@ while [ ! -s "$f" ]; do
   sleep 1 || exit 1
 done
 read -r p < "$f" || exit 1
+[ "$p" -gt 1 ] || exit 0
 while kill -0 "$p" 2>/dev/null; do sleep 1 || exit 1; done`, l.file, l.grace)}
 }
 
@@ -154,8 +155,12 @@ func (l debugLife) shell() []string {
 }
 
 // stop ends the shell the file names. The keeper follows within a second.
+// Only a pid above 1 (`[ -gt ]` fails on anything not a number): with a target, pid 1 is the target's own process, and a
+// file the person rewrote must not turn the console's stop against it.
 func (l debugLife) stop() []string {
-	return []string{"sh", "-c", fmt.Sprintf(`read -r p < %s && kill -KILL "$p"`, l.file)}
+	return []string{"sh", "-c", fmt.Sprintf(`read -r p < %s || exit 1
+[ "$p" -gt 1 ] || exit 1
+kill -KILL "$p"`, l.file)}
 }
 
 // DebugSpec is what a debug session adds: the pod, the image the container
@@ -370,6 +375,8 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 // A stop that fails is logged and left: the container then lives as long as
 // the shell the runtime kept, and no longer.
 func (t *Terminal) stopDebug(ctx context.Context, d debugTarget, container string, life debugLife) {
+	t.stopping.Add(1)
+	defer t.stopping.Add(-1)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), debugStopTimeout)
 	defer cancel()
 	_, err := t.opts.Access.Perform(ctx, d.cluster, execAttributes(d.namespace, d.pod),

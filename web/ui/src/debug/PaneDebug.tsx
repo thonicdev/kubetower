@@ -45,7 +45,7 @@ export function PaneDebug({ tab }: { tab: Tab }): ReactNode {
         data-debug-entry=""
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        disabled={at.refused !== undefined}
+        disabled={debug.pending || at.refused !== undefined}
         title={at.refused ?? `Start a debug container in ${pod}`}
         onClick={() => setOpen((was) => !was)}
         className={`${btn} border-line text-muted hover:text-fg`}
