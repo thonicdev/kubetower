@@ -307,6 +307,16 @@ type NodeShellRequest struct {
 	Node string `json:"node"`
 }
 
+// DebugRequest previews adding a debug container to a pod: the image it runs,
+// and the container whose processes it joins (empty for none). The plan keeps
+// it whole, and the debug channel reads it back from there.
+type DebugRequest struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Image     string `json:"image"`
+	Target    string `json:"target,omitempty"`
+}
+
 // ActResult is one target's outcome.
 type ActResult struct {
 	Target  PlanTarget `json:"target"`

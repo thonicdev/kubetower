@@ -1297,9 +1297,29 @@ export interface paths {
         put?: never;
         /**
          * What opening a shell on this node would do. Touches nothing.
-         * @description The only plan whose act is not an operation in this document: the shell itself is a WebSocket upgrade, specified in `api/websocket.md`. The token this returns is what that upgrade carries, so the confirmation and the act are still bound together across the two protocols.
+         * @description A plan whose act is not an operation in this document, as is `previewDebug`'s: the shell itself is a WebSocket upgrade, specified in `api/websocket.md`. The token this returns is what that upgrade carries, so the confirmation and the act are still bound together across the two protocols.
          */
         post: operations["previewNodeShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/debug/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What adding this debug container to this pod would do. Touches nothing.
+         * @description The node shell's pair for a debug container. The change, an ephemeral container nothing can remove, is made by the `debug` channel's upgrade (`api/websocket.md`), which carries this token and reads the pod, the image and the target out of the plan, never off its own URL. The request is checked as the channel checks it, so no plan is minted for one the channel would refuse; whether the pod exists and whether the person may add the container are the channel's to say.
+         */
+        post: operations["previewDebug"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4418,6 +4438,14 @@ export interface components {
         NodeShellRequest: {
             node: string;
         };
+        DebugRequest: {
+            namespace: string;
+            pod: string;
+            /** @description The image the debug container runs. */
+            image: string;
+            /** @description The container whose processes the debug container joins. Absent for none. */
+            target?: string;
+        };
         ActResult: {
             target: components["schemas"]["PlanTarget"];
             ok: boolean;
@@ -6716,6 +6744,40 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NodeShellRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan, and the channel to open with it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationPlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            409: components["responses"]["LimitReached"];
+        };
+    };
+    previewDebug: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebugRequest"];
             };
         };
         responses: {

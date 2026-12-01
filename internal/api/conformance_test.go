@@ -170,6 +170,7 @@ var order = []string{
 	"previewAction", "runAction",
 	"previewBulk", "runBulk",
 	"previewNodeShell",
+	"previewDebug",
 	"getPrereq", "previewPrereq", "installPrereq",
 	"checkUpdates",
 	"getUpdateInstall", "setUpdateInstall", "downloadUpdate", "installUpdate", "openUpdateFolder",
@@ -277,6 +278,8 @@ func exercises() map[string]exercise {
 
 		"previewNodeShell": {status: 200, path: at("/api/c/prod/nodeshell/preview"),
 			body: sends(`{"node":"node-1"}`)},
+		"previewDebug": {status: 200, path: at("/api/c/prod/debug/preview"),
+			body: sends(`{"namespace":"shop","pod":"api-1","image":"busybox:1.36","target":"api"}`)},
 
 		"getPrereq": {status: 200, path: at("/api/c/prod/prereq/trivy-operator")},
 		"previewPrereq": {status: 200, path: at("/api/c/prod/prereq/trivy-operator/preview"),

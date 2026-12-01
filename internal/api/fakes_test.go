@@ -1368,6 +1368,17 @@ func (fakeActs) PreviewNodeShell(_ context.Context, _ string, req NodeShellReque
 	}, nil
 }
 
+func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (PlanFacts, error) {
+	if req.Pod == "" || req.Image == "" {
+		return PlanFacts{}, fmt.Errorf("%w: pod and image are required", ErrInvalid)
+	}
+	return PlanFacts{
+		Verb: "debug", Targets: []PlanTarget{{Kind: "pods", Namespace: req.Namespace, Name: req.Pod}},
+		Count: 1, Destructive: true,
+		Confirmation: &Confirmation{Kind: "acknowledge"},
+	}, nil
+}
+
 type fakeDock struct{}
 
 func (fakeDock) OpenDesktopTerminal(DesktopTerminalRequest) (TerminalSession, error) {

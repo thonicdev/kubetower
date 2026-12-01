@@ -14,9 +14,12 @@ import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
 
 /** Every socket the pane opened, by its address. */
 const sockets: string[] = [];
+/** Every debug preview asked for, by its body. */
+const previews: unknown[] = [];
 
 beforeEach(() => {
   sockets.length = 0;
+  previews.length = 0;
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     media: '',
@@ -95,6 +98,8 @@ function podPage(containers: unknown[], extra: Record<string, unknown> = { debug
   };
 }
 
+const PREVIEW = '/api/c/prod/debug/preview';
+
 function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities()): void {
   stubFetch({
     '/api/session': {
@@ -104,7 +109,33 @@ function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities(
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
     '/api/capabilities': able,
     [POD]: page,
+    [PREVIEW]: {
+      body: {
+        token: 'plan-debug-1',
+        expiresAt: '2999-01-01T00:00:00Z',
+        channel: '/api/c/prod/ws/debug',
+        sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
+        facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
+      },
+    },
   });
+  const stubbed = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+    if (init?.method === 'POST' && path.startsWith(PREVIEW)) previews.push(JSON.parse(String(init.body)));
+    return stubbed(input, init);
+  });
+}
+
+/** Start asks for a plan and opens nothing; the dialog's Apply opens the tab. */
+async function agree(): Promise<void> {
+  await waitFor(() => {
+    expect(document.body.textContent).toContain('Add a debug container to api-0?');
+  });
+  expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+  const apply = [...document.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Apply');
+  if (apply === undefined) throw new Error('no Apply in the dialog');
+  fireEvent.click(apply);
 }
 
 function terminals(): HTMLElement {
@@ -212,14 +243,11 @@ describe('the Debug control beside Shell', () => {
     expect(form().textContent).toContain('stays in pod');
 
     press(form(), 'Start');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'busybox:1.36', target: 'api' }]);
     const url = await debugSocket();
     expect(url.pathname).toBe('/api/c/prod/ws/debug');
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      namespace: 'pay',
-      pod: 'api-0',
-      image: 'busybox:1.36',
-      target: 'api',
-    });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-1' });
     await waitFor(() => {
       expect(document.querySelector('#dock [role="tab"]')?.textContent).toContain('debug · api-0 · busybox');
     });
@@ -251,9 +279,10 @@ describe('the Shell menu', () => {
     press(form(), 'netshoot');
     press(form(), 'none');
     press(form(), 'Start');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'nicolaka/netshoot:v0.13' }]);
     const url = await debugSocket();
-    expect(url.searchParams.get('image')).toBe('nicolaka/netshoot:v0.13');
-    expect(url.searchParams.has('target')).toBe(false);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-1' });
   });
 
   it('takes a free reference under Other, and refuses one with a space', async () => {
@@ -275,9 +304,9 @@ describe('the Shell menu', () => {
     expect(start?.disabled).toBe(false);
     press(form(), 'envoy');
     press(form(), 'Start');
-    const url = await debugSocket();
-    expect(url.searchParams.get('image')).toBe('alpine:3.20');
-    expect(url.searchParams.get('target')).toBe('envoy');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'alpine:3.20', target: 'envoy' }]);
+    await debugSocket();
   });
 });
 
