@@ -3,10 +3,10 @@ import { useId, useState, type ReactNode } from 'react';
 import { useCapabilities, useResourceDetail } from '../api';
 import { btn } from '../components/buttons';
 import { Icon } from '../components/Icon';
-import { useDock } from '../dock/DockContext';
 import type { Tab } from '../dock/tabs';
-import { debugOn, debugRequest, debugTargets } from './debug';
+import { debugOn, debugTargets } from './debug';
 import { DebugForm } from './DebugForm';
+import { useDebugStart } from './useDebugStart';
 
 /**
  * Debug, offered by a pod shell that found no shell (`no_shell`): the remedy,
@@ -19,7 +19,7 @@ import { DebugForm } from './DebugForm';
  * person withheld it gets none.
  */
 export function PaneDebug({ tab }: { tab: Tab }): ReactNode {
-  const { openShell } = useDock();
+  const debug = useDebugStart();
   const able = useCapabilities().data;
   const detail = useResourceDetail(tab.cluster, 'pods', tab.namespace, tab.name);
   const answer = detail.data;
@@ -45,7 +45,7 @@ export function PaneDebug({ tab }: { tab: Tab }): ReactNode {
         data-debug-entry=""
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        disabled={at.refused !== undefined}
+        disabled={debug.pending || at.refused !== undefined}
         title={at.refused ?? `Start a debug container in ${pod}`}
         onClick={() => setOpen((was) => !was)}
         className={`${btn} border-line text-muted hover:text-fg`}
@@ -67,11 +67,17 @@ export function PaneDebug({ tab }: { tab: Tab }): ReactNode {
             initialTarget={asked}
             onStart={(choice) => {
               setOpen(false);
-              openShell(debugRequest({ cluster: tab.cluster, namespace, pod }, choice));
+              debug.start({ cluster: tab.cluster, namespace, pod }, choice);
             }}
           />
         </div>
       ) : null}
+      {debug.failure === null ? null : (
+        <span role="alert" className="text-xs text-bad">
+          {debug.failure}
+        </span>
+      )}
+      {debug.dialog}
     </div>
   );
 }

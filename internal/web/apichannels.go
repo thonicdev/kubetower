@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/terminal"
 )
 
 // apiChannels registers the socket channels advertised in
@@ -66,8 +67,12 @@ func (c apiChannels) ServeExec(w http.ResponseWriter, r *http.Request, cluster s
 	c.withCluster(c.s.claude.FramedExecHandler(), w, r, cluster)
 }
 
-func (c apiChannels) ServeDebug(w http.ResponseWriter, r *http.Request, cluster string) {
-	c.withCluster(c.s.claude.FramedDebugHandler(), w, r, cluster)
+// ServeDebug takes the debug container from the caller, which has taken it
+// from the agreed plan, exactly as ServeNodeShell takes the node.
+func (c apiChannels) ServeDebug(w http.ResponseWriter, r *http.Request, cluster string, req api.DebugRequest) {
+	c.s.claude.FramedDebug(w, withCluster(r, cluster), terminal.DebugSpec{
+		Namespace: req.Namespace, Pod: req.Pod, Image: req.Image, Target: req.Target,
+	})
 }
 
 // ServeNodeShell takes the node from the caller, which has taken it from the

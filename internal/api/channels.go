@@ -48,9 +48,10 @@ type Channels interface {
 	// ServeExec upgrades to a shell inside a pod. The backend reads and
 	// validates the pod, namespace, container and command off the query.
 	ServeExec(w http.ResponseWriter, r *http.Request, cluster string)
-	// ServeDebug upgrades to a shell in a new debug container. The backend reads
-	// and validates the pod, namespace, image and target off the query.
-	ServeDebug(w http.ResponseWriter, r *http.Request, cluster string)
+	// ServeDebug upgrades to a shell in a new debug container, the one the
+	// agreed plan describes: the pod, image and target are never read off the
+	// URL.
+	ServeDebug(w http.ResponseWriter, r *http.Request, cluster string, req DebugRequest)
 	// ServeNodeShell upgrades to a shell on node, taken from the agreed plan
 	// and never from the URL.
 	ServeNodeShell(w http.ResponseWriter, r *http.Request, cluster, node string)

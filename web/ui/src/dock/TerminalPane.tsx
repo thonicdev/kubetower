@@ -7,6 +7,7 @@ import { btnPrimary, btnSecondary } from '../components/buttons';
 import { Icon } from '../components/Icon';
 import { PaneDebug } from '../debug/PaneDebug';
 import { rememberNoShell } from '../debug/noShellMemory';
+import { useDebugStart } from '../debug/useDebugStart';
 import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { useLiveHandle } from '../live/useLiveHandle';
@@ -117,25 +118,45 @@ export function TerminalPane({ tab }: { tab: Tab }): ReactNode {
  */
 function Dormant({ tab }: { tab: Tab }): ReactNode {
   const { dispatch } = useDock();
+  // The agreed plan opens a new tab with its token; this one, which holds
+  // none, then goes.
+  const debug = useDebugStart((opened) => {
+    if (opened) dispatch({ type: 'close', id: tab.id });
+  });
   if (tab.kind === 'debug') {
     /*
       **A debug tab asks again, and says what asking costs.** Its session
       added a container to the pod; a new one adds another, and neither can be
       removed. So the state, and Start with that on its tooltip - the same
-      gesture as the form's, never a reconnect.
+      gesture as the form's, through the same plan and confirmation, never a
+      reconnect.
     */
+    const { namespace, name: pod, image, target } = tab;
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-start gap-2 px-3 py-2 text-xs">
         <p className="text-muted">— ended with the reload —</p>
         <button
           type="button"
           className={btnSecondary}
-          title={`Add another debug container to ${tab.name ?? 'the pod'}${tab.image === undefined ? '' : ` from ${tab.image}`}`}
-          onClick={() => dispatch({ type: 'wake', id: tab.id })}
+          disabled={debug.pending || namespace === undefined || pod === undefined || image === undefined}
+          title={`Add another debug container to ${pod ?? 'the pod'}${image === undefined ? '' : ` from ${image}`}`}
+          onClick={() => {
+            if (namespace === undefined || pod === undefined || image === undefined) return;
+            debug.start(
+              { cluster: tab.cluster, namespace, pod },
+              { image, ...(target === undefined || target === '' ? {} : { target }) },
+            );
+          }}
         >
           <Icon name="debug" />
           Start again
         </button>
+        {debug.failure === null ? null : (
+          <span role="alert" className="text-bad">
+            {debug.failure}
+          </span>
+        )}
+        {debug.dialog}
       </div>
     );
   }
@@ -465,10 +486,6 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             ...(tab.name === undefined ? {} : { name: tab.name }),
             ...(tab.token === undefined ? {} : { token: tab.token }),
             ...(tab.session === undefined ? {} : { session: tab.session }),
-            // A debug session's image and target; `channelPath` sends them on
-            // `debug` only, so an exec tab's image stays in the browser.
-            ...(tab.image === undefined ? {} : { image: tab.image }),
-            ...(tab.target === undefined ? {} : { target: tab.target }),
           },
           {
             onData: (bytes) => {

@@ -112,7 +112,23 @@ function routes(debug: unknown, containers: unknown[] = APP): StubRoutes {
         },
       },
     },
+    '/api/c/prod/debug/preview': {
+      body: {
+        token: 'plan-debug-2',
+        expiresAt: '2999-01-01T00:00:00Z',
+        channel: '/api/c/prod/ws/debug',
+        sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
+        facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
+      },
+    },
   };
+}
+
+/** The plan's dialog, agreed to: the only thing that opens a debug tab. */
+async function agree(): Promise<void> {
+  const apply = await screen.findByRole('button', { name: 'Apply' });
+  expect(screen.getByText('Add a debug container to api-0?')).toBeTruthy();
+  fireEvent.click(apply);
 }
 
 beforeEach(() => {
@@ -176,6 +192,7 @@ function openDebug(target?: string): void {
       namespace: 'pay',
       name: 'api-0',
       image: 'busybox:1.36',
+      token: 'plan-debug-1',
       ...(target === undefined ? {} : { target }),
     });
   });
@@ -188,12 +205,12 @@ function refuse(on: FakeSocket, code: string, message: string): void {
 }
 
 describe('a debug session in the dock', () => {
-  it('opens on the debug channel with the image and the target', async () => {
+  it('opens on the debug channel with the plan alone', async () => {
     mount();
     openDebug('web');
     const url = new URL((await socket(0)).url);
     expect(url.pathname).toBe('/api/c/prod/ws/debug');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ namespace: 'pay', pod: 'api-0', image: 'busybox:1.36', target: 'web' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-1' });
     // Its tab wears the bug, not a shell's `❯`.
     expect(screen.getByRole('tab').querySelector('use')?.getAttribute('href')).toBe('#i-debug');
   });
@@ -258,10 +275,12 @@ describe('a pod shell that found no shell', () => {
     const pressed = [...document.querySelectorAll('[data-debug-form] button[aria-pressed="true"]')].map((one) => one.textContent);
     expect(pressed).toEqual(['busybox', 'web']);
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await agree();
 
     const url = new URL((await socket(1)).url);
     expect(url.pathname).toBe('/api/c/prod/ws/debug');
-    expect(url.searchParams.get('target')).toBe('web');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-2' });
+    expect(probe.api?.state.tabs.at(-1)).toMatchObject({ kind: 'debug', target: 'web' });
   });
 
   it.each([
@@ -347,8 +366,48 @@ describe('a debug tab across a reload', () => {
     act(() => {
       screen.getByRole('button', { name: 'Start again' }).click();
     });
+    await agree();
     const again = new URL((await socket(1)).url);
     expect(again.pathname).toBe('/api/c/prod/ws/debug');
-    expect(again.searchParams.get('target')).toBe('web');
+    expect(Object.fromEntries(again.searchParams)).toEqual({ token: 'plan-debug-2' });
+    // The new tab replaces the dormant one, which held no plan.
+    expect(probe.api?.state.tabs).toHaveLength(1);
+    expect(probe.api?.state.tabs[0]).toMatchObject({ kind: 'debug', live: true, target: 'web', token: 'plan-debug-2' });
+  });
+
+  it('asks one plan for a double press of Start again, and is busy until it comes', async () => {
+    let previews = 0;
+    let answer: (() => void) | undefined;
+    const served = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      if (path.startsWith('/api/c/prod/debug/preview')) {
+        previews++;
+        return new Promise<Response>((resolve) => {
+          answer = () => void served(input, init).then(resolve);
+        });
+      }
+      return served(input, init);
+    });
+    mount();
+    openDebug('web');
+    await socket(0);
+    reload();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    const button = screen.getByRole('button', { name: 'Start again' }) as HTMLButtonElement;
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(button.disabled).toBe(true));
+    act(() => {
+      button.click();
+    });
+    expect(previews).toBe(1);
+    act(() => answer?.());
+    await agree();
+    expect(previews).toBe(1);
   });
 });

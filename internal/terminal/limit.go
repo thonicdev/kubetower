@@ -205,16 +205,29 @@ func (t *Terminal) Close() {
 		t.live.Wait()
 		close(done)
 	}()
+	wait := closeWait
+	if t.closeWaitFor > 0 {
+		wait = t.closeWaitFor
+	}
 	select {
 	case <-done:
-	case <-time.After(closeWait):
+	case <-time.After(wait):
+		// A debug container's stop may take up to its own deadline, and one cut
+		// short leaves the container running: wait for those, and only those.
+		if t.stopping.Load() > 0 {
+			select {
+			case <-done:
+				return
+			case <-time.After(debugStopTimeout):
+			}
+		}
 		t.openMu.Lock()
 		left := 0
 		for _, held := range t.open {
 			left += len(held)
 		}
 		t.openMu.Unlock()
-		t.logf("terminal: %d of %d session(s) had not finished cleaning up %s after shutdown", left, len(streams), closeWait)
+		t.logf("terminal: %d of %d session(s) had not finished cleaning up %s after shutdown", left, len(streams), wait)
 	}
 }
 

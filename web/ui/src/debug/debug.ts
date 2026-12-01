@@ -10,8 +10,9 @@ import type { ShellRequest } from '../dock/DockContext';
  *
  * **Adding one is a change that cannot be taken back.** An ephemeral container
  * stays in the pod's spec until the pod is deleted; nothing removes it. That is
- * why it is opened by a gesture and by nothing else - a reloaded debug tab comes
- * back dormant (`tabs.ts`, `restore`) - and why the form says so on a badge.
+ * why it is opened by a gesture and an agreed plan and by nothing else
+ * (`useDebugStart`) - a reloaded debug tab comes back dormant (`tabs.ts`,
+ * `restore`) - and why the form says so on a badge.
  */
 
 /** The presets. Pinned tags, because `latest` would make two sessions on one
@@ -128,13 +129,18 @@ export interface DebugChoice {
 }
 
 /**
- * The dock tab a Start opens. `debug · <pod> · <image>`: the word first, so a
- * debug session and a shell in the same pod are not the same label, and the
- * image last, so `truncate.ts`'s middle cut keeps both ends.
+ * The dock tab an agreed Start opens. `debug · <pod> · <image>`: the word
+ * first, so a debug session and a shell in the same pod are not the same
+ * label, and the image last, so `truncate.ts`'s middle cut keeps both ends.
+ *
+ * `token` is the agreed plan's (`useDebugStart`), the only thing the socket
+ * reads: the pod, image and target are kept on the tab for its label and its
+ * Start again, never sent.
  */
 export function debugRequest(
   on: { cluster: string; namespace: string; pod: string },
   choice: DebugChoice,
+  token: string,
 ): ShellRequest {
   return {
     kind: 'debug',
@@ -143,6 +149,7 @@ export function debugRequest(
     namespace: on.namespace,
     name: on.pod,
     image: choice.image,
+    token,
     ...(choice.target === undefined || choice.target === '' ? {} : { target: choice.target }),
   };
 }
