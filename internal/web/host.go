@@ -551,10 +551,22 @@ func (h host) Forward(ctx context.Context, name, namespace, service string, port
 	if h.s == nil || h.s.tunnels == nil {
 		return extension.Tunnel{}, errors.New("this build has no port forwarder, so nothing inside a cluster can be reached")
 	}
+	resolved := name
 	if h.s.clusters != nil {
-		if _, ok := h.s.clusters.Resolve(name); !ok {
+		var ok bool
+		if resolved, ok = h.s.clusters.Resolve(name); !ok {
 			return extension.Tunnel{}, fmt.Errorf("%w: %q is not a context in the kubeconfig", extension.ErrUnknownCluster, name)
 		}
+	}
+	// A cluster in KT_READONLY_CLUSTERS opens no tunnel through this door
+	// either, as ForwardPod's: before it is counted, reviewed or dug. It is
+	// recorded as every tunnel is, a pod's portforward; no pod is chosen yet,
+	// so the name is the Service's the pod would be chosen from.
+	noted := access.WithNote(ctx, access.Note{Extension: h.ext})
+	attrs := access.Attributes{Verb: "create", Version: "v1", Resource: "pods", Subresource: "portforward",
+		Namespace: namespace, Name: service}
+	if err := h.refuseReadOnly(noted, resolved, audit.PortForward, attrs, "opening a tunnel to a Service"); err != nil {
+		return extension.Tunnel{}, err
 	}
 	tunnel, err := h.s.tunnels.Open(ctx, name, namespace, service, port)
 	if err != nil {
