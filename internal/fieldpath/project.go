@@ -37,10 +37,10 @@ var Renders = []Render{RenderValue, RenderCount, RenderPresent, RenderPerContain
 // the same number.
 const MaxFields = 16
 
-// MaxWildcards bounds the `*` of one path, `[*]` and `.*` alike: each fans the
-// read out over every element or key below it, and a chain of them costs a
-// second a read on a large list, every refresh. The field tree offers no path
-// with more.
+// MaxWildcards bounds the `*` of one path, `[*]` and `.*` alike, and the
+// equality filters `[?(@.f=="v")]`: each fans the read out over every element
+// or key below it, and a chain of them costs a second a read on a large list,
+// every refresh. The field tree offers no path with more.
 const MaxWildcards = 2
 
 // MaxPathLength bounds one path, in bytes.
@@ -155,9 +155,10 @@ func ReadsSecretData(path string) bool {
 // plainPath accepts a path in the one grammar a custom column reads, judged on
 // the nodes it compiles into rather than on its text: fields (`.name`, a quoted
 // key `['name']`, an escaped dot `app\.kubernetes\.io`), one index `[N]`, and at
-// most MaxWildcards wildcards (`[*]`, `[:]`, `.*`). Everything else - a union,
-// a slice or range, a filter, a recursive descent, an identifier, a second
-// block, an action - is refused: each fans a read out by an amount the path's
+// most MaxWildcards wildcards (`[*]`, `[:]`, `.*`, and the equality filter
+// `[?(@.type=="Ready")]` a CRD's Ready column reads). Everything else - a
+// union, a slice or range, any other filter, a recursive descent, an
+// identifier, a second block, an action - is refused: each fans a read out by an amount the path's
 // length does not bound, and a column is read for every object on every
 // refresh. A CRD's printer column is compiled, not parsed, and draws whatever
 // its author wrote.
@@ -192,7 +193,10 @@ func plainPath(path string) error {
 		case *jsonpath.UnionNode:
 			return errors.New("is a union; a field is one path")
 		case *jsonpath.FilterNode:
-			return errors.New("holds a filter; a field reads one index or every element")
+			if !equality(typed) {
+				return errors.New(`holds a filter other than [?(@.field=="value")]`)
+			}
+			wildcards++
 		default:
 			return fmt.Errorf("holds %s, which a field does not read", node.Type())
 		}
@@ -201,6 +205,32 @@ func plainPath(path string) error {
 		return fmt.Errorf("has more than %d wildcards", MaxWildcards)
 	}
 	return nil
+}
+
+// equality is the one filter a field reads, `[?(@.field.path=="value")]`:
+// `==`, fields on the left, one string or number on the right. A filter's
+// left side is read in every element, so a wildcard, an index or a second
+// filter there would fan out inside the fan-out.
+func equality(filter *jsonpath.FilterNode) bool {
+	if filter.Operator != "==" || filter.Left == nil || filter.Right == nil {
+		return false
+	}
+	if len(filter.Left.Nodes) == 0 {
+		return false
+	}
+	for _, node := range filter.Left.Nodes {
+		if _, ok := node.(*jsonpath.FieldNode); !ok {
+			return false
+		}
+	}
+	if len(filter.Right.Nodes) != 1 {
+		return false
+	}
+	switch filter.Right.Nodes[0].(type) {
+	case *jsonpath.TextNode, *jsonpath.IntNode, *jsonpath.FloatNode:
+		return true
+	}
+	return false
 }
 
 // wholeList is `[*]` or `[:]`: no bound known.

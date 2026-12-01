@@ -364,6 +364,12 @@ func TestAFieldIsReadInOneGrammarOnly(t *testing.T) {
 		".spec.template.spec.containers[*].image",
 		".spec.template.spec.containers[:].image",
 		".metadata.labels.*",
+		`.status.conditions[?(@.type=="Ready")].status`,
+		`.status.conditions[?(@.type=='Ready')].status`,
+		`.spec.ports[?(@.port==443)].name`,
+		`.spec.ports[?(@.weight==0.5)].name`,
+		`.spec.containers[?(@.securityContext.privileged=="true")].name`,
+		`.status.conditions[?(@.type=="Ready")].status.*`,
 	} {
 		if _, err := Parse("value:" + path); err != nil {
 			t.Errorf("Parse(value:%s) = %v, want it read", path, err)
@@ -377,7 +383,19 @@ func TestAFieldIsReadInOneGrammarOnly(t *testing.T) {
 		".spec.template.spec.containers[::2].image":                               "slice",
 		".spec.template.spec.containers[:].*.*":                                   "wildcards",
 		".spec.template.spec.containers[?(@.name)].image":                         "filter",
-		".spec.template.spec.containers[?(@.name==\"app\")].image":                "filter",
+		`.spec.template.spec.containers[?(@.name!="app")].image`:                  "filter",
+		`.spec.template.spec.containers[?(@.name=~"a.*")].image`:                  "JSONPath",
+		`.spec.template.spec.containers[?(@.port>1)].image`:                       "filter",
+		`.spec.template.spec.containers[?(@.name==@.image)].image`:                "filter",
+		`.spec.template.spec.containers[?(@.ports[*].name=="http")].image`:        "filter",
+		`.spec.template.spec.containers[?(@.ports[0].name=="http")].image`:        "filter",
+		`.spec.template.spec.containers[?(@.name=="a" && @.image=="b")].image`:    "JSONPath",
+		`.spec.template.spec.containers[?(@.name==app)].image`:                    "filter",
+		`.status.conditions[?(@=="Ready")].status`:                                "filter",
+		`.status.conditions[?(@.type=="Re""ady")].status`:                         "filter",
+		`.status.conditions[?(@.type=="Ready".x)].status`:                         "filter",
+		`.status.conditions[?(@.type=="Ready")].status[*].*`:                      "wildcards",
+		`.spec.containers[*].ports[?(@.name=="http")].*`:                          "wildcards",
 		".spec..image":               "recursively",
 		".metadata.labels['a..b']":   "recursively",
 		".metadata.name range .data": "does not read",
@@ -386,6 +404,21 @@ func TestAFieldIsReadInOneGrammarOnly(t *testing.T) {
 		if !errors.Is(err, ErrField) || !strings.Contains(err.Error(), why) {
 			t.Errorf("Parse(value:%s) = %v, want ErrField naming %q", path, err, why)
 		}
+	}
+}
+
+// A CRD's Ready column, added as a custom column, reads the Ready condition.
+func TestTheReadyConditionIsReadThroughItsFilter(t *testing.T) {
+	field, err := Parse(`value:.status.conditions[?(@.type=="Ready")].status`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := map[string]any{"status": map[string]any{"conditions": []any{
+		map[string]any{"type": "Synced", "status": "False"},
+		map[string]any{"type": "Ready", "status": "True"},
+	}}}
+	if got := field.Cell(object, time.Now()).Text; got != "True" {
+		t.Errorf("Ready = %q, want True", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -45,11 +46,17 @@ func TestThePickerOffersOnlyPrinterColumnsAFieldReads(t *testing.T) {
 		{Name: "Ready", JSONPath: ".status.conditions[?(@.type==\"Ready\")].status", Type: "string"},
 		{Name: "Images", JSONPath: "..image", Type: "string", Priority: 1},
 		{Name: "Phase", JSONPath: ".status.phase", Type: "string", Priority: 1},
+		{Name: "Synced", JSONPath: ".status.conditions[?(@.type!=\"Ready\")].status", Type: "string"},
 	})
-	// Ready reads through a filter and Images descends: neither is a path a
-	// custom column reads, and the list still draws both by their own paths.
-	if len(offered) != 1 || offered[0].Name != "Phase" || offered[0].Shown {
-		t.Errorf("offered = %+v, want only Phase (wide)", offered)
+	// Ready reads through the one filter a field takes, an equality; Images
+	// descends and Synced filters on `!=`: neither is a path a custom column
+	// reads, and the list still draws both by their own paths.
+	names := []string{}
+	for _, column := range offered {
+		names = append(names, column.Name)
+	}
+	if !slices.Equal(names, []string{"Ready", "Phase"}) || !offered[0].Shown || offered[1].Shown {
+		t.Errorf("offered = %+v, want Ready (shown) and Phase (wide)", offered)
 	}
 }
 
