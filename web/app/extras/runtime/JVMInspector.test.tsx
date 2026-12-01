@@ -348,8 +348,8 @@ describe('the Runtime column', () => {
 describe("the Inspector page's JVM panel", () => {
   const PANEL_POD = '/x/docker-desktop/runtime/pod/shop/billing-0';
 
-  /** Each path its own answer: the clusters, the pod the panel reads, the
-   *  jcmd probe; anything else the inventory. Every request is recorded. */
+  /** Each path its own answer: the clusters, the pod the panel reads;
+   *  anything else the inventory. Every request is recorded. */
   function routed(readOnly: boolean): string[] {
     const asked: string[] = [];
     vi.stubGlobal(
@@ -361,9 +361,7 @@ describe("the Inspector page's JVM panel", () => {
           ? { state: 'ok', items: [{ name: 'docker-desktop', label: 'docker-desktop', state: 'ok', readOnly }] }
           : url === PANEL_POD
             ? { cluster: 'docker-desktop', namespace: 'shop', name: 'billing-0', phase: 'Running', java: true, containers: [app] }
-            : url.endsWith('/tools')
-              ? { jcmd: true }
-              : inventory();
+            : inventory();
         return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
       }),
     );
@@ -378,11 +376,11 @@ describe("the Inspector page's JVM panel", () => {
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });
 
-  it('on a writable cluster, still probes for jcmd when it opens a pod', async () => {
+  it('on a writable cluster, runs nothing in the container when it opens a pod: no jcmd probe', async () => {
     const asked = routed(false);
     mount('/c/docker-desktop/x/runtime?pod=shop%2Fbilling-0');
-    await vi.waitFor(() => {
-      expect(asked.some((a) => a.startsWith('POST ') && a.endsWith(`${PANEL_POD}/app/tools`))).toBe(true);
-    });
+    await screen.findByRole('button', { name: 'Inspect' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });
 });

@@ -342,9 +342,21 @@ func (a *API) guard(next http.HandlerFunc) http.HandlerFunc {
 // marker. A WebSocket handshake is a GET, so it meets the Origin check alone.
 // Without it an extension's POST or socket route would be served to any page
 // carrying the cookie.
+//
+// A request the browser says another site started (Sec-Fetch-Site other than
+// same-origin or none) is refused whatever the method too: the Lax cookie
+// rides a top-level GET from another site, which sends no Origin, and some
+// extension GETs open a tunnel or run a command. A browser that sends no
+// Sec-Fetch-Site meets the Origin check alone.
 func RefuseForged(w http.ResponseWriter, r *http.Request) bool {
 	if origin := r.Header.Get("Origin"); origin != "" && !sameHost(r, origin) {
 		refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
+		return true
+	}
+	switch site := r.Header.Get("Sec-Fetch-Site"); site {
+	case "", "same-origin", "none":
+	default:
+		refused(w, ProblemOriginRejected, "a request another site started ("+site+") is not this console's")
 		return true
 	}
 	switch r.Method {
