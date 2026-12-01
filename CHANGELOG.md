@@ -40,6 +40,11 @@ dialog draws it first, as a New extra line.
   Closing the session, by `exit` or otherwise, ends it. Starting one goes
   through a confirmation that names the pod, the image and the target
   (#267).
+- **An extension answers only the console's own pages.** A request to an
+  extension that the browser marks as started by another site is refused,
+  whatever its method, and sign-out is held to the same check. The JVM tab
+  no longer runs anything when it opens, and the Python tab reads its
+  processes and `/metrics` only on a click (#266).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
