@@ -87,8 +87,9 @@ const (
 // reaches the pod, so the script says `exposed` and signals nothing. A command
 // line or environment it cannot read, an unterminated quote, or a command line
 // the process rewrote (process.title: its first word no longer names the
-// executable, so its options are gone) says `unread`, and signals nothing
-// either.
+// executable, or its words are blanked, so its options are gone) says
+// `retitled`, and an `--env-file`, whose NODE_OPTIONS Node reads but the
+// script does not, says `envfile`; neither signals.
 const nodeOpenScript = `const fs=require('fs');` +
 	`const self=process.pid,parent=process.ppid,want=Number(process.argv[1]||0);` +
 	`const pids=fs.readdirSync('/proc').filter(d=>/^[0-9]+$/.test(d)).map(Number)` +
@@ -106,17 +107,21 @@ const nodeOpenScript = `const fs=require('fs');` +
 	`const m=/^--(inspect|inspect-brk|inspect-brk-node|inspect-wait|inspect-port|debug-port)(?:=(.*))?$/.exec(norm(t[i]));` +
 	`if(!m)continue;let v=m[2];if(v===undefined&&/port$/.test(m[1])&&i+1<t.length)v=t[++i];if(!v)continue;` +
 	`const x=hostOf(v);if(x!==null)h.push(x)}return h};` +
-	`const split=s=>{const o=[];let c='',q=false,w=false;for(let i=0;i<s.length;i++){const k=s[i];` +
+	`const split=s=>{const o=[];let c='',q=false;for(let i=0;i<s.length;i++){const k=s[i];` +
 	`if(q){if(k==='\\'&&i+1<s.length)c+=s[++i];else if(k==='"')q=false;else c+=k}` +
-	`else if(k==='"'){q=true;w=true}else if(/\s/.test(k)){if(w){o.push(c);c='';w=false}}else{c+=k;w=true}}` +
-	`if(q)return null;if(w)o.push(c);return o};` +
+	`else if(k==='"')q=true;else if(/\s/.test(k)){if(c!==''){o.push(c);c=''}}else c+=k}` +
+	`if(q)return null;if(c!=='')o.push(c);return o};` +
 	`const no=s=>{console.log(JSON.stringify(Object.assign({state:s.state,pid:pick},s)));process.exit(0)};` +
-	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0').filter(x=>x!=='');` +
+	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0');` +
 	`env=fs.readFileSync('/proc/'+pick+'/environ','utf8').split('\0')}catch(e){no({state:'unread'})}` +
 	`const base=x=>require('path').basename(x||'');let exe='';try{exe=fs.readlinkSync('/proc/'+pick+'/exe')}catch(e){}` +
-	`if(!cmd.length||!(/^nodejs?$/.test(base(cmd[0]))||(exe&&base(cmd[0])===base(exe))))no({state:'retitled'});` +
+	`if(cmd[cmd.length-1]==='')cmd.pop();` +
+	`if(!cmd.length||cmd.includes('')||!(/^nodejs?$/.test(base(cmd[0]))||(exe&&base(cmd[0])===base(exe))))` +
+	`no({state:'retitled'});` +
 	`const first=env.find(e=>e.startsWith('NODE_OPTIONS='));const opts=first===undefined?[]:split(first.slice(13));` +
 	`if(opts===null)no({state:'unread'});` +
+	`const elsewhere=/^--(env-file|env-file-if-exists|experimental-config-file|experimental-default-config-file)(=|$)/;` +
+	`if(cmd.concat(opts).some(t=>elsewhere.test(norm(t))))no({state:'envfile'});` +
 	`const bad=hosts(cmd).concat(hosts(opts)).find(h=>!/^(127\.[0-9]+\.[0-9]+\.[0-9]+|localhost|::1)$/i.test(h));` +
 	`if(bad!==undefined)no({state:'exposed',host:bad});` +
 	`process._debugProcess(pick);console.log(JSON.stringify({state:'signalled',pid:pick}));`
@@ -151,7 +156,10 @@ type nodeFlags struct {
 	// exposed is the first host beyond loopback any option names, wherever
 	// it is: Node takes the last, but a check that refuses on any cannot be
 	// misled about which one is last.
-	exposed   string
+	exposed string
+	// envFile: the process starts with --env-file or a config file, which
+	// may set options the spec does not show.
+	envFile   bool
 	port      int
 	source    string
 	started   bool
@@ -183,6 +191,8 @@ func readNodeFlags(c corev1.Container) nodeFlags {
 				}
 			case "--disable-sigusr1":
 				f.noSigusr1 = true
+			case "--env-file", "--env-file-if-exists", "--experimental-config-file", "--experimental-default-config-file":
+				f.envFile = true
 			}
 		}
 	}
@@ -210,7 +220,7 @@ func readNodeFlags(c corev1.Container) nodeFlags {
 func splitNodeOptions(value string) ([]string, bool) {
 	var out []string
 	var word strings.Builder
-	quoted, inWord := false, false
+	quoted := false
 	for i := 0; i < len(value); i++ {
 		c := value[i]
 		switch {
@@ -222,22 +232,21 @@ func splitNodeOptions(value string) ([]string, bool) {
 		case quoted:
 			word.WriteByte(c)
 		case c == '"':
-			quoted, inWord = true, true
+			quoted = true
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
-			if inWord {
+			// An empty word, `""`, is no word: Node drops it.
+			if word.Len() > 0 {
 				out = append(out, word.String())
 				word.Reset()
-				inWord = false
 			}
 		default:
 			word.WriteByte(c)
-			inWord = true
 		}
 	}
 	if quoted {
 		return out, false
 	}
-	if inWord {
+	if word.Len() > 0 {
 		out = append(out, word.String())
 	}
 	return out, true
@@ -421,6 +430,12 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 				"The process starts with --disable-sigusr1, so its inspector cannot be opened.", nil)
 			return
 		}
+		if n.flags.envFile {
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,
+				"The process starts with --env-file or a config file, which is not read here, so where its inspector "+
+					"would listen is unknown and it is not opened.", nil)
+			return
+		}
 		if n.flags.exposed != "" {
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
 				"The inspector could listen on "+n.flags.exposed+", beyond the pod's loopback, so it is not opened.", nil)
@@ -474,6 +489,11 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
 				"Process "+strconv.Itoa(said.Pid)+"'s inspector would listen on "+quote(said.Host)+
 					", beyond the pod's loopback, so it is not opened.", nil)
+			return
+		case "envfile":
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,
+				"Process "+strconv.Itoa(said.Pid)+" starts with --env-file or a config file, which is not read here, so "+
+					"where its inspector would listen is unknown and it is not opened.", nil)
 			return
 		case "retitled":
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,

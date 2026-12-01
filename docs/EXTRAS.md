@@ -213,11 +213,12 @@ the first `NODE_OPTIONS` of its environment (an image's `ENV` included), as
 Node reads them (`_` or `-` in a name, quoted words), and refuses when any
 `--inspect*` host named there, the application's own arguments included, is
 not `127.0.0.0/8`, `localhost` or `::1`. It refuses too when it cannot read
-them, or when the process has set its own title, which hides its command line.
+them, when the process has set its own title, which hides its command line,
+or when it starts with `--env-file` or a config file, which may set options it
+does not read.
 A host in the pod spec is refused before anything runs. The confirmation
 names the address the spec gives; an image's own `CMD` or `ENV` may set
-another, which the script then reads. Options Node takes from elsewhere
-(`--env-file`, a config file) are not read. A process started with
+another, which the script then reads. A process started with
 `--disable-sigusr1` cannot be
 opened, and the button is greyed. No `SIGUSR2` is ever sent: without
 `--report-on-signal` it ends the process. With several Node.js processes the

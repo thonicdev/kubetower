@@ -750,6 +750,18 @@ func TestTheOpeningScriptRefusesAnInspectorBeyondLoopback(t *testing.T) {
 			`{"state":"signalled","pid":1}`, "1"},
 		{"a command line rewritten by process.title", "web", "", `{"state":"retitled","pid":1}`, ""},
 		{"node by its full path", "/usr/local/bin/node app.js", "", `{"state":"signalled","pid":1}`, "1"},
+		// Node emits no word for `""`: the port's value is the word after it.
+		{"an empty quoted word before the value", "node app.js", `|NODE_OPTIONS=--inspect-port "" 0.0.0.0:9229`,
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		// process.title set to node's own name blanks the other words.
+		{"a title of node", "|node|||", "", `{"state":"retitled","pid":1}`, ""},
+		{"a title of node's path", "|/usr/bin/node||", "", `{"state":"retitled","pid":1}`, ""},
+		{"a title of nodejs", "|nodejs|||", "", `{"state":"retitled","pid":1}`, ""},
+		{"a command line ending in NUL", "|node|app.js|", "", `{"state":"signalled","pid":1}`, "1"},
+		{"--env-file", "node --env-file=.env app.js", "", `{"state":"envfile","pid":1}`, ""},
+		{"--env-file-if-exists as two words, underscored", "node --env_file_if_exists .env app.js", "",
+			`{"state":"envfile","pid":1}`, ""},
+		{"a config file", "node --experimental-config-file=node.config.json app.js", "", `{"state":"envfile","pid":1}`, ""},
 		{"unreadable environment", "node app.js", "!", `{"state":"unread","pid":1}`, ""},
 		{"unreadable command line", "!", "", `{"state":"unread","pid":1}`, ""},
 	} {
@@ -828,9 +840,16 @@ func TestTheSpecIsReadAsNodeReadsIt(t *testing.T) {
 			opts("--inspect-port=0.0.0.0:9229")), "0.0.0.0:9229"},
 		{"only the first NODE_OPTIONS", spec(nil, opts("--inspect-port=127.0.0.1:9229"), opts("--inspect-port=0.0.0.0:9229")), ""},
 		{"loopback everywhere", spec([]string{"node", "--inspect-port=localhost:9300", "app.js"}, opts("--inspect=127.0.0.2")), ""},
+		{"an empty quoted word", spec(nil, opts(`--inspect-port "" 0.0.0.0:9229`)), "0.0.0.0:9229"},
 	} {
 		if c.flags.exposed != c.exposed {
 			t.Errorf("%s: exposed %q, want %q", c.name, c.flags.exposed, c.exposed)
+		}
+	}
+	for _, command := range [][]string{{"node", "--env-file=.env", "app.js"}, {"node", "--env_file_if_exists", ".env", "app.js"},
+		{"node", "--experimental-default-config-file", "app.js"}} {
+		if !spec(command).envFile {
+			t.Errorf("%v: no --env-file read", command)
 		}
 	}
 	// Node applies NODE_OPTIONS first: the command line's port is the one shown.
@@ -850,5 +869,32 @@ func TestARetitledProcessIsNotOpened(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorUnread) ||
 		!strings.Contains(rec.Body.String(), "process.title") {
 		t.Errorf("retitled: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A process started with --env-file is not opened: the file may set the
+// NODE_OPTIONS that place its inspector. From the spec before any exec, and
+// from the script's answer otherwise.
+func TestAProcessWithAnEnvFileIsNotOpened(t *testing.T) {
+	in := newInspector(t, true)
+	c := nodeContainer()
+	c.Command = []string{"node", "--env-file=.env", "server.js"}
+	h := newNodeHost(t, in, c)
+	rec := post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorUnread) ||
+		!strings.Contains(rec.Body.String(), "--env-file") {
+		t.Errorf("from the spec: %d %s", rec.Code, rec.Body)
+	}
+	if len(h.ran) != 0 {
+		t.Errorf("ran %v before refusing", h.ran)
+	}
+
+	h = newNodeHost(t, in, nodeContainer())
+	open := strings.Join(nodeOpenArgv(nodeLaunchers[0], 0), " ")
+	h.execs = map[string]execAnswer{open: {res: extension.ExecResult{Stdout: []byte(`{"state":"envfile","pid":7}`)}}}
+	rec = post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorUnread) ||
+		!strings.Contains(rec.Body.String(), "--env-file") {
+		t.Errorf("from the process: %d %s", rec.Code, rec.Body)
 	}
 }
