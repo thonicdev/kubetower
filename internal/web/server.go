@@ -35,6 +35,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/nameplates"
 	"github.com/thonicdev/kubetower/internal/seen"
 	"github.com/thonicdev/kubetower/internal/sharedstate"
+	"github.com/thonicdev/kubetower/internal/terminal"
 	"github.com/thonicdev/kubetower/textutil"
 )
 
@@ -348,9 +349,10 @@ type Terminals interface {
 	// because the query string is not read.
 	FramedShellHandler() http.Handler
 	FramedExecHandler() http.Handler
-	// FramedDebugHandler is a shell in a debug container added to the pod. It
-	// has no raw twin: nothing but the SPA opens it.
-	FramedDebugHandler() http.Handler
+	// FramedDebug is a shell in a debug container added to the pod, the one
+	// internal/api read out of a spent plan, as for the node shell. It has no
+	// raw twin: nothing but the SPA opens it.
+	FramedDebug(w http.ResponseWriter, r *http.Request, spec terminal.DebugSpec)
 	FramedAssistantHandler() http.Handler
 	FramedNodeShell(w http.ResponseWriter, r *http.Request, node string)
 

@@ -171,10 +171,18 @@ type stream struct {
 	// idle bound (watch.go). Pongs are not in it: the browser answers them on its
 	// own.
 	heard atomic.Uint64
+
+	// over is set once the remote command of an exec has ended on its own, as
+	// against the stream being closed under it (exec.go).
+	over atomic.Bool
 }
 
 // inputs is how many frames from the person pump has taken so far.
 func (s *stream) inputs() uint64 { return s.heard.Load() }
+
+// commandEnded is whether the exec on this stream ended on its own: a debug
+// session's shell that did is not stopped again.
+func (s *stream) commandEnded() bool { return s.over.Load() }
 
 // maxFrame is the largest message a terminal socket accepts from a browser.
 //

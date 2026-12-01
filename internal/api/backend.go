@@ -561,6 +561,11 @@ type Acts interface {
 	ApplyCreate(ctx context.Context, cluster string, req ManifestWrite) (ActOutcome, error)
 
 	PreviewNodeShell(ctx context.Context, cluster string, req NodeShellRequest) (PlanFacts, error)
+
+	// PreviewDebug states what a debug session adds to a pod, validated, and
+	// touches nothing: the change happens on the debug channel, which spends the
+	// plan.
+	PreviewDebug(ctx context.Context, cluster string, req DebugRequest) (PlanFacts, error)
 }
 
 // LogQuery is what the stream was asked for.
