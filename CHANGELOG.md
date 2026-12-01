@@ -34,6 +34,12 @@ dialog draws it first, as a New extra line.
   `NODE_OPTIONS`, and opens it only on a loopback address. A process it
   cannot read is not opened, and the confirmation names the address
   (#265).
+- **A debug container ends with its session.** A debug container no longer
+  keeps a terminal of its own open: it lives as long as the shell its
+  session started, and ends a minute after it starts if no shell does.
+  Closing the session, by `exit` or otherwise, ends it. Starting one goes
+  through a confirmation that names the pod, the image and the target
+  (#267).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
