@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
+
 ### Fixed
 
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
@@ -40,6 +42,19 @@ dialog draws it first, as a New extra line.
   whichever method it is. A cluster bootstrapped with its own database and a
   Secret holding only a username and a password no longer answers that there
   is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
+- **A page that fails to draw leaves the console around it.** A page that
+  throws while it renders is drawn in the page slot: the rail, the menu and
+  the dock, with their terminals, stay, and the next page draws normally. An
+  extension's tab, the Activity view, the shortcut dialog and the Settings
+  status draw one line in place of what failed, and a drawer whose subject
+  failed closes by touch at every width (#202, #223). <!-- highlight -->
+- **Lighter reads for many viewers, and a bounded Node.js inspector.** Event
+  Intelligence and Storage hold a read per person, 30 and 60 seconds, and
+  share one read among concurrent requests; the overview's extra tiles no
+  longer read again on focus. A Node.js inspector message is capped at
+  32 MiB, a CPU profile streams to the page instead of being held, and the
+  inspector's held messages share one 128 MiB budget, past which a read is
+  refused as busy (#205).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
