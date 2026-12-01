@@ -8,7 +8,7 @@
 # is a number with a tolerance - no screenshot diffing. `measure/main.tsx`
 # states what it cannot catch.
 #
-# WHEN (decided 2026-10-29): on a pull request and a push to main that touch
+# WHEN (decided 2026-10-29): on a pull request and a push to main or a release branch that touch
 # web/ or this file, and by hand. A Go-only change cannot move a pixel, so the
 # `paths` filter leaves it out; ci.yml's checks still report on every pull
 # request, so a run skipped here never leaves one looking unchecked.
@@ -19,7 +19,7 @@ on:
   pull_request:
     paths: ['web/**', '.github/workflows/layout.yml']
   push:
-    branches: [main]
+    branches: [main, 'release-*']
     paths: ['web/**', '.github/workflows/layout.yml']
   workflow_dispatch:
 
