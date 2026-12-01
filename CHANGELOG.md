@@ -30,6 +30,12 @@ dialog draws it first, as a New extra line.
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **A read-only cluster opens no Service tunnel.** On a cluster listed in
+  `KT_READONLY_CLUSTERS`, an extension's tunnel to a Service is refused, as
+  a tunnel to a pod already was, before it is opened, and the refusal is
+  recorded. Postgres, Redis, KubeCron, the Argo CD diff and the Network
+  Inspector's Hubble reads stop there; Redis and KubeCron say the cluster
+  is read-only (#264).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
