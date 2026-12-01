@@ -1069,6 +1069,8 @@ export async function pprofDownload(
 
 /** `GET …/{container}/node`: the inspector's port and whether it answers. */
 export interface NodeState {
+  /** Where the inspector listens or would, `host:port`. */
+  address: string;
   port: number;
   source: 'command' | 'env' | 'default';
   started: boolean;
