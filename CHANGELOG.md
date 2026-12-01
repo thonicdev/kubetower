@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
+
 ### Fixed
 
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
@@ -20,6 +22,29 @@ dialog draws it first, as a New extra line.
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **A read-only cluster opens no Service tunnel.** On a cluster listed in
+  `KT_READONLY_CLUSTERS`, an extension's tunnel to a Service is refused, as
+  a tunnel to a pod already was, before it is opened, and the refusal is
+  recorded. Postgres, Redis, KubeCron, the Argo CD diff and the Network
+  Inspector's Hubble reads stop there; Redis and KubeCron say the cluster
+  is read-only (#264).
+- **The Node.js inspector opens on loopback only.** Before it signals a
+  Node.js process, the runtime inspector reads where the debugger would
+  listen, from the pod spec, the process's command line and its
+  `NODE_OPTIONS`, and opens it only on a loopback address. A process it
+  cannot read is not opened, and the confirmation names the address
+  (#265).
+- **A debug container ends with its session.** A debug container no longer
+  keeps a terminal of its own open: it lives as long as the shell its
+  session started, and ends a minute after it starts if no shell does.
+  Closing the session, by `exit` or otherwise, ends it. Starting one goes
+  through a confirmation that names the pod, the image and the target
+  (#267).
+- **An extension answers only the console's own pages.** A request to an
+  extension that the browser marks as started by another site is refused,
+  whatever its method, and sign-out is held to the same check. The JVM tab
+  no longer runs anything when it opens, and the Python tab reads its
+  processes and `/metrics` only on a click (#266).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
@@ -40,6 +65,19 @@ dialog draws it first, as a New extra line.
   whichever method it is. A cluster bootstrapped with its own database and a
   Secret holding only a username and a password no longer answers that there
   is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
+- **A page that fails to draw leaves the console around it.** A page that
+  throws while it renders is drawn in the page slot: the rail, the menu and
+  the dock, with their terminals, stay, and the next page draws normally. An
+  extension's tab, the Activity view, the shortcut dialog and the Settings
+  status draw one line in place of what failed, and a drawer whose subject
+  failed closes by touch at every width (#202, #223). <!-- highlight -->
+- **Lighter reads for many viewers, and a bounded Node.js inspector.** Event
+  Intelligence and Storage hold a read per person, 45 and 60 seconds, and
+  share one read among concurrent requests; the overview's extra tiles no
+  longer read again on focus. A Node.js inspector message is capped at
+  32 MiB, a CPU profile streams to the page instead of being held, and the
+  inspector's held messages share one 128 MiB budget, past which a read is
+  refused as busy (#205).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
