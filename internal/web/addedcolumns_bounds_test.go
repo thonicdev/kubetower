@@ -211,6 +211,49 @@ func TestTheOrderArmKeepsAtMostMaxExtras(t *testing.T) {
 	}
 }
 
+// Hiding and resizing take a new extension's column only while the kind holds
+// fewer than MaxExtras, as placing it does: past it, a 400 and nothing stored.
+func TestHidingAndResizingKeepAtMostMaxExtras(t *testing.T) {
+	width := 120
+	for name, gesture := range map[string]func(apiPrefs, string) error{
+		"hide":   func(p apiPrefs, key string) error { return p.SetColumnVisible("deployments", key, false) },
+		"resize": func(p apiPrefs, key string) error { return p.SetColumnWidth("deployments", key, &width) },
+	} {
+		server, _ := recordedServer(t)
+		prefs := apiPrefs{server}
+		for i := range columns.MaxExtras + 8 {
+			err := gesture(prefs, fmt.Sprintf("x.e.c%d", i))
+			if i < columns.MaxExtras && err != nil {
+				t.Fatalf("%s column %d = %v, want it stored", name, i, err)
+			}
+			if i >= columns.MaxExtras && !errors.Is(err, api.ErrInvalid) {
+				t.Errorf("%s column %d = %v, want a 400 past MaxExtras", name, i, err)
+			}
+		}
+		stored := 0
+		for _, title := range server.columns.Own("deployments", titlesOf("deployments")) {
+			if columns.ExtraKey(title) {
+				stored++
+			}
+		}
+		if stored != columns.MaxExtras {
+			t.Errorf("%s: the store keeps %d extension columns, want %d", name, stored, columns.MaxExtras)
+		}
+	}
+}
+
+// Hiding a custom column the kind does not hold is a 400, not a stored flag.
+func TestHidingACustomColumnTheKindDoesNotHoldIsRefused(t *testing.T) {
+	server, _ := recordedServer(t)
+	prefs := apiPrefs{server}
+	if err := prefs.SetColumnVisible("deployments", "f:value:.spec.replicas", false); !errors.Is(err, api.ErrInvalid) {
+		t.Errorf("SetColumnVisible = %v, want a 400", err)
+	}
+	if layout := server.columns.Arrangement("deployments", titlesOf("deployments")); layout.Custom {
+		t.Errorf("the store kept %+v", layout)
+	}
+}
+
 // The order arm places only a custom column the kind holds: a refused path, or
 // one never added, is a 400 rather than a silent success.
 func TestTheOrderArmRefusesACustomColumnTheKindDoesNotHold(t *testing.T) {

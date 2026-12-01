@@ -461,6 +461,11 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 
 	declared := titles
 	titles = s.own(kind, titles, title)
+	// An extension's key past MaxExtras, or a custom column the kind does not
+	// hold, is not a column of the kind: hiding it would store it all the same.
+	if (ExtraKey(title) || strings.HasPrefix(title, FieldPrefix)) && !slices.Contains(titles, title) {
+		return s.reconcile(kind, titles), fmt.Errorf("%q is not a column of %s", title, kind)
+	}
 	if !visible {
 		if len(declared) > 0 && declared[0] == title {
 			return s.reconcile(kind, titles), fmt.Errorf(
@@ -523,6 +528,11 @@ func (s *Store) own(kind string, titles []string, named ...string) []string {
 			}
 		}
 		for key := range stored.labels {
+			if ExtraKey(key) {
+				add(key)
+			}
+		}
+		for key := range stored.widths {
 			if ExtraKey(key) {
 				add(key)
 			}
