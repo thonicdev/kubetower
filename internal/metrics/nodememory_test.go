@@ -247,14 +247,14 @@ func exporterAt(instance, bytes string) string {
 }
 
 // nodeInfo is one kube_node_info series.
-func nodeInfo(node, internal, external string) string {
-	return `{"metric":{"node":"` + node + `","internal_ip":"` + internal + `","external_ip":"` + external + `"},"value":[1755400000,"1"]}`
+func nodeInfo(node, internal string) string {
+	return `{"metric":{"node":"` + node + `","internal_ip":"` + internal + `"},"value":[1755400000,"1"]}`
 }
 
 const failed = `{"status":"error","errorType":"timeout","error":"query timed out"}`
 
 // A Prometheus error is not a missing exporter: the containers' sum stands,
-// said as standing for an error (review of #258, nit 1).
+// said as standing for an error.
 func TestAPrometheusErrorIsNotAMissingExporter(t *testing.T) {
 	usage, _ := nodeUsageThroughProm(t, [][2]string{{"node_memory_MemTotal_bytes", failed}})
 	for _, n := range []string{"node-a", "node-b", "node-c"} {
@@ -277,7 +277,7 @@ func TestAPrometheusErrorIsNotAMissingExporter(t *testing.T) {
 }
 
 // Several instances joined to one node: the largest figure, whatever order
-// Prometheus answered in (nit 2). Read many times, so a map's order would show.
+// Prometheus answered in. Read many times, so a map's order would show.
 func TestSeveralInstancesOfOneNodeKeepTheLargest(t *testing.T) {
 	answers := [][2]string{
 		{"node_memory_MemTotal_bytes", vector(
@@ -293,13 +293,13 @@ func TestSeveralInstancesOfOneNodeKeepTheLargest(t *testing.T) {
 }
 
 // A node's name wins over another node's address, and a figure of 0 is no
-// figure (nit 3).
+// figure.
 func TestANodesNameWinsOverAnAddressAndZeroIsNoFigure(t *testing.T) {
 	answers := append([][2]string{
 		{"node_memory_MemTotal_bytes", vector(
 			exporterAt("10.0.0.2:9100", "6442450944"),
 			exporterAt("10.0.0.3:9100", "0"))},
-		{"kube_node_info", vector(nodeInfo("node-b", "10.0.0.2", ""), nodeInfo("node-c", "10.0.0.3", ""))},
+		{"kube_node_info", vector(nodeInfo("node-b", "10.0.0.2"), nodeInfo("node-c", "10.0.0.3"))},
 	}, cadvisorFor("10.0.0.2", "node-b", "node-c")...)
 	usage, _ := nodeUsageThroughProm(t, answers)
 	wantMemory(t, usage, "10.0.0.2", 6*gib, MemoryFromNodeExporter)
@@ -307,27 +307,38 @@ func TestANodesNameWinsOverAnAddressAndZeroIsNoFigure(t *testing.T) {
 	wantMemory(t, usage, "node-c", gib, MemoryFromContainers)
 }
 
-// The join by an external address, and by a short name against an FQDN either
-// way; an address or a short name two nodes claim names neither (nit 4).
-func TestAnInstanceIsANodeByItsExternalAddressOrItsShortName(t *testing.T) {
+// The join by a short name where one side only is a bare name, either way; an
+// FQDN never joins another FQDN that shares its first label, and an address or
+// a short name two nodes claim names neither, even where one of the two nodes
+// has no row.
+func TestAnInstanceIsANodeByItsShortNameAgainstABareName(t *testing.T) {
 	answers := append([][2]string{
 		{"node_memory_MemTotal_bytes", vector(
-			exporterAt("203.0.113.10:9100", "6442450944"),
 			exporterAt("node-b:9100", "4294967296"),
 			exporterAt("10.0.0.3:9100", "3221225472"),
 			exporterAt("web:9100", "2147483648"),
-			exporterAt("10.0.0.9:9100", "5368709120"))},
+			exporterAt("node-e.zone2.example:9100", "6442450944"),
+			exporterAt("10.0.0.9:9100", "5368709120"),
+			exporterAt("10.0.0.7:9100", "7516192768"))},
 		{"node_uname_info", vector(
 			`{"metric":{"instance":"10.0.0.3:9100","nodename":"node-c.example.internal"},"value":[1755400000,"1"]}`)},
 		{"kube_node_info", vector(
-			nodeInfo("node-a", "10.0.0.1", "203.0.113.10"),
-			nodeInfo("web.zone1.example", "10.0.0.9", ""),
-			nodeInfo("web.zone2.example", "10.0.0.9", ""))},
-	}, cadvisorFor("node-a", "node-b.example.internal", "node-c", "web.zone1.example", "web.zone2.example")...)
+			nodeInfo("web.zone1.example", "10.0.0.9"),
+			nodeInfo("web.zone2.example", "10.0.0.9"),
+			nodeInfo("node-f", "10.0.0.7"),
+			// node-g has no row (no cadvisor figure), and claims node-f's address.
+			nodeInfo("node-g", "10.0.0.7"))},
+	}, cadvisorFor("node-b.example.internal", "node-c", "web.zone1.example", "web.zone2.example", "node-e.zone1.example", "node-f")...)
 	usage, _ := nodeUsageThroughProm(t, answers)
-	wantMemory(t, usage, "node-a", 6*gib, MemoryFromNodeExporter)
+	// A bare instance against an FQDN node, an FQDN nodename against a bare node.
 	wantMemory(t, usage, "node-b.example.internal", 4*gib, MemoryFromNodeExporter)
 	wantMemory(t, usage, "node-c", 3*gib, MemoryFromNodeExporter)
+	// Two FQDNs sharing `node-e`: neither joins the other.
+	wantMemory(t, usage, "node-e.zone1.example", gib, MemoryFromContainers)
+	// `web` is two nodes' short name, 10.0.0.9 two nodes' address.
 	wantMemory(t, usage, "web.zone1.example", gib, MemoryFromContainers)
 	wantMemory(t, usage, "web.zone2.example", gib, MemoryFromContainers)
+	// 10.0.0.7 is node-f's and node-g's: node-g having no row does not make it
+	// node-f's.
+	wantMemory(t, usage, "node-f", gib, MemoryFromContainers)
 }

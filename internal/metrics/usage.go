@@ -168,16 +168,17 @@ const (
 	// kube-state-metrics' node addresses: the join for an exporter whose
 	// node_uname_info is not scraped. Read from Prometheus rather than the
 	// cluster, which would be a read outside the person's review.
-	queryNodeAddresses = `max by (node, internal_ip, external_ip) (kube_node_info)`
+	queryNodeAddresses = `max by (node, internal_ip) (kube_node_info)`
 )
 
 // nodeExporterMemory is node-exporter's memory in use per node, keyed by the
 // node's name, for the nodes known (the containers' rows). An instance is a
 // node by node_uname_info's nodename, or else by its host - the instance
 // without its port. Either is a node when it is a known node's name, its short
-// name against an FQDN either way, or by kube_node_info its internal or
-// external address. A name wins over an address; an address or a short name
-// two nodes claim names neither. Where several instances are one node, the
+// name where exactly one of the two is a bare name (`node-a` and
+// `node-a.zone1.example`, never two FQDNs), or by kube_node_info its internal
+// address. A name wins over an address; an address or a short name two nodes
+// claim names neither, whether or not both nodes are known. Where several instances are one node, the
 // largest figure is kept, whatever order Prometheus answered in. An instance
 // that is no known node is left out.
 //
@@ -218,12 +219,9 @@ func (m *Metrics) nodeExporterMemory(ctx context.Context, name string, known map
 	join.shortNames(known)
 	if parsed, err := seriesOf(session.Query(ctx, queryNodeAddresses)); err == nil {
 		for _, series := range parsed {
-			node := series.Metric["node"]
-			if _, ok := known[node]; !ok {
-				continue
-			}
-			join.address(series.Metric["internal_ip"], node)
-			join.address(series.Metric["external_ip"], node)
+			// Every node's claim, a node with no row included: an address
+			// two nodes share names neither (node).
+			join.address(series.Metric["internal_ip"], series.Metric["node"])
 		}
 	} else {
 		complete = false
@@ -250,7 +248,8 @@ type nodeJoin struct {
 	// names is a known node's name, and its short name where no other node
 	// shares it, to the node.
 	names map[string]string
-	// addresses is an address to its node, or "" where two nodes claim it.
+	// addresses is an address to the node claiming it, known or not, or ""
+	// where two nodes claim it.
 	addresses map[string]string
 }
 
@@ -283,20 +282,23 @@ func (j nodeJoin) address(ip, node string) {
 	j.addresses[ip] = node
 }
 
-// node is the node key names, "" for none: by name first, then by address,
-// then by the key's short name.
+// node is the known node key names, "" for none: by name first, then by
+// address, then by short name where one side only is a bare name.
 func (j nodeJoin) node(key string) string {
 	if key == "" {
 		return ""
 	}
+	// A bare key against an FQDN node is in names (shortNames).
 	if node := j.names[key]; node != "" {
 		return node
 	}
-	if node := j.addresses[key]; node != "" {
+	if node := j.addresses[key]; node != "" && j.names[node] == node {
 		return node
 	}
-	if short := shortName(key); short != "" {
-		return j.names[short]
+	// An FQDN key against a bare node name: only a node whose own name is
+	// that short name, never another FQDN that shares it.
+	if short := shortName(key); short != "" && j.names[short] == short {
+		return short
 	}
 	return ""
 }
