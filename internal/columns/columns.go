@@ -573,10 +573,12 @@ func titlesOfColumns(columns []Column) []string {
 
 // Own is the titles a caller handed in plus this kind's custom columns and the
 // extension columns stored for it: every column the kind's preferences name.
-func (s *Store) Own(kind string, titles []string) []string {
+// An extension key in named is added too, while the kind holds fewer than
+// MaxExtras.
+func (s *Store) Own(kind string, titles []string, named ...string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.own(kind, titles)
+	return s.own(kind, titles, named...)
 }
 
 // Fields is one kind's custom columns, `<render>:<path>`, in the order added.

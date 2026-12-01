@@ -504,14 +504,14 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 	return rows
 }
 
-// tree is a typed object as the JSON a dynamic client would have returned, for
-// a custom column's path to read. Converted only when a list asks for one: it
-// costs a reflection walk per object. A conversion that fails reads as an
-// object with no fields, so every cell is the em dash rather than an error.
 // projected is how a row's object reaches a Projector: converted only when it
 // reads it. A variable so a test can count the conversions.
 var projected = tree
 
+// tree is a typed object as the JSON a dynamic client would have returned, for
+// a custom column's path to read. Converted only when a list asks for one: it
+// costs a reflection walk per object. A conversion that fails reads as an
+// object with no fields, so every cell is the em dash rather than an error.
 func tree(object metav1.Object) map[string]any {
 	out, err := runtime.DefaultUnstructuredConverter.ToUnstructured(object)
 	if err != nil {

@@ -3,11 +3,13 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/columns"
 	"github.com/thonicdev/kubetower/internal/customresources"
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 )
@@ -180,5 +182,53 @@ func TestAnExtensionsColumnIsPlacedByOrder(t *testing.T) {
 	layout := server.columns.Arrangement("deployments", server.columns.Own("deployments", titlesOf("deployments")))
 	if len(layout.Columns) < 2 || layout.Columns[1].Title != "x.events.warnings" {
 		t.Errorf("columns = %+v, want the extension's second", layout.Columns)
+	}
+}
+
+// The order arm takes a new extension's column only while the kind holds
+// fewer than MaxExtras, as the target arm does: past it, a 400 and nothing
+// stored.
+func TestTheOrderArmKeepsAtMostMaxExtras(t *testing.T) {
+	server, _ := recordedServer(t)
+	prefs := apiPrefs{server}
+	for i := range columns.MaxExtras + 8 {
+		err := prefs.SetColumnOrder("deployments", fmt.Sprintf("x.e.c%d", i), 1)
+		if i < columns.MaxExtras && err != nil {
+			t.Fatalf("column %d: SetColumnOrder = %v, want it placed", i, err)
+		}
+		if i >= columns.MaxExtras && !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("column %d: SetColumnOrder = %v, want a 400 past MaxExtras", i, err)
+		}
+	}
+	stored := 0
+	for _, title := range server.columns.Own("deployments", titlesOf("deployments")) {
+		if columns.ExtraKey(title) {
+			stored++
+		}
+	}
+	if stored != columns.MaxExtras {
+		t.Errorf("the store keeps %d extension columns, want %d", stored, columns.MaxExtras)
+	}
+}
+
+// The order arm places only a custom column the kind holds: a refused path, or
+// one never added, is a 400 rather than a silent success.
+func TestTheOrderArmRefusesACustomColumnTheKindDoesNotHold(t *testing.T) {
+	server, _ := recordedServer(t)
+	prefs := apiPrefs{server}
+	for _, key := range []string{"f:value:..name", "f:value:.spec.replicas"} {
+		if err := prefs.SetColumnOrder("deployments", key, 1); !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("SetColumnOrder(%s) = %v, want a 400", key, err)
+		}
+	}
+	if got := server.columns.Fields("deployments"); len(got) != 0 {
+		t.Errorf("the store kept %v", got)
+	}
+}
+
+// Two seconds a read: what a 5 s refresh can afford per open tab.
+func TestTheProjectionBudgetIsTwoSeconds(t *testing.T) {
+	if projectionBudget != 2*time.Second {
+		t.Errorf("projectionBudget = %v, want 2s", projectionBudget)
 	}
 }

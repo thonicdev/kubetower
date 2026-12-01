@@ -238,10 +238,10 @@ func TestTreeIsBounded(t *testing.T) {
 	}
 }
 
-// The review of #255 found a path that closes the block it is compiled into
-// and opens another: the text before the brace passed the Secret check, and
-// the second block read `.data`. Every variant it reported is refused, by
-// Parse and by the Secret check on its own.
+// A path that closes the block it is compiled into and opens another: the text
+// before the brace would pass the Secret check, and the second block read
+// `.data`. Every variant is refused, by Parse and by the Secret check on its
+// own.
 func TestASecondTemplateBlockIsNeverAField(t *testing.T) {
 	for _, path := range []string{
 		".metadata.name}{.data.password",

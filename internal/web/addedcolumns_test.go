@@ -415,9 +415,9 @@ func leaks(t *testing.T, answer any) bool {
 	return false
 }
 
-// The review of #255: a second template block read `.data` past the Secret
-// check. Each form it reported is refused before the cluster is asked, and
-// nothing of the Secret comes back.
+// A second template block could read `.data` past the Secret check. Each form
+// is refused before the cluster is asked, and nothing of the Secret comes
+// back.
 func TestATemplateInjectionNeverReadsASecret(t *testing.T) {
 	server, fake := recordedServer(t)
 	for _, field := range []string{

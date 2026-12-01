@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1727,11 +1726,10 @@ func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
 		return err
 	}
 	// The table as the page draws it: the custom columns and the extensions'
-	// the store holds, and this one when it is an extension's not yet stored.
-	titles := p.s.columns.Own(kind, titlesOf(kind))
-	if added(column) && !slices.Contains(titles, column) {
-		titles = columns.BeforeAge(titles, []string{column})
-	}
+	// the store holds, and this one when it is an extension's not yet stored
+	// and the kind has room for it. A custom column the store does not hold
+	// is not a column of the kind.
+	titles := p.s.columns.Own(kind, titlesOf(kind), column)
 	arrangement := p.s.columns.Arrangement(kind, titles)
 	current := -1
 	ordered := make([]string, 0, len(arrangement.Columns))
