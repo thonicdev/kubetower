@@ -66,7 +66,6 @@ function stub(reply: (url: string, init?: RequestInit) => Response): { url: stri
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
       asked.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
-      if (url.endsWith('/tools')) return Promise.resolve(json({ jcmd: true }));
       return Promise.resolve(reply(url, init));
     }),
   );
