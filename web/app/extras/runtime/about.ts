@@ -47,7 +47,7 @@ export const about: ExtensionAbout = {
     'On a click of Memory history: seven days of the pod’s containers’ working set, from the cluster’s Prometheus where the console reaches one',
   ],
   permissions: [
-    'create pods/exec, for the Node.js tab, which opens the inspector with node in the container on a confirmed click (process._debugProcess, recorded)',
+    'create pods/exec, for the Node.js tab, which opens the inspector with node in the container on a confirmed click (process._debugProcess, recorded), only where it would listen on the pod’s loopback',
     'create pods/portforward, for the Go tab, which reads net/http/pprof through a tunnel to the pod (Goroutines, Heap profile, CPU profile, Trace), for the Node.js tab, which reaches the inspector through one (Heap snapshot, CPU profile, Diagnostic report), and for the Python tab, which reads /metrics through one (Check)',
     'create pods/exec, for the Python tab, which reads the container’s processes out of /proc with a fixed script (Read)',
     'list pods',

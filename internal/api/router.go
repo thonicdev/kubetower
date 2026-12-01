@@ -238,6 +238,10 @@ func (a *API) routes() {
 	if a.offersNodeShell() {
 		m.HandleFunc("POST /api/c/{cluster}/nodeshell/preview", a.guard(a.previewNodeShell))
 	}
+	// Only where the debug channel exists, which spends what this mints.
+	if a.offersDebug() {
+		m.HandleFunc("POST /api/c/{cluster}/debug/preview", a.guard(a.previewDebug))
+	}
 
 	// Prerequisites: an operator an extra page reads from, installed through
 	// the write door above. On every profile, as the create and the verbs

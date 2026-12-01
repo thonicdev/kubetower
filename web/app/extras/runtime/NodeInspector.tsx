@@ -44,7 +44,7 @@ export function NodeInspector({ cluster, namespace, name, container, readOnly }:
   if (state.data === undefined) {
     return state.isError ? <Failure error={state.error} onRetry={() => void state.refetch()} /> : <Pending what="the inspector" />;
   }
-  const { port, source, started, sigusr1Disabled, open, detail } = state.data;
+  const { address, source, started, sigusr1Disabled, open, detail } = state.data;
   const busy = run.status === 'running';
 
   const doOpen = async (pid?: number) => {
@@ -84,7 +84,7 @@ export function NodeInspector({ cluster, namespace, name, container, readOnly }:
     <section data-node-inspector="" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <Pill neutral="muted" title={`Port from ${source === 'default' ? 'the default' : source === 'env' ? 'NODE_OPTIONS' : 'the command line'}`}>
-          inspector :{port}
+          inspector {address}
         </Pill>
         <span data-node-state={open ? 'open' : 'closed'}>
           {open ? <Pill tone="warn">open</Pill> : <Pill neutral="muted" title={detail}>closed</Pill>}
@@ -141,7 +141,7 @@ export function NodeInspector({ cluster, namespace, name, container, readOnly }:
         </button>
       </div>
       {run.status === 'confirm-open' ? (
-        <Confirm title={`Open the inspector of ${container}?`} risks={['until restart', `code execution on :${String(port)}`]} go="Open" onGo={() => void doOpen(run.pid)} onCancel={() => setRun({ status: 'idle' })} />
+        <Confirm title={`Open the inspector of ${container}?`} risks={['until restart', `code execution on ${address}`]} go="Open" onGo={() => void doOpen(run.pid)} onCancel={() => setRun({ status: 'idle' })} />
       ) : null}
       {run.status === 'confirm-snapshot' ? (
         <Confirm title={`Heap snapshot of ${container}?`} risks={['process paused', 'memory ×2', 'holds secrets']} go="Snapshot and download" onGo={() => void doDownload('heapsnapshot')} onCancel={() => setRun({ status: 'idle' })} />

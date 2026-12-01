@@ -394,10 +394,10 @@ func (a *API) runBulk(w http.ResponseWriter, r *http.Request) {
 
 // --- The node shell ---------------------------------------------------------
 
-// previewNodeShell is the only plan whose act is not an operation here: the
-// shell is a WebSocket upgrade (`api/websocket.md`) that carries this token,
-// so confirmation and act stay bound across two protocols, and an upgrade
-// without a live token is refused before a socket opens.
+// previewNodeShell is a plan whose act is not an operation here, as is
+// previewDebug's: the shell is a WebSocket upgrade (`api/websocket.md`) that
+// carries this token, so confirmation and act stay bound across two protocols,
+// and an upgrade without a live token is refused before a socket opens.
 func (a *API) previewNodeShell(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {
@@ -420,6 +420,32 @@ func (a *API) previewNodeShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.answerPlan(w, r, &plan{kind: planNodeShell, cluster: name, facts: facts})
+}
+
+// --- The debug container ----------------------------------------------------
+
+// previewDebug is the node shell's pair for a debug container: the change (an
+// ephemeral container, which nothing removes) is made on the debug channel's
+// upgrade, which spends this plan and reads the pod, image and target out of
+// it.
+func (a *API) previewDebug(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	var body DebugRequest
+	if !decode(w, r, maxBody, &body) {
+		return
+	}
+	if !a.actsOrMissing(w) {
+		return
+	}
+	facts, err := a.deps.Acts.PreviewDebug(r.Context(), name, body)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	a.answerPlan(w, r, &plan{kind: planDebug, cluster: name, facts: facts, debug: &body})
 }
 
 // --- Shared -----------------------------------------------------------------

@@ -726,9 +726,9 @@ export function previewData(cluster: string, write: DataWrite): Promise<Confirma
 /**
  * What opening a shell on this node would do. **Creates nothing.**
  *
- * The one plan whose act is not an operation in the contract: the shell is a
- * WebSocket upgrade, so the plan carries a `channel` beside its token and **that
- * token crosses protocols**. The upgrade re-derives the facts before creating
+ * A plan whose act is not an operation in the contract, as `previewDebug`'s:
+ * the shell is a WebSocket upgrade, so the plan carries a `channel` beside its
+ * token and **that token crosses protocols**. The upgrade re-derives the facts before creating
  * anything, and an upgrade with no token, an expired one, or one minted for
  * another cluster is refused with 403 and no socket is opened.
  *
@@ -740,6 +740,24 @@ export function previewNodeShell(cluster: string, node: string): Promise<Confirm
   return request<ConfirmationPlan>(url('/api/c/{cluster}/nodeshell/preview', { cluster }), {
     method: 'POST',
     body: { node },
+  });
+}
+
+/**
+ * What adding this debug container would do. **Adds nothing.**
+ *
+ * The node shell's pair: the container is added by the `debug` channel's
+ * upgrade, which carries the token and reads the pod, the image and the target
+ * out of the plan. An ephemeral container cannot be removed, so it is added
+ * only once a person has agreed to the plan.
+ */
+export function previewDebug(
+  cluster: string,
+  body: { namespace: string; pod: string; image: string; target?: string },
+): Promise<ConfirmationPlan> {
+  return request<ConfirmationPlan>(url('/api/c/{cluster}/debug/preview', { cluster }), {
+    method: 'POST',
+    body,
   });
 }
 
