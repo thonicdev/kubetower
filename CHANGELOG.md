@@ -72,7 +72,7 @@ dialog draws it first, as a New extra line.
   status draw one line in place of what failed, and a drawer whose subject
   failed closes by touch at every width (#202, #223). <!-- highlight -->
 - **Lighter reads for many viewers, and a bounded Node.js inspector.** Event
-  Intelligence and Storage hold a read per person, 30 and 60 seconds, and
+  Intelligence and Storage hold a read per person, 45 and 60 seconds, and
   share one read among concurrent requests; the overview's extra tiles no
   longer read again on focus. A Node.js inspector message is capped at
   32 MiB, a CPU profile streams to the page instead of being held, and the
