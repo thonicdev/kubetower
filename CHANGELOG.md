@@ -15,6 +15,14 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **Custom columns on any list.** *Add column…* in the Columns menu opens the
+  fields of the kind's objects - their types and on how many objects each is
+  set, never a value - and draws one as its value, a count, whether it is set
+  or one value per container; a field an object lacks reads `—`. A custom
+  resource's printer columns, the `-o wide` ones included, are added in one
+  click. Every column, an extra's too, is renamed from the menu, and an extra's
+  columns are placed, sized and hidden there like the others (#232).
+
 - **StatefulSet and DaemonSet rollouts in Event Intelligence.** Their
   revisions, read from `controllerrevisions.apps`, are on the timeline with the
   image before and after, and the Warnings that follow are related to them as

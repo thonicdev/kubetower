@@ -4,7 +4,8 @@ import type { Cell, Column, ListPage, Row } from '../../api';
 import { arrange } from '../../components/columns';
 import { DataGrid, type GridColumn, type GridSort, type RowMenuAnchor } from '../../components/DataGrid';
 import type { useSelection } from '../../components/useSelection';
-import { extensionGridColumns, type ContributedColumn } from './extensionColumns';
+import { isExtraKey } from './customColumns';
+import { answered, extensionGridColumn, extensionGridColumns, type ContributedColumn } from './extensionColumns';
 import { withStatusFloor } from './statusFloor';
 import { orderRows, type Direction } from './ordering';
 import { ResourceCell } from './ResourceCell';
@@ -133,7 +134,7 @@ function titleOf(cell: Cell | undefined): string | undefined {
 }
 
 /** The listed rows as a table: the server's columns sized, graded and
- *  fitted to the panel, then the extensions' columns after them. */
+ *  fitted to the panel, the extensions' columns where it placed them. */
 export function Grid({
   page,
   compact,
@@ -175,7 +176,18 @@ export function Grid({
   rowMenuOpen: string | undefined;
 }): ReactNode {
   const usage = usageNote(page);
-  const columns: GridColumn<Row>[] = arrange(page.columns).map((column: Column) => {
+  const columns: GridColumn<Row>[] = arrange(page.columns).flatMap((column: Column): GridColumn<Row>[] => {
+    /*
+      An extension's column takes the place, the width and the heading the
+      server arranged for it (#232), and its cells from the extension. Drawn
+      only where some row on the page has an answer, as before.
+    */
+    if (isExtraKey(column.key)) {
+      const contributedHere = contributed.find((one) => one.id === column.key);
+      return contributedHere !== undefined && answered(contributedHere, page.rows)
+        ? [extensionGridColumn(contributedHere, column.label, column.width)]
+        : [];
+    }
     const reserve = reserveFor(column);
     /*
       Does anything in this column carry a grade?
@@ -195,7 +207,7 @@ export function Grid({
       const tone = row.cells[column.key]?.tone;
       return tone === 'ok' || tone === 'warn' || tone === 'bad';
     });
-    return {
+    return [{
       key: column.key,
       label: column.label,
       // `width` and `sortable` are sent on every column; `align` is not, and
@@ -257,10 +269,13 @@ export function Grid({
           />
         );
       },
-    };
+    }];
   });
 
-  columns.push(...extensionGridColumns(contributed, page.rows));
+  // An extension's column the server did not arrange (an older server) goes
+  // after the others, as it always did.
+  const arranged = new Set(page.columns.map((column) => column.key));
+  columns.push(...extensionGridColumns(contributed.filter((one) => !arranged.has(one.id)), page.rows));
 
   const rows =
     sort === undefined ? page.rows : orderRows(page.rows, sort.key, sort.direction as Direction);

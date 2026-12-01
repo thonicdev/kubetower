@@ -209,7 +209,7 @@ describe('the Network Inspector page', () => {
       workloadsTotal: 2,
     };
     const flows: Flows = {
-      mode: 'observed', source: 'hubble', state: 'read', window: 300, read: 3, narrowed: false, truncated: false, forwarded: 30, dropped: 2, rows: [],
+      mode: 'observed', source: 'hubble', state: 'read', window: 300, live: false, read: 3, narrowed: false, truncated: false, forwarded: 30, dropped: 2, rows: [],
       edges: [
         { from: 'ns:ops', to: 'wl:shop/api', forwarded: 30, dropped: 2, ports: ['9090/TCP'], deniedBy: [] },
         { from: 'wl:shop/web', to: 'wl:shop/api', forwarded: 9, dropped: 0, ports: ['80/TCP'], deniedBy: [] },
@@ -451,6 +451,7 @@ describe('observed traffic', () => {
     source: 'hubble',
     state: 'read',
     window: 300,
+    live: false,
     read: 3,
     narrowed: false,
     truncated: false,

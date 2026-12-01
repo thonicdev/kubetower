@@ -6,6 +6,7 @@ import { FilterBox } from '../../components/FilterBox';
 import { DroppedFilters, FilterChips, FilterMenu } from '../../components/FilterMenu';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { TableMenu } from '../../components/TableMenu';
+import { fieldOf, isExtraKey } from './customColumns';
 import type { ContributedColumn } from './extensionColumns';
 import { filterColumnsOf, type FilterChip } from './filterChips';
 import { FILTER_SYNTAX } from './filterText';
@@ -40,6 +41,9 @@ export function ListToolbar({
   onReset,
   onDensity,
   contributed = [],
+  onAddColumn,
+  onRemoveField,
+  onRename,
 }: {
   title: string | undefined;
   kind: string | undefined;
@@ -73,8 +77,16 @@ export function ListToolbar({
   onDensity: Columns['onDensity'];
   /** The columns extensions add to this list, offered in the filter control. */
   contributed?: readonly ContributedColumn[];
+  /** Opens the field picker (#232). */
+  onAddColumn?: (() => void) | undefined;
+  onRemoveField?: Columns['onRemoveField'] | undefined;
+  onRename?: Columns['onRename'] | undefined;
 }): ReactNode {
   const filterColumns = filterColumnsOf(page, chosen, shown?.columns, contributed);
+  // An extension's column is in the menu once the extension has answered for
+  // it: before, it has no name to show.
+  const contributedOf = (key: string): ContributedColumn | undefined => contributed.find((one) => one.id === key);
+  const menuColumns = (shown?.columns ?? []).filter((column) => !isExtraKey(column.key) || contributedOf(column.key) !== undefined);
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
@@ -182,9 +194,28 @@ export function ListToolbar({
 
             {shown === undefined ? null : (
               <ColumnMenu
-                columns={shown.columns}
-                labelOf={(column) => column.label}
+                columns={menuColumns}
+                labelOf={(column) =>
+                  isExtraKey(column.key) && column.label === '' ? (contributedOf(column.key)?.label ?? column.key) : column.label
+                }
                 onShow={onShow}
+                onAdd={onAddColumn}
+                onRename={onRename}
+                onRemove={onRemoveField}
+                pathOf={(column) => fieldOf(column)?.path}
+                originalOf={(column) => {
+                  // A custom column's heading is part of the column: no way back.
+                  if (fieldOf(column) !== undefined) return undefined;
+                  if (isExtraKey(column.key)) {
+                    const own = contributedOf(column.key)?.label;
+                    return column.label !== '' && column.label !== own ? own : undefined;
+                  }
+                  return column.original;
+                }}
+                extraOf={(column) => {
+                  const from = isExtraKey(column.key) ? contributedOf(column.key) : undefined;
+                  return from === undefined ? undefined : { origin: from.origin ?? from.extension, icon: from.icon };
+                }}
                 /*
                   **Whether anything is stored is the server's answer, not an
                   inference from the payload.** `ListPage.columnsCustomised` says

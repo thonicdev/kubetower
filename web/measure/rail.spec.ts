@@ -198,7 +198,7 @@ for (const width of [1280, 500]) {
     expect(reading.boxes.length, 'nothing on the rail was measured').toBeGreaterThan(2);
     // Kinds is at the foot, and measured with the rest.
     expect(
-      reading.boxes.some((one) => one.name.includes('kinds column')),
+      reading.boxes.some((one) => one.name.endsWith('kinds (Ctrl+B)')),
       'the Kinds button is not on the rail',
     ).toBe(true);
 
@@ -477,3 +477,97 @@ for (const [width, scene] of [
     expect(found.under, 'Kinds covers a cell').toBe(0);
   });
 }
+
+/**
+ * 18c — Kinds says whether the column is open, without a hover (#252).
+ *
+ * A side panel with its pane filled and pressed while the column is open; an
+ * empty pane, unpressed, once it is folded. Read in the rail at 1280 (three
+ * clusters) and in the corner at 390 (one cluster, the column over the page):
+ * the glyph each state draws, its border and ink - the accent border of
+ * `btnToggle` open, the line's folded - with no fill in either, and the glyph
+ * inside the button's box.
+ */
+async function kindsLook(page: Page, selector: string) {
+  return page.locator(selector).evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const glyph = button.querySelector('svg')?.getBoundingClientRect();
+    return {
+      glyph: button.querySelector('use')?.getAttribute('href') ?? '',
+      expanded: button.getAttribute('aria-expanded'),
+      background: getComputedStyle(button).backgroundColor,
+      border: getComputedStyle(button).borderTopColor,
+      ink: getComputedStyle(button).color,
+      inside:
+        glyph !== undefined &&
+        glyph.left >= box.left - 0.5 &&
+        glyph.right <= box.right + 0.5 &&
+        glyph.top >= box.top - 0.5 &&
+        glyph.bottom <= box.bottom + 0.5,
+    };
+  });
+}
+
+const CLEAR = ['rgba(0, 0, 0, 0)', 'transparent'];
+
+/** The colour `border-accent` draws, read from an element that wears it. */
+async function accent(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'border border-accent';
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).borderTopColor;
+    probe.remove();
+    return colour;
+  });
+}
+
+test('Kinds draws the column open and pressed, then folded, in the rail at 1280px', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?scene=overview');
+  const selector = '#rail button[aria-label="Kinds"]';
+  await page.locator(selector).waitFor();
+  await expect(page.locator('#menu')).toBeVisible();
+  const open = await kindsLook(page, selector);
+  expect(open.glyph).toBe('#i-panel-open');
+  expect(open.expanded).toBe('true');
+  expect(open.border, 'open, Kinds is not drawn pressed').toBe(await accent(page));
+  expect(CLEAR, 'open, Kinds is filled').toContain(open.background);
+  expect(open.inside, 'the glyph leaves the button').toBe(true);
+
+  await page.locator(selector).click();
+  await expect(page.locator('#menu')).toBeHidden();
+  // Off the button: a hover draws its own background.
+  await page.mouse.move(1270, 10);
+  const folded = await kindsLook(page, selector);
+  expect(folded.glyph).toBe('#i-panel-closed');
+  expect(folded.expanded).toBe('false');
+  expect(folded.border, 'folded, Kinds is still drawn pressed').not.toBe(open.border);
+  expect(folded.ink, 'folded, Kinds is inked as open').not.toBe(open.ink);
+  expect(CLEAR, 'folded, Kinds is filled').toContain(folded.background);
+  expect(folded.inside, 'the glyph leaves the button').toBe(true);
+});
+
+test('Kinds draws the column folded on the page, then open over it, in the corner at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto('/?scene=one-cluster-pods');
+  await page.locator('#panel td').first().waitFor();
+  const selector = 'button[data-kinds-at="corner"]';
+  await expect(page.locator('#menu')).toBeHidden();
+  const folded = await kindsLook(page, selector);
+  expect(folded.glyph).toBe('#i-panel-closed');
+  expect(folded.expanded).toBe('false');
+  expect(folded.border, 'folded, Kinds is drawn pressed').not.toBe(await accent(page));
+  expect(CLEAR, 'folded, Kinds is filled').toContain(folded.background);
+  expect(folded.inside, 'the glyph leaves the button').toBe(true);
+
+  await page.locator(selector).click();
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.mouse.move(380, 10);
+  const open = await kindsLook(page, `#menu ${selector}`);
+  expect(open.glyph).toBe('#i-panel-open');
+  expect(open.expanded).toBe('true');
+  expect(open.border, 'open, Kinds is not drawn pressed').toBe(await accent(page));
+  expect(open.ink, 'open, Kinds is inked as folded').not.toBe(folded.ink);
+  expect(open.inside, 'the glyph leaves the button').toBe(true);
+});

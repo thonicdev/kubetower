@@ -129,3 +129,109 @@ func TestAPodTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *testing
 		t.Errorf("the refusal names %+v, want shop/api-0's portforward", got[0])
 	}
 }
+
+// readOnlyTunnelServer is consoleTunnelServer with `prod` marked read-only
+// when marked is true.
+func readOnlyTunnelServer(t *testing.T, marked bool) (*Server, *reviewedTunnels, *accesstest.Reviews, *revealSink) {
+	t.Helper()
+	return readOnlyTunnelServerFor(t, "prod", marked)
+}
+
+// readOnlyTunnelServerFor is readOnlyTunnelServer on a kubeconfig context of
+// another name, marked read-only by that name.
+func readOnlyTunnelServerFor(t *testing.T, context string, marked bool) (*Server, *reviewedTunnels, *accesstest.Reviews, *revealSink) {
+	t.Helper()
+	reviews := &accesstest.Reviews{Answer: func(accesstest.Question) (bool, error) { return true, nil }}
+	sink := &revealSink{}
+	gate := access.New(access.Options{Reviews: reviews.For, InCluster: true, Audit: audit.New(sink)})
+	dig := &reviewedTunnels{gate: gate}
+	s, err := New(Options{Clusters: navFixture(t, context).clusters, Tunnels: dig, InCluster: true, Access: gate,
+		ReadOnly: func(name string) bool { return marked && name == context }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, dig, reviews, sink
+}
+
+// A Service tunnel, the person's or the console's, opens nothing on a cluster
+// marked read-only: refused before it is counted, reviewed or dug, and
+// recorded as a refusal naming the Service.
+func TestAServiceTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *testing.T) {
+	for _, door := range []string{"Forward", "ForwardAsConsole"} {
+		t.Run(door, func(t *testing.T) {
+			s, dig, reviews, sink := readOnlyTunnelServer(t, true)
+			h := s.hostFor("cnpg")
+			var err error
+			if door == "Forward" {
+				_, err = h.Forward(grace(), "prod", "shop", "db-rw", 5432)
+			} else {
+				_, err = h.ForwardAsConsole(podRequest(grace()), "prod", "shop", "db-rw", 5432)
+			}
+			if !errors.Is(err, extension.ErrReadOnly) || !errors.Is(err, extension.ErrDenied) {
+				t.Fatalf("answered %v, want ErrReadOnly", err)
+			}
+			if !strings.Contains(err.Error(), "KT_READONLY_CLUSTERS") {
+				t.Errorf("the refusal does not name the setting: %v", err)
+			}
+			if dig.count() != 0 || len(reviews.Asked()) != 0 || s.tunnels.(*countedTunnels).live() != 0 {
+				t.Errorf("a refused tunnel dug %d, was reviewed (%v) or held a slot", dig.count(), reviews.Asked())
+			}
+			got := sink.records(t)
+			if door == "Forward" {
+				onlyARefusal(t, got, audit.PortForward, "cnpg")
+			} else if len(got) != 2 || got[1].Outcome != audit.Refused || got[1].Decision != string(access.ReadOnly) ||
+				got[1].Via != "console" || got[1].OnBehalfOf != "grace@example.com" {
+				// The console's tunnel is recorded as the console acting for the person.
+				t.Fatalf("recorded %+v, want one refusal by the console for grace", got)
+			}
+			if got[0].Namespace != "shop" || got[0].Name != "db-rw" || got[0].Resource != "pods" || got[0].Subresource != "portforward" {
+				t.Errorf("the refusal names %+v, want a portforward from shop/db-rw", got[0])
+			}
+		})
+	}
+}
+
+// The same tunnels on a cluster not marked read-only are dug.
+func TestAServiceTunnelOnAClusterNotMarkedReadOnlyIsDug(t *testing.T) {
+	s, dig, _, _ := readOnlyTunnelServer(t, false)
+	h := s.hostFor("cnpg")
+	tunnel, err := h.Forward(grace(), "prod", "shop", "db-rw", 5432)
+	if err != nil {
+		t.Fatalf("Forward: %v", err)
+	}
+	tunnel.Stop()
+	tunnel, err = h.ForwardAsConsole(podRequest(grace()), "prod", "shop", "db-rw", 5432)
+	if err != nil {
+		t.Fatalf("ForwardAsConsole: %v", err)
+	}
+	tunnel.Stop()
+	if dig.count() != 2 {
+		t.Errorf("dug %d tunnels, want 2", dig.count())
+	}
+}
+
+// A cluster reached by its URL form (`team--prod` for the context `team/prod`)
+// is checked under the context's own name, the one KT_READONLY_CLUSTERS lists.
+func TestAServiceTunnelThroughAnAliasIsRefusedUnderTheContextsName(t *testing.T) {
+	for _, door := range []string{"Forward", "ForwardAsConsole"} {
+		t.Run(door, func(t *testing.T) {
+			s, dig, _, sink := readOnlyTunnelServerFor(t, "team/prod", true)
+			h := s.hostFor("cnpg")
+			var err error
+			if door == "Forward" {
+				_, err = h.Forward(grace(), "team--prod", "shop", "db-rw", 5432)
+			} else {
+				_, err = h.ForwardAsConsole(podRequest(grace()), "team--prod", "shop", "db-rw", 5432)
+			}
+			if !errors.Is(err, extension.ErrReadOnly) {
+				t.Fatalf("answered %v, want ErrReadOnly", err)
+			}
+			if dig.count() != 0 {
+				t.Errorf("a refused tunnel dug %d", dig.count())
+			}
+			if got := sink.records(t); len(got) == 0 || got[0].Cluster != "team/prod" {
+				t.Errorf("recorded %+v, want the refusal under team/prod", got)
+			}
+		})
+	}
+}

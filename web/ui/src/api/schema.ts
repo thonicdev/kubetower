@@ -700,6 +700,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fields of one kind's objects, to choose a custom column from.
+         * @description Read-only: the same `list` the page makes, reviewed for the person. The
+         *     tree is the union of the paths of up to 50 objects, each with its type
+         *     and on how many of them it is set (`seen` of `sampled`), **never a
+         *     value**. A CRD's `additionalPrinterColumns` at the served version come
+         *     too, each saying whether the list already draws it and its `priority`.
+         *
+         *     The kind is a parameter rather than a segment under `/r/{kind}`, where a
+         *     cluster-scoped object named `fields` would answer instead.
+         *
+         *     `preview` asks for the first cells of one field, as the list would draw
+         *     them; never for a Secret, whose tree also leaves out `data` and
+         *     `stringData`.
+         */
+        get: operations["getFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/r/{kind}/{name}": {
         parameters: {
             query?: never;
@@ -1676,6 +1707,66 @@ export interface paths {
          *     `scope` says which of the three arrangements to forget. Absent is `all`.
          */
         post: operations["resetColumns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep one custom column for one kind.
+         * @description A field of the kind's objects drawn as a column of its own (#232), with its heading. It is placed before Age where the operator has arranged the table. Adding a column the kind already has changes its heading. A reset keeps custom columns; `/columns/remove` takes one off.
+         */
+        post: operations["addColumnField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget one custom column.
+         * @description Its width, place, visibility and heading go with it.
+         */
+        post: operations["removeColumnField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename one column.
+         * @description Any column: a declared one, a custom one, an extension's (`x.<extension>.<column>`). An empty label is the column's own heading again.
+         */
+        post: operations["setColumnLabel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2881,6 +2972,9 @@ export interface components {
             filterable: boolean;
             /** @description What the filter control offers for a `filterable` column: the values its cells hold across the rows that `search` and **every other column's** filters leave, sorted - so choosing one node does not take the other nodes off the menu. Absent on a column that is not filterable; present and empty on one whose rows were all filtered away. No counts. */
             filterValues?: string[];
+            /** @description The column's own heading, where the operator gave it another one in `label`. Absent when it is not renamed. */
+            original?: string;
+            field?: components["schemas"]["ColumnField"];
         };
         Row: {
             /** @description Stable within a list, for selection and for React keys. */
@@ -3007,6 +3101,50 @@ export interface components {
             columnsCustomised?: boolean;
             /** @description How often this kind is worth re-reading, which is a property of the kind and not of the client. Events move in seconds and CustomResourceDefinitions do not; a single interval in the front end is either wasteful on one or stale on the other. */
             refreshSeconds?: number;
+        };
+        /** @description What a custom column reads, and how it draws it (#232). */
+        ColumnField: {
+            /** @enum {string} */
+            render: "value" | "count" | "present" | "per-container";
+            path: string;
+        };
+        FieldTree: {
+            kind: string;
+            /** @description How many objects the tree was built from. */
+            sampled: number;
+            /** @description How many objects the list holds. */
+            of: number;
+            fields: components["schemas"]["FieldNode"][];
+            printerColumns?: components["schemas"]["PrinterColumn"][];
+            preview?: components["schemas"]["FieldPreview"][];
+        };
+        /** @description One field, with no value. */
+        FieldNode: {
+            name: string;
+            path: string;
+            /** @enum {string} */
+            type: "string" | "integer" | "number" | "boolean" | "object" | "array" | "map";
+            /** @description On how many of the sampled objects it is set. */
+            seen: number;
+            children?: components["schemas"]["FieldNode"][];
+        };
+        PrinterColumn: {
+            name: string;
+            jsonPath: string;
+            type: string;
+            description?: string;
+            /** @description Above zero, kubectl prints it only under `-o wide`. */
+            priority: number;
+            /** @description The list draws it already. */
+            shown: boolean;
+        };
+        FieldPreview: {
+            name: string;
+            namespace?: string;
+            text: string;
+        };
+        FieldTreeEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["FieldTree"];
         };
         /** @description A value envelope, not a list envelope: the page is one object whose `rows` happens to be a list. A kind with nothing in it is `state: ok` with `data.rows: []` **and** `data.columns` filled, because the grid still has to draw its headers. `empty` on the envelope would mean no page at all, which is a different sentence and is never what a readable-but-empty kind deserves. */
         ListPageEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
@@ -4503,7 +4641,11 @@ export interface components {
                             width?: number | null;
                             order?: number;
                             visible?: boolean;
+                            /** @description The operator's heading for it, absent where it keeps its own. */
+                            label?: string;
                         }[];
+                        /** @description This kind's custom columns in the order added (#232): what a client sends as the list read's `field` parameter. */
+                        fields?: components["schemas"]["ColumnField"][];
                     };
                 };
             };
@@ -4587,6 +4729,24 @@ export interface components {
             kind: string;
             column: string;
             visible: boolean;
+        };
+        ColumnAddWrite: {
+            kind: string;
+            /** @description `<render>:<JSONPath>`, as the list read's `field` parameter. */
+            field: string;
+            /** @description The heading; absent or empty is the field's own name. */
+            label?: string;
+        };
+        ColumnRemoveWrite: {
+            kind: string;
+            /** @description The custom column's key, `f:<render>:<JSONPath>`. */
+            column: string;
+        };
+        ColumnLabelWrite: {
+            kind: string;
+            column: string;
+            /** @description The heading; empty is the column's own again. */
+            label: string;
         };
         /** @description **No `kind`.** Row height is one setting for every table, deliberately - a grid that is comfortable on pods and compact on services is two grids - so the store has no per-kind density to write, and a body member that changes nothing is worse than an absent one: it reads as a promise. This is the one preference write whose subject is the console rather than a table. */
         ColumnDensityWrite: {
@@ -5834,6 +5994,29 @@ export interface operations {
                  *     `count` stays the server's.
                  */
                 filter?: string[];
+                /**
+                 * @description **Repeatable.** A custom column (#232): `<render>:<JSONPath>`, where
+                 *     `render` is `value`, `count`, `present` or `per-container` and the path
+                 *     starts at the object (`.spec.template.spec.containers[*].env`). Each
+                 *     adds a cell to every row under the key `f:<render>:<JSONPath>`, and a
+                 *     column of that key, before Age where the operator has not placed it.
+                 *
+                 *     A field missing on an object is the em dash, never an error. One that
+                 *     does not parse, or one under `.data` or `.stringData` of a Secret
+                 *     (any path not starting at `.metadata`, `.type`, `.immutable`, `.kind`
+                 *     or `.apiVersion` there), is answered 400 before anything is read.
+                 *
+                 *     The server keeps no list of them per request: the client sends the
+                 *     columns it wants on every read, so the read stays one request.
+                 */
+                field?: string[];
+                /**
+                 * @description **Repeatable.** An extension's column this list offers,
+                 *     `x.<extension>.<column>`. The page carries a column of that key, with
+                 *     no cells, arranged with the others - visibility, order, width and
+                 *     heading - so the client draws the extension's cells in its place.
+                 */
+                extra?: string[];
             };
             header?: never;
             path: {
@@ -5853,6 +6036,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListPageEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getFields: {
+        parameters: {
+            query: {
+                kind: string;
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+                /** @description One `<render>:<JSONPath>`, as the list's `field` parameter. */
+                preview?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tree, or why it could not be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldTreeEnvelope"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -7258,6 +7483,90 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ColumnResetWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    addColumnField: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnAddWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    removeColumnField: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnRemoveWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    setColumnLabel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnLabelWrite"];
             };
         };
         responses: {

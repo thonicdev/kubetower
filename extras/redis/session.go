@@ -79,6 +79,8 @@ const (
 	CodeNoSuchDatabase   = "no_such_database"
 	CodeNotRedis         = "not_redis"
 	CodeRequestCancelled = "cancelled"
+	// CodeReadOnly: the cluster is marked read-only, so no tunnel is opened.
+	CodeReadOnly = "read_only"
 	// A read refused for the person: 403, and 503 when it could not be asked.
 	CodeListForbidden  = extension.CodeListForbidden
 	CodeListUnreviewed = extension.CodeListUnreviewed
@@ -187,6 +189,12 @@ func tunnelRefusal(cluster string, instance svcgroup.Instance, err error) error 
 	if errors.Is(err, extension.ErrUnknownCluster) {
 		return &refusal{status: unknownClusterStatus, code: CodeUnknownCluster, kind: kindAbsent,
 			message: extension.UnknownClusterText(cluster)}
+	}
+	if errors.Is(err, extension.ErrReadOnly) {
+		// Before personRefusal: ErrReadOnly is also ErrDenied, and this is the
+		// console's marking, not the cluster's RBAC.
+		return &refusal{status: http.StatusForbidden, code: CodeReadOnly, kind: kindRefusal,
+			message: fmt.Sprintf("%s is read-only: no tunnel is opened to %s.", cluster, label(instance))}
 	}
 	if said := personRefusal(err, fmt.Sprintf("The cluster says you may not open a tunnel to %s, "+
 		"so nothing was asked of this instance.", label(instance))); said != nil {

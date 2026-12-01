@@ -79,6 +79,10 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
       verbs: [use]
   ```
 
+- **An extra's list column**, once ticked under its extra, is in the list's
+  **Columns** menu under *Extra*, with the extra's name: shown or hidden,
+  dragged to its place, sized and renamed like any other column, and kept
+  under the key `x.<extra>.<column>` with the kind's other column choices.
 - **An extra's own settings** (Argo CD's column in the lists, off by default)
   are kept per cluster. `KT_EXTRA_SETTINGS`, a comma-separated list of
   `<extra>.<setting>=on|off` read at start-up, pins one for every cluster on any
@@ -422,6 +426,14 @@ list, and says when that is part of the cluster.
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from
   "no flows seen". The rules (dashed) and the flows (solid) can each be hidden.
+  On a pod's enlarged view, the *Observed* panel follows Relay **live** rather
+  than over a period, since Hubble keeps no history beyond its per-node
+  buffers: each node answers the last 2 000 flows it holds, and the panel
+  keeps the newest 2 000 of them by time, again every five seconds while it
+  is open, and shows `since HH:MM`, the oldest flow kept. A node too slow to
+  answer within the ten seconds leaves what was read, with `since` in orange.
+  A read that fails stops the following and says *failed* over the last
+  flows read, dimmed; **↻** reads again.
 - **Hubble UI and Whisker**, where they run, open through a port-forward. In
   the desktop on Windows and macOS they open in a KubeTower window of their
   own, which keeps no console session, stays on the tunnel's address (a
@@ -443,6 +455,9 @@ list, and says when that is part of the cluster.
   cluster or in a namespace where you may list pods. Goldmane names a group
   of pods (`web-6f9c4-*`), not a pod. Absent, refused (the Secret, the CA or
   the tunnel), a TLS failure, unreachable, and empty are each said apart.
+  Goldmane keeps an hour in memory (242 buckets of its `AGGREGATION_WINDOW`,
+  15 s by default), so a pod's *Observed* panel keeps its periods, 1 min to
+  1 h, for Calico.
 - **What Cilium rules are not evaluated**, and are drawn and answered as
   *not evaluated*, never as an allow or a deny: `toFQDNs`, `toServices`,
   `toGroups`, `toNodes`/`fromNodes`, `toRequires`/`fromRequires`, layer-7 rules

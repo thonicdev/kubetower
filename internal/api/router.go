@@ -205,6 +205,7 @@ func (a *API) routes() {
 	// Resources.
 	m.HandleFunc("GET /api/c/{cluster}/namespaces", a.listNamespaces)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}", a.listResources)
+	m.HandleFunc("GET /api/c/{cluster}/fields", a.getFields)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{name}", a.getClusterScopedResource)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{namespace}/{name}", a.getNamespacedResource)
 	m.HandleFunc("GET /api/c/{cluster}/helm", a.listHelmReleases)
@@ -250,7 +251,7 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/me/kinds", a.getKindPreferences)
 	m.HandleFunc("PUT /api/me/kinds", a.guard(a.setKindPreferences))
 
-	// Preferences: twelve writes, one cell each, desktop only.
+	// Preferences: one cell per write, desktop only.
 	m.HandleFunc("GET /api/preferences", a.getPreferences)
 	// None of the writes with several replicas (each is one pod's file); the
 	// read stays, so every replica draws the same defaults. None under the
@@ -272,6 +273,9 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/preferences/columns/show", a.guard(a.setColumnShow))
 		m.HandleFunc("POST /api/preferences/columns/density", a.guard(a.setColumnDensity))
 		m.HandleFunc("POST /api/preferences/columns/reset", a.guard(a.resetColumns))
+		m.HandleFunc("POST /api/preferences/columns/add", a.guard(a.addColumnField))
+		m.HandleFunc("POST /api/preferences/columns/remove", a.guard(a.removeColumnField))
+		m.HandleFunc("POST /api/preferences/columns/label", a.guard(a.setColumnLabel))
 		// What's new (#80): the release whose highlights this desktop has seen.
 		m.HandleFunc("POST /api/preferences/seen-version", a.guard(a.setSeenVersion))
 	}

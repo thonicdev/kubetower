@@ -222,6 +222,59 @@ type Column struct {
 	// `[]` on one whose rows were all filtered away. A pointer, because
 	// `omitempty` drops an empty slice as it does a nil one.
 	FilterValues *[]string `json:"filterValues,omitempty"`
+	// Original is the column's own heading where the operator gave it another
+	// one (`label`), so a menu can offer it back. Absent when not renamed.
+	Original string `json:"original,omitempty"`
+	// Field is the path and rendering of a custom column (#232), absent on
+	// every other column.
+	Field *ColumnField `json:"field,omitempty"`
+}
+
+// ColumnField is what a custom column reads and how it draws it.
+type ColumnField struct {
+	Render string `json:"render"`
+	Path   string `json:"path"`
+}
+
+// FieldTree is the fields of one kind's objects, for choosing a custom column.
+type FieldTree struct {
+	Kind string `json:"kind"`
+	// Sampled is how many objects the tree was built from, out of Of listed.
+	Sampled int         `json:"sampled"`
+	Of      int         `json:"of"`
+	Fields  []FieldNode `json:"fields"`
+	// PrinterColumns is a CRD's additionalPrinterColumns at the served version.
+	PrinterColumns []PrinterColumn `json:"printerColumns,omitempty"`
+	// Preview is the first cells of the field asked for, never for a Secret.
+	Preview []FieldPreview `json:"preview,omitempty"`
+}
+
+// FieldNode is one field: a name, the path that reads it, its type, and on how
+// many of the sampled objects it is set. Never a value.
+type FieldNode struct {
+	Name     string      `json:"name"`
+	Path     string      `json:"path"`
+	Type     string      `json:"type"`
+	Seen     int         `json:"seen"`
+	Children []FieldNode `json:"children,omitempty"`
+}
+
+// PrinterColumn is one of a CRD's additionalPrinterColumns.
+type PrinterColumn struct {
+	Name        string `json:"name"`
+	JSONPath    string `json:"jsonPath"`
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
+	Priority    int    `json:"priority"`
+	// Shown says the list draws it already.
+	Shown bool `json:"shown"`
+}
+
+// FieldPreview is one object's cell for the field asked about.
+type FieldPreview struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	Text      string `json:"text"`
 }
 
 // ListFilter is one filter in effect on a list: a column, by key, and the value

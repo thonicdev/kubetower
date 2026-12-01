@@ -41,6 +41,7 @@ import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
 import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
+import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
@@ -1497,6 +1498,17 @@ const CONSOLES: Readonly<
     extensions: [eventsExtra],
     extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
+  // Custom columns (#232): the Deployments list and its Columns menu and field
+  // picker, a CRD's printer columns, and Event Intelligence's Events column in
+  // the menu's Extra group, placed after Ready.
+  'columns-deployments': { at: DEPLOYMENTS_PATH, answers: columnsAnswers() },
+  'columns-certificates': { at: CERTIFICATES_PATH, answers: columnsAnswers() },
+  'columns-deployments-extra': {
+    at: DEPLOYMENTS_PATH,
+    answers: withExtraOn(columnsAnswers(), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
@@ -1508,6 +1520,27 @@ const CONSOLES: Readonly<
 const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
+if (scene.startsWith('columns-')) {
+  // The list reads and the field trees answer from their parameters, as the
+  // server projects `?field=` and arranges `?extra=` (#232).
+  const fixed = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
+    const body = columnsAnswer(url);
+    if (body === undefined) return fixed(input, init);
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  };
+}
+if (scene === 'columns-deployments-extra' && localStorage.getItem('kubetower.extracolumns') === null) {
+  // Ticked in Settings › Extra, and dragged after Ready, in this browser.
+  localStorage.setItem('kubetower.extracolumns', JSON.stringify({ 'events/warnings': true }));
+  localStorage.setItem(
+    'kubetower.columns',
+    JSON.stringify({
+      kinds: { deployments: { order: ['name-0', 'namespace-1', 'ready-2', 'x.events.warnings', 'up-to-date-3', 'available-4', 'image-5', 'age-6'] } },
+    }),
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* The Redis viewer's key panel - a hash with a very long field name          */

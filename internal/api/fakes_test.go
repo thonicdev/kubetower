@@ -422,9 +422,19 @@ func (fakePrefs) Preferences() Preferences {
 		Columns: ColumnPreferences{
 			Density:             "compact",
 			WidthsAreDeliberate: true,
-			Kinds: map[string]KindColumns{"pods": {
-				Cells: []ColumnCell{{Column: "Name", Width: intPtr(240), Order: 0, Visible: boolPtr(true)}},
-			}},
+			Kinds: map[string]KindColumns{
+				"pods": {
+					Cells: []ColumnCell{{Column: "Name", Width: intPtr(240), Order: 0, Visible: boolPtr(true)}},
+				},
+				// A custom column renamed, and an extension's column placed.
+				"deployments": {
+					Cells: []ColumnCell{
+						{Column: "f:count:.spec.template.spec.containers[*].env", Order: 6, Label: "Env"},
+						{Column: "x.events.warnings", Order: 3, Visible: boolPtr(true)},
+					},
+					Fields: []ColumnField{{Render: "count", Path: ".spec.template.spec.containers[*].env"}},
+				},
+			},
 		},
 	}
 }
@@ -443,6 +453,9 @@ func (fakePrefs) SetColumnVisible(string, string, bool) error       { return nil
 func (fakePrefs) SetColumnDensity(string) error                     { return nil }
 func (fakePrefs) SetSeenVersion(string) error                       { return nil }
 func (fakePrefs) ResetColumns(string, string) error                 { return nil }
+func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
+func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
+func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
 
 // fakeKindPrefs keeps one person's choices, a favorite on one cluster.
 type fakeKindPrefs struct{}
@@ -480,6 +493,22 @@ func (fakeReads) Namespaces(context.Context, string) (NamespaceReading, *Failure
 // this response. A member dropped from here fails that test, which is the
 // point: a member declared in the contract and missing from the Go struct would
 // otherwise go unnoticed.
+// Fields answers a Deployment's tree with a field set on some objects only, and
+// the first cells of the one previewed.
+func (fakeReads) Fields(_ context.Context, q FieldsQuery) (FieldTree, *Failure) {
+	return FieldTree{
+		Kind: q.Kind, Sampled: 6, Of: 6,
+		Fields: []FieldNode{{Name: "spec", Path: ".spec", Type: "object", Seen: 6, Children: []FieldNode{
+			{Name: "replicas", Path: ".spec.replicas", Type: "integer", Seen: 6},
+			{Name: "containers", Path: ".spec.template.spec.containers", Type: "array", Seen: 6, Children: []FieldNode{
+				{Name: "readinessProbe", Path: ".spec.template.spec.containers[*].readinessProbe", Type: "object", Seen: 4},
+			}},
+		}}},
+		PrinterColumns: []PrinterColumn{{Name: "Issuer", JSONPath: ".spec.issuerRef.name", Type: "string", Priority: 1}},
+		Preview:        []FieldPreview{{Name: "ledger-api", Namespace: "payments", Text: "IfNotPresent"}},
+	}, nil
+}
+
 func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failure) {
 	unmeasured := Because(CodeNotInstalled, "no metrics source is installed")
 	// The "+": permitted in the one namespace in view, and
@@ -507,6 +536,10 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 				Width: nil, Role: RoleOther, Secondary: true},
 			{Key: "cpu-4", Label: "CPU", Visible: true, Order: 4, Width: intPtr(90),
 				Align: "end", Role: RoleOther, Gauged: true},
+			// A custom column, renamed (#232).
+			{Key: "f:present:.spec.containers[*].readinessProbe", Label: "Readiness", Visible: true, Order: 5,
+				Width: nil, Sortable: boolPtr(false), Role: RoleOther, Original: "readinessProbe",
+				Field: &ColumnField{Render: "present", Path: ".spec.containers[*].readinessProbe"}},
 		},
 		Rows: []Row{{
 			ID: "default/api-1", Name: "api-1", Namespace: "default",
@@ -524,6 +557,8 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 				// Measured, so it draws a bar.
 				"cpu-4": {Text: "1163m", Reading: &measured,
 					Gauge: &Gauge{Percent: 72, Tone: "warn"}},
+				"f:present:.spec.containers[*].readinessProbe": {Text: "1/2", Tone: "warn",
+					Hint: "app: ✓\nenvoy: —"},
 			},
 		}, {
 			ID: "default/api-2", Name: "api-2", Namespace: "default",
