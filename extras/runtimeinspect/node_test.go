@@ -762,6 +762,11 @@ func TestTheOpeningScriptRefusesAnInspectorBeyondLoopback(t *testing.T) {
 		{"--env-file-if-exists as two words, underscored", "node --env_file_if_exists .env app.js", "",
 			`{"state":"envfile","pid":1}`, ""},
 		{"a config file", "node --experimental-config-file=node.config.json app.js", "", `{"state":"envfile","pid":1}`, ""},
+		{"--title on the command line", "node --title=web app.js", "", `{"state":"retitled","pid":1}`, ""},
+		{"--title in NODE_OPTIONS", "node app.js", "NODE_OPTIONS=--title=web", `{"state":"retitled","pid":1}`, ""},
+		// Node splits NODE_OPTIONS on spaces only: a tab is inside the word.
+		{"a tab is not a separator", "node app.js", "NODE_OPTIONS=--max-old-space-size=64\t--inspect-port=0.0.0.0:9229",
+			`{"state":"signalled","pid":1}`, "1"},
 		{"unreadable environment", "node app.js", "!", `{"state":"unread","pid":1}`, ""},
 		{"unreadable command line", "!", "", `{"state":"unread","pid":1}`, ""},
 	} {
@@ -841,6 +846,7 @@ func TestTheSpecIsReadAsNodeReadsIt(t *testing.T) {
 		{"only the first NODE_OPTIONS", spec(nil, opts("--inspect-port=127.0.0.1:9229"), opts("--inspect-port=0.0.0.0:9229")), ""},
 		{"loopback everywhere", spec([]string{"node", "--inspect-port=localhost:9300", "app.js"}, opts("--inspect=127.0.0.2")), ""},
 		{"an empty quoted word", spec(nil, opts(`--inspect-port "" 0.0.0.0:9229`)), "0.0.0.0:9229"},
+		{"a tab is not a separator", spec(nil, opts("--max-old-space-size=64\t--inspect-port=0.0.0.0:9229")), ""},
 	} {
 		if c.flags.exposed != c.exposed {
 			t.Errorf("%s: exposed %q, want %q", c.name, c.flags.exposed, c.exposed)

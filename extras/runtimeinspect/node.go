@@ -87,7 +87,8 @@ const (
 // reaches the pod, so the script says `exposed` and signals nothing. A command
 // line or environment it cannot read, an unterminated quote, or a command line
 // the process rewrote (process.title: its first word no longer names the
-// executable, or its words are blanked, so its options are gone) says
+// executable, or its words are blanked, so its options are gone) or one
+// started with `--title` (which can rewrite it to any length) says
 // `retitled`, and an `--env-file`, whose NODE_OPTIONS Node reads but the
 // script does not, says `envfile`; neither signals.
 const nodeOpenScript = `const fs=require('fs');` +
@@ -109,7 +110,7 @@ const nodeOpenScript = `const fs=require('fs');` +
 	`const x=hostOf(v);if(x!==null)h.push(x)}return h};` +
 	`const split=s=>{const o=[];let c='',q=false;for(let i=0;i<s.length;i++){const k=s[i];` +
 	`if(q){if(k==='\\'&&i+1<s.length)c+=s[++i];else if(k==='"')q=false;else c+=k}` +
-	`else if(k==='"')q=true;else if(/\s/.test(k)){if(c!==''){o.push(c);c=''}}else c+=k}` +
+	`else if(k==='"')q=true;else if(k===' '){if(c!==''){o.push(c);c=''}}else c+=k}` +
 	`if(q)return null;if(c!=='')o.push(c);return o};` +
 	`const no=s=>{console.log(JSON.stringify(Object.assign({state:s.state,pid:pick},s)));process.exit(0)};` +
 	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0');` +
@@ -122,6 +123,7 @@ const nodeOpenScript = `const fs=require('fs');` +
 	`if(opts===null)no({state:'unread'});` +
 	`const elsewhere=/^--(env-file|env-file-if-exists|experimental-config-file|experimental-default-config-file)(=|$)/;` +
 	`if(cmd.concat(opts).some(t=>elsewhere.test(norm(t))))no({state:'envfile'});` +
+	`if(cmd.concat(opts).some(t=>/^--title(=|$)/.test(norm(t))))no({state:'retitled'});` +
 	`const bad=hosts(cmd).concat(hosts(opts)).find(h=>!/^(127\.[0-9]+\.[0-9]+\.[0-9]+|localhost|::1)$/i.test(h));` +
 	`if(bad!==undefined)no({state:'exposed',host:bad});` +
 	`process._debugProcess(pick);console.log(JSON.stringify({state:'signalled',pid:pick}));`
@@ -214,7 +216,7 @@ func readNodeFlags(c corev1.Container) nodeFlags {
 	return f
 }
 
-// splitNodeOptions splits NODE_OPTIONS as Node does: on white space, a
+// splitNodeOptions splits NODE_OPTIONS as Node does: on spaces only, a
 // double-quoted string kept whole with `\` escaping the next character in
 // it. False for an unterminated quote.
 func splitNodeOptions(value string) ([]string, bool) {
@@ -233,7 +235,7 @@ func splitNodeOptions(value string) ([]string, bool) {
 			word.WriteByte(c)
 		case c == '"':
 			quoted = true
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case c == ' ':
 			// An empty word, `""`, is no word: Node drops it.
 			if word.Len() > 0 {
 				out = append(out, word.String())
