@@ -28,6 +28,12 @@ dialog draws it first, as a New extra line.
   recorded. Postgres, Redis, KubeCron, the Argo CD diff and the Network
   Inspector's Hubble reads stop there; Redis and KubeCron say the cluster
   is read-only (#264).
+- **The Node.js inspector opens on loopback only.** Before it signals a
+  Node.js process, the runtime inspector reads where the debugger would
+  listen, from the pod spec, the process's command line and its
+  `NODE_OPTIONS`, and opens it only on a loopback address. A process it
+  cannot read is not opened, and the confirmation names the address
+  (#265).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
