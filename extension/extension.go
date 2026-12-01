@@ -469,7 +469,8 @@ type Host interface {
 	//
 	// On the desktop the console's credentials are the kubeconfig's, the
 	// person's own, so it reaches what Forward would. An unknown cluster is
-	// ErrUnknownCluster, wrapped.
+	// ErrUnknownCluster, wrapped; a cluster marked read-only is ErrReadOnly, as
+	// for Forward.
 	ForwardAsConsole(r *http.Request, cluster, namespace, service string, port int) (Tunnel, error)
 
 	// Forward opens a local address that reaches something inside a cluster, and
@@ -501,7 +502,9 @@ type Host interface {
 	// refusal of any of the three is classifiable with errors.Is: ErrDenied when
 	// the cluster says no, ErrUnreviewable when the console could not ask - a
 	// context with nobody in it is refused that way under the server profile.
-	// An unknown cluster is ErrUnknownCluster, wrapped.
+	// An unknown cluster is ErrUnknownCluster, wrapped. A cluster marked
+	// read-only (KT_READONLY_CLUSTERS) opens nothing: ErrReadOnly, before the
+	// tunnel is counted, reviewed or dug, and only the refusal is recorded.
 	Forward(ctx context.Context, cluster, namespace, service string, port int) (Tunnel, error)
 
 	// Setting is the value of one of this extension's text settings

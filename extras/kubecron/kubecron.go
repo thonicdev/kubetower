@@ -187,6 +187,9 @@ func (k KubeCron) openSession(r *http.Request, h extension.Host, cluster string)
 		return nil, state, noop
 	}
 	tunnel, err := h.ForwardAsConsole(r, cluster, ref.Namespace, ref.Service, ref.Port)
+	if errors.Is(err, extension.ErrReadOnly) {
+		return fail(stepReach, checkRefused, "the cluster is marked read-only, so no port-forward to the collector at "+ref.Where()+" is opened")
+	}
 	if err != nil {
 		return fail(stepReach, checkFailed, "a port-forward to the collector at "+ref.Where()+" could not be opened: "+shortError(err))
 	}
