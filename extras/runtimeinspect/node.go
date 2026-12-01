@@ -77,13 +77,18 @@ const (
 // node too and only launches the application. It reads /proc and calls
 // process._debugProcess; it sends nothing else.
 //
-// **Before the signal it reads where the inspector would listen**: SIGUSR1
-// opens it on the host of the process's own `--inspect*` options, from its
-// command line, else from NODE_OPTIONS in its environment (an image's `ENV`
-// included, which the spec does not show), else 127.0.0.1. A host that is not
-// loopback would open an unauthenticated debugger to anything that reaches
-// the pod, so the script says `exposed` and signals nothing; a command line
-// or environment it cannot read says `unread`, and signals nothing either.
+// **Before the signal it reads where the inspector could listen**: SIGUSR1
+// opens it on the host of the process's own `--inspect*` options (`_` and `-`
+// alike in their names, as Node reads them), from its command line and from
+// the first NODE_OPTIONS of its environment (an image's `ENV` included, which
+// the spec does not show), split by Node's own quoting rules. Every host named
+// anywhere, the application's own arguments included, must be loopback: a
+// host that is not would open an unauthenticated debugger to anything that
+// reaches the pod, so the script says `exposed` and signals nothing. A command
+// line or environment it cannot read, an unterminated quote, or a command line
+// the process rewrote (process.title: its first word no longer names the
+// executable, so its options are gone) says `unread`, and signals nothing
+// either.
 const nodeOpenScript = `const fs=require('fs');` +
 	`const self=process.pid,parent=process.ppid,want=Number(process.argv[1]||0);` +
 	`const pids=fs.readdirSync('/proc').filter(d=>/^[0-9]+$/.test(d)).map(Number)` +
@@ -95,18 +100,25 @@ const nodeOpenScript = `const fs=require('fs');` +
 	`if(!pick){console.log(JSON.stringify({state:'choose',pids}));process.exit(0)}` +
 	`const hostOf=v=>{const b=/^\[([^\]]*)\](:[0-9]*)?$/.exec(v);if(b)return b[1];const i=v.lastIndexOf(':');` +
 	`if(i>=0)return v.slice(0,i);return /^[0-9]+$/.test(v)?null:v};` +
-	`const flagHost=t=>{let h=null;for(let i=0;i<t.length;i++){` +
-	`const m=/^--(inspect|inspect-brk|inspect-wait|inspect-port|debug-port)(?:=(.*))?$/.exec(t[i]);if(!m)continue;` +
-	`let v=m[2];if(v===undefined&&/port$/.test(m[1])&&i+1<t.length)v=t[++i];if(!v)continue;` +
-	`const x=hostOf(v);if(x!==null)h=x}return h};` +
-	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0');` +
-	`env=fs.readFileSync('/proc/'+pick+'/environ','utf8').split('\0')}` +
-	`catch(e){console.log(JSON.stringify({state:'unread',pid:pick}));process.exit(0)}` +
-	`const opts=env.filter(e=>e.startsWith('NODE_OPTIONS=')).map(e=>e.slice(13)).join(' ').split(/\s+/);` +
-	`const cmdHost=flagHost(cmd),envHost=flagHost(opts);` +
-	`const host=cmdHost!==null?cmdHost:envHost!==null?envHost:'127.0.0.1';` +
-	`if(!/^(127\.[0-9]+\.[0-9]+\.[0-9]+|localhost|::1)$/i.test(host)){` +
-	`console.log(JSON.stringify({state:'exposed',pid:pick,host}));process.exit(0)}` +
+	`const norm=t=>{if(!t.startsWith('--'))return t;const i=t.indexOf('=');` +
+	`return i<0?t.replace(/_/g,'-'):t.slice(0,i).replace(/_/g,'-')+t.slice(i)};` +
+	`const hosts=t=>{const h=[];for(let i=0;i<t.length;i++){` +
+	`const m=/^--(inspect|inspect-brk|inspect-brk-node|inspect-wait|inspect-port|debug-port)(?:=(.*))?$/.exec(norm(t[i]));` +
+	`if(!m)continue;let v=m[2];if(v===undefined&&/port$/.test(m[1])&&i+1<t.length)v=t[++i];if(!v)continue;` +
+	`const x=hostOf(v);if(x!==null)h.push(x)}return h};` +
+	`const split=s=>{const o=[];let c='',q=false,w=false;for(let i=0;i<s.length;i++){const k=s[i];` +
+	`if(q){if(k==='\\'&&i+1<s.length)c+=s[++i];else if(k==='"')q=false;else c+=k}` +
+	`else if(k==='"'){q=true;w=true}else if(/\s/.test(k)){if(w){o.push(c);c='';w=false}}else{c+=k;w=true}}` +
+	`if(q)return null;if(w)o.push(c);return o};` +
+	`const no=s=>{console.log(JSON.stringify(Object.assign({state:s.state,pid:pick},s)));process.exit(0)};` +
+	`let cmd,env;try{cmd=fs.readFileSync('/proc/'+pick+'/cmdline','utf8').split('\0').filter(x=>x!=='');` +
+	`env=fs.readFileSync('/proc/'+pick+'/environ','utf8').split('\0')}catch(e){no({state:'unread'})}` +
+	`const base=x=>require('path').basename(x||'');let exe='';try{exe=fs.readlinkSync('/proc/'+pick+'/exe')}catch(e){}` +
+	`if(!cmd.length||!(/^nodejs?$/.test(base(cmd[0]))||(exe&&base(cmd[0])===base(exe))))no({state:'retitled'});` +
+	`const first=env.find(e=>e.startsWith('NODE_OPTIONS='));const opts=first===undefined?[]:split(first.slice(13));` +
+	`if(opts===null)no({state:'unread'});` +
+	`const bad=hosts(cmd).concat(hosts(opts)).find(h=>!/^(127\.[0-9]+\.[0-9]+\.[0-9]+|localhost|::1)$/i.test(h));` +
+	`if(bad!==undefined)no({state:'exposed',host:bad});` +
 	`process._debugProcess(pick);console.log(JSON.stringify({state:'signalled',pid:pick}));`
 
 // nodeLaunchers are the ways the script is started, tried in turn while the
@@ -135,7 +147,11 @@ func nodeOpenArgv(launcher []string, pid int) []string {
 type nodeFlags struct {
 	// host is the address the inspector would listen on; empty is the
 	// default, 127.0.0.1.
-	host      string
+	host string
+	// exposed is the first host beyond loopback any option names, wherever
+	// it is: Node takes the last, but a check that refuses on any cannot be
+	// misled about which one is last.
+	exposed   string
 	port      int
 	source    string
 	started   bool
@@ -145,15 +161,23 @@ type nodeFlags struct {
 func readNodeFlags(c corev1.Container) nodeFlags {
 	f := nodeFlags{port: nodeDefaultInspectPort, source: "default"}
 	read := func(tokens []string, source string) {
-		for _, token := range tokens {
-			name, value, _ := strings.Cut(token, "=")
+		for i := 0; i < len(tokens); i++ {
+			name, value, hasValue := strings.Cut(tokens[i], "=")
+			if strings.HasPrefix(name, "--") {
+				// Node reads `_` and `-` alike in an option's name.
+				name = strings.ReplaceAll(name, "_", "-")
+			}
 			switch name {
-			case "--inspect", "--inspect-brk", "--inspect-wait":
+			case "--inspect", "--inspect-brk", "--inspect-brk-node", "--inspect-wait":
 				f.started = true
 				if value != "" {
 					f.setPort(value, source)
 				}
 			case "--inspect-port", "--debug-port":
+				if !hasValue && i+1 < len(tokens) {
+					i++
+					value = tokens[i]
+				}
 				if value != "" {
 					f.setPort(value, source)
 				}
@@ -162,13 +186,61 @@ func readNodeFlags(c corev1.Container) nodeFlags {
 			}
 		}
 	}
-	read(commandLine(c), "command")
+	// NODE_OPTIONS first and the command line after it, as Node applies
+	// them: the command line's value wins. Only the first NODE_OPTIONS, the
+	// one the process reads.
 	for _, e := range c.Env {
 		if e.Name == "NODE_OPTIONS" {
-			read(strings.Fields(e.Value), "env")
+			tokens, ok := splitNodeOptions(e.Value)
+			if !ok {
+				// Node refuses to start on it; nothing here is opened.
+				f.exposed = "an unterminated quote in NODE_OPTIONS"
+			}
+			read(tokens, "env")
+			break
 		}
 	}
+	read(commandLine(c), "command")
 	return f
+}
+
+// splitNodeOptions splits NODE_OPTIONS as Node does: on white space, a
+// double-quoted string kept whole with `\` escaping the next character in
+// it. False for an unterminated quote.
+func splitNodeOptions(value string) ([]string, bool) {
+	var out []string
+	var word strings.Builder
+	quoted, inWord := false, false
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case quoted && c == '\\' && i+1 < len(value):
+			i++
+			word.WriteByte(value[i])
+		case quoted && c == '"':
+			quoted = false
+		case quoted:
+			word.WriteByte(c)
+		case c == '"':
+			quoted, inWord = true, true
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			if inWord {
+				out = append(out, word.String())
+				word.Reset()
+				inWord = false
+			}
+		default:
+			word.WriteByte(c)
+			inWord = true
+		}
+	}
+	if quoted {
+		return out, false
+	}
+	if inWord {
+		out = append(out, word.String())
+	}
+	return out, true
 }
 
 // setPort reads `9230`, `0.0.0.0:9230`, `[::1]:9230` or a host alone, as
@@ -183,6 +255,9 @@ func (f *nodeFlags) setPort(value, source string) {
 	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 	if host != "" {
 		f.host = host
+		if f.exposed == "" && !loopbackHost(host) {
+			f.exposed = value
+		}
 	}
 	if n, err := strconv.Atoi(port); err == nil && n > 0 && n < 65536 {
 		f.port, f.source = n, source
@@ -346,9 +421,9 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 				"The process starts with --disable-sigusr1, so its inspector cannot be opened.", nil)
 			return
 		}
-		if !loopbackHost(n.flags.host) {
+		if n.flags.exposed != "" {
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
-				"The inspector would listen on "+n.flags.address()+", beyond the pod's loopback, so it is not opened.", nil)
+				"The inspector could listen on "+n.flags.exposed+", beyond the pod's loopback, so it is not opened.", nil)
 			return
 		}
 		var res extension.ExecResult
@@ -399,6 +474,11 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorExposed,
 				"Process "+strconv.Itoa(said.Pid)+"'s inspector would listen on "+quote(said.Host)+
 					", beyond the pod's loopback, so it is not opened.", nil)
+			return
+		case "retitled":
+			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,
+				"Process "+strconv.Itoa(said.Pid)+" rewrote its command line (process.title), so where its "+
+					"inspector would listen is unknown and it is not opened.", nil)
 			return
 		case "unread":
 			writeProblem(w, http.StatusUnprocessableEntity, CodeInspectorUnread,

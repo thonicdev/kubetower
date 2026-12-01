@@ -449,7 +449,8 @@ func TestOpeningTheInspectorEdges(t *testing.T) {
 
 // procHarness stands a fake /proc in front of the opening script: the
 // processes PROCS names (pid -> [comm, exe, cmdline, environ], the last two
-// space-separated and optional, "!" for unreadable), the script's own pid and its
+// space-separated - or `|`-separated when they start with one - and optional,
+// "!" for unreadable; a missing command line is the comm), the script's own pid and its
 // parent's as node, and process._debugProcess saying which pid it was handed.
 const procHarness = `const fs=require('fs');const procs=JSON.parse(process.env.PROCS);` +
 	`procs[process.pid]=['node','/usr/local/bin/node'];procs[process.ppid]=['node','/usr/local/bin/node'];` +
@@ -459,8 +460,9 @@ const procHarness = `const fs=require('fs');const procs=JSON.parse(process.env.P
 	`fs.readdirSync=(d,...a)=>d==='/proc'?Object.keys(procs).concat(['self','cpuinfo']):rd(d,...a);` +
 	`fs.readFileSync=(f,...a)=>{const k=/\/(cmdline|environ)$/.exec(String(f));` +
 	`if(k&&/^\/proc\/[0-9]+\//.test(String(f))){const e=procs[/^\/proc\/([0-9]+)\//.exec(String(f))[1]]||[];` +
-	`const v=e[k[1]==='cmdline'?2:3];if(v==='!'){const x=new Error('EACCES');x.code='EACCES';throw x}` +
-	`return (v||'').split(' ').join('\0')}` +
+	`const v=k[1]==='cmdline'&&e[2]===undefined?e[0]:e[k[1]==='cmdline'?2:3];` +
+	`if(v==='!'){const x=new Error('EACCES');x.code='EACCES';throw x}` +
+	`const w=v||'';return (w.startsWith('|')?w.slice(1).split('|'):w.split(' ')).join('\0')}` +
 	`const v=at(f,0);return v===undefined?rf(f,...a):v+'\n'};` +
 	`fs.readlinkSync=(f,...a)=>{const v=at(f,1);return v===undefined?rl(f,...a):v};` +
 	`process._debugProcess=p=>{process.stderr.write('debugged '+p)};`
@@ -508,12 +510,13 @@ func TestTheOpeningScriptPicksTheApplication(t *testing.T) {
 		{"by comm", map[string][2]string{"1": {"node", "/usr/local/bin/node"}, "7": {"sh", "/bin/sh"}}, 0,
 			`{"state":"signalled","pid":1}`, "1"},
 		{"by exe, the title changed", map[string][2]string{"1": {"next-server (v1", "/usr/local/bin/node"}}, 0,
-			`{"state":"signalled","pid":1}`, "1"},
+			`{"state":"retitled","pid":1}`, ""},
 		{"npm start beside its app", map[string][2]string{"1": {"npm start", "/usr/local/bin/node"},
 			"18": {"node", "/usr/local/bin/node"}}, 0, `{"state":"signalled","pid":18}`, "18"},
 		{"npx, pnpm and yarn too", map[string][2]string{"1": {"npx", "/usr/local/bin/node"},
 			"2": {"pnpm", "/usr/local/bin/node"}, "3": {"yarn", "/usr/local/bin/node"},
-			"9": {"server", "/usr/local/bin/node"}}, 0, `{"state":"signalled","pid":9}`, "9"},
+			// Picked, and then refused: its title hides its options.
+			"9": {"server", "/usr/local/bin/node"}}, 0, `{"state":"retitled","pid":9}`, ""},
 		{"two apps", map[string][2]string{"1": {"node", "/usr/local/bin/node"}, "2": {"node", "/usr/local/bin/node"}}, 0,
 			`{"state":"choose","pids":[1,2]}`, ""},
 		{"the chosen one", map[string][2]string{"1": {"node", "/usr/local/bin/node"}, "2": {"node", "/usr/local/bin/node"}}, 2,
@@ -725,8 +728,28 @@ func TestTheOpeningScriptRefusesAnInspectorBeyondLoopback(t *testing.T) {
 		{"a host alone", "node --inspect=0.0.0.0 app.js", "", `{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
 		{"only in the image's NODE_OPTIONS", "node app.js", "PATH=/usr/bin NODE_OPTIONS=--inspect-port=0.0.0.0:9229",
 			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
-		{"the command line over NODE_OPTIONS", "node --inspect-port=127.0.0.1:9229 app.js", "NODE_OPTIONS=--inspect-port=0.0.0.0:9229",
+		// Every host named is checked, whichever Node would take.
+		{"NODE_OPTIONS beyond loopback under a loopback command line", "node --inspect-port=127.0.0.1:9229 app.js",
+			"NODE_OPTIONS=--inspect-port=0.0.0.0:9229", `{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"underscores in the name", "node --inspect_port=0.0.0.0:9229 app.js", "",
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"underscores in NODE_OPTIONS", "node app.js", "NODE_OPTIONS=--debug_port=0.0.0.0:9229",
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"quoted in NODE_OPTIONS", "node app.js", `NODE_OPTIONS="--inspect-port=0.0.0.0:9229"`,
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"quoted with a space and an escape", "node app.js", `|NODE_OPTIONS=--max-old-space-size=64 "--inspect-port=\"0.0.0.0\":9229"`,
+			`{"state":"exposed","pid":1,"host":"\"0.0.0.0\""}`, ""},
+		{"an unterminated quote", "node app.js", `NODE_OPTIONS="--inspect-port=127.0.0.1:9229`, `{"state":"unread","pid":1}`, ""},
+		{"the application's own argument masking NODE_OPTIONS", "node app.js --inspect=127.0.0.1:9229",
+			"NODE_OPTIONS=--inspect-port=0.0.0.0:9229", `{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"the first NODE_OPTIONS is the one read", "node app.js",
+			"NODE_OPTIONS=--inspect-port=0.0.0.0:9229 NODE_OPTIONS=--inspect-port=127.0.0.1:9229",
+			`{"state":"exposed","pid":1,"host":"0.0.0.0"}`, ""},
+		{"a second NODE_OPTIONS is not read", "node app.js",
+			"NODE_OPTIONS=--inspect-port=127.0.0.1:9229 NODE_OPTIONS=--inspect-port=0.0.0.0:9229",
 			`{"state":"signalled","pid":1}`, "1"},
+		{"a command line rewritten by process.title", "web", "", `{"state":"retitled","pid":1}`, ""},
+		{"node by its full path", "/usr/local/bin/node app.js", "", `{"state":"signalled","pid":1}`, "1"},
 		{"unreadable environment", "node app.js", "!", `{"state":"unread","pid":1}`, ""},
 		{"unreadable command line", "!", "", `{"state":"unread","pid":1}`, ""},
 	} {
@@ -775,5 +798,57 @@ func TestOpeningAnInspectorBeyondLoopbackIsRefused(t *testing.T) {
 	}
 	if got := readNodeFlags(nodeContainer()).address(); got != "127.0.0.1:9229" {
 		t.Errorf("the default address is %q", got)
+	}
+}
+
+// The spec is read as Node reads it: `_` and `-` alike in a name, a port as
+// its own word, NODE_OPTIONS split by its quoting rules and only the first of
+// them; every host named must be loopback, and the command line's is the one
+// shown.
+func TestTheSpecIsReadAsNodeReadsIt(t *testing.T) {
+	spec := func(command []string, env ...corev1.EnvVar) nodeFlags {
+		c := nodeContainer(env...)
+		if command != nil {
+			c.Command = command
+		}
+		return readNodeFlags(c)
+	}
+	opts := func(v string) corev1.EnvVar { return corev1.EnvVar{Name: "NODE_OPTIONS", Value: v} }
+	for _, c := range []struct {
+		name    string
+		flags   nodeFlags
+		exposed string
+	}{
+		{"underscores", spec([]string{"node", "--inspect_port=0.0.0.0:9229", "app.js"}), "0.0.0.0:9229"},
+		{"underscores in NODE_OPTIONS", spec(nil, opts("--debug_port=0.0.0.0:9229")), "0.0.0.0:9229"},
+		{"a port as its own word", spec([]string{"node", "--inspect-port", "10.0.12.34:9229", "app.js"}), "10.0.12.34:9229"},
+		{"quoted", spec(nil, opts(`--max-old-space-size=64 "--inspect-port=0.0.0.0:9229"`)), "0.0.0.0:9229"},
+		{"an unterminated quote", spec(nil, opts(`"--inspect-port=127.0.0.1:9229`)), "an unterminated quote in NODE_OPTIONS"},
+		{"NODE_OPTIONS under a loopback command line", spec([]string{"node", "--inspect=127.0.0.1:9229", "app.js"},
+			opts("--inspect-port=0.0.0.0:9229")), "0.0.0.0:9229"},
+		{"only the first NODE_OPTIONS", spec(nil, opts("--inspect-port=127.0.0.1:9229"), opts("--inspect-port=0.0.0.0:9229")), ""},
+		{"loopback everywhere", spec([]string{"node", "--inspect-port=localhost:9300", "app.js"}, opts("--inspect=127.0.0.2")), ""},
+	} {
+		if c.flags.exposed != c.exposed {
+			t.Errorf("%s: exposed %q, want %q", c.name, c.flags.exposed, c.exposed)
+		}
+	}
+	// Node applies NODE_OPTIONS first: the command line's port is the one shown.
+	f := spec([]string{"node", "--inspect-port=9300", "app.js"}, opts("--inspect-port=9400"))
+	if f.port != 9300 || f.source != "command" {
+		t.Errorf("port %d from %s, want 9300 from the command line", f.port, f.source)
+	}
+}
+
+// A process whose title rewrote its command line is refused as unread.
+func TestARetitledProcessIsNotOpened(t *testing.T) {
+	in := newInspector(t, true)
+	h := newNodeHost(t, in, nodeContainer())
+	open := strings.Join(nodeOpenArgv(nodeLaunchers[0], 0), " ")
+	h.execs = map[string]execAnswer{open: {res: extension.ExecResult{Stdout: []byte(`{"state":"retitled","pid":7}`)}}}
+	rec := post(t, h, nodeBase+"/inspector?confirm=confirm", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeInspectorUnread) ||
+		!strings.Contains(rec.Body.String(), "process.title") {
+		t.Errorf("retitled: %d %s", rec.Code, rec.Body)
 	}
 }
