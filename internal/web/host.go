@@ -559,10 +559,12 @@ func (h host) Forward(ctx context.Context, name, namespace, service string, port
 		}
 	}
 	// A cluster in KT_READONLY_CLUSTERS opens no tunnel through this door
-	// either, as ForwardPod's: before it is counted, reviewed or dug. The pod is
-	// not known yet, so the refusal names the Service asked for.
+	// either, as ForwardPod's: before it is counted, reviewed or dug. It is
+	// recorded as every tunnel is, a pod's portforward; no pod is chosen yet,
+	// so the name is the Service's the pod would be chosen from.
 	noted := access.WithNote(ctx, access.Note{Extension: h.ext})
-	attrs := access.Attributes{Verb: "create", Version: "v1", Resource: "services", Namespace: namespace, Name: service}
+	attrs := access.Attributes{Verb: "create", Version: "v1", Resource: "pods", Subresource: "portforward",
+		Namespace: namespace, Name: service}
 	if err := h.refuseReadOnly(noted, resolved, audit.PortForward, attrs, "opening a tunnel to a Service"); err != nil {
 		return extension.Tunnel{}, err
 	}

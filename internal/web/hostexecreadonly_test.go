@@ -134,12 +134,19 @@ func TestAPodTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *testing
 // when marked is true.
 func readOnlyTunnelServer(t *testing.T, marked bool) (*Server, *reviewedTunnels, *accesstest.Reviews, *revealSink) {
 	t.Helper()
+	return readOnlyTunnelServerFor(t, "prod", marked)
+}
+
+// readOnlyTunnelServerFor is readOnlyTunnelServer on a kubeconfig context of
+// another name, marked read-only by that name.
+func readOnlyTunnelServerFor(t *testing.T, context string, marked bool) (*Server, *reviewedTunnels, *accesstest.Reviews, *revealSink) {
+	t.Helper()
 	reviews := &accesstest.Reviews{Answer: func(accesstest.Question) (bool, error) { return true, nil }}
 	sink := &revealSink{}
 	gate := access.New(access.Options{Reviews: reviews.For, InCluster: true, Audit: audit.New(sink)})
 	dig := &reviewedTunnels{gate: gate}
-	s, err := New(Options{Clusters: navFixture(t, "prod").clusters, Tunnels: dig, InCluster: true, Access: gate,
-		ReadOnly: func(name string) bool { return marked && name == "prod" }})
+	s, err := New(Options{Clusters: navFixture(t, context).clusters, Tunnels: dig, InCluster: true, Access: gate,
+		ReadOnly: func(name string) bool { return marked && name == context }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +184,8 @@ func TestAServiceTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *tes
 				// The console's tunnel is recorded as the console acting for the person.
 				t.Fatalf("recorded %+v, want one refusal by the console for grace", got)
 			}
-			if got[0].Namespace != "shop" || got[0].Name != "db-rw" || got[0].Resource != "services" {
-				t.Errorf("the refusal names %+v, want shop/db-rw's Service", got[0])
+			if got[0].Namespace != "shop" || got[0].Name != "db-rw" || got[0].Resource != "pods" || got[0].Subresource != "portforward" {
+				t.Errorf("the refusal names %+v, want a portforward from shop/db-rw", got[0])
 			}
 		})
 	}
@@ -200,5 +207,31 @@ func TestAServiceTunnelOnAClusterNotMarkedReadOnlyIsDug(t *testing.T) {
 	tunnel.Stop()
 	if dig.count() != 2 {
 		t.Errorf("dug %d tunnels, want 2", dig.count())
+	}
+}
+
+// A cluster reached by its URL form (`team--prod` for the context `team/prod`)
+// is checked under the context's own name, the one KT_READONLY_CLUSTERS lists.
+func TestAServiceTunnelThroughAnAliasIsRefusedUnderTheContextsName(t *testing.T) {
+	for _, door := range []string{"Forward", "ForwardAsConsole"} {
+		t.Run(door, func(t *testing.T) {
+			s, dig, _, sink := readOnlyTunnelServerFor(t, "team/prod", true)
+			h := s.hostFor("cnpg")
+			var err error
+			if door == "Forward" {
+				_, err = h.Forward(grace(), "team--prod", "shop", "db-rw", 5432)
+			} else {
+				_, err = h.ForwardAsConsole(podRequest(grace()), "team--prod", "shop", "db-rw", 5432)
+			}
+			if !errors.Is(err, extension.ErrReadOnly) {
+				t.Fatalf("answered %v, want ErrReadOnly", err)
+			}
+			if dig.count() != 0 {
+				t.Errorf("a refused tunnel dug %d", dig.count())
+			}
+			if got := sink.records(t); len(got) == 0 || got[0].Cluster != "team/prod" {
+				t.Errorf("recorded %+v, want the refusal under team/prod", got)
+			}
+		})
 	}
 }
