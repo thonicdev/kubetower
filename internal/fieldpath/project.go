@@ -100,18 +100,8 @@ func Parse(spec string) (Field, error) {
 	if strings.ContainsAny(path, "{}") {
 		return Field{}, fmt.Errorf("%w: %q holds a brace; a field is one path", ErrField, path)
 	}
-	// No recursive descent, on any kind: `..` walks the whole object at every
-	// step, so a few of them in one path cost seconds per read on a large list,
-	// repeated on every refresh. The picker never offers one; a CRD's printer
-	// column that holds one is drawn by its own path (Compile), not by this.
-	if strings.Contains(path, "..") {
-		return Field{}, fmt.Errorf("%w: %q descends recursively; name each step of the path", ErrField, path)
-	}
-	if strings.Count(path, "*") > MaxWildcards {
-		return Field{}, fmt.Errorf("%w: %q has more than %d wildcards", ErrField, path, MaxWildcards)
-	}
-	if !onePath(path) {
-		return Field{}, fmt.Errorf("%w: %q is not one path", ErrField, path)
+	if err := plainPath(path); err != nil {
+		return Field{}, fmt.Errorf("%w: %q %s", ErrField, path, err.Error())
 	}
 	compiled := Compile(path)
 	if compiled == nil {
@@ -160,6 +150,67 @@ func ReadsSecretData(path string) bool {
 		end = len(rest)
 	}
 	return !secretRoots[rest[:end]]
+}
+
+// plainPath accepts a path in the one grammar a custom column reads, judged on
+// the nodes it compiles into rather than on its text: fields (`.name`, a quoted
+// key `['name']`, an escaped dot `app\.kubernetes\.io`), one index `[N]`, and at
+// most MaxWildcards wildcards (`[*]`, `[:]`, `.*`). Everything else - a union,
+// a slice or range, a filter, a recursive descent, an identifier, a second
+// block, an action - is refused: each fans a read out by an amount the path's
+// length does not bound, and a column is read for every object on every
+// refresh. A CRD's printer column is compiled, not parsed, and draws whatever
+// its author wrote.
+func plainPath(path string) error {
+	parsed := template(path)
+	if parsed == nil {
+		return errors.New("is not a JSONPath")
+	}
+	if len(parsed.Root.Nodes) != 1 {
+		return errors.New("is not one path")
+	}
+	block, ok := parsed.Root.Nodes[0].(*jsonpath.ListNode)
+	if !ok || len(block.Nodes) == 0 {
+		return errors.New("is not one path")
+	}
+	wildcards := 0
+	for _, node := range block.Nodes {
+		switch typed := node.(type) {
+		case *jsonpath.FieldNode:
+		case *jsonpath.WildcardNode:
+			wildcards++
+		case *jsonpath.ArrayNode:
+			switch {
+			case wholeList(typed.Params):
+				wildcards++
+			case oneIndex(typed.Params):
+			default:
+				return errors.New("takes a slice; a field reads one index or every element")
+			}
+		case *jsonpath.RecursiveNode:
+			return errors.New("descends recursively; name each step of the path")
+		case *jsonpath.UnionNode:
+			return errors.New("is a union; a field is one path")
+		case *jsonpath.FilterNode:
+			return errors.New("holds a filter; a field reads one index or every element")
+		default:
+			return fmt.Errorf("holds %s, which a field does not read", node.Type())
+		}
+	}
+	if wildcards > MaxWildcards {
+		return fmt.Errorf("has more than %d wildcards", MaxWildcards)
+	}
+	return nil
+}
+
+// wholeList is `[*]` or `[:]`: no bound known.
+func wholeList(params [3]jsonpath.ParamsEntry) bool {
+	return !params[0].Known && !params[1].Known && !params[2].Known
+}
+
+// oneIndex is `[N]`: a start, the end derived from it, no step.
+func oneIndex(params [3]jsonpath.ParamsEntry) bool {
+	return params[0].Known && params[1].Derived && !params[2].Known
 }
 
 // template is the parsed form of a path, as Compile parses it.

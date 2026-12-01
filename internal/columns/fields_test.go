@@ -301,8 +301,7 @@ func TestARecursiveDescentIsNeverKept(t *testing.T) {
 	}
 }
 
-// The review of #255 stored a heading for 200 made-up kinds out of 200. A kind
-// the file does not hold is taken only while it holds fewer than MaxKinds,
+// A kind the file does not hold is taken only while it holds fewer than MaxKinds,
 // whatever the gesture; one it holds is still arranged.
 func TestTheFileKeepsAtMostMaxKinds(t *testing.T) {
 	dir := t.TempDir()

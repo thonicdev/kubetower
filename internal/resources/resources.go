@@ -489,7 +489,7 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 			continue
 		}
 		if project != nil {
-			cells = append(cells, project(func() map[string]any { return tree(o.meta) }, now)...)
+			cells = append(cells, project(func() map[string]any { return projected(o.meta) }, now)...)
 		}
 
 		rows = append(rows, Row{
@@ -508,6 +508,10 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 // a custom column's path to read. Converted only when a list asks for one: it
 // costs a reflection walk per object. A conversion that fails reads as an
 // object with no fields, so every cell is the em dash rather than an error.
+// projected is how a row's object reaches a Projector: converted only when it
+// reads it. A variable so a test can count the conversions.
+var projected = tree
+
 func tree(object metav1.Object) map[string]any {
 	out, err := runtime.DefaultUnstructuredConverter.ToUnstructured(object)
 	if err != nil {

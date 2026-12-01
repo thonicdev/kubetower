@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -93,22 +94,38 @@ func columnKind(kind string) error {
 	return fmt.Errorf("%w: %q is not a kind", api.ErrInvalid, kind)
 }
 
+// projectionBudget is how long one list read may spend drawing its custom
+// columns, across every object. The grammar bounds what one path costs on one
+// object (fieldpath.Parse); this bounds the read, whatever the objects hold.
+var projectionBudget = 2 * time.Second
+
 // projector draws the custom columns of one object, in the order asked, on the
 // object as a view may show it (shown). Once ctx is done (the client left, or
 // the read failed) it reads nothing more: every cell is the em dash, and the
-// rows are thrown away with the read.
+// rows are thrown away with the read. Once the read has spent its
+// projectionBudget, every later object's cells are the em dash, saying why on
+// hover.
 func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resources.Projector {
 	if len(fields) == 0 {
 		return nil
 	}
+	var spent atomic.Int64
+	unread := func(hint string) []resources.Cell {
+		cells := make([]resources.Cell, len(fields))
+		for i := range cells {
+			cells[i] = resources.Cell{Text: fieldpath.Missing, Hint: hint}
+		}
+		return cells
+	}
 	return func(read func() map[string]any, now time.Time) []resources.Cell {
 		if ctx.Err() != nil {
-			cells := make([]resources.Cell, len(fields))
-			for i := range cells {
-				cells[i] = resources.Cell{Text: fieldpath.Missing}
-			}
-			return cells
+			return unread("")
 		}
+		if time.Duration(spent.Load()) >= projectionBudget {
+			return unread("not read in time")
+		}
+		start := time.Now()
+		defer func() { spent.Add(int64(time.Since(start))) }()
 		object := shown(read(), secret)
 		cells := make([]resources.Cell, 0, len(fields))
 		for _, field := range fields {

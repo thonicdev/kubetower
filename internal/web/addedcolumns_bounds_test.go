@@ -11,9 +11,8 @@ import (
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 )
 
-// The bounds the review of #255 asked for before the merge: no recursive
-// descent on any kind, cells that stop once the client has left, and no
-// arrangement kept for a kind no list can have.
+// The bounds on custom columns: no recursive descent on any kind, cells that
+// stop once the client has left, and no arrangement kept for a malformed kind.
 
 func TestARecursiveDescentIsRefusedOnEveryKindBeforeAnyRead(t *testing.T) {
 	server, fake := recordedServer(t)
@@ -41,14 +40,16 @@ func TestARecursiveDescentIsRefusedOnEveryKindBeforeAnyRead(t *testing.T) {
 	}
 }
 
-func TestThePickerOffersNoPrinterColumnWithADescent(t *testing.T) {
+func TestThePickerOffersOnlyPrinterColumnsAFieldReads(t *testing.T) {
 	offered := offeredPrinterColumns([]customresources.PrinterColumn{
 		{Name: "Ready", JSONPath: ".status.conditions[?(@.type==\"Ready\")].status", Type: "string"},
 		{Name: "Images", JSONPath: "..image", Type: "string", Priority: 1},
 		{Name: "Phase", JSONPath: ".status.phase", Type: "string", Priority: 1},
 	})
-	if len(offered) != 2 || offered[0].Name != "Ready" || !offered[0].Shown || offered[1].Name != "Phase" || offered[1].Shown {
-		t.Errorf("offered = %+v, want Ready (shown) and Phase (wide), never Images", offered)
+	// Ready reads through a filter and Images descends: neither is a path a
+	// custom column reads, and the list still draws both by their own paths.
+	if len(offered) != 1 || offered[0].Name != "Phase" || offered[0].Shown {
+		t.Errorf("offered = %+v, want only Phase (wide)", offered)
 	}
 }
 
@@ -78,7 +79,6 @@ func TestCellsStopOnceTheReadsContextEnds(t *testing.T) {
 	}
 }
 
-// The review of #255 stored a heading for 200 made-up kinds out of 200.
 func TestColumnsAreKeptOnlyForAKindAListCanHave(t *testing.T) {
 	server, _ := recordedServer(t)
 	prefs := apiPrefs{server}
@@ -102,8 +102,8 @@ func TestColumnsAreKeptOnlyForAKindAListCanHave(t *testing.T) {
 	if got := server.columns.Kinds(); len(got) != 0 {
 		t.Errorf("the store holds %v, want no malformed kind", got)
 	}
-	// The review of 082e3193: the core kinds discovery serves without a group
-	// are lists the console offers, and arranged like any other.
+	// The core kinds discovery serves without a group are lists the console
+	// offers, and arranged like any other.
 	for _, kind := range []string{"deployments", "deploy", "helm", "clusters.cluster.x-k8s.io", "podtemplates", "componentstatuses"} {
 		if err := prefs.SetColumnLabel(kind, "x.events.warnings", "Warnings"); err != nil {
 			t.Errorf("SetColumnLabel(%q) = %v, want it kept", kind, err)
@@ -121,7 +121,7 @@ func TestColumnsAreKeptOnlyForAKindAListCanHave(t *testing.T) {
 }
 
 // The list read builds its fetch with its own request's context: a client that
-// left gets no field read (review of 082e3193, nit 3).
+// left gets no field read.
 func TestAListReadsFetchStopsReadingFieldsOnceItsClientLeft(t *testing.T) {
 	fields, err := parseFields("deployments", []string{"value:.spec.replicas"})
 	if err != nil {
@@ -136,5 +136,42 @@ func TestAListReadsFetchStopsReadingFieldsOnceItsClientLeft(t *testing.T) {
 	object := func() map[string]any { return map[string]any{"spec": map[string]any{"replicas": int64(3)}} }
 	if cells := ask.project(object, time.Now()); len(cells) != 1 || cells[0].Text != fieldpath.Missing {
 		t.Errorf("a read whose client left drew %+v, want one em dash", cells)
+	}
+}
+
+// A list read spends at most projectionBudget on its custom columns, across
+// every object: past it, an object's cells are the em dash, saying why on
+// hover, whatever path was asked for.
+func TestAListReadsTimeForCustomColumnsIsBounded(t *testing.T) {
+	was := projectionBudget
+	projectionBudget = time.Nanosecond
+	t.Cleanup(func() { projectionBudget = was })
+	field, err := fieldpath.Parse("value:.spec.replicas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := projector(context.Background(), []fieldpath.Field{field}, false)
+	object := func() map[string]any { return map[string]any{"spec": map[string]any{"replicas": int64(3)}} }
+	if cells := project(object, time.Now()); cells[0].Text != "3" {
+		t.Fatalf("the first object = %+v, want 3: the budget is spent by reading", cells)
+	}
+	for range 3 {
+		if cells := project(object, time.Now()); cells[0].Text != fieldpath.Missing || cells[0].Hint == "" {
+			t.Errorf("past the budget = %+v, want an em dash saying why", cells)
+		}
+	}
+}
+
+// The order arm of a column's place takes an extension's column the store has
+// never held, as the target arm does.
+func TestAnExtensionsColumnIsPlacedByOrder(t *testing.T) {
+	server, _ := recordedServer(t)
+	prefs := apiPrefs{server}
+	if err := prefs.SetColumnOrder("deployments", "x.events.warnings", 1); err != nil {
+		t.Fatalf("SetColumnOrder = %v", err)
+	}
+	layout := server.columns.Arrangement("deployments", server.columns.Own("deployments", titlesOf("deployments")))
+	if len(layout.Columns) < 2 || layout.Columns[1].Title != "x.events.warnings" {
+		t.Errorf("columns = %+v, want the extension's second", layout.Columns)
 	}
 }

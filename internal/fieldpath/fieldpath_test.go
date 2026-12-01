@@ -275,9 +275,9 @@ func TestASecondTemplateBlockIsNeverAField(t *testing.T) {
 	}
 }
 
-// The review of #255 timed sixteen columns of `..spec..containers..name` over
-// 2,000 Deployments at 4.9 s a read, every refresh. A recursive descent is
-// refused on every kind, wherever it sits; a path that names each step is not.
+// Sixteen columns of `..spec..containers..name` over 2,000 Deployments cost
+// 4.9 s a read, every refresh. A recursive descent is refused on every kind,
+// wherever it sits; a path that names each step is not.
 func TestARecursiveDescentIsNeverAField(t *testing.T) {
 	for _, path := range []string{
 		"..name", ".spec..containers..name", ".metadata.annotations..x", ".spec.template..image",
@@ -298,20 +298,23 @@ func TestARecursiveDescentIsNeverAField(t *testing.T) {
 	}
 }
 
-// The review of 082e3193 timed `.spec.*.*.*.*.*.*` at 1.15 s a read: a path
-// holds at most MaxWildcards `*`, `[*]` and `.*` alike, and the tree offers no
-// path with more.
+// `.spec.*.*.*.*.*.*` costs over a second a read on 2,000 Deployments: a path
+// holds at most MaxWildcards wildcards, `[*]`, `[:]` and `.*` alike, and the
+// tree offers no path with more.
 func TestAPathHoldsAtMostTwoWildcards(t *testing.T) {
 	for _, path := range []string{
 		".*.*.*", ".spec.*.*.*.*.*.*", ".spec.template.spec.containers[*].*.*",
-		".spec.template.spec.containers[*].env[?(@.*)].*",
 		".spec.template.spec.volumes[*].projected.sources[*].configMap.items[*].key",
 	} {
 		if _, err := Parse("value:" + path); !errors.Is(err, ErrField) || !strings.Contains(err.Error(), "wildcards") {
 			t.Errorf("Parse(value:%s) = %v, want ErrField for its wildcards", path, err)
 		}
 	}
-	for _, path := range []string{".spec.template.spec.containers[*].ports[*].containerPort", ".metadata.labels.*"} {
+	for _, path := range []string{
+		".spec.template.spec.containers[*].ports[*].containerPort", ".metadata.labels.*",
+		// A `*` inside a quoted key is a name, not a wildcard.
+		".spec.template.spec.containers[*].env[*].name['a*b']",
+	} {
 		if _, err := Parse("value:" + path); err != nil {
 			t.Errorf("Parse(value:%s) = %v, want it read", path, err)
 		}
@@ -345,5 +348,74 @@ func TestAPathHoldsAtMostTwoWildcards(t *testing.T) {
 	}
 	if !offered {
 		t.Errorf("the list past the last wildcard is not offered itself: %v", paths)
+	}
+}
+
+// A custom column reads one grammar, judged on the compiled nodes: fields, a
+// quoted key, one index, at most two wildcards. A union of repeated names cost
+// minutes a read with no `*` in it; every other node is refused too.
+func TestAFieldIsReadInOneGrammarOnly(t *testing.T) {
+	for _, path := range []string{
+		".spec.replicas",
+		".metadata.labels['app']",
+		`.metadata.labels.app\.kubernetes\.io/name`,
+		".spec.template.spec.containers[0].image",
+		".spec.template.spec.containers[-1].image",
+		".spec.template.spec.containers[*].image",
+		".spec.template.spec.containers[:].image",
+		".metadata.labels.*",
+	} {
+		if _, err := Parse("value:" + path); err != nil {
+			t.Errorf("Parse(value:%s) = %v, want it read", path, err)
+		}
+	}
+	for path, why := range map[string]string{
+		".spec.template['spec','spec','spec']['containers','containers'][0].name": "union",
+		".spec.template.spec.containers[0,0,0,0].env[0,0,0].name":                 "union",
+		".spec.template.spec.containers[0:2].image":                               "slice",
+		".spec.template.spec.containers[-1:].image":                               "slice",
+		".spec.template.spec.containers[::2].image":                               "slice",
+		".spec.template.spec.containers[:].*.*":                                   "wildcards",
+		".spec.template.spec.containers[?(@.name)].image":                         "filter",
+		".spec.template.spec.containers[?(@.name==\"app\")].image":                "filter",
+		".spec..image":               "recursively",
+		".metadata.labels['a..b']":   "recursively",
+		".metadata.name range .data": "does not read",
+	} {
+		_, err := Parse("value:" + path)
+		if !errors.Is(err, ErrField) || !strings.Contains(err.Error(), why) {
+			t.Errorf("Parse(value:%s) = %v, want ErrField naming %q", path, err, why)
+		}
+	}
+}
+
+// A key holding dots or a `*` is offered escaped, and reads as a name: no
+// descent, no wildcard.
+func TestAKeyWithDotsOrAStarIsReadAsAName(t *testing.T) {
+	object := map[string]any{
+		"metadata": map[string]any{"annotations": map[string]any{"a..b": "two dots", "x*y": "a star"}},
+		// A list under a key with a `*`: its elements are one wildcard down, not two.
+		"spec": map[string]any{"a*b": []any{map[string]any{"items": []any{map[string]any{"key": "deep"}}}}},
+	}
+	var paths []string
+	var collect func(nodes []Node)
+	collect = func(nodes []Node) {
+		for _, node := range nodes {
+			paths = append(paths, node.Path)
+			collect(node.Children)
+		}
+	}
+	collect(Tree([]map[string]any{object}, TreeOptions{}))
+	read := map[string]bool{}
+	for _, path := range paths {
+		field, err := Parse("value:" + path)
+		if err != nil {
+			t.Errorf("the tree offers %s, which Parse refuses: %v", path, err)
+			continue
+		}
+		read[field.Cell(object, time.Now()).Text] = true
+	}
+	if !read["two dots"] || !read["a star"] || !read["deep"] {
+		t.Errorf("read %v from %v, want both annotations", read, paths)
 	}
 }
