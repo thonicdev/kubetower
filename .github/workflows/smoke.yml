@@ -81,6 +81,7 @@ on:
       - 'internal/edit/**'
       - 'internal/ekstoken/**'
       - 'internal/extras/**'
+      - 'internal/fieldpath/**'
       - 'internal/forward/**'
       - 'internal/health/**'
       - 'internal/helm/**'

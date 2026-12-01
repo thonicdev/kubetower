@@ -272,6 +272,8 @@ type listAsk struct {
 	search  string
 	filters []resources.Filter
 	order   listOrder
+	// project draws the custom columns asked for (#232), or nil.
+	project resources.Projector
 }
 
 // listOrder is the sort as the URL carries it: a column title and a direction.

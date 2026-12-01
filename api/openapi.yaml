@@ -1322,6 +1322,41 @@ paths:
             type: array
             maxItems: 64
             items: { type: string, maxLength: 512 }
+        - name: field
+          in: query
+          required: false
+          explode: true
+          description: |
+            **Repeatable.** A custom column (#232): `<render>:<JSONPath>`, where
+            `render` is `value`, `count`, `present` or `per-container` and the path
+            starts at the object (`.spec.template.spec.containers[*].env`). Each
+            adds a cell to every row under the key `f:<render>:<JSONPath>`, and a
+            column of that key, before Age where the operator has not placed it.
+
+            A field missing on an object is the em dash, never an error. One that
+            does not parse, or one under `.data` or `.stringData` of a Secret
+            (any path not starting at `.metadata`, `.type`, `.immutable`, `.kind`
+            or `.apiVersion` there), is answered 400 before anything is read.
+
+            The server keeps no list of them per request: the client sends the
+            columns it wants on every read, so the read stays one request.
+          schema:
+            type: array
+            maxItems: 16
+            items: { type: string, maxLength: 512 }
+        - name: extra
+          in: query
+          required: false
+          explode: true
+          description: |
+            **Repeatable.** An extension's column this list offers,
+            `x.<extension>.<column>`. The page carries a column of that key, with
+            no cells, arranged with the others - visibility, order, width and
+            heading - so the client draws the extension's cells in its place.
+          schema:
+            type: array
+            maxItems: 16
+            items: { type: string, maxLength: 512 }
       responses:
         '200':
           description: >-
@@ -1330,6 +1365,46 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ListPageEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/c/{cluster}/fields:
+    get:
+      operationId: getFields
+      tags: [resources]
+      summary: The fields of one kind's objects, to choose a custom column from.
+      description: |
+        Read-only: the same `list` the page makes, reviewed for the person. The
+        tree is the union of the paths of up to 50 objects, each with its type
+        and on how many of them it is set (`seen` of `sampled`), **never a
+        value**. A CRD's `additionalPrinterColumns` at the served version come
+        too, each saying whether the list already draws it and its `priority`.
+
+        The kind is a parameter rather than a segment under `/r/{kind}`, where a
+        cluster-scoped object named `fields` would answer instead.
+
+        `preview` asks for the first cells of one field, as the list would draw
+        them; never for a Secret, whose tree also leaves out `data` and
+        `stringData`.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, maxLength: 253 }
+        - $ref: '#/components/parameters/Namespace'
+        - name: preview
+          in: query
+          required: false
+          description: One `<render>:<JSONPath>`, as the list's `field` parameter.
+          schema: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: The tree, or why it could not be read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FieldTreeEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2641,6 +2716,67 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ColumnResetWrite' }
+      responses:
+        '204': { description: Written. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/preferences/columns/add:
+    post:
+      operationId: addColumnField
+      tags: [preferences]
+      summary: Keep one custom column for one kind.
+      description: >-
+        A field of the kind's objects drawn as a column of its own (#232), with
+        its heading. It is placed before Age where the operator has arranged the
+        table. Adding a column the kind already has changes its heading. A reset
+        keeps custom columns; `/columns/remove` takes one off.
+      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ColumnAddWrite' }
+      responses:
+        '204': { description: Written. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/preferences/columns/remove:
+    post:
+      operationId: removeColumnField
+      tags: [preferences]
+      summary: Forget one custom column.
+      description: Its width, place, visibility and heading go with it.
+      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ColumnRemoveWrite' }
+      responses:
+        '204': { description: Written. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/preferences/columns/label:
+    post:
+      operationId: setColumnLabel
+      tags: [preferences]
+      summary: Rename one column.
+      description: >-
+        Any column: a declared one, a custom one, an extension's
+        (`x.<extension>.<column>`). An empty label is the column's own heading
+        again.
+      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ColumnLabelWrite' }
       responses:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -5280,6 +5416,13 @@ components:
             filters leave, sorted - so choosing one node does not take the other
             nodes off the menu. Absent on a column that is not filterable; present
             and empty on one whose rows were all filtered away. No counts.
+        original:
+          type: string
+          description: >-
+            The column's own heading, where the operator gave it another one in
+            `label`. Absent when it is not renamed.
+        field:
+          $ref: '#/components/schemas/ColumnField'
 
     Row:
       type: object
@@ -5524,6 +5667,85 @@ components:
             and not of the client. Events move in seconds and CustomResourceDefinitions
             do not; a single interval in the front end is either wasteful on one or
             stale on the other.
+
+    ColumnField:
+      type: object
+      description: What a custom column reads, and how it draws it (#232).
+      additionalProperties: false
+      required: [render, path]
+      properties:
+        render: { type: string, enum: [value, count, present, per-container] }
+        path: { type: string, maxLength: 256 }
+
+    FieldTree:
+      type: object
+      required: [kind, sampled, of, fields]
+      properties:
+        kind: { type: string }
+        sampled:
+          type: integer
+          minimum: 0
+          description: How many objects the tree was built from.
+        of:
+          type: integer
+          minimum: 0
+          description: How many objects the list holds.
+        fields:
+          type: array
+          items: { $ref: '#/components/schemas/FieldNode' }
+        printerColumns:
+          type: array
+          items: { $ref: '#/components/schemas/PrinterColumn' }
+        preview:
+          type: array
+          items: { $ref: '#/components/schemas/FieldPreview' }
+
+    FieldNode:
+      type: object
+      description: One field, with no value.
+      required: [name, path, type, seen]
+      properties:
+        name: { type: string }
+        path: { type: string }
+        type: { type: string, enum: [string, integer, number, boolean, object, array, map] }
+        seen:
+          type: integer
+          minimum: 0
+          description: On how many of the sampled objects it is set.
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/FieldNode' }
+
+    PrinterColumn:
+      type: object
+      required: [name, jsonPath, type, priority, shown]
+      properties:
+        name: { type: string }
+        jsonPath: { type: string }
+        type: { type: string }
+        description: { type: string }
+        priority:
+          type: integer
+          description: Above zero, kubectl prints it only under `-o wide`.
+        shown:
+          type: boolean
+          description: The list draws it already.
+
+    FieldPreview:
+      type: object
+      required: [name, text]
+      properties:
+        name: { type: string }
+        namespace: { type: string }
+        text: { type: string }
+
+    FieldTreeEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/FieldTree' }
 
     ListPageEnvelope:
       allOf:
@@ -8666,6 +8888,15 @@ components:
                         width: { type: [integer, "null"] }
                         order: { type: integer }
                         visible: { type: boolean }
+                        label:
+                          type: string
+                          description: The operator's heading for it, absent where it keeps its own.
+                  fields:
+                    type: array
+                    description: >-
+                      This kind's custom columns in the order added (#232): what a
+                      client sends as the list read's `field` parameter.
+                    items: { $ref: '#/components/schemas/ColumnField' }
 
     RailBarWrite:
       type: object
@@ -8792,7 +9023,7 @@ components:
       required: [kind, column, width]
       properties:
         kind: { type: string, maxLength: 128 }
-        column: { type: string, maxLength: 128 }
+        column: { type: string, maxLength: 512 }
         width:
           type: [integer, "null"]
           minimum: 16
@@ -8821,8 +9052,8 @@ components:
         - required: [order]
       properties:
         kind: { type: string, maxLength: 128 }
-        column: { type: string, maxLength: 128 }
-        target: { type: string, maxLength: 128 }
+        column: { type: string, maxLength: 512 }
+        target: { type: string, maxLength: 512 }
         edge: { type: string, enum: [before, after], default: before }
         order: { type: integer, minimum: 0, maximum: 999 }
 
@@ -8832,8 +9063,46 @@ components:
       required: [kind, column, visible]
       properties:
         kind: { type: string, maxLength: 128 }
-        column: { type: string, maxLength: 128 }
+        column: { type: string, maxLength: 512 }
         visible: { type: boolean }
+
+    ColumnAddWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, field]
+      properties:
+        kind: { type: string, maxLength: 128 }
+        field:
+          type: string
+          maxLength: 512
+          description: '`<render>:<JSONPath>`, as the list read''s `field` parameter.'
+        label:
+          type: string
+          maxLength: 64
+          description: The heading; absent or empty is the field's own name.
+
+    ColumnRemoveWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, column]
+      properties:
+        kind: { type: string, maxLength: 128 }
+        column:
+          type: string
+          maxLength: 512
+          description: The custom column's key, `f:<render>:<JSONPath>`.
+
+    ColumnLabelWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, column, label]
+      properties:
+        kind: { type: string, maxLength: 128 }
+        column: { type: string, maxLength: 512 }
+        label:
+          type: string
+          maxLength: 64
+          description: The heading; empty is the column's own again.
 
     ColumnDensityWrite:
       type: object

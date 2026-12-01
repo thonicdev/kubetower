@@ -35,6 +35,9 @@ export interface ContributedColumn {
   id: string;
   label: string;
   cells: Readonly<Record<string, ExtensionCell>>;
+  /** The extension's name and glyph, for the Columns menu's Extra group. */
+  origin?: string;
+  icon?: Extension['icon'];
 }
 
 /** The answer's key for a row: `namespace/name`, or the name alone on a
@@ -79,7 +82,7 @@ function offered(extensions: readonly Extension[], kind: string): { extension: s
 export function useExtensionColumns(
   cluster: string | undefined,
   kind: string | undefined,
-): ContributedColumn[] & { pending?: boolean } {
+): ContributedColumn[] & { pending?: boolean; offered?: readonly string[] } {
   const shell = useShellIfPresent();
   const candidates = cluster === undefined || kind === undefined ? [] : offered(shell?.extensions ?? [], kind);
   const nav = useNav(cluster, candidates.length > 0);
@@ -106,31 +109,52 @@ export function useExtensionColumns(
       refetchInterval: 15_000,
     })),
   });
-  const out: ContributedColumn[] & { pending?: boolean } = [];
+  const out: ContributedColumn[] & { pending?: boolean; offered?: readonly string[] } = [];
   live.forEach((one, i) => {
     const data = answers[i]?.data;
     if (data !== undefined) {
-      out.push({ extension: one.extension, id: `x.${one.extension}.${one.column.key}`, label: one.column.label, cells: data });
+      const from = shell?.extensions.find((extension) => extension.key === one.extension);
+      out.push({
+        extension: one.extension,
+        id: `x.${one.extension}.${one.column.key}`,
+        label: one.column.label,
+        cells: data,
+        origin: from?.nav.label ?? one.extension,
+        ...(from?.icon === undefined ? {} : { icon: from.icon }),
+      });
     }
   });
+  // Every column offered here, read or not: what the list asks the server to
+  // arrange (#232), stable while the cells are still being read.
+  out.offered = live.map((one) => `x.${one.extension}.${one.column.key}`);
   // Not settled: the menu has not said which extras are on, or a column is
   // still being read. A filter on such a column is not dropped meanwhile.
   out.pending = (candidates.length > 0 && nav.isPending) || answers.some((one) => one.isPending);
   return out;
 }
 
+/** Whether a row on this page has an answer in the column. */
+export function answered(column: ContributedColumn, rows: readonly Row[]): boolean {
+  return rows.some((row) => column.cells[cellKey(row.namespace, row.name ?? '')] !== undefined);
+}
+
 /** The grid's columns for what the extensions answered, each drawn only when a
  *  row on this page has an answer. */
 export function extensionGridColumns(columns: readonly ContributedColumn[], rows: readonly Row[]): GridColumn<Row>[] {
-  return columns
-    .filter((c) => rows.some((row) => c.cells[cellKey(row.namespace, row.name ?? '')] !== undefined))
-    .map((c) => ({
+  return columns.filter((c) => answered(c, rows)).map((c) => extensionGridColumn(c));
+}
+
+/** One extension's column as the grid draws it: under the heading the person
+ *  gave it where there is one, at the width they gave it. */
+export function extensionGridColumn(c: ContributedColumn, label?: string, width?: number | null): GridColumn<Row> {
+  return {
       key: c.id,
-      label: c.label,
+      label: label === undefined || label === '' ? c.label : label,
+      ...(width === undefined || width === null ? {} : { width }),
       sortable: false,
       measure: (row: Row) => c.cells[cellKey(row.namespace, row.name ?? '')]?.text ?? '',
       cell: (row: Row): ReactNode => <ExtensionCellView cell={c.cells[cellKey(row.namespace, row.name ?? '')]} />,
-    }));
+  };
 }
 
 function ExtensionCellView({ cell }: { cell: ExtensionCell | undefined }): ReactNode {

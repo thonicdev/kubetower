@@ -119,7 +119,7 @@ describe('which list keys are the same list', () => {
     // A key sharing the list's four leading members but not its length is not
     // a list key at all, and its data is not a list page.
     expect(sameListAsked(['resources', 'prod', 'pods', ''], key('prod', 'pods', ''))).toBe(false);
-    expect(sameListAsked(key('prod', 'pods', ''), ['resources', 'prod', 'pods', '', '', '', '', 'x'])).toBe(false);
+    expect(sameListAsked(key('prod', 'pods', ''), ['resources', 'prod', 'pods', '', '', '', '', '', '', 'x'])).toBe(false);
     expect(sameListAsked(queryKeys.resourceKind('prod', 'pods'), key('prod', 'pods', ''))).toBe(false);
     expect(
       sameListAsked(queryKeys.resource('prod', 'pods', '', 'x'), queryKeys.resource('prod', 'pods', '', 'y')),

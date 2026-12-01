@@ -20,6 +20,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/customresources"
 	"github.com/thonicdev/kubetower/internal/edit"
 	"github.com/thonicdev/kubetower/internal/extras"
+	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/health"
 	"github.com/thonicdev/kubetower/internal/hotbars"
 	"github.com/thonicdev/kubetower/internal/nameplates"
@@ -1516,13 +1517,13 @@ func (p apiPrefs) Preferences() api.Preferences {
 	out.Columns.Density = s.columns.Density()
 	out.Columns.Kinds = map[string]api.KindColumns{}
 	for _, kind := range s.columns.Kinds() {
-		arrangement := s.columns.Arrangement(kind, titlesOf(kind))
+		arrangement := s.columns.Arrangement(kind, s.columns.Own(kind, titlesOf(kind)))
 		if arrangement.Sized() {
 			out.Columns.WidthsAreDeliberate = true
 		}
 		cells := make([]api.ColumnCell, 0, len(arrangement.Columns))
 		for order, column := range arrangement.Columns {
-			cell := api.ColumnCell{Column: column.Title, Order: order}
+			cell := api.ColumnCell{Column: column.Title, Order: order, Label: column.Label}
 			if column.Width > 0 {
 				width := column.Width
 				cell.Width = &width
@@ -1533,7 +1534,13 @@ func (p apiPrefs) Preferences() api.Preferences {
 			}
 			cells = append(cells, cell)
 		}
-		out.Columns.Kinds[kind] = api.KindColumns{Cells: cells}
+		kept := api.KindColumns{Cells: cells}
+		for _, spec := range arrangement.Fields {
+			if field, err := fieldpath.Parse(spec); err == nil {
+				kept.Fields = append(kept.Fields, api.ColumnField{Render: string(field.Render), Path: field.Path})
+			}
+		}
+		out.Columns.Kinds[kind] = kept
 	}
 	out.SeenVersion = s.seen.Version()
 	return out
@@ -1673,7 +1680,17 @@ func (p apiPrefs) SetRailNameplate(body api.RailNameplateWrite) error {
 //
 // A key the kind does not declare is a refusal, not a silent no-op or a stored
 // entry: it is a stale page or a bug, and both deserve a sentence.
+//
+// A custom column (`f:…`) and an extension's (`x.<ext>.<col>`) are filed under
+// their key, which is the same on every table of the kind (#232); the store
+// says whether the kind has it.
 func columnTitle(kind, key string) (string, error) {
+	if err := columnKind(kind); err != nil {
+		return "", err
+	}
+	if added(key) {
+		return key, nil
+	}
 	for i, column := range declaredColumns(kind) {
 		if columnKey(column.Title, i) == key {
 			return column.Title, nil
@@ -1708,7 +1725,11 @@ func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
 	if err != nil {
 		return err
 	}
-	titles := titlesOf(kind)
+	// The table as the page draws it: the custom columns and the extensions'
+	// the store holds, and this one when it is an extension's not yet stored
+	// and the kind has room for it. A custom column the store does not hold
+	// is not a column of the kind.
+	titles := p.s.columns.Own(kind, titlesOf(kind), column)
 	arrangement := p.s.columns.Arrangement(kind, titles)
 	current := -1
 	ordered := make([]string, 0, len(arrangement.Columns))
@@ -1785,6 +1806,45 @@ func (p apiPrefs) SetSeenVersion(version string) error {
 	return nil
 }
 
+// AddColumnField keeps a custom column (#232). The field is read here, so the
+// store keeps only one a list read would project.
+func (p apiPrefs) AddColumnField(kind, spec, label string) error {
+	if err := columnKind(kind); err != nil {
+		return err
+	}
+	field, err := fieldpath.Parse(spec)
+	if err != nil {
+		return fmt.Errorf("%w: %s", api.ErrInvalid, err.Error())
+	}
+	if isSecretKind(kind) && fieldpath.ReadsSecretData(field.Path) {
+		return fmt.Errorf("%w: %s reads a Secret's values", api.ErrInvalid, field.Path)
+	}
+	if _, err := p.s.columns.AddField(kind, field.Spec(), label, titlesOf(kind)); err != nil {
+		return storeAnswer(err)
+	}
+	return nil
+}
+
+// RemoveColumnField forgets a custom column.
+func (p apiPrefs) RemoveColumnField(kind, column string) error {
+	if _, err := p.s.columns.RemoveField(kind, column, titlesOf(kind)); err != nil {
+		return storeAnswer(err)
+	}
+	return nil
+}
+
+// SetColumnLabel renames any column of the kind.
+func (p apiPrefs) SetColumnLabel(kind, column, label string) error {
+	title, err := columnTitle(kind, column)
+	if err != nil {
+		return err
+	}
+	if _, err := p.s.columns.SetLabel(kind, title, label, titlesOf(kind)); err != nil {
+		return storeAnswer(err)
+	}
+	return nil
+}
+
 // ResetColumns forgets one scope of one kind's arrangement.
 //
 // The scope arrives as a string because `internal/api` is the contract and
@@ -1793,6 +1853,9 @@ func (p apiPrefs) SetSeenVersion(version string) error {
 // anything but the four, so a vocabulary that drifted between the handler and
 // the store is a refusal here and not a silent "forget everything".
 func (p apiPrefs) ResetColumns(kind, scope string) error {
+	if err := columnKind(kind); err != nil {
+		return err
+	}
 	if _, err := p.s.columns.Reset(kind, columns.Scope(scope), titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
