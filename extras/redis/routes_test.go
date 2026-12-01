@@ -2,6 +2,7 @@ package redis
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -415,5 +416,23 @@ func TestARouteThatDialsIsNotAGet(t *testing.T) {
 	}
 	if h.forwards != 0 || len(h.reveals) != 0 {
 		t.Errorf("GETs to the dialling routes opened %d tunnels and %d reveals, want none", h.forwards, len(h.reveals))
+	}
+}
+
+// A cluster marked read-only is said as the console's marking, not as the
+// cluster's RBAC refusing the tunnel, though ErrReadOnly is also ErrDenied.
+func TestAReadOnlyClusterIsSaidAsReadOnly(t *testing.T) {
+	err := fmt.Errorf("%w: prod is marked read-only in KT_READONLY_CLUSTERS", extension.ErrReadOnly)
+	var said *refusal
+	if !errors.As(tunnelRefusal("prod", svcgroup.Instance{}, err), &said) {
+		t.Fatal("no refusal")
+	}
+	if said.code != CodeReadOnly || said.status != http.StatusForbidden || strings.Contains(said.message, "The cluster says") ||
+		!strings.Contains(said.message, "prod is read-only") {
+		t.Errorf("said %d %s %q", said.status, said.code, said.message)
+	}
+	denied := fmt.Errorf("%w: forbidden", extension.ErrDenied)
+	if !errors.As(tunnelRefusal("prod", svcgroup.Instance{}, denied), &said) || said.code == CodeReadOnly {
+		t.Errorf("a plain denial is said as read-only: %+v", said)
 	}
 }
