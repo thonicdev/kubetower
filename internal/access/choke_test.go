@@ -284,6 +284,12 @@ var consoleReads = map[string]string{
 	// console's on the person's behalf; its value is never served, only sent
 	// to that backend.
 	"internal/web/hostconfigured.go host.asConsoleFor": "an extension's configured backend and its token, named by the configuration alone",
+	// The one write here, and it serves nobody anything: the stop of a debug
+	// container the console added for a person, made as the console only once
+	// their own stop was refused (the re-check ended their session after they
+	// lost pods/exec). It ends a shell, opens nothing and returns no output,
+	// and the record names the person it was for.
+	"internal/terminal/debug.go Terminal.stopDebug": "ending a debug container the console added, once its person's own stop is refused",
 }
 
 // TestEveryHousekeepingWriteIsListed: access.Housekeeping stamps a request
