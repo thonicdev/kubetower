@@ -831,6 +831,10 @@ export interface paths {
          *       `values` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
+         *     - **Refused when another site started it**: a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+         *       `origin_rejected` and nothing is read or recorded. The session
+         *       cookie rides a top-level GET from any page.
          *     - `Cache-Control: no-store`, as every answer under `/api/`.
          *
          *     `revision` is the one the page was drawn from, and it is required: the
@@ -872,10 +876,6 @@ export interface paths {
          *       `notes` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
-         *     - **Refused when another site started it**: a foreign `Origin`, or a
-         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
-         *       `origin_rejected` and nothing is read or recorded. The session
-         *       cookie rides a top-level GET from any page.
          *     - **Refused when another site started it**: a foreign `Origin`, or a
          *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
          *       `origin_rejected` and nothing is read or recorded. The session
