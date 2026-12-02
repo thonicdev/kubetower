@@ -7,7 +7,7 @@ import { focusRingTight } from '../focus';
 import { KeyboardStack } from '../keyboard/KeyboardStack';
 import { KeyLayer } from '../keyboard/layers';
 import { claimKey, resetKeyboardStack } from '../keyboard/stack';
-import { PIN_CHANGED_HOLD_MS, PlanDialog } from './PlanDialog';
+import { PIN_CHANGED_HOLD_MS, PLAN_LIFE_MS, PlanDialog } from './PlanDialog';
 
 afterEach(() => {
   resetKeyboardStack();
@@ -1193,19 +1193,38 @@ describe('a plan that expires while the dialog is open', () => {
     return { box, apply };
   }
 
-  it('asks again rather than applying, once its expiry has passed', async () => {
+  it('asks again rather than applying, once the plan has outlived its life here', async () => {
     vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
     try {
       const renew = vi.fn();
       const { box, apply } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z' }, renew);
       expect(commit(box).textContent).toBe('Delete this pod');
       act(() => {
-        vi.advanceTimersByTime(2 * 60 * 1000);
+        vi.advanceTimersByTime(PLAN_LIFE_MS - 1);
+      });
+      expect(commit(box).textContent).toBe('Delete this pod');
+      act(() => {
+        vi.advanceTimersByTime(1);
       });
       expect(commit(box).textContent).toBe('Ask again');
       fireEvent.click(commit(box));
       expect(renew).toHaveBeenCalledTimes(1);
       expect(apply).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  it('reads the plan as live on a browser whose clock runs ahead of the server', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:30:00Z') });
+    try {
+      // The server's expiry is already past by this browser's clock.
+      const { box } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z' }, vi.fn());
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(commit(box).textContent).toBe('Delete this pod');
     } finally {
       vi.useRealTimers();
       cleanup();

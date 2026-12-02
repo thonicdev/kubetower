@@ -15,6 +15,13 @@ import { Icon } from './Icon';
 export const PIN_CHANGED_HOLD_MS = 1500;
 
 /**
+ * How long a plan stays good once drawn: the server's two minutes
+ * (`planLife`, internal/api/plans.go) less the trip it took to arrive, so
+ * "Ask again" comes before the server would refuse the token, not after.
+ */
+export const PLAN_LIFE_MS = 2 * 60 * 1000 - 5000;
+
+/**
  * What a plan asks the operator to agree to, as one string: the members
  * `sameFacts` in `internal/api/plans.go` compares, and only those. Two plans
  * with the same string are the same act to the server, and a fresh plan with
@@ -280,17 +287,18 @@ export function PlanDialog({
     return () => clearTimeout(timer);
   }, [held, drawnPin]);
 
-  // The token of a plan whose `expiresAt` has passed, when the owner can ask
-  // for a fresh one. Keyed on the token, so a fresh plan is live again.
+  // The token of a plan that has outlived PLAN_LIFE_MS here, when the owner
+  // can ask for a fresh one. Keyed on the token, so a fresh plan is live again.
+  // Counted from when this dialog first drew the plan, never from
+  // `expiresAt` against this browser's clock: a clock running a few minutes
+  // ahead would read every plan as spent and leave nothing to apply.
   const [expiredToken, setExpiredToken] = useState<string | undefined>(undefined);
   const renewable = onRenew !== undefined;
   useEffect(() => {
     if (!renewable) return undefined;
-    const left = Date.parse(plan.expiresAt) - Date.now();
-    if (Number.isNaN(left)) return undefined;
-    const timer = setTimeout(() => setExpiredToken(plan.token), Math.max(left, 0));
+    const timer = setTimeout(() => setExpiredToken(plan.token), PLAN_LIFE_MS);
     return () => clearTimeout(timer);
-  }, [renewable, plan.expiresAt, plan.token]);
+  }, [renewable, plan.token]);
   const expired = renewable && expiredToken === plan.token;
 
   const expected = gesture?.expected ?? '';

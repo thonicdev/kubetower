@@ -1,6 +1,7 @@
-import { fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PLAN_LIFE_MS } from '../../components/PlanDialog';
 import { rememberNoShell } from '../../debug/noShellMemory';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { resetLiveHandles } from '../../live/handles';
@@ -427,9 +428,16 @@ describe('the plan a Start asks for', () => {
   });
 
   it('asks for a fresh plan, and opens no tab, once the plan has expired', async () => {
-    stub(podPage([DISTROLESS]), capabilities(), plan('2000-01-01T00:00:00Z'));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stub(podPage([DISTROLESS]));
     mountApp('/c/prod/pods/pay/api-0');
     await start();
+    await waitFor(() => {
+      expect(dialogButton('Apply')).toBeDefined();
+    });
+    act(() => {
+      vi.advanceTimersByTime(PLAN_LIFE_MS);
+    });
     await waitFor(() => {
       expect(dialogButton('Ask again')).toBeDefined();
     });
@@ -439,5 +447,6 @@ describe('the plan a Start asks for', () => {
       expect(previews).toHaveLength(2);
     });
     expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+    vi.useRealTimers();
   });
 });
