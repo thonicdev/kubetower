@@ -84,11 +84,17 @@ ids='\b(D|O|FX)-[0-9]+\b'
 # Case-sensitive: `r-2` or `c1.2` in lower case is ordinary text far more often.
 review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b|\(#[0-9]+, C[0-9]+\)'
 extra="${PUBLIC_CHECK_EXTRA:-}"
-# The working rules by number, in messages and comments (case-sensitive).
-rules='\bR[1-6]\b'
-# Who did the work, in comments only.
-# Not `User-Agent`, an HTTP header a review may well discuss.
-doer='(^|[^-[:alnum:]]|\bby-)agents?\b'
+# The working rules by number, in messages and comments (case-sensitive), in
+# the shapes a citation takes: `(R6`, `R5 §5`, `R1:`, `R4's`, `R1 and R2`,
+# `as R6`, `under R6`. A bare `R2` is ordinary far more often - a storage bucket, an
+# instance family, a certificate authority's `CN=R3`, a resistor.
+r='R[1-6]'
+rules="\\($r\\b|\\b$r ?§|\\b$r:|\\b$r['’]s\\b|\\b$r(, | and | or | to )$r\\b|\\b(as|under|per|see|by|violates|breaks|breaking) $r\\b"
+# Who did the work, in comments only: an agent named as one - `the agent`,
+# `Thomas's agent`, `our agents`, `by-agent` - not a product's agent (`the Datadog
+# agent`), `agent-based`, or the `User-Agent` header.
+end='([^-[:alnum:]]|$)'
+doer="((^|[^-[:alnum:]])(an?|the|my|our|this|that|each|one|another) agents?|[[:alnum:]]['’]s agents?|(^|[^-[:alnum:]])by-agent)$end"
 # Set by the scan: `rules` for messages, `rules doer` for comments.
 strict=''
 
@@ -334,24 +340,40 @@ self_test() {
   done
   # The working rules by number, in messages and comments only, and who did
   # the work, in comments only.
-  for planted in "R$((0 + 1))" "R$((3 + 3))"; do
+  for planted in "(R$((0 + 1)))" "R$((3 + 2)) §5" "R$((3 + 3)): the merge" "R$((2 + 2))'s gate" \
+                 "R$((0 + 1)) and R$((1 + 1))" "under R$((3 + 3))"; do
     printf 'as %s says\n' "$planted" | strict='rules' match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a message" >&2; return 2; }
     printf 'as %s says\n' "$planted" | match planted > /dev/null
     [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in the tree" >&2; return 2; }
     n=$((n + 1))
   done
-  printf 'R7 and R10 and lower r1\n' | strict='rules' match planted > /dev/null
-  [ $? -eq 0 ] && { echo "self-test: a rule number caught R7, R10 or r1" >&2; return 2; }
-  for planted in "taken by the ""agent" "two ""agents" "labelled by-""agent" "An ""agent's change"; do
+  printf '%s\n' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' 'Issuer: "CN=R3"' \
+    'an AWS R5 instance' 'the R2 resistor' | strict='rules' match planted > /dev/null
+  [ $? -eq 1 ] || { echo "self-test: a bare R-number that cites nothing was caught" >&2; return 2; }
+  for planted in "taken by the ""agent" "one of our ""agents" "labelled by-""agent" "An ""agent's change" \
+                 "Taken by Thomas's ""agent, branch x"; do
     printf '%s\n' "$planted" | strict='rules doer' match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a comment" >&2; return 2; }
     printf '%s\n' "$planted" | strict='rules' match planted > /dev/null
     [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in a message" >&2; return 2; }
     n=$((n + 1))
   done
-  printf 'the User-Agent header\n' | strict='rules doer' match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: the User-Agent header was caught in a comment" >&2; return 2; }
+  printf '%s\n' 'the User-Agent header' 'the Datadog agent' 'an agent-based collector' 'monitoring agents' \
+    | strict='rules doer' match planted > /dev/null
+  [ $? -eq 1 ] || { echo "self-test: an ordinary agent was caught in a comment" >&2; return 2; }
+  # And each mode carries the patterns it should, end to end: a rule number
+  # fails a message, a commit and a comment and passes the tree; the agent
+  # fails a comment and passes a message.
+  local cite="as R$((3 + 3)) says"
+  printf 'feat: x\n\n%s\n' "$cite" | bash "$self" message "planted description" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a rule number passed a message" >&2; return 2; }
+  printf '%s\n' "$cite" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a rule number passed a comment" >&2; return 2; }
+  printf 'taken by the %s\n' "agent" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: the agent passed a comment" >&2; return 2; }
+  printf 'feat: x\n\ntaken by the %s\n' "agent" | bash "$self" message "planted description" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: the agent failed a message" >&2; return 2; }
   # A comment gets no Closes allowance, and an empty one is not clean.
   printf 'Closes thonicdev/%s#58\n' "$docs" | bash "$self" comment "planted comment" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: a Closes line passed a comment" >&2; return 2; }
@@ -416,6 +438,12 @@ self_test() {
   ( cd "$tmp" && bash "$self" commits HEAD~3..HEAD ) > /dev/null 2>&1
   rc=$?
   [ $rc -eq 1 ] || { echo "self-test: a planted commit message passed ($rc)" >&2; rm -rf "$tmp"; return 2; }
+  # A rule number cited in a commit message fails the commits scan.
+  ( cd "$tmp" && git commit -q --allow-empty -m "fix: a change" -m "as R$((3 + 3)) says" ) \
+    || { rm -rf "$tmp"; return 2; }
+  ( cd "$tmp" && bash "$self" commits HEAD~1..HEAD ) > /dev/null 2>&1
+  rc=$?
+  [ $rc -eq 1 ] || { echo "self-test: a rule number passed a commit message ($rc)" >&2; rm -rf "$tmp"; return 2; }
   # A file named after a private repository, with nothing wrong inside it.
   ( cd "$tmp" && printf 'clean\n' > "${docs}-notes.md" && git add "${docs}-notes.md" ) \
     || { rm -rf "$tmp"; return 2; }
