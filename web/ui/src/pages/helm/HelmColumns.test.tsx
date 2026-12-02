@@ -231,6 +231,8 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
     // Something is stored, so the `⋯` offers the way back.
     fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
     expect(screen.getByRole('button', { name: 'Reset columns' })).toBeTruthy();
+    // And, as on every list, the cluster can keep its own columns (#283).
+    expect(screen.getByRole('button', { name: 'This cluster only' })).toBeTruthy();
   });
 
   it('keeps the arrangement in this browser where the console keeps none', async () => {

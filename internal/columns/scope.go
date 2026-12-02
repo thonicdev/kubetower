@@ -185,8 +185,8 @@ type Change struct {
 	Kind string `json:"kind"`
 	// Cluster is set for a cluster's own layout, empty for the shared one.
 	Cluster string `json:"cluster,omitempty"`
-	// What is "add" (nothing is kept for it now), "replace" (it differs) or
-	// "same".
+	// What is "add" (nothing is kept for it now), "replace" (it differs),
+	// "same", or "density" for the row height, which has no kind.
 	What string `json:"what"`
 }
 
@@ -266,6 +266,11 @@ func (s *Store) Import(raw []byte, apply bool, check func(kind string, fields []
 			total++
 		}
 		changes = append(changes, change)
+	}
+	// The row height is one setting for every table; a file that changes it
+	// says so, as a change with no kind.
+	if file.Density != "" && file.Density != s.density {
+		changes = append(changes, Change{What: "density"})
 	}
 	if total > MaxKinds {
 		return nil, fmt.Errorf("not imported: it would keep columns for %d kinds, more than %d", total, MaxKinds)

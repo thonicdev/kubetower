@@ -4943,8 +4943,11 @@ export interface components {
             kind: string;
             /** @description Set for a cluster's own layout; absent for the shared one. */
             cluster?: string;
-            /** @enum {string} */
-            what: "add" | "replace" | "same";
+            /**
+             * @description `density` is the row height, one setting for every table; its `kind` is empty.
+             * @enum {string}
+             */
+            what: "add" | "replace" | "same" | "density";
         };
         ColumnImport: {
             changes: components["schemas"]["ColumnChange"][];

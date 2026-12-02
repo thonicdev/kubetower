@@ -164,6 +164,40 @@ describe('Settings › Columns', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('says a Reset the console refused', async () => {
+    mounted(true, {
+      '/api/preferences/columns/reset': {
+        status: 500,
+        contentType: 'application/problem+json',
+        body: { status: 500, title: 'Not saved', code: 'not_saved', detail: 'the columns file could not be written' },
+      },
+    });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    fireEvent.click(within(row('deployments')).getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+  });
+
+  it('lists a row height change, and imports a file that changes nothing else', async () => {
+    const sent = mounted(true, {
+      '/api/preferences/columns/import': {
+        body: { applied: false, changes: [{ kind: '', what: 'density' }] },
+      },
+    });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [new File(['{}'], 'd.json')] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Import columns' });
+    expect(within(dialog).getByText('Row height')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 1' }));
+    await waitFor(() => {
+      expect(sent.at(-1)).toEqual({ url: '/api/preferences/columns/import', body: { file: '{}', apply: true } });
+    });
+  });
+
   it('is not drawn where the console keeps no preferences', async () => {
     mounted(false);
     await waitFor(() => {

@@ -120,7 +120,7 @@ func TestAnExportImportedOnACleanStoreRestoresTheSameLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Change{{Kind: "deployments", What: "add"}, {Kind: "deployments", Cluster: "prod", What: "add"}}
+	want := []Change{{Kind: "deployments", What: "add"}, {Kind: "deployments", Cluster: "prod", What: "add"}, {What: "density"}}
 	if !slices.Equal(preview, want) {
 		t.Fatalf("preview %v, want %v", preview, want)
 	}
@@ -176,4 +176,43 @@ func TestAMalformedOrUnknownFileIsRefusedAndNothingChanges(t *testing.T) {
 			}
 			return nil
 		})
+}
+
+// A write addressed to a cluster's own layout that another tab took away
+// meanwhile goes to the shared layout, and does not bring the own one back.
+func TestAWriteToAnOwnLayoutTakenAwayMeanwhileGoesToTheSharedOne(t *testing.T) {
+	dir := t.TempDir()
+	store := New(dir, t.Logf)
+	if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
+		t.Fatal(err)
+	}
+	key := store.Key("deployments", "prod")
+	if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetVisible(key, "Image", false, false, deploymentTitles); err != nil {
+		t.Fatal(err)
+	}
+	if store.OwnLayout("deployments", "prod") || New(dir, t.Logf).OwnLayout("deployments", "prod") {
+		t.Fatal("the own layout came back")
+	}
+	if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Image"}) {
+		t.Fatalf("the write did not reach the shared layout: hidden %v", got)
+	}
+}
+
+// A refused file changes nothing, its density included.
+func TestARefusedFileLeavesTheDensityAlone(t *testing.T) {
+	store := New(t.TempDir(), t.Logf)
+	file := `{"format":"` + ExportFormat + `","density":"compact","kinds":{"pods@x":{}}}`
+	if _, err := store.Import([]byte(file), true, nil); err == nil {
+		t.Fatal("a kind with @ was imported")
+	}
+	if store.Density() != "" {
+		t.Fatalf("a refused file set the density to %q", store.Density())
+	}
+	preview, err := store.Import([]byte(`{"format":"`+ExportFormat+`","density":"compact"}`), false, nil)
+	if err != nil || !slices.Equal(preview, []Change{{What: "density"}}) {
+		t.Fatalf("a file changing the density alone previews as %v %v", preview, err)
+	}
 }

@@ -47,8 +47,9 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
   const refresh = (): Promise<unknown> =>
     Promise.all([
       client.invalidateQueries({ queryKey: queryKeys.preferences }),
-      // Every list is drawn from the stored layout.
+      // Every list is drawn from the stored layout, the Helm list included.
       client.invalidateQueries({ queryKey: ['resources'] }),
+      client.invalidateQueries({ queryKey: ['helm'] }),
     ]);
 
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
@@ -65,13 +66,18 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
   }
   rows.sort((a, b) => a.kind.localeCompare(b.kind) || (a.cluster ?? '').localeCompare(b.cluster ?? ''));
 
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const reset = useMutation({
     mutationFn: (row: Row) =>
       row.cluster === undefined ? resetColumns(row.kind) : setColumnScope(row.kind, row.cluster, false),
+    onMutate: () => {
+      setFailed(undefined);
+    },
+    onError: (error) => {
+      setFailed(error.message);
+    },
     onSettled: refresh,
   });
-
-  const [failed, setFailed] = useState<string | undefined>(undefined);
   const exported = useMutation({
     mutationFn: exportColumns,
     onSuccess: (text) => {
@@ -258,7 +264,12 @@ function Summary({ columns }: { columns: KindColumns }): ReactNode {
   return <span className="text-xs text-muted tabular-nums">{parts.length === 0 ? 'arranged' : parts.join(' · ')}</span>;
 }
 
-const WHAT: Readonly<Record<string, string>> = { add: 'Added', replace: 'Replaced', same: 'Unchanged' };
+const WHAT: Readonly<Record<string, string>> = {
+  add: 'Added',
+  replace: 'Replaced',
+  same: 'Unchanged',
+  density: 'Replaced',
+};
 
 /** What an import will change, before it does. */
 function ImportPreview({
@@ -282,15 +293,25 @@ function ImportPreview({
       <ul aria-label="What the file changes" className="flex max-h-80 flex-col gap-1 overflow-y-auto text-sm">
         {preview.changes.map((change) => (
           <li
-            key={`${change.kind}\u0000${change.cluster ?? ''}`}
+            key={`${change.what}\u0000${change.kind}\u0000${change.cluster ?? ''}`}
             data-change={change.what}
             className="flex flex-wrap items-center gap-2"
           >
             <span className="w-20 shrink-0 text-xs text-muted">{WHAT[change.what] ?? change.what}</span>
-            <span className="min-w-0 flex-1 truncate font-mono" title={change.kind}>
-              {change.kind}
-            </span>
-            <ScopeBadge cluster={change.cluster} label={change.cluster === undefined ? undefined : labelOf(change.cluster)} />
+            {change.what === 'density' ? (
+              // The row height has no kind: one setting for every table.
+              <span className="min-w-0 flex-1">Row height</span>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 truncate font-mono" title={change.kind}>
+                  {change.kind}
+                </span>
+                <ScopeBadge
+                  cluster={change.cluster}
+                  label={change.cluster === undefined ? undefined : labelOf(change.cluster)}
+                />
+              </>
+            )}
           </li>
         ))}
       </ul>

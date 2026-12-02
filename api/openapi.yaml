@@ -9401,7 +9401,10 @@ components:
           description: Set for a cluster's own layout; absent for the shared one.
         what:
           type: string
-          enum: [add, replace, same]
+          description: >-
+            `density` is the row height, one setting for every table; its `kind`
+            is empty.
+          enum: [add, replace, same, density]
 
     ColumnImport:
       type: object

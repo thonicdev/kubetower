@@ -857,6 +857,14 @@ func (s *Store) entry(kind string) *arrangement {
 	if s.kinds == nil {
 		s.kinds = map[string]*arrangement{}
 	}
+	// A cluster's own layout taken away between the write being addressed
+	// (Key) and made - another tab's reset - is not made again: the write goes
+	// to the shared layout, which is what that cluster reads now (#283).
+	if shared, _, scoped := splitKey(kind); scoped {
+		if _, ok := s.kinds[kind]; !ok {
+			kind = shared
+		}
+	}
 	found, ok := s.kinds[kind]
 	if !ok {
 		found = &arrangement{widths: map[string]int{}}
