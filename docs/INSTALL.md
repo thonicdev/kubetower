@@ -137,12 +137,13 @@ has not been tried on a real Linux desktop yet.
 The desktop checks for a newer release once a day, an hour after a check that
 failed, and on **Check now** in Settings › Infos (`KT_UPDATE_CHECK=off` turns the
 check off). **Install updates automatically**, in Settings › Infos and on by
-default, downloads and verifies a newer release on its own, then installs it
-either **On quit** (the default: as KubeTower closes, starting nothing; the
-next start runs the new version) or **At once** (as soon as no terminal and no
-port-forward is open, restarting KubeTower). A `.deb` or `.rpm`, whose install
-asks for a password, is never installed unasked: it waits, verified, for
-**Install**. With automatic updates, whether KubeTower's folder can be
+default, downloads and verifies a newer release on its own, and installs it
+as KubeTower closes, starting nothing: the next start runs the new version.
+Once it is verified, Settings shows **Ready** and the version with **Restart
+now**, which installs it and starts KubeTower again at once; the terminals and
+port-forwards that closes are in the button's tooltip. A `.deb` or `.rpm`,
+whose install asks for a password, is never installed on quit: it waits,
+verified, for **Restart now**. With automatic updates, whether KubeTower's folder can be
 written is settled once the download is verified, while KubeTower runs: where
 it cannot, Settings says **Not writable** at once (below), and nothing is tried
 on quit. An install that fails on quit is said at the next start, with its
@@ -152,19 +153,18 @@ downloaded nor tried again until **Retry**. Under
 `--unattended`, nothing is installed on quit: a service's stop is nobody
 quitting.
 
-Turned off, KubeTower installs from **Settings**, in two clicks:
-
-1. **Download** fetches the release file for this installation from GitHub over
-   HTTPS and keeps it only when `checksums.txt.sig` verifies against the key
-   built into the binary and the file's SHA-256 matches its line in
-   `checksums.txt`. Nothing unsigned or unmatched is ever installed, and never
-   an older release.
-2. **Restart to update** replaces KubeTower and starts it again. The terminals
-   and port-forwards it ends are counted beside the button.
+Turned off, KubeTower installs from **Settings**, in one click:
+**Download and restart** fetches the release file for this installation from
+GitHub over HTTPS, keeps it only when `checksums.txt.sig` verifies against the
+key built into the binary and the file's SHA-256 matches its line in
+`checksums.txt`, then replaces KubeTower and starts it again. Nothing unsigned
+or unmatched is ever installed, and never an older release. The terminals and
+port-forwards it ends are in the button's tooltip, before the click; closing
+Settings while it downloads does not stop it.
 
 A badge on Settings, and on the Dock icon on macOS, says a newer release is
-there; with automatic updates, the Settings badge appears only when the update
-waits on you (a password, open work with At once, a failure).
+there; with automatic updates, the Settings badge appears once the release is
+ready, and on a failure.
 
 | Installation | How it is replaced |
 |---|---|

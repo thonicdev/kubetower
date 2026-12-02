@@ -55,6 +55,19 @@ dialog draws it first, as a New extra line.
   Services. A refused list is said and narrows the page; an edit whose
   workloads come from a refused read says they are partial (#231).
 
+### Changed
+
+- **Updates are automatic or by hand, and either is one click.** Automatic, a
+  newer release is downloaded and verified on its own and installed as
+  KubeTower closes; as soon as it is ready, Settings says **Ready** and the
+  version, with **Restart now** to install it sooner. By hand, **Download and
+  restart** downloads, verifies, installs and restarts in one go, and goes on
+  if Settings is closed meanwhile. What either button closes, terminals and
+  port-forwards, is in its tooltip before the click. The *On quit* / *At once*
+  choice is gone: a setting saved as *At once* reads as on quit. Changing the
+  setting lets the automatic update try again a release it gave up on; one that
+  failed to install on quit still waits for **Retry**.
+
 ### Fixed
 
 - **A reveal is refused when another site started it.** A Helm release's
