@@ -259,7 +259,7 @@ func linesEmptyReason(series []History) string {
 
 // The two short states a chart with nothing on it shows. The sentence that
 // says why stays on the History (Unavailable) for a tooltip or a log, never
-// on screen. A failed read is not an empty one (R5 section 5).
+// on screen. A failed read is not an empty one.
 const (
 	StateNoMetrics   = "No metrics"
 	StateUnavailable = "Metrics unavailable"

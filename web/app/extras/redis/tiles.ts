@@ -20,7 +20,7 @@ import { roleOf, stateOf, type Deployment, type Door, type Member, type ProbeSta
  *   unknown where one Service fronts several pods nothing labels.
  *
  * Unknown is its own value and its own filter tile, never folded into a count
- * of zero (R5 §5).
+ * of zero.
  */
 
 export type Said = 'info' | 'chart' | 'members';

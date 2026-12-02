@@ -6,6 +6,9 @@
 #   bash test/public-check.sh commits <range>   every commit message in a git range
 #   bash test/public-check.sh message <label>   the text on stdin - a pull
 #                                               request's title and description
+#   bash test/public-check.sh comment <label>   the text on stdin - a comment
+#                                               about to be posted on an issue
+#                                               or a pull request
 #   bash test/public-check.sh --self-test       prove every scan can fail, then stop
 #
 # What it refuses: the names of the organization's private repositories and
@@ -25,6 +28,11 @@
 # the contract itself. And the server-mode threat model is a public document of
 # this tree, so its name is an ordinary link; if that document ever moves out,
 # its name goes back into the list below and into the self-test's.
+#
+# Messages and comments also refuse the organization's working rules by number
+# (`R1` to `R6`, in capitals), which nobody outside can read. Not the tree: the
+# CI workflow names its jobs after them. A comment also refuses the word
+# `agent`: a comment is a person's, and says what was done, not what did it.
 #
 # One allowance, in messages only: a line that does nothing but close an issue
 # on the private documentation repository - `Closes <that repository>#58`,
@@ -76,6 +84,13 @@ ids='\b(D|O|FX)-[0-9]+\b'
 # Case-sensitive: `r-2` or `c1.2` in lower case is ordinary text far more often.
 review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b|\(#[0-9]+, C[0-9]+\)'
 extra="${PUBLIC_CHECK_EXTRA:-}"
+# The working rules by number, in messages and comments (case-sensitive).
+rules='\bR[1-6]\b'
+# Who did the work, in comments only.
+# Not `User-Agent`, an HTTP header a review may well discuss.
+doer='(^|[^-[:alnum:]]|\bby-)agents?\b'
+# Set by the scan: `rules` for messages, `rules doer` for comments.
+strict=''
 
 # The allowed Closes line, lower case because it is compared lower-cased.
 docs_repo="${words%% *}"; docs_repo="${docs_repo//:/-}"
@@ -97,7 +112,11 @@ match() {
   local label=$1 allow=${2:-} input found=1 rc
   input=$(cat) || return 2
   [ "$allow" = closes ] && input=$(printf '%s\n' "$input" | allow_closes)
-  for spec in "i:$names" "i:$ids" "s:$review" ${extra:+"s:$extra"}; do
+  local specs=("i:$names" "i:$ids" "s:$review")
+  [ -n "$extra" ] && specs+=("s:$extra")
+  [[ " $strict " == *" rules "* ]] && specs+=("s:$rules")
+  [[ " $strict " == *" doer "* ]] && specs+=("i:$doer")
+  for spec in "${specs[@]}"; do
     local flags=-nE
     [ "${spec%%:*}" = i ] && flags=-niE
     printf '%s\n' "$input" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
@@ -227,7 +246,7 @@ commits() {
 }
 
 message() {
-  local label=$1 text rc
+  local label=$1 allow=${2:-closes} text rc
   text=$(cat) || return 2
   # A title is never empty, so an empty message is a message that did not
   # arrive - an unset variable, a wrong event field - not a clean one.
@@ -235,7 +254,7 @@ message() {
     echo "the $label is empty - nothing was scanned" >&2
     return 2
   fi
-  printf '%s\n' "$text" | match "$label" closes
+  printf '%s\n' "$text" | match "$label" "$allow"
   rc=${PIPESTATUS[1]}
   [ $rc -eq 2 ] && return 2
   echo "scanned the $label, $(printf '%s\n' "$text" | wc -l | tr -d ' ') lines" >&2
@@ -313,6 +332,35 @@ self_test() {
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
     n=$((n + 1))
   done
+  # The working rules by number, in messages and comments only, and who did
+  # the work, in comments only.
+  for planted in "R$((0 + 1))" "R$((3 + 3))"; do
+    printf 'as %s says\n' "$planted" | strict='rules' match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a message" >&2; return 2; }
+    printf 'as %s says\n' "$planted" | match planted > /dev/null
+    [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in the tree" >&2; return 2; }
+    n=$((n + 1))
+  done
+  printf 'R7 and R10 and lower r1\n' | strict='rules' match planted > /dev/null
+  [ $? -eq 0 ] && { echo "self-test: a rule number caught R7, R10 or r1" >&2; return 2; }
+  for planted in "taken by the ""agent" "two ""agents" "labelled by-""agent" "An ""agent's change"; do
+    printf '%s\n' "$planted" | strict='rules doer' match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a comment" >&2; return 2; }
+    printf '%s\n' "$planted" | strict='rules' match planted > /dev/null
+    [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in a message" >&2; return 2; }
+    n=$((n + 1))
+  done
+  printf 'the User-Agent header\n' | strict='rules doer' match planted > /dev/null
+  [ $? -eq 1 ] || { echo "self-test: the User-Agent header was caught in a comment" >&2; return 2; }
+  # A comment gets no Closes allowance, and an empty one is not clean.
+  printf 'Closes thonicdev/%s#58\n' "$docs" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a Closes line passed a comment" >&2; return 2; }
+  printf 'Looks good: the test covers both paths.\n' | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: an ordinary comment was refused" >&2; return 2; }
+  printf '' | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 2 ] || { echo "self-test: an empty comment read as clean" >&2; return 2; }
+  n=$((n + 1))
+
   # And the things that look close and are ordinary.
   local ordinary=('sha-256' 'ISO-8601' 'a D-day' 'kubetower-helm-charts#2' 'FX rates'
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
@@ -417,11 +465,18 @@ case "${1:-}" in
   tree) tree; rc=$? ;;
   commits)
     [ -n "${2:-}" ] || { echo "usage: $0 commits <range>" >&2; exit 2; }
+    strict='rules'
     commits "$2"; rc=$? ;;
   message)
     [ -n "${2:-}" ] || { echo "usage: $0 message <label> < text" >&2; exit 2; }
+    strict='rules'
     message "$2"; rc=$? ;;
-  *) echo "usage: $0 tree | commits <range> | message <label> | --self-test" >&2; exit 2 ;;
+  comment)
+    # A comment gets no Closes allowance: closing is the pull request's.
+    [ -n "${2:-}" ] || { echo "usage: $0 comment <label> < text" >&2; exit 2; }
+    strict='rules doer'
+    message "$2" none; rc=$? ;;
+  *) echo "usage: $0 tree | commits <range> | message <label> | comment <label> | --self-test" >&2; exit 2 ;;
 esac
 
 case $rc in

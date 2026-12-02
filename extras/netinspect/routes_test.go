@@ -201,7 +201,7 @@ func TestEveryListingIsCapped(t *testing.T) {
 	}
 }
 
-// R5 §5: refused for the person, failed, and empty are three answers.
+// Refused for the person, failed, and empty are three answers.
 func TestRefusedFailedAndEmptyAreThreeAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
