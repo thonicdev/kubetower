@@ -45,7 +45,7 @@ func TestADebugContainerEndsWhenItsPersonLosesExec(t *testing.T) {
 
 	revoked.Store(true)
 	clock.advance(access.TTL)
-	rt.allEnded(t, debugStopTimeout+5*time.Second)
+	rt.allEnded(t, stopWindow)
 
 	if !rig.log.has("refused to the person, made as the console") || !rig.log.has("debug container", "stopped") {
 		t.Errorf("the stop as the console was not logged: %v", rig.log.lines)
