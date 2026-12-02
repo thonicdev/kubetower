@@ -58,6 +58,8 @@ export function FlowsBadge({
           ? 'TLS failed'
           : FLOW_STATE[flows.state];
   const usable = flows !== undefined && (flows.state === 'read' || flows.state === 'empty');
+  // A read the deadline cut: a slow node's flows may be missing from it.
+  const partial = usable && flows.partial === true;
   return (
     <button
       type="button"
@@ -66,14 +68,20 @@ export function FlowsBadge({
       disabled={!usable}
       data-flows={flows?.state ?? (failed ? 'failed' : 'pending')}
       data-source={flows?.source ?? ''}
-      title={flows?.detail ?? (usable ? `Flows ${flows.source === 'calico' ? 'Calico' : 'Hubble'} reported: forwarded (green), dropped (red).` : undefined)}
+      data-flows-partial={partial ? '' : undefined}
+      title={
+        flows?.detail ??
+        (usable
+          ? `Flows ${flows.source === 'calico' ? 'Calico' : 'Hubble'} reported: forwarded (green), dropped (red).${partial ? '\npartial: a node did not answer in time' : ''}`
+          : undefined)
+      }
       className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-xs ${usable && on ? 'border-ok/50 bg-ok/10' : 'border-line'} ${usable ? '' : 'text-muted'} ${focusRing}`}
     >
       <svg viewBox="0 0 24 6" className="h-1.5 w-6" aria-hidden="true">
         <line x1="0" y1="3" x2="24" y2="3" stroke={usable ? 'var(--color-ok)' : 'var(--color-muted)'} strokeWidth="2" />
       </svg>
       <strong className={`font-semibold ${usable ? 'text-ok' : ''}`}>Observed</strong>
-      {word === '' ? null : <span className={usable ? 'text-muted' : ''}>{word}</span>}
+      {word === '' ? null : <span className={partial ? 'text-warn' : usable ? 'text-muted' : ''}>{word}</span>}
     </button>
   );
 }

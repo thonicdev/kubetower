@@ -488,6 +488,24 @@ describe('observed traffic', () => {
     expect(document.querySelector('[data-cell="ns:ops>ns:shop"]')?.getAttribute('data-state')).toBe('allowed');
   });
 
+  it('marks a read the deadline cut, in orange with the reason on hover, and an ordinary one not', async () => {
+    stub({ [BASE]: overview(), [`${BASE}flows`]: flows({ partial: true }) });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const badge = document.querySelector('[data-flows="read"]');
+    expect(badge?.hasAttribute('data-flows-partial')).toBe(true);
+    expect(badge?.getAttribute('title')).toContain('partial');
+    expect(badge?.querySelector('span')?.className).toContain('text-warn');
+    cleanup();
+    stub({ [BASE]: overview(), [`${BASE}flows`]: flows() });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const whole = document.querySelector('[data-flows="read"]');
+    expect(whole?.hasAttribute('data-flows-partial')).toBe(false);
+    expect(whole?.getAttribute('title')).not.toContain('partial');
+    expect(whole?.querySelector('span')?.className).toContain('text-muted');
+  });
+
   it('draws a bounded table of 10 000 flow rows', async () => {
     const rows = Array.from({ length: 10_000 }, (_, i) => ({
       from: `shop/web-${String(i)}`,
