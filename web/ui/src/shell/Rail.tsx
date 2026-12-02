@@ -406,8 +406,8 @@ function Tiles({
   onEdit?: ((name: string, tile: HTMLElement) => void) | undefined;
   /** Opens the tile's menu; absent where it would offer nothing. */
   onMenu?: MenuOpener | undefined;
-  /** The cluster whose connection act is running. */
-  busy?: string | undefined;
+  /** The clusters whose connection act is running. */
+  busy?: ReadonlySet<string> | undefined;
   /** The hotbar on screen. `undefined` while preferences are still in flight,
    *  which is the one case that still stacks - and it stacks rather than drawing
    *  an empty rail, because an empty rail reads as "no clusters". */
@@ -484,7 +484,7 @@ function Tiles({
             cluster={cluster}
             onEdit={onEdit}
             onMenu={onMenu}
-            busy={busy === cluster.name}
+            busy={busy?.has(cluster.name) === true}
             icon={icons?.[cluster.name]?.icon}
             settings={onExtra ? { chosen } : undefined}
           />
@@ -505,7 +505,8 @@ function barHeading(bar: number | undefined): string {
  * Swallows the click that ends a long press, wherever it lands. The menu opens
  * under the finger, so without this lifting it chose the item there - a
  * Disconnect nobody asked for - or followed the tile's link. Dropped unused
- * after a second, so a press whose click never comes does not eat a later one.
+ * at the next press, or after a second, so a press whose click never comes
+ * does not eat a later tap.
  */
 function swallowNextClick(): void {
   const swallow = (event: MouseEvent): void => {
@@ -513,14 +514,18 @@ function swallowNextClick(): void {
     event.stopPropagation();
     done();
   };
-  const timer = setTimeout(() => {
+  // A new press is a new gesture: whatever click it ends in is a choice.
+  const disarm = (): void => {
     done();
-  }, 1_000);
+  };
+  const timer = setTimeout(disarm, 1_000);
   const done = (): void => {
     clearTimeout(timer);
     document.removeEventListener('click', swallow, true);
+    document.removeEventListener('pointerdown', disarm, true);
   };
   document.addEventListener('click', swallow, true);
+  document.addEventListener('pointerdown', disarm, true);
 }
 
 /** Opens a tile's menu at a point. */

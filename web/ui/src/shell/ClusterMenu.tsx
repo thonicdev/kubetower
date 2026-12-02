@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { queryKeys, setClusterConnection, setRailHide, type Cluster } from '../api';
@@ -131,47 +131,69 @@ export function ClusterMenu({
 }
 
 /**
- * The connection acts and Remove, as mutations: each answers the cluster's
- * entry, and the list, the menu and the overview are read again once it has.
+ * The connection acts and Remove: each answers the cluster's entry, and the
+ * list, the menu and the overview are read again once it has. Acts on two
+ * clusters run side by side; a second act on a cluster whose act is running is
+ * not sent. An answer that is not `ok` is a failure, said as one.
  */
 export function useClusterActs(connects: boolean): {
   act: (cluster: Cluster, act: ConnectionAct) => void;
   remove: (cluster: Cluster) => Promise<void>;
-  busy: string | undefined;
+  busy: ReadonlySet<string>;
 } {
   const client = useQueryClient();
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const running = useRef(new Set<string>());
   const refresh = (name: string): Promise<unknown> =>
     Promise.all([
       client.invalidateQueries({ queryKey: queryKeys.clusters }),
       client.invalidateQueries({ queryKey: queryKeys.nav(name) }),
       client.invalidateQueries({ queryKey: ['overview', name] }),
     ]);
-  const connection = useMutation({
-    mutationFn: async ({ cluster, act }: { cluster: Cluster; act: ConnectionAct }) => {
-      const answer = await setClusterConnection(cluster.name, act);
-      return { cluster, act, answer };
-    },
-    onSuccess: ({ cluster, act }) => {
-      announce(`${cluster.label} ${act === 'disconnect' ? 'disconnected' : 'connected'}.`);
-    },
-    onError: (error, { cluster }) => {
-      announce(`${cluster.label}: ${error.message}`);
-    },
-    onSettled: (_data, _error, { cluster }) => refresh(cluster.name),
-  });
+  const mark = (name: string, on: boolean): void => {
+    if (on) running.current.add(name);
+    else running.current.delete(name);
+    setBusy(new Set(running.current));
+  };
   return {
     act: (cluster, act) => {
-      if (connection.isPending) return;
-      connection.mutate({ cluster, act });
+      if (running.current.has(cluster.name)) return;
+      mark(cluster.name, true);
+      void connection(cluster.name, act)
+        .then(
+          (entry) => {
+            announce(
+              act === 'disconnect'
+                ? `${cluster.label} disconnected.`
+                : entry.state === 'ok' || entry.reason === undefined
+                  ? `${cluster.label} connected.`
+                  : `${cluster.label} connected: ${entry.reason.message}`,
+            );
+          },
+          (error: unknown) => {
+            announce(`${cluster.label}: ${error instanceof Error ? error.message : String(error)}`);
+          },
+        )
+        .finally(() => {
+          mark(cluster.name, false);
+          void refresh(cluster.name);
+        });
     },
     remove: async (cluster) => {
       await setRailHide(cluster.name);
-      if (connects) await setClusterConnection(cluster.name, 'disconnect');
+      if (connects) await connection(cluster.name, 'disconnect');
       await Promise.all([client.invalidateQueries({ queryKey: queryKeys.preferences }), refresh(cluster.name)]);
       announce(`${cluster.label} removed from the rail.`);
     },
-    busy: connection.isPending ? connection.variables.cluster.name : undefined,
+    busy,
   };
+}
+
+/** One act, its answer's entry; a failure envelope is thrown with its reason. */
+async function connection(name: string, act: ConnectionAct): Promise<Cluster> {
+  const answer = await setClusterConnection(name, act);
+  if (answer.state !== 'ok') throw new Error(answer.reason.message);
+  return answer.data;
 }
 
 /** Remove's question, in the page: the cluster's name, and the two answers. */

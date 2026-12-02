@@ -99,6 +99,12 @@ function mounted(
   return { posted, routes };
 }
 
+function said(): string {
+  return Array.from(document.querySelectorAll('[role="status"]'))
+    .map((region) => region.textContent ?? '')
+    .join(' ');
+}
+
 function tile(name: string): HTMLElement {
   const found = document.querySelector<HTMLElement>(`#rail [data-cluster="${name}"]`);
   if (found === null) throw new Error(`no tile for ${name}`);
@@ -203,6 +209,24 @@ describe('the rail tile menu', () => {
       expect(posted).toContain('/api/c/staging/disconnect');
     });
 
+    // A release whose click never comes (the finger slid off) leaves nothing
+    // armed past the next press: the tap after it chooses at once.
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    vi.useFakeTimers();
+    fireEvent.pointerDown(tile('lab'), { pointerType: 'touch', clientX: 20, clientY: 60 });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    vi.useRealTimers();
+    expect(await screen.findByRole('menu', { name: 'lab menu' })).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole('menuitem', { name: 'Connect' }), { pointerType: 'touch' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Connect' }));
+    await waitFor(() => {
+      expect(posted).toContain('/api/c/lab/connect');
+    });
+
     // A press that moves is a scroll, not a press.
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
@@ -240,6 +264,49 @@ describe('the rail tile menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Connect' }));
     await waitFor(() => {
       expect(posted).toContain('/api/c/staging/connect');
+    });
+  });
+
+  it('says a refused act as refused, and runs acts on two clusters side by side', async () => {
+    const { posted, routes } = mounted();
+    await tilesDrawn();
+    await waitFor(async () => {
+      expect(await menuOf('prod')).toContain('Disconnect');
+    });
+    // The console's own refusal, in an ok envelope's failure arm.
+    routes['/api/c/prod/disconnect'] = {
+      body: { state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'the console could not drop it' } },
+    };
+    // A staging act that does not answer yet.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      if (path === '/api/c/staging/connect') await held;
+      return stubbed(input, init);
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await menuOf('staging')).toContain('Connect');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Connect' }));
+    await waitFor(() => {
+      expect(tile('staging').getAttribute('aria-busy')).toBe('true');
+    });
+    // Staging's act is still running; prod's is sent all the same.
+    await menuOf('prod');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect' }));
+    await waitFor(() => {
+      expect(posted).toContain('/api/c/prod/disconnect');
+    });
+    await waitFor(() => {
+      expect(said()).toContain('prod: the console could not drop it');
+    });
+    expect(said()).not.toContain('prod disconnected');
+    release();
+    await waitFor(() => {
+      expect(tile('staging').hasAttribute('aria-busy')).toBe(false);
     });
   });
 
