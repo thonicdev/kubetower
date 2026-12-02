@@ -9,10 +9,11 @@ type UpdateInstall = components['schemas']['UpdateInstall'];
 
 const MB = 1024 * 1024;
 
-type Step = 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'stalled' | 'failed' | 'manual' | 'auto-quit' | 'auto-open' | 'auto-password';
+type Step = 'idle' | 'downloading' | 'verifying' | 'ready' | 'installing' | 'stalled' | 'failed' | 'manual' | 'auto-ready' | 'auto-failed' | 'auto-password';
 
 export const UPDATE_STEPS: Readonly<Record<Step, UpdateInstall>> = {
-  idle: { phase: 'idle', enabled: false, when: 'quit', password: false, supported: true, installation: 'linux-appimage', ends: { terminals: 0, forwards: 0 } },
+  // By hand (#290): Download and restart, what it closes in its tooltip.
+  idle: { phase: 'idle', enabled: false, when: 'quit', password: false, supported: true, installation: 'linux-appimage', ends: { terminals: 2, forwards: 1 } },
   downloading: {
     phase: 'downloading', enabled: false, when: 'quit', password: false, supported: true, installation: 'linux-appimage',
     version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage', done: 14.2 * MB, total: 38 * MB,
@@ -44,15 +45,18 @@ export const UPDATE_STEPS: Readonly<Record<Step, UpdateInstall>> = {
     phase: 'manual', enabled: false, when: 'quit', password: false, supported: true, installation: 'linux-tar',
     version: '0.1.3', asset: 'kubetower_0.1.3_linux_amd64.tar.gz',
     folder: '/home/user/.local/state/kubetower/update/install-1', ends: { terminals: 0, forwards: 0 },
-  },  // "Install updates automatically" (#122), verified: on quit; now, waiting
-  // on what a restart closes; and a .deb, which asks for a password.
-  'auto-quit': {
+  },
+  // "Install updates automatically" (#122, #290): verified, Restart now; an
+  // install on quit that did not go through, Retry; and a .deb, which asks
+  // for a password.
+  'auto-ready': {
     phase: 'ready', enabled: true, when: 'quit', password: false, supported: true, installation: 'linux-appimage',
     version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage', ends: { terminals: 2, forwards: 1 },
   },
-  'auto-open': {
-    phase: 'ready', enabled: true, when: 'now', password: false, supported: true, installation: 'linux-appimage',
-    version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage', ends: { terminals: 2, forwards: 1 },
+  'auto-failed': {
+    phase: 'failed', enabled: true, when: 'quit', password: false, supported: true, installation: 'windows-setup',
+    version: '0.1.3', reason: 'the update handed over at the last quit was not installed; see update-install.log',
+    ends: { terminals: 0, forwards: 0 },
   },
   'auto-password': {
     phase: 'ready', enabled: true, when: 'quit', password: true, supported: true, installation: 'linux-deb',

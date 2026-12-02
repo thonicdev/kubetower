@@ -132,8 +132,8 @@ function Links({
  * own words, `failed` is warn-colored, and the server's full sentence - the
  * one the start-up log writes - is on hover rather than on the page.
  *
- * Where this console can install, Download sits beside the link
- * (`UpdateControl.tsx`): the two clicks of #48.
+ * Where this console can install, the update's control sits beside the link
+ * (`UpdateControl.tsx`): Download and restart, or Restart now (#290).
  */
 const WORDS: Readonly<Record<string, { text: string; tone: string }>> = {
   current: { text: 'Up to date', tone: 'text-ok' },

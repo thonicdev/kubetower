@@ -6,10 +6,12 @@ import type { components, paths } from '../../api/schema';
 import { settingsKey, useSettings, type Settings } from './data';
 
 /**
- * The desktop's two clicks after "a newer release exists" (#48): Download,
- * then Restart to update. The state is the server's (`internal/updater`), read
- * in `info.update.install` and, while something runs, polled on its own route
- * and written back into the settings read so every surface draws one answer.
+ * The desktop's update after "a newer release exists" (#48, #290): automatic,
+ * the server downloads and verifies, and Restart now installs before the
+ * quit does; by hand, one Download and restart. The state is the server's
+ * (`internal/updater`), read in `info.update.install` and, while something
+ * runs, polled on its own route and written back into the settings read so
+ * every surface draws one answer.
  */
 
 export type UpdateInstall = components['schemas']['UpdateInstall'];
@@ -22,6 +24,11 @@ export function downloadUpdate(): Promise<UpdateInstall> {
   return request<UpdateInstall>(path('/api/settings/update/download'), { method: 'POST' });
 }
 
+/** By hand's one click: the server installs once the file is verified. */
+export function downloadAndRestartUpdate(): Promise<UpdateInstall> {
+  return request<UpdateInstall>(path('/api/settings/update/download-and-restart'), { method: 'POST' });
+}
+
 export function installUpdate(): Promise<UpdateInstall> {
   return request<UpdateInstall>(path('/api/settings/update/install'), { method: 'POST' });
 }
@@ -30,7 +37,7 @@ export function openUpdateFolder(): Promise<UpdateInstall> {
   return request<UpdateInstall>(path('/api/settings/update/open-folder'), { method: 'POST' });
 }
 
-/** "Install updates automatically", and when it installs (#122). */
+/** "Install updates automatically" (#122); `when` is no longer sent (#290). */
 export type InstallUpdatesWrite = components['schemas']['UpdateInstallWrite'];
 
 export function setInstallUpdates(write: InstallUpdatesWrite): Promise<UpdateInstall> {
@@ -38,28 +45,15 @@ export function setInstallUpdates(write: InstallUpdatesWrite): Promise<UpdateIns
 }
 
 /**
- * What a verified automatic update waits on a person for (#122): a password
- * (a .deb or .rpm, never asked unprompted), or, set to install now, what a
- * restart would close. Nothing when it installs on its own.
- */
-export function waitsOn(install: UpdateInstall): 'password' | 'open' | undefined {
-  if (!install.enabled || install.phase !== 'ready') return undefined;
-  if (install.password) return 'password';
-  if (install.when === 'now' && (install.ends.terminals > 0 || install.ends.forwards > 0)) return 'open';
-  return undefined;
-}
-
-/**
- * Whether the update needs a person: by hand, a newer release to download or
- * a step to take; automatic, only a wait on them, a failure or the manual
- * phase. The badge on Settings and its banner follow it.
+ * Whether the update has something for a person: by hand, a newer release to
+ * download or a step under way; automatic (#290), a verified release Restart
+ * now can install before the quit, a failure or the manual phase - never the
+ * download it runs on its own. The badge on Settings and its banner follow it.
  */
 export function needsPerson(install: UpdateInstall, newer: boolean): boolean {
   if (!install.supported) return false;
   if (!install.enabled) return newer || install.phase !== 'idle';
-  // Ready again with a reason (an install that did not finish) is said too.
-  const unfinished = install.phase === 'ready' && (install.reason ?? '') !== '';
-  return waitsOn(install) !== undefined || unfinished || install.phase === 'failed' || install.phase === 'manual';
+  return install.phase === 'ready' || install.phase === 'failed' || install.phase === 'manual';
 }
 
 export function getUpdateInstall(signal?: AbortSignal): Promise<UpdateInstall> {
@@ -90,11 +84,12 @@ export const INSTALL_POLL_MS = 500;
 export const INSTALL_TIMEOUT_MS = 3 * 60_000;
 
 /**
- * The two writes that start work, keyed so every surface sees one running:
- * the banner and Infos' version line both offer Download, and one click must
- * disable both.
+ * The writes that start work, keyed so every surface sees one running: the
+ * banner and Infos' version line both offer them, and one click must disable
+ * both.
  */
 const DOWNLOAD_KEY = ['update', 'download'] as const;
+const DOWNLOAD_RESTART_KEY = ['update', 'download-and-restart'] as const;
 const RESTART_KEY = ['update', 'restart'] as const;
 const OPEN_FOLDER_KEY = ['update', 'open-folder'] as const;
 
@@ -213,6 +208,8 @@ export function useUpdateInstall(): {
   /** The last download or restart refused, whichever surface asked it. */
   refused: Error | null;
   download: ReturnType<typeof useMutation<UpdateInstall, Error, void>>;
+  /** By hand's one click: download, then the server installs and restarts. */
+  downloadAndRestart: ReturnType<typeof useMutation<UpdateInstall, Error, void>>;
   restart: ReturnType<typeof useMutation<UpdateInstall, Error, void>>;
   /** Show the verified file, where the installation's folder is not writable. */
   openFolder: ReturnType<typeof useMutation<UpdateInstall, Error, void>>;
@@ -249,6 +246,12 @@ export function useUpdateInstall(): {
     mutationKey: DOWNLOAD_KEY,
     mutationFn: downloadUpdate,
     onSuccess: keep,
+  });
+  const downloadAndRestart = useMutation<UpdateInstall, Error, void>({
+    mutationKey: DOWNLOAD_RESTART_KEY,
+    mutationFn: downloadAndRestartUpdate,
+    onSuccess: keep,
+    onError: reread,
   });
   const restart = useMutation<UpdateInstall, Error, void>({
     mutationKey: RESTART_KEY,
@@ -290,6 +293,7 @@ export function useUpdateInstall(): {
     },
     refused,
     download,
+    downloadAndRestart,
     restart,
     openFolder,
     allow,

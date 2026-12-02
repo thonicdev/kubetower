@@ -6,9 +6,9 @@ import { mountApp } from '../../testing/harness';
 import { INSTALL_POLL_MS, INSTALL_TIMEOUT_MS, REFUSED_MS, type UpdateInstall } from './updateInstall';
 
 /**
- * The update's badge, banner and steps (#48): what is drawn for each state of
- * `info.update.install`, and that Download and Restart to update are two
- * separate requests.
+ * The update's badge, banner and steps (#48, #290): what is drawn for each
+ * state of `info.update.install`; by hand, Download and restart is one
+ * request; automatic, a ready release offers Restart now.
  */
 
 afterEach(() => {
@@ -166,38 +166,30 @@ describe('the badge on Settings', () => {
   }
 });
 
-describe('the banner and its two clicks', () => {
-  it('downloads on the first click and installs nothing until the second', async () => {
-    const ready: UpdateInstall = {
-      ...idle,
-      phase: 'ready',
-      version: '0.1.3',
-      asset: 'kubetower-0.1.3-x86_64.AppImage',
-      ends: { terminals: 2, forwards: 1 },
-    };
-    const c = console(idle, (_method, path) =>
-      path === '/api/settings/update/download'
-        ? { status: 200, body: ready }
-        : { status: 200, body: { ...ready, phase: 'installing' } },
-    );
+describe('the banner and its one click', () => {
+  it('by hand, asks for download and restart in one request, saying first what it closes', async () => {
+    const downloading: UpdateInstall = { ...idle, phase: 'downloading', version: '0.1.3', done: 0, total: 4 };
+    const c = console({ ...idle, ends: { terminals: 2, forwards: 1 } }, () => ({ status: 200, body: downloading }));
     mountApp('/settings/infos');
     await waitFor(() => {
       expect(banner()?.textContent).toContain('Update available');
     });
     expect(banner()?.textContent).toContain('0.1.3');
-    fireEvent.click(banner()?.querySelector('[data-update-download]') as Element);
+    const button = banner()?.querySelector<HTMLButtonElement>('[data-update-download]');
+    expect(button?.textContent).toBe('Download and restart');
+    // What the restart ends, before the click.
+    expect(button?.title).toBe('KubeTower 0.1.3\nCloses 2 terminals · 1 forward');
+    expect(banner()?.querySelector('[data-update-ends]')).toBeNull();
+    fireEvent.click(button as Element);
     await waitFor(() => {
-      expect(control()?.getAttribute('data-update-control')).toBe('ready');
+      expect(control()?.getAttribute('data-update-control')).toBe('downloading');
     });
-    expect(c.sent.map((one) => one.path)).toEqual(['/api/settings/update/download']);
-    // What the restart ends, before it is pressed.
-    expect(banner()?.querySelector('[data-update-ends]')?.textContent).toBe('2 terminals · 1 forward');
-
-    fireEvent.click(banner()?.querySelector('[data-update-restart]') as Element);
+    // The server carries on to the install: no second request is the page's.
+    c.now.install = { ...downloading, phase: 'installing' };
     await waitFor(() => {
-      expect(control()?.getAttribute('data-update-control')).toBe('installing');
+      expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
     });
-    expect(c.sent.map((one) => one.path)).toEqual(['/api/settings/update/download', '/api/settings/update/install']);
+    expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/download-and-restart', body: undefined }]);
   });
 
   it('draws each step in place', async () => {
@@ -251,12 +243,13 @@ describe('the banner and its two clicks', () => {
     await waitFor(() => {
       expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/open-folder', body: undefined }]);
     });
-    // The way out (#178): Retry downloads again, and the folder is checked again.
+    // The way out (#178): Retry downloads again, and the folder is checked
+    // again; by hand, as the one click does, on to the restart.
     const retry = banner()?.querySelector<HTMLButtonElement>('[data-update-retry]');
     expect(retry?.textContent).toBe('Retry');
     fireEvent.click(retry as HTMLButtonElement);
     await waitFor(() => {
-      expect(c.sent.map((one) => one.path)).toContain('/api/settings/update/download');
+      expect(c.sent.map((one) => one.path)).toContain('/api/settings/update/download-and-restart');
     });
   });
 
@@ -288,7 +281,7 @@ describe('the banner and its two clicks', () => {
 });
 
 describe('Settings › Infos', () => {
-  it('draws Download beside View release and Check now, and the automatic setting off', async () => {
+  it('draws Download and restart beside View release and Check now, and the automatic switch alone, off', async () => {
     console(idle);
     mountApp('/settings/infos');
     await waitFor(() => {
@@ -302,15 +295,12 @@ describe('Settings › Infos', () => {
     const setting = document.querySelector<HTMLElement>('[data-install-updates]');
     expect(setting?.dataset['installUpdates']).toBe('off');
     expect(screen.getByRole('switch', { name: 'Install updates automatically' }).getAttribute('aria-checked')).toBe('false');
-    // Off, when it would install is drawn and not offered.
-    const choices = [...(setting?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])];
-    expect(choices.map((one) => [one.textContent, one.getAttribute('aria-checked'), one.disabled])).toEqual([
-      ['On quit', 'true', true],
-      ['At once', 'false', true],
-    ]);
+    // The switch alone (#290): no choice of when it installs.
+    expect(setting?.querySelectorAll('button, [role="radio"], [role="radiogroup"]').length).toBe(1);
+    expect(setting?.textContent).toBe('Install updates automatically');
   });
 
-  it('turns automatic on, then picks At once: the banner and Download go, the check stays', async () => {
+  it('turns automatic on: the banner and Download and restart go, the check stays', async () => {
     let hold = false;
     let release: () => void = () => undefined;
     const c = console(idle, (_m, _p, body) => {
@@ -342,18 +332,7 @@ describe('Settings › Infos', () => {
     expect(document.activeElement).toBe(toggle);
     expect(document.querySelector('[data-update-download]')).toBeNull();
     expect(document.querySelector('[data-update-check] button')?.textContent).toBe('Check now');
-    const now = document.querySelector<HTMLButtonElement>('[data-install-when="now"]');
-    await waitFor(() => {
-      expect(now?.disabled).toBe(false);
-    });
-    fireEvent.click(now as Element);
-    await waitFor(() => {
-      expect(document.querySelector('[data-install-when="now"]')?.getAttribute('aria-checked')).toBe('true');
-    });
-    expect(c.sent).toEqual([
-      { method: 'PUT', path: '/api/settings/update', body: { enabled: true } },
-      { method: 'PUT', path: '/api/settings/update', body: { enabled: true, when: 'now' } },
-    ]);
+    expect(c.sent).toEqual([{ method: 'PUT', path: '/api/settings/update', body: { enabled: true } }]);
   });
 
   it('draws no setting where nothing installs', async () => {
@@ -461,7 +440,7 @@ describe('one request at a time', () => {
     });
   });
 
-  it('disables Restart to update while it is asked', async () => {
+  it('disables Restart now while it is asked', async () => {
     const ready: UpdateInstall = { ...idle, phase: 'ready', version: '0.1.3' };
     console(ready, () => new Promise(() => undefined));
     mountApp('/settings/general');
@@ -577,7 +556,7 @@ describe('the install timeout', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       // After the timeout the console says it is ready again, read on
-      // Retry; the next Restart to update is a new install.
+      // Retry; the next Restart now is a new install.
       const c = console(installing, () => ({ status: 200, body: installing }));
       mountApp('/settings/general');
       await waitFor(() => {
@@ -627,7 +606,7 @@ describe('the install timeout, once the console answers', () => {
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
       });
-      // On, then off again: by hand, Restart to update is in the banner.
+      // On, then off again: by hand, Restart now is in the banner.
       const box = switchOf;
       fireEvent.click(box() as Element);
       await waitFor(() => {
@@ -749,7 +728,9 @@ describe('the update through Check now (#96)', () => {
   it('keeps Install across download, ready, install, Check now and install again', async () => {
     let checks = 0;
     const c = console({ ...idle, installation: 'windows-setup' }, (_method, path) => {
-      if (path === '/api/settings/update/download') {
+      // An install that did not go through lands ready, as the server's
+      // backToReady does.
+      if (path === '/api/settings/update/download-and-restart') {
         return { status: 200, body: { ...ready, phase: 'downloading' }, now: ready };
       }
       if (path === '/api/settings/update/install') {
@@ -766,14 +747,14 @@ describe('the update through Check now (#96)', () => {
     });
     mountApp('/settings/infos');
 
-    // idle: Download, on its own line, the setting beside the check.
+    // idle: Download and restart, on its own line, the setting beside the check.
     await waitFor(() => {
       expect(action()?.querySelector('[data-update-download]') ?? null).not.toBeNull();
     });
     expect(switchOf()).not.toBeNull();
     fireEvent.click(action()?.querySelector('[data-update-download]') as Element);
 
-    // downloading, then ready: Restart to update.
+    // downloading, then ready: Restart now.
     await waitFor(() => {
       expect(action()?.querySelector('[data-update-restart]') ?? null).not.toBeNull();
     });
@@ -818,51 +799,67 @@ describe('the update through Check now (#96)', () => {
     await waitFor(() => {
       expect(c.sent.filter((s) => s.path === '/api/settings/update/install')).toHaveLength(2);
     });
-    expect(c.sent.filter((s) => s.path === '/api/settings/update/download')).toHaveLength(1);
+    expect(c.sent.filter((s) => s.path === '/api/settings/update/download-and-restart')).toHaveLength(1);
   });
 });
 
-describe('automatic updates (#122)', () => {
+describe('automatic updates (#122, #290)', () => {
   const ready: UpdateInstall = { ...idle, phase: 'ready', enabled: true, version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage' };
   const infosControl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-action] [data-update-control]');
 
-  it('on quit: ready and On quit, Restart now beside them, and no banner or badge', async () => {
-    console({ ...ready, ends: { terminals: 2, forwards: 0 } });
+  it('ready: the banner says Ready and the version, with one Restart now that names what it closes', async () => {
+    const c = console({ ...ready, ends: { terminals: 2, forwards: 1 } });
     mountApp('/settings/infos');
     await waitFor(() => {
-      expect(infosControl()?.querySelector('[data-update-on-quit]')?.textContent).toBe('On quit');
+      expect(control()?.querySelector('[data-update-step="ready"]')?.textContent).toBe('Ready 0.1.3');
     });
-    const restart = infosControl()?.querySelector<HTMLButtonElement>('[data-update-restart]');
-    expect(restart?.textContent).toBe('Restart now');
-    // What it closes, in its tooltip rather than a badge.
-    expect(restart?.title).toBe('Closes 2 terminals');
-    expect(infosControl()?.querySelector('[data-update-ends]')).toBeNull();
-    expect(banner()).toBeNull();
-    expect(document.querySelector('[data-count-badge]')).toBeNull();
-  });
-
-  it('now, with work open: the wait as a badge, in the banner and on the badge', async () => {
-    const c = console({ ...ready, when: 'now', ends: { terminals: 2, forwards: 1 } });
-    mountApp('/settings/infos');
-    await waitFor(() => {
-      expect(control()?.querySelector('[data-update-waits="open"]')?.textContent).toBe('2 terminals · 1 forward');
-    });
-    expect(infosControl()?.querySelector('[data-update-on-quit]')).toBeNull();
+    expect(banner()?.textContent).not.toContain('Update available');
+    const buttons = [...(banner()?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    expect(buttons.map((one) => one.textContent)).toEqual(['Restart now']);
+    expect(buttons[0]?.title).toBe('Closes 2 terminals · 1 forward');
+    expect(banner()?.querySelector('[data-update-ends], [data-update-on-quit]')).toBeNull();
+    expect(infosControl()?.querySelector('[data-update-restart]')?.textContent).toBe('Restart now');
     expect(document.querySelector('a[href^="/settings"] [data-count-badge]')).not.toBeNull();
-    fireEvent.click(control()?.querySelector('[data-update-restart]') as Element);
+    fireEvent.click(buttons[0] as Element);
     await waitFor(() => {
       expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/install', body: undefined }]);
     });
   });
 
-  it('a password: never asked unprompted, Install offered in the banner', async () => {
+  it('ready with nothing open: Restart now, no tooltip to say', async () => {
+    console(ready);
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(banner()?.querySelector('[data-update-restart]')?.textContent).toBe('Restart now');
+    });
+    expect(banner()?.querySelector('[data-update-restart]')?.hasAttribute('title')).toBe(false);
+  });
+
+  it('a password: Restart now in the banner, the password as a badge', async () => {
     console({ ...ready, installation: 'linux-deb', password: true });
     mountApp('/settings/infos');
     await waitFor(() => {
-      expect(control()?.querySelector('[data-update-waits="password"]')?.textContent).toBe('Password');
+      expect(control()?.querySelector('[data-update-password]')?.textContent).toBe('Password');
     });
-    expect(control()?.querySelector('[data-update-restart]')?.textContent).toBe('Install');
-    expect(infosControl()?.querySelector('[data-update-on-quit]')).toBeNull();
+    expect(control()?.querySelector('[data-update-restart]')?.textContent).toBe('Restart now');
+  });
+
+  it('failed on quit: the reason and Retry in the banner, which downloads again', async () => {
+    const c = console({
+      ...idle,
+      enabled: true,
+      phase: 'failed',
+      version: '0.1.3',
+      reason: 'the update handed over at the last quit was not installed; see update-install.log',
+    });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(banner()?.querySelector('[data-update-step="failed"]')?.textContent).toContain('was not installed');
+    });
+    fireEvent.click(banner()?.querySelector('[data-update-retry]') as Element);
+    await waitFor(() => {
+      expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/download', body: undefined }]);
+    });
   });
 
   it('on quit, ready again with a reason: said in the banner', async () => {
