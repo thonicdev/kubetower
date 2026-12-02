@@ -304,7 +304,7 @@ func TestADebugShellThatExitsEndsItsContainer(t *testing.T) {
 	closeIt("exit\n")
 	rt.allEnded(t, stopWindow)
 	// The shell's exec, and no stop after it.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(stopWindow)
 	for time.Now().Before(deadline) && !rig.log.has("debug closed") {
 		time.Sleep(20 * time.Millisecond)
 	}

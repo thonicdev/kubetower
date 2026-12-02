@@ -199,7 +199,7 @@ var notAPersonsRead = map[string]string{
 	// out answers discovery and nothing else (access.DiscoveryOnly), and
 	// extras/boundary_test.go refuses k8s.io/client-go in an extra. What an
 	// extra reads goes through Host's doors: List, reviewed for the person, or
-	// ConfiguredSecret and ConfiguredService, read as the console (consoleReads).
+	// ConfiguredSecret and ConfiguredService, read as the console (consoleActs).
 }
 
 // TestEveryReadAsTheConsoleIsListed: AsConsole is the one way to read with the
@@ -222,10 +222,10 @@ func TestEveryReadAsTheConsoleIsListed(t *testing.T) {
 					if f := calleeOf(pkg.info, call); f != nil && f.FullName() == asConsole {
 						key := pkg.names[i] + " " + funcName(fn)
 						found[key] = true
-						if consoleReads[key] == "" {
+						if consoleActs[key] == "" {
 							t.Errorf("%s: %s reads as the console, which no list here names. A read made "+
 								"as the console is shown to nobody unreviewed only if what it fills is "+
-								"reviewed on the way out; say so in consoleReads", pkg.fset.Position(call.Pos()), key)
+								"reviewed on the way out; say so in consoleActs", pkg.fset.Position(call.Pos()), key)
 						}
 					}
 					return true
@@ -233,15 +233,17 @@ func TestEveryReadAsTheConsoleIsListed(t *testing.T) {
 			}
 		}
 	}
-	for key := range consoleReads {
+	for key := range consoleActs {
 		if !found[key] {
-			t.Errorf("consoleReads lists %q, which no longer calls AsConsole; remove it", key)
+			t.Errorf("consoleActs lists %q, which no longer calls AsConsole; remove it", key)
 		}
 	}
 }
 
-// consoleReads is every function that reads as the console, with its reason.
-var consoleReads = map[string]string{
+// consoleActs is every function that acts as the console, with its reason:
+// reads that fill what each person is then reviewed for, and the one stop
+// below.
+var consoleActs = map[string]string{
 	// The namespace dropdown's hold is shared by every person: filled as the
 	// console, and each person is reviewed for `list namespaces` before they
 	// are shown it (Server.mayListNamespaces).
@@ -295,7 +297,7 @@ var consoleReads = map[string]string{
 // TestEveryHousekeepingWriteIsListed: access.Housekeeping stamps a request
 // nobody was reviewed for, so the transport lets it go. Each use is named here
 // with the reason it cannot be anybody's write, and a new one fails until it is
-// - the same bargain as consoleReads, for the runtime half of the choke point.
+// - the same bargain as consoleActs, for the runtime half of the choke point.
 func TestEveryHousekeepingWriteIsListed(t *testing.T) {
 	found := map[string]bool{}
 	for _, pkg := range loadModule(t) {

@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -69,4 +71,62 @@ func TestADebugContainerEndsWhenItsPersonLosesExec(t *testing.T) {
 		}
 		t.Errorf("want the person's stop refused and the console's applied on their behalf; records:\n%s", strings.Join(lines, "\n"))
 	}
+}
+
+// failingStop is an exec that fails once sent: the person's stop reached the
+// API server and did not work, which is not a refusal.
+type failingStop struct{ remotecommand.Executor }
+
+func (failingStop) StreamWithContext(context.Context, remotecommand.StreamOptions) error {
+	return errors.New("container not found")
+}
+
+// Only a refusal is made again as the console. A stop that was allowed and
+// failed - a timeout, an exec that did not work - is the person's failure,
+// recorded as such, and the console does not try it with its own rights.
+func TestAStopThatFailsIsNotMadeAgainAsTheConsole(t *testing.T) {
+	sink := &streamSink{}
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, InCluster: true, Audit: audit.New(sink)})
+	rt := newLocalRuntime(t)
+	rig := newDebugRig(t, &debugAPI{onAdd: rt.add, stateOf: rt.state}, gate, false)
+	rig.term.debugDir = t.TempDir()
+	rig.term.debugGrace = 30
+	rig.term.openExec = func(_ *rest.Config, target *url.URL) (remotecommand.Executor, error) {
+		ex := rt.executor(target)
+		if strings.Contains(strings.Join(target.Query()["command"], " "), "kill -KILL") {
+			return failingStop{ex}, nil
+		}
+		return ex, nil
+	}
+	closeIt := openShell(t, rig)
+	closeIt("drop")
+	waitFor(t, func() bool { return rig.log.has("CANNOT STOP") }, "the failed stop was not logged")
+
+	if rig.log.has("made as the console") {
+		t.Errorf("a failed stop was made again as the console: %v", rig.log.lines)
+	}
+	for _, r := range sink.records(t) {
+		if r.Via == audit.Console {
+			t.Errorf("a record of the console acting: %+v", r)
+		}
+	}
+}
+
+// A debug session is counted for Close from the moment it is served, not
+// only while its stop runs: a stop that has not begun when Close's first wait
+// runs out is still waited for.
+func TestADebugSessionIsCountedWhileItIsOpen(t *testing.T) {
+	rig, rt := newLifeRig(t)
+	closeIt := openShell(t, rig)
+	inFlight := func() int {
+		rig.term.debugging.mu.Lock()
+		defer rig.term.debugging.mu.Unlock()
+		return rig.term.debugging.n
+	}
+	if n := inFlight(); n != 1 {
+		t.Fatalf("%d debug sessions counted while one is open, want 1", n)
+	}
+	closeIt("drop")
+	rt.allEnded(t, stopWindow)
+	waitFor(t, func() bool { return inFlight() == 0 }, "the closed debug session is still counted")
 }
