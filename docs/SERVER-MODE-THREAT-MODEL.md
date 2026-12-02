@@ -586,6 +586,10 @@ verb and the same held answers:
   another port of the same host included, is refused too: `same-site` is not
   accepted, since an application the console forwards to 127.0.0.1 shares its
   site.
+  The core's three reveals - a Helm release's values and notes, and one
+  masked value on `/env` - are GETs recorded in the person's audit trail, and
+  meet the same refusal, so a link on another site cannot record a reveal in
+  the person's name.
 - **A hostile extra.** The guard holds honest code to the contract - the
   core's own and an extra's - and turns a mistake into a refusal. It is not a
   boundary against an extra that means harm: one is compiled into this

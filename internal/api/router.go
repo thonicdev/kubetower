@@ -210,14 +210,16 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{namespace}/{name}", a.getNamespacedResource)
 	m.HandleFunc("GET /api/c/{cluster}/helm", a.listHelmReleases)
 	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}", a.getHelmRelease)
-	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/values", a.revealHelmValues)
-	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/notes", a.revealHelmNotes)
+	// The reveals are recorded in the person's audit trail, so a GET another
+	// site started is refused like a write (sameSite): the Lax cookie rides it.
+	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/values", a.sameSite(a.revealHelmValues))
+	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/notes", a.sameSite(a.revealHelmNotes))
 
 	// Panels.
 	m.HandleFunc("GET /api/c/{cluster}/overview", a.getOverview)
 	m.HandleFunc("GET /api/c/{cluster}/metrics", a.getMetricsPanel)
 	m.HandleFunc("GET /api/c/{cluster}/changes", a.getChangesPanel)
-	m.HandleFunc("GET /api/c/{cluster}/env", a.revealEnvValue)
+	m.HandleFunc("GET /api/c/{cluster}/env", a.sameSite(a.revealEnvValue))
 
 	// Edit.
 	m.HandleFunc("GET /api/c/{cluster}/data", a.getDataPanel)
@@ -340,6 +342,36 @@ func (a *API) guard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// sameSite refuses a GET another site started, for a read with an effect: a
+// reveal is recorded in the signed-in person's audit trail, and the session's
+// Lax cookie rides a top-level GET from any page. A foreign Origin is refused,
+// and so is a Sec-Fetch-Site other than same-origin or none. A browser that
+// sends neither header meets nothing here, as with RefuseForged.
+func (a *API) sameSite(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
+			return
+		}
+		if site := foreignSite(r); site != "" {
+			refused(w, ProblemOriginRejected, "a request another site started ("+site+") is not this console's")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// foreignSite is the request's Sec-Fetch-Site when the browser says another
+// site started it, and "" otherwise (same-origin, none, or no header).
+func foreignSite(r *http.Request) string {
+	switch site := r.Header.Get("Sec-Fetch-Site"); site {
+	case "", "same-origin", "none":
+		return ""
+	default:
+		return site
+	}
+}
+
 // RefuseForged holds a route served outside this router, an extension's, to
 // guard's rules, and reports whether it refused: a foreign Origin is refused
 // whatever the method, and any method but GET, HEAD and OPTIONS also needs the
@@ -357,9 +389,7 @@ func RefuseForged(w http.ResponseWriter, r *http.Request) bool {
 		refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 		return true
 	}
-	switch site := r.Header.Get("Sec-Fetch-Site"); site {
-	case "", "same-origin", "none":
-	default:
+	if site := foreignSite(r); site != "" {
 		refused(w, ProblemOriginRejected, "a request another site started ("+site+") is not this console's")
 		return true
 	}

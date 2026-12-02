@@ -831,6 +831,10 @@ export interface paths {
          *       `values` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
+         *     - **Refused when another site started it**: a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+         *       `origin_rejected` and nothing is read or recorded. The session
+         *       cookie rides a top-level GET from any page.
          *     - `Cache-Control: no-store`, as every answer under `/api/`.
          *
          *     `revision` is the one the page was drawn from, and it is required: the
@@ -872,6 +876,10 @@ export interface paths {
          *       `notes` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
+         *     - **Refused when another site started it**: a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+         *       `origin_rejected` and nothing is read or recorded. The session
+         *       cookie rides a top-level GET from any page.
          *     - `Cache-Control: no-store`.
          *
          *     The notes are what Helm rendered, unredacted, as `helm get notes`
@@ -999,6 +1007,10 @@ export interface paths {
          *       object cache never holds the revealed form.
          *     - Revealing is an act with a subject, so in a shared profile it is a line in
          *       the audit log like any other.
+         *     - A request another site started - a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none` - is a 403
+         *       `origin_rejected`, and nothing is read or recorded: the session
+         *       cookie rides a top-level GET from any page.
          *
          *     ## `kind` and `name` are the **source object**, not the workload
          *
@@ -6272,6 +6284,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -6312,6 +6325,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };
