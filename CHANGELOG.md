@@ -15,6 +15,15 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
+  right-click, a long press or Shift+F10 opens it. Disconnect closes what the
+  console holds for the cluster - its clients, its open shells, log follows and
+  tunnels - and sends it nothing until Connect, which reads the kubeconfig
+  again and builds the connection from scratch. Remove takes the tile off the
+  rail and disconnects it; Arrange brings it back, and the kubeconfig is never
+  changed. On the desktop and container profiles; the server profile offers no
+  menu, since a disconnect there would be every person's.
+
 - **Custom columns on any list.** *Add column…* in the Columns menu opens the
   fields of the kind's objects - their types and on how many objects each is
   set, never a value - and draws one as its value, a count, whether it is set

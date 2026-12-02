@@ -31,7 +31,8 @@ import { lastKind, lastOpen, watchViewMemory } from './viewMemory';
 import { useFirstIcons } from './firstIcon';
 import { iconOf } from './iconRecipe';
 import { ClusterIcon } from './ClusterIcon';
-import { arrange, stateBadgeClass, stateSentence } from './clusterState';
+import { arrange, clusterBadgeClass, isDisconnected, stateSentence } from './clusterState';
+import { ClusterMenu, RemoveCluster, useClusterActs } from './ClusterMenu';
 import { ClusterEditor } from './ClusterEditor';
 import { DOWN } from './downCluster';
 import { KindsToggle } from './KindsToggle';
@@ -70,6 +71,10 @@ export function Rail(): ReactNode {
   // the tile itself so the keyboard goes back to it when the editor closes.
   const [editing, setEditing] = useState<{ name: string; top: number; right: number } | null>(null);
   const editedTile = useRef<HTMLElement | null>(null);
+  // The tile whose menu is open, where it was opened, and the tile Remove is
+  // asking about.
+  const [menu, setMenu] = useState<{ name: string; x: number; y: number; from: HTMLElement } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   // Arrange and the bar switcher are both writes. Where the server keeps no
   // preferences neither is drawn, and the rail is the defaults for everybody
   // (`Capabilities.preferences`): several replicas, and the server profile, which
@@ -85,6 +90,18 @@ export function Rail(): ReactNode {
   const capabilities = useCapabilities();
   const decided = !capabilities.isPending;
   const keeps = useKeepsPreferences() && decided;
+  // The connection acts are the local profile's: under the server profile a
+  // disconnect would be every person's, and the routes do not exist there.
+  const connects = decided && capabilities.data !== undefined && capabilities.data.mode !== 'shared';
+  const acts = useClusterActs(connects);
+  const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
+  const menuCluster = menu === null ? undefined : listed.find((one) => one.name === menu.name);
+  const removed = removing === null ? undefined : listed.find((one) => one.name === removing);
+  const edit = (name: string, tile: HTMLElement): void => {
+    const box = tile.getBoundingClientRect();
+    editedTile.current = tile;
+    setEditing({ name, top: box.top, right: box.right });
+  };
 
   const rail = preferences.data?.rail;
   // A cluster with no icon stored is given one drawn at random, and it is
@@ -158,15 +175,17 @@ export function Rail(): ReactNode {
               icons={rail?.nameplates}
               // Only where the nameplate write exists: elsewhere a right-click
               // is the browser's own menu, as it is on any link.
-              onEdit={
-                keeps
-                  ? (name, tile) => {
-                      const box = tile.getBoundingClientRect();
-                      editedTile.current = tile;
-                      setEditing({ name, top: box.top, right: box.right });
+              onEdit={keeps ? edit : undefined}
+              // Where there is nothing to offer, a right-click is the
+              // browser's own menu, as it is on any link.
+              onMenu={
+                keeps || connects
+                  ? (name, tile, point) => {
+                      setMenu({ name, x: point.x, y: point.y, from: tile });
                     }
                   : undefined
               }
+              busy={acts.busy}
             />
           )}
         </ListView>
@@ -230,6 +249,36 @@ export function Rail(): ReactNode {
       </div>
 
       {arranging && keeps ? <RailArrange onClose={() => setArranging(false)} /> : null}
+      {menu !== null && menuCluster !== undefined ? (
+        <ClusterMenu
+          cluster={menuCluster}
+          at={menu}
+          from={menu.from}
+          connects={connects}
+          keeps={keeps}
+          onEdit={() => {
+            edit(menu.name, menu.from);
+          }}
+          onAct={(act) => {
+            acts.act(menuCluster, act);
+          }}
+          onRemove={() => {
+            setRemoving(menu.name);
+          }}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      ) : null}
+      {removed !== undefined && keeps ? (
+        <RemoveCluster
+          cluster={removed}
+          onRemove={() => acts.remove(removed)}
+          onClose={() => {
+            setRemoving(null);
+          }}
+        />
+      ) : null}
       {editing !== null && keeps ? (
         <EditorFor
           name={editing.name}
@@ -346,6 +395,8 @@ function Tiles({
   clusters,
   bar,
   onEdit,
+  onMenu,
+  busy,
   icons,
 }: {
   clusters: readonly Cluster[];
@@ -353,6 +404,10 @@ function Tiles({
   icons?: Readonly<Record<string, { icon?: string }>> | undefined;
   /** Opens the nameplate editor for a tile; absent where nothing is kept. */
   onEdit?: ((name: string, tile: HTMLElement) => void) | undefined;
+  /** Opens the tile's menu; absent where it would offer nothing. */
+  onMenu?: MenuOpener | undefined;
+  /** The cluster whose connection act is running. */
+  busy?: string | undefined;
   /** The hotbar on screen. `undefined` while preferences are still in flight,
    *  which is the one case that still stacks - and it stacks rather than drawing
    *  an empty rail, because an empty rail reads as "no clusters". */
@@ -428,6 +483,8 @@ function Tiles({
           <Tile
             cluster={cluster}
             onEdit={onEdit}
+            onMenu={onMenu}
+            busy={busy === cluster.name}
             icon={icons?.[cluster.name]?.icon}
             settings={onExtra ? { chosen } : undefined}
           />
@@ -444,9 +501,41 @@ function barHeading(bar: number | undefined): string {
   return bar === undefined ? 'On no bar' : `Bar ${String(bar)}`;
 }
 
+/**
+ * Swallows the click that ends a long press, wherever it lands. The menu opens
+ * under the finger, so without this lifting it chose the item there - a
+ * Disconnect nobody asked for - or followed the tile's link. Dropped unused
+ * after a second, so a press whose click never comes does not eat a later one.
+ */
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    done();
+  };
+  const timer = setTimeout(() => {
+    done();
+  }, 1_000);
+  const done = (): void => {
+    clearTimeout(timer);
+    document.removeEventListener('click', swallow, true);
+  };
+  document.addEventListener('click', swallow, true);
+}
+
+/** Opens a tile's menu at a point. */
+type MenuOpener = (name: string, tile: HTMLElement, point: { x: number; y: number }) => void;
+
+/** How long a press on a touch screen is held before it opens the menu. */
+const LONG_PRESS_MS = 500;
+/** How far a press may move and still be a press rather than a scroll. */
+const LONG_PRESS_SLOP = 10;
+
 function Tile({
   cluster,
   onEdit,
+  onMenu,
+  busy = false,
   icon,
   settings,
 }: {
@@ -455,6 +544,9 @@ function Tile({
    *  (`chosen` is the one shown) instead of going to the cluster's page. */
   settings?: { chosen: string | undefined } | undefined;
   onEdit?: ((name: string, tile: HTMLElement) => void) | undefined;
+  onMenu?: MenuOpener | undefined;
+  /** A connection act on this cluster is running. */
+  busy?: boolean;
   /** The stored icon recipe, if any. Without one the tile
    *  is the cluster's default icon, on its color. */
   icon?: string | undefined;
@@ -552,6 +644,26 @@ function Tile({
   const intent = useIntentPrefetch(href);
   const chosenHere = settings !== undefined && settings.chosen === cluster.name;
   const described = useId();
+  const off = isDisconnected(cluster);
+  // A long press on a touch screen opens the menu, which iOS does not raise
+  // as a context menu.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const endPress = (): void => {
+    if (press.current !== null) clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  useEffect(() => endPress, []);
+  const openMenu = (tile: HTMLElement, x: number, y: number): void => {
+    if (onMenu === undefined) return;
+    // From the keyboard (the menu key, Shift+F10) the event carries no point:
+    // the menu opens at the tile's corner.
+    if (x === 0 && y === 0) {
+      const box = tile.getBoundingClientRect();
+      onMenu(cluster.name, tile, { x: box.right, y: box.top });
+      return;
+    }
+    onMenu(cluster.name, tile, { x, y });
+  };
 
   return (
     <TileLink
@@ -577,6 +689,8 @@ function Tile({
       */
       aria-label={tileName(cluster)}
       aria-describedby={described}
+      aria-busy={busy ? true : undefined}
+      data-disconnected={off ? '' : undefined}
       title={cluster.label}
       data-cluster={cluster.name}
       data-state={cluster.state}
@@ -595,13 +709,42 @@ function Tile({
             }
       }
       onContextMenu={
-        onEdit === undefined
+        onMenu === undefined
           ? undefined
           : (event) => {
               event.preventDefault();
-              onEdit(cluster.name, event.currentTarget);
+              endPress();
+              openMenu(event.currentTarget, event.clientX, event.clientY);
             }
       }
+      onPointerDown={
+        onMenu === undefined
+          ? undefined
+          : (event) => {
+              if (event.pointerType === 'mouse') return;
+              const tile = event.currentTarget;
+              const { clientX: x, clientY: y } = event;
+              endPress();
+              press.current = {
+                x,
+                y,
+                timer: setTimeout(() => {
+                  press.current = null;
+                  swallowNextClick();
+                  openMenu(tile, x, y);
+                }, LONG_PRESS_MS),
+              };
+            }
+      }
+      onPointerMove={(event) => {
+        const at = press.current;
+        if (at === null) return;
+        if (Math.abs(event.clientX - at.x) > LONG_PRESS_SLOP || Math.abs(event.clientY - at.y) > LONG_PRESS_SLOP) {
+          endPress();
+        }
+      }}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
       /*
         A square, 36px: the rail is 56px with an 8px gutter each side, which
         leaves 39px of room, and 36 leaves the active ring its offset without
@@ -620,7 +763,11 @@ function Tile({
     >
       {/* The icon, and no initials: they are in the tile's accessible name
           (`tileName`) and nowhere on its face. */}
-      <ClusterIcon recipe={recipe} frame="absolute inset-0 overflow-hidden rounded-lg" fallback={null} />
+      <ClusterIcon
+        recipe={recipe}
+        frame={`absolute inset-0 overflow-hidden rounded-lg ${off ? 'opacity-40 grayscale' : ''}`}
+        fallback={null}
+      />
       {/* The state, as a badge in the corner. Its color is
           the dot's, so the rail, the cluster list and the header say one state
           one way, and its shape is the state's kind (`stateBadgeClass()`), so it
@@ -632,10 +779,12 @@ function Tile({
       <span
         aria-hidden="true"
         data-badge={cluster.state}
-        className={`absolute -right-0.5 -bottom-0.5 ring-2 ring-panel ${stateBadgeClass(cluster.state)}`}
+        className={`absolute -right-0.5 -bottom-0.5 ring-2 ring-panel ${clusterBadgeClass(cluster)} ${busy ? 'animate-pulse' : ''}`}
       />
       <span id={described} className="sr-only">
-        {onEdit === undefined ? stateSentence(cluster) : `${stateSentence(cluster)}. ${EDIT_HINT}`}
+        {onMenu === undefined
+          ? stateSentence(cluster)
+          : `${stateSentence(cluster)}. ${onEdit === undefined ? MENU_HINT : `${MENU_HINT} ${EDIT_HINT}`}`}
       </span>
     </TileLink>
   );
@@ -663,7 +812,9 @@ function TileLink({
 }
 
 /** How the nameplate editor is reached from a tile, said where the tile is. */
-const EDIT_HINT = 'Right-click, F2 or Shift+F10 to change its color and icon.';
+const EDIT_HINT = 'F2 to change its color and icon.';
+/** How the tile's menu is reached. */
+const MENU_HINT = 'Right-click, a long press or Shift+F10 for its menu.';
 
 /** The tile's accessible name: the whole cluster name, then the initials the
  *  tile shows - unless they are the name already. */

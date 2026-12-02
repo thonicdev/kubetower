@@ -1,0 +1,228 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+import { queryKeys, setClusterConnection, setRailHide, type Cluster } from '../api';
+import { btnDanger, btnSecondary } from '../components/buttons';
+import { Dialog } from '../components/Dialog';
+import { KeyLayer } from '../keyboard/layers';
+import { MenuPanel, OverflowMenuItem, OverflowMenuSeparator } from '../components/OverflowMenu';
+import { announce } from './announce';
+import { connectionActs } from './clusterState';
+
+/** What the rail's menu asks of a cluster's connection. */
+export type ConnectionAct = 'disconnect' | 'connect' | 'reconnect';
+
+export interface ClusterMenuProps {
+  cluster: Cluster;
+  /** Where it was opened: the pointer, or the tile's corner from the keyboard. */
+  at: { x: number; y: number };
+  /** The tile, which takes the focus back when the menu closes. */
+  from: HTMLElement;
+  /** The connection acts are offered (the local profile). */
+  connects: boolean;
+  /** The preference writes are offered (Change, Remove). */
+  keeps: boolean;
+  /** Opens the nameplate editor on this tile. */
+  onEdit: () => void;
+  onAct: (act: ConnectionAct) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}
+
+const ACT_LABEL: Readonly<Record<ConnectionAct, string>> = {
+  disconnect: 'Disconnect',
+  connect: 'Connect',
+  reconnect: 'Reconnect',
+};
+
+const ACT_TITLE: Readonly<Record<ConnectionAct, string>> = {
+  disconnect: 'Close every connection to this cluster; nothing reconnects on its own',
+  connect: 'Open a fresh connection, with the kubeconfig read again',
+  reconnect: 'Disconnect, then connect from scratch',
+};
+
+/**
+ * A rail tile's menu: a right-click, a long press, the menu key or Shift+F10
+ * on the tile.
+ *
+ * What it holds depends on what this console offers. **The connection acts**
+ * (Disconnect, Connect, Reconnect) are the local profile's: under the server
+ * profile they would cut every person's connection, and the routes do not
+ * exist there. **Change and Remove** are preference writes, offered where the
+ * server keeps preferences. Of the connection acts, only those that would
+ * change something are drawn (`connectionActs`).
+ *
+ * **Remove** hides the tile (the preferences' own Hide, which Arrange's Reveal
+ * undoes) and, on the local profile, disconnects the cluster. The kubeconfig is
+ * never touched. It asks first, in the page.
+ *
+ * The menu is `MenuPanel`, drawn at the point it was opened from, so its keys,
+ * scrim and Escape are the list row menu's.
+ */
+export function ClusterMenu({
+  cluster,
+  at,
+  from,
+  connects,
+  keeps,
+  onEdit,
+  onAct,
+  onRemove,
+  onClose,
+}: ClusterMenuProps): ReactNode {
+  const panel = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: at.x, top: at.y });
+  useLayoutEffect(() => {
+    const box = panel.current?.getBoundingClientRect();
+    if (box === undefined) return;
+    const room = 8;
+    const fit = (point: number, size: number, window: number): number => {
+      const flipped = point + size + room > window ? point - size : point;
+      return Math.min(Math.max(room, flipped), Math.max(room, window - size - room));
+    };
+    const left = fit(at.x, box.width, window.innerWidth);
+    const top = fit(at.y, box.height, window.innerHeight);
+    setPlace((was) => (was.left === left && was.top === top ? was : { left, top }));
+  }, [at.x, at.y]);
+
+  const close = (): void => {
+    onClose();
+    from.focus();
+  };
+  const acts = connectionActs(cluster);
+  const offered = (['disconnect', 'connect', 'reconnect'] as const).filter((act) => connects && acts[act]);
+
+  return (
+    <MenuPanel
+      label={`${cluster.label} menu`}
+      close={close}
+      onDismiss={onClose}
+      panelRef={panel}
+      style={{ left: place.left, top: place.top }}
+      className="fixed max-w-72"
+    >
+      <p className="truncate px-1.5 py-1 text-2xs text-muted" title={cluster.name}>
+        {cluster.label}
+      </p>
+      {offered.map((act) => (
+        <OverflowMenuItem
+          key={act}
+          label={ACT_LABEL[act]}
+          title={ACT_TITLE[act]}
+          onSelect={() => {
+            onAct(act);
+          }}
+        />
+      ))}
+      {keeps ? (
+        <>
+          {offered.length > 0 ? <OverflowMenuSeparator /> : null}
+          <OverflowMenuItem label="Change color and icon" onSelect={onEdit} />
+          <OverflowMenuItem
+            label="Remove"
+            title="Take it off the rail; Arrange brings it back. The kubeconfig is not changed"
+            destructive
+            onSelect={onRemove}
+          />
+        </>
+      ) : null}
+    </MenuPanel>
+  );
+}
+
+/**
+ * The connection acts and Remove, as mutations: each answers the cluster's
+ * entry, and the list, the menu and the overview are read again once it has.
+ */
+export function useClusterActs(connects: boolean): {
+  act: (cluster: Cluster, act: ConnectionAct) => void;
+  remove: (cluster: Cluster) => Promise<void>;
+  busy: string | undefined;
+} {
+  const client = useQueryClient();
+  const refresh = (name: string): Promise<unknown> =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.clusters }),
+      client.invalidateQueries({ queryKey: queryKeys.nav(name) }),
+      client.invalidateQueries({ queryKey: ['overview', name] }),
+    ]);
+  const connection = useMutation({
+    mutationFn: async ({ cluster, act }: { cluster: Cluster; act: ConnectionAct }) => {
+      const answer = await setClusterConnection(cluster.name, act);
+      return { cluster, act, answer };
+    },
+    onSuccess: ({ cluster, act }) => {
+      announce(`${cluster.label} ${act === 'disconnect' ? 'disconnected' : 'connected'}.`);
+    },
+    onError: (error, { cluster }) => {
+      announce(`${cluster.label}: ${error.message}`);
+    },
+    onSettled: (_data, _error, { cluster }) => refresh(cluster.name),
+  });
+  return {
+    act: (cluster, act) => {
+      if (connection.isPending) return;
+      connection.mutate({ cluster, act });
+    },
+    remove: async (cluster) => {
+      await setRailHide(cluster.name);
+      if (connects) await setClusterConnection(cluster.name, 'disconnect');
+      await Promise.all([client.invalidateQueries({ queryKey: queryKeys.preferences }), refresh(cluster.name)]);
+      announce(`${cluster.label} removed from the rail.`);
+    },
+    busy: connection.isPending ? connection.variables.cluster.name : undefined,
+  };
+}
+
+/** Remove's question, in the page: the cluster's name, and the two answers. */
+export function RemoveCluster({
+  cluster,
+  onRemove,
+  onClose,
+}: {
+  cluster: Cluster;
+  onRemove: () => Promise<void>;
+  onClose: () => void;
+}): ReactNode {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const [removing, setRemoving] = useState(false);
+  return (
+    // On the dialog layer: it is raised from the rail, over the page, and the
+    // menu that asked for it has already closed.
+    <Dialog
+      title={`Remove ${cluster.label}?`}
+      onClose={onClose}
+      layer={KeyLayer.Dialog}
+      tone="danger"
+      showClose={false}
+    >
+      {failed === undefined ? null : (
+        <p role="status" className="text-xs text-bad">
+          {failed}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" className={btnSecondary} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={btnDanger}
+          disabled={removing}
+          aria-busy={removing}
+          title="The kubeconfig is not changed; Arrange brings it back"
+          onClick={() => {
+            setRemoving(true);
+            setFailed(undefined);
+            onRemove().then(onClose, (error: unknown) => {
+              setRemoving(false);
+              setFailed(error instanceof Error ? error.message : String(error));
+            });
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    </Dialog>
+  );
+}

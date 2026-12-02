@@ -149,6 +149,38 @@ export function stateBadgeClass(state: State): string {
   return BADGE[state];
 }
 
+/** The reason code of a cluster the operator disconnected from the rail. */
+export const DISCONNECTED = 'cluster_disconnected';
+
+/** Whether the operator disconnected this cluster: `unreachable` on the wire,
+ *  but nothing was asked, so it is drawn apart from a cluster that is down. */
+export function isDisconnected(cluster: Pick<Cluster, 'reason'>): boolean {
+  return cluster.reason?.code === DISCONNECTED;
+}
+
+/** A disconnected tile's badge: a gray ring, hollow as `pending`'s and in
+ *  the muted gray of nothing being asked, never the red diamond of a cluster
+ *  that is down. */
+const DISCONNECTED_BADGE = 'size-2.5 rounded-full border-2 border-muted bg-panel';
+
+/** The tile's badge, disconnected included. */
+export function clusterBadgeClass(cluster: Cluster): string {
+  return isDisconnected(cluster) ? DISCONNECTED_BADGE : BADGE[cluster.state];
+}
+
+/** What the rail's menu offers on a cluster: only what would change
+ *  something. Connect from disconnected or from a failure, Disconnect from
+ *  anything but disconnected, Reconnect always. */
+export function connectionActs(cluster: Cluster): { disconnect: boolean; connect: boolean; reconnect: boolean } {
+  const off = isDisconnected(cluster);
+  const failed =
+    cluster.state === 'unreachable' ||
+    cluster.state === 'unreadable' ||
+    cluster.state === 'absent' ||
+    cluster.state === 'forbidden';
+  return { disconnect: !off, connect: off || failed, reconnect: true };
+}
+
 export function stateWord(state: State): string {
   return WORDS[state];
 }
@@ -160,6 +192,7 @@ export function stateWord(state: State): string {
  *  It is the rail tile's accessible *description* (its name is the cluster's
  *  name alone, and so is its tooltip). */
 export function stateSentence(cluster: Cluster): string {
+  if (isDisconnected(cluster)) return 'disconnected';
   const word = stateWord(cluster.state);
   return cluster.reason === undefined ? word : `${word}: ${cluster.reason.message}`;
 }
