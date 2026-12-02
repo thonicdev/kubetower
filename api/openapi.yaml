@@ -1543,6 +1543,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/helm/{namespace}/{name}/notes:
@@ -1567,6 +1568,14 @@ paths:
           `notes` - the attempt before the read and the outcome after -
           and a `reveal:` line in the process log. Under the server profile a
           reveal whose attempt cannot be recorded is refused.
+        - **Refused when another site started it**: a foreign `Origin`, or a
+          `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+          `origin_rejected` and nothing is read or recorded. The session
+          cookie rides a top-level GET from any page.
+        - **Refused when another site started it**: a foreign `Origin`, or a
+          `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+          `origin_rejected` and nothing is read or recorded. The session
+          cookie rides a top-level GET from any page.
         - `Cache-Control: no-store`.
 
         The notes are what Helm rendered, unredacted, as `helm get notes`
@@ -1598,6 +1607,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   # -------------------------------------------------------------------------
@@ -1755,6 +1765,10 @@ paths:
           object cache never holds the revealed form.
         - Revealing is an act with a subject, so in a shared profile it is a line in
           the audit log like any other.
+        - A request another site started - a foreign `Origin`, or a
+          `Sec-Fetch-Site` other than `same-origin` or `none` - is a 403
+          `origin_rejected`, and nothing is read or recorded: the session
+          cookie rides a top-level GET from any page.
 
         ## `kind` and `name` are the **source object**, not the workload
 

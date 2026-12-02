@@ -31,6 +31,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A reveal is refused when another site started it.** A Helm release's
+  values and notes, and a masked value, are recorded in the person's audit
+  trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
+  other than `same-origin` or `none` is now refused before anything is read
+  or recorded.
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
   connection moves to pgx 5.9.2 (GHSA-j88v-2chj-qfwx), and the web build's
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
