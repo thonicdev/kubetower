@@ -48,6 +48,13 @@ func hiddenIn(t *testing.T, server *Server, name string) bool {
 // file, byte for byte and untouched, after it, after a restart and after the
 // cluster is shown again; the removal survives the restart, and Reveal brings
 // the tile back.
+//
+// It calls what the menu's two routes run (`POST /api/preferences/rail/hide`
+// and `POST /api/c/{cluster}/disconnect` reach SetRailHidden and Connection),
+// not the routes themselves. It holds Remove and Reveal only: Connect builds a
+// client, and client-go may write a refreshed token back to the kubeconfig
+// for a user whose credentials refresh themselves, which is client-go's and
+// is tested with Connect, not here.
 func TestRemovingAClusterLeavesTheKubeconfigByteIdentical(t *testing.T) {
 	dir := t.TempDir()
 	kubeconfig := filepath.Join(dir, "config")
