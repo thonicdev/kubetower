@@ -100,7 +100,23 @@ function podPage(containers: unknown[], extra: Record<string, unknown> = { debug
 
 const PREVIEW = '/api/c/prod/debug/preview';
 
-function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities()): void {
+function plan(expiresAt = '2999-01-01T00:00:00Z'): StubRoutes[string] {
+  return {
+    body: {
+      token: 'plan-debug-1',
+      expiresAt,
+      channel: '/api/c/prod/ws/debug',
+      sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
+      facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
+    },
+  };
+}
+
+function stub(
+  page: StubRoutes[string],
+  able: StubRoutes[string] = capabilities(),
+  preview: StubRoutes[string] = plan(),
+): void {
   stubFetch({
     '/api/session': {
       body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' },
@@ -109,15 +125,7 @@ function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities(
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
     '/api/capabilities': able,
     [POD]: page,
-    [PREVIEW]: {
-      body: {
-        token: 'plan-debug-1',
-        expiresAt: '2999-01-01T00:00:00Z',
-        channel: '/api/c/prod/ws/debug',
-        sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
-        facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
-      },
-    },
+    [PREVIEW]: preview,
   });
   const stubbed = globalThis.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -362,5 +370,74 @@ describe('the page decides whether Debug is offered', () => {
     });
     expect(document.querySelector('button[data-debug-entry]')).toBeNull();
     expect(document.querySelector('button[aria-label="Shell menu"]')).toBeNull();
+  });
+});
+
+describe('the plan a Start asks for', () => {
+  /** Opens the debug form on the container with no shell, and presses Start. */
+  async function start(): Promise<void> {
+    await ready();
+    await waitFor(() => {
+      expect(debugButton()).not.toBeNull();
+    });
+    fireEvent.click(debugButton() as HTMLButtonElement);
+    press(form(), 'Start');
+  }
+
+  function dialogButton(name: string): HTMLButtonElement | undefined {
+    return [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (one) => one.textContent?.trim() === name,
+    );
+  }
+
+  it('asks again on a second Start after a refused preview', async () => {
+    stub(podPage([DISTROLESS]), capabilities(), {
+      status: 403,
+      contentType: 'application/problem+json',
+      body: { status: 403, title: 'Forbidden', code: 'verb_denied', detail: 'not allowed to add a debug container' },
+    });
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(previews).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('not allowed to add a debug container');
+    });
+    // The form closed with the Start; open it again and press Start once more.
+    if (document.querySelector('[data-debug-form]') === null) fireEvent.click(debugButton() as HTMLButtonElement);
+    press(form(), 'Start');
+    await waitFor(() => {
+      expect(previews).toHaveLength(2);
+    });
+  });
+
+  it('opens no socket on Cancel', async () => {
+    stub(podPage([DISTROLESS]));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(dialogButton('Cancel')).toBeDefined();
+    });
+    fireEvent.click(dialogButton('Cancel') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+    expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+  });
+
+  it('asks for a fresh plan, and opens no tab, once the plan has expired', async () => {
+    stub(podPage([DISTROLESS]), capabilities(), plan('2000-01-01T00:00:00Z'));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(dialogButton('Ask again')).toBeDefined();
+    });
+    expect(dialogButton('Apply')).toBeUndefined();
+    fireEvent.click(dialogButton('Ask again') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(previews).toHaveLength(2);
+    });
+    expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
   });
 });

@@ -1171,3 +1171,50 @@ describe('what the owner draws of the plan', () => {
     cleanup();
   });
 });
+
+describe('a plan that expires while the dialog is open', () => {
+  function drawRenewable(plan: ConfirmationPlan, onRenew?: () => void): { box: HTMLElement; apply: ReturnType<typeof vi.fn> } {
+    const apply = vi.fn();
+    render(
+      <KeyboardStack>
+        <PlanDialog
+          title="Open a shell on worker-3?"
+          plan={plan}
+          pending={false}
+          error={null}
+          onCancel={vi.fn()}
+          onApply={apply}
+          onRenew={onRenew}
+        />
+      </KeyboardStack>,
+    );
+    const box = document.querySelector('[role="dialog"]');
+    if (!(box instanceof HTMLElement)) throw new Error('no dialog');
+    return { box, apply };
+  }
+
+  it('asks again rather than applying, once its expiry has passed', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
+    try {
+      const renew = vi.fn();
+      const { box, apply } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z' }, renew);
+      expect(commit(box).textContent).toBe('Delete this pod');
+      act(() => {
+        vi.advanceTimersByTime(2 * 60 * 1000);
+      });
+      expect(commit(box).textContent).toBe('Ask again');
+      fireEvent.click(commit(box));
+      expect(renew).toHaveBeenCalledTimes(1);
+      expect(apply).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  it('keeps its own button where the owner cannot ask again', () => {
+    const { box } = drawRenewable({ ...podRestart(), expiresAt: '2000-01-01T00:00:00Z' });
+    expect(commit(box).textContent).toBe('Delete this pod');
+    cleanup();
+  });
+});

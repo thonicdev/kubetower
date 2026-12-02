@@ -57,6 +57,14 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A debug container ends with its session, even when its person has just
+  lost exec.** The console's stop of a debug container, refused to a person
+  whose access was taken away mid-session, is now made as the console on
+  their behalf and recorded so, instead of leaving the container running in
+  the pod. Shutting down waits for the debug sessions alone, a stop that
+  starts late included, and no longer for a stuck terminal beside them. A
+  debug or node-shell confirmation left open past its plan's two minutes
+  offers *Ask again* instead of opening a tab that cannot connect.
 - **A reveal is refused when another site started it.** A Helm release's
   values and notes, and a masked value, are recorded in the person's audit
   trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`

@@ -222,6 +222,7 @@ export function PlanDialog({
   onCancel,
   onApply,
   onAlternative,
+  onRenew,
   children,
 }: {
   title: string;
@@ -236,6 +237,10 @@ export function PlanDialog({
   /** `force` is the "Force delete" box, ticked; only ever true on a plan that
    *  says `forceable`. */
   onApply: (confirmed?: string, force?: boolean) => void;
+  /** Ask for a fresh plan in place of this one. Given, the dialog watches the
+   *  plan's `expiresAt`: once it has passed, the commit control reads "Ask
+   *  again" and calls this instead, so nothing is opened on a spent plan. */
+  onRenew?: (() => void) | undefined;
   /** Preview the plan `facts.alternative` offers. */
   onAlternative?: (request: NonNullable<ConfirmationPlan['facts']['alternative']>['request']) => void;
   /** What the owner draws of the plan's own subject - an install's chart and
@@ -274,6 +279,19 @@ export function PlanDialog({
     const timer = setTimeout(() => setHeld(false), PIN_CHANGED_HOLD_MS);
     return () => clearTimeout(timer);
   }, [held, drawnPin]);
+
+  // The token of a plan whose `expiresAt` has passed, when the owner can ask
+  // for a fresh one. Keyed on the token, so a fresh plan is live again.
+  const [expiredToken, setExpiredToken] = useState<string | undefined>(undefined);
+  const renewable = onRenew !== undefined;
+  useEffect(() => {
+    if (!renewable) return undefined;
+    const left = Date.parse(plan.expiresAt) - Date.now();
+    if (Number.isNaN(left)) return undefined;
+    const timer = setTimeout(() => setExpiredToken(plan.token), Math.max(left, 0));
+    return () => clearTimeout(timer);
+  }, [renewable, plan.expiresAt, plan.token]);
+  const expired = renewable && expiredToken === plan.token;
 
   const expected = gesture?.expected ?? '';
   // Whether the sentence is the server's one line about this object; see "One
@@ -444,14 +462,17 @@ export function PlanDialog({
             // dialog's own chrome: `Dialog` draws a Close in its header, so
             // "the button that is not Cancel" is two buttons.
             data-commit=""
-            disabled={pending || held || !satisfied}
-            onClick={() =>
-              onApply(gesture === undefined || gesture.kind === 'acknowledge' ? undefined : typed, force)
-            }
+            disabled={pending || (!expired && (held || !satisfied))}
+            onClick={() => {
+              if (expired) onRenew?.();
+              else onApply(gesture === undefined || gesture.kind === 'acknowledge' ? undefined : typed, force);
+            }}
             title={
               pending
                 ? undefined
-                : held
+                : expired
+                  ? 'This plan expired'
+                  : held
                   ? 'The plan just changed: read it before confirming'
                   : satisfied
                     ? undefined
@@ -463,7 +484,7 @@ export function PlanDialog({
           >
             {/* The server's word. Never a word composed here, and **never
                 `facts.verb`**, which is the wire slug - see the header. */}
-            {pending ? 'Working…' : (facts.button ?? 'Apply')}
+            {pending ? 'Working…' : expired ? 'Ask again' : (facts.button ?? 'Apply')}
           </button>
           <button
             type="button"
