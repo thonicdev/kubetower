@@ -11,6 +11,7 @@ package terminal
 import (
 	"context"
 	"fmt"
+	"github.com/thonicdev/kubetower/safego"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/access"
@@ -34,6 +35,23 @@ const recheckEvery = access.TTL / 4
 // person and no bound.
 const IdleExecBound = 30 * time.Minute
 
+// disconnectedFarewell is what a shell says when its cluster is disconnected.
+const disconnectedFarewell = "the cluster was disconnected, so this shell was closed; connect it again from the rail to open one"
+
+// endOnDisconnect ends s with that farewell once its cluster is disconnected,
+// for a shell that has no re-check loop (the node shell). It ends with s.
+func (t *Terminal) endOnDisconnect(s *stream, cluster string) {
+	gone := t.clusters.Gone(cluster)
+	safego.Go("terminal: ending a shell on a disconnect", func() error {
+		select {
+		case <-s.closed():
+		case <-gone:
+			s.farewell(stateUnreachable, codeClusterDisconnected, disconnectedFarewell)
+		}
+		return nil
+	}, nil)
+}
+
 // watch asks, every recheckEvery until the stream closes, whether the exec may
 // go on (the sign-in still stands, the review still allows attrs, it has not
 // been idle past Options.IdleExec) and ends it in a framed refusal saying which
@@ -54,12 +72,19 @@ func (t *Terminal) watch(ctx context.Context, s *stream, cluster string, attrs a
 	stands := identity.StandingOf(ctx)
 	idle := t.opts.IdleExec
 
+	gone := t.clusters.Gone(cluster)
+
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	heard, heardAt := s.inputs(), now()
 	for {
 		select {
 		case <-s.closed():
+			return
+		case <-gone:
+			t.logf("%s", identity.Line(ctx, "exec ended on %q %s/%s: the cluster was disconnected",
+				cluster, attrs.Namespace, attrs.Name))
+			s.farewell(stateUnreachable, codeClusterDisconnected, disconnectedFarewell)
 			return
 		case <-ticker.C:
 		}

@@ -138,6 +138,18 @@ func (f fakeClusters) Probe(ctx context.Context, name string) (Cluster, *Failure
 	return Cluster{}, Fail(StateAbsent, CodeNoSuchKind, "no cluster called "+name)
 }
 
+// Connection answers the entry as the act leaves it: disconnected after a
+// disconnect, as List draws it after a connect or a reconnect.
+func (f fakeClusters) Connection(ctx context.Context, name string, act ConnectionAct) (Cluster, *Failure) {
+	entry, fail := f.Probe(ctx, name)
+	if fail != nil || act != ActDisconnect {
+		return entry, fail
+	}
+	off := Because(CodeClusterDisconnected, name+" is disconnected from this console").Retry(false)
+	entry.State, entry.Reason, entry.Remedy, entry.CheckedAt = StateUnreachable, &off, nil, nil
+	return entry, nil
+}
+
 // Nav carries both shapes a menu has, because the members test takes the union
 // across the groups: a complete group with its items, and the deferred heading
 // whose items are somewhere else entirely.

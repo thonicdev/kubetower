@@ -79,6 +79,13 @@ type Manager struct {
 	// announced is which corrections to a context's connection have been
 	// logged, once per context and subject rather than per client.
 	announced map[string]bool
+	// disconnected is the contexts the operator disconnected, each with the
+	// channel Gone handed out and Disconnect closed; gone is the open channel
+	// of each connected context something has asked for; forgetters is what
+	// else holds something per context (connection.go).
+	disconnected map[string]chan struct{}
+	gone         map[string]chan struct{}
+	forgetters   []func(context string)
 }
 
 // clientKey is what a cached client is filed under: the context, and whether it
@@ -396,6 +403,12 @@ func (m *Manager) firstMention(subject, context string) bool {
 func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	key := clientKey{context: context, streaming: streaming}
 
+	// Before the cache: a disconnected context hands out no client, held or
+	// new, so nothing starts a credential plugin for it either.
+	if m.Disconnected(context) {
+		return nil, &DisconnectedError{Context: context}
+	}
+
 	m.mu.RLock()
 	existing, ok := m.clients[key]
 	m.mu.RUnlock()
@@ -515,6 +528,9 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	access.Guard(cfg, context, func(format string, args ...any) {
 		log.Printf("[kubetower] "+format, args...)
 	})
+	// Outermost, after the guard: a client held from before a disconnect sends
+	// nothing while it lasts (connection.go).
+	m.disconnectGate(cfg, context)
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("building a client for %q: %w", context, err)
@@ -545,7 +561,7 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		m.mu.Unlock()
 		return raced, nil
 	}
-	if !sameContext(snapshot, m.raw, context) {
+	if _, off := m.disconnected[context]; off || !sameContext(snapshot, m.raw, context) {
 		// The kubeconfig changed this context while it was being built: this
 		// request has its client, and the next one builds from the new entry.
 		m.mu.Unlock()

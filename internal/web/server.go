@@ -655,6 +655,11 @@ func New(opts Options) (*Server, error) {
 		// profile.
 		ownNamespace: ownNamespaceOf(opts.InCluster),
 	}
+	// What this server holds per cluster goes with a disconnect and before a
+	// connect (connection.go).
+	if opts.Clusters != nil {
+		opts.Clusters.OnDisconnect(s.forgetCluster)
+	}
 	// One person's share of the sixteen follows, under the server profile only:
 	// there the sixteen are every person's.
 	if opts.LogFollowMax > 0 {

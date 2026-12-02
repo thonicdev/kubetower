@@ -254,12 +254,30 @@ type Profile interface {
 
 // Clusters is the estate: which clusters exist, what each one's menu is, and
 // which extensions are on.
+// ConnectionAct is what the rail's menu asks of one cluster's connection.
+type ConnectionAct string
+
+const (
+	// ActDisconnect closes what the console holds for the cluster and sends it
+	// nothing until it is connected again.
+	ActDisconnect ConnectionAct = "disconnect"
+	// ActConnect builds a fresh connection: the kubeconfig read again, new
+	// clients, new discovery.
+	ActConnect ConnectionAct = "connect"
+	// ActReconnect is ActDisconnect then ActConnect.
+	ActReconnect ConnectionAct = "reconnect"
+)
+
 type Clusters interface {
 	// List carries each cluster's own state. The envelope's state covers reading
 	// the configuration — a KUBECONFIG naming five files, one of which cannot be
 	// parsed, is `unreadable` here, and that is a different fact from five
 	// clusters that are all down.
 	List(ctx context.Context) ([]Cluster, *Failure)
+	// Connection disconnects, connects or reconnects one cluster, in this
+	// process, and answers its entry as List draws it afterwards. Connect and
+	// reconnect probe it, so they take as long as a probe.
+	Connection(ctx context.Context, cluster string, act ConnectionAct) (Cluster, *Failure)
 	// Known reports whether this context name exists at all, so an unknown one is
 	// a 404 rather than an envelope about nothing.
 	Known(cluster string) bool

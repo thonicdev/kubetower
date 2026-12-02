@@ -410,7 +410,9 @@ func (h *Health) all(ctx context.Context, force, background bool) []Cluster {
 	if h.clusters == nil {
 		return nil
 	}
-	names := h.clusters.Contexts()
+	// A disconnected context is not asked: refused on the way out, it would
+	// read as a failure nobody had.
+	names := h.clusters.Connected()
 	rows := make([]Cluster, len(names))
 
 	var wg sync.WaitGroup
@@ -547,6 +549,19 @@ func (h *Health) ttlFor(cached Cluster) time.Duration {
 		return h.failedTTL
 	}
 	return defaultFailedTTL
+}
+
+// Forget drops what is known of one context, its answer and its backoff, so
+// the next probe after a Connect is the first. A probe still in flight may
+// write its answer back once; the next round replaces it.
+func (h *Health) Forget(name string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.cache, name)
+	delete(h.fails, name)
 }
 
 // Check probes one context. Foreground, so the backoff below never applies: an

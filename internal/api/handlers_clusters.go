@@ -103,6 +103,24 @@ func (a *API) probeCluster(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, valueOf(entry, f))
 }
 
+// connection disconnects, connects or reconnects one cluster and answers its
+// entry, the same shape as probeCluster's.
+func (a *API) connection(act ConnectionAct) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, ok := a.cluster(w, r)
+		if !ok {
+			return
+		}
+		if a.deps.Clusters == nil {
+			writeOK(w, ValueFailed[Cluster](StateAbsent,
+				Because(CodeNotInstalled, "this build has no cluster manager")))
+			return
+		}
+		entry, f := a.deps.Clusters.Connection(r.Context(), name, act)
+		writeOK(w, valueOf(entry, f))
+	}
+}
+
 func (a *API) listExtensions(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {

@@ -169,6 +169,7 @@ func (t *Terminal) serveNodeShell(w http.ResponseWriter, r *http.Request, speaks
 		return
 	}
 	defer release()
+	t.endOnDisconnect(stream, name)
 
 	// What a previous KubeTower left on this cluster, before adding to it; see
 	// sweepNodeShells.
