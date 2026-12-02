@@ -12,7 +12,8 @@ import column from './assets/column.png';
 export const about: ExtensionAbout = {
   description:
     'Makes Kubernetes Events readable. Repeats are counted once per object ("BackOff × 214"), grouped by cause across objects, and set on a timeline ' +
-    'under what changed just before: a rollout of a Deployment, StatefulSet or DaemonSet with its revision, a ConfigMap edit, scaling, a new or failing node. Tiles count warnings, ' +
+    'under what changed just before: a rollout of a Deployment, StatefulSet or DaemonSet with its revision, a ConfigMap edit, ' +
+    'an edit of an HPA, a PDB, a NetworkPolicy, an Ingress or a Service that concerns the workload, scaling, a new or failing node. Tiles count warnings, ' +
     'crash loops, OOM kills and scheduling failures and filter the list; the window is 15 minutes, 1 hour or 3 hours. ' +
     'On the timeline each workload is a row, darker where its Events are dense, nodes that join together are one marker, ' +
     'the changes Warnings came after lead the page, and Normal Events wait behind a toggle. ' +
@@ -26,6 +27,7 @@ export const about: ExtensionAbout = {
     'Pods, for crash loops, OOM kills and which workload and node an Event belongs to',
     'ConfigMaps: only when each was last edited and by whom, never its data',
     'Nodes: when each appeared and when one stopped being ready',
+    'HorizontalPodAutoscalers, PodDisruptionBudgets, NetworkPolicies, Ingresses and Services: only when each was last edited, by whom, and the workloads it targets or selects',
   ],
   permissions: [
     'list events',
@@ -34,6 +36,11 @@ export const about: ExtensionAbout = {
     'list pods',
     'list configmaps (without it, no ConfigMap edit on the timeline)',
     'list nodes (without it, no node on the timeline)',
+    'list horizontalpodautoscalers (autoscaling) (without it, no HPA edit on the timeline)',
+    'list poddisruptionbudgets (policy) (without it, no PDB edit on the timeline)',
+    'list networkpolicies (networking.k8s.io) (without it, no NetworkPolicy edit on the timeline)',
+    'list ingresses (networking.k8s.io) (without it, no Ingress edit on the timeline)',
+    'list services (without it, no Service edit on the timeline, and an Ingress edit cannot name its workloads)',
   ],
   requires: [],
   // Drawn by `pnpm shots:extras` from the measure harness's fake data.

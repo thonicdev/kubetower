@@ -622,6 +622,11 @@ func extraCases() []extraCase {
 					"revision": int64(2),
 					"data": map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
 						"containers": []any{map[string]any{"name": "db", "image": "db:" + m}}}}}}}},
+				// An edit of a Service, named with the mark.
+				{"services", map[string]any{"apiVersion": "v1", "kind": "Service",
+					"metadata": map[string]any{"namespace": ns, "name": "svc-" + m, "creationTimestamp": "2026-11-01T00:00:00Z",
+						"managedFields": []any{map[string]any{"manager": "helm", "time": now.Add(-14 * time.Minute).Format(time.RFC3339)}}},
+					"spec": map[string]any{"selector": map[string]any{"app": "web-" + m}}}},
 			}
 			for i := 0; i < 25; i++ {
 				name := fmt.Sprintf("web-%s-7f9c8d6b5-p%d", m, i)

@@ -130,7 +130,27 @@ export const CHANGE_TONE: Readonly<Record<ChangeKind, string>> = {
   scaling: 'bg-plate-teal',
   'node-added': 'bg-plate-green',
   'node-notready': 'bg-plate-red',
+  edit: 'bg-plate-pink',
 };
+
+/** An edited object's kind, as a label spells it. */
+const EDIT_WORD: Readonly<Record<string, string>> = {
+  HorizontalPodAutoscaler: 'hpa',
+  PodDisruptionBudget: 'pdb',
+  NetworkPolicy: 'netpol',
+  Ingress: 'ingress',
+  Service: 'service',
+};
+
+const editWord = (c: Change): string => EDIT_WORD[c.objectKind] ?? c.objectKind.toLowerCase();
+
+/** An edit's workloads: "→ Deployment/web, StatefulSet/db +3", "(partial)" when a read was refused or narrowed. */
+function targetsWord(c: Change): string {
+  const shown = c.targets ?? [];
+  const more = (c.targetCount ?? shown.length) - shown.length;
+  const list = [shown.join(', '), more > 0 ? `+${String(more)}` : '', c.targetsPartial === true ? '(partial)' : ''].filter((s) => s !== '').join(' ');
+  return list === '' ? '' : `→ ${list}`;
+}
 
 /** A change in a few words: "rollout checkout-api rev. 7". */
 export function changeLabel(c: Change): string {
@@ -147,13 +167,16 @@ export function changeLabel(c: Change): string {
       return `node ${c.name} added`;
     case 'node-notready':
       return `node ${c.name} not ready`;
+    case 'edit':
+      return `${editWord(c)} ${c.name}`;
   }
 }
 
 /** The hover of a change: the details the label leaves out, the workload's kind first. */
 export function changeTitle(c: Change, at: string): string {
   const parts = [changeLabel(c), at];
-  if ((c.kind === 'rollout' || c.kind === 'rollback') && c.objectKind !== '') parts.splice(1, 0, c.objectKind);
+  if ((c.kind === 'rollout' || c.kind === 'rollback' || c.kind === 'edit') && c.objectKind !== '') parts.splice(1, 0, c.objectKind);
+  if (c.kind === 'edit' && targetsWord(c) !== '') parts.push(targetsWord(c));
   if (c.imagesAfter !== undefined && c.imagesAfter.length > 0) parts.push(`${(c.imagesBefore ?? []).join(', ') || 'none'} → ${c.imagesAfter.join(', ')}`);
   if (c.manager !== undefined && c.manager !== '') parts.push(`by ${c.manager}`);
   if (c.detail !== undefined && c.detail !== '') parts.push(c.detail);
@@ -582,6 +605,8 @@ export function changeShort(c: Change): string {
     case 'node-added':
     case 'node-notready':
       return `node ${c.name}`;
+    case 'edit':
+      return `${editWord(c)} ${clip(c.name)}`;
   }
 }
 

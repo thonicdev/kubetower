@@ -37,6 +37,13 @@ dialog draws it first, as a New extra line.
   image before and after, and the Warnings that follow are related to them as
   a Deployment's are. Without `list controllerrevisions` the page says the
   read was refused and shows the rest (#218).
+- **Edits of HPAs, PDBs, NetworkPolicies, Ingresses and Services in Event
+  Intelligence.** Each one's latest edit, read from `managedFields`, is on the
+  timeline with who made it, and the Warnings that follow are related to it
+  when it concerns their workload: an HPA's scale target, the pods a PDB's, a
+  NetworkPolicy's or a Service's selector matches, an Ingress's backend
+  Services. A refused list is said and narrows the page; an edit whose
+  workloads come from a refused read says they are partial (#231).
 
 ### Fixed
 

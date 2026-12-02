@@ -9,7 +9,9 @@ import {
   binSpan,
   causeKey,
   causeLit,
+  changeLabel,
   changeLit,
+  changeShort,
   changeTitle,
   correlations,
   figure,
@@ -251,5 +253,28 @@ describe('changeTitle', () => {
     expect(changeTitle(rollout, '5 min')).toBe('rollout db rev. 2 · StatefulSet · 5 min · db:15.4 → db:16.1 · shop');
     expect(changeTitle({ ...rollout, kind: 'rollback', objectKind: 'DaemonSet' }, '5 min')).toBe('rollback db rev. 2 · DaemonSet · 5 min · db:15.4 → db:16.1 · shop');
     expect(changeTitle(node('node-4', 3), '3 min')).toBe('node node-4 added · 3 min');
+  });
+
+  it('names an edit by its kind, the workloads it concerns, and says when they are partial', () => {
+    const edit: Change = {
+      id: 'edit/shop/NetworkPolicy/deny-egress/1',
+      kind: 'edit',
+      objectKind: 'NetworkPolicy',
+      namespace: 'shop',
+      name: 'deny-egress',
+      time: at(5),
+      manager: 'kubectl-edit',
+      targets: ['Deployment/api', 'StatefulSet/db'],
+      targetCount: 5,
+      referenced: true,
+    };
+    expect(changeLabel(edit)).toBe('netpol deny-egress');
+    expect(changeShort(edit)).toBe('netpol deny-egress');
+    expect(changeTitle(edit, '5 min')).toBe('netpol deny-egress · NetworkPolicy · 5 min · → Deployment/api, StatefulSet/db +3 · by kubectl-edit · shop');
+    const partial: Change = { ...edit, objectKind: 'Service', name: 'web', targets: [], targetCount: 0, targetsPartial: true };
+    expect(changeTitle(partial, '5 min')).toBe('service web · Service · 5 min · → (partial) · by kubectl-edit · shop');
+    expect(changeLabel({ ...edit, objectKind: 'HorizontalPodAutoscaler' })).toBe('hpa deny-egress');
+    expect(changeLabel({ ...edit, objectKind: 'PodDisruptionBudget' })).toBe('pdb deny-egress');
+    expect(changeLabel({ ...edit, objectKind: 'Ingress' })).toBe('ingress deny-egress');
   });
 });
