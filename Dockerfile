@@ -218,7 +218,24 @@ RUN apk upgrade --no-cache \
 # that prevents. The mount point still has to exist in the image and be owned by
 # 100 — the bind mount underneath does not help, because the ownership Docker
 # copies onto a new volume is read from the image layer.
-RUN mkdir -p /home/kubetower/.aws/cli/cache /home/kubetower/.kube /home/kubetower/.claude \
+#
+# uid 100 and gid 101 are also what the chart's securityContext runs as, so they
+# stay. Alpine's own packages may take them first: since busybox 1.37.0-r32 the
+# `apk upgrade` above creates a `klogd` system account on exactly 100:101, for a
+# kernel log daemon this image never runs, owning no file. It is removed. Any
+# other holder stops the build, naming itself, rather than `addgroup: gid '101'
+# in use`.
+RUN set -eu; \
+    for held in "$(awk -F: '$3 == 100 { print $1 }' /etc/passwd)" \
+                "$(awk -F: '$3 == 101 { print $1 }' /etc/group)"; do \
+        case "$held" in \
+            ''|klogd) ;; \
+            *) echo "uid 100 or gid 101 is held by '$held'; the kubetower account needs both" >&2; exit 1 ;; \
+        esac; \
+    done; \
+    if grep -q '^klogd:' /etc/passwd; then deluser klogd; fi; \
+    if grep -q '^klogd:' /etc/group; then delgroup klogd; fi; \
+    mkdir -p /home/kubetower/.aws/cli/cache /home/kubetower/.kube /home/kubetower/.claude \
         /tmp/kubetower /var/lib/kubetower \
     && addgroup -g 101 -S kubetower \
     && adduser -u 100 -S -G kubetower -h /home/kubetower kubetower \
