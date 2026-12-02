@@ -313,13 +313,12 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		p.updates.Check(ctx)
 		p.updates.Watch(ctx, update.RecheckEvery)
 	}()
-	// "Install updates automatically" (#122): downloads what the check found
-	// and, set to install now, installs once nothing a restart closes is open.
-	// On quit is quit's own step, below.
+	// "Install updates automatically" (#122): downloads and verifies what the
+	// check found. Installing is quit's own step, below, or a person's
+	// Restart now (#290).
 	if p.installer != nil {
-		open := openWorkOf(w)
 		safego.Go("update: automatic", func() error {
-			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) }, open)
+			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) })
 			return nil
 		}, nil)
 	}
@@ -790,7 +789,7 @@ func openProfile(inCluster bool) (*profile, error) {
 		Dir:         statefile.Dir(),
 		Logf:        logf,
 	})
-	// The two clicks after "a newer release exists": on the desktop only, for
+	// The update after "a newer release exists": on the desktop only, for
 	// the installation this binary was started from (internal/updater).
 	var installer *updater.Updater
 	if !inCluster && !cluster.InContainer() {
@@ -1295,7 +1294,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 			CheckUpdates: func(ctx context.Context) web.UpdateReport {
 				return webUpdateReport(updates.CheckNow(ctx), updates.Checking())
 			},
-			// Download, then Restart to update (#47), and what the restart ends.
+			// The download and install (#47, #290), and what the restart ends.
 			Installer: setupInstaller(p.installer),
 			// A forward's flow UI in a window of its own (#65), where a
 			// native window can be drawn. A nil interface otherwise.

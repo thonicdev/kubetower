@@ -1554,17 +1554,21 @@ func (fakeInstaller) UpdateInstall() UpdateInstall {
 	return UpdateInstall{Phase: "idle", Enabled: true, When: "quit", Supported: true, Installation: "linux-appimage"}
 }
 
-func (f fakeInstaller) SetInstallUpdates(on bool, when string) (UpdateInstall, error) {
+func (f fakeInstaller) SetInstallUpdates(on bool) (UpdateInstall, error) {
 	out := f.UpdateInstall()
 	out.Enabled = on
-	if when != "" {
-		out.When = when
-	}
 	return out, nil
 }
 
 func (f fakeInstaller) DownloadUpdate() (UpdateInstall, error) {
 	out := f.UpdateInstall()
+	out.Phase, out.Version, out.Asset, out.Total = "downloading", "0.1.3", "kubetower-0.1.3-x86_64.AppImage", 1000
+	return out, nil
+}
+
+func (f fakeInstaller) DownloadAndRestartUpdate() (UpdateInstall, error) {
+	out := f.UpdateInstall()
+	out.Enabled = false
 	out.Phase, out.Version, out.Asset, out.Total = "downloading", "0.1.3", "kubetower-0.1.3-x86_64.AppImage", 1000
 	return out, nil
 }
