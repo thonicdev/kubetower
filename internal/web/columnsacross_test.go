@@ -137,6 +137,7 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 	onProd := api.ScopedKind("deployments", &prod)
 	onStaging := api.ScopedKind("deployments", &staging)
 	image := imageKey(t)
+	ready := keyOf(t, "Ready")
 	width := 180
 
 	edits := []struct {
@@ -146,14 +147,29 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 		{"hide", func() error { return prefs.SetColumnVisible(onProd, image, false) }},
 		{"width", func() error { return prefs.SetColumnWidth(onProd, image, &width) }},
 		{"order", func() error { return prefs.SetColumnOrder(onProd, image, 0) }},
+		// What a drag in the header sends (setColumnBeside).
+		{"place", func() error { return prefs.SetColumnPlace(onProd, image, ready, true) }},
 		{"label", func() error { return prefs.SetColumnLabel(onProd, image, "Img") }},
 		{"add", func() error { return prefs.AddColumnField(onProd, pullField, "") }},
 		{"remove", func() error { return prefs.RemoveColumnField(onProd, "f:"+pullField) }},
 		{"density", func() error { return prefs.SetColumnDensity("compact") }},
 		{"own", func() error { return prefs.SetColumnScope("deployments", staging, true) }},
 		{"own write", func() error { return prefs.SetColumnVisible(onStaging, image, true) }},
+		{"own place", func() error { return prefs.SetColumnPlace(onStaging, image, ready, false) }},
+		{"own reset widths", func() error { return prefs.ResetColumns(onStaging, "widths") }},
+		{"own off", func() error { return prefs.SetColumnScope("deployments", staging, false) }},
+		{"own again", func() error { return prefs.SetColumnScope("deployments", staging, true) }},
 		{"own reset", func() error { return prefs.ResetColumns(onStaging, "all") }},
+		{"reset order", func() error { return prefs.ResetColumns(onProd, "order") }},
 		{"reset", func() error { return prefs.ResetColumns(onProd, "all") }},
+		{"import preview", func() error {
+			file, err := prefs.ExportColumns()
+			if err != nil {
+				return err
+			}
+			_, err = prefs.ImportColumns(file, false)
+			return err
+		}},
 		{"import", func() error {
 			file, err := prefs.ExportColumns()
 			if err != nil {
@@ -175,4 +191,16 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 	}
 	nothingWritten(t, "prod", prodFake)
 	nothingWritten(t, "staging", stagingFake)
+}
+
+// keyOf is the key of the deployments list's column titled title.
+func keyOf(t *testing.T, title string) string {
+	t.Helper()
+	for i, column := range declaredColumns("deployments") {
+		if column.Title == title {
+			return columnKey(column.Title, i)
+		}
+	}
+	t.Fatalf("the deployments list declares no %s column", title)
+	return ""
 }
