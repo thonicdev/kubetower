@@ -67,6 +67,7 @@ export function FlowsBadge({
   // neither the keyboard nor a screen reader.
   const described = useId();
   return (
+    <>
     <button
       type="button"
       onClick={onToggle}
@@ -85,12 +86,15 @@ export function FlowsBadge({
       </svg>
       <strong className={`font-semibold ${usable ? 'text-ok' : ''}`}>Observed</strong>
       {word === '' ? null : <span className={partial ? 'text-warn' : usable ? 'text-muted' : ''}>{word}</span>}
-      {notes.length > 0 ? (
-        <span id={described} className="sr-only">
-          {notes.join('. ')}
-        </span>
-      ) : null}
     </button>
+    {/* Beside the button, not in it: inside, the notes would be read twice,
+        in its name and as its description. */}
+    {notes.length > 0 ? (
+      <span id={described} className="sr-only">
+        {notes.join('. ')}
+      </span>
+    ) : null}
+    </>
   );
 }
 
@@ -99,11 +103,19 @@ export function FlowsBadge({
  * deadline cut it or Relay could not read a node, named; and, over a period,
  * each node covered only from a time on.
  */
+/** How many unavailable nodes a note names before it counts the rest. */
+const NODES_NAMED = 10;
+
 export function readNotes(flows: Flows): string[] {
   const notes: string[] = [];
   const down = flows.unavailable ?? [];
   if (flows.cut === true || (flows.partial === true && down.length === 0)) notes.push('partial: a node did not answer in time');
-  if (down.length > 0) notes.push(`partial: ${String(down.length)} ${down.length === 1 ? 'node' : 'nodes'} unavailable (${down.join(', ')})`);
+  if (down.length > 0) {
+    // A handful by name, the rest as a count: a read can name thousands.
+    const { shown, rest } = firstN(down, NODES_NAMED);
+    const named = rest.length === 0 ? shown.join(', ') : `${shown.join(', ')} +${String(rest.length)}`;
+    notes.push(`partial: ${String(down.length)} ${down.length === 1 ? 'node' : 'nodes'} unavailable (${named})`);
+  }
   for (const s of flows.short ?? []) notes.push(`covered from ${formatClock(s.from, { seconds: false })} on ${s.node}`);
   return notes;
 }

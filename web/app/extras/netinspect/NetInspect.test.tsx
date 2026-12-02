@@ -531,8 +531,10 @@ describe('observed traffic', () => {
     }
     expect(badge?.hasAttribute('data-flows-short')).toBe(true);
     expect(badge?.querySelector('span')?.className).toContain('text-warn');
-    // The description is not drawn: the badge shows its count, nothing more.
-    expect(badge?.querySelector('.sr-only')?.textContent).toBe(description(badge));
+    // The description is not drawn, and is not in the badge's name either,
+    // which would have it read twice: it sits beside the badge.
+    expect(badge?.querySelector('.sr-only')).toBeNull();
+    expect(badge?.textContent).not.toContain('unavailable');
   });
 
   it('draws a bounded table of 10 000 flow rows', async () => {

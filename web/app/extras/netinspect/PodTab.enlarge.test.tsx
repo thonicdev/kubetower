@@ -254,7 +254,7 @@ describe('the enlarged pod picture', () => {
     mount();
     fireEvent.click(document.querySelector('[data-enlarge]') as Element);
     await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
-    const since = dialog()?.querySelector('[data-pod-flows-since]');
+    const since = dialog()?.querySelector('[data-pod-flows-notes]');
     expect(since?.className).toContain('text-warn');
     expect(since?.getAttribute('title')).toContain('partial');
     // The reason is in the text a screen reader reads, not drawn.
@@ -265,11 +265,29 @@ describe('the enlarged pod picture', () => {
     mount();
     fireEvent.click(document.querySelector('[data-enlarge]') as Element);
     await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
-    const named = dialog()?.querySelector('[data-pod-flows-since]');
+    const named = dialog()?.querySelector('[data-pod-flows-notes]');
     expect(named?.getAttribute('title')).toContain('partial: 1 node unavailable (node-b)');
     expect(named?.getAttribute('title')).not.toContain('in time');
     expect(named?.querySelector('.sr-only')?.textContent).toContain('partial: 1 node unavailable (node-b)');
     expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull();
+    // A live read with no flow shown, a node unavailable: partial, not an
+    // empty read.
+    cleanup();
+    over = { state: 'empty', rows: [], forwarded: 0, dropped: 0, truncated: false, partial: true, unavailable: ['node-b'], oldest: '' };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-pod-flows-notes]')?.getAttribute('title')).toContain('partial: 1 node unavailable (node-b)');
+    // A period read: the notes beside the periods, a node covering part of it named.
+    cleanup();
+    over = { source: 'calico', live: false, window: 3600, truncated: false, short: [{ node: 'node-c', from: '2026-03-11T09:21:00Z' }] };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-windows] [data-pod-flows-notes]')).not.toBeNull());
+    const short = dialog()?.querySelector('[data-pod-flows-notes]');
+    expect(short?.getAttribute('title')).toContain('on node-c');
+    expect(short?.className).toContain('text-muted');
+    expect(short?.querySelector('.sr-only')?.textContent).toContain('on node-c');
     // A period read that reached the cap still says so.
     cleanup();
     over = { source: 'calico', live: false, window: 300, truncated: true };

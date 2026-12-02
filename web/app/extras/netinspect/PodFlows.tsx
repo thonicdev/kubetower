@@ -58,12 +58,31 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
       <Pill tone="bad">failed</Pill>
     </span>
   ) : null;
+  // What the read is missing, for a live read and a period alike, and whether
+  // or not a flow is shown: a partial read with no row must not read as an
+  // empty one. Its words on hover and to a screen reader; on screen, the warn
+  // tone and one word.
+  const usable = data !== undefined && !failed && (data.state === 'read' || data.state === 'empty');
+  const partial = usable && data.partial === true;
+  const marked =
+    usable && notes.length > 0 ? (
+      <span
+        className={`${partial ? 'text-warn' : 'text-muted'} text-xs`}
+        data-pod-flows-notes=""
+        data-pod-flows-partial={partial ? '' : undefined}
+        title={notes.join('\n')}
+      >
+        {partial ? 'partial' : 'short'}
+        <span className="sr-only">: {notes.join('. ')}</span>
+      </span>
+    ) : null;
   let periods: ReactNode;
   if (data?.live !== true) {
     periods = (
       <div role="group" aria-label="Period" className="flex items-center gap-1" data-flow-windows="">
         {failedPill}
         {failed ? retry : null}
+        {marked}
         {FLOW_WINDOWS.map((w) => (
           <button
             key={w}
@@ -99,15 +118,14 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
       <span className="flex items-center gap-2 text-xs" data-flow-live="">
         {data.oldest === undefined || data.oldest === '' ? null : (
           <span
-            className={`${data.partial === true ? 'text-warn' : 'text-muted'} tabular-nums`}
+            className="text-muted tabular-nums"
             data-pod-flows-since={data.oldest}
-            data-pod-flows-partial={data.partial === true ? '' : undefined}
-            title={[formatInstant(data.oldest, { seconds: true, year: true }), ...notes].join('\n')}
+            title={formatInstant(data.oldest, { seconds: true, year: true })}
           >
             since {formatClock(data.oldest, { seconds: false })}
-            {notes.length > 0 ? <span className="sr-only">, {notes.join('. ')}</span> : null}
           </span>
         )}
+        {marked}
         <Pill tone="info">
           <span className="flex items-center gap-1">
             <span aria-hidden="true" className="inline-block size-1.5 animate-pulse rounded-full bg-accent" />
