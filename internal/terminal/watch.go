@@ -11,11 +11,11 @@ package terminal
 import (
 	"context"
 	"fmt"
-	"github.com/thonicdev/kubetower/safego"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/identity"
+	"github.com/thonicdev/kubetower/safego"
 )
 
 // recheckEvery is how often an open exec asks again whether it may go on: a
@@ -37,6 +37,21 @@ const IdleExecBound = 30 * time.Minute
 
 // disconnectedFarewell is what a shell says when its cluster is disconnected.
 const disconnectedFarewell = "the cluster was disconnected, so this shell was closed; connect it again from the rail to open one"
+
+// connected refuses a session on a disconnected cluster, and otherwise ends
+// it once the cluster is disconnected. For the sessions that run a local
+// process with a kubeconfig of their own (the shell, the assistant), whose
+// requests neither the transport gate nor the manager sees. Reports whether
+// the session may go on.
+func (t *Terminal) connected(s *stream, cluster string) bool {
+	if t.clusters.Disconnected(cluster) {
+		s.refuse(stateUnreachable, codeClusterDisconnected,
+			"the cluster is disconnected; connect it again from the rail to open one")
+		return false
+	}
+	t.endOnDisconnect(s, cluster)
+	return true
+}
 
 // endOnDisconnect ends s with that farewell once its cluster is disconnected,
 // for a shell that has no re-check loop (the node shell). It ends with s.

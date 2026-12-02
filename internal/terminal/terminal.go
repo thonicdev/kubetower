@@ -461,6 +461,13 @@ func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request, speaks wir
 	stream := t.openStream(conn, speaks)
 	defer stream.close()
 
+	// A local process with a kubeconfig of its own: neither the transport gate
+	// nor the manager sees its requests, so a disconnected cluster is refused
+	// here, and an open shell ends with it.
+	if !t.connected(stream, name) {
+		return
+	}
+
 	// The ceiling is checked after the upgrade: a refused handshake gives the
 	// browser no status and no body, so the pane could only show its generic
 	// failure. Upgrading first costs one socket for one sentence that says what
