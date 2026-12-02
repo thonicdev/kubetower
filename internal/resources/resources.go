@@ -216,6 +216,9 @@ type Usage struct {
 	// metrics.KindMetricsServer or metrics.KindPrometheus - and empty where
 	// nothing did. No table reads it; the readers that name their source do.
 	From string
+	// MemoryFrom says what a node's MemoryBytes is (metrics.MemoryFrom*),
+	// named in the node list's memory cell on hover. Empty for a pod.
+	MemoryFrom string
 
 	// ComputeUnmeasured marks an entry present for another reading (a node's
 	// disk) while the metrics backend said nothing about its CPU and memory,
