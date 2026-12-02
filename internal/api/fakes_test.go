@@ -468,6 +468,13 @@ func (fakePrefs) ResetColumns(string, string) error                 { return nil
 func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
 func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
 func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
+func (fakePrefs) SetColumnScope(string, string, bool) error         { return nil }
+func (fakePrefs) ExportColumns() ([]byte, error) {
+	return []byte(`{"format":"kubetower.columns/v1","kinds":{"deployments":{"hidden":["Image"]}}}`), nil
+}
+func (fakePrefs) ImportColumns(_ []byte, apply bool) (ColumnImport, error) {
+	return ColumnImport{Changes: []ColumnChange{{Kind: "deployments", What: "replace"}}, Applied: apply}, nil
+}
 
 // fakeKindPrefs keeps one person's choices, a favorite on one cluster.
 type fakeKindPrefs struct{}

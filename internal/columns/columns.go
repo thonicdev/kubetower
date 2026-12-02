@@ -174,6 +174,9 @@ type arrangement struct {
 	labels map[string]string
 	// fields is the custom columns, `<render>:<path>`, in the order added.
 	fields []string
+	// own marks one cluster's own layout of a kind (scope.go): kept even when
+	// it holds nothing, because it still stands in for the shared layout there.
+	own bool
 }
 
 // empty says this kind holds nothing of the operator's: no order, no widths,
@@ -221,7 +224,13 @@ func New(dir string, logf func(string, ...any)) *Store {
 func (s *Store) Path() string { return s.path }
 
 type persisted struct {
-	Kinds map[string]persistedKind `json:"kinds,omitempty"`
+	// Format names this file's shape in an export (scope.go); the state file
+	// carries it too, and a file without it is read as before.
+	Format string                   `json:"format,omitempty"`
+	Kinds  map[string]persistedKind `json:"kinds,omitempty"`
+	// Clusters is each cluster's own layouts, by cluster then kind: they stand
+	// in for the shared layout of that kind on that cluster only.
+	Clusters map[string]map[string]persistedKind `json:"clusters,omitempty"`
 	// Density is "compact" or absent. Absent is the default, the roomy table.
 	Density string `json:"density,omitempty"`
 	// WidthsAreDeliberate marks a file whose stored widths were each asked for.
@@ -289,43 +298,65 @@ func (s *Store) load() {
 	// In name order, so which kinds a file past MaxKinds keeps is the same on
 	// every start.
 	for _, kind := range slices.Sorted(maps.Keys(file.Kinds)) {
-		stored := file.Kinds[kind]
-		// The order is read as written, repeats included: a CRD with two
-		// `Status` columns stores two, and `reconcile` places each. Deduping
-		// would move the second to the end on every restart.
-		entry := &arrangement{order: append([]string(nil), stored.Order...), widths: map[string]int{}, hidden: map[string]bool{}, labels: map[string]string{}}
-		for title, label := range stored.Labels {
-			if label = clampLabel(label); label != "" && label != title {
-				entry.labels[title] = label
-			}
-		}
-		for _, field := range stored.Fields {
-			if field != "" && !strings.Contains(field, "..") && !slices.Contains(entry.fields, field) && len(entry.fields) < MaxFields {
-				entry.fields = append(entry.fields, field)
-			}
-		}
-		for _, title := range stored.Hidden {
-			entry.hidden[title] = true
-		}
-		for _, title := range stored.Shown {
-			// A title in both lists (a hand edit) stays hidden.
-			if !entry.hidden[title] {
-				entry.hidden[title] = false
-			}
-		}
-		if keepWidths {
-			for title, width := range stored.Widths {
-				// Clamped on the way in too: the file is input.
-				if w := clampWidth(width); w > 0 {
-					entry.widths[title] = w
-				}
-			}
-		}
+		entry := fromPersisted(file.Kinds[kind], keepWidths)
 		if entry.empty() || len(s.kinds) >= MaxKinds {
 			continue
 		}
 		s.kinds[kind] = entry
 	}
+	// A cluster's own layouts after the shared ones, so a file past MaxKinds
+	// keeps every shared layout first.
+	for _, cluster := range slices.Sorted(maps.Keys(file.Clusters)) {
+		if !validCluster(cluster) {
+			continue
+		}
+		for _, kind := range slices.Sorted(maps.Keys(file.Clusters[cluster])) {
+			if len(s.kinds) >= MaxKinds || strings.Contains(kind, clusterSep) {
+				continue
+			}
+			entry := fromPersisted(file.Clusters[cluster][kind], keepWidths)
+			entry.own = true
+			s.kinds[ClusterKey(kind, cluster)] = entry
+		}
+	}
+}
+
+// fromPersisted is one kind's arrangement as the file holds it, read with the
+// file's own care: headings clamped, custom columns bounded, a title both hidden
+// and shown left hidden, widths clamped and kept only when keepWidths.
+func fromPersisted(stored persistedKind, keepWidths bool) *arrangement {
+	// The order is read as written, repeats included: a CRD with two
+	// `Status` columns stores two, and `reconcile` places each. Deduping
+	// would move the second to the end on every restart.
+	entry := &arrangement{order: append([]string(nil), stored.Order...), widths: map[string]int{}, hidden: map[string]bool{}, labels: map[string]string{}}
+	for title, label := range stored.Labels {
+		if label = clampLabel(label); label != "" && label != title {
+			entry.labels[title] = label
+		}
+	}
+	for _, field := range stored.Fields {
+		if field != "" && !strings.Contains(field, "..") && !slices.Contains(entry.fields, field) && len(entry.fields) < MaxFields {
+			entry.fields = append(entry.fields, field)
+		}
+	}
+	for _, title := range stored.Hidden {
+		entry.hidden[title] = true
+	}
+	for _, title := range stored.Shown {
+		// A title in both lists (a hand edit) stays hidden.
+		if !entry.hidden[title] {
+			entry.hidden[title] = false
+		}
+	}
+	if keepWidths {
+		for title, width := range stored.Widths {
+			// Clamped on the way in too: the file is input.
+			if w := clampWidth(width); w > 0 {
+				entry.widths[title] = w
+			}
+		}
+	}
+	return entry
 }
 
 // Arrangement is one kind's layout, reconciled against the titles that exist
@@ -845,7 +876,7 @@ func (s *Store) forget(kind string) {
 	if !ok {
 		return
 	}
-	if found.empty() {
+	if found.empty() && !found.own {
 		delete(s.kinds, kind)
 	}
 }
@@ -925,25 +956,19 @@ func (s *Store) save() error {
 		// An older build ignores a field it does not know.
 		WidthsAreShares: true,
 	}
-	for kind, entry := range s.kinds {
-		stored := persistedKind{Order: entry.order, Fields: entry.fields}
-		if len(entry.widths) > 0 {
-			stored.Widths = entry.widths
-		}
-		if len(entry.labels) > 0 {
-			stored.Labels = entry.labels
-		}
-		for title, hidden := range entry.hidden {
-			if hidden {
-				stored.Hidden = append(stored.Hidden, title)
-			} else {
-				stored.Shown = append(stored.Shown, title)
+	for key, entry := range s.kinds {
+		stored := toPersisted(entry)
+		if kind, cluster, scoped := splitKey(key); scoped {
+			if file.Clusters == nil {
+				file.Clusters = map[string]map[string]persistedKind{}
 			}
+			if file.Clusters[cluster] == nil {
+				file.Clusters[cluster] = map[string]persistedKind{}
+			}
+			file.Clusters[cluster][kind] = stored
+			continue
 		}
-		// Sorted, so the file does not churn with map order.
-		sort.Strings(stored.Hidden)
-		sort.Strings(stored.Shown)
-		file.Kinds[kind] = stored
+		file.Kinds[key] = stored
 	}
 	raw, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
@@ -967,7 +992,10 @@ func (s *Store) Kinds() []string {
 	defer s.mu.RUnlock()
 	out := make([]string, 0, len(s.kinds))
 	for kind := range s.kinds {
-		out = append(out, kind)
+		// A cluster's own layouts are ScopedKinds'.
+		if _, _, scoped := splitKey(kind); !scoped {
+			out = append(out, kind)
+		}
 	}
 	sort.Strings(out)
 	return out
