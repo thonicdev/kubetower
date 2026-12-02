@@ -677,6 +677,10 @@ export function Terminals({
           error={failure}
           onCancel={() => setHeld(undefined)}
           onApply={openNodeShell}
+          onRenew={() => {
+            setHeld(undefined);
+            review.mutate({ cluster: held.cluster, node: held.node });
+          }}
         />
       )}
     </div>

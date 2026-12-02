@@ -108,7 +108,18 @@ func (rt *localRuntime) running() int {
 	return n
 }
 
+// endMargin is what a keeper is given past the bound of what ends it: it
+// follows its shell within a second, and a loaded machine is slower.
+const endMargin = 5 * time.Second
+
+// stopWindow is how long a test waits for containers whose session closed:
+// the console's stop is allowed debugStopTimeout, so a shorter window fails a
+// slow machine with nothing wrong.
+const stopWindow = debugStopTimeout + endMargin
+
 // allEnded waits for every keeper to exit, or fails naming how many still run.
+// within is never shorter than what ends them: stopWindow after a session
+// closes, the grace plus endMargin for a shell that never started.
 func (rt *localRuntime) allEnded(t *testing.T, within time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -260,7 +271,7 @@ func TestClosingADebugSessionEndsItsContainer(t *testing.T) {
 	}
 
 	closeIt("drop")
-	rt.allEnded(t, 10*time.Second)
+	rt.allEnded(t, stopWindow)
 	if !rig.log.has("debug container", "stopped") {
 		t.Errorf("the stop was not logged: %v", rig.log.lines)
 	}
@@ -272,7 +283,7 @@ func TestASecondDebugSessionDoesNotLeaveTwoRunning(t *testing.T) {
 	rig, rt := newLifeRig(t)
 	first := openShell(t, rig)
 	first("drop")
-	rt.allEnded(t, 10*time.Second)
+	rt.allEnded(t, stopWindow)
 
 	second := openShell(t, rig)
 	if got := rt.running(); got != 1 {
@@ -282,7 +293,7 @@ func TestASecondDebugSessionDoesNotLeaveTwoRunning(t *testing.T) {
 		t.Fatalf("%d containers added over two sessions, want 2", len(rt.keepers))
 	}
 	second("drop")
-	rt.allEnded(t, 10*time.Second)
+	rt.allEnded(t, stopWindow)
 }
 
 // A shell that exits takes its container with it, with no stop: the session
@@ -291,9 +302,9 @@ func TestADebugShellThatExitsEndsItsContainer(t *testing.T) {
 	rig, rt := newLifeRig(t)
 	closeIt := openShell(t, rig)
 	closeIt("exit\n")
-	rt.allEnded(t, 10*time.Second)
+	rt.allEnded(t, stopWindow)
 	// The shell's exec, and no stop after it.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(stopWindow)
 	for time.Now().Before(deadline) && !rig.log.has("debug closed") {
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -310,7 +321,7 @@ func TestADebugContainerWithNoShellEndsAfterItsGrace(t *testing.T) {
 	rt.add(corev1.EphemeralContainer{EphemeralContainerCommon: corev1.EphemeralContainerCommon{
 		Name: "kt-debug-abcde", Command: life.container(),
 	}})
-	rt.allEnded(t, 10*time.Second)
+	rt.allEnded(t, time.Duration(life.grace)*time.Second+endMargin)
 }
 
 // The keeper and the stop name the shell by the pid it wrote, never pid 1:
@@ -396,5 +407,5 @@ func TestShuttingDownWaitsForADebugStop(t *testing.T) {
 	if !rig.log.has("debug container", "stopped") {
 		t.Errorf("Close returned before the stop finished: %v", rig.log.lines)
 	}
-	rt.allEnded(t, 5*time.Second)
+	rt.allEnded(t, stopWindow)
 }
