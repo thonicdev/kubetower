@@ -221,6 +221,10 @@ type debugRefusal struct {
 func (d *debugRefusal) Error() string { return d.message }
 
 func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wire, spec DebugSpec) {
+	// Counted from the start, so Close also waits for a session whose stop
+	// has not begun yet when its first wait runs out.
+	t.debugging.begin()
+	defer t.debugging.end()
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
@@ -382,8 +386,6 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 // A stop that still fails is in the audit as failed or refused, and logged:
 // the container then lives as long as the shell the runtime kept.
 func (t *Terminal) stopDebug(ctx context.Context, d debugTarget, container string, life debugLife) {
-	t.stopping.Add(1)
-	defer t.stopping.Add(-1)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), debugStopTimeout)
 	defer cancel()
 	stop := func(ctx context.Context) error {
