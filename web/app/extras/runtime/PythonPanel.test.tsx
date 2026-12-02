@@ -33,10 +33,10 @@ function stub(replies: Record<string, { status?: number; body: unknown }>): Aske
   return asked;
 }
 
-function mount(): HTMLElement {
+function mount(readOnly = false): HTMLElement {
   const { container } = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PythonPanel cluster="kind" namespace="shop" name="py-0" container="app" readOnly={false} />
+      <PythonPanel cluster="kind" namespace="shop" name="py-0" container="app" readOnly={readOnly} />
     </QueryClientProvider>,
   );
   return container;
@@ -46,6 +46,12 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+/** Clicks Read and Check, the two buttons that ask the container. */
+function readBoth(view: HTMLElement): void {
+  fireEvent.click(view.querySelector('[data-python-read]') as HTMLButtonElement);
+  fireEvent.click(view.querySelector('[data-python-check]') as HTMLButtonElement);
+}
 
 const processes = {
   reader: 'sh',
@@ -80,9 +86,24 @@ const metrics = {
 };
 
 describe('the Python panel', () => {
-  it('reads the processes and the metrics once, both by POST with the request marker', async () => {
+  it('runs nothing in the container and opens no tunnel when it opens; each button says what it runs', async () => {
     const asked = stub({ [`POST ${BASE}`]: { body: processes }, [`POST ${BASE}/metrics`]: { body: metrics } });
     const view = mount();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toEqual([]);
+    const read = view.querySelector('[data-python-read]');
+    const check = view.querySelector('[data-python-check]');
+    expect(read?.textContent).toBe('Read');
+    expect(read?.getAttribute('title')).toBe('Runs a fixed script in container app (pods/exec, recorded in the audit log)');
+    expect(check?.textContent).toBe('Check');
+    expect(check?.getAttribute('title')).toContain('pods/portforward');
+    expect(view.textContent).not.toMatch(/Reading|audit log/);
+  });
+
+  it('reads the processes and the metrics once each on a click, both by POST with the request marker', async () => {
+    const asked = stub({ [`POST ${BASE}`]: { body: processes }, [`POST ${BASE}/metrics`]: { body: metrics } });
+    const view = mount();
+    readBoth(view);
 
     await waitFor(() => {
       expect(view.querySelectorAll('[data-python-pid]')).toHaveLength(2);
@@ -114,6 +135,7 @@ describe('the Python panel', () => {
       [`POST ${BASE}/metrics`]: { body: metrics },
     });
     const view = mount();
+    readBoth(view);
     await waitFor(() => {
       expect(view.querySelector('[data-python-none]')).not.toBeNull();
     });
@@ -128,6 +150,7 @@ describe('the Python panel', () => {
       },
     });
     const view = mount();
+    readBoth(view);
     await waitFor(() => {
       expect(view.querySelector('[data-python-metrics-unreachable]')).not.toBeNull();
     });
@@ -143,6 +166,7 @@ describe('the Python panel', () => {
       [`POST ${BASE}/metrics`]: { body: metrics },
     });
     const view = mount();
+    readBoth(view);
     await waitFor(() => {
       expect(view.querySelector('[data-python-processes]')?.textContent).toContain('read-only');
     });
@@ -151,5 +175,19 @@ describe('the Python panel', () => {
     await waitFor(() => {
       expect(asked.filter((a) => a.call === `POST ${BASE}`)).toHaveLength(2);
     });
+  });
+});
+
+describe('PythonPanel on a read-only cluster', () => {
+  it('disables Read and Check, saying why, and asks nothing', () => {
+    const asked = stub({});
+    const view = mount(true);
+    for (const selector of ['[data-python-read]', '[data-python-check]']) {
+      const button = view.querySelector(selector) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('title')).toMatch(/^Read-only cluster/);
+    }
+    readBoth(view);
+    expect(asked).toEqual([]);
   });
 });

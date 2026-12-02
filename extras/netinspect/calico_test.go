@@ -801,4 +801,16 @@ func TestGoldmaneIsAskedTheWindowAndTheNamespace(t *testing.T) {
 	if since, ns := asked(1); since != -900 || ns != "shop" {
 		t.Errorf("shop read asked from %d, namespace %q; want -900 and shop", since, ns)
 	}
+	// Goldmane keeps an hour, so the periods stand for it: a live read is its
+	// five minutes, said as a period and not as live.
+	got := flowsOf(t, s.fakeHost, "?ns=shop&window=live")
+	if got.Live || got.Window != 300 || got.State != flowsRead {
+		t.Fatalf("live read of Goldmane: live %v, window %d (%s)", got.Live, got.Window, got.State)
+	}
+	if since, ns := asked(2); since != -300 || ns != "shop" {
+		t.Errorf("live read asked Goldmane from %d, namespace %q; want -300 and shop", since, ns)
+	}
+	if want := time.Unix(recent, 0).UTC().Format(time.RFC3339); got.Oldest != want {
+		t.Errorf("oldest %q, want %q", got.Oldest, want)
+	}
 }

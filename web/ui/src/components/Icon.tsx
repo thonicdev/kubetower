@@ -117,7 +117,12 @@ export type IconName =
   // A debug container (#147): the drawer's Debug control, its Start, a debug
   // tab's mark and an ephemeral container's badge. A bug, which is what a
   // debugger is drawn as everywhere else, so it is recognized, not learned.
-  | 'debug';
+  | 'debug'
+  // The kinds column's fold button (#252): a side panel, open with its pane
+  // filled and a chevron that folds it, folded with an empty pane and one that
+  // opens it.
+  | 'panel-open'
+  | 'panel-closed';
 
 /**
  * The sheet itself. Mounted **once**, by the Shell, above everything that draws
@@ -315,6 +320,19 @@ export function IconSprite(): ReactNode {
           there is one shape and the turn is what an eye follows. */}
       <symbol id="i-chevron" viewBox="0 0 24 24">
         <polyline points="9,5 16,12 9,19"/>
+      </symbol>
+
+      <symbol id="i-panel-open" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+        <path d="M3 6.5a2.5 2.5 0 0 1 2.5-2.5H9v16H5.5A2.5 2.5 0 0 1 3 17.5z" fill="currentColor" stroke="none" opacity="0.45"/>
+        <line x1="9" y1="4" x2="9" y2="20"/>
+        <polyline points="16,9 13,12 16,15"/>
+      </symbol>
+
+      <symbol id="i-panel-closed" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+        <line x1="9" y1="4" x2="9" y2="20"/>
+        <polyline points="13,9 16,12 13,15"/>
       </symbol>
 
       <symbol id="i-back" viewBox="0 0 24 24">
@@ -772,6 +790,8 @@ const DEFINED: ReadonlySet<string> = new Set([
   'plus',
   'check',
   'debug',
+  'panel-open',
+  'panel-closed',
 ])
 
 export function Icon({ name, className = '' }: { name: IconName; className?: string }): ReactNode {

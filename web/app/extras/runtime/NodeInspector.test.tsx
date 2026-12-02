@@ -48,7 +48,7 @@ function mount(element: ReactNode): void {
 }
 
 const pane = <NodeInspector cluster="kind" namespace="shop" name="web-0" container="app" readOnly={false} />;
-const closed = { port: 9229, source: 'default', started: false, sigusr1Disabled: false, open: false, detail: '/json/list answered 404 Not Found' };
+const closed = { address: '127.0.0.1:9229', port: 9229, source: 'default', started: false, sigusr1Disabled: false, open: false, detail: '/json/list answered 404 Not Found' };
 const open = { ...closed, open: true, detail: undefined };
 
 beforeEach(() => {
@@ -76,6 +76,8 @@ describe("the Node.js tab's inspector", () => {
     // Nothing but the probe, a POST since #82, before the confirmation.
     expect(asked.filter((a) => a.call.startsWith('POST') && a.call !== `POST ${BASE}`)).toEqual([]);
     expect(screen.getByText('until restart')).toBeDefined();
+    // The confirmation names where the debugger will listen.
+    expect(screen.getByText('code execution on 127.0.0.1:9229')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     await waitFor(() => {
       expect(document.querySelector('[data-node-state="open"]')).not.toBeNull();

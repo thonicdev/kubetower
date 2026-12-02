@@ -43,6 +43,10 @@ type debugAPI struct {
 	state corev1.ContainerState
 	// noPod answers the pod's read with a 404.
 	noPod bool
+	// onAdd, when set, is told of the container the PATCH adds, and stateOf
+	// replaces state with a report per container: a test whose containers run.
+	onAdd   func(corev1.EphemeralContainer)
+	stateOf func(name string) corev1.ContainerState
 
 	mu       sync.Mutex
 	requests []string
@@ -82,6 +86,9 @@ func (d *debugAPI) start(t *testing.T) string {
 				d.added = patch.Spec.EphemeralContainers[0].Name
 			}
 			d.mu.Unlock()
+			if d.onAdd != nil && len(patch.Spec.EphemeralContainers) == 1 && d.patch == nil {
+				d.onAdd(patch.Spec.EphemeralContainers[0])
+			}
 			if d.patch != nil {
 				d.patch(w)
 				return
@@ -104,11 +111,17 @@ func (d *debugAPI) pod() *corev1.Pod {
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "api", Image: "shop/api:1"}}},
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 	}
+	state := d.state
+	if d.stateOf != nil && d.added != "" {
+		d.mu.Unlock()
+		state = d.stateOf(d.added)
+		d.mu.Lock()
+	}
 	if d.added != "" {
 		pod.Spec.EphemeralContainers = []corev1.EphemeralContainer{{
 			EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: d.added, Image: "busybox:1.36"},
 		}}
-		pod.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: d.added, State: d.state}}
+		pod.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: d.added, State: state}}
 	}
 	return pod
 }
@@ -180,8 +193,13 @@ func newDebugRig(t *testing.T, api *debugAPI, gate *access.Gate, readOnly bool) 
 		rig.execs <- target
 		return exitingExecutor{}, nil
 	}
+	// internal/api reads the spec out of a spent plan; the test hands it over
+	// from the query, which is all this rig's address carries.
 	rig.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		term.FramedDebugHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), erin)))
+		q := r.URL.Query()
+		term.FramedDebug(w, r.WithContext(identity.With(r.Context(), erin)), DebugSpec{
+			Namespace: q.Get("namespace"), Pod: q.Get("pod"), Image: q.Get("image"), Target: q.Get("target"),
+		})
 	}))
 	t.Cleanup(rig.srv.Close)
 	return rig
@@ -214,10 +232,11 @@ func refusal(t *testing.T, frames []serverFrame) serverFrame {
 	return serverFrame{}
 }
 
-// The PATCH is the container `kubectl debug -it --target` adds: named by the
-// console, the chosen image, the image's sh on stdin and a terminal so it stays
-// up, the target named, pulled only if absent, and nothing else asked of it.
-func TestTheDebugPatchAddsOneContainerThatStaysUp(t *testing.T) {
+// The PATCH is the container `kubectl debug --target` adds: named by the
+// console, the chosen image, the target named, pulled only if absent, and
+// nothing else asked of it. It runs the keeper, with no stdin and no terminal:
+// a container that has them is one anybody with `pods/attach` can type into.
+func TestTheDebugPatchAddsOneContainerWithNothingToAttachTo(t *testing.T) {
 	api := &debugAPI{state: running}
 	rig := newDebugRig(t, api, nil, false)
 	frames := rig.open(t, debugQuery)
@@ -246,9 +265,9 @@ func TestTheDebugPatchAddsOneContainerThatStaysUp(t *testing.T) {
 	if c.Image != "busybox:1.36" || c.TargetContainerName != "api" {
 		t.Errorf("image %q target %q, want busybox:1.36 and api", c.Image, c.TargetContainerName)
 	}
-	if len(c.Command) != 1 || c.Command[0] != "sh" || !c.Stdin || !c.TTY {
-		t.Errorf("the container runs %v stdin=%t tty=%t; without sh on stdin and a tty it ends at once",
-			c.Command, c.Stdin, c.TTY)
+	want := rig.term.debugLife(c.Name).container()
+	if !slices.Equal(c.Command, want) || c.Stdin || c.StdinOnce || c.TTY {
+		t.Errorf("the container runs %q stdin=%t tty=%t; want the keeper %q with neither", c.Command, c.Stdin, c.TTY, want)
 	}
 	if c.ImagePullPolicy != corev1.PullIfNotPresent || c.SecurityContext != nil {
 		t.Errorf("pull %q securityContext %+v, want IfNotPresent and none", c.ImagePullPolicy, c.SecurityContext)
@@ -261,9 +280,9 @@ func TestTheDebugPatchAddsOneContainerThatStaysUp(t *testing.T) {
 }
 
 // The shell opens in the container that was added, through the exec path,
-// with the very command that container runs: a shell found on the PATH by the
+// with the very `sh` that container runs: a shell found on the PATH by the
 // container and looked up again as /bin/sh would answer no_shell in a pod that
-// keeps the container (#188).
+// keeps the container (#188). It is the shell the keeper waits for.
 func TestTheDebugShellOpensInTheAddedContainer(t *testing.T) {
 	api := &debugAPI{state: running}
 	rig := newDebugRig(t, api, nil, false)
@@ -293,8 +312,11 @@ func TestTheDebugShellOpensInTheAddedContainer(t *testing.T) {
 			t.Fatalf("the PATCH body: %v (%s)", err, body)
 		}
 		runs := patch.Spec.EphemeralContainers[0].Command
-		if !slices.Equal(q["command"], runs) || len(runs) == 0 {
-			t.Errorf("the exec runs %q, the container runs %q: they must be the same", q["command"], runs)
+		if len(runs) == 0 || len(q["command"]) == 0 || q["command"][0] != runs[0] {
+			t.Errorf("the exec runs %q, the container runs %q: they must run the same sh", q["command"], runs)
+		}
+		if want := rig.term.debugLife(added).shell(); !slices.Equal(q["command"], want) {
+			t.Errorf("the exec runs %q, want the shell the keeper waits for, %q", q["command"], want)
 		}
 	default:
 		t.Fatal("no exec was opened")

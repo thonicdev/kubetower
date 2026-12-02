@@ -1,12 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { probeCluster, queryKeys, useCapabilities, type Reason, type Remedy, type State } from '../../api';
+import {
+  probeCluster,
+  queryKeys,
+  setClusterConnection,
+  useCapabilities,
+  type Reason,
+  type Remedy,
+  type State,
+} from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { CopyButton } from '../../components/CopyButton';
 import { formatClock } from '../../components/instant';
 import { useDockIfPresent } from '../../dock/DockContext';
-import { stateWord } from '../../shell/clusterState';
+import { DISCONNECTED, stateWord } from '../../shell/clusterState';
 import { CREDENTIAL_CODES } from '../../shell/downCluster';
 import { overviewKey } from './data';
 
@@ -87,6 +95,10 @@ export function ClusterDown({
     probe.mutate(undefined, { onSuccess: () => setRetriedAt(new Date()) });
   };
 
+  if (reason?.code === DISCONNECTED) {
+    return <Disconnected cluster={cluster} />;
+  }
+
   const lapsed = state === 'unreadable' && reason?.code !== undefined && CREDENTIAL_CODES.includes(reason.code);
   const command = remedy?.command === undefined || remedy.command === '' ? undefined : remedy.command;
   if (lapsed) {
@@ -126,6 +138,47 @@ export function ClusterDown({
           className={btnSecondary}
         >
           {checking ? 'Checking…' : 'Refresh'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A cluster the operator disconnected from the rail: nothing is asked of it,
+ * so there is no failure to show and Refresh would send nothing. Connect is
+ * the one way back, as on the tile's menu.
+ */
+function Disconnected({ cluster }: { cluster: string }): ReactNode {
+  const client = useQueryClient();
+  const connect = useMutation({
+    mutationFn: () => setClusterConnection(cluster, 'connect'),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.clusters }),
+        client.invalidateQueries({ queryKey: overviewKey(cluster) }),
+        client.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
+      ]),
+  });
+  return (
+    <section
+      data-cluster-down="disconnected"
+      aria-labelledby="cluster-down-title"
+      className="flex max-w-3xl flex-col gap-3 rounded-lg border border-line bg-panel-2 p-4"
+    >
+      <h1 id="cluster-down-title" className="text-sm font-semibold text-muted">
+        Disconnected
+      </h1>
+      <CheckFailed error={connect.error} />
+      <div>
+        <button
+          type="button"
+          onClick={() => connect.mutate()}
+          disabled={connect.isPending}
+          aria-busy={connect.isPending}
+          className={btnPrimary}
+        >
+          {connect.isPending ? 'Connecting…' : 'Connect'}
         </button>
       </div>
     </section>

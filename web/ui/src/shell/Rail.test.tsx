@@ -56,7 +56,13 @@ function tiles(): HTMLElement[] {
 }
 
 /** What a tile says about reaching its editor, where the console keeps preferences. */
-const HINT = 'Right-click, F2 or Shift+F10 to change its color and icon.';
+const HINT = 'Right-click, a long press or Shift+F10 for its menu. F2 to change its color and icon.';
+
+/** Right-click a tile, then its menu's Change color and icon: the nameplate editor. */
+async function editFrom(target: HTMLElement): Promise<void> {
+  fireEvent.contextMenu(target);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Change color and icon' }));
+}
 
 describe('the rail keeps a tile for every cluster, whatever its state', () => {
   it('draws a cluster that could not be reached, and says so', async () => {
@@ -1080,10 +1086,10 @@ describe("the rail's foot controls wear the console's treatments", () => {
     expect(rail().contains(kinds)).toBe(true);
     expect(arrange().compareDocumentPosition(kinds) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(kinds.querySelector('span')).toBeNull();
-    expect(kinds.querySelector('use')?.getAttribute('href')).toBe('#i-workloads');
+    expect(kinds.querySelector('use')?.getAttribute('href')).toBe('#i-panel-open');
     expect(kinds.getAttribute('aria-label')).toBe('Kinds');
     expect(kinds.getAttribute('aria-controls')).toBe('menu');
-    expect(kinds.getAttribute('title')).toBe('Hide the kinds column (Ctrl+B)');
+    expect(kinds.getAttribute('title')).toBe('Hide kinds (Ctrl+B)');
     expect(kinds.className).toContain('hover:bg-panel-2');
     expect(kinds.className).not.toContain('hover:text-fg');
     expect(kinds.className).not.toContain('hover:border-accent');
@@ -1268,7 +1274,7 @@ describe('right-click on a tile edits that cluster', () => {
    *  thumbnails, which in jsdom on a CI runner can take 7 to 9 s, so every
    *  test that opens it carries a 20 s timeout. */
   async function customise(name: string): Promise<HTMLElement> {
-    fireEvent.contextMenu(tile(name));
+    await editFrom(tile(name));
     await screen.findByRole('dialog', { name: new RegExp(name) });
     fireEvent.click(screen.getByRole('button', { name: 'Customize icon…' }));
     return screen.findByRole('dialog', { name: `Icon for ${name}` });
@@ -1283,6 +1289,7 @@ describe('right-click on a tile edits that cluster', () => {
     // `false` is the event's default prevented: the browser's own menu does
     // not open over this one.
     expect(fireEvent.contextMenu(tile('staging'))).toBe(false);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change color and icon' }));
     const menu = await screen.findByRole('dialog', { name: /staging/ });
     expect(menu.dataset['editor']).toBe('staging');
     // At most eight colors - the eight of
@@ -1307,7 +1314,7 @@ describe('right-click on a tile edits that cluster', () => {
     await waitFor(() => {
       expect(tiles()).toHaveLength(2);
     });
-    fireEvent.contextMenu(tile('staging'));
+    await editFrom(tile('staging'));
     await screen.findByRole('dialog', { name: /staging/ });
     fireEvent.click(screen.getByRole('radio', { name: 'Teal' }));
     await waitFor(() => {
@@ -1321,7 +1328,7 @@ describe('right-click on a tile edits that cluster', () => {
     });
 
     // A stored icon takes the color as its background, in the same write.
-    fireEvent.contextMenu(tile('prod'));
+    await editFrom(tile('prod'));
     await screen.findByRole('dialog', { name: /prod/ });
     fireEvent.click(screen.getByRole('radio', { name: 'Red' }));
     await waitFor(() => {
@@ -1337,7 +1344,7 @@ describe('right-click on a tile edits that cluster', () => {
     await waitFor(() => {
       expect(tiles()).toHaveLength(2);
     });
-    fireEvent.contextMenu(tile('prod'));
+    await editFrom(tile('prod'));
     await screen.findByRole('dialog', { name: /prod/ });
     fireEvent.click(screen.getByRole('button', { name: 'Reset icon' }));
     await waitFor(() => {
@@ -1456,7 +1463,7 @@ describe('right-click on a tile edits that cluster', () => {
     await waitFor(() => {
       expect(tiles()).toHaveLength(2);
     });
-    fireEvent.contextMenu(tile(long));
+    await editFrom(tile(long));
     await screen.findByRole('dialog');
     fireEvent.click(screen.getByRole('button', { name: 'Customize icon…' }));
     const dialog = await screen.findByRole('dialog', { name: /^Icon for / });
@@ -1493,7 +1500,7 @@ describe('right-click on a tile edits that cluster', () => {
       expect(tiles()).toHaveLength(2);
     });
     tile('staging').focus();
-    fireEvent.contextMenu(tile('staging'));
+    await editFrom(tile('staging'));
     await screen.findByRole('dialog', { name: /staging/ });
 
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -1568,7 +1575,7 @@ describe('right-click on a tile edits that cluster', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    fireEvent.contextMenu(tile('staging'));
+    await editFrom(tile('staging'));
     await screen.findByRole('dialog', { name: /staging/ });
 
     release?.();
@@ -1631,7 +1638,7 @@ describe('right-click on a tile edits that cluster', () => {
     await waitFor(() => {
       expect(tiles()).toHaveLength(2);
     });
-    fireEvent.contextMenu(tile('prod'));
+    await editFrom(tile('prod'));
     const menu = await screen.findByRole('dialog', { name: /prod/ });
     const first = within(menu).getByRole('radio', { name: 'Red' });
     // Reset is disabled with nothing stored, so Customize is the last stop.
@@ -1657,7 +1664,7 @@ describe('right-click on a tile edits that cluster', () => {
       await waitFor(() => {
         expect(tiles()).toHaveLength(2);
       });
-      fireEvent.contextMenu(tile('prod'));
+      await editFrom(tile('prod'));
       const editor = await screen.findByRole('dialog', { name: /prod/ });
       // jsdom draws nothing, so the arithmetic and the cap are what is read:
       // placed 8px in, and never wider than the window less 16px.
@@ -1858,7 +1865,7 @@ describe('a cluster seen with no icon is given one drawn at random', () => {
     });
     const drawn = parseIcon(posted[0]?.body.icon);
     expect(posted[0]?.body.cluster).toBe('staging');
-    fireEvent.contextMenu(tile('staging'));
+    await editFrom(tile('staging'));
     await screen.findByRole('dialog', { name: /staging/ });
     // The menu reads the stored icon once the preferences are read again: Reset
     // is offered for a cluster with something stored.
@@ -1883,7 +1890,7 @@ describe('a cluster seen with no icon is given one drawn at random', () => {
     await waitFor(() => {
       expect(tiles()).toHaveLength(3);
     });
-    fireEvent.contextMenu(tile('staging'));
+    await editFrom(tile('staging'));
     await screen.findByRole('dialog', { name: /staging/ });
     fireEvent.click(screen.getByRole('button', { name: 'Reset icon' }));
     await waitFor(() => {

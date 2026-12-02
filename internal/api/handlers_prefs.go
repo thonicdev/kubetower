@@ -304,6 +304,50 @@ func (a *API) resetColumns(w http.ResponseWriter, r *http.Request) {
 	wrote(w, a.deps.Prefs.ResetColumns(body.Kind, scope))
 }
 
+// addColumnField keeps one custom column (#232). The field is checked by the
+// backend, which reads paths; this bounds the sizes the contract declares.
+func (a *API) addColumnField(w http.ResponseWriter, r *http.Request) {
+	var body ColumnAddWrite
+	if !decode(w, r, maxBody, &body) || !requireAll(w, "kind", body.Kind, "field", body.Field) ||
+		!a.prefsOrMissing(w) {
+		return
+	}
+	label := ""
+	if body.Label != nil {
+		label = *body.Label
+	}
+	if len(body.Field) > 512 || utf8.RuneCountInString(label) > 64 {
+		badRequest(w, "field is at most 512 characters and label at most 64")
+		return
+	}
+	wrote(w, a.deps.Prefs.AddColumnField(body.Kind, body.Field, label))
+}
+
+// removeColumnField forgets one custom column.
+func (a *API) removeColumnField(w http.ResponseWriter, r *http.Request) {
+	var body ColumnRemoveWrite
+	if !decode(w, r, maxBody, &body) || !requireAll(w, "kind", body.Kind, "column", body.Column) ||
+		!a.prefsOrMissing(w) {
+		return
+	}
+	wrote(w, a.deps.Prefs.RemoveColumnField(body.Kind, body.Column))
+}
+
+// setColumnLabel renames one column, or gives it its own heading back with "".
+func (a *API) setColumnLabel(w http.ResponseWriter, r *http.Request) {
+	var body ColumnLabelWrite
+	if !decode(w, r, maxBody, &body) ||
+		!requireAll(w, "kind", body.Kind, "column", body.Column, "label", body.Label) ||
+		!a.prefsOrMissing(w) {
+		return
+	}
+	if utf8.RuneCountInString(*body.Label) > 64 {
+		badRequest(w, "label is at most 64 characters")
+		return
+	}
+	wrote(w, a.deps.Prefs.SetColumnLabel(body.Kind, body.Column, *body.Label))
+}
+
 // --- The kinds column, per person -----------------------
 
 func (a *API) kindPrefsOrMissing(w http.ResponseWriter) bool {

@@ -123,6 +123,16 @@ type Terminal struct {
 	// is the bound in production and no test should wait it out.
 	debugWait time.Duration
 	debugPoll time.Duration
+	// debugDir and debugGrace, when set, replace /tmp and debugShellGrace in a
+	// debug container's commands, for tests that run those commands on this
+	// machine.
+	debugDir   string
+	debugGrace int
+	// stopping counts the debug stops in flight, so Close waits for them past
+	// closeWait: a container whose stop was cut short stays up. closeWaitFor,
+	// when set, replaces closeWait, for tests.
+	stopping     atomic.Int32
+	closeWaitFor time.Duration
 
 	// open is every live session's stream, by the person who opened it, so
 	// signing a person out can close theirs. See hold and EndSessionsOf.
@@ -450,6 +460,13 @@ func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request, speaks wir
 	}
 	stream := t.openStream(conn, speaks)
 	defer stream.close()
+
+	// A local process with a kubeconfig of its own: neither the transport gate
+	// nor the manager sees its requests, so a disconnected cluster is refused
+	// here, and an open shell ends with it.
+	if !t.connected(stream, name) {
+		return
+	}
 
 	// The ceiling is checked after the upgrade: a refused handshake gives the
 	// browser no status and no body, so the pane could only show its generic

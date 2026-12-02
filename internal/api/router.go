@@ -145,6 +145,15 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/extensions", a.listExtensions)
 	// A POST because it runs the probe now rather than reading a known state.
 	m.HandleFunc("POST /api/c/{cluster}/probe", a.guard(a.probeCluster))
+	// The rail's connection menu, on the local profile only: the console's
+	// connections there are one person's, and under the server profile a
+	// disconnect would cut every person's. Unregistered there, so it answers
+	// as a route that never existed.
+	if !a.deps.InCluster {
+		m.HandleFunc("POST /api/c/{cluster}/disconnect", a.guard(a.connection(ActDisconnect)))
+		m.HandleFunc("POST /api/c/{cluster}/connect", a.guard(a.connection(ActConnect)))
+		m.HandleFunc("POST /api/c/{cluster}/reconnect", a.guard(a.connection(ActReconnect)))
+	}
 	// Registered only where extras.ProfileOf (shared with the start-up line and
 	// internal/web) says the switch is kept: not with several replicas (each
 	// write is one pod's file, see Deps.Replicated), and not under the server
@@ -205,18 +214,21 @@ func (a *API) routes() {
 	// Resources.
 	m.HandleFunc("GET /api/c/{cluster}/namespaces", a.listNamespaces)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}", a.listResources)
+	m.HandleFunc("GET /api/c/{cluster}/fields", a.getFields)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{name}", a.getClusterScopedResource)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{namespace}/{name}", a.getNamespacedResource)
 	m.HandleFunc("GET /api/c/{cluster}/helm", a.listHelmReleases)
 	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}", a.getHelmRelease)
-	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/values", a.revealHelmValues)
-	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/notes", a.revealHelmNotes)
+	// The reveals are recorded in the person's audit trail, so a GET another
+	// site started is refused like a write (sameSite): the Lax cookie rides it.
+	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/values", a.sameSite(a.revealHelmValues))
+	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}/notes", a.sameSite(a.revealHelmNotes))
 
 	// Panels.
 	m.HandleFunc("GET /api/c/{cluster}/overview", a.getOverview)
 	m.HandleFunc("GET /api/c/{cluster}/metrics", a.getMetricsPanel)
 	m.HandleFunc("GET /api/c/{cluster}/changes", a.getChangesPanel)
-	m.HandleFunc("GET /api/c/{cluster}/env", a.revealEnvValue)
+	m.HandleFunc("GET /api/c/{cluster}/env", a.sameSite(a.revealEnvValue))
 
 	// Edit.
 	m.HandleFunc("GET /api/c/{cluster}/data", a.getDataPanel)
@@ -237,6 +249,10 @@ func (a *API) routes() {
 	if a.offersNodeShell() {
 		m.HandleFunc("POST /api/c/{cluster}/nodeshell/preview", a.guard(a.previewNodeShell))
 	}
+	// Only where the debug channel exists, which spends what this mints.
+	if a.offersDebug() {
+		m.HandleFunc("POST /api/c/{cluster}/debug/preview", a.guard(a.previewDebug))
+	}
 
 	// Prerequisites: an operator an extra page reads from, installed through
 	// the write door above. On every profile, as the create and the verbs
@@ -250,7 +266,7 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/me/kinds", a.getKindPreferences)
 	m.HandleFunc("PUT /api/me/kinds", a.guard(a.setKindPreferences))
 
-	// Preferences: twelve writes, one cell each, desktop only.
+	// Preferences: one cell per write, desktop only.
 	m.HandleFunc("GET /api/preferences", a.getPreferences)
 	// None of the writes with several replicas (each is one pod's file); the
 	// read stays, so every replica draws the same defaults. None under the
@@ -272,6 +288,9 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/preferences/columns/show", a.guard(a.setColumnShow))
 		m.HandleFunc("POST /api/preferences/columns/density", a.guard(a.setColumnDensity))
 		m.HandleFunc("POST /api/preferences/columns/reset", a.guard(a.resetColumns))
+		m.HandleFunc("POST /api/preferences/columns/add", a.guard(a.addColumnField))
+		m.HandleFunc("POST /api/preferences/columns/remove", a.guard(a.removeColumnField))
+		m.HandleFunc("POST /api/preferences/columns/label", a.guard(a.setColumnLabel))
 		// What's new (#80): the release whose highlights this desktop has seen.
 		m.HandleFunc("POST /api/preferences/seen-version", a.guard(a.setSeenVersion))
 	}
@@ -332,15 +351,55 @@ func (a *API) guard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// sameSite refuses a GET another site started, for a read with an effect: a
+// reveal is recorded in the signed-in person's audit trail, and the session's
+// Lax cookie rides a top-level GET from any page. A foreign Origin is refused,
+// and so is a Sec-Fetch-Site other than same-origin or none. A browser that
+// sends neither header meets nothing here, as with RefuseForged.
+func (a *API) sameSite(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
+			return
+		}
+		if site := foreignSite(r); site != "" {
+			refused(w, ProblemOriginRejected, "a request another site started ("+site+") is not this console's")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// foreignSite is the request's Sec-Fetch-Site when the browser says another
+// site started it, and "" otherwise (same-origin, none, or no header).
+func foreignSite(r *http.Request) string {
+	switch site := r.Header.Get("Sec-Fetch-Site"); site {
+	case "", "same-origin", "none":
+		return ""
+	default:
+		return site
+	}
+}
+
 // RefuseForged holds a route served outside this router, an extension's, to
 // guard's rules, and reports whether it refused: a foreign Origin is refused
 // whatever the method, and any method but GET, HEAD and OPTIONS also needs the
 // marker. A WebSocket handshake is a GET, so it meets the Origin check alone.
 // Without it an extension's POST or socket route would be served to any page
 // carrying the cookie.
+//
+// A request the browser says another site started (Sec-Fetch-Site other than
+// same-origin or none) is refused whatever the method too: the Lax cookie
+// rides a top-level GET from another site, which sends no Origin, and some
+// extension GETs open a tunnel or run a command. A browser that sends no
+// Sec-Fetch-Site meets the Origin check alone.
 func RefuseForged(w http.ResponseWriter, r *http.Request) bool {
 	if origin := r.Header.Get("Origin"); origin != "" && !sameHost(r, origin) {
 		refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
+		return true
+	}
+	if site := foreignSite(r); site != "" {
+		refused(w, ProblemOriginRejected, "a request another site started ("+site+") is not this console's")
 		return true
 	}
 	switch r.Method {

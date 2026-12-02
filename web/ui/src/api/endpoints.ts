@@ -16,6 +16,7 @@ import type {
   EnvValue,
   ExtensionInfo,
   ExtensionSuggestion,
+  FieldTree,
   Forward,
   ForwardRequest,
   ForwardWindowRequest,
@@ -184,6 +185,26 @@ export async function listExtensionSuggestions(
  */
 export async function probeCluster(cluster: string): Promise<ValueResult<Cluster>> {
   return asValue(await request(url('/api/c/{cluster}/probe', { cluster }), { method: 'POST' }));
+}
+
+/**
+ * The rail's connection menu on one cluster: `disconnect` closes what the
+ * console holds for it and sends it nothing until `connect`, which builds a
+ * fresh connection and probes it; `reconnect` is both. Each answers the
+ * cluster's entry as `listClusters` draws it afterwards. Local profile only:
+ * the server profile does not route them.
+ */
+export async function setClusterConnection(
+  cluster: string,
+  act: 'disconnect' | 'connect' | 'reconnect',
+): Promise<ValueResult<Cluster>> {
+  const path =
+    act === 'disconnect'
+      ? url('/api/c/{cluster}/disconnect', { cluster })
+      : act === 'connect'
+        ? url('/api/c/{cluster}/connect', { cluster })
+        : url('/api/c/{cluster}/reconnect', { cluster });
+  return asValue(await request(path, { method: 'POST' }));
 }
 
 export async function getNav(cluster: string, signal?: AbortSignal): Promise<ValueResult<NavMenu>> {
@@ -437,6 +458,15 @@ export interface ListResourcesParams {
    * are all. Server-side, so the count stays the server's.
    */
   filter?: readonly string[] | undefined;
+  /**
+   * Custom columns, each `<render>:<JSONPath>`, repeated (#232): the server
+   * projects each into a cell of every row, under the key
+   * `f:<render>:<JSONPath>`. Sent on every read; the server keeps none.
+   */
+  field?: readonly string[] | undefined;
+  /** The extensions' columns this list offers, `x.<extension>.<column>`, so
+   *  the server arranges them with its own. */
+  extra?: readonly string[] | undefined;
 }
 
 /**
@@ -457,6 +487,27 @@ export async function listResources(
     selector: params.selector,
     search: params.search,
     filter: params.filter,
+    field: params.field,
+    extra: params.extra,
+  });
+  return asValue(await request(path, signal ? { signal } : {}));
+}
+
+/**
+ * The fields of one kind's objects, to choose a custom column from (#232):
+ * names, types and presence, never a value. `preview` asks for the first cells
+ * of one `<render>:<JSONPath>`, never answered for a Secret.
+ */
+export async function getFields(
+  cluster: string,
+  kind: string,
+  params: { namespace?: readonly string[] | undefined; preview?: string | undefined } = {},
+  signal?: AbortSignal,
+): Promise<ValueResult<FieldTree>> {
+  const path = withQuery(url('/api/c/{cluster}/fields', { cluster }), {
+    kind,
+    namespace: params.namespace,
+    preview: params.preview,
   });
   return asValue(await request(path, signal ? { signal } : {}));
 }
@@ -545,6 +596,21 @@ export function setColumnDensity(density: 'comfortable' | 'compact'): Promise<vo
  *  whole-console reset by accident. */
 export function resetColumns(kind: string): Promise<void> {
   return request<void>(url('/api/preferences/columns/reset'), { method: 'POST', body: { kind } });
+}
+
+/** Keep a custom column for one kind: `<render>:<JSONPath>` and its heading. */
+export function addColumnField(kind: string, field: string, label: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/add'), { method: 'POST', body: { kind, field, label } });
+}
+
+/** Forget one custom column, by its key. */
+export function removeColumnField(kind: string, column: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/remove'), { method: 'POST', body: { kind, column } });
+}
+
+/** Rename one column; an empty label is its own heading again. */
+export function setColumnLabel(kind: string, column: string, label: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/label'), { method: 'POST', body: { kind, column, label } });
 }
 
 // ---- One object ---------------------------------------------------------
@@ -680,9 +746,9 @@ export function previewData(cluster: string, write: DataWrite): Promise<Confirma
 /**
  * What opening a shell on this node would do. **Creates nothing.**
  *
- * The one plan whose act is not an operation in the contract: the shell is a
- * WebSocket upgrade, so the plan carries a `channel` beside its token and **that
- * token crosses protocols**. The upgrade re-derives the facts before creating
+ * A plan whose act is not an operation in the contract, as `previewDebug`'s:
+ * the shell is a WebSocket upgrade, so the plan carries a `channel` beside its
+ * token and **that token crosses protocols**. The upgrade re-derives the facts before creating
  * anything, and an upgrade with no token, an expired one, or one minted for
  * another cluster is refused with 403 and no socket is opened.
  *
@@ -694,6 +760,24 @@ export function previewNodeShell(cluster: string, node: string): Promise<Confirm
   return request<ConfirmationPlan>(url('/api/c/{cluster}/nodeshell/preview', { cluster }), {
     method: 'POST',
     body: { node },
+  });
+}
+
+/**
+ * What adding this debug container would do. **Adds nothing.**
+ *
+ * The node shell's pair: the container is added by the `debug` channel's
+ * upgrade, which carries the token and reads the pod, the image and the target
+ * out of the plan. An ephemeral container cannot be removed, so it is added
+ * only once a person has agreed to the plan.
+ */
+export function previewDebug(
+  cluster: string,
+  body: { namespace: string; pod: string; image: string; target?: string },
+): Promise<ConfirmationPlan> {
+  return request<ConfirmationPlan>(url('/api/c/{cluster}/debug/preview', { cluster }), {
+    method: 'POST',
+    body,
   });
 }
 

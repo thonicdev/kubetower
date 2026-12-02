@@ -459,6 +459,11 @@ func (t *Terminal) serveClaude(w http.ResponseWriter, r *http.Request, speaks wi
 	stream := t.openStream(conn, speaks)
 	defer stream.close()
 
+	// As the shell: a local process the transport gate never sees.
+	if !t.connected(stream, name) {
+		return
+	}
+
 	// No assistant session is addressed to a Secret. A hidden button is still an
 	// address, and api/websocket.md makes every channel check its own condition on
 	// the upgrade.

@@ -13,7 +13,7 @@ this repository and under the same license as every other page.
 | `kubecron` | KubeCron | Whether each CronJob runs when it should, and what its past runs did | Nothing for the verdicts; a KubeCron collector for run history, found by itself (the Service labeled `kubecron.io/collector=true`, its token in `kubecron-api` beside it) or set per cluster in Settings › Extra |
 | `kubeadjust` | KubeAdjust | Whether each workload's requests and limits are the right size, and the `kubectl set resources` commands that would fix them | metrics-server; a Prometheus for a seven-day window; the `nodes/proxy` permission for disk figures |
 | `redis` | Redis viewer | The keys, values and memory of the Redis and Valkey instances the cluster runs, found from their Services. **It never writes**: every command it can send is a read on a fixed list, refused before it leaves otherwise. Each look opens one port-forward, reviewed for you, and closes it. An instance with a password is opened with the one its own pod is started with, read through the console's reveal - so you need `get` on that Secret - and never shown, stored or put in an address | A Redis or Valkey Service |
-| `runtime` (formerly `jvm`, still accepted) | — (Runtime Inspector, from the panel) | Which pods probably run Java, Go, Node.js or Python ([how](#how-the-runtime-inspector-reads-a-runtime)); for Java, recognized from its spec alone - the image (a Java runtime image, a `-jre` or `-jdk` tag, a known Java product such as Kafka or Keycloak), a command line that starts `java` or carries JVM options, or `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `JAVA_HOME` in the environment - and, for each Java container, its estimated maximum heap and how close that comes to its memory limit: a warning above 75 % of the limit, an error when an explicit `-Xmx` reaches it. The 75 % line is a heuristic, not a JDK rule. The page counts the Java pods by risk in tiles that filter, draws each container's heap, the room outside it, its limit and the 75 % line on one bar, with the working set from metrics-server as a mark where it is measured, and groups by namespace or by workload; a "Runtime" column on the Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets and Jobs lists carries the worst grade. It reads the spec only: an image whose entrypoint starts Java with nothing in the spec is not recognized. On a Java pod, a tile on its Details and a **JVM tab** ask the JVM itself, on a click: see [below](#the-runtime-inspectors-jvm-tab). A Go container's tab reads pprof ([Go tab](#the-runtime-inspectors-go-tab)), a Node.js container's opens its inspector ([Node.js tab](#the-runtime-inspectors-nodejs-tab)) | Pods running a JVM, Go or Node.js |
+| `runtime` (formerly `jvm`, still accepted) | — (Runtime Inspector, from the panel) | Which pods probably run Java, Go, Node.js or Python ([how](#how-the-runtime-inspector-reads-a-runtime)); for Java, recognized from its spec alone - the image (a Java runtime image, a `-jre` or `-jdk` tag, a known Java product such as Kafka or Keycloak), a command line that starts `java` or carries JVM options, or `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `JAVA_HOME` in the environment - and, for each Java container, its estimated maximum heap and how close that comes to its memory limit: a warning above 75 % of the limit, an error when an explicit `-Xmx` reaches it. The 75 % line is a heuristic, not a JDK rule. The page counts the Java pods by risk in tiles that filter, draws each container's heap, the room outside it, its limit and the 75 % line on one bar, with the working set from metrics-server as a mark where it is measured, and groups by namespace or by workload; a "Runtime" column on the Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets and Jobs lists carries the worst grade. It reads the spec only: an image whose entrypoint starts Java with nothing in the spec is not recognized. On a Java pod, a tile on its Details and a **JVM tab** ask the JVM itself, on a click: see [below](#the-runtime-inspectors-jvm-tab). A Go container's tab reads pprof ([Go tab](#the-runtime-inspectors-go-tab)), a Node.js container's opens its inspector ([Node.js tab](#the-runtime-inspectors-nodejs-tab)), a Python container's reads its processes and `/metrics` on a click ([Python tab](#the-runtime-inspectors-python-tab)) | Pods running a JVM, Go, Node.js or Python |
 | `events` | Event Intelligence | Kubernetes Events made readable: repeats counted once per object (`BackOff × 214`), grouped by cause across objects and unfolded per object, set on a timeline under what changed just before - a rollout of a Deployment, StatefulSet or DaemonSet with its revision, a ConfigMap edit, an edit of an HPA, a PDB, a NetworkPolicy, an Ingress or a Service that concerns the workload (its scale target, the pods its selector matches, an Ingress's backend Services), scaling, a new or failing node - with tiles that filter (warnings, crash loops, OOM kills, scheduling failures, objects touched), a 15 min, 1 h or 3 h window, and filters by namespace, type and kind. **It reads only, and says "since", never "because"**: a change is shown ahead of the groups that began after it. On a Pod, Deployment, StatefulSet, DaemonSet, ReplicaSet or Job, the **Activity tab** draws the same timeline and causes narrowed to the object and its pods, in place of the core's plain list of events (its changes and rollouts stay below). Their lists can show an **Events column**, hidden until ticked: the Warnings of the last hour on each row and what it owns, the latest change on hover, one read per list. A row reads `?` where the person may not list Events in its namespace and `n+` where a read its count depends on (pods, ReplicaSets) left the namespace out or was cut short, never a 0. Each list with the column ticked asks every 15 s, and the answer comes from the all-namespaces aggregate of the hour (events, pods, ReplicaSets, ControllerRevisions, ConfigMaps, nodes and the five kinds of edits), rebuilt at most every 45 s per person, whatever namespace the list shows. A ConfigMap's data, an edited object's spec beyond its target or selector, and Secrets are never read | Nothing; `list replicasets`, `controllerrevisions`, `configmaps`, `pods`, `nodes`, `horizontalpodautoscalers`, `poddisruptionbudgets`, `networkpolicies`, `ingresses` and `services` for the changes (a refused read is said, and the rest still shows) |
 | `netinspect` | Network Inspector | Which NetworkPolicies select each pod, which peers and ports their rules allow, and whether one pod would reach another, with the policy and rule that decide on each side. **It reads the rules, never traffic**: every edge it draws is dashed and says so | NetworkPolicies, and a network plugin that applies them (flannel alone does not, and the page says so) |
 | `pending` | — (Pod Debugging, from the panel) | Why each Pending pod waits - resources, taints, node selector, pod affinity, topology spread, volumes, a quota that refused its creation - which node comes closest on what can be computed from the specs, and what it would take to start it. It never writes; pod affinity and spread are the scheduler's word, never recomputed | Nothing; `list nodes` for the node checks (without it, the scheduler's reasons alone) |
@@ -79,6 +79,10 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
       verbs: [use]
   ```
 
+- **An extra's list column**, once ticked under its extra, is in the list's
+  **Columns** menu under *Extra*, with the extra's name: shown or hidden,
+  dragged to its place, sized and renamed like any other column, and kept
+  under the key `x.<extra>.<column>` with the kind's other column choices.
 - **An extra's own settings** (Argo CD's column in the lists, off by default)
   are kept per cluster. `KT_EXTRA_SETTINGS`, a comma-separated list of
   `<extra>.<setting>=on|off` read at start-up, pins one for every cluster on any
@@ -171,8 +175,17 @@ toned by the worst Java container's heap risk where there is one. A pod gets a
 tab per runtime: JVM, Go, Node.js, Python.
 
 On a cluster in `KT_READONLY_CLUSTERS` the tabs run nothing and open no tunnel:
-jcmd, pprof, the Node.js inspector and its snapshot answer `read_only`, and the
-audit log holds only the refusal.
+jcmd, pprof, the Node.js inspector and its snapshot, and the Python processes
+and `/metrics` answer `read_only`, and the audit log holds only the refusal.
+
+What each tab runs, and when:
+
+| Tab | When it opens | On a click |
+|---|---|---|
+| JVM | nothing (the pod's spec only) | `jcmd` in the container (`create pods/exec`, recorded) |
+| Go | one tunnel to `/debug/pprof/` | the pprof actions below |
+| Node.js | one tunnel to the inspector | the inspector actions below |
+| Python | nothing (the pod's spec only) | **Read**: a fixed `/proc` script in the container (`create pods/exec`, recorded); **Check**: `/metrics` through a tunnel (`create pods/portforward`, recorded) |
 
 ## The Runtime Inspector’s Go tab
 
@@ -203,7 +216,19 @@ from the command line or `NODE_OPTIONS`, else 9229.
 that calls `process._debugProcess(pid)` on the container's Node.js process, as
 `node inspect -p` does. The inspector then **stays open until the process
 restarts**, on the pod's loopback, and anyone who reaches that port can run
-code in the process. A process started with `--disable-sigusr1` cannot be
+code in the process. **It is opened only where no option names a host beyond
+loopback**: before the signal, the script reads the process's command line and
+the first `NODE_OPTIONS` of its environment (an image's `ENV` included), as
+Node reads them (`_` or `-` in a name, quoted words), and refuses when any
+`--inspect*` host named there, the application's own arguments included, is
+not `127.0.0.0/8`, `localhost` or `::1`. It refuses too when it cannot read
+them, when the process has set its own title, which hides its command line,
+or when it starts with `--env-file` or a config file, which may set options it
+does not read.
+A host in the pod spec is refused before anything runs. The confirmation
+names the address the spec gives; an image's own `CMD` or `ENV` may set
+another, which the script then reads. A process started with
+`--disable-sigusr1` cannot be
 opened, and the button is greyed. No `SIGUSR2` is ever sent: without
 `--report-on-signal` it ends the process. With several Node.js processes the
 tab offers each pid; one that exited before it was opened is marked
@@ -216,6 +241,19 @@ Once open, each a fixed DevTools method:
 | Heap snapshot (confirmed: pauses the process, can double its memory) | `HeapProfiler.takeHeapSnapshot` | `.heapsnapshot`, for Chrome DevTools |
 | CPU profile, 10, 30 or 60 s | `Profiler.start`, `Profiler.stop` | `.cpuprofile` |
 | Diagnostic report | `Runtime.evaluate` of `JSON.stringify(process.report.getReport())` | the report, secret-looking environment values masked |
+
+## The Runtime Inspector’s Python tab
+
+A Python container's tab runs nothing when it opens. **Read** lists the
+container's Python processes - interpreter and version, resident and peak
+memory, threads, start time - read out of `/proc` by a fixed script run with
+`sh`, or the container's own `python3` where there is no shell
+(`create pods/exec`, recorded). It reads files and sends the processes nothing.
+**Check** reads the application's `prometheus_client` series through a tunnel
+to the pod (`create pods/portforward`, recorded): `python_info`, the GC per
+generation and the `process_*` series. The port is the pod's
+`kubetower.io/metrics-port` annotation, else a container port named `metrics`,
+else 8000. No stack is read (it needs ptrace) and no signal is sent.
 
 ## The Runtime Inspector’s JVM tab
 
@@ -232,7 +270,8 @@ and the tab runs nothing either until **Inspect** is clicked. The button's
 tooltip says what the click does: it runs `jcmd` in the chosen container,
 through the console's exec door - reviewed as `create pods/exec` on the pod for
 the person signed in, as a shell is, and recorded in the audit log with the
-command.
+command. No `jcmd -l` runs before that click either: the first action that
+finds no `jcmd` in the container greys the others.
 
 ![The JVM tab of a pod after Inspect: the JVM's version, uptime, GC and key flags, and the memory bar of heap, metaspace and code cache against the working set, request and limit](../web/app/extras/runtime/assets/pod-tab-inspected.png)
 
@@ -422,6 +461,14 @@ list, and says when that is part of the cluster.
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from
   "no flows seen". The rules (dashed) and the flows (solid) can each be hidden.
+  On a pod's enlarged view, the *Observed* panel follows Relay **live** rather
+  than over a period, since Hubble keeps no history beyond its per-node
+  buffers: each node answers the last 2 000 flows it holds, and the panel
+  keeps the newest 2 000 of them by time, again every five seconds while it
+  is open, and shows `since HH:MM`, the oldest flow kept. A node too slow to
+  answer within the ten seconds leaves what was read, with `since` in orange.
+  A read that fails stops the following and says *failed* over the last
+  flows read, dimmed; **↻** reads again.
 - **Hubble UI and Whisker**, where they run, open through a port-forward. In
   the desktop on Windows and macOS they open in a KubeTower window of their
   own, which keeps no console session, stays on the tunnel's address (a
@@ -443,6 +490,9 @@ list, and says when that is part of the cluster.
   cluster or in a namespace where you may list pods. Goldmane names a group
   of pods (`web-6f9c4-*`), not a pod. Absent, refused (the Secret, the CA or
   the tunnel), a TLS failure, unreachable, and empty are each said apart.
+  Goldmane keeps an hour in memory (242 buckets of its `AGGREGATION_WINDOW`,
+  15 s by default), so a pod's *Observed* panel keeps its periods, 1 min to
+  1 h, for Calico.
 - **What Cilium rules are not evaluated**, and are drawn and answered as
   *not evaluated*, never as an allow or a deny: `toFQDNs`, `toServices`,
   `toGroups`, `toNodes`/`fromNodes`, `toRequires`/`fromRequires`, layer-7 rules

@@ -40,6 +40,11 @@ func (a *API) listNamespaces(w http.ResponseWriter, r *http.Request) {
 // declares the same number as the parameter's maxItems.
 const maxListFilters = 64
 
+// maxListFields bounds the repeatable `field` and `extra` parameters, as
+// api/openapi.yaml does: the custom columns one read projects, and the
+// extensions' columns it arranges.
+const maxListFields = 16
+
 func (a *API) listResources(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {
@@ -66,6 +71,17 @@ func (a *API) listResources(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The custom columns and the extensions' columns, bounded the same way.
+	if len(q["field"]) > maxListFields || len(q["extra"]) > maxListFields {
+		badRequest(w, "too many columns")
+		return
+	}
+	for _, column := range append(q["field"], q["extra"]...) {
+		if len(column) > 512 {
+			badRequest(w, "a column is too long")
+			return
+		}
+	}
 	if a.deps.Reads == nil {
 		writeOK(w, ValueFailed[ListPage](StateAbsent, absentReads("a resource reader").Reason))
 		return
@@ -86,6 +102,8 @@ func (a *API) listResources(w http.ResponseWriter, r *http.Request) {
 		Search:    q.Get("search"),
 		// Every value, for the namespace's reason above.
 		Filters: q["filter"],
+		Fields:  q["field"],
+		Extras:  q["extra"],
 	})
 	// A selector that does not parse is the request's fault, never answered
 	// as a list, which would show every row.
@@ -98,6 +116,37 @@ func (a *API) listResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, valueOf(page, f))
+}
+
+// getFields is the field tree a custom column is chosen from (#232). The kind is
+// a parameter rather than a path segment under `/r/{kind}`, where it would
+// collide with a cluster-scoped object named `fields`.
+func (a *API) getFields(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	kind, ok := kindOf(w, q.Get("kind"))
+	if !ok {
+		return
+	}
+	if len(q.Get("preview")) > 512 {
+		badRequest(w, "preview is too long")
+		return
+	}
+	if a.deps.Reads == nil {
+		writeOK(w, ValueFailed[FieldTree](StateAbsent, absentReads("a resource reader").Reason))
+		return
+	}
+	tree, f := a.deps.Reads.Fields(r.Context(), FieldsQuery{
+		Cluster: name, Kind: kind, Namespace: strings.Join(q["namespace"], ","), Preview: q.Get("preview"),
+	})
+	if f.Invalid() {
+		badRequest(w, f.Reason.Message)
+		return
+	}
+	writeOK(w, valueOf(tree, f))
 }
 
 // getClusterScopedResource and getNamespacedResource are two forms because a

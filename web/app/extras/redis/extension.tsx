@@ -67,7 +67,7 @@ export const redis: Extension = {
           // A Service that is not a Redis answers `not_redis`, and gets no
           // tab. Any other answer - the Services or their slices could not be
           // read - draws the tab, which says it could not check: hiding it
-          // would make "could not look" read as "not a Redis" (R5 §5). The
+          // would make "could not look" read as "not a Redis". The
           // gate's refusals, an unknown cluster among them, draw none either.
           if (error instanceof RedisProblem && (error.code === 'not_redis' || error.code === 'gate' || error.code === 'unknown_cluster')) return false;
           if (signal.aborted) return false;

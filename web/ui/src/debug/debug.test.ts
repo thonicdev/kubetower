@@ -96,8 +96,8 @@ describe('whether Debug is drawn', () => {
 });
 
 describe('the tab a Start opens', () => {
-  it('is a debug tab on the pod, with the image and the target', () => {
-    expect(debugRequest({ cluster: 'prod', namespace: 'pay', pod: 'api-0' }, { image: 'nicolaka/netshoot:v0.13', target: 'api' })).toEqual({
+  it('is a debug tab on the pod, with the image, the target and the agreed plan', () => {
+    expect(debugRequest({ cluster: 'prod', namespace: 'pay', pod: 'api-0' }, { image: 'nicolaka/netshoot:v0.13', target: 'api' }, 'tok-1')).toEqual({
       kind: 'debug',
       cluster: 'prod',
       label: 'debug · api-0 · netshoot',
@@ -105,8 +105,9 @@ describe('the tab a Start opens', () => {
       name: 'api-0',
       image: 'nicolaka/netshoot:v0.13',
       target: 'api',
+      token: 'tok-1',
     });
-    expect(debugRequest({ cluster: 'prod', namespace: 'pay', pod: 'api-0' }, { image: 'busybox:1.36' })).not.toHaveProperty('target');
+    expect(debugRequest({ cluster: 'prod', namespace: 'pay', pod: 'api-0' }, { image: 'busybox:1.36' }, 'tok-2')).not.toHaveProperty('target');
   });
 });
 

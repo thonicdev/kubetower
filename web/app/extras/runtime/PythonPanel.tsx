@@ -9,7 +9,8 @@ import { pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type Pyth
  * installed in the pod and no ptrace: the container's Python processes read
  * out of /proc by a fixed script, and the application's own prometheus_client
  * series, through a tunnel, where it serves them. No signal reaches the
- * process; no stack is read.
+ * process; no stack is read. Neither runs when the tab opens: each on its
+ * button's click.
  */
 export function PythonPanel({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   return (
@@ -25,8 +26,12 @@ const READER_TITLE: Readonly<Record<string, string>> = {
   python3: "Read out of /proc by the container's python3: it has no sh",
 };
 
+/** The tooltip of a button that would run something on a read-only cluster. */
+const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
+
 function Processes({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
-  const read = useQuery(pythonProcessesQuery(cluster, namespace, name, container, readOnly));
+  const read = useQuery({ ...pythonProcessesQuery(cluster, namespace, name, container, readOnly), enabled: false });
+  const idle = read.data === undefined && !read.isError && !read.isFetching;
   return (
     <section data-python-processes="" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -44,11 +49,18 @@ function Processes({ cluster, namespace, name, container, readOnly }: { cluster:
             {read.data.truncated ? <Pill tone="warn">truncated</Pill> : null}
           </>
         )}
-        <button type="button" className={`ml-auto ${btnSecondary}`} onClick={() => void read.refetch()} disabled={read.isFetching}>
-          Refresh
+        <button
+          type="button"
+          data-python-read=""
+          className={`ml-auto ${btnSecondary}`}
+          title={readOnly ? READ_ONLY_TITLE : `Runs a fixed script in container ${container} (pods/exec, recorded in the audit log)`}
+          onClick={() => void read.refetch()}
+          disabled={readOnly || read.isFetching}
+        >
+          {idle ? 'Read' : 'Refresh'}
         </button>
       </div>
-      {read.data === undefined ? (
+      {idle ? null : read.data === undefined ? (
         read.isError ? (
           <Failure error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -117,7 +129,8 @@ const SOURCE_TITLE: Readonly<Record<string, string>> = {
 };
 
 function Metrics({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
-  const state = useQuery(pythonMetricsQuery(cluster, namespace, name, container, readOnly));
+  const state = useQuery({ ...pythonMetricsQuery(cluster, namespace, name, container, readOnly), enabled: false });
+  const idle = state.data === undefined && !state.isError && !state.isFetching;
   return (
     <section data-python-metrics="" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -138,11 +151,18 @@ function Metrics({ cluster, namespace, name, container, readOnly }: { cluster: s
             )}
           </>
         )}
-        <button type="button" className={`ml-auto ${btnSecondary}`} onClick={() => void state.refetch()} disabled={state.isFetching}>
-          Check again
+        <button
+          type="button"
+          data-python-check=""
+          className={`ml-auto ${btnSecondary}`}
+          title={readOnly ? READ_ONLY_TITLE : 'Reads /metrics through a tunnel to the pod (pods/portforward, recorded in the audit log)'}
+          onClick={() => void state.refetch()}
+          disabled={readOnly || state.isFetching}
+        >
+          {idle ? 'Check' : 'Check again'}
         </button>
       </div>
-      {state.data === undefined ? (
+      {idle ? null : state.data === undefined ? (
         state.isError ? (
           <Failure error={state.error} onRetry={() => void state.refetch()} />
         ) : (

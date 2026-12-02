@@ -2,9 +2,12 @@ import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-quer
 import { useSyncExternalStore } from 'react';
 
 import {
+  addColumnField,
   ApiError,
   queryKeys,
+  removeColumnField,
   resetColumns,
+  setColumnLabel,
   setColumnBeside,
   setColumnDensity,
   setColumnShow,
@@ -19,7 +22,10 @@ import { arrangeAll } from '../../components/columns';
 import {
   columnMemory,
   forgetColumns,
+  forgetField,
   rememberDensity,
+  rememberField,
+  rememberLabel,
   rememberPlace,
   rememberShown,
   rememberWidths,
@@ -200,5 +206,54 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
     rememberPlace(kind, onScreen, column, target, edge);
   };
 
-  return { arranged, shown, compact, onShow, onReset, onDensity, onResize, onPlace };
+  /*
+    Custom columns and headings (#232), kept where the rest is kept. A custom
+    column changes what the list is asked for, so its write also reads the
+    preferences again: they carry the columns the next read sends.
+  */
+  const fieldsChanged = () => {
+    void client.invalidateQueries({ queryKey: queryKeys.preferences });
+    invalidate();
+  };
+  const addField = useMutation({
+    mutationFn: ({ field, label }: { field: string; label: string }) => addColumnField(kind ?? '', field, label),
+    onSuccess: fieldsChanged,
+  });
+  const removeField = useMutation({
+    mutationFn: (column: string) => removeColumnField(kind ?? '', column),
+    onSuccess: fieldsChanged,
+  });
+  const rename = useMutation({
+    mutationFn: ({ column, label }: { column: string; label: string }) => setColumnLabel(kind ?? '', column, label),
+    onSuccess: invalidate,
+  });
+
+  const onAddField = (field: { render: string; path: string }, label: string): void => {
+    if (!decided || kind === undefined) return;
+    if (keeps) {
+      addField.mutate({ field: `${field.render}:${field.path}`, label });
+      return;
+    }
+    const age = shown?.columns.find(
+      (column) => column.role === 'age' || (column.original ?? column.label) === 'Age',
+    )?.key;
+    rememberField(kind, field, label, age);
+  };
+  const onRemoveField = (column: string): void => {
+    if (!decided || kind === undefined) return;
+    if (keeps) removeField.mutate(column);
+    else forgetField(kind, column);
+  };
+  /** A heading; `undefined` or empty is the column's own again. */
+  const onRename = (column: string, label: string | undefined): void => {
+    if (!decided || kind === undefined) return;
+    if (keeps) {
+      rename.mutate({ column, label: label?.trim() ?? '' });
+      return;
+    }
+    const sent = page?.columns.find((each) => each.key === column);
+    rememberLabel(kind, column, label, sent?.original ?? sent?.label);
+  };
+
+  return { arranged, shown, compact, onShow, onReset, onDensity, onResize, onPlace, onAddField, onRemoveField, onRename };
 }

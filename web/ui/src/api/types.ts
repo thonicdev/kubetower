@@ -78,6 +78,10 @@ export type RailBarWrite = Schemas['RailBarWrite'];
  */
 export type ListPage = Schemas['ListPage'];
 export type Column = Schemas['Column'];
+export type ColumnField = Schemas['ColumnField'];
+export type FieldTree = Schemas['FieldTree'];
+export type FieldNode = Schemas['FieldNode'];
+export type PrinterColumn = Schemas['PrinterColumn'];
 export type Row = Schemas['Row'];
 export type Cell = Schemas['Cell'];
 export type Reading = Schemas['Reading'];

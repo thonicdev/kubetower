@@ -15,6 +15,23 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
+  right-click, a long press or Shift+F10 opens it. Disconnect closes what the
+  console holds for the cluster - its clients, its open shells, log follows and
+  tunnels - and sends it nothing until Connect, which reads the kubeconfig
+  again and builds the connection from scratch. Remove takes the tile off the
+  rail and disconnects it; Arrange brings it back, and the kubeconfig is never
+  changed. On the desktop and container profiles; the server profile offers no
+  menu, since a disconnect there would be every person's.
+
+- **Custom columns on any list.** *Add column…* in the Columns menu opens the
+  fields of the kind's objects - their types and on how many objects each is
+  set, never a value - and draws one as its value, a count, whether it is set
+  or one value per container; a field an object lacks reads `—`. A custom
+  resource's printer columns, the `-o wide` ones included, are added in one
+  click. Every column, an extra's too, is renamed from the menu, and an extra's
+  columns are placed, sized and hidden there like the others (#232).
+
 - **StatefulSet and DaemonSet rollouts in Event Intelligence.** Their
   revisions, read from `controllerrevisions.apps`, are on the timeline with the
   image before and after, and the Warnings that follow are related to them as
@@ -30,6 +47,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A reveal is refused when another site started it.** A Helm release's
+  values and notes, and a masked value, are recorded in the person's audit
+  trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
+  other than `same-origin` or `none` is now refused before anything is read
+  or recorded.
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
   connection moves to pgx 5.9.2 (GHSA-j88v-2chj-qfwx), and the web build's
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
@@ -49,6 +71,12 @@ dialog draws it first, as a New extra line.
 - **golang.org/x/crypto 0.59.0.** The cryptography module moves past
   GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
   `openpgp` package, which KubeTower does not use (#201).
+- **Postgres tables of a cluster whose database is not `app`.** The Postgres
+  (CNPG) page opens the database the cluster's bootstrap made (`initdb`,
+  `recovery` or `pg_basebackup`), and reads the Secret that bootstrap names
+  whichever method it is. A cluster bootstrapped with its own database and a
+  Secret holding only a username and a password no longer answers that there
+  is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 

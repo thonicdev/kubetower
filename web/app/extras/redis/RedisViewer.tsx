@@ -50,7 +50,7 @@ import {
  * probe is the person's to press - one tunnel to one server.
  *
  * Four states, drawn differently: none found, could not list, narrowed, list.
- * A narrowed list's counts are lower bounds and say so (R5 §5).
+ * A narrowed list's counts are lower bounds and say so.
  */
 export function RedisViewer(): ReactNode {
   const { cluster = '' } = useParams<{ cluster: string }>();
