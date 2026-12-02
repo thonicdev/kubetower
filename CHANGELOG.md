@@ -15,6 +15,16 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **A cluster can keep its own columns, and Settings › Columns lists them
+  all.** *This cluster only*, in a list's `⋯` menu, gives that cluster a copy of
+  the columns every cluster shares; what is changed there stays there, and its
+  Reset gives the shared columns back. Settings › Columns lists every kind with
+  its own columns, shared or one cluster's, opens its list, resets it, and
+  saves them all to a file or reads one back, showing first what it changes.
+  Nothing is written to a cluster. An older console started on the same state
+  directory drops every cluster's own columns the first time it saves its
+  columns: export them first to go back.
+
 - **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
   right-click, a long press or Shift+F10 opens it. Disconnect closes what the
   console holds for the cluster - its clients, its open shells, log follows and

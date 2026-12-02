@@ -1865,6 +1865,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/preferences/columns/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give one cluster its own column layout of a kind, or take it away.
+         * @description With `own: true` the cluster gets a copy of the shared layout of the kind, and from then on every column write made on that cluster (one naming it in `cluster`) changes that copy only. With `own: false` the copy is dropped and the cluster reads the shared layout again; a reset of everything made on that cluster does the same. Asking for what already holds changes nothing. A cluster this console does not serve is a 400.
+         */
+        post: operations["setColumnScope"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every column layout, shared and per cluster, as a file to save.
+         * @description The file `importColumns` reads back (`format: kubetower.columns/v1`). It holds headings, orders, widths, what is hidden and the custom columns' paths, never a value of any object.
+         */
+        get: operations["exportColumns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a column file, say what it changes, and with apply write it.
+         * @description Each layout the file holds replaces the one kept for that kind (and cluster); layouts it does not name are kept. Without `apply` nothing is written and the answer is what would change, so a page can show it first. A file that is not an export - not JSON, another format, an unknown field, a kind the console keeps no columns for, a custom column a column write would refuse - is a 400 and nothing changes.
+         */
+        post: operations["importColumns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dock/terminals": {
         parameters: {
             query?: never;
@@ -4735,20 +4795,28 @@ export interface components {
                 widthsAreDeliberate?: boolean;
                 /** @description Keyed by kind. */
                 kinds: {
+                    [key: string]: components["schemas"]["KindColumns"];
+                };
+                /** @description Each cluster's own layouts (`setColumnScope`), by context name then kind. On that cluster a layout here stands in for the one under `kinds`. Absent where no cluster keeps one. */
+                clusters?: {
                     [key: string]: {
-                        cells?: {
-                            column: string;
-                            width?: number | null;
-                            order?: number;
-                            visible?: boolean;
-                            /** @description The operator's heading for it, absent where it keeps its own. */
-                            label?: string;
-                        }[];
-                        /** @description This kind's custom columns in the order added (#232): what a client sends as the list read's `field` parameter. */
-                        fields?: components["schemas"]["ColumnField"][];
+                        [key: string]: components["schemas"]["KindColumns"];
                     };
                 };
             };
+        };
+        /** @description One kind's stored layout, as the preferences read answers it. */
+        KindColumns: {
+            cells?: {
+                column: string;
+                width?: number | null;
+                order?: number;
+                visible?: boolean;
+                /** @description The operator's heading for it, absent where it keeps its own. */
+                label?: string;
+            }[];
+            /** @description This kind's custom columns in the order added (#232): what a client sends as the list read's `field` parameter. */
+            fields?: components["schemas"]["ColumnField"][];
         };
         /** @description The route shows no bar and hides none: it selects **which hotbar is on screen**, out of several, which a boolean could not say. */
         RailBarWrite: {
@@ -4809,6 +4877,8 @@ export interface components {
         };
         ColumnSizeWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             column: string;
             /** @description This column's share of the table - `Column.width` carries what that means. **One column per request, and a gesture is therefore several requests**: widening one column means the ones after it give up the same room between them, so a client posts the whole arrangement it is drawing, the dragged column first and one request each in turn. The bounds here are the endpoint's; the store clamps to 56 and 720, and a client scales a whole set rather than letting one number be clamped, because a clamped number is a changed ratio. */
             width: number | null;
@@ -4816,6 +4886,8 @@ export interface components {
         /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, for the reason `RailPlaceWrite` gives at length. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
         ColumnPlaceWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             column: string;
             target?: string;
             /**
@@ -4827,11 +4899,15 @@ export interface components {
         } & (unknown | unknown);
         ColumnShowWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             column: string;
             visible: boolean;
         };
         ColumnAddWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             /** @description `<render>:<JSONPath>`, as the list read's `field` parameter. */
             field: string;
             /** @description The heading; absent or empty is the field's own name. */
@@ -4839,14 +4915,43 @@ export interface components {
         };
         ColumnRemoveWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             /** @description The custom column's key, `f:<render>:<JSONPath>`. */
             column: string;
         };
         ColumnLabelWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             column: string;
             /** @description The heading; empty is the column's own again. */
             label: string;
+        };
+        ColumnScopeWrite: {
+            kind: string;
+            cluster: string;
+            own: boolean;
+        };
+        ColumnImportWrite: {
+            /** @description The file `exportColumns` wrote, as text. */
+            file: string;
+            /** @description Write it. Without it, only say what would change. */
+            apply?: boolean;
+        };
+        ColumnChange: {
+            kind: string;
+            /** @description Set for a cluster's own layout; absent for the shared one. */
+            cluster?: string;
+            /**
+             * @description `density` is the row height, one setting for every table; its `kind` is empty.
+             * @enum {string}
+             */
+            what: "add" | "replace" | "same" | "density";
+        };
+        ColumnImport: {
+            changes: components["schemas"]["ColumnChange"][];
+            applied: boolean;
         };
         /** @description **No `kind`.** Row height is one setting for every table, deliberately - a grid that is comfortable on pods and compact on services is two grids - so the store has no per-kind density to write, and a body member that changes nothing is worse than an absent one: it reads as a promise. This is the one preference write whose subject is the console rather than a table. */
         ColumnDensityWrite: {
@@ -4864,6 +4969,8 @@ export interface components {
          */
         ColumnResetWrite: {
             kind: string;
+            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            cluster?: string;
             /**
              * @description Which arrangement to forget. Absent is `all`.
              * @enum {string}
@@ -7799,6 +7906,87 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    setColumnScope: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnScopeWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    exportColumns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    importColumns: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnImportWrite"];
+            };
+        };
+        responses: {
+            /** @description What the file changes, and whether it was applied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnImport"];
+                };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];

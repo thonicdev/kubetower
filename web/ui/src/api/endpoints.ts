@@ -4,6 +4,7 @@ import { request } from './request';
 import type { paths } from './schema';
 import type {
   ActOutcome,
+  ColumnImport,
   Capabilities,
   Cluster,
   ConfirmationPlan,
@@ -522,17 +523,17 @@ export async function getFields(
 // than a line of code — a JSON API accepting the whole preferences object is
 // tidier, passes review, and reintroduces the exact bug the shape prevents.
 
-export function setColumnShow(kind: string, column: string, visible: boolean): Promise<void> {
+export function setColumnShow(kind: string, column: string, visible: boolean, cluster?: string): Promise<void> {
   return request<void>(url('/api/preferences/columns/show'), {
     method: 'POST',
-    body: { kind, column, visible },
+    body: { kind, column, visible, ...on(cluster) },
   });
 }
 
-export function setColumnSize(kind: string, column: string, width: number | null): Promise<void> {
+export function setColumnSize(kind: string, column: string, width: number | null, cluster?: string): Promise<void> {
   return request<void>(url('/api/preferences/columns/size'), {
     method: 'POST',
-    body: { kind, column, width },
+    body: { kind, column, width, ...on(cluster) },
   });
 }
 
@@ -551,10 +552,11 @@ export function setColumnBeside(
   column: string,
   target: string,
   edge: 'before' | 'after',
+  cluster?: string,
 ): Promise<void> {
   return request<void>(url('/api/preferences/columns/place'), {
     method: 'POST',
-    body: { kind, column, target, edge },
+    body: { kind, column, target, edge, ...on(cluster) },
   });
 }
 
@@ -594,23 +596,54 @@ export function setColumnDensity(density: 'comfortable' | 'compact'): Promise<vo
 /** The one write here that is deliberately not a single cell, because forgetting
  *  is the operation. It names the kind it forgets, so it can never be a
  *  whole-console reset by accident. */
-export function resetColumns(kind: string): Promise<void> {
-  return request<void>(url('/api/preferences/columns/reset'), { method: 'POST', body: { kind } });
+export function resetColumns(kind: string, cluster?: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/reset'), { method: 'POST', body: { kind, ...on(cluster) } });
 }
 
 /** Keep a custom column for one kind: `<render>:<JSONPath>` and its heading. */
-export function addColumnField(kind: string, field: string, label: string): Promise<void> {
-  return request<void>(url('/api/preferences/columns/add'), { method: 'POST', body: { kind, field, label } });
+export function addColumnField(kind: string, field: string, label: string, cluster?: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/add'), {
+    method: 'POST',
+    body: { kind, field, label, ...on(cluster) },
+  });
 }
 
 /** Forget one custom column, by its key. */
-export function removeColumnField(kind: string, column: string): Promise<void> {
-  return request<void>(url('/api/preferences/columns/remove'), { method: 'POST', body: { kind, column } });
+export function removeColumnField(kind: string, column: string, cluster?: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/remove'), { method: 'POST', body: { kind, column, ...on(cluster) } });
 }
 
 /** Rename one column; an empty label is its own heading again. */
-export function setColumnLabel(kind: string, column: string, label: string): Promise<void> {
-  return request<void>(url('/api/preferences/columns/label'), { method: 'POST', body: { kind, column, label } });
+export function setColumnLabel(kind: string, column: string, label: string, cluster?: string): Promise<void> {
+  return request<void>(url('/api/preferences/columns/label'), {
+    method: 'POST',
+    body: { kind, column, label, ...on(cluster) },
+  });
+}
+
+/**
+ * The cluster a column write is made on (#283): where that cluster keeps its
+ * own layout of the kind, the write goes to it, and otherwise to the layout
+ * every cluster shares. Absent outside a cluster's page.
+ */
+function on(cluster: string | undefined): { cluster?: string } {
+  return cluster === undefined || cluster === '' ? {} : { cluster };
+}
+
+/** Give one cluster its own layout of a kind, a copy of the shared one, or take it away. */
+export function setColumnScope(kind: string, cluster: string, own: boolean): Promise<void> {
+  return request<void>(url('/api/preferences/columns/scope'), { method: 'POST', body: { kind, cluster, own } });
+}
+
+/** Every column layout, shared and per cluster, as the text of a file to save. */
+export async function exportColumns(): Promise<string> {
+  const file = await request<unknown>(url('/api/preferences/columns/export'));
+  return JSON.stringify(file, null, 2);
+}
+
+/** What importing a column file changes, and with `apply` the import itself. */
+export function importColumns(file: string, apply: boolean): Promise<ColumnImport> {
+  return request<ColumnImport>(url('/api/preferences/columns/import'), { method: 'POST', body: { file, apply } });
 }
 
 // ---- One object ---------------------------------------------------------

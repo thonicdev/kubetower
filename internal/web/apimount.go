@@ -1531,33 +1531,50 @@ func (p apiPrefs) Preferences() api.Preferences {
 	out.Columns.Density = s.columns.Density()
 	out.Columns.Kinds = map[string]api.KindColumns{}
 	for _, kind := range s.columns.Kinds() {
-		arrangement := s.columns.Arrangement(kind, s.columns.Own(kind, titlesOf(kind)))
-		if arrangement.Sized() {
-			out.Columns.WidthsAreDeliberate = true
-		}
-		cells := make([]api.ColumnCell, 0, len(arrangement.Columns))
-		for order, column := range arrangement.Columns {
-			cell := api.ColumnCell{Column: column.Title, Order: order, Label: column.Label}
-			if column.Width > 0 {
-				width := column.Width
-				cell.Width = &width
-			}
-			if column.Decided {
-				visible := !column.Hidden
-				cell.Visible = &visible
-			}
-			cells = append(cells, cell)
-		}
-		kept := api.KindColumns{Cells: cells}
-		for _, spec := range arrangement.Fields {
-			if field, err := fieldpath.Parse(spec); err == nil {
-				kept.Fields = append(kept.Fields, api.ColumnField{Render: string(field.Render), Path: field.Path})
-			}
-		}
+		kept, sized := kindColumns(s, kind, kind)
+		out.Columns.WidthsAreDeliberate = out.Columns.WidthsAreDeliberate || sized
 		out.Columns.Kinds[kind] = kept
+	}
+	// Each cluster's own layouts, beside the shared ones (#283).
+	for _, own := range s.columns.ScopedKinds() {
+		kept, sized := kindColumns(s, own.Kind, columns.ClusterKey(own.Kind, own.Cluster))
+		out.Columns.WidthsAreDeliberate = out.Columns.WidthsAreDeliberate || sized
+		if out.Columns.Clusters == nil {
+			out.Columns.Clusters = map[string]map[string]api.KindColumns{}
+		}
+		if out.Columns.Clusters[own.Cluster] == nil {
+			out.Columns.Clusters[own.Cluster] = map[string]api.KindColumns{}
+		}
+		out.Columns.Clusters[own.Cluster][own.Kind] = kept
 	}
 	out.SeenVersion = s.seen.Version()
 	return out
+}
+
+// kindColumns is one stored layout as the preferences read answers it: kind
+// for its titles, key for the layout (the shared one, or a cluster's own).
+func kindColumns(s *Server, kind, key string) (api.KindColumns, bool) {
+	arrangement := s.columns.Arrangement(key, s.columns.Own(key, titlesOf(kind)))
+	cells := make([]api.ColumnCell, 0, len(arrangement.Columns))
+	for order, column := range arrangement.Columns {
+		cell := api.ColumnCell{Column: column.Title, Order: order, Label: column.Label}
+		if column.Width > 0 {
+			width := column.Width
+			cell.Width = &width
+		}
+		if column.Decided {
+			visible := !column.Hidden
+			cell.Visible = &visible
+		}
+		cells = append(cells, cell)
+	}
+	kept := api.KindColumns{Cells: cells}
+	for _, spec := range arrangement.Fields {
+		if field, err := fieldpath.Parse(spec); err == nil {
+			kept.Fields = append(kept.Fields, api.ColumnField{Render: string(field.Render), Path: field.Path})
+		}
+	}
+	return kept, arrangement.Sized()
 }
 
 // titlesOf is the column list a kind declares, which every store call needs in
@@ -1713,7 +1730,11 @@ func columnTitle(kind, key string) (string, error) {
 	return "", fmt.Errorf("%w: %q is not a column of %s", api.ErrInvalid, key, kind)
 }
 
-func (p apiPrefs) SetColumnWidth(kind, column string, width *int) error {
+func (p apiPrefs) SetColumnWidth(scoped, column string, width *int) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
 	title, err := columnTitle(kind, column)
 	if err != nil {
 		return err
@@ -1722,7 +1743,7 @@ func (p apiPrefs) SetColumnWidth(kind, column string, width *int) error {
 	if width != nil {
 		size.Width = *width
 	}
-	if _, err := p.s.columns.Resize(kind, []columns.Column{size}, titlesOf(kind)); err != nil {
+	if _, err := p.s.columns.Resize(key, []columns.Column{size}, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
@@ -1734,8 +1755,12 @@ func (p apiPrefs) SetColumnWidth(kind, column string, width *int) error {
 // The same faithful translation as SetRailMove: a position is an index into the
 // list of titles, so the column currently at that index is the one to sit beside,
 // and which side depends on which way the column is traveling.
-func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
-	column, err := columnTitle(kind, column)
+func (p apiPrefs) SetColumnOrder(scoped, column string, order int) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
+	column, err = columnTitle(kind, column)
 	if err != nil {
 		return err
 	}
@@ -1743,8 +1768,8 @@ func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
 	// the store holds, and this one when it is an extension's not yet stored
 	// and the kind has room for it. A custom column the store does not hold
 	// is not a column of the kind.
-	titles := p.s.columns.Own(kind, titlesOf(kind), column)
-	arrangement := p.s.columns.Arrangement(kind, titles)
+	titles := p.s.columns.Own(key, titlesOf(kind), column)
+	arrangement := p.s.columns.Arrangement(key, titles)
 	current := -1
 	ordered := make([]string, 0, len(arrangement.Columns))
 	for i, c := range arrangement.Columns {
@@ -1759,7 +1784,7 @@ func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
 	if order < 0 || order >= len(ordered) || order == current {
 		return nil
 	}
-	if _, err := p.s.columns.Place(kind, column, ordered[order], order > current, titles); err != nil {
+	if _, err := p.s.columns.Place(key, column, ordered[order], order > current, titles); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
@@ -1768,8 +1793,12 @@ func (p apiPrefs) SetColumnOrder(kind, column string, order int) error {
 // SetColumnPlace is the other arm of the same route, and the direct one: the
 // store's operation is already "beside this column", so nothing is translated
 // and nothing depends on the list the browser last drew.
-func (p apiPrefs) SetColumnPlace(kind, column, target string, after bool) error {
-	column, err := columnTitle(kind, column)
+func (p apiPrefs) SetColumnPlace(scoped, column, target string, after bool) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
+	column, err = columnTitle(kind, column)
 	if err != nil {
 		return err
 	}
@@ -1777,13 +1806,17 @@ func (p apiPrefs) SetColumnPlace(kind, column, target string, after bool) error 
 	if err != nil {
 		return err
 	}
-	if _, err := p.s.columns.Place(kind, column, target, after, titlesOf(kind)); err != nil {
+	if _, err := p.s.columns.Place(key, column, target, after, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
 }
 
-func (p apiPrefs) SetColumnVisible(kind, column string, visible bool) error {
+func (p apiPrefs) SetColumnVisible(scoped, column string, visible bool) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
 	title, err := columnTitle(kind, column)
 	if err != nil {
 		return err
@@ -1794,7 +1827,7 @@ func (p apiPrefs) SetColumnVisible(kind, column string, visible bool) error {
 			defaultHidden = declared.Secondary
 		}
 	}
-	if _, err := p.s.columns.SetVisible(kind, title, visible, defaultHidden, titlesOf(kind)); err != nil {
+	if _, err := p.s.columns.SetVisible(key, title, visible, defaultHidden, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
@@ -1822,8 +1855,9 @@ func (p apiPrefs) SetSeenVersion(version string) error {
 
 // AddColumnField keeps a custom column (#232). The field is read here, so the
 // store keeps only one a list read would project.
-func (p apiPrefs) AddColumnField(kind, spec, label string) error {
-	if err := columnKind(kind); err != nil {
+func (p apiPrefs) AddColumnField(scoped, spec, label string) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
 		return err
 	}
 	field, err := fieldpath.Parse(spec)
@@ -1833,27 +1867,35 @@ func (p apiPrefs) AddColumnField(kind, spec, label string) error {
 	if isSecretKind(kind) && fieldpath.ReadsSecretData(field.Path) {
 		return fmt.Errorf("%w: %s reads a Secret's values", api.ErrInvalid, field.Path)
 	}
-	if _, err := p.s.columns.AddField(kind, field.Spec(), label, titlesOf(kind)); err != nil {
+	if _, err := p.s.columns.AddField(key, field.Spec(), label, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
 }
 
 // RemoveColumnField forgets a custom column.
-func (p apiPrefs) RemoveColumnField(kind, column string) error {
-	if _, err := p.s.columns.RemoveField(kind, column, titlesOf(kind)); err != nil {
+func (p apiPrefs) RemoveColumnField(scoped, column string) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
+	if _, err := p.s.columns.RemoveField(key, column, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
 }
 
 // SetColumnLabel renames any column of the kind.
-func (p apiPrefs) SetColumnLabel(kind, column, label string) error {
+func (p apiPrefs) SetColumnLabel(scoped, column, label string) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
+		return err
+	}
 	title, err := columnTitle(kind, column)
 	if err != nil {
 		return err
 	}
-	if _, err := p.s.columns.SetLabel(kind, title, label, titlesOf(kind)); err != nil {
+	if _, err := p.s.columns.SetLabel(key, title, label, titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil
@@ -1866,11 +1908,20 @@ func (p apiPrefs) SetColumnLabel(kind, column, label string) error {
 // is on. It is converted rather than trusted: `columns.Scope.Valid` refuses
 // anything but the four, so a vocabulary that drifted between the handler and
 // the store is a refusal here and not a silent "forget everything".
-func (p apiPrefs) ResetColumns(kind, scope string) error {
-	if err := columnKind(kind); err != nil {
+func (p apiPrefs) ResetColumns(scoped, scope string) error {
+	kind, key, err := p.columnsKey(scoped)
+	if err != nil {
 		return err
 	}
-	if _, err := p.s.columns.Reset(kind, columns.Scope(scope), titlesOf(kind)); err != nil {
+	// A cluster's own layout reset whole is taken away: the cluster reads the
+	// shared layout again, which is what its reset falls back to (#283).
+	if _, cluster, own := columns.SplitKey(key); own && columns.Scope(scope) == columns.ScopeAll {
+		if err := p.s.columns.SetOwnLayout(kind, cluster, false); err != nil {
+			return storeAnswer(err)
+		}
+		return nil
+	}
+	if _, err := p.s.columns.Reset(key, columns.Scope(scope), titlesOf(kind)); err != nil {
 		return storeAnswer(err)
 	}
 	return nil

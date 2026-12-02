@@ -207,7 +207,9 @@ func added(title string) bool {
 // before Age where the operator has not placed them. The store reconciles
 // against that order, and each column's At is mapped back to its index in the
 // table, where its cells are.
-func (r apiReads) arrangementOf(table resources.Table) columns.Layout {
+//
+// On a cluster that keeps its own layout of the kind, that layout (#283).
+func (r apiReads) arrangementOf(table resources.Table, cluster string) columns.Layout {
 	titles := titlesOfTable(table)
 	var native, more []string
 	var nativeAt, moreAt []int
@@ -227,7 +229,7 @@ func (r apiReads) arrangementOf(table resources.Table) columns.Layout {
 		age = len(native)
 	}
 	at = append(append(append(at, nativeAt[:age]...), moreAt...), nativeAt[age:]...)
-	layout := r.s.columns.Arrangement(table.Kind, view)
+	layout := r.s.columns.Arrangement(r.s.columns.Key(table.Kind, cluster), view)
 	for i := range layout.Columns {
 		layout.Columns[i].At = at[layout.Columns[i].At]
 	}

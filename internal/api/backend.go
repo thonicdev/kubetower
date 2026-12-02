@@ -443,6 +443,15 @@ type PreferenceStore interface {
 	// SetColumnLabel renames one column, any kind of column; "" is its own
 	// heading again.
 	SetColumnLabel(kind, column, label string) error
+	// SetColumnScope gives a cluster its own layout of a kind, or takes it
+	// away. Every column write above takes `kind@cluster` (ScopedKind) to mean
+	// that cluster's own layout when it keeps one, the shared one otherwise.
+	SetColumnScope(kind, cluster string, own bool) error
+	// ExportColumns is every column layout, shared and per cluster, as a file.
+	ExportColumns() ([]byte, error)
+	// ImportColumns reads such a file and, with apply, writes it; the answer is
+	// what changes either way. A file that is not an export is ErrInvalid.
+	ImportColumns(file []byte, apply bool) (ColumnImport, error)
 }
 
 // ListQuery is everything `listResources` was asked.

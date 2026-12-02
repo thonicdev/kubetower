@@ -111,7 +111,7 @@ export function HelmList(): ReactNode {
     answer === undefined || (answer.state !== 'ok' && answer.state !== 'empty')
       ? undefined
       : { columns: answer.columns ?? DEFAULT_COLUMNS, columnsCustomised: answer.columnsCustomised ?? false };
-  const { shown, compact, onShow, onReset, onDensity, onResize, onPlace } = useColumnControls(
+  const { shown, compact, own, onScope, onShow, onReset, onDensity, onResize, onPlace } = useColumnControls(
     cluster,
     HELM_KIND,
     columnPage,
@@ -290,6 +290,8 @@ export function HelmList(): ReactNode {
               onDensity={onDensity}
               onReset={onReset}
               arranged={shown?.columnsCustomised === true}
+              own={own}
+              onScope={onScope}
             />
           </div>
         </div>

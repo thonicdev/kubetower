@@ -2143,6 +2143,8 @@ describe('arranging the columns', () => {
       column: 'name',
       target: 'namespace',
       edge: 'after',
+      // The list's cluster: its own layout there, if it keeps one (#283).
+      cluster: 'prod',
     });
   });
 });
@@ -3401,5 +3403,79 @@ describe('namespaceNote', () => {
     expect(namespaceNote(undefined)).toBeUndefined();
     const none = { state: 'empty', items: [] } as unknown as ListResult<ApiNamespace>;
     expect(namespaceNote(none)).toBe('No namespaces.');
+  });
+});
+
+/*
+  A cluster's own layout (#283): the table menu's "This cluster only" gives the
+  list's cluster a copy of the shared layout, or takes it away, and is ticked
+  where the preferences say the cluster keeps one.
+*/
+describe('this cluster only', () => {
+  function posting(): { url: string; body: unknown }[] {
+    const sent: { url: string; body: unknown }[] = [];
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      if (init?.method === 'POST') sent.push({ url, body: JSON.parse(String(init.body)) });
+      return stubbed(input, init);
+    });
+    return sent;
+  }
+
+  it('gives the cluster its own layout, and takes it away once it has one', async () => {
+    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', undefined, {
+      '/api/preferences/columns/scope': { status: 204 },
+    });
+    const sent = posting();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    const item = screen.getByRole('button', { name: 'This cluster only' });
+    expect(item.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(item);
+    await waitFor(() => {
+      expect(sent).toEqual([{ url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: true } }]);
+    });
+
+    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', undefined, {
+      '/api/preferences': {
+        body: {
+          rail: { barCount: 1, bars: [], hidden: [], tiles: {} },
+          columns: { kinds: {}, clusters: { prod: { pods: { cells: [] } } } },
+        },
+      },
+      '/api/preferences/columns/scope': { status: 204 },
+    });
+    const again = posting();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'This cluster only' }).getAttribute('aria-pressed')).toBe('true');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'This cluster only' }));
+    await waitFor(() => {
+      expect(again).toEqual([{ url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: false } }]);
+    });
+  });
+
+  it('is not offered where the console keeps no preferences', async () => {
+    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', {
+      body: {
+        mode: 'shared',
+        localShell: false,
+        podExec: true,
+        nodeShell: false,
+        assistant: false,
+        portForward: false,
+        preferences: false,
+        replicated: false,
+        readOnly: { writesRefused: false, detailWritesRefused: false },
+      },
+    });
+    await settled();
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+      expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
+    });
   });
 });

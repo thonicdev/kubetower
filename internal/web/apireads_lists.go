@@ -220,7 +220,7 @@ func pick(n int, one, many string) string {
 // column cannot be hidden) travel with it: a client cannot re-derive them from
 // the cells.
 func (r apiReads) pageOf(ctx context.Context, q api.ListQuery, kind listKind, table resources.Table) api.ListPage {
-	arrangement := r.arrangementOf(table)
+	arrangement := r.arrangementOf(table, q.Cluster)
 
 	page := api.ListPage{
 		Kind:       kind.slug,
