@@ -124,6 +124,12 @@ func withWholeLine(f *api.Failure, err error) *api.Failure {
 // classifyRead is stateOf's arms, one per state, with the sentence cut to a line.
 func classifyRead(err error, scope api.Scope) *api.Failure {
 	message := firstLine(err.Error())
+	// **A cluster the operator disconnected**: nothing was sent, and asking
+	// again sends nothing either. Before every other arm, which would read it
+	// as the cluster's failure.
+	if errors.Is(err, cluster.ErrDisconnected) {
+		return api.Fail(api.StateUnreachable, api.CodeClusterDisconnected, message).Within(scope)
+	}
 	// **The access review's own answer, before anything reads the sentence.**
 	// A person's denial is the cluster saying no to them - forbidden, and
 	// retrying will not help; a review that could not be made is neither a no
@@ -572,6 +578,9 @@ func (c apiClusters) List(ctx context.Context) ([]api.Cluster, *api.Failure) {
 		}
 		row, probed := rows[name]
 		stampVerdict(&entry, row, probed)
+		if s.clusters.Disconnected(name) {
+			stampDisconnected(&entry)
+		}
 		out = append(out, entry)
 	}
 	return out, nil
@@ -616,6 +625,11 @@ func (c apiClusters) Probe(ctx context.Context, name string) (api.Cluster, *api.
 	for _, entry := range entries {
 		if entry.Name != name {
 			continue
+		}
+		// A disconnected cluster is not asked: List drew it disconnected, and
+		// Connect is what asks it again.
+		if s.clusters != nil && s.clusters.Disconnected(name) {
+			return entry, nil
 		}
 		row := s.health.Check(ctx, name, true)
 		stampVerdict(&entry, row, row.State != "")

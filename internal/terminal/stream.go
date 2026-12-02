@@ -108,6 +108,9 @@ const (
 	codeContainerNotStarted = "container_not_started"
 	// codeTimeout is a debug container still not running at the wait's bound.
 	codeTimeout = "timeout"
+	// codeClusterDisconnected ends a stream whose cluster the operator
+	// disconnected from the rail.
+	codeClusterDisconnected = "cluster_disconnected"
 	// codeNoShell is a pod shell whose program the container runtime could not
 	// find in the image (notInImage): a distroless or scratch image, where the
 	// remedy is a container that has one (a debug container), not a retry.

@@ -622,6 +622,79 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/disconnect:
+    post:
+      operationId: disconnectCluster
+      tags: [clusters]
+      summary: Close what the console holds for this cluster, and send it nothing until it is connected again.
+      description: >-
+        The rail's **Disconnect**. Its clients, its cached discovery and answers
+        are dropped, its open shells, log follows and tunnels end, and every
+        request to it is refused before it leaves the console until
+        `connectCluster`. The entry then reads `unreachable` with
+        `cluster_disconnected`. In memory only: a restart connects it again.
+        The kubeconfig is not touched. **Local profile only**: under the server
+        profile it would cut every person's connection, so the route is not
+        registered there and answers 404.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/RequestMarker'
+      responses:
+        '200':
+          description: This cluster's entry, disconnected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClusterEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/c/{cluster}/connect:
+    post:
+      operationId: connectCluster
+      tags: [clusters]
+      summary: Build a fresh connection to this cluster, and probe it.
+      description: >-
+        The rail's **Connect**: the kubeconfig is read again from disk, every
+        client and answer held for this cluster is dropped, and the probe asks
+        it now, as `probeCluster` does - so it is as slow as a probe of a
+        cluster that is down. Not a retry of the old connection. On a cluster
+        that was not disconnected it is `reconnectCluster`. Local profile only,
+        as `disconnectCluster`.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/RequestMarker'
+      responses:
+        '200':
+          description: This cluster's entry, freshly probed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClusterEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/c/{cluster}/reconnect:
+    post:
+      operationId: reconnectCluster
+      tags: [clusters]
+      summary: Disconnect this cluster, then connect it, in one request.
+      description: >-
+        The rail's **Reconnect**: `disconnectCluster` - its shells, log follows
+        and tunnels end - then `connectCluster`. Local profile only.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/RequestMarker'
+      responses:
+        '200':
+          description: This cluster's entry, freshly probed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClusterEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/nav:
     get:
       operationId: getNav
@@ -3411,6 +3484,9 @@ components:
         # says it is gone, never that something is not installed.
         - no_such_object
         - cluster_unreachable
+        # On `state: unreachable`: the operator disconnected this cluster from
+        # the rail, so nothing was sent. Not retryable; connecting it is.
+        - cluster_disconnected
         - timeout
         - verb_denied
         - not_supported_here

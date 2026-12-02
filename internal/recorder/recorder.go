@@ -191,7 +191,13 @@ func (r *Recorder) Round(ctx context.Context) int {
 	var mu sync.Mutex
 	total := 0
 
+	off, _ := r.clusters.(interface{ Disconnected(string) bool })
 	for _, name := range names {
+		// A context the operator disconnected is not collected, and its
+		// refusal is not an incomplete collection.
+		if off != nil && off.Disconnected(name) {
+			continue
+		}
 		if !r.due(name) {
 			continue
 		}

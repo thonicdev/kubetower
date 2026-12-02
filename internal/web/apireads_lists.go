@@ -29,6 +29,12 @@ func (r apiReads) Namespaces(ctx context.Context, cluster string) (api.Namespace
 	// The hold is the console's, shared by everybody; this person sees it only with
 	// their own `list namespaces`. Namespaces are cluster-scoped, so there is nothing
 	// to narrow to: a person who may not list them types the namespace instead.
+	// The hold keeps only whether a fetch failed, so a disconnected cluster is
+	// said here, before it, rather than read as one that would not answer.
+	if r.s.clusters != nil && r.s.clusters.Disconnected(cluster) {
+		why := disconnectedReason(cluster)
+		return api.NamespaceReading{}, api.Fail(api.StateUnreachable, why.Code, why.Message).Within(scope)
+	}
 	if err := r.s.mayListNamespaces(ctx, cluster); err != nil {
 		return api.NamespaceReading{}, stateOf(err, scope)
 	}

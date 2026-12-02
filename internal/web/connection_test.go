@@ -1,0 +1,136 @@
+package web
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/health"
+)
+
+func disconnectedEntry(t *testing.T, entry api.Cluster) {
+	t.Helper()
+	if entry.State != api.StateUnreachable || entry.Reason == nil || entry.Reason.Code != api.CodeClusterDisconnected {
+		t.Fatalf("the entry is %q %+v; want unreachable, cluster_disconnected", entry.State, entry.Reason)
+	}
+	if entry.Remedy != nil || entry.CheckedAt != nil {
+		t.Errorf("a disconnected entry carries the last probe's remedy %+v or time %v", entry.Remedy, entry.CheckedAt)
+	}
+	if entry.Reason.Retryable == nil || *entry.Reason.Retryable {
+		t.Errorf("a disconnected entry is retryable: asking again sends nothing")
+	}
+}
+
+// Disconnect draws the cluster disconnected everywhere the list is read, asks
+// it nothing (not even Refresh), and every read of it says disconnected
+// rather than down. Connect asks it again, now.
+func TestDisconnectThenConnectFromTheRail(t *testing.T) {
+	server := navFixture(t, "prod")
+	probe := &recordingProbe{
+		probeFixture: probeFixture{rows: []health.Cluster{
+			{Name: "prod", State: health.StateTimeout, Detail: timedOut, CheckedAt: time.Now()},
+		}},
+		answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()},
+	}
+	server.health = probe
+	clusters := apiClusters{server}
+	ctx := context.Background()
+
+	entry, fail := clusters.Connection(ctx, "prod", api.ActDisconnect)
+	if fail != nil {
+		t.Fatalf("disconnect failed: %+v", fail.Reason)
+	}
+	disconnectedEntry(t, entry)
+
+	listed, fail := clusters.List(ctx)
+	if fail != nil || len(listed) != 1 {
+		t.Fatalf("list: %v %+v", listed, fail)
+	}
+	disconnectedEntry(t, listed[0])
+
+	refreshed, fail := clusters.Probe(ctx, "prod")
+	if fail != nil {
+		t.Fatalf("refresh failed: %+v", fail.Reason)
+	}
+	disconnectedEntry(t, refreshed)
+	if len(probe.asked) != 0 {
+		t.Fatalf("a disconnected cluster was probed: %v", probe.asked)
+	}
+
+	// A read of it: refused before it leaves, and said so.
+	if _, fail := (apiReads{server}).Namespaces(ctx, "prod"); fail == nil ||
+		fail.Reason.Code != api.CodeClusterDisconnected {
+		t.Fatalf("the namespaces of a disconnected cluster answered %+v; want cluster_disconnected", fail)
+	}
+	if _, fail := (apiReads{server}).ListResources(ctx, api.ListQuery{Cluster: "prod", Kind: "pods"}); fail == nil ||
+		fail.Reason.Code != api.CodeClusterDisconnected {
+		t.Fatalf("a list on a disconnected cluster answered %+v; want cluster_disconnected", fail)
+	}
+
+	entry, fail = clusters.Connection(ctx, "prod", api.ActConnect)
+	if fail != nil {
+		t.Fatalf("connect failed: %+v", fail.Reason)
+	}
+	if len(probe.asked) != 1 || probe.asked[0] != "prod" || !probe.forced[0] {
+		t.Fatalf("connect asked %v forced %v; want prod, forced", probe.asked, probe.forced)
+	}
+	if entry.State != api.StateOK {
+		t.Fatalf("after connect the entry is %q %+v; want the probe's ok", entry.State, entry.Reason)
+	}
+	if server.clusters.Disconnected("prod") {
+		t.Fatal("still disconnected after connect")
+	}
+}
+
+// Reconnect goes through a disconnect: what was held is dropped, and the
+// cluster is asked again.
+func TestReconnectDisconnectsThenAsksAgain(t *testing.T) {
+	server := navFixture(t, "prod")
+	probe := &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+	server.health = probe
+	gone := server.clusters.Gone("prod")
+
+	entry, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActReconnect)
+	if fail != nil {
+		t.Fatalf("reconnect failed: %+v", fail.Reason)
+	}
+	select {
+	case <-gone:
+	default:
+		t.Fatal("reconnect did not end what was open on the cluster")
+	}
+	if entry.State != api.StateOK || len(probe.asked) != 1 {
+		t.Fatalf("reconnect: %q, asked %v", entry.State, probe.asked)
+	}
+}
+
+// Under the server profile nothing is disconnected: it would be everybody's.
+func TestTheServerProfileDisconnectsNothing(t *testing.T) {
+	server := navFixture(t, "prod")
+	server.inCluster = true
+	for _, act := range []api.ConnectionAct{api.ActDisconnect, api.ActConnect, api.ActReconnect} {
+		if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", act); fail == nil {
+			t.Errorf("%s answered under the server profile", act)
+		}
+	}
+	if server.clusters.Disconnected("prod") {
+		t.Fatal("disconnected under the server profile")
+	}
+}
+
+// Disconnect drops what the server held for the cluster.
+func TestDisconnectForgetsWhatTheServerHeld(t *testing.T) {
+	server := navFixture(t, "prod")
+	server.namespaces.held["prod"] = namespaceHold{}
+	server.menuAccess.slots = map[string]*accessSlot{"prod": {}}
+	if err := server.clusters.Disconnect("prod"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := server.namespaces.held["prod"]; ok {
+		t.Error("the namespace list was kept")
+	}
+	if _, ok := server.menuAccess.slots["prod"]; ok {
+		t.Error("the menu verdicts were kept")
+	}
+}

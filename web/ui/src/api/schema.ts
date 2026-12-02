@@ -271,6 +271,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close what the console holds for this cluster, and send it nothing until it is connected again.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         */
+        post: operations["disconnectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build a fresh connection to this cluster, and probe it.
+         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. Local profile only, as `disconnectCluster`.
+         */
+        post: operations["connectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/reconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect this cluster, then connect it, in one request.
+         * @description The rail's **Reconnect**: `disconnectCluster` - its shells, log follows and tunnels end - then `connectCluster`. Local profile only.
+         */
+        post: operations["reconnectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/nav": {
         parameters: {
             query?: never;
@@ -1999,7 +2059,7 @@ export interface components {
          * @description Stable and branchable. `Reason.message` is display text and may be reworded in any release; a client that branches on the message is branching on prose.
          * @enum {string}
          */
-        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "no_session";
+        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "no_session";
         /** @description What was asked. Without it, "unreachable" does not say unreachable for what. */
         Scope: {
             cluster?: string;
@@ -5448,6 +5508,93 @@ export interface operations {
         };
     };
     probeCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, freshly probed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    disconnectCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, disconnected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    connectCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, freshly probed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reconnectCluster: {
         parameters: {
             query?: never;
             header: {

@@ -1,5 +1,6 @@
 import { useClusters, type Cluster, type State } from '../api';
 import { useNow } from '../components/useNow';
+import { isDisconnected } from './clusterState';
 
 /**
  * A cluster the probe found down - the case where its verdict stands in for a
@@ -99,5 +100,6 @@ export function useClusterVerdict(name: string | undefined): {
   if (name === undefined || clusters.data?.state !== 'ok') return { settled, down: undefined, fresh: false };
   const known = clusters.data.items.find((item) => item.name === name);
   if (known === undefined || (known.state !== DOWN && !expired(known))) return { settled, down: undefined, fresh: false };
-  return { settled, down: known, fresh: freshAt(known, now) };
+  // A disconnected cluster is asked nothing: its verdict needs no second look.
+  return { settled, down: known, fresh: isDisconnected(known) || freshAt(known, now) };
 }

@@ -330,3 +330,64 @@ describe('an overview refused as forbidden', () => {
     expect(asked.filter((one) => one === 'POST /api/c/prod/probe')).toEqual([]);
   });
 });
+
+describe('a cluster disconnected from the rail', () => {
+  it('draws Disconnected and Connect, asks nothing of the cluster, and connects it on Connect', async () => {
+    const asked: string[] = [];
+    let connected = false;
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const entry = () =>
+      connected
+        ? { name: 'prod', label: 'prod', state: 'ok', checkedAt: new Date().toISOString() }
+        : {
+            name: 'prod',
+            label: 'prod',
+            state: 'unreachable',
+            reason: { code: 'cluster_disconnected', message: 'disconnected from this console', retryable: false },
+          };
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://console.test').pathname;
+      asked.push(`${init?.method ?? 'GET'} ${path}`);
+      switch (path) {
+        case '/api/session':
+          return Promise.resolve(
+            json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' }),
+          );
+        case '/api/clusters':
+          return Promise.resolve(json({ state: 'ok', items: [entry()] }));
+        case '/api/c/prod/connect':
+          connected = true;
+          return Promise.resolve(json({ state: 'ok', data: entry() }));
+        default:
+          return Promise.resolve(
+            new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+              status: 404,
+              headers: { 'Content-Type': 'application/problem+json' },
+            }),
+          );
+      }
+    });
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(warning()?.dataset['clusterDown']).toBe('disconnected');
+    });
+    expect(warning()?.querySelector('h1')?.textContent).toBe('Disconnected');
+    // The breadcrumb and the tab say Disconnected, not Unreachable.
+    await waitFor(() => {
+      expect(document.title).toContain('Disconnected');
+    });
+    // Nothing asked of the cluster, not even the probe.
+    expect(asked.filter((one) => one.startsWith('POST'))).toEqual([]);
+    expect(asked).not.toContain('GET /api/c/prod/overview');
+
+    fireEvent.click(refresh());
+    await waitFor(() => {
+      expect(asked).toContain('POST /api/c/prod/connect');
+    });
+    await waitFor(() => {
+      expect(warning()).toBeNull();
+    });
+  });
+});

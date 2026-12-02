@@ -187,6 +187,26 @@ export async function probeCluster(cluster: string): Promise<ValueResult<Cluster
   return asValue(await request(url('/api/c/{cluster}/probe', { cluster }), { method: 'POST' }));
 }
 
+/**
+ * The rail's connection menu on one cluster: `disconnect` closes what the
+ * console holds for it and sends it nothing until `connect`, which builds a
+ * fresh connection and probes it; `reconnect` is both. Each answers the
+ * cluster's entry as `listClusters` draws it afterwards. Local profile only:
+ * the server profile does not route them.
+ */
+export async function setClusterConnection(
+  cluster: string,
+  act: 'disconnect' | 'connect' | 'reconnect',
+): Promise<ValueResult<Cluster>> {
+  const path =
+    act === 'disconnect'
+      ? url('/api/c/{cluster}/disconnect', { cluster })
+      : act === 'connect'
+        ? url('/api/c/{cluster}/connect', { cluster })
+        : url('/api/c/{cluster}/reconnect', { cluster });
+  return asValue(await request(path, { method: 'POST' }));
+}
+
 export async function getNav(cluster: string, signal?: AbortSignal): Promise<ValueResult<NavMenu>> {
   return asValue(await request(url('/api/c/{cluster}/nav', { cluster }), signal ? { signal } : {}));
 }

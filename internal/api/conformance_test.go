@@ -155,7 +155,7 @@ var order = []string{
 	"launchSignIn", "handoffLaunch",
 	"login", "logout", "getSignInMethods", "startSingleSignOn", "finishSingleSignOn",
 	"getSession", "getCapabilities",
-	"listClusters", "probeCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
+	"listClusters", "probeCluster", "disconnectCluster", "connectCluster", "reconnectCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
 	"setExtensionSetting",
 	"getSettings", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
@@ -204,6 +204,9 @@ func exercises() map[string]exercise {
 
 		"listClusters":             {status: 200, path: at("/api/clusters")},
 		"probeCluster":             {status: 200, path: at("/api/c/prod/probe")},
+		"disconnectCluster":        {status: 200, path: at("/api/c/prod/disconnect")},
+		"connectCluster":           {status: 200, path: at("/api/c/prod/connect")},
+		"reconnectCluster":         {status: 200, path: at("/api/c/prod/reconnect")},
 		"getNav":                   {status: 200, path: at("/api/c/prod/nav")},
 		"getNavGroup":              {status: 200, path: at("/api/c/prod/nav/custom-resources")},
 		"getNavOccupancy":          {status: 200, path: at("/api/c/prod/nav/occupancy")},

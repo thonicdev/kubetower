@@ -643,6 +643,17 @@ func (m *Metrics) retireIdle(name string, s *shared) bool {
 	return true
 }
 
+// Forget drops what discovery found for one cluster, so the next query looks
+// again. Its Prometheus session retires on its own once its tunnel has ended.
+func (m *Metrics) Forget(cluster string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.entries, cluster)
+}
+
 // Close releases every session this Metrics is holding.
 //
 // A Metrics stays usable afterwards — the next query opens a fresh session — so

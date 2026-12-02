@@ -145,6 +145,15 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/extensions", a.listExtensions)
 	// A POST because it runs the probe now rather than reading a known state.
 	m.HandleFunc("POST /api/c/{cluster}/probe", a.guard(a.probeCluster))
+	// The rail's connection menu, on the local profile only: the console's
+	// connections there are one person's, and under the server profile a
+	// disconnect would cut every person's. Unregistered there, so it answers
+	// as a route that never existed.
+	if !a.deps.InCluster {
+		m.HandleFunc("POST /api/c/{cluster}/disconnect", a.guard(a.connection(ActDisconnect)))
+		m.HandleFunc("POST /api/c/{cluster}/connect", a.guard(a.connection(ActConnect)))
+		m.HandleFunc("POST /api/c/{cluster}/reconnect", a.guard(a.connection(ActReconnect)))
+	}
 	// Registered only where extras.ProfileOf (shared with the start-up line and
 	// internal/web) says the switch is kept: not with several replicas (each
 	// write is one pod's file, see Deps.Replicated), and not under the server
