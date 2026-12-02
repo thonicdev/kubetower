@@ -220,7 +220,7 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
       expect(writes).toEqual([
         {
           path: '/api/preferences/columns/show',
-          body: { kind: 'helm', column: 'description-8', visible: false },
+          body: { kind: 'helm', column: 'description-8', visible: false, cluster: 'prod' },
         },
       ]);
     });

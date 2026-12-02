@@ -1,0 +1,176 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { mountApp, stubFetch, type StubReply } from '../../testing/harness';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+  localStorage.clear();
+});
+
+const session = {
+  body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' },
+};
+
+function capabilities(preferences: boolean): StubReply {
+  return {
+    body: {
+      mode: preferences ? 'desktop' : 'shared',
+      localShell: false,
+      podExec: true,
+      nodeShell: false,
+      assistant: false,
+      portForward: false,
+      preferences,
+      replicated: false,
+      readOnly: { writesRefused: false, detailWritesRefused: false },
+    },
+  };
+}
+
+const preferences = {
+  rail: { barCount: 1, activeBar: 1, bars: [['prod', 'staging']], hidden: [], nameplates: {} },
+  columns: {
+    kinds: {
+      deployments: {
+        cells: [
+          { column: 'Image', order: 2, visible: false },
+          { column: 'Ready', order: 1, label: 'Up' },
+        ],
+        fields: [{ render: 'value', path: '.spec.replicas' }],
+      },
+    },
+    clusters: { prod: { pods: { cells: [{ column: 'Age', order: 0, visible: false }] } } },
+  },
+};
+
+interface Sent {
+  url: string;
+  body: unknown;
+}
+
+function mounted(keeps = true, routes: Record<string, StubReply> = {}): Sent[] {
+  stubFetch({
+    '/api/session': session,
+    '/api/capabilities': capabilities(keeps),
+    '/api/settings': { body: { info: {} } },
+    '/api/clusters': {
+      body: {
+        state: 'ok',
+        items: [
+          { name: 'prod', label: 'Production', initials: 'P', colour: 'amber', state: 'ok' },
+          { name: 'staging', label: 'staging', initials: 'S', colour: 'teal', state: 'ok' },
+        ],
+      },
+    },
+    '/api/preferences': { body: preferences },
+    '/api/preferences/columns/reset': { status: 204 },
+    '/api/preferences/columns/scope': { status: 204 },
+    '/api/preferences/columns/export': { body: { format: 'kubetower.columns/v1', kinds: {} } },
+    ...routes,
+  });
+  const sent: Sent[] = [];
+  const stubbed = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+    if (init?.method === 'POST' && url.startsWith('/api/preferences/columns/')) sent.push({ url, body: JSON.parse(String(init.body)) });
+    return stubbed(input, init);
+  });
+  mountApp('/settings/columns');
+  return sent;
+}
+
+function row(kind: string, cluster = ''): HTMLElement {
+  const found = document.querySelector<HTMLElement>(
+    `[data-columns-kind="${kind}"][data-columns-cluster="${cluster}"]`,
+  );
+  if (found === null) throw new Error(`no row for ${kind} ${cluster}`);
+  return found;
+}
+
+describe('Settings › Columns', () => {
+  it('lists every kind with its own columns, shared or one cluster’s, with its scope', async () => {
+    mounted();
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    expect(within(row('deployments')).getByText('All clusters')).toBeTruthy();
+    expect(within(row('deployments')).getByText('1 hidden · 1 added · 1 renamed')).toBeTruthy();
+    expect(within(row('pods', 'prod')).getByText('Production only')).toBeTruthy();
+    // Edit opens the kind's list, on the cluster a cluster's own layout is for.
+    expect(within(row('pods', 'prod')).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/c/prod/pods');
+  });
+
+  it('resets as the list does: a shared layout forgets, a cluster’s own falls back', async () => {
+    const sent = mounted();
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    fireEvent.click(within(row('deployments')).getByRole('button', { name: 'Reset' }));
+    fireEvent.click(within(row('pods', 'prod')).getByRole('button', { name: 'Reset' }));
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { url: '/api/preferences/columns/reset', body: { kind: 'deployments' } },
+        { url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: false } },
+      ]);
+    });
+  });
+
+  it('shows what an import changes before it writes, and writes it on Import', async () => {
+    const sent = mounted(true, {
+      '/api/preferences/columns/import': {
+        body: {
+          applied: false,
+          changes: [
+            { kind: 'deployments', what: 'replace' },
+            { kind: 'pods', cluster: 'prod', what: 'same' },
+            { kind: 'services', cluster: 'staging', what: 'add' },
+          ],
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+    const file = new File(['{"format":"kubetower.columns/v1"}'], 'cols.json', { type: 'application/json' });
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [file] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Import columns' });
+    expect(sent).toEqual([{ url: '/api/preferences/columns/import', body: { file: '{"format":"kubetower.columns/v1"}', apply: false } }]);
+    const changes = within(dialog).getAllByRole('listitem').map((item) => item.dataset['change']);
+    expect(changes).toEqual(['replace', 'same', 'add']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2' }));
+    await waitFor(() => {
+      expect(sent.at(-1)).toEqual({ url: '/api/preferences/columns/import', body: { file: '{"format":"kubetower.columns/v1"}', apply: true } });
+    });
+  });
+
+  it('says why a file is refused, and opens no preview', async () => {
+    mounted(true, {
+      '/api/preferences/columns/import': {
+        status: 400,
+        contentType: 'application/problem+json',
+        body: { status: 400, title: 'Bad Request', code: 'invalid', detail: 'not a column export: format "x"' },
+      },
+    });
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [new File(['{}'], 'x.json')] } });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is not drawn where the console keeps no preferences', async () => {
+    mounted(false);
+    await waitFor(() => {
+      expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).queryByText('Columns')).toBeNull();
+    });
+  });
+});

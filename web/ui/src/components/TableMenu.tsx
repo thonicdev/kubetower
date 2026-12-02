@@ -97,9 +97,14 @@ export interface TableMenuProps {
   /** Whether the server says anything is stored for this kind, which is the
    *  only thing that decides whether Reset is offered. */
   arranged: boolean;
+  /** Whether this cluster keeps its own layout of the kind (#283). */
+  own?: boolean | undefined;
+  /** Gives this cluster its own layout, or takes it away; absent where the
+   *  console keeps no preferences or the table is on no cluster. */
+  onScope?: ((own: boolean) => void) | undefined;
 }
 
-export function TableMenu({ compact, onDensity, onReset, arranged }: TableMenuProps): ReactNode {
+export function TableMenu({ compact, onDensity, onReset, arranged, own = false, onScope }: TableMenuProps): ReactNode {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const arrangedId = useId();
@@ -184,6 +189,28 @@ export function TableMenu({ compact, onDensity, onReset, arranged }: TableMenuPr
               </span>
               <span>Compact rows</span>
             </button>
+
+            {onScope === undefined ? null : (
+              <button
+                type="button"
+                aria-pressed={own}
+                title={
+                  own
+                    ? 'Use the columns every cluster shares again; this cluster\'s own are forgotten'
+                    : 'Keep this table\'s columns for this cluster only, starting from the shared ones'
+                }
+                onClick={() => {
+                  onScope(!own);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center gap-2 rounded-sm px-1 py-1 text-left text-sm ${focusRing}`}
+              >
+                <span aria-hidden="true" className="inline-block w-3 shrink-0">
+                  {own ? '✓' : ' '}
+                </span>
+                <span>This cluster only</span>
+              </button>
+            )}
 
             {arranged ? (
               <button
