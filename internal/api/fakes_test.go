@@ -297,7 +297,7 @@ func (fakeSettings) Settings() Settings {
 				Note:       "KubeTower 0.8.0 has been released. This build is 0.7.2.",
 				// Mid-download, so every member of the installer is measured.
 				Install: &UpdateInstall{
-					Phase: "downloading", Enabled: true, When: "now", Password: true, Supported: true, Installation: "linux-appimage",
+					Phase: "downloading", Enabled: true, When: "quit", Password: true, Supported: true, Installation: "linux-appimage",
 					Version: "0.8.0", Asset: "kubetower-0.8.0-x86_64.AppImage", Done: 400, Total: 1000,
 					Reason: "", Ends: UpdateEnds{Terminals: 2, Forwards: 1},
 				},
