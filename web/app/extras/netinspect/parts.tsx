@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { focusRing } from '@kubetower/ui';
+import { useId, type ReactNode } from 'react';
+import { focusRing, formatClock } from '@kubetower/ui';
 
 import type { CiliumRead, CNI, Flows, Mode, Unevaluated } from './data';
 import { firstN, restTitle } from './text';
@@ -58,8 +58,14 @@ export function FlowsBadge({
           ? 'TLS failed'
           : FLOW_STATE[flows.state];
   const usable = flows !== undefined && (flows.state === 'read' || flows.state === 'empty');
-  // A read the deadline cut: a slow node's flows may be missing from it.
+  // A read missing a node's flows: the deadline cut it, or Relay could not
+  // read the node.
   const partial = usable && flows.partial === true;
+  const notes = usable ? readNotes(flows) : [];
+  const hint = flows?.detail ?? (usable ? [`Flows ${flows.source === 'calico' ? 'Calico' : 'Hubble'} reported: forwarded (green), dropped (red).`, ...notes].join('\n') : undefined);
+  // The reason is the button's accessible description too: a title reaches
+  // neither the keyboard nor a screen reader.
+  const described = useId();
   return (
     <button
       type="button"
@@ -69,12 +75,9 @@ export function FlowsBadge({
       data-flows={flows?.state ?? (failed ? 'failed' : 'pending')}
       data-source={flows?.source ?? ''}
       data-flows-partial={partial ? '' : undefined}
-      title={
-        flows?.detail ??
-        (usable
-          ? `Flows ${flows.source === 'calico' ? 'Calico' : 'Hubble'} reported: forwarded (green), dropped (red).${partial ? '\npartial: a node did not answer in time' : ''}`
-          : undefined)
-      }
+      data-flows-short={usable && flows.short !== undefined && flows.short.length > 0 ? '' : undefined}
+      title={hint}
+      aria-describedby={notes.length > 0 ? described : undefined}
       className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-xs ${usable && on ? 'border-ok/50 bg-ok/10' : 'border-line'} ${usable ? '' : 'text-muted'} ${focusRing}`}
     >
       <svg viewBox="0 0 24 6" className="h-1.5 w-6" aria-hidden="true">
@@ -82,8 +85,27 @@ export function FlowsBadge({
       </svg>
       <strong className={`font-semibold ${usable ? 'text-ok' : ''}`}>Observed</strong>
       {word === '' ? null : <span className={partial ? 'text-warn' : usable ? 'text-muted' : ''}>{word}</span>}
+      {notes.length > 0 ? (
+        <span id={described} className="sr-only">
+          {notes.join('. ')}
+        </span>
+      ) : null}
     </button>
   );
+}
+
+/**
+ * What a read says is missing from it, one line each: partial when the
+ * deadline cut it or Relay could not read a node, named; and, over a period,
+ * each node covered only from a time on.
+ */
+export function readNotes(flows: Flows): string[] {
+  const notes: string[] = [];
+  const down = flows.unavailable ?? [];
+  if (flows.cut === true || (flows.partial === true && down.length === 0)) notes.push('partial: a node did not answer in time');
+  if (down.length > 0) notes.push(`partial: ${String(down.length)} ${down.length === 1 ? 'node' : 'nodes'} unavailable (${down.join(', ')})`);
+  for (const s of flows.short ?? []) notes.push(`covered from ${formatClock(s.from, { seconds: false })} on ${s.node}`);
+  return notes;
 }
 
 export const FLOW_STATE: Record<'absent' | 'refused' | 'tls' | 'unreachable', string> = {

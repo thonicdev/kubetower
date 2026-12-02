@@ -257,6 +257,18 @@ describe('the enlarged pod picture', () => {
     const since = dialog()?.querySelector('[data-pod-flows-since]');
     expect(since?.className).toContain('text-warn');
     expect(since?.getAttribute('title')).toContain('partial');
+    // The reason is in the text a screen reader reads, not drawn.
+    expect(since?.querySelector('.sr-only')?.textContent).toContain('partial: a node did not answer in time');
+    // Nodes Relay could not read are named, the reason said apart from the deadline.
+    cleanup();
+    over = { truncated: false, partial: true, unavailable: ['node-b'], oldest: '2026-03-11T09:21:00Z' };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
+    const named = dialog()?.querySelector('[data-pod-flows-since]');
+    expect(named?.getAttribute('title')).toContain('partial: 1 node unavailable (node-b)');
+    expect(named?.getAttribute('title')).not.toContain('in time');
+    expect(named?.querySelector('.sr-only')?.textContent).toContain('partial: 1 node unavailable (node-b)');
     expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull();
     // A period read that reached the cap still says so.
     cleanup();

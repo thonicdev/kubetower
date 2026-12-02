@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Failure, HEAD_ROW, Pill, ROW, TABLE, bodyCell, btnToggle, focusRing, formatClock, formatInstant, headCell } from '@kubetower/ui';
 
 import { FLOW_WINDOWS, LIVE_FLOWS_EVERY_MS, flowsQuery, type FlowRow, type FlowWindow } from './data';
-import { FLOW_STATE } from './parts';
+import { FLOW_STATE, readNotes } from './parts';
 
 /** The rows the enlarged view draws before saying how many it left out. */
 const MAX_ROWS = 200;
@@ -38,6 +38,9 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
   const data = flows.data;
   // A read that failed after an answer: what is drawn is that answer, stale.
   const failed = flows.isError && data !== undefined;
+  // What the read says is missing from it: on hover, and in the text a
+  // screen reader reads, since a title reaches neither it nor the keyboard.
+  const notes = data === undefined ? [] : readNotes(data);
   const retry = (
     <button type="button" data-flow-retry="" aria-label="Retry" title="Retry" onClick={() => void flows.refetch()} className={btnToggle(false)}>
       ↻
@@ -99,9 +102,10 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
             className={`${data.partial === true ? 'text-warn' : 'text-muted'} tabular-nums`}
             data-pod-flows-since={data.oldest}
             data-pod-flows-partial={data.partial === true ? '' : undefined}
-            title={`${formatInstant(data.oldest, { seconds: true, year: true })}${data.partial === true ? '\npartial: a node did not answer in time' : ''}`}
+            title={[formatInstant(data.oldest, { seconds: true, year: true }), ...notes].join('\n')}
           >
             since {formatClock(data.oldest, { seconds: false })}
+            {notes.length > 0 ? <span className="sr-only">, {notes.join('. ')}</span> : null}
           </span>
         )}
         <Pill tone="info">
