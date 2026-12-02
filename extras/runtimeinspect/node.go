@@ -603,8 +603,8 @@ func dialInspector(ctx context.Context, tunnel extension.Tunnel) (*cdp, error) {
 
 func (c *cdp) close() {
 	_ = c.conn.Close()
-	for _, slot := range c.held {
-		slot.release()
+	for _, h := range c.held {
+		h.release()
 	}
 	c.held = nil
 }
