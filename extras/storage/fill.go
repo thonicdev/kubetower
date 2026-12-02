@@ -177,7 +177,7 @@ func kubeletFill(r *http.Request, h extension.Host, cluster string, claims []Cla
 
 // unreadableLine tells a refusal - the proxy forbidden, which a grant fixes -
 // from a failure - a kubelet that timed out or a node that is down, which no
-// grant fixes. Two answers, never one (R5 §5).
+// grant fixes. Two answers, never one.
 func unreadableLine(err error) string {
 	if err != nil && (apierrors.IsForbidden(err) || errors.Is(err, extension.ErrConsoleNotGranted)) {
 		return needsNodeProxy

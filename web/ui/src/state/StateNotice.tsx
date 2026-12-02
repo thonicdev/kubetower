@@ -233,7 +233,7 @@ export function isGoneProblem(error: unknown, codes: readonly string[]): boolean
  * One short line for an object that is not there any more ("Pod no longer
  * exists"): no status, no problem code. The route's sentence rides in `title`
  * for anyone who hovers. It is `absent`, never the `Failure` that a request
- * that could not be answered gets (R5 §5).
+ * that could not be answered gets.
  */
 export function GoneNotice({ what, detail }: { what: string; detail?: string | undefined }): ReactNode {
   return (
