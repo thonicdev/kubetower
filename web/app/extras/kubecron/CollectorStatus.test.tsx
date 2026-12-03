@@ -65,9 +65,27 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(asked[0]).toBe('/x/prod/kubecron/status');
     expect(document.querySelector('[data-check="token"]')?.getAttribute('data-check-state')).toBe('refused');
     expect(document.querySelector('[data-check="collector"] [data-check-source]')?.textContent).toContain('setting');
+    // Short labels on screen; each sentence in a tooltip.
+    const headline = document.querySelector('[data-collector-headline]');
+    expect(headline?.firstChild?.textContent).toBe('Collector: not read');
+    expect(headline?.getAttribute('title')).toBe('The collector at kubecron/kubecron refused the token from Secret kubecron/kubecron-api (401).');
+    const token = document.querySelector('[data-check="token"]');
+    expect(token?.querySelector('[data-check-value]')?.textContent).toBe('refused');
+    expect(token?.getAttribute('title')).toBe('The collector at kubecron/kubecron refused the token from Secret kubecron/kubecron-api (401).');
+    expect(document.querySelector('[data-check="reach"] [data-check-value]')?.textContent).toBe('ok');
     view.rerender(1);
-    expect(await screen.findByText('Reading the collector at kubecron/kubecron.')).toBeTruthy();
+    expect(await screen.findByText('Collector: kubecron/kubecron')).toBeTruthy();
     expect(asked).toHaveLength(2);
+  });
+
+  it('says a read-only cluster in a short label, the sentence in its tooltip', async () => {
+    const reach = 'the cluster is marked read-only, so no port-forward to the collector at kubecron/kubecron:8080 is opened';
+    stub([{ collector: { state: 'unusable', detail: reach, checks: [{ step: 'reach', state: 'read_only', detail: reach }] } }]);
+    mount();
+    const headline = await screen.findByText('Collector: read-only cluster');
+    expect(headline.getAttribute('title')).toContain('The cluster is marked read-only');
+    expect(document.querySelector('[data-check="reach"] [data-check-value]')?.textContent).toBe('read-only cluster');
+    expect(document.querySelector('[data-check="reach"] [data-check-mark]')?.getAttribute('title')).toBe('Read-only cluster: prod');
   });
 
   it('rechecks on request', async () => {

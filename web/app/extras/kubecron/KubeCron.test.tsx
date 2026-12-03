@@ -190,7 +190,13 @@ describe('KubeCron', () => {
     const help = document.querySelector('[data-collector-help="unusable"]');
     expect(help?.querySelector('[data-check="collector"]')?.getAttribute('data-check-state')).toBe('ok');
     expect(help?.querySelector('[data-check="secret"]')?.getAttribute('data-check-state')).toBe('denied');
-    expect(help?.querySelector('[data-check="secret"]')?.textContent).toContain('may not get secrets/kubecron-api');
+    // A short value on the row; the route's sentence in its tooltip, and read
+    // out to a screen reader, never drawn.
+    const secret = help?.querySelector('[data-check="secret"]');
+    expect(secret?.querySelector('[data-check-value]')?.textContent).toBe('kubecron/kubecron-api · refused');
+    expect(secret?.getAttribute('title')).toMatch(/^The token's Secret .* may not get secrets\/kubecron-api in namespace "kubecron"\.$/);
+    expect(secret?.querySelector('.sr-only')?.textContent).toContain('may not get secrets/kubecron-api');
+    expect(help?.querySelector('[data-check="collector"] [data-check-value]')?.textContent).toBe('kubecron/kubecron');
     expect(help?.querySelector('[data-check="secret"] [data-check-source]')?.textContent).toBe('(default)');
     expect(help?.querySelector('[data-collector-settings]')?.getAttribute('href')).toBe(settingsHref('docker-desktop'));
     expect(help?.textContent).toContain('with no restart');
@@ -225,7 +231,9 @@ describe('KubeCron', () => {
     const check = help?.querySelector('[data-check="reach"]');
     expect(check?.getAttribute('data-check-state')).toBe('read_only');
     expect(check?.querySelector('[data-check-mark]')?.getAttribute('title')).toBe('Read-only cluster: docker-desktop');
-    expect(check?.textContent).toContain('read-only cluster');
+    expect(check?.querySelector('[data-check-value]')?.textContent).toBe('read-only cluster');
+    expect(check?.getAttribute('title')).toBe(`${reach.charAt(0).toUpperCase()}${reach.slice(1)}.`);
+    expect(help?.querySelector('[data-check="secret"] [data-check-value]')?.textContent).toBe('not needed');
     expect(help?.querySelector('[data-collector-settings]')).toBeNull();
     expect(help?.textContent).not.toContain('KT_KUBECRON_COLLECTOR');
     expect(document.querySelector('[data-collector-settings]')).toBeNull();

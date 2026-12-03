@@ -41,16 +41,27 @@ export default function CollectorStatus({ cluster, revision }: ExtensionSettings
     );
   }
   const state = status.data;
+  // A short label; the route's sentence is its tooltip.
   const headline =
     state.state === 'ok'
-      ? `Reading the collector at ${state.where ?? 'its Service'}.`
+      ? `Collector: ${state.where ?? 'read'}`
       : state.state === 'absent'
-        ? 'No collector is read on this cluster.'
-        : sentence(state.detail ?? 'The collector could not be read');
+        ? 'Collector: none'
+        : state.state === 'misconfigured'
+          ? 'Collector: invalid settings'
+          : state.checks?.some((one) => one.state === 'read_only') === true
+            ? 'Collector: read-only cluster'
+            : 'Collector: not read';
+  const why = state.detail === undefined || state.detail === '' ? undefined : sentence(state.detail);
   return (
     <section className="flex flex-col gap-1 border-t border-line pt-2" data-collector-status={state.state} aria-label="KubeCron collector">
-      <p className={`text-xs ${state.state === 'ok' ? 'text-ok' : state.state === 'absent' ? 'text-muted' : 'text-warn'}`}>
+      <p
+        className={`text-xs ${state.state === 'ok' ? 'text-ok' : state.state === 'absent' ? 'text-muted' : 'text-warn'}`}
+        data-collector-headline=""
+        title={why}
+      >
         {headline}
+        {why === undefined ? null : <span className="sr-only">: {why}</span>}
       </p>
       <CollectorChecks state={state} cluster={cluster} />
       <CollectorSource state={state} />

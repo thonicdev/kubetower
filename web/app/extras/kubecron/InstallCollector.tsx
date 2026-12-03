@@ -81,12 +81,20 @@ const SOURCE: Record<NonNullable<CollectorCheck['source']>, string> = {
   default: 'default',
 };
 
+/** A check's short value: what was looked for when the route names it, and
+ *  the outcome in a word or two unless it is plain ok. */
+export function checkValue(one: CollectorCheck): string {
+  const said = (MARK[one.state] ?? MARK.failed).said;
+  if (one.value === undefined || one.value === '') return said;
+  return one.state === 'ok' ? one.value : `${one.value} · ${said}`;
+}
+
 /**
- * Each step of finding and reading the collector, one line each
- *: found or not, its Secret found, refused (with the right
- * that is missing) or not needed, the collector reached, its token accepted.
- * Where a value came from - the environment, this cluster's setting or the
- * default - is said beside it.
+ * Each step of finding and reading the collector, one line each: a mark, the
+ * step, and a short value - the Service or Secret looked for, or the outcome
+ * in a word. The route's sentence is the row's tooltip, and read out to a
+ * screen reader. Where a value came from - the environment, this cluster's
+ * setting or the default - is said beside it.
  */
 export function CollectorChecks({ state, cluster }: { state: CollectorState; cluster?: string }): ReactNode {
   const checks = state.checks ?? [];
@@ -95,8 +103,15 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
     <ul className="flex flex-col gap-1 text-xs" data-collector-checks="">
       {checks.map((one, i) => {
         const mark = MARK[one.state] ?? MARK.failed;
+        const said = sentence(one.detail);
         return (
-          <li key={`${one.step}-${i}`} className="flex items-baseline gap-2" data-check={one.step} data-check-state={one.state}>
+          <li
+            key={`${one.step}-${i}`}
+            className="flex items-baseline gap-2"
+            data-check={one.step}
+            data-check-state={one.state}
+            title={said === '' ? undefined : said}
+          >
             <span
               aria-hidden="true"
               className={`w-3 shrink-0 text-center ${mark.tone}`}
@@ -105,12 +120,10 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
             >
               {mark.mark}
             </span>
-            <span className="w-24 shrink-0 text-muted">
-              {STEP[one.step] ?? one.step}
-              <span className="sr-only">: {mark.said}</span>
-            </span>
+            <span className="w-24 shrink-0 text-muted">{STEP[one.step] ?? one.step}</span>
             <span className="min-w-0 flex-1 break-words">
-              {sentence(one.detail)}
+              <span data-check-value="">{checkValue(one)}</span>
+              {said === '' ? null : <span className="sr-only">: {said}</span>}
               {one.source === undefined ? null : (
                 <span className="ml-1 text-muted" data-check-source={one.source}>
                   ({SOURCE[one.source] ?? one.source})
