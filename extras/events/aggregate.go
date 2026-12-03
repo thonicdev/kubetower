@@ -268,7 +268,10 @@ type aggregate struct {
 	// most MaxTargets), by workloadKey; editNamespaces the namespaces of the
 	// edits kept, which findGaps asks about too, and ingressNamespaces those
 	// of an Ingress that sends to Services.
-	editTargets                       map[string][]string
+	editTargets map[string][]string
+	// targetsCut is, by namespace, the edits that concern more workloads
+	// than editTargets keeps.
+	targetsCut                        map[string][]string
 	editNamespaces, ingressNamespaces map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.

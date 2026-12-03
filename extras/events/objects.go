@@ -319,8 +319,10 @@ func (s *Sources) setEdits(kind string, sec Section) {
 func whole(s Section) bool { return s.State == StateRead && s.Complete }
 
 // editChanges is the edits as changes, each with the workloads it concerns;
-// the ones the answer names, at most MaxTargets, are kept in editTargets for
-// the correlation, and TargetCount says how many there are. Where
+// the ones the answer names, the first MaxTargets by kind and name, are kept
+// in editTargets for the correlation, and TargetCount says how many there
+// are; an edit that concerns more is filed in targetsCut, so that a workload
+// it no longer names reads its changes as partial. Where
 // the pods' read (or, for an Ingress, the Services') left the edit's
 // namespace out (findGaps), its workloads are partial.
 func (a *aggregate) editChanges(o *editReads) []Change {
@@ -328,6 +330,7 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 		return nil
 	}
 	a.editTargets = map[string][]string{}
+	a.targetsCut = map[string][]string{}
 	var out []Change
 	for _, e := range o.edits {
 		id := changeID(ChangeEdit, e.namespace, e.kind+"/"+e.name, e.at.Unix())
@@ -350,9 +353,11 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 		switch e.kind {
 		case "HorizontalPodAutoscaler":
 			// A ReplicaSet scaled is its Deployment's, as its pods are.
+			// A ReplicaSet the read left out stays itself, and partial.
 			if k, n, ok := strings.Cut(e.target, "/"); ok && k == "ReplicaSet" {
 				k, n = a.rsWorkload(e.namespace, n)
 				set[k+"/"+n] = true
+				partial = k == "ReplicaSet" && a.gaps["replicasets"].has(e.namespace)
 			} else if e.target != "" {
 				set[e.target] = true
 			}
@@ -375,6 +380,7 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 			Referenced: len(targets) > 0 || partial}
 		if len(targets) > MaxTargets {
 			targets = targets[:MaxTargets]
+			a.targetsCut[e.namespace] = append(a.targetsCut[e.namespace], id)
 		}
 		keys := make([]string, len(targets))
 		for i, t := range targets {
@@ -387,6 +393,25 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 		out = append(out, c)
 	}
 	return out
+}
+
+// targetsLeftOut is whether an edit of ns concerns more workloads than it
+// names and does not name this one: whether it concerns it is unknown.
+func (a *aggregate) targetsLeftOut(ns, kind, name string) bool {
+	key := workloadKey(ns, kind, name)
+	for _, id := range a.targetsCut[ns] {
+		named := false
+		for _, t := range a.editTargets[id] {
+			if t == key {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return true
+		}
+	}
+	return false
 }
 
 // concerns is whether an edit concerns the workload: it is that object, or

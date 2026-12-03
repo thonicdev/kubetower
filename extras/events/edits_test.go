@@ -560,3 +560,38 @@ func TestAnIngressOutsideTheColumnsWindowAsksAboutItsServicesWhereItIs(t *testin
 		})
 	}
 }
+
+func TestAWorkloadAnEditNoLongerNamesReadsItsChangesPartial(t *testing.T) {
+	// A policy over every pod of shop, each pod a workload of its own with a
+	// Warning; the edit names the first MaxTargets by kind and name.
+	editAt := testNow.Add(-20 * time.Minute)
+	h := newHost(t)
+	for i := 0; i < MaxTargets+10; i++ {
+		name := fmt.Sprintf("job-%02d", i)
+		h.add("pods", podDoc("shop", name, "", "node-a", nil))
+		h.add("events", oldEvent("shop", "Pod", name, "Failed", "x", "Warning", 1, editAt.Add(5*time.Minute), editAt.Add(5*time.Minute)))
+	}
+	h.add("networkpolicies", netpolDoc("shop", "web", map[string]any{}, editAt))
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	id := editID("NetworkPolicy", editAt)
+	if d := col.Objects["shop/job-00"]; d.LastChange == nil || d.LastChange.ID != id || d.ChangesPartial {
+		t.Errorf("shop/job-00, named by the edit: %+v", d)
+	}
+	last := fmt.Sprintf("shop/job-%02d", MaxTargets+9)
+	if d := col.Objects[last]; !d.ChangesPartial || d.State != ColumnRead || d.Warnings != 1 {
+		t.Errorf("%s, past the workloads the edit names, must read its changes partial: %+v", last, d)
+	}
+}
+
+func TestAnAutoscalerOfAReplicaSetTheReadLeftOutIsPartial(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("replicasets", replicaSetDoc("other", "web-1a2b", "web", 1, testNow.Add(-72*time.Hour), "web:1"))
+	h.add("horizontalpodautoscalers", hpaDoc("shop", "web", "ReplicaSet", "web-5d8f", editAt))
+	h.allowedFor = map[string][]string{"replicasets": {"other"}}
+	r := page(t, newExt(), h, "/")
+	ch := changeOf(r, editID("HorizontalPodAutoscaler", editAt))
+	if ch == nil || !ch.TargetsPartial || len(ch.Targets) != 1 || ch.Targets[0] != "ReplicaSet/web-5d8f" {
+		t.Errorf("the ReplicaSets of shop were not read: %+v", ch)
+	}
+}
