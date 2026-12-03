@@ -74,6 +74,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A debug session is no longer cut a minute in when its container is slow
+  to start.** The shell could write its pid before the container's own
+  process read its first line, which then erased it: the container ended
+  after its one-minute grace, taking the shell with it, and closing the
+  session earlier could leave the container running until then (#305).
 - **A node's memory is no longer taken from another node's exporter by a
   shared short name.** With Prometheus as the source, an exporter known only
   by a bare name such as `node-a` was joined to `node-a.zone1.example` even
