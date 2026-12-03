@@ -74,6 +74,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A node's memory is no longer taken from another node's exporter by a
+  shared short name.** With Prometheus as the source, an exporter known only
+  by a bare name such as `node-a` was joined to `node-a.zone1.example` even
+  when another node, one with no containers' figure, carries the same first
+  label. Every node kube-state-metrics reports now counts: a short name two
+  nodes share names neither, and each keeps its containers' sum (#304).
 - **A disconnected cluster opens no terminal window, and Remove hides its tile
   even when the disconnect is refused.** A terminal on this machine is refused
   on a disconnected cluster with `cluster_disconnected`, before a session
