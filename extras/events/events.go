@@ -100,8 +100,12 @@ type Events struct {
 }
 
 // New is the constructor `cmd/kubetower` calls.
-func New() *Events {
-	e := &Events{now: time.Now}
+func New() *Events { return NewAt(time.Now) }
+
+// NewAt is New with its own clock: every read takes now from it, and the
+// cache its age.
+func NewAt(now func() time.Time) *Events {
+	e := &Events{now: now}
 	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() })
 	return e
 }

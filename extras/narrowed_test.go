@@ -418,6 +418,7 @@ type extraCase struct {
 }
 
 func extraCases() []extraCase {
+	eventsNow := time.Now().UTC().Truncate(time.Second)
 	return []extraCase{{
 		name: "Redis", ext: redis.New(),
 		objects: perNamespace(func(ns, m string) []object {
@@ -597,12 +598,14 @@ func extraCases() []extraCase {
 		totals:  []string{"/?ns=" + seen, "/config?w=" + seen + "/Pod/api-" + seenMark + "&w=" + hidden + "/Pod/api-" + hiddenMark},
 		details: []string{"/workload/{ns}/Pod/api-{m}", "/brief/{ns}/api-{m}?kind=pods"},
 	}, {
-		name: "Event Intelligence", ext: events.New(),
+		// Both people are answered at one instant: an age read off the wall
+		// clock would differ when a second boundary falls between them.
+		name: "Event Intelligence", ext: events.NewAt(func() time.Time { return eventsNow }),
 		objects: append(namespaces(), perNamespace(func(ns, m string) []object {
 			// Enough Warnings to make the suggestion, each on a pod of the
 			// namespace, owned by a Deployment whose ReplicaSet and ConfigMap
 			// are the namespace's own and named with its mark.
-			now := time.Now().UTC()
+			now := eventsNow
 			objs := []object{
 				{"replicasets", map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet",
 					"metadata": map[string]any{"namespace": ns, "name": "web-" + m + "-7f9c8d6b5", "uid": ns + "-rs",
