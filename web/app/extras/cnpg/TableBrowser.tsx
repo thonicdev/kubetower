@@ -48,12 +48,17 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
             {`${String(shown.length)}${tables.complete ? '' : '+'} tables`}
           </Pill>
         )}
+        {tables === undefined || tables.tables.length === 0 || (tables.unreadable ?? 0) === 0 ? null : (
+          <span data-unreadable="">
+            <Pill tone="warn">{unreadableText(tables)}</Pill>
+          </span>
+        )}
       </div>
       {tables === undefined ? (
         read.isError ? <Problem error={read.error} onRetry={() => void read.refetch()} /> : <Pending what={`the tables of ${database}`} />
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} />
+          <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} empty={tables.tables.length === 0 && (tables.unreadable ?? 0) > 0 ? `0 tables · ${unreadableText(tables)}` : 'No table'} />
           {picked === undefined ? null : (
             <TableView
               key={`${database}.${picked.schema}.${picked.table}`}
@@ -70,6 +75,11 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
       )}
     </div>
   );
+}
+
+function unreadableText(t: Tables): string {
+  const role = t.role === undefined || t.role === '' ? '' : ` as ${t.role}`;
+  return `${(t.unreadable ?? 0).toLocaleString('en-US')} not readable${role}`;
 }
 
 function Choice({ label, value, options, onChange }: { label: string; value: string; options: readonly string[]; onChange: (v: string) => void }): ReactNode {
@@ -97,13 +107,15 @@ function TableList({
   schemas,
   picked,
   onPick,
+  empty,
 }: {
   tables: readonly TableRow[];
   schemas: readonly string[];
   picked: { schema: string; table: string } | undefined;
   onPick: (p: { schema: string; table: string }) => void;
+  empty: string;
 }): ReactNode {
-  if (tables.length === 0) return <p className="text-xs text-muted">No table</p>;
+  if (tables.length === 0) return <p className="text-xs text-muted" data-table-empty="">{empty}</p>;
   return (
     <ul className="flex max-h-96 flex-col overflow-y-auto rounded-md border border-line text-xs lg:col-span-1" data-table-list="">
       {tables.map((row) => {

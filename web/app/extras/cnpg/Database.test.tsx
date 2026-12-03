@@ -171,6 +171,29 @@ describe("a CNPG cluster's database", () => {
     expect(document.querySelector('[data-table="public.orders"]')).toBeNull();
   });
 
+  it('tells tables the role may not read from an empty database', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, tables: [], role: 'app', unreadable: 7 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('0 tables · 7 not readable as app'));
+  });
+
+  it('counts the unreadable tables beside the readable ones', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, role: 'app', unreadable: 3 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-unreadable]')?.textContent).toBe('3 not readable as app'));
+    expect(document.querySelector('[data-table-empty]')).toBeNull();
+  });
+
+  it('says an empty database is empty', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, tables: [], role: 'app', unreadable: 0 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('No table'));
+    expect(document.querySelector('[data-unreadable]')).toBeNull();
+  });
+
   it("says a Secret the person may not read as a refusal, not a failure", async () => {
     const refused = { status: 403, body: { code: 'secret_denied', message: 'You may not read the Secret db/pg-app that holds the cluster’s password.' } };
     stub({ [`${BASE}/stats`]: refused, [`${BASE}/tables`]: refused });
