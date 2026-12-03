@@ -178,7 +178,8 @@ const (
 // name where exactly one of the two is a bare name (`node-a` and
 // `node-a.zone1.example`, never two FQDNs), or by kube_node_info its internal
 // address. A name wins over an address; an address or a short name two nodes
-// claim names neither, whether or not both nodes are known. Where several instances are one node, the
+// claim names neither, whether or not both nodes are known, and a name that
+// is itself a node with no row is that node, never a known one. Where several instances are one node, the
 // largest figure is kept, whatever order Prometheus answered in. An instance
 // that is no known node is left out.
 //
@@ -216,16 +217,26 @@ func (m *Metrics) nodeExporterMemory(ctx context.Context, name string, known map
 	for node := range known {
 		join.names[node] = node
 	}
-	join.shortNames(known)
+	// Every node kube_node_info reports claims its short name, a node with
+	// no row included, as for an address.
+	claimants := map[string]bool{}
+	for node := range known {
+		claimants[node] = true
+	}
 	if parsed, err := seriesOf(session.Query(ctx, queryNodeAddresses)); err == nil {
 		for _, series := range parsed {
 			// Every node's claim, a node with no row included: an address
 			// two nodes share names neither (node).
 			join.address(series.Metric["internal_ip"], series.Metric["node"])
+			if node := series.Metric["node"]; node != "" {
+				claimants[node] = true
+			}
 		}
 	} else {
 		complete = false
 	}
+	join.claimants = claimants
+	join.shortNames(claimants)
 	out := map[string]int64{}
 	for instance, value := range used {
 		node := join.node(named[instance])
@@ -251,20 +262,28 @@ type nodeJoin struct {
 	// addresses is an address to the node claiming it, known or not, or ""
 	// where two nodes claim it.
 	addresses map[string]string
+	// claimants is every node, known or reported by kube_node_info.
+	claimants map[string]bool
 }
 
-// shortNames adds each node's first DNS label, for an exporter that calls an
-// FQDN node by it; one two nodes share names neither, and a node's own name
-// is never shadowed.
-func (j nodeJoin) shortNames(known map[string]Usage) {
+// shortNames adds each known node's first DNS label, for an exporter that
+// calls an FQDN node by it. Every claimant counts, known or not, a bare name
+// claiming itself: a short name two nodes claim names neither, and a node's
+// own name is never shadowed.
+func (j nodeJoin) shortNames(claimants map[string]bool) {
 	claims := map[string][]string{}
-	for node := range known {
-		if short := shortName(node); short != "" {
+	for node := range claimants {
+		short := shortName(node)
+		if short == "" && net.ParseIP(node) == nil {
+			short = node
+		}
+		if short != "" {
 			claims[short] = append(claims[short], node)
 		}
 	}
 	for short, nodes := range claims {
-		if _, taken := j.names[short]; !taken && len(nodes) == 1 {
+		// j.names maps a known node to itself; an unknown claimant is no join.
+		if _, taken := j.names[short]; !taken && len(nodes) == 1 && j.names[nodes[0]] == nodes[0] {
 			j.names[short] = nodes[0]
 		}
 	}
@@ -286,6 +305,11 @@ func (j nodeJoin) address(ip, node string) {
 // address, then by short name where one side only is a bare name.
 func (j nodeJoin) node(key string) string {
 	if key == "" {
+		return ""
+	}
+	// A key that is itself a node with no row is that node, never another
+	// one sharing its short name or reached by its address.
+	if j.claimants[key] && j.names[key] != key {
 		return ""
 	}
 	// A bare key against an FQDN node is in names (shortNames).
