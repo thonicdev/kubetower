@@ -111,11 +111,11 @@ func stripComments(s string) string {
 	for i := 0; i < len(s); {
 		switch {
 		case strings.HasPrefix(s[i:], "--"):
-			end := strings.IndexByte(s[i:], '\n')
-			if end < 0 {
-				return b.String()
+			// A line comment ends at a line break, a carriage return
+			// included, as Postgres' scanner reads it.
+			for i < len(s) && s[i] != '\n' && s[i] != '\r' {
+				i++
 			}
-			i += end
 		case strings.HasPrefix(s[i:], "/*"):
 			// Postgres nests block comments.
 			depth, j := 1, i+2

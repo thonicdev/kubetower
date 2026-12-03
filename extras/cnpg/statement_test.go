@@ -31,7 +31,6 @@ func narrow(t *testing.T, db *fakeDB, body string) (*fakeDB, int, string) {
 	return db, rec.Code, rec.Body.String()
 }
 
-
 func TestEachFilterIsABoundParameterOnACatalogColumn(t *testing.T) {
 	for _, c := range []struct {
 		op, value, where, args string
@@ -144,7 +143,7 @@ func TestAValueThatIsNotTheColumnsTypeIsABadFilter(t *testing.T) {
 
 func TestOnlyAReadIsRun(t *testing.T) {
 	for _, ok := range []string{
-		"select 1", " -- a note\n SELECT 1", "/* a /* nested */ note */ with x as (select 1) select * from x",
+		"select 1", " -- a note\n SELECT 1", "-- a note\rSELECT 1", "/* a /* nested */ note */ with x as (select 1) select * from x",
 		"(select 1)", "EXPLAIN select 1", "show server_version", "TABLE orders", "VALUES (1)", "select 'pg_' || 'x'",
 	} {
 		if msg := checkStatement(ok); msg != "" {
