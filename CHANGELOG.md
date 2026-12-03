@@ -176,7 +176,7 @@ dialog draws it first, as a New extra line.
   values and notes, and a masked value, are recorded in the person's audit
   trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
   other than `same-origin` or `none` is now refused before anything is read
-  or recorded.
+  or recorded (#279).
 - **Read-only clusters answer the same way in every runtime tab and in
   KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
   its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
