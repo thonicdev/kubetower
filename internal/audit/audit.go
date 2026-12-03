@@ -121,7 +121,9 @@ type Record struct {
 	// debug session (the `patch pods/ephemeralcontainers` that adds it and the
 	// shell exec-ed into it): the image it runs, the container whose processes
 	// it joins (empty when none was named), and the name it was given, once it
-	// has one. Name is the pod's. Empty on every other act.
+	// has one. Name is the pod's. Target alone is also the Service of a tunnel
+	// to a Service refused before any pod was chosen, whose Name is then empty.
+	// Empty on every other act.
 	Image     string `json:"image,omitempty"`
 	Target    string `json:"target,omitempty"`
 	Container string `json:"container,omitempty"`
