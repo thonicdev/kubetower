@@ -7,7 +7,7 @@ import { Dialog } from '../components/Dialog';
 import { KeyLayer } from '../keyboard/layers';
 import { MenuPanel, OverflowMenuItem, OverflowMenuSeparator } from '../components/OverflowMenu';
 import { announce } from './announce';
-import { connectionActs } from './clusterState';
+import { connectionActs, stateSentence } from './clusterState';
 
 /** What the rail's menu asks of a cluster's connection. */
 export type ConnectionAct = 'disconnect' | 'connect' | 'reconnect';
@@ -27,6 +27,8 @@ export interface ClusterMenuProps {
   onAct: (act: ConnectionAct) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** An act on this cluster is running: the acts are drawn, not offered. */
+  busy?: boolean;
 }
 
 const ACT_LABEL: Readonly<Record<ConnectionAct, string>> = {
@@ -69,6 +71,7 @@ export function ClusterMenu({
   onAct,
   onRemove,
   onClose,
+  busy = false,
 }: ClusterMenuProps): ReactNode {
   const panel = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: at.x, top: at.y });
@@ -89,8 +92,7 @@ export function ClusterMenu({
     onClose();
     from.focus();
   };
-  const acts = connectionActs(cluster);
-  const offered = (['disconnect', 'connect', 'reconnect'] as const).filter((act) => connects && acts[act]);
+  const offered = connects ? connectionActs(cluster) : [];
 
   return (
     <MenuPanel
@@ -109,6 +111,7 @@ export function ClusterMenu({
           key={act}
           label={ACT_LABEL[act]}
           title={ACT_TITLE[act]}
+          disabled={busy}
           onSelect={() => {
             onAct(act);
           }}
@@ -165,9 +168,9 @@ export function useClusterActs(connects: boolean): {
             announce(
               act === 'disconnect'
                 ? `${cluster.label} disconnected.`
-                : entry.state === 'ok' || entry.reason === undefined
+                : entry.state === 'ok'
                   ? `${cluster.label} connected.`
-                  : `${cluster.label} connected: ${entry.reason.message}`,
+                  : `${cluster.label} ${stateSentence(entry)}.`,
             );
           },
           (error: unknown) => {

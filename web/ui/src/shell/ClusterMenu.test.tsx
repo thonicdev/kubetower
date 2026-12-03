@@ -80,6 +80,7 @@ function mounted(
     '/api/preferences/rail/hide': { status: 204 },
     '/api/c/prod/disconnect': { body: { state: 'ok', data: { ...prod, state: 'unreachable', reason: disconnected } } },
     '/api/c/staging/connect': { body: { state: 'ok', data: { ...staging, state: 'ok', reason: undefined } } },
+    '/api/c/staging/reconnect': { body: { state: 'ok', data: { ...staging, state: 'ok', reason: undefined } } },
     '/api/c/staging/disconnect': { body: { state: 'ok', data: { ...staging, reason: disconnected } } },
     '/api/c/lab/connect': { body: { state: 'ok', data: { ...lab, state: 'ok', reason: undefined } } },
     '/api/c/prod/reconnect': { body: { state: 'ok', data: prod } },
@@ -136,9 +137,40 @@ describe('the rail tile menu', () => {
     });
     expect(await menuOf('prod')).toEqual(['Disconnect', 'Reconnect', 'Change color and icon', 'Remove']);
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(await menuOf('staging')).toEqual(['Disconnect', 'Connect', 'Reconnect', 'Change color and icon', 'Remove']);
+    expect(await menuOf('staging')).toEqual(['Reconnect', 'Disconnect', 'Change color and icon', 'Remove']);
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(await menuOf('lab')).toEqual(['Connect', 'Reconnect', 'Change color and icon', 'Remove']);
+    expect(await menuOf('lab')).toEqual(['Connect', 'Change color and icon', 'Remove']);
+  });
+
+  it('draws a cluster that is down dark, with its red diamond, and a disconnected one apart', async () => {
+    mounted();
+    await tilesDrawn();
+    expect(tile('staging').hasAttribute('data-down')).toBe(true);
+    expect(tile('staging').hasAttribute('data-disconnected')).toBe(false);
+    expect(tile('staging').querySelector('.grayscale')).not.toBeNull();
+    expect(tile('staging').querySelector('[data-badge]')?.className).toContain('bg-bad');
+    expect(tile('lab').hasAttribute('data-down')).toBe(false);
+    expect(tile('lab').hasAttribute('data-disconnected')).toBe(true);
+    expect(tile('lab').querySelector('[data-badge]')?.className).not.toContain('bg-bad');
+    expect(tile('prod').hasAttribute('data-down')).toBe(false);
+    expect(tile('prod').querySelector('.grayscale')).toBeNull();
+  });
+
+  it('says a reconnect that finds the cluster still down as down, not connected', async () => {
+    const { posted, routes } = mounted();
+    await tilesDrawn();
+    await waitFor(async () => {
+      expect(await menuOf('staging')).toContain('Reconnect');
+    });
+    routes['/api/c/staging/reconnect'] = { body: { state: 'ok', data: staging } };
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reconnect' }));
+    await waitFor(() => {
+      expect(posted).toContain('/api/c/staging/reconnect');
+    });
+    await waitFor(() => {
+      expect(said()).toContain('staging could not be reached: dial tcp: i/o timeout.');
+    });
+    expect(said()).not.toContain('staging connected');
   });
 
   it('closes on Escape and gives the keyboard back to the tile, and on a click outside', async () => {
@@ -260,10 +292,10 @@ describe('the rail tile menu', () => {
       expect(tile('prod').hasAttribute('data-disconnected')).toBe(true);
     });
 
-    expect(await menuOf('staging')).toContain('Connect');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Connect' }));
+    expect(await menuOf('staging')).toContain('Reconnect');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reconnect' }));
     await waitFor(() => {
-      expect(posted).toContain('/api/c/staging/connect');
+      expect(posted).toContain('/api/c/staging/reconnect');
     });
   });
 
@@ -285,15 +317,21 @@ describe('the rail tile menu', () => {
     const stubbed = globalThis.fetch;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
-      if (path === '/api/c/staging/connect') await held;
+      if (path === '/api/c/staging/reconnect') await held;
       return stubbed(input, init);
     });
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(await menuOf('staging')).toContain('Connect');
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Connect' }));
+    expect(await menuOf('staging')).toContain('Reconnect');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reconnect' }));
     await waitFor(() => {
       expect(tile('staging').getAttribute('aria-busy')).toBe('true');
     });
+    // While it runs, staging's menu draws its acts and offers none.
+    await menuOf('staging');
+    expect(screen.getByRole('menuitem', { name: 'Reconnect' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Disconnect' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Remove' }).hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.keyDown(window, { key: 'Escape' });
     // Staging's act is still running; prod's is sent all the same.
     await menuOf('prod');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect' }));

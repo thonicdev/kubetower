@@ -867,6 +867,8 @@ func openProfile(inCluster bool) (*profile, error) {
 
 	// The stores in the state directory. See openPreferences.
 	bars, cols, plates, xtra := openPreferences(clusters, inCluster)
+	// A cluster taken off the rail stays as Remove left it: not asked.
+	disconnectHidden(clusters, bars, inCluster)
 
 	// Several replicas, and the store they share - read before anything that
 	// depends on whether this process is one of several. See replicas.go for

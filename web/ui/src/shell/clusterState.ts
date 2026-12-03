@@ -168,17 +168,29 @@ export function clusterBadgeClass(cluster: Cluster): string {
   return isDisconnected(cluster) ? DISCONNECTED_BADGE : BADGE[cluster.state];
 }
 
-/** What the rail's menu offers on a cluster: only what would change
- *  something. Connect from disconnected or from a failure, Disconnect from
- *  anything but disconnected, Reconnect always. */
-export function connectionActs(cluster: Cluster): { disconnect: boolean; connect: boolean; reconnect: boolean } {
-  const off = isDisconnected(cluster);
-  const failed =
+/** What the rail's menu offers on a cluster, in its order: only what would
+ *  change something. Disconnected: Connect alone. Down (`isDown`): Reconnect
+ *  first, then Disconnect. Otherwise Disconnect, then Reconnect. */
+export function connectionActs(cluster: Cluster): readonly ('disconnect' | 'connect' | 'reconnect')[] {
+  if (isDisconnected(cluster)) return ['connect'];
+  return isFailing(cluster) ? ['reconnect', 'disconnect'] : ['disconnect', 'reconnect'];
+}
+
+/** A cluster the probe could not use: reconnecting is what the menu offers first. */
+function isFailing(cluster: Cluster): boolean {
+  return (
     cluster.state === 'unreachable' ||
     cluster.state === 'unreadable' ||
     cluster.state === 'absent' ||
-    cluster.state === 'forbidden';
-  return { disconnect: !off, connect: off || failed, reconnect: true };
+    cluster.state === 'forbidden'
+  );
+}
+
+/** A cluster that could not be reached, the operator not having disconnected
+ *  it: its tile is drawn dark, as a disconnected one, and keeps its red
+ *  diamond. It is still asked again in the background, so it comes back alone. */
+export function isDown(cluster: Pick<Cluster, 'state' | 'reason'>): boolean {
+  return cluster.state === 'unreachable' && !isDisconnected(cluster);
 }
 
 export function stateWord(state: State): string {
