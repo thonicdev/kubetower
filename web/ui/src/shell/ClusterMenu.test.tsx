@@ -336,6 +336,36 @@ describe('the rail tile menu', () => {
     });
   });
 
+  it('hides the tile when Remove\'s disconnect is refused, and says which half failed', async () => {
+    const { posted, routes } = mounted();
+    await tilesDrawn();
+    await waitFor(async () => {
+      expect(await menuOf('staging')).toContain('Disconnect');
+    });
+    routes['/api/c/staging/disconnect'] = {
+      body: { state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'the console could not drop it' } },
+    };
+    // What the server holds once the hide is stored.
+    routes['/api/clusters'] = { body: { state: 'ok', items: [prod, { ...staging, hidden: true }, lab] } };
+    routes['/api/preferences'] = {
+      body: {
+        rail: { barCount: 3, activeBar: 1, bars: [['prod', 'staging', 'lab']], hidden: ['staging'], nameplates: {} },
+      },
+    };
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const ask = await screen.findByRole('dialog', { name: 'Remove staging?' });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(posted).toEqual(['/api/preferences/rail/hide', '/api/c/staging/disconnect']);
+    });
+    await waitFor(() => {
+      expect(document.querySelector('#rail [data-cluster="staging"]')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(said()).toContain('Hidden, not disconnected: the console could not drop it');
+    });
+  });
+
   it('draws a disconnected tile apart from a cluster that is down', async () => {
     mounted();
     await tilesDrawn();

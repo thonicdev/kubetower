@@ -181,8 +181,20 @@ export function useClusterActs(connects: boolean): {
     },
     remove: async (cluster) => {
       await setRailHide(cluster.name);
-      if (connects) await connection(cluster.name, 'disconnect');
+      // The hide is stored: the rail is read again whatever the disconnect
+      // answers, or the tile stays drawn while the server holds it hidden.
+      let refused: unknown;
+      if (connects) {
+        try {
+          await connection(cluster.name, 'disconnect');
+        } catch (error: unknown) {
+          refused = error;
+        }
+      }
       await Promise.all([client.invalidateQueries({ queryKey: queryKeys.preferences }), refresh(cluster.name)]);
+      if (refused !== undefined) {
+        throw new Error(`Hidden, not disconnected: ${refused instanceof Error ? refused.message : String(refused)}`);
+      }
       announce(`${cluster.label} removed from the rail.`);
     },
     busy,
