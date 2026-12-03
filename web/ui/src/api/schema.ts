@@ -3061,7 +3061,7 @@ export interface components {
             parts?: components["schemas"]["CellPart"][];
             reading?: components["schemas"]["Reading"];
             gauge?: components["schemas"]["Gauge"];
-            /** @description A cell may be unreadable on its own while its row is fine - a usage column with no metrics source is `absent` in every row, and must not draw as 0. An object present in a reading for one measurement and unknown to the source for another is `absent` in that cell, not zero in it. */
+            /** @description A cell may be unreadable on its own while its row is fine - a usage column with no metrics source is `absent` in every row, and must not draw as 0. An object present in a reading for one measurement and unknown to the source for another is `absent` in that cell, not zero in it. A custom column's cell the list read did not reach within its time budget is `unreadable` with the reason `timeout`, never the bare em dash a field the object lacks is: an answer cut short is not an empty one. */
             state?: components["schemas"]["State"];
             reason?: components["schemas"]["Reason"];
         };

@@ -80,6 +80,14 @@ dialog draws it first, as a New extra line.
   when another node, one with no containers' figure, carries the same first
   label. Every node kube-state-metrics reports now counts: a short name two
   nodes share names neither, and each keeps its containers' sum (#304).
+- **A custom column's cell not read in time no longer looks empty.** Past the
+  list read's time budget, such a cell draws an hourglass, the reason on
+  hover, where it drew the em dash of a field the object lacks, and the list
+  shows *partial* beside its count (#300).
+- **A column change on a cluster whose own columns another tab took away is
+  checked against the shared columns it lands on.** Hiding the last visible
+  column is refused there, a shared layout it empties is forgotten, and at the
+  bound on kept layouts the change is no longer refused (#300).
 - **A disconnected cluster opens no terminal window, and Remove hides its tile
   even when the disconnect is refused.** A terminal on this machine is refused
   on a disconnected cluster with `cluster_disconnected`, before a session
@@ -132,6 +140,14 @@ dialog draws it first, as a New extra line.
   whichever method it is. A cluster bootstrapped with its own database and a
   Secret holding only a username and a password no longer answers that there
   is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
+- **Read-only clusters answer the same way in every runtime tab and in
+  KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
+  its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
+  are disabled with the read-only tooltip, as Python's already were, and send
+  nothing. KubeCron's check marks the refused port-forward as read-only, the
+  cluster in its tooltip, without pointing to Settings, which cannot change
+  it. A refused tunnel to a Service is recorded with no pod name and the
+  Service as its target (#296).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 

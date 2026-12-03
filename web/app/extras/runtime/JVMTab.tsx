@@ -4,6 +4,7 @@ import { Failure, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary,
 
 import {
   InspectProblem,
+  READ_ONLY_TITLE,
   inspect,
   blocksJcmd,
   podQuery,
@@ -67,6 +68,10 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
       <Pending what="this pod's containers" />
     );
   }
+  // On a read-only cluster every action that runs jcmd is off, as one without
+  // the JDK's tools: disabled, the reason in its tooltip, nothing sent.
+  const off = readOnly || noJdk;
+  const offWhy = readOnly ? READ_ONLY_TITLE : offTitle;
   const java = pod.data.containers.filter((c) => c.java);
   const offered = java.length > 0 ? java : pod.data.containers;
   const container = picked ?? offered[0]?.name ?? '';
@@ -108,8 +113,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
             type="button"
             data-jvm-inspect=""
             className={btnPrimary}
-            disabled={run.status === 'running' || container === '' || noJdk}
-            title={noJdk ? offTitle : `Runs jcmd in container ${container} (pods/exec, recorded in the audit log)`}
+            disabled={run.status === 'running' || container === '' || off}
+            title={off ? offWhy : `Runs jcmd in container ${container} (pods/exec, recorded in the audit log)`}
             onClick={() => void go()}
           >
             {run.status === 'running' ? 'Inspecting…' : run.status === 'idle' ? 'Inspect' : 'Inspect again'}
@@ -147,8 +152,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           name={name}
           container={container}
           failureTitle={FAILURE_TITLE}
-          noJdk={noJdk}
-          offTitle={offTitle}
+          noJdk={off}
+          offTitle={offWhy}
           onNoJcmd={markNoJdk}
         />
       )}
@@ -160,8 +165,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           name={name}
           container={container}
           failureTitle={FAILURE_TITLE}
-          noJdk={noJdk}
-          offTitle={offTitle}
+          noJdk={off}
+          offTitle={offWhy}
           onNoJcmd={markNoJdk}
         />
       )}
@@ -173,8 +178,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           name={name}
           container={container}
           failureTitle={FAILURE_TITLE}
-          noJdk={noJdk}
-          offTitle={offTitle}
+          noJdk={off}
+          offTitle={offWhy}
           onNoJcmd={markNoJdk}
         />
       )}
@@ -186,8 +191,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           name={name}
           container={container}
           failureTitle={FAILURE_TITLE}
-          noJdk={noJdk}
-          offTitle={offTitle}
+          noJdk={off}
+          offTitle={offWhy}
           onNoJcmd={markNoJdk}
         />
       )}

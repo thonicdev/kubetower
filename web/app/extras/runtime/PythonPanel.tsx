@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Failure, HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, formatInstant, headCell } from '@kubetower/ui';
 
-import { pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type PythonProcess } from './data';
+import { READ_ONLY_TITLE, pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type PythonProcess } from './data';
 
 /**
  * Python's diagnostics on a pod's Python tab (`python.go`), with nothing
@@ -25,9 +25,6 @@ const READER_TITLE: Readonly<Record<string, string>> = {
   sh: 'Read out of /proc by sh',
   python3: "Read out of /proc by the container's python3: it has no sh",
 };
-
-/** The tooltip of a button that would run something on a read-only cluster. */
-const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
 
 function Processes({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   const read = useQuery({ ...pythonProcessesQuery(cluster, namespace, name, container, readOnly), enabled: false });

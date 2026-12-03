@@ -62,6 +62,12 @@ type Cell struct {
 	// would otherwise have to look up (a node's taint count). Empty on almost
 	// every cell: it is not a general tooltip.
 	Hint string
+	// Unread is why the cell holds no reading although the object may have one:
+	// the read stopped before this object's cell was drawn (a list's custom
+	// columns past their time budget). Empty on every cell that was read, so a
+	// field the object lacks - an em dash with no Unread - stays a different
+	// answer.
+	Unread string
 	// What a Numeric column compares this cell by: 1200 for "1200m",
 	// 2147483648 for "2 GiB", 3600 for "1h". Carried beside the text rather
 	// than parsed back out of it, which would need a second copy of every

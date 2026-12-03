@@ -303,6 +303,42 @@ describe('the KubeCron tab', () => {
     expect(screen.queryByRole('list', { name: 'Runs' })).toBeNull();
   });
 
+  it('draws a collector that cannot be read in short labels, each sentence in its tooltip', async () => {
+    const reach = 'the cluster is marked read-only, so no port-forward to the collector at kubecron/kubecron:8080 is opened';
+    const source = 'found by its label in namespace kubecron (Service kubecron), read without a token';
+    stub({
+      '/x/docker-desktop/kubecron/jobs/ops/nightly-29190': {
+        body: {
+          cronJob: { namespace: 'ops', name: 'nightly' },
+          job: 'nightly-29190',
+          collector: {
+            state: 'unusable',
+            via: 'label',
+            detail: reach,
+            source,
+            checks: [
+              { step: 'collector', state: 'ok', detail: "the collector's Service kubecron/kubecron", value: 'kubecron/kubecron', source: 'default' },
+              { step: 'secret', state: 'skipped', detail: 'no token Secret is set, so the collector is read without a token' },
+              { step: 'reach', state: 'read_only', detail: reach },
+            ],
+          },
+          runs: [],
+        },
+      },
+    });
+    withProviders(<KubeCronTab cluster="docker-desktop" kind="jobs" namespace="ops" name="nightly-29190" />);
+    const line = await screen.findByText('Collector: read-only cluster');
+    expect(line.getAttribute('title')).toContain(reach);
+    const from = document.querySelector('[data-collector-source]');
+    expect(from?.firstChild?.textContent).toBe('by label · kubecron/kubecron · no token');
+    expect(from?.getAttribute('title')).toBe('Found by its label in namespace kubecron (Service kubecron), read without a token.');
+    expect(from?.querySelector('.sr-only')?.textContent).toContain('read without a token');
+    // No sentence of the route's is drawn: each is in a tooltip, or read out only.
+    const drawn = document.body.cloneNode(true) as HTMLElement;
+    drawn.querySelectorAll('.sr-only').forEach((hidden) => hidden.remove());
+    expect(drawn.textContent).not.toMatch(/is marked read-only|read without a token|so the collector/);
+  });
+
   it('offers the install when the cluster has no collector', async () => {
     stub({
       '/x/docker-desktop/kubecron/jobs/ops/nightly-29190': {

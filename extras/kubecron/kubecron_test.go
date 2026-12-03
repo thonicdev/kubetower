@@ -569,7 +569,7 @@ func TestTheStatusRouteSaysReachedAndRefused(t *testing.T) {
 		h, _ := hostWithCollector(t)
 		h.forwardErr = extension.ErrReadOnly
 		out := read(t, h)
-		if c := checkOf(out.Collector.Checks, stepReach); out.Collector.State != "unusable" || c.State != checkRefused || !strings.Contains(c.Detail, "read-only") {
+		if c := checkOf(out.Collector.Checks, stepReach); out.Collector.State != "unusable" || c.State != checkReadOnly || !strings.Contains(c.Detail, "read-only") {
 			t.Errorf("%+v", out.Collector)
 		}
 	})
