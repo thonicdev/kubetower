@@ -364,6 +364,10 @@ const (
 	checkFailed  = "failed"
 	checkRefused = "refused"
 	checkSkipped = "skipped"
+	// checkReadOnly is the port-forward refused because the cluster is marked
+	// read-only (KT_READONLY_CLUSTERS): its own state, since no setting of
+	// the collector can change it, unlike a token the collector refused.
+	checkReadOnly = "read_only"
 )
 
 // check is one step of finding and reading the collector, as the page and the

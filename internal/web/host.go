@@ -95,8 +95,13 @@ func (h host) client(_ *http.Request, name string) (*cluster.Client, error) {
 // console's own pod shell, `internal/terminal/exec.go`) or a tunnel to one of
 // its ports (the console's own forwards are refused there too,
 // internal/forward's refuseOnReadOnlyClusters). A cluster named in
-// KT_READONLY_CLUSTERS refuses both through every door, before anything is
-// counted, reviewed or sent.
+// KT_READONLY_CLUSTERS refuses both through every door an extension has,
+// before anything is counted, reviewed or sent.
+//
+// One tunnel is allowed there, and it does not pass here: the Prometheus
+// panel's (internal/metrics, its probe and its chart session). Those tunnels
+// only read metrics from the monitoring backend the console found, so nothing
+// sent through them can change the cluster.
 //
 // The refusal is recorded, and is the only record: the act attrs names, with
 // the decision access.ReadOnly and the outcome refused, carrying the note ctx
@@ -560,11 +565,13 @@ func (h host) Forward(ctx context.Context, name, namespace, service string, port
 	}
 	// A cluster in KT_READONLY_CLUSTERS opens no tunnel through this door
 	// either, as ForwardPod's: before it is counted, reviewed or dug. It is
-	// recorded as every tunnel is, a pod's portforward; no pod is chosen yet,
-	// so the name is the Service's the pod would be chosen from.
-	noted := access.WithNote(ctx, access.Note{Extension: h.ext})
+	// recorded as every tunnel is, a pod's portforward. No pod is chosen yet,
+	// so the pod's name stays empty rather than naming a pod that does not
+	// exist, and the Service the pod would be chosen from is the note's
+	// target.
+	noted := access.WithNote(ctx, access.Note{Extension: h.ext, Target: service})
 	attrs := access.Attributes{Verb: "create", Version: "v1", Resource: "pods", Subresource: "portforward",
-		Namespace: namespace, Name: service}
+		Namespace: namespace}
 	if err := h.refuseReadOnly(noted, resolved, audit.PortForward, attrs, "opening a tunnel to a Service"); err != nil {
 		return extension.Tunnel{}, err
 	}

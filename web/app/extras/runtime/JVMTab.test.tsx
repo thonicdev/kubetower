@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Container, Inspection, PodAnswer } from './data';
-import { podQuery } from './data';
+import { READ_ONLY_TITLE, podQuery } from './data';
 import { runtimeInspector as jvm } from './index';
 import JVMTab from './JVMTab';
 import { withinCeiling } from '../../../ui/src/testing/ceiling';
@@ -164,6 +164,24 @@ describe('the JVM tab', () => {
     await screen.findByRole('button', { name: 'Inspect' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
+  });
+
+  it('on a read-only cluster, disables Inspect and every jcmd action with the read-only tooltip, and a click sends nothing', async () => {
+    const asked = stub({ [`GET ${POD}`]: { body: pod(true) }, [`POST ${INSPECT}`]: { body: inspection } });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" readOnly />);
+    const inspectButton = (await screen.findByRole('button', { name: 'Inspect' })) as HTMLButtonElement;
+    expect(inspectButton.disabled).toBe(true);
+    expect(inspectButton.getAttribute('title')).toBe(READ_ONLY_TITLE);
+    fireEvent.click(inspectButton);
+    for (const selector of ['[data-jvm-thread-dump]', '[data-jvm-heap-dump]', '[data-jvm-histogram-start]', '[data-jvm-jfr-record]']) {
+      const button = document.querySelector<HTMLButtonElement>(selector);
+      expect(button?.disabled, selector).toBe(true);
+      expect(button?.getAttribute('title'), selector).toBe(READ_ONLY_TITLE);
+      if (button !== null) fireEvent.click(button);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
+    expect(screen.queryByText('Inspecting…')).toBeNull();
   });
 
   it('on a writable cluster, runs nothing in the container when it opens: no jcmd -l, no exec', async () => {
