@@ -242,23 +242,26 @@ var editKinds = []struct {
 
 // readEdits lists the five kinds, walked page by page, and keeps the edits of
 // the window and the selectors the pods are matched against. A refused list
-// marks its source and is no edit, never an empty one.
+// marks its source and is no edit, never an empty one. The edits are cut to
+// MaxEdits, newest first, before any selector is held: only a kept edit's
+// own, and the Services a kept Ingress sends to, are matched against the pods.
 func (a *aggregate) readEdits(r *http.Request, h extension.Host, cluster, ns string, since time.Time) (*editReads, error) {
 	cutoff := since.Add(-correlationWindow)
 	o := &editReads{holders: map[string]map[string]*holder{}}
-	// wanted is the Services an Ingress of the window sends to.
+	// wanted is the Services an Ingress of the window sends to, and
+	// services their selectors, by "<namespace>/<name>".
 	wanted := map[string]bool{}
+	services := map[string]labels.Selector{}
 	for _, k := range editKinds {
 		var kept []*edit
 		page, err := h.List(r, cluster, extension.ListQuery{GVR: k.gvr, Namespace: ns,
 			Each: func(u unstructured.Unstructured) error {
 				e := readEdit(k.kind, &u)
-				recent := !e.at.Before(cutoff)
-				if recent {
+				if !e.at.Before(cutoff) {
 					kept = append(kept, &e)
 				}
-				if k.kind == "Service" && (recent || wanted[e.namespace+"/"+e.name]) {
-					o.hold(e.namespace, "Service/"+e.name, e.sel)
+				if k.kind == "Service" && wanted[e.namespace+"/"+e.name] {
+					services[e.namespace+"/"+e.name] = e.sel
 				}
 				return nil
 			}})
@@ -266,26 +269,33 @@ func (a *aggregate) readEdits(r *http.Request, h extension.Host, cluster, ns str
 			return nil, err
 		}
 		a.sources.setEdits(k.kind, sectionOf(page.Complete, page.Note, err))
-		for _, e := range kept {
-			switch {
-			case e.kind == "Ingress":
+		if k.kind == "Ingress" {
+			for _, e := range kept {
 				for _, b := range e.backends {
 					wanted[e.namespace+"/"+b] = true
 				}
-			case e.kind != "Service":
-				o.hold(e.namespace, e.kind+"/"+e.name, e.sel)
 			}
 		}
 		o.edits = append(o.edits, kept...)
-	}
-	a.editNamespaces = map[string]bool{}
-	for _, e := range o.edits {
-		a.editNamespaces[e.namespace] = true
 	}
 	if len(o.edits) > MaxEdits {
 		sort.SliceStable(o.edits, func(i, j int) bool { return o.edits[i].at.After(o.edits[j].at) })
 		o.edits = o.edits[:MaxEdits]
 		a.truncated = true
+	}
+	a.editNamespaces = map[string]bool{}
+	a.ingressNamespaces = map[string]bool{}
+	for _, e := range o.edits {
+		a.editNamespaces[e.namespace] = true
+		switch e.kind {
+		case "Ingress":
+			for _, b := range e.backends {
+				o.hold(e.namespace, "Service/"+b, services[e.namespace+"/"+b])
+				a.ingressNamespaces[e.namespace] = true
+			}
+		default:
+			o.hold(e.namespace, e.kind+"/"+e.name, e.sel)
+		}
 	}
 	return o, nil
 }
@@ -309,7 +319,10 @@ func (s *Sources) setEdits(kind string, sec Section) {
 func whole(s Section) bool { return s.State == StateRead && s.Complete }
 
 // editChanges is the edits as changes, each with the workloads it concerns;
-// the full list of those is kept in editTargets for the correlation. Where
+// the ones the answer names, the first MaxTargets by kind and name, are kept
+// in editTargets for the correlation, and TargetCount says how many there
+// are; an edit that concerns more is filed in targetsCut, so that a workload
+// it no longer names reads its changes as partial. Where
 // the pods' read (or, for an Ingress, the Services') left the edit's
 // namespace out (findGaps), its workloads are partial.
 func (a *aggregate) editChanges(o *editReads) []Change {
@@ -317,6 +330,7 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 		return nil
 	}
 	a.editTargets = map[string][]string{}
+	a.targetsCut = map[string][]string{}
 	var out []Change
 	for _, e := range o.edits {
 		id := changeID(ChangeEdit, e.namespace, e.kind+"/"+e.name, e.at.Unix())
@@ -338,7 +352,13 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 		}
 		switch e.kind {
 		case "HorizontalPodAutoscaler":
-			if e.target != "" {
+			// A ReplicaSet scaled is its Deployment's, as its pods are.
+			// A ReplicaSet the read left out stays itself, and partial.
+			if k, n, ok := strings.Cut(e.target, "/"); ok && k == "ReplicaSet" {
+				k, n = a.rsWorkload(e.namespace, n)
+				set[k+"/"+n] = true
+				partial = k == "ReplicaSet" && a.gaps["replicasets"].has(e.namespace)
+			} else if e.target != "" {
 				set[e.target] = true
 			}
 		case "Ingress":
@@ -355,23 +375,43 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 			targets = append(targets, t)
 		}
 		sort.Strings(targets)
-		keys := make([]string, len(targets))
-		for i, t := range targets {
-			keys[i] = e.namespace + "/" + t
-		}
-		a.editTargets[id] = keys
 		c := Change{ID: id, Kind: ChangeEdit, ObjectKind: e.kind, Namespace: e.namespace, Name: e.name, Time: e.at,
 			Manager: e.manager, TargetCount: len(targets), TargetsPartial: partial,
 			Referenced: len(targets) > 0 || partial}
 		if len(targets) > MaxTargets {
 			targets = targets[:MaxTargets]
+			a.targetsCut[e.namespace] = append(a.targetsCut[e.namespace], id)
 		}
+		keys := make([]string, len(targets))
+		for i, t := range targets {
+			keys[i] = e.namespace + "/" + t
+		}
+		a.editTargets[id] = keys
 		if len(targets) > 0 {
 			c.Targets = targets
 		}
 		out = append(out, c)
 	}
 	return out
+}
+
+// targetsLeftOut is whether an edit of ns concerns more workloads than it
+// names and does not name this one: whether it concerns it is unknown.
+func (a *aggregate) targetsLeftOut(ns, kind, name string) bool {
+	key := workloadKey(ns, kind, name)
+	for _, id := range a.targetsCut[ns] {
+		named := false
+		for _, t := range a.editTargets[id] {
+			if t == key {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return true
+		}
+	}
+	return false
 }
 
 // concerns is whether an edit concerns the workload: it is that object, or

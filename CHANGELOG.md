@@ -82,6 +82,17 @@ dialog draws it first, as a New extra line.
   nodes share names neither, and each keeps its containers' sum. Likewise an
   exporter named `node-a.zone2.example`, itself a node with no figure, is no
   longer taken for a bare `node-a` (#304).
+- **Event Intelligence relates an autoscaler of a ReplicaSet to its
+  Deployment.** An HPA whose target is a Deployment's ReplicaSet now concerns
+  the Deployment, as that ReplicaSet's pods do, so its edit is the latest
+  change of the Deployment's Warnings; when the ReplicaSets of its namespace
+  could not be read, the autoscaler names the ReplicaSet and says its
+  workloads are partial. A rebuild is lighter on a busy cluster: only the 500
+  newest edits' selectors are matched against the pods, an edit keeps the
+  first 20 workloads it names, and a workload past those reads its changes
+  as partial in the lists' Events column. For a person who may list only some
+  namespaces the autoscalers, budgets, policies, Ingresses and Services are
+  asked about per namespace only for the lists' Events column (#302).
 - **A custom column's cell not read in time no longer looks empty.** Past the
   list read's time budget, such a cell draws an hourglass, the reason on
   hover, where it drew the em dash of a field the object lacks, and the list
