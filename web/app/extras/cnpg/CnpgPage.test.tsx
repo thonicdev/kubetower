@@ -375,6 +375,8 @@ describe("a cluster page's commands", () => {
     const labels = [...document.querySelectorAll('section[aria-label]')].map((e) => e.getAttribute('aria-label'));
     expect(labels.at(-1)).toBe('Commands');
     expect(labels.indexOf('Conditions')).toBe(labels.length - 2);
+    // Nothing at all after it, labelled or not.
+    expect(document.querySelector('[data-commands]')?.nextElementSibling).toBeNull();
   });
 });
 
