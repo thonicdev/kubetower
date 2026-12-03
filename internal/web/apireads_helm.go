@@ -64,7 +64,7 @@ func (r apiReads) HelmReleases(ctx context.Context, name string, namespaces []st
 	// resource list's comes back with its rows: the same store, the same routes
 	// (`/api/preferences/columns/*` with kind `helm`) and the same reading -
 	// that cluster's own, where it keeps one (#283).
-	arrangement := r.s.columns.Arrangement(r.s.columns.Key(helmKind, name), titlesOf(helmKind))
+	arrangement := r.s.columns.Arrangement(helmKind, titlesOf(helmKind))
 	return api.HelmReleaseReading{
 		Releases:          out,
 		AccessNote:        accessNote,

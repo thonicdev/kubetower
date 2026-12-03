@@ -220,7 +220,7 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
       expect(writes).toEqual([
         {
           path: '/api/preferences/columns/show',
-          body: { kind: 'helm', column: 'description-8', visible: false, cluster: 'prod' },
+          body: { kind: 'helm', column: 'description-8', visible: false },
         },
       ]);
     });
@@ -231,23 +231,8 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
     // Something is stored, so the `⋯` offers the way back.
     fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
     expect(screen.getByRole('button', { name: 'Reset columns' })).toBeTruthy();
-    // And, as on every list, the cluster can keep its own columns (#283).
-    expect(screen.getByRole('button', { name: 'This cluster only' })).toBeTruthy();
-  });
-
-  it('gives this cluster its own Helm columns: the scope switch posts kind helm and the cluster', async () => {
-    const { writes } = serve(true, () => helmAnswer());
-    mountApp('/c/prod/helm');
-    await listed();
-
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    fireEvent.click(screen.getByRole('button', { name: 'This cluster only' }));
-
-    await waitFor(() => {
-      expect(writes).toEqual([
-        { path: '/api/preferences/columns/scope', body: { kind: 'helm', cluster: 'prod', own: true } },
-      ]);
-    });
+    // One layout for every cluster: no per-cluster switch.
+    expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
   });
 
   it('keeps the arrangement in this browser where the console keeps none', async () => {

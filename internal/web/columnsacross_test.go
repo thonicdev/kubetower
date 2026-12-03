@@ -30,15 +30,11 @@ func twoClusters(t *testing.T) (*Server, *recordingCluster, *recordingCluster) {
 }
 
 // listOn reads cluster's Deployments list as a client does: asking for the
-// custom columns the preferences hold for that cluster, its own layout's
-// where it keeps one, the shared layout's otherwise.
+// custom columns the preferences hold, one layout for every cluster.
 func listOn(t *testing.T, server *Server, cluster string) api.ListPage {
 	t.Helper()
 	columns := apiPrefs{server}.Preferences().Columns
-	kept, own := columns.Clusters[cluster]["deployments"]
-	if !own {
-		kept = columns.Kinds["deployments"]
-	}
+	kept := columns.Kinds["deployments"]
 	var fields []string
 	for _, field := range kept.Fields {
 		fields = append(fields, field.Render+":"+field.Path)
@@ -76,14 +72,13 @@ func nothingWritten(t *testing.T, name string, fake *recordingCluster) {
 }
 
 // Columns set on one cluster's Deployments list are drawn on a second
-// cluster's without being set again; a layout of the second cluster's own
-// changes it alone, and taking it away gives it the shared one back.
+// cluster's without being set again, and the other way round: one layout.
 func TestColumnsSetOnOneClusterAreDrawnOnTheOther(t *testing.T) {
 	server, _, _ := twoClusters(t)
 	prefs := apiPrefs{server}
 	prod, staging := "prod", "staging"
-	onProd := api.ScopedKind("deployments", &prod)
-	onStaging := api.ScopedKind("deployments", &staging)
+	// What a page writes from either cluster: the kind, the same layout.
+	onProd, onStaging := "deployments", "deployments"
 
 	if err := prefs.SetColumnVisible(onProd, imageKey(t), false); err != nil {
 		t.Fatal(err)
@@ -105,26 +100,14 @@ func TestColumnsSetOnOneClusterAreDrawnOnTheOther(t *testing.T) {
 		}
 	}
 
-	// Staging's own layout: a change there leaves prod alone.
-	if err := prefs.SetColumnScope("deployments", staging, true); err != nil {
-		t.Fatal(err)
-	}
+	// A change made on staging is prod's too.
 	if err := prefs.SetColumnVisible(onStaging, imageKey(t), true); err != nil {
 		t.Fatal(err)
 	}
-	if !columnVisible(t, listOn(t, server, staging), "Image") {
-		t.Error("staging's own layout shows Image and its list hides it")
-	}
-	if columnVisible(t, listOn(t, server, prod), "Image") {
-		t.Error("a change to staging's own layout reached prod")
-	}
-
-	// Taken away: staging draws the shared layout again.
-	if err := prefs.SetColumnScope("deployments", staging, false); err != nil {
-		t.Fatal(err)
-	}
-	if columnVisible(t, listOn(t, server, staging), "Image") {
-		t.Error("with its own layout taken away, staging still shows Image")
+	for _, cluster := range []string{prod, staging} {
+		if !columnVisible(t, listOn(t, server, cluster), "Image") {
+			t.Errorf("%s hides Image, shown again on staging's list", cluster)
+		}
 	}
 }
 
@@ -134,8 +117,8 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 	server, prodFake, stagingFake := twoClusters(t)
 	prefs := apiPrefs{server}
 	prod, staging := "prod", "staging"
-	onProd := api.ScopedKind("deployments", &prod)
-	onStaging := api.ScopedKind("deployments", &staging)
+	// What a page writes from either cluster: the kind, the same layout.
+	onProd, onStaging := "deployments", "deployments"
 	image := imageKey(t)
 	ready := keyOf(t, "Ready")
 	width := 180
@@ -153,13 +136,10 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 		{"add", func() error { return prefs.AddColumnField(onProd, pullField, "") }},
 		{"remove", func() error { return prefs.RemoveColumnField(onProd, "f:"+pullField) }},
 		{"density", func() error { return prefs.SetColumnDensity("compact") }},
-		{"own", func() error { return prefs.SetColumnScope("deployments", staging, true) }},
-		{"own write", func() error { return prefs.SetColumnVisible(onStaging, image, true) }},
-		{"own place", func() error { return prefs.SetColumnPlace(onStaging, image, ready, false) }},
-		{"own reset widths", func() error { return prefs.ResetColumns(onStaging, "widths") }},
-		{"own off", func() error { return prefs.SetColumnScope("deployments", staging, false) }},
-		{"own again", func() error { return prefs.SetColumnScope("deployments", staging, true) }},
-		{"own reset", func() error { return prefs.ResetColumns(onStaging, "all") }},
+		{"write on staging", func() error { return prefs.SetColumnVisible(onStaging, image, true) }},
+		{"place on staging", func() error { return prefs.SetColumnPlace(onStaging, image, ready, false) }},
+		{"reset widths on staging", func() error { return prefs.ResetColumns(onStaging, "widths") }},
+		{"reset on staging", func() error { return prefs.ResetColumns(onStaging, "all") }},
 		{"reset order", func() error { return prefs.ResetColumns(onProd, "order") }},
 		{"reset", func() error { return prefs.ResetColumns(onProd, "all") }},
 		{"import preview", func() error {

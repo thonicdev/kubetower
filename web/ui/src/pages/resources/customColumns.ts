@@ -144,10 +144,7 @@ function known(fields: readonly ColumnField[] | readonly { render: string; path:
  * columns, rather than once without and again with. Where it keeps none they
  * are in this browser's column memory, known at once.
  */
-export function useCustomFields(
-  kind: string | undefined,
-  cluster?: string,
-): { fields: readonly CustomField[]; ready: boolean } {
+export function useCustomFields(kind: string | undefined): { fields: readonly CustomField[]; ready: boolean } {
   const keeps = useKeepsPreferences();
   const capabilities = useCapabilities();
   const preferences = usePreferences();
@@ -159,10 +156,7 @@ export function useCustomFields(
   // Read defensively: an older console's answer, or a malformed one, carries no
   // `kinds`, and that is no custom column rather than a page that fails.
   const kinds = preferences.data?.columns.kinds as Partial<Record<string, { fields?: readonly ColumnField[] }>> | undefined;
-  // A cluster's own layout of the kind, where it keeps one, holds its own
-  // custom columns (#283).
-  const own = cluster === undefined ? undefined : preferences.data?.columns.clusters?.[cluster]?.[kind];
-  return { fields: known(own === undefined ? kinds?.[kind]?.fields : own.fields), ready };
+  return { fields: known(kinds?.[kind]?.fields), ready };
 }
 
 const NONE: readonly CustomField[] = [];

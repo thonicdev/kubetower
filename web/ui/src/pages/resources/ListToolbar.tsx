@@ -41,8 +41,6 @@ export function ListToolbar({
   compact,
   onShow,
   onReset,
-  own,
-  onScope,
   onDensity,
   contributed = [],
   onAddColumn,
@@ -78,8 +76,6 @@ export function ListToolbar({
   compact: Columns['compact'];
   onShow: Columns['onShow'];
   onReset: Columns['onReset'];
-  own?: Columns['own'] | undefined;
-  onScope?: Columns['onScope'];
   onDensity: Columns['onDensity'];
   /** The columns extensions add to this list, offered in the filter control. */
   contributed?: readonly ContributedColumn[];
@@ -271,8 +267,6 @@ export function ListToolbar({
             onDensity={onDensity}
             onReset={onReset}
             arranged={shown?.columnsCustomised === true}
-            own={own}
-            onScope={onScope}
           />
         </div>
       </div>

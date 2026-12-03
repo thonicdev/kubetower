@@ -51,7 +51,7 @@ test('the drawer widens from its inner edge, keeps the list its minimum, and rem
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?scene=console-pods-open');
   await page.locator('#drawer:not([hidden])').waitFor();
-  await page.getByRole('button', { name: 'More table options' }).waitFor();
+  await page.getByRole('button', { name: 'Compact rows' }).waitFor();
   const handle = page.getByRole('separator', { name: 'Resize the panel' });
 
   const before = await drawerAndList(page);
@@ -109,7 +109,7 @@ test('the drawer widens from its inner edge, keeps the list its minimum, and rem
   // A reload keeps it.
   await page.reload();
   await page.locator('#drawer:not([hidden])').waitFor();
-  await page.getByRole('button', { name: 'More table options' }).waitFor();
+  await page.getByRole('button', { name: 'Compact rows' }).waitFor();
   expect((await drawerAndList(page)).drawer, 'the width did not survive a reload').toBeCloseTo(1192 - 305, 0);
 
   // A narrower window takes it back towards the default before the list gives
@@ -234,7 +234,7 @@ test('a width stored under the floor is drawn at the floor after a reload, besid
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/?scene=console-pods-open');
     await page.locator('#drawer:not([hidden])').waitFor();
-    await page.getByRole('button', { name: 'More table options' }).waitFor();
+    await page.getByRole('button', { name: 'Compact rows' }).waitFor();
     // The floor is measured on what the drawer holds, and the pod's verbs only
     // arrive with its payload - a request of its own, after the list's. Read
     // before them, the drawer stands at the 444px it needs without them and the

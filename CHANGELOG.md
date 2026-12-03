@@ -13,6 +13,17 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **Columns are one layout for every cluster again.** *This cluster only* is
+  gone: a column hidden, moved, sized, renamed or added on one cluster's list
+  is the same on every cluster's. A cluster's own layouts from 0.4.0 are
+  folded once at the first start: a kind's shared layout stays, and a kind with
+  none takes the first cluster's by name; the log names each one kept or
+  dropped. A 0.4.0 export still imports, folded the same way. Compact rows is
+  a toggle beside Columns, and the `⋯` appears only on a table you arranged
+  (#320).
+
 ## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
 
 ### Added
