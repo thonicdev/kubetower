@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -89,4 +90,32 @@ func TestTheAssistantIsNotOpenedOnADisconnectedCluster(t *testing.T) {
 	srv := httptest.NewServer(term.FramedAssistantHandler())
 	t.Cleanup(srv.Close)
 	endedDisconnected(t, framesUntilClose(t, dialDisconnect(t, srv)))
+}
+
+func TestAnOpenAssistantEndsWhenItsClusterIsDisconnected(t *testing.T) {
+	if !PTYSupported() || runtime.GOOS == "windows" {
+		t.Skip("no pseudo-terminal or POSIX shell on this host")
+	}
+	term, clusters := disconnectRig(t)
+	// A stand-in for Claude Code that stays open until its terminal goes.
+	dir := t.TempDir()
+	stand := filepath.Join(dir, "claude")
+	if err := os.WriteFile(stand, []byte("#!/bin/sh\necho assistant ready\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	term.claudeBin = stand
+	if err := os.MkdirAll(term.claudeWorkspace(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(term.FramedAssistantHandler())
+	t.Cleanup(srv.Close)
+	client := dialDisconnect(t, srv)
+	// The assistant is open once it has said anything.
+	if _, _, err := client.ReadMessage(); err != nil {
+		t.Fatalf("the assistant did not open: %v", err)
+	}
+	if err := clusters.Disconnect("somewhere"); err != nil {
+		t.Fatal(err)
+	}
+	endedDisconnected(t, framesUntilClose(t, client))
 }
