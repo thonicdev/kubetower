@@ -60,7 +60,9 @@ func TestEveryGuardAnswersAnOriginAlike(t *testing.T) {
 	refused := func(method, path, origin string) bool {
 		request := httptest.NewRequest(method, path, nil)
 		request.Header.Set("X-KubeTower-Request", "1")
-		request.Header.Set("Origin", origin)
+		if origin != "" {
+			request.Header.Set("Origin", origin)
+		}
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, request)
 		return rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "origin_rejected")
@@ -72,6 +74,8 @@ func TestEveryGuardAnswersAnOriginAlike(t *testing.T) {
 		want   string // "refused", "served", or "" where only agreement is asserted
 	}{
 		{"http://example.com", "served"},
+		// No Origin at all: a client that is not a browser, let through.
+		{"", "served"},
 		{"https://evil.example", "refused"},
 		{"http://example.com:8443", "refused"},
 		{"http://sub.example.com", "refused"},
