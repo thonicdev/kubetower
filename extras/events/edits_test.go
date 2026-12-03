@@ -1,7 +1,9 @@
 package events
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -464,5 +466,97 @@ func TestAnEditInANamespaceNothingElseShowsIsAskedAbout(t *testing.T) {
 	r := page(t, newExt(), h, "/")
 	if ch := changeOf(r, "edit/edge/Service/gateway/"+itoa(editAt.Unix())); ch == nil || !ch.TargetsPartial || !ch.Referenced {
 		t.Errorf("edge's pods were never read: %+v", ch)
+	}
+}
+
+func TestTheEditsAreCutBeforeTheirSelectorsAreHeld(t *testing.T) {
+	// More Services edited in the window than MaxEdits, one second apart,
+	// each with a selector of its own.
+	h := newHost(t)
+	for i := 0; i < MaxEdits+100; i++ {
+		name := fmt.Sprintf("svc-%04d", i)
+		h.add("services", serviceDoc("shop", name, map[string]any{"app": name}, testNow.Add(-time.Duration(i)*time.Second)))
+	}
+	a := &aggregate{}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	o, err := a.readEdits(r, h, "kind", "shop", testNow.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := 0
+	for _, hs := range o.holders {
+		held += len(hs)
+	}
+	if held > MaxEdits || len(o.edits) != MaxEdits || !a.truncated {
+		t.Errorf("%d selectors held for %d edits kept (truncated %t), want at most %d", held, len(o.edits), a.truncated, MaxEdits)
+	}
+	if o.holders["shop"]["Service/svc-0000"] == nil || o.holders["shop"][fmt.Sprintf("Service/svc-%04d", MaxEdits)] != nil {
+		t.Error("the newest edits' selectors must be the ones held")
+	}
+}
+
+func TestAnEditKeepsOnlyTheWorkloadsItsAnswerNames(t *testing.T) {
+	// A policy over every pod of shop, each pod a workload of its own.
+	editAt := testNow.Add(-20 * time.Minute)
+	h := newHost(t)
+	for i := 0; i < MaxTargets+10; i++ {
+		h.add("pods", podDoc("shop", fmt.Sprintf("job-%02d", i), "", "node-a", nil))
+	}
+	h.add("networkpolicies", netpolDoc("shop", "web", map[string]any{}, editAt))
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	a, err := newExt().build(r, h, "kind", "shop", DefaultWindow, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := editID("NetworkPolicy", editAt)
+	var ch *Change
+	for i := range a.changes {
+		if a.changes[i].ID == id {
+			ch = &a.changes[i]
+		}
+	}
+	if ch == nil || ch.TargetCount != MaxTargets+10 || len(ch.Targets) != MaxTargets {
+		t.Fatalf("change = %+v", ch)
+	}
+	if got := a.editTargets[id]; len(got) != MaxTargets || got[0] != "shop/Pod/job-00" {
+		t.Errorf("%d workloads kept for the edit (%v), want the %d its answer names", len(got), got, MaxTargets)
+	}
+}
+
+func TestAnAutoscalerOfAReplicaSetConcernsItsDeployment(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("horizontalpodautoscalers", hpaDoc("shop", "web", "ReplicaSet", "web-5d8f", editAt))
+	r := page(t, newExt(), h, "/")
+	id := editID("HorizontalPodAutoscaler", editAt)
+	ch := changeOf(r, id)
+	if ch == nil || len(ch.Targets) != 1 || ch.Targets[0] != "Deployment/web" {
+		t.Fatalf("an autoscaler of web's ReplicaSet: %+v", ch)
+	}
+	if bo := causeOf(r, "BackOff"); bo == nil || bo.Since != id {
+		t.Errorf("web's BackOff is not related to the autoscaler of its ReplicaSet: %+v", bo)
+	}
+}
+
+func TestAnIngressOutsideTheColumnsWindowAsksAboutItsServicesWhereItIs(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	for _, c := range []struct {
+		name    string
+		allowed []string
+		partial bool
+	}{
+		{"Services refused in shop", []string{"other"}, true},
+		{"Services narrowed to shop", []string{"shop"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := editCluster(t, editAt.Add(5*time.Minute))
+			editKindCases[3].add(h, editAt)
+			h.allowedFor = map[string][]string{"services": c.allowed}
+			r := page(t, newExt(), h, "/?window=3h")
+			ch := changeOf(r, editID("Ingress", editAt))
+			if ch == nil || ch.TargetsPartial != c.partial || (!c.partial && (len(ch.Targets) != 1 || ch.Targets[0] != "Deployment/web")) {
+				t.Errorf("want partial %t: %+v", c.partial, ch)
+			}
+		})
 	}
 }

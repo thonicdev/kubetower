@@ -320,13 +320,19 @@ func (a *aggregate) dropWarning(ev event) {
 }
 
 // gap is where one source's read left namespaces out: all of them (refused,
-// failed, or cut by a cap) or the ones named.
+// failed, or cut by a cap) or the ones named. When asked is set, only those
+// namespaces were asked about, and any other counts as left out.
 type gap struct {
-	all bool
-	ns  map[string]bool
+	all   bool
+	ns    map[string]bool
+	asked map[string]bool
 }
 
-func (g gap) has(ns string) bool { return g.all || g.ns[ns] }
+func (g gap) has(ns string) bool { return g.all || g.ns[ns] || (g.asked != nil && !g.asked[ns]) }
+
+// forColumn is whether the aggregate is the one the column reads: every
+// namespace, the default window.
+func (a *aggregate) forColumn() bool { return a.namespace == "" && a.window == DefaultWindow }
 
 // ProbeWorkers is how many namespaces findGaps asks about at once.
 const ProbeWorkers = 6
@@ -361,6 +367,12 @@ func (a *aggregate) gapSources() []struct {
 // seen) are asked about one by one, ProbeWorkers at a time; one object is
 // enough to tell, so each read stops at it, and a refused or failed one marks
 // the namespace. Nothing is asked when every read was whole.
+//
+// The five edit kinds' gaps say whether a row's changes are whole, which only
+// the column draws: they are asked about in the column's aggregate alone,
+// which the page at its default window shares. Any other asks only about the
+// Services where a kept Ingress sends to some, whose workloads need them; a
+// namespace not asked about is left out.
 func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns string, rsList []*replicaSet) error {
 	a.gaps = map[string]gap{}
 	var narrowed []schema.GroupVersionResource
@@ -408,8 +420,18 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		fatal error
 		slots = make(chan struct{}, ProbeWorkers)
 	)
+	// asked is, for a source asked about in some namespaces only, those.
+	asked := func(gvr schema.GroupVersionResource) map[string]bool {
+		if a.forColumn() || !isEditKind(gvr) {
+			return nil
+		}
+		if gvr != servicesGVR {
+			return map[string]bool{}
+		}
+		return a.ingressNamespaces
+	}
 	for _, gvr := range narrowed {
-		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}}
+		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}, asked: asked(gvr)}
 	}
 	mark := func(j job) {
 		mu.Lock()
@@ -417,7 +439,11 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		mu.Unlock()
 	}
 	for _, gvr := range narrowed {
+		only := a.gaps[gvr.Resource].asked
 		for _, n := range names {
+			if only != nil && !only[n] {
+				continue
+			}
 			j := job{gvr, n}
 			slots <- struct{}{}
 			wg.Add(1)
@@ -448,4 +474,14 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		fatal = r.Context().Err()
 	}
 	return fatal
+}
+
+// isEditKind is whether gvr is one of the five edit kinds.
+func isEditKind(gvr schema.GroupVersionResource) bool {
+	for _, k := range editKinds {
+		if k.gvr == gvr {
+			return true
+		}
+	}
+	return false
 }

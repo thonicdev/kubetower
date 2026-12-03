@@ -74,6 +74,14 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Event Intelligence relates an autoscaler of a ReplicaSet to its
+  Deployment.** An HPA whose target is a Deployment's ReplicaSet now concerns
+  the Deployment, as that ReplicaSet's pods do, so its edit is the latest
+  change of the Deployment's Warnings. A rebuild is lighter on a busy cluster:
+  only the 500 newest edits' selectors are matched against the pods, an edit
+  keeps the 20 workloads it names, and for a person who may list only some
+  namespaces the autoscalers, budgets, policies, Ingresses and Services are
+  asked about per namespace only for the lists' Events column (#302).
 - **A disconnected cluster opens no terminal window, and Remove hides its tile
   even when the disconnect is refused.** A terminal on this machine is refused
   on a disconnected cluster with `cluster_disconnected`, before a session

@@ -264,11 +264,12 @@ type aggregate struct {
 	// revisionOwners is, by workloadKey, each StatefulSet and DaemonSet whose
 	// revisions were read.
 	revisionOwners map[string]bool
-	// editTargets is, by change ID, every workload an edit concerns, by
-	// workloadKey; editNamespaces the namespaces of the edits, which
-	// findGaps asks about too.
-	editTargets    map[string][]string
-	editNamespaces map[string]bool
+	// editTargets is, by change ID, the workloads an edit's answer names (at
+	// most MaxTargets), by workloadKey; editNamespaces the namespaces of the
+	// edits kept, which findGaps asks about too, and ingressNamespaces those
+	// of an Ingress that sends to Services.
+	editTargets                       map[string][]string
+	editNamespaces, ingressNamespaces map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.
 	warnings, failedScheduling int
