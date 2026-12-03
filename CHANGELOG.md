@@ -25,7 +25,7 @@ dialog draws it first, as a New extra line.
   saves them all to a file or reads one back, showing first what it changes.
   Nothing is written to a cluster. An older console started on the same state
   directory drops every cluster's own columns the first time it saves its
-  columns: export them first to go back.
+  columns: export them first to go back (#283).
 
 - **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
   right-click, a long press or Shift+F10 opens it. Disconnect closes what the
@@ -38,7 +38,7 @@ dialog draws it first, as a New extra line.
   the person's own shell and keeps working. Remove takes the tile off the
   rail and disconnects it; Arrange brings it back, and the kubeconfig is never
   changed. On the desktop and container profiles; the server profile offers no
-  menu, since a disconnect there would be every person's.
+  menu, since a disconnect there would be every person's (#277).
 
 - **Custom columns on any list.** *Add column…* in the Columns menu opens the
   fields of the kind's objects - their types and on how many objects each is
@@ -101,7 +101,7 @@ dialog draws it first, as a New extra line.
   port-forwards, is in its tooltip before the click. The *On quit* / *At once*
   choice is gone: a setting saved as *At once* reads as on quit. Changing the
   setting lets the automatic update try again a release it gave up on; one that
-  failed to install on quit still waits for **Retry**.
+  failed to install on quit still waits for **Retry** (#290).
 
 - **The kinds button shows whether the column is open.** It draws a side
   panel, pressed while the kinds column is open and plain once folded, at the
@@ -110,6 +110,9 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Security fixes in two dependencies.** The web app moves to react-router
+  8.5.1 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj), and the web build's
+  toolchain to cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m) (#310).
 - **A debug session is no longer cut a minute in when its container is slow
   to start.** The shell could write its pid before the container's own
   process read its first line, which then erased it: the container ended
@@ -160,7 +163,7 @@ dialog draws it first, as a New extra line.
   end of it is named with the time it covers from, and the read no longer
   claims to reach further back. The reason for the orange count is also given
   to screen readers. A read ended early or cut by the cap no longer leaves a
-  connection to Relay or Goldmane open behind it.
+  connection to Relay or Goldmane open behind it (#291).
 - **A debug container ends with its session, even when its person has just
   lost exec.** The console's stop of a debug container, refused to a person
   whose access was taken away mid-session, is now made as the console on
@@ -168,7 +171,7 @@ dialog draws it first, as a New extra line.
   the pod. Shutting down waits for the debug sessions alone, a stop that
   starts late included, and no longer for a stuck terminal beside them. A
   debug or node-shell confirmation left open past its plan's two minutes
-  offers *Ask again* instead of opening a tab that cannot connect.
+  offers *Ask again* instead of opening a tab that cannot connect (#286).
 - **A reveal is refused when another site started it.** A Helm release's
   values and notes, and a masked value, are recorded in the person's audit
   trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
