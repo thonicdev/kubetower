@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatClock } from '@kubetower/ui';
 
 import type { Flows, Graph, NamespaceView, Overview, PodRow, PolicyRow, Verdict } from './data';
 import { netinspect } from './index';
@@ -88,6 +89,12 @@ function overview(over: Partial<Overview> = {}): Overview {
     cilium: { served: false, policies: 0, hostPolicies: 0, notEvaluated: [] },
     ...over,
   };
+}
+
+/** The text an element's aria-describedby points to. */
+function description(el: Element | null | undefined): string | undefined {
+  const id = el?.getAttribute('aria-describedby');
+  return id === null || id === undefined ? undefined : (document.getElementById(id)?.textContent ?? undefined);
 }
 
 describe('the Network Inspector page', () => {
@@ -496,6 +503,7 @@ describe('observed traffic', () => {
     expect(badge?.hasAttribute('data-flows-partial')).toBe(true);
     expect(badge?.getAttribute('title')).toContain('partial');
     expect(badge?.querySelector('span')?.className).toContain('text-warn');
+    expect(description(badge)).toContain('partial: a node did not answer in time');
     cleanup();
     stub({ [BASE]: overview(), [`${BASE}flows`]: flows() });
     mount();
@@ -504,6 +512,29 @@ describe('observed traffic', () => {
     expect(whole?.hasAttribute('data-flows-partial')).toBe(false);
     expect(whole?.getAttribute('title')).not.toContain('partial');
     expect(whole?.querySelector('span')?.className).toContain('text-muted');
+    expect(whole?.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('names the nodes Relay could not read, and those a period covers only in part, on hover and to a screen reader', async () => {
+    stub({
+      [BASE]: overview(),
+      [`${BASE}flows`]: flows({ partial: true, unavailable: ['node-a', 'node-b', 'node-c'], short: [{ node: 'node-d', from: '2026-03-11T09:57:00Z' }] }),
+    });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const badge = document.querySelector('[data-flows="read"]');
+    const covered = `covered from ${formatClock('2026-03-11T09:57:00Z', { seconds: false })} on node-d`;
+    for (const said of [badge?.getAttribute('title'), description(badge)]) {
+      expect(said).toContain('partial: 3 nodes unavailable (node-a, node-b, node-c)');
+      expect(said).toContain(covered);
+      expect(said).not.toContain('in time');
+    }
+    expect(badge?.hasAttribute('data-flows-short')).toBe(true);
+    expect(badge?.querySelector('span')?.className).toContain('text-warn');
+    // The description is not drawn, and is not in the badge's name either,
+    // which would have it read twice: it sits beside the badge.
+    expect(badge?.querySelector('.sr-only')).toBeNull();
+    expect(badge?.textContent).not.toContain('unavailable');
   });
 
   it('draws a bounded table of 10 000 flow rows', async () => {

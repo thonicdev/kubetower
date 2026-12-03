@@ -57,6 +57,14 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Hubble flows say which nodes are missing from a read.** A node Hubble
+  Relay reports unavailable or in error now makes the read partial, the
+  *Observed* count in orange with the node named on hover, where its flows
+  were silently left out. Over a period, a node whose buffer covers only the
+  end of it is named with the time it covers from, and the read no longer
+  claims to reach further back. The reason for the orange count is also given
+  to screen readers. A read ended early or cut by the cap no longer leaves a
+  connection to Relay or Goldmane open behind it.
 - **A debug container ends with its session, even when its person has just
   lost exec.** The console's stop of a debug container, refused to a person
   whose access was taken away mid-session, is now made as the console on

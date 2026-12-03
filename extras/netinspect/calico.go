@@ -152,8 +152,9 @@ func prepareGoldmane(r *http.Request, h extension.Host, cluster string, _ map[st
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: goldmaneServerName,
 		Certificates: []tls.Certificate{pair}, NextProtos: []string{"h2"}}
 	ns := r.URL.Query().Get("ns")
-	return func(ctx context.Context, addr string) ([]flow, bool, error) {
-		return listGoldmane(ctx, addr, cfg, flowCap, window, ns)
+	return func(ctx context.Context, addr string) ([]flow, flowRead, error) {
+		flows, truncated, err := listGoldmane(ctx, addr, cfg, flowCap, window, ns)
+		return flows, flowRead{truncated: truncated}, err
 	}, "", ""
 }
 
@@ -195,10 +196,14 @@ func isTLSFailure(err error) bool {
 // last window. truncated says Goldmane holds more than were read.
 func listGoldmane(ctx context.Context, addr string, cfg *tls.Config, limit int, window time.Duration, namespace string) ([]flow, bool, error) {
 	var seen readFailure
+	var conns dialed
+	defer conns.close()
 	transport := &http2.Transport{
 		DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
 			var d net.Dialer
-			raw, err := d.DialContext(ctx, network, address)
+			// The raw connection is the one kept and closed: closing the TLS
+			// one would first write close_notify to a server that may not read.
+			raw, err := conns.keep(d.DialContext(ctx, network, address))
 			if err != nil {
 				return nil, err
 			}
@@ -215,7 +220,6 @@ func listGoldmane(ctx context.Context, addr string, cfg *tls.Config, limit int, 
 			return &watchedConn{Conn: heard, seen: &seen}, nil
 		},
 	}
-	defer transport.CloseIdleConnections()
 	var out []flow
 	var total int64
 	_, err := grpcStream(ctx, transport, "https://"+addr+"/goldmane.Flows/List", listRequest(limit, window, namespace), maxGoldmaneMessage,

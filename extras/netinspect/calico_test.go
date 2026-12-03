@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/goleak"
 	"google.golang.org/protobuf/encoding/protowire"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -194,6 +195,7 @@ type fakeGoldmane struct {
 	status string
 	block  chan struct{} // when set, the call waits here for the client to go
 	gone   chan struct{} // closed when a blocked call saw its client go
+	once   sync.Once
 	server *httptest.Server
 	peers  int // calls that presented a verified client certificate
 }
@@ -224,7 +226,7 @@ func startGoldmane(t *testing.T, ca authority, serverCA authority, flows ...gmFl
 			w.(http.Flusher).Flush()
 			select {
 			case <-r.Context().Done():
-				close(fg.gone)
+				fg.once.Do(func() { close(fg.gone) })
 			case <-block:
 			}
 			return
@@ -611,6 +613,19 @@ func TestCancellingTheRequestClosesTheCall(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("Goldmane never saw its client go: the call was not closed")
 	}
+	// Cancelled at any point, from the handshake to the open stream, the call
+	// leaves no connection behind once it returns.
+	before := goleak.IgnoreCurrent()
+	for i := range 40 {
+		ctx, cancel := context.WithCancel(context.Background())
+		stop := time.AfterFunc(time.Duration(i%20)*time.Millisecond, cancel)
+		if _, _, err := listGoldmane(ctx, fg.addr(), cfg, flowCap, flowWindow, ""); err == nil {
+			t.Error("a canceled call answered")
+		}
+		stop.Stop()
+		cancel()
+	}
+	goleak.VerifyNone(t, before)
 }
 
 // A message over the ceiling is not read.

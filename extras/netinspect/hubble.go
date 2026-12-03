@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/http2"
@@ -67,7 +68,10 @@ const (
 	maxFlowRows = 2_000
 	// whitelistCap: up to this many namespaces, Relay is asked for their
 	// flows only; past it, every flow is read and filtered here.
-	whitelistCap   = 100
+	whitelistCap = 100
+	// maxNodesSaid bounds the nodes a read names: Kubernetes' largest supported
+	// cluster.
+	maxNodesSaid   = 5_000
 	relayNamespace = "kube-system"
 	relayService   = "hubble-relay"
 )
@@ -113,13 +117,29 @@ type Flows struct {
 	// Truncated says flowCap was reached: there may be more. Live, it says
 	// more than flowCap came and the oldest were left out.
 	Truncated bool `json:"truncated"`
-	// Partial says the deadline cut the read: a slow node's newest flows
-	// may be missing from what is shown.
-	Partial   bool       `json:"partial,omitempty"`
-	Forwarded int        `json:"forwarded"`
-	Dropped   int        `json:"dropped"`
-	Rows      []FlowRow  `json:"rows"`
-	Edges     []FlowEdge `json:"edges"`
+	// Partial says a node's flows may be missing from what is shown: the
+	// deadline cut the read (Cut), or Relay said a node could not be read
+	// (Unavailable).
+	Partial bool `json:"partial,omitempty"`
+	Cut     bool `json:"cut,omitempty"`
+	// Unavailable names the nodes Relay reported unavailable or in error,
+	// sorted.
+	Unavailable []string `json:"unavailable,omitempty"`
+	// Short names the nodes whose answer to a period read did not reach back
+	// to its start, each with the time from which it covers the period: its
+	// oldest flow the person may see. Oldest is then no earlier than the
+	// latest of them.
+	Short     []NodeStart `json:"short,omitempty"`
+	Forwarded int         `json:"forwarded"`
+	Dropped   int         `json:"dropped"`
+	Rows      []FlowRow   `json:"rows"`
+	Edges     []FlowEdge  `json:"edges"`
+}
+
+// NodeStart is a node and the time, RFC 3339, from which a read covers it.
+type NodeStart struct {
+	Node string `json:"node"`
+	From string `json:"from"`
 }
 
 // FlowRow is the flows between two endpoints on one port with one verdict.
@@ -258,9 +278,20 @@ func windowOf(r *http.Request) (time.Duration, bool) {
 }
 
 // fetcher reads the flows through the tunnel at addr: at most flowCap, from
-// the window asked (or what the source holds, live), truncated when there
-// may be more.
-type fetcher func(ctx context.Context, addr string) ([]flow, bool, error)
+// the window asked (or what the source holds, live), and what the read says
+// of itself.
+type fetcher func(ctx context.Context, addr string) ([]flow, flowRead, error)
+
+// flowRead is what a read says of itself beside its flows.
+type flowRead struct {
+	// truncated says there may be more flows than were answered.
+	truncated bool
+	// unavailable names the nodes Relay said it could not read, sorted.
+	unavailable []string
+	// short holds the nodes of a period read whose answer stopped well inside
+	// the period: their buffer did not reach back to its start.
+	short map[string]bool
+}
 
 // feed is one source of observed traffic, found and ready to be dug to: the
 // Service the console's tunnel leads to, and how to read flows from it. A
@@ -302,7 +333,7 @@ func hubbleFeed(rl relay) feed {
 			if window != liveWindow {
 				since = time.Now().Add(-window)
 			}
-			return func(ctx context.Context, addr string) ([]flow, bool, error) {
+			return func(ctx context.Context, addr string) ([]flow, flowRead, error) {
 				return getFlows(ctx, addr, flowCap, since, whitelist)
 			}, "", ""
 		}}
@@ -383,9 +414,9 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 		return out
 	}
 	defer tunnel.Stop()
-	flows, truncated, err := fetch(ctx, tunnel.Addr)
+	flows, fr, err := fetch(ctx, tunnel.Addr)
 	if errors.Is(err, errPartialRead) {
-		out.Partial, err = true, nil
+		out.Partial, out.Cut, err = true, true, nil
 	}
 	if err != nil {
 		if fd.source == "calico" && isTLSFailure(err) {
@@ -395,8 +426,11 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 		}
 		return out
 	}
-	out.Truncated = truncated
-	rd.aggregate(&out, flows, allowed, namespace)
+	out.Truncated = fr.truncated
+	if len(fr.unavailable) > 0 {
+		out.Partial, out.Unavailable = true, fr.unavailable
+	}
+	rd.aggregate(&out, flows, allowed, namespace, fr.short)
 	if len(out.Rows) == 0 {
 		out.State = flowsEmpty
 	} else {
@@ -406,8 +440,10 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 }
 
 // aggregate folds flows into rows and graph edges, keeping only those whose
-// every end the person may see.
-func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, namespace string) {
+// every end the person may see. short are the nodes whose answer stopped
+// inside the period: each is said with its oldest flow the person may see,
+// never one they may not.
+func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, namespace string, short map[string]bool) {
 	type rowKey struct {
 		from, to, proto, verdict, reason string
 		port                             uint32
@@ -417,6 +453,7 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 	edgePorts := map[[2]string]map[string]bool{}
 	edgeDenied := map[[2]string]map[string]bool{}
 	var oldest time.Time
+	starts := map[string]time.Time{}
 	for i := range flows {
 		f := &flows[i]
 		if (f.srcNS != "" && !allowed[f.srcNS]) || (f.dstNS != "" && !allowed[f.dstNS]) {
@@ -427,6 +464,11 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 		out.Read += w
 		if !f.time.IsZero() && (oldest.IsZero() || f.time.Before(oldest)) {
 			oldest = f.time
+		}
+		if short[f.node] && !f.time.IsZero() {
+			if at, ok := starts[f.node]; !ok || f.time.Before(at) {
+				starts[f.node] = f.time
+			}
 		}
 		if f.reply {
 			continue
@@ -496,6 +538,15 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 			}
 		}
 	}
+	// The read covers every node only from the latest start of a short one:
+	// how far back the answer reaches is no earlier than that.
+	for node, at := range starts {
+		out.Short = append(out.Short, NodeStart{Node: node, From: at.UTC().Format(time.RFC3339)})
+		if at.After(oldest) {
+			oldest = at
+		}
+	}
+	sort.Slice(out.Short, func(i, j int) bool { return out.Short[i].Node < out.Short[j].Node })
 	if !oldest.IsZero() {
 		out.Oldest = oldest.UTC().Format(time.RFC3339)
 	}
@@ -585,33 +636,44 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 //
 // truncated says flows of the period may be missing: some were read and left
 // out, or a node answered `number` flows all inside the period, so it may
-// hold older ones in it. When the deadline cuts the read, what was read is
-// answered with errPartialRead.
-func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, bool, error) {
+// hold older ones in it. unavailable names the nodes Relay said it could not
+// read, which answered nothing or stopped answering; short, the nodes whose
+// answer stopped well inside the period. When the deadline cuts the read,
+// what was read is answered with errPartialRead.
+func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, flowRead, error) {
+	var conns dialed
+	defer conns.close()
 	transport := &http2.Transport{
 		AllowHTTP: true,
 		DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
 			var d net.Dialer
-			return d.DialContext(ctx, network, address)
+			return conns.keep(d.DialContext(ctx, network, address))
 		},
 	}
-	defer transport.CloseIdleConnections()
 	if limit < 1 {
-		return nil, false, fmt.Errorf("a read of %d flows", limit)
+		return nil, flowRead{}, fmt.Errorf("a read of %d flows", limit)
 	}
 	type node struct {
 		read int
 		// reached says the node answered a flow older than since: its answer
 		// covers the period from its start.
 		reached bool
+		// oldest is the oldest flow it answered, of any namespace.
+		oldest time.Time
 	}
 	nodes := map[string]*node{}
+	down := map[string]bool{}
 	newest := &flowHeap{}
 	left := false
 	_, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
 		flowsRequest(uint64(limit), namespaces), maxMessage, func(msg []byte) bool {
-			f, ok := decodeResponse(msg)
-			if !ok {
+			f, isFlow, unavailable := decodeResponse(msg)
+			for _, name := range unavailable {
+				if len(down) < maxNodesSaid {
+					down[name] = true
+				}
+			}
+			if !isFlow {
 				return true
 			}
 			n := nodes[f.node]
@@ -620,6 +682,9 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 				nodes[f.node] = n
 			}
 			n.read++
+			if n.oldest.IsZero() || f.time.Before(n.oldest) {
+				n.oldest = f.time
+			}
 			if !since.IsZero() && f.time.Before(since) {
 				n.reached = true
 				return true
@@ -640,27 +705,88 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	// oversized message or a gRPC error arriving as the deadline passes is a
 	// failure, not a cut.
 	if err != nil && (newest.Len() == 0 || !errors.Is(err, context.DeadlineExceeded)) {
-		return nil, false, err
+		return nil, flowRead{}, err
 	}
+	end := time.Now()
 	out := append([]flow(nil), *newest...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
-	truncated := left
+	read := flowRead{truncated: left}
+	for name := range down {
+		read.unavailable = append(read.unavailable, name)
+	}
+	sort.Strings(read.unavailable)
 	for name, n := range nodes {
-		if since.IsZero() || n.read < limit {
+		if since.IsZero() || n.reached {
 			continue
 		}
-		// A node that answered the cap with every flow inside the period may
-		// hold older ones in it. Flows with no node_name (an older Hubble)
-		// share one bucket, where one node reaching back says nothing of the
-		// others: the cap reached there is enough.
-		if !n.reached || name == "" {
-			truncated = true
+		if n.read >= limit {
+			// A node that answered the cap with every flow inside the period
+			// may hold older ones in it.
+			read.truncated = true
+			continue
+		}
+		// Under the cap, a node answers all its buffer holds, back to the
+		// buffer's start: when its oldest flow is nearer the end of the
+		// period than its start, the buffer covers less than half of it, and
+		// the period is said covered from there on that node. A quiet node
+		// whose first flow of the period came late answers the same, and is
+		// said the same: nothing in its answer tells them apart.
+		if name != "" && n.oldest.Sub(since) > end.Sub(n.oldest) {
+			if read.short == nil {
+				read.short = map[string]bool{}
+			}
+			read.short[name] = true
 		}
 	}
-	if err != nil {
-		return out, truncated, errPartialRead
+	// Flows with no node_name (an older Hubble) share one bucket, where one
+	// node reaching back says nothing of the others: the cap reached there is
+	// enough to say truncated, and the bucket is never said short, having no
+	// node to name.
+	if n := nodes[""]; n != nil && !since.IsZero() && n.read >= limit {
+		read.truncated = true
 	}
-	return out, truncated, nil
+	if err != nil {
+		return out, read, errPartialRead
+	}
+	return out, read, nil
+}
+
+// dialed is every connection one call's transport dialed, closed when the
+// call returns. CloseIdleConnections is not enough: a stream ended by a
+// cancel, a cut or the deadline is still being torn down when the call
+// returns, so its connection is not idle yet and stays open with its read
+// loop, until the far end closes it.
+type dialed struct {
+	mu     sync.Mutex
+	conns  []net.Conn
+	closed bool
+}
+
+// keep records conn, or closes it when the call has already returned: a dial
+// the transport started can finish after the request that asked for it was
+// cancelled.
+func (d *dialed) keep(conn net.Conn, err error) (net.Conn, error) {
+	if err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	d.conns = append(d.conns, conn)
+	return conn, nil
+}
+
+func (d *dialed) close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
+	for _, c := range d.conns {
+		_ = c.Close()
+	}
+	d.conns = nil
 }
 
 // flowHeap is a min-heap of flows by time: its root is the oldest kept.
@@ -756,17 +882,39 @@ func flowsRequest(number uint64, namespaces []string) []byte {
 	return b
 }
 
-// decodeResponse reads a GetFlowsResponse; ok is false for anything but a
-// flow (field 1): a node status, lost events.
-func decodeResponse(b []byte) (flow, bool) {
-	var f flow
-	found := false
+// Relay's NodeStatusEvent.state_change (relay.proto, NodeState) for a node it
+// could not read: it could not reach it, or its answer failed.
+const (
+	nodeUnavailable = 2
+	nodeError       = 4
+)
+
+// decodeResponse reads a GetFlowsResponse: a flow (field 1), or a node status
+// (2) naming the nodes Relay could not read; isFlow is false for anything but
+// a flow, lost events included. A node that is connected, or gone from the
+// cluster, is not said: Relay reads every node it still has.
+func decodeResponse(b []byte) (f flow, isFlow bool, unavailable []string) {
 	each(b, func(num protowire.Number, typ protowire.Type, v []byte, n uint64) {
-		if num == 1 && typ == protowire.BytesType {
-			f, found = decodeFlow(v), true
+		switch {
+		case num == 1 && typ == protowire.BytesType:
+			f, isFlow = decodeFlow(v), true
+		case num == 2 && typ == protowire.BytesType:
+			var state uint64
+			var names []string
+			each(v, func(num protowire.Number, typ protowire.Type, s []byte, n uint64) {
+				switch {
+				case num == 1 && typ == protowire.VarintType:
+					state = n
+				case num == 2 && typ == protowire.BytesType && len(s) > 0:
+					names = append(names, string(s))
+				}
+			})
+			if state == nodeUnavailable || state == nodeError {
+				unavailable = append(unavailable, names...)
+			}
 		}
 	})
-	return f, found
+	return f, isFlow, unavailable
 }
 
 // decodeFlow reads the fields of a Flow this page shows.

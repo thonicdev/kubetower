@@ -484,6 +484,12 @@ export interface FlowEdge {
   deniedBy: string[];
 }
 
+/** A node and the time, RFC 3339, from which a read covers it (`hubble.go` `NodeStart`). */
+export interface NodeStart {
+  node: string;
+  from: string;
+}
+
 /** `POST /flows?ns=` (`hubble.go`, `calico.go`). */
 export interface Flows {
   mode: 'observed';
@@ -501,8 +507,14 @@ export interface Flows {
   /** Flows with an end in a namespace the person may not list were left out. */
   narrowed: boolean;
   truncated: boolean;
-  /** A live read the deadline cut: a slow node's newest flows may be missing. */
+  /** A node's flows may be missing: the deadline cut the read (`cut`), or Relay said a node could not be read (`unavailable`). */
   partial?: boolean;
+  /** The deadline cut the read: a slow node's newest flows may be missing. */
+  cut?: boolean;
+  /** The nodes Relay reported unavailable or in error, sorted. */
+  unavailable?: string[];
+  /** The nodes whose answer to a period read did not reach back to its start, each with the time, RFC 3339, from which it covers the period. */
+  short?: NodeStart[];
   forwarded: number;
   dropped: number;
   rows: FlowRow[];
