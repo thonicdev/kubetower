@@ -342,3 +342,61 @@ func TestAnInstanceIsANodeByItsShortNameAgainstABareName(t *testing.T) {
 	// node-f's.
 	wantMemory(t, usage, "node-f", gib, MemoryFromContainers)
 }
+
+// A short name counts every node kube_node_info reports as a claimant, a node
+// with no row included (#304): an exporter calling itself `node-a` is not the
+// known node-a.zone1.example when node-a.zone2.example also claims `node-a`,
+// nor `node-b` the known node-b.zone1.example when a bare node-b exists.
+func TestAShortNameCountsTheClaimOfANodeWithNoRow(t *testing.T) {
+	uname := func(instance, nodename string) string {
+		return `{"metric":{"instance":"` + instance + `","nodename":"` + nodename + `"},"value":[1755400000,"1"]}`
+	}
+	answers := append([][2]string{
+		{"node_memory_MemTotal_bytes", vector(
+			exporterAt("10.0.1.1:9100", "4294967296"),
+			exporterAt("10.0.1.2:9100", "5368709120"),
+			exporterAt("10.0.1.3:9100", "6442450944"))},
+		{"node_uname_info", vector(
+			uname("10.0.1.1:9100", "node-a"),
+			uname("10.0.1.2:9100", "node-b"),
+			uname("10.0.1.3:9100", "node-c"))},
+		{"kube_node_info", vector(
+			nodeInfo("node-a.zone1.example", "10.0.2.1"),
+			// No row (no cadvisor figure) for either: both still claim.
+			nodeInfo("node-a.zone2.example", "10.0.2.2"),
+			nodeInfo("node-b.zone1.example", "10.0.2.3"),
+			nodeInfo("node-b", "10.0.2.4"),
+			nodeInfo("node-c.zone1.example", "10.0.2.5"))},
+	}, cadvisorFor("node-a.zone1.example", "node-b.zone1.example", "node-c.zone1.example")...)
+	usage, _ := nodeUsageThroughProm(t, answers)
+	wantMemory(t, usage, "node-a.zone1.example", gib, MemoryFromContainers)
+	wantMemory(t, usage, "node-b.zone1.example", gib, MemoryFromContainers)
+	// The one claimant of `node-c` is joined as before.
+	wantMemory(t, usage, "node-c.zone1.example", 6*gib, MemoryFromNodeExporter)
+}
+
+// The mirror case (#304): an exporter whose name is itself a node with no row
+// is that node, never the known bare node sharing its short name.
+func TestAnFQDNThatIsANodeWithNoRowIsNotTheBareNode(t *testing.T) {
+	answers := append([][2]string{
+		{"node_memory_MemTotal_bytes", vector(
+			exporterAt("10.0.3.1:9100", "5368709120"),
+			exporterAt("node-b.zone2.example:9100", "4294967296"),
+			exporterAt("node-c.zone1.example:9100", "6442450944"))},
+		{"node_uname_info", vector(
+			`{"metric":{"instance":"10.0.3.1:9100","nodename":"node-a.zone2.example"},"value":[1755400000,"1"]}`)},
+		{"kube_node_info", vector(
+			nodeInfo("node-a", "10.0.4.1"),
+			// No row (no cadvisor figure): each is its own node.
+			nodeInfo("node-a.zone2.example", "10.0.4.2"),
+			nodeInfo("node-b", "10.0.4.3"),
+			nodeInfo("node-b.zone2.example", "10.0.4.4"),
+			nodeInfo("node-c", "10.0.4.5"))},
+	}, cadvisorFor("node-a", "node-b", "node-c")...)
+	usage, _ := nodeUsageThroughProm(t, answers)
+	// By nodename, and by the instance's host.
+	wantMemory(t, usage, "node-a", gib, MemoryFromContainers)
+	wantMemory(t, usage, "node-b", gib, MemoryFromContainers)
+	// An FQDN that is no node still joins the bare node it names.
+	wantMemory(t, usage, "node-c", 6*gib, MemoryFromNodeExporter)
+}

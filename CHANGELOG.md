@@ -79,6 +79,14 @@ dialog draws it first, as a New extra line.
   process read its first line, which then erased it: the container ended
   after its one-minute grace, taking the shell with it, and closing the
   session earlier could leave the container running until then (#305).
+- **A node's memory is no longer taken from another node's exporter by a
+  shared short name.** With Prometheus as the source, an exporter known only
+  by a bare name such as `node-a` was joined to `node-a.zone1.example` even
+  when another node, one with no containers' figure, carries the same first
+  label. Every node kube-state-metrics reports now counts: a short name two
+  nodes share names neither, and each keeps its containers' sum. Likewise an
+  exporter named `node-a.zone2.example`, itself a node with no figure, is no
+  longer taken for a bare `node-a` (#304).
 - **Event Intelligence relates an autoscaler of a ReplicaSet to its
   Deployment.** An HPA whose target is a Deployment's ReplicaSet now concerns
   the Deployment, as that ReplicaSet's pods do, so its edit is the latest
