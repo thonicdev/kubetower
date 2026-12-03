@@ -382,7 +382,9 @@ func TestEveryWriteToAnOwnLayoutTakenAwayLandsOnTheSharedOne(t *testing.T) {
 		{"AddField", func(store *Store, key string) error {
 			_, err := store.AddField(key, "value:.spec.replicas", "", deploymentTitles)
 			return err
-		}, func(store *Store) bool { return slices.Equal(store.Fields("deployments"), []string{"value:.spec.replicas"}) }},
+		}, func(store *Store) bool {
+			return slices.Equal(store.Fields("deployments"), []string{"value:.spec.replicas"})
+		}},
 		{"SetLabel", func(store *Store, key string) error {
 			_, err := store.SetLabel(key, "Ready", "Up", deploymentTitles)
 			return err
