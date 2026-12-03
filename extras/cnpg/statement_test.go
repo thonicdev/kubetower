@@ -64,6 +64,27 @@ func TestEachFilterIsABoundParameterOnACatalogColumn(t *testing.T) {
 	}
 }
 
+// A filter's value is cast to the column's type without its modifier, so
+// `abcdef` is not cut to `abc` before it is compared with a varchar(3).
+func TestAFilterIsCastToTheTypeWithoutItsModifier(t *testing.T) {
+	db := ordersDB()
+	db.answers[sqlColumns] = rowsOf([]string{"id", "bigint", "false", "bigint"}, []string{"code", "character varying(3)", "false", "character varying"},
+		[]string{"price", "numeric(5,2)", "false", "numeric"})
+	for column, cast := range map[string]string{"code": "$1::character varying", "price": "$1::numeric"} {
+		_, code, body := narrow(t, db, `{"filters":[{"column":"`+column+`","op":"eq","value":"abcdef"}]}`)
+		if code != http.StatusOK {
+			t.Fatalf("answered %d %s", code, body)
+		}
+		if got := lastAsked(db); !strings.Contains(got, `"public"."orders"."`+column+`" = `+cast+" ") {
+			t.Errorf("%s: statement %q, want a cast to %s", column, got, cast)
+		}
+	}
+	// The column still reads with its modifier.
+	if _, _, body := narrow(t, db, `{}`); !strings.Contains(body, `"type":"character varying(3)"`) {
+		t.Errorf("answer %s", body)
+	}
+}
+
 func TestFiltersAndSortCombineAndPageByOffset(t *testing.T) {
 	db := ordersDB()
 	rows := make([][]string, MaxRows+1)
@@ -145,7 +166,14 @@ func TestAValueThatIsNotTheColumnsTypeIsABadFilter(t *testing.T) {
 func TestOnlyAReadIsRun(t *testing.T) {
 	for _, ok := range []string{
 		"select 1", " -- a note\n SELECT 1", "-- a note\rSELECT 1", "/* a /* nested */ note */ with x as (select 1) select * from x",
-		"(select 1)", "EXPLAIN select 1", "show server_version", "TABLE orders", "VALUES (1)", "select 'pg_' || 'x'",
+		"(select 1)", "TABLE orders", "VALUES (1)", "select 'pg_' || 'x'", "select count(*), lower(title) from orders;",
+		"select x::numeric(5,2), y::character varying(3), z::timestamp(3) with time zone from t",
+		"select extract(year from at), substring(title from 2 for 3), trim(both 'x' from title) from orders",
+		"select row_number() over (partition by a order by b), sum(c) filter (where d) from t group by a, b, c, d",
+		"select * from generate_series(1, 3) as g(n) where n in (select 1) and exists (select 1)",
+		"with recursive r(n) as (values (1) union all select n + 1 from r where n < 3) select * from r",
+		"select 'pg_terminate_backend(1)', $$query_to_xml($q$)$$, e'\\'' || 'x', /* dblink( */ 1 -- set_config(",
+		"select cast(a as varchar(3)), pg_catalog.lower('A'), \"t\".\"x\" from t",
 	} {
 		if msg := checkStatement(ok); msg != "" {
 			t.Errorf("%q refused: %s", ok, msg)
@@ -159,7 +187,22 @@ func TestOnlyAReadIsRun(t *testing.T) {
 		`select "pg_sleep"(10)`, "select dblink('host=x', 'select 1')", "select pg_read_file('/etc/passwd')",
 		"select set_config('default_transaction_read_only', 'off', true)", "select pg_advisory_lock(1)",
 		"select nextval('s')", `select U&"\0070g_sleep"(1)`, "select * from pg_ls_dir('.')", "select lo_import('/x')",
-		"select 1 /* pg_terminate_backend */",
+		"EXPLAIN select 1", "show server_version", "explain analyze delete from t",
+		// Each way past a denylist the review reproduced: a name built at
+		// run time inside a query that runs a string, and functions that act
+		// outside the read-only transaction.
+		"select query_to_xml('select pg_' || 'terminate_backend(pid) from pg_stat_activity', true, true, '')",
+		"select query_to_xml_and_xmlschema('select 1', true, true, '')", "select cursor_to_xml('c', 1, true, true, '')",
+		"select * from ts_stat('select to_tsvector(''x'')')", "select table_to_xml('t', true, true, '')",
+		"select pg_advisory_lock(1)", "select pg_try_advisory_xact_lock(1)", "select set_config('statement_timeout', '0', true)",
+		"select pg_switch_wal()", "select pg_create_restore_point('x')", "select pg_read_file('postgresql.conf')",
+		"select brin_summarize_new_values('t_brin')", "select gin_clean_pending_list('t_gin')", "select pg_stat_reset()",
+		"select pg_copy_logical_replication_slot('a', 'b')", "select pg_replication_slot_advance('a', '0/0')",
+		"select * from pg_logical_slot_get_changes('a', null, null)", "select lo_from_bytea(0, 'x')", "select pg_notify('c', 'x')",
+		"select current_setting('x')", "select xmlelement(name a)", "select public.lower('A')", "select myfunc()",
+		"select pg_catalog.pg_sleep(1)", `select pg_catalog."pg_sleep"(1)`, "select * from pg_catalog.pg_authid", `select * from "pg_shadow"`,
+		"select 1 OPERATOR(pg_catalog.+) 1", "select (t).x from t", "select 1) as a, (select 2",
+		"select 1 ) union (select 2", "select 'x", "select 1 /* not closed", "select $tag$ not closed",
 	} {
 		if checkStatement(refused) == "" {
 			t.Errorf("%q was not refused", refused)
@@ -172,6 +215,8 @@ func statementDB() *fakeDB {
 		answers: map[string]func([]string, func([]column, [][]byte) error) error{
 			sqlSuperuser: rowsOf([]string{"false"}),
 			sqlReadOnly:  rowsOf([]string{"on"}),
+			sqlReach:     rowsOf([]string{"v", "180001"}),
+			sqlExplain:   rowsOf([]string{`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "orders", "Schema": "public", "Alias": "orders", "Output": ["orders.id", "orders.title"]}}]`}),
 			sqlTypeName:  rowsOf([]string{"20", "bigint"}, []string{"25", "text"}),
 		},
 		result: &fakeResult{cols: []column{{"id", 20}, {"title", 25}}, rows: [][]string{{"1", "a"}, {"2", "\x00null"}}, tag: "SELECT 2"},
@@ -199,7 +244,8 @@ func TestAStatementRunsAfterASnapshotAndIsCheckedReadOnly(t *testing.T) {
 		got.Columns[1].Type != "text" || got.Role != "app" || got.Database != "notes" || got.Superuser {
 		t.Fatalf("result %+v", got)
 	}
-	order := []string{sqlSuperuser, sqlSnapshot, "RUN select id, title from orders", sqlReadOnly, sqlTypeName}
+	order := []string{sqlSuperuser, sqlSnapshot, sqlReach, sqlExplain + wrapped("select id, title from orders"),
+		"RUN " + wrapped("select id, title from orders"), sqlReadOnly, sqlTypeName}
 	at := 0
 	for _, q := range db.asked {
 		if at < len(order) && strings.HasPrefix(q, order[at]) {
@@ -225,7 +271,7 @@ func TestAStatementThatLeftItsTransactionWritableIsNotShown(t *testing.T) {
 
 func TestPostgresRefusalIsItsOwnWord(t *testing.T) {
 	db := statementDB()
-	db.result = &fakeResult{err: &pgconn.PgError{Code: "25006", Message: "cannot execute INSERT in a read-only transaction", Position: 3}}
+	db.result = &fakeResult{err: &pgconn.PgError{Code: "25006", Message: "cannot execute INSERT in a read-only transaction", Position: int32(wrapOffset) + 3}}
 	code, body := runSQL(t, sqlHost(), db, "with x as (insert into t values (1) returning 1) select * from x")
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, CodeStatementFailed) || !strings.Contains(body, "read-only transaction (at character 3)") {
 		t.Fatalf("answered %d %s", code, body)
@@ -271,5 +317,104 @@ func TestARowsAnswerSaysWhenItsRoleIsASuperuser(t *testing.T) {
 	_, code, body := narrow(t, db, `{}`)
 	if code != http.StatusOK || !strings.Contains(body, `"superuser":true`) {
 		t.Fatalf("answered %d %s", code, body)
+	}
+}
+
+// What the database adds is read once its door is open: a function, an
+// operator or a relation of its own, a hidden cast, an older server.
+func TestTheDatabasesOwnReachIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		reach     [][]string
+		statement string
+		code      int
+	}{
+		{[][]string{{"f", "lower"}}, "select lower(title) from orders", http.StatusBadRequest},
+		{[][]string{{"f", "sum"}}, "select sum(title) from orders", http.StatusBadRequest},
+		{[][]string{{"f", "total"}}, "select o.total from orders o", http.StatusBadRequest},
+		{[][]string{{"o", "==="}}, "select 1 === 2", http.StatusBadRequest},
+		{[][]string{{"r", "evil_view"}}, "select * from evil_view", http.StatusBadRequest},
+		{[][]string{{"r", "Evil"}}, `select * from public."Evil"`, http.StatusBadRequest},
+		{[][]string{{"c", "1"}}, "select 1", http.StatusConflict},
+		{[][]string{{"d", "2"}}, "select 1", http.StatusConflict},
+		{[][]string{{"v", "150008"}}, "select 1", http.StatusConflict},
+	} {
+		db := statementDB()
+		if c.reach[0][0] != "v" {
+			c.reach = append(c.reach, []string{"v", "160004"})
+		}
+		db.answers[sqlReach] = rowsOf(c.reach...)
+		code, body := runSQL(t, sqlHost(), db, c.statement)
+		if code != c.code || !strings.Contains(body, CodeNotARead) {
+			t.Errorf("%v %q: answered %d %s", c.reach, c.statement, code, body)
+		}
+		for _, q := range db.asked {
+			if strings.HasPrefix(q, sqlExplain) || strings.HasPrefix(q, "RUN") {
+				t.Errorf("%v %q: %q was sent", c.reach, c.statement, q)
+			}
+		}
+	}
+}
+
+// Postgres' plan shows what the statement's text does not: a view's calls,
+// a foreign scan, a view on the roles' passwords.
+func TestThePlanIsHeldToTheAllowList(t *testing.T) {
+	for _, c := range []struct {
+		plan string
+		ok   bool
+	}{
+		{`[{"Plan": {"Node Type": "Result", "Output": ["count(*)", "lower((t.title)::text)", "(InitPlan 1).col1", "$0", "'pg_terminate_backend(1)'::text"]}}]`, true},
+		{`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "v", "Alias": "pg_sleep(", "Output": ["pg_terminate_backend(a.pid)"]}}]`, false},
+		{`[{"Plan": {"Node Type": "Seq Scan", "Filter": "(public.f(t.a) > 0)"}}]`, false},
+		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "evil", "Schema": "public", "Function Call": "x"}}]`, false},
+		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "generate_series", "Schema": "pg_catalog", "Function Call": "generate_series(1, 3)"}}]`, true},
+		{`[{"Plan": {"Node Type": "Foreign Scan", "Relation Name": "remote"}}]`, false},
+		{`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "pg_authid"}}]`, false},
+		{`[{"Plan": {"Node Type": "Limit", "Plans": [{"Node Type": "Seq Scan", "Output": ["dblink('x'::text, 'y'::text)"]}]}}]`, false},
+		{`not json`, false},
+	} {
+		if got := guardPlan([]byte(c.plan), reach{}) == ""; got != c.ok {
+			t.Errorf("%s: passed %v, want %v", c.plan, got, c.ok)
+		}
+	}
+}
+
+// The statement runs wrapped at its ceiling, and an error's position is the
+// person's own.
+func TestAStatementRunsWrappedAtItsCeiling(t *testing.T) {
+	if got := wrapped("select 1 -- a note;\n;"); got != "SELECT * FROM (\nselect 1 -- a note\n) AS kubetower_statement LIMIT 1001" {
+		t.Errorf("wrapped as %q", got)
+	}
+	e := &pgconn.PgError{Position: int32(wrapOffset) + 8}
+	if got := positionOf(e, "select 1 from", wrapOffset); got != " (at character 8)" {
+		t.Errorf("position %q", got)
+	}
+	if got := positionOf(&pgconn.PgError{Position: 2}, "select 1", wrapOffset); got != "" {
+		t.Errorf("a position in the wrapper: %q", got)
+	}
+}
+
+// A row past the protocol's ceiling is named, not read.
+func TestARowTooLargeIsNamed(t *testing.T) {
+	db := statementDB()
+	db.result = &fakeResult{err: fmt.Errorf("read: %w", errRowTooLarge)}
+	code, body := runSQL(t, sqlHost(), db, "select lpad('x', 200000000)")
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "larger than 4 MiB") {
+		t.Fatalf("answered %d %s", code, body)
+	}
+}
+
+// A call the text does not show - a view's - is refused from the plan, and
+// the statement never runs.
+func TestACallOnlyThePlanShowsIsRefusedBeforeItRuns(t *testing.T) {
+	db := statementDB()
+	db.answers[sqlExplain] = rowsOf([]string{`[{"Plan": {"Node Type": "Subquery Scan", "Output": ["pg_terminate_backend(a.pid)"]}}]`})
+	code, body := runSQL(t, sqlHost(), db, "select * from harmless_looking_view")
+	if code != http.StatusBadRequest || !strings.Contains(body, "pg_terminate_backend") {
+		t.Fatalf("answered %d %s", code, body)
+	}
+	for _, q := range db.asked {
+		if strings.HasPrefix(q, "RUN") {
+			t.Fatalf("the statement ran: %q", db.asked)
+		}
 	}
 }

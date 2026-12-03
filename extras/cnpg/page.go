@@ -226,7 +226,13 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		types := map[string]string{}
 		if err := s.q.query(ctx, sqlColumns, []string{oid}, func(_ []column, row [][]byte) error {
 			out.ColumnsTotal++
-			types[text(row, 0)] = text(row, 1)
+			// A filter's value is cast to the column's type without its
+			// modifier: `varchar(3)` or `numeric(5,2)` would cut or round
+			// the value before it is compared.
+			types[text(row, 0)] = text(row, 3)
+			if types[text(row, 0)] == "" {
+				types[text(row, 0)] = text(row, 1)
+			}
 			if len(out.Columns) == MaxColumns {
 				return nil
 			}

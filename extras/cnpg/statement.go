@@ -3,8 +3,8 @@ package cnpg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -21,13 +21,15 @@ import (
 //
 //   - **One statement.** It goes through the extended protocol, which takes
 //     one: `a; b` is refused by Postgres itself.
-//   - **A read's first word**: SELECT, WITH, TABLE, VALUES, EXPLAIN or SHOW.
-//     Anything else is refused before it is sent: a transaction's own
-//     commands (COMMIT, SET TRANSACTION) included.
-//   - **No function that acts outside the transaction**, read-only or not:
-//     ending or signalling a backend, reaching another server, reading the
-//     server's files, the roles' passwords, a setting, a lock or a notice
-//     that outlives the read. Refused by name, wherever the name appears.
+//   - **A read's first word**: SELECT, WITH, TABLE or VALUES. Anything else
+//     is refused before it is sent: a transaction's own commands (COMMIT,
+//     SET TRANSACTION) included.
+//   - **Only the functions an allow-list holds** (guard.go), checked on the
+//     statement as Postgres reads it and on the plan Postgres makes of it,
+//     before it runs. PostgreSQL 16 or later.
+//   - **It stops at its ceiling**: wrapped in a query with a LIMIT, so
+//     Postgres stops at MaxResultRows, and a row larger than MaxAnswer is
+//     refused by the protocol before it is read.
 //   - **A snapshot first.** A `SELECT 1` runs before the statement, so the
 //     transaction can no longer be made read-write, and its read-only flag
 //     is read back after.
@@ -55,18 +57,11 @@ const (
 	sqlSnapshot = `SELECT 1`
 	sqlReadOnly = `SELECT current_setting('transaction_read_only')`
 	sqlTypeName = `SELECT oid::text, format_type(oid, NULL) FROM pg_type WHERE oid = ANY($1::oid[])`
+	sqlExplain  = `EXPLAIN (VERBOSE, FORMAT JSON) `
 )
 
 // readWords are the first words of a read.
-var readWords = map[string]bool{"select": true, "with": true, "table": true, "values": true, "explain": true, "show": true}
-
-// refusedNames are functions and relations no statement may name: they act
-// outside the transaction, or reveal what the role's own reads should not.
-var refusedNames = regexp.MustCompile(`(?i)(pg_terminate_backend|pg_cancel_backend|pg_signal_backend|dblink|postgres_fdw|pg_authid|pg_shadow|pg_auth_members|pg_user_mappings|pg_read_file|pg_read_binary_file|pg_ls_|pg_stat_file|lo_import|lo_export|lo_from_bytea|lo_put|lo_create|lo_unlink|pg_reload_conf|pg_rotate_logfile|set_config|pg_advisory|pg_try_advisory|pg_notify|pg_logical_emit_message|pg_switch_wal|pg_create_restore_point|pg_promote|pg_wal_replay|pg_backup_|pg_sleep|pg_log_backend_memory_contexts|pg_replication_origin|pg_create_logical_replication_slot|pg_create_physical_replication_slot|pg_drop_replication_slot|pg_import_system_collations|txid_current|pg_current_xact_id|nextval|setval)`)
-
-// unicodeEscape is a `U&` string or identifier, which spells a name with
-// escapes the refusal above would not see.
-var unicodeEscape = regexp.MustCompile(`(?i)u&['"]`)
+var readWords = map[string]bool{"select": true, "with": true, "table": true, "values": true}
 
 // Result is `POST /clusters/{namespace}/{name}/sql`.
 type Result struct {
@@ -85,7 +80,9 @@ type Result struct {
 }
 
 // checkStatement refuses a statement this route does not run, before any
-// door is opened. It answers with the problem's message, or "".
+// door is opened: what it is, and the functions it names, against the
+// allow-list alone; what the database adds is read once its door is open
+// (guard.go). It answers with the problem's message, or "".
 func checkStatement(statement string) string {
 	body := stripComments(statement)
 	word := strings.ToLower(firstWord(body))
@@ -93,14 +90,91 @@ func checkStatement(statement string) string {
 	case strings.TrimSpace(body) == "":
 		return "There is no statement to run."
 	case !readWords[word]:
-		return "Only a read runs here: a statement that starts with SELECT, WITH, TABLE, VALUES, EXPLAIN or SHOW."
-	case unicodeEscape.MatchString(statement):
-		return "A U& string or name is not run here."
+		return "Only a read runs here: a statement that starts with SELECT, WITH, TABLE or VALUES."
 	}
-	if m := refusedNames.FindString(statement); m != "" {
-		return strings.ToLower(m) + " is not run here: it acts outside the read, or reveals what the role's reads should not."
+	toks, err := lex(statement)
+	if err != nil {
+		return "The statement could not be read: " + err.Error() + "."
 	}
-	return ""
+	return guardCalls(toks, reach{}, false)
+}
+
+// readReach reads what the database adds to what a statement can call.
+func readReach(ctx context.Context, s *sqlSession) (reach, error) {
+	r := reach{functions: map[string]bool{}, operators: map[string]bool{}, relations: map[string]bool{}}
+	err := s.q.query(ctx, sqlReach, nil, func(_ []column, row [][]byte) error {
+		switch text(row, 0) {
+		case "f":
+			r.functions[text(row, 1)] = true
+		case "r":
+			r.relations[text(row, 1)] = true
+		case "o":
+			r.operators[text(row, 1)] = true
+		case "c", "d":
+			r.hidden = r.hidden || integer(row, 1) > 0
+		case "v":
+			r.version = int(integer(row, 1))
+		}
+		return nil
+	})
+	return r, err
+}
+
+// guardStatement holds the statement to the allow-list with what the
+// database adds, then to Postgres' plan of it, and answers the statement as
+// it runs: wrapped at its ceiling.
+func guardStatement(ctx context.Context, s *sqlSession, statement string) (string, error) {
+	reached, err := readReach(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	refused := func(msg string) (string, error) {
+		return "", &sqlProblem{http.StatusBadRequest, CodeNotARead, msg}
+	}
+	switch {
+	case reached.version < minServerVersion:
+		return "", &sqlProblem{http.StatusConflict, CodeNotARead, "A statement runs here on PostgreSQL 16 or later."}
+	case reached.hidden:
+		return "", &sqlProblem{http.StatusConflict, CodeNotARead,
+			"This database casts or checks a type through a function of its own, which any statement could run unnamed: no statement runs here."}
+	}
+	toks, err := lex(statement)
+	if err != nil {
+		return refused("The statement could not be read: " + err.Error() + ".")
+	}
+	if msg := guardCalls(toks, reached, false); msg != "" {
+		return refused(msg)
+	}
+	run := wrapped(statement)
+	var plan []byte
+	if err := s.q.query(ctx, sqlExplain+run, nil, func(_ []column, row [][]byte) error {
+		plan = append(plan, text(row, 0)...)
+		return nil
+	}); err != nil {
+		return "", failed(err, statement, len(sqlExplain)+wrapOffset)
+	}
+	if msg := guardPlan(plan, reached); msg != "" {
+		return refused(msg)
+	}
+	return run, nil
+}
+
+// failed is a statement's failure as the route answers it: Postgres' own
+// word, a row past the protocol's ceiling, or the error itself. offset is
+// how many characters of what was sent come before the person's statement.
+func failed(err error, statement string, offset int) error {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code != "57014":
+		// A syntax error, a missing table, a write refused by the
+		// read-only transaction. Its message names nothing the role could
+		// not read.
+		return &sqlProblem{http.StatusUnprocessableEntity, CodeStatementFailed, pgErr.Message + positionOf(pgErr, statement, offset)}
+	case errors.Is(err, errRowTooLarge):
+		return &sqlProblem{http.StatusUnprocessableEntity, CodeStatementFailed,
+			fmt.Sprintf("A row of the result is larger than %d MiB, and is not read.", MaxAnswer>>20)}
+	}
+	return err
 }
 
 // stripComments is the statement without its comments, so that its first
@@ -166,9 +240,13 @@ func (x CNPG) statement(h extension.Host) http.Handler {
 		if err := s.q.query(ctx, sqlSnapshot, nil, func([]column, [][]byte) error { return errEnough }); err != nil {
 			return nil, err
 		}
+		statement, err := guardStatement(ctx, s, ask.statement)
+		if err != nil {
+			return nil, err
+		}
 		size := 512
 		var oids []uint32
-		tag, err := s.q.run(ctx, ask.statement, func(cols []column) {
+		tag, err := s.q.run(ctx, statement, func(cols []column) {
 			for _, c := range cols {
 				out.Columns = append(out.Columns, Column{Name: c.name})
 				oids = append(oids, c.oid)
@@ -192,15 +270,8 @@ func (x CNPG) statement(h extension.Host) http.Handler {
 			out.Rows = append(out.Rows, cells)
 			return nil
 		})
-		var pgErr *pgconn.PgError
-		switch {
-		case err != nil && errors.As(err, &pgErr) && pgErr.Code != "57014":
-			// Postgres' own word: a syntax error, a missing table, a write
-			// refused by the read-only transaction. Its message names
-			// nothing the role could not read.
-			return nil, &sqlProblem{http.StatusUnprocessableEntity, CodeStatementFailed, pgErr.Message + positionOf(pgErr)}
-		case err != nil:
-			return nil, err
+		if err != nil {
+			return nil, failed(err, ask.statement, wrapOffset)
 		}
 		out.Command = tag
 		readOnly := ""
@@ -232,12 +303,14 @@ func (x CNPG) statement(h extension.Host) http.Handler {
 	})
 }
 
-// positionOf is where Postgres says the error is, as text.
-func positionOf(e *pgconn.PgError) string {
-	if e.Position <= 0 {
+// positionOf is where Postgres says the error is, as text, counted in the
+// person's statement rather than in what it was sent within.
+func positionOf(e *pgconn.PgError, statement string, offset int) string {
+	at := int(e.Position) - offset
+	if e.Position <= 0 || at <= 0 || at > len([]rune(statement))+1 {
 		return ""
 	}
-	return " (at character " + strconv.Itoa(int(e.Position)) + ")"
+	return " (at character " + strconv.Itoa(at) + ")"
 }
 
 // typeNames are the result's types as Postgres spells them; a type it does

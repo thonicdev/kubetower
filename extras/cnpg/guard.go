@@ -1,0 +1,535 @@
+package cnpg
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// The statement's guard: an allow-list of the functions a statement may
+// call, held to the statement as Postgres reads it and to the plan Postgres
+// makes of it, before it runs. Read-only alone is not enough: a function can
+// act outside the transaction (end a backend, take a lock that outlives it,
+// reset statistics, summarize an index) and a function can run a query it is
+// given as a string, where no name can be seen.
+//
+//  1. **The statement's own calls**, read by a lexer that follows Postgres'
+//     (strings, dollar quotes, quoted names, nested comments): every name
+//     followed by `(` is a function this list holds, unqualified or in
+//     pg_catalog, and no function of the database's own goes by that name.
+//     Refused as well: `OPERATOR(...)`, an operator the database defines, a
+//     field taken from an expression `(...).name`, and `.name` where the
+//     database has a function of that name (Postgres calls `f(t)` for `t.f`).
+//  2. **The database's own reach**: a cast through a function in a language
+//     other than C or internal, which a statement can reach without naming
+//     it, refuses statements in that database.
+//  3. **The plan**, `EXPLAIN (VERBOSE, FORMAT JSON)`, which plans and runs
+//     nothing: the views read, the calls Postgres adds, every function a scan
+//     runs, each held to the same list; a foreign or custom scan is refused.
+//
+// Then the statement runs, wrapped so that it stops at its row ceiling, in
+// the read-only transaction.
+
+// minServerVersion is the oldest Postgres the statement route runs on: the
+// versions its guard has been checked against are 16, 17 and 18.
+const minServerVersion = 160000
+
+// allowedFunctions are the functions a statement may call: pg_catalog's,
+// none volatile, none that runs SQL it is handed, reads a file, signals a
+// backend, takes a lock or writes anything.
+var allowedFunctions = setOf(
+	// aggregates
+	"count", "sum", "avg", "min", "max", "string_agg", "array_agg", "bool_and", "bool_or", "every",
+	"json_agg", "jsonb_agg", "json_object_agg", "jsonb_object_agg", "stddev", "stddev_pop", "stddev_samp",
+	"variance", "var_pop", "var_samp", "percentile_cont", "percentile_disc", "mode", "corr", "covar_pop",
+	"covar_samp", "regr_slope", "regr_intercept", "regr_count", "regr_r2", "bit_and", "bit_or", "bit_xor", "any_value",
+	// window
+	"row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile", "lag", "lead",
+	"first_value", "last_value", "nth_value", "grouping",
+	// text
+	"lower", "upper", "initcap", "length", "char_length", "character_length", "octet_length", "bit_length",
+	"substr", "substring", "left", "right", "trim", "btrim", "ltrim", "rtrim", "replace", "translate",
+	"concat", "concat_ws", "position", "strpos", "split_part", "starts_with", "reverse", "lpad", "rpad",
+	"regexp_replace", "regexp_match", "regexp_matches", "regexp_like", "regexp_count", "regexp_instr",
+	"regexp_substr", "regexp_split_to_array", "regexp_split_to_table", "md5", "sha224", "sha256", "sha384",
+	"sha512", "encode", "decode", "quote_ident", "quote_literal", "quote_nullable", "format", "chr", "ascii",
+	"to_hex", "overlay", "normalize", "unistr", "like_escape", "similar_to_escape", "string_to_array",
+	"string_to_table", "array_to_string", "to_char", "to_number", "to_date", "to_timestamp",
+	// numbers
+	"abs", "round", "ceil", "ceiling", "floor", "trunc", "mod", "power", "pow", "sqrt", "cbrt", "exp", "ln",
+	"log", "log10", "sign", "div", "gcd", "lcm", "width_bucket", "scale", "min_scale", "trim_scale", "pi",
+	"degrees", "radians", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "factorial",
+	// dates and times
+	"now", "date_trunc", "date_part", "date_bin", "extract", "age", "make_date", "make_time",
+	"make_timestamp", "make_timestamptz", "make_interval", "justify_days", "justify_hours", "justify_interval",
+	"isfinite", "timezone", "transaction_timestamp", "statement_timestamp", "date_add", "date_subtract",
+	// json
+	"to_json", "to_jsonb", "json_build_object", "jsonb_build_object", "json_build_array", "jsonb_build_array",
+	"json_object", "jsonb_object", "json_array_length", "jsonb_array_length", "json_typeof", "jsonb_typeof",
+	"json_extract_path", "jsonb_extract_path", "json_extract_path_text", "jsonb_extract_path_text",
+	"json_each", "jsonb_each", "json_each_text", "jsonb_each_text", "json_array_elements",
+	"jsonb_array_elements", "json_array_elements_text", "jsonb_array_elements_text", "json_object_keys",
+	"jsonb_object_keys", "jsonb_pretty", "jsonb_strip_nulls", "json_strip_nulls", "jsonb_set", "jsonb_insert",
+	"jsonb_path_exists", "jsonb_path_match", "jsonb_path_query", "jsonb_path_query_array",
+	"jsonb_path_query_first", "row_to_json", "array_to_json",
+	// arrays and ranges
+	"array_length", "array_lower", "array_upper", "array_ndims", "array_dims", "cardinality", "unnest",
+	"array_position", "array_positions", "array_append", "array_prepend", "array_cat", "array_remove",
+	"array_replace", "trim_array", "lower_inc", "upper_inc", "lower_inf", "upper_inf", "isempty",
+	"range_merge", "int4range", "int8range", "numrange", "daterange", "tsrange", "tstzrange", "generate_series",
+	"generate_subscripts",
+	// text search
+	"to_tsvector", "to_tsquery", "plainto_tsquery", "phraseto_tsquery", "websearch_to_tsquery", "ts_rank",
+	"ts_rank_cd", "ts_headline", "setweight", "strip", "numnode", "querytree", "tsvector_to_array",
+	// network, uuid, bytes
+	"host", "hostmask", "masklen", "netmask", "network", "broadcast", "family", "abbrev", "inet_same_family",
+	"get_byte", "get_bit", "set_byte", "set_bit", "bit_count",
+	// about the database, read-only
+	"pg_size_pretty", "pg_size_bytes", "pg_typeof", "format_type", "pg_column_size", "pg_relation_size",
+	"pg_total_relation_size", "pg_table_size", "pg_indexes_size", "pg_database_size", "has_table_privilege",
+	"has_column_privilege", "has_schema_privilege", "has_database_privilege", "has_any_column_privilege",
+	"has_sequence_privilege", "has_function_privilege", "pg_has_role", "obj_description", "col_description",
+	"pg_get_viewdef", "pg_get_indexdef", "pg_get_constraintdef", "pg_get_expr", "pg_get_userbyid",
+	"pg_get_triggerdef", "pg_get_functiondef", "pg_get_function_arguments", "pg_get_function_result",
+	"pg_get_serial_sequence", "pg_table_is_visible", "pg_type_is_visible", "pg_function_is_visible",
+	"current_database", "current_schema", "current_schemas", "version", "inet_server_addr", "inet_server_port",
+	"pg_backend_pid", "pg_postmaster_start_time", "pg_conf_load_time", "pg_is_in_recovery",
+	"pg_last_wal_replay_lsn", "pg_last_wal_receive_lsn", "pg_current_wal_lsn", "pg_wal_lsn_diff",
+	"pg_last_xact_replay_timestamp", "pg_encoding_to_char", "pg_char_to_encoding", "num_nulls", "num_nonnulls",
+)
+
+// refusedRelations hold the roles' passwords and other servers' secrets: no
+// statement names one, and no plan reads one, through a view or not.
+var refusedRelations = setOf("pg_authid", "pg_shadow", "pg_user_mapping", "pg_user_mappings")
+
+// sqlKeywords are words that stand before `(` without being a function, or
+// are SQL's own syntax for one in the list.
+var sqlKeywords = setOf(
+	"and", "or", "not", "in", "any", "all", "some", "array", "row", "exists", "case", "when", "then", "else",
+	"end", "as", "on", "using", "from", "where", "select", "by", "over", "filter", "within", "values", "with",
+	"join", "union", "intersect", "except", "distinct", "having", "limit", "offset", "is", "between", "like",
+	"ilike", "similar", "lateral", "recursive", "only", "cast", "coalesce", "nullif", "greatest", "least",
+	"collate", "escape", "asc", "desc", "nulls", "first", "last", "order", "group", "partition", "rows",
+	"range", "groups", "sets", "cube", "rollup", "natural", "inner", "outer", "full", "cross", "into",
+	"fetch", "next", "ties", "returning", "materialized", "zone", "time", "at", "for", "of", "to", "do",
+)
+
+// typeContinuations are the words a type's name goes on with after its
+// first: `character varying`, `double precision`, `timestamp with time zone`.
+var typeContinuations = setOf("varying", "precision", "with", "without", "time", "zone")
+
+func setOf(names ...string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
+}
+
+// token is one lexeme of a statement: a word (an unquoted name, lower-cased),
+// a quoted name, an operator, or one character of punctuation. Strings,
+// numbers, parameters and comments are dropped: none can call anything.
+type token struct {
+	kind  byte // 'w' word, 'q' quoted name, 'o' operator, 'p' punctuation
+	text  string
+	space bool // whitespace or a comment came before it
+}
+
+// lex reads s as Postgres' scanner does, enough to find every name and
+// operator outside strings and comments. It refuses what it cannot read: an
+// unterminated string, quoted name or comment.
+func lex(s string) ([]token, error) {
+	var out []token
+	space := false
+	push := func(kind byte, text string) {
+		out = append(out, token{kind: kind, text: text, space: space})
+		space = false
+	}
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
+			space = true
+			i++
+		case strings.HasPrefix(s[i:], "--"):
+			for i < len(s) && s[i] != '\n' && s[i] != '\r' {
+				i++
+			}
+			space = true
+		case strings.HasPrefix(s[i:], "/*"):
+			depth, j := 1, i+2
+			for j < len(s) && depth > 0 {
+				switch {
+				case strings.HasPrefix(s[j:], "/*"):
+					depth++
+					j += 2
+				case strings.HasPrefix(s[j:], "*/"):
+					depth--
+					j += 2
+				default:
+					j++
+				}
+			}
+			if depth > 0 {
+				return nil, fmt.Errorf("a comment is not closed")
+			}
+			i, space = j, true
+		case c == '\'':
+			j, err := endOfString(s, i+1, false)
+			if err != nil {
+				return nil, err
+			}
+			i = j
+			space = true
+		case (c == 'e' || c == 'E') && i+1 < len(s) && s[i+1] == '\'':
+			j, err := endOfString(s, i+2, true)
+			if err != nil {
+				return nil, err
+			}
+			i = j
+			space = true
+		case (c == 'b' || c == 'B' || c == 'x' || c == 'X' || c == 'n' || c == 'N') && i+1 < len(s) && s[i+1] == '\'':
+			j, err := endOfString(s, i+2, false)
+			if err != nil {
+				return nil, err
+			}
+			i = j
+			space = true
+		case (c == 'u' || c == 'U') && i+1 < len(s) && s[i+1] == '&':
+			return nil, fmt.Errorf("a U& string or name is not run here")
+		case c == '"':
+			j := i + 1
+			var name strings.Builder
+			for {
+				if j >= len(s) {
+					return nil, fmt.Errorf("a quoted name is not closed")
+				}
+				if s[j] == '"' {
+					if j+1 < len(s) && s[j+1] == '"' {
+						name.WriteByte('"')
+						j += 2
+						continue
+					}
+					break
+				}
+				name.WriteByte(s[j])
+				j++
+			}
+			push('q', name.String())
+			i = j + 1
+		case c == '$':
+			// A parameter `$1`, or a dollar-quoted string `$tag$...$tag$`.
+			j := i + 1
+			for j < len(s) && (s[j] >= '0' && s[j] <= '9') {
+				j++
+			}
+			if j > i+1 {
+				i, space = j, true
+				break
+			}
+			for j < len(s) && isWordByte(s[j]) {
+				j++
+			}
+			if j >= len(s) || s[j] != '$' {
+				return nil, fmt.Errorf("a $ that starts nothing Postgres reads")
+			}
+			tag := s[i : j+1]
+			end := strings.Index(s[j+1:], tag)
+			if end < 0 {
+				return nil, fmt.Errorf("a dollar-quoted string is not closed")
+			}
+			i, space = j+1+end+len(tag), true
+		case c >= '0' && c <= '9' || c == '.' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
+			j := i
+			for j < len(s) && (isWordByte(s[j]) || s[j] == '.' ||
+				(s[j] == '+' || s[j] == '-') && j > i && (s[j-1] == 'e' || s[j-1] == 'E')) {
+				j++
+			}
+			i, space = j, true
+		case isWordStart(s, i):
+			j := i
+			for j < len(s) {
+				r, n := utf8.DecodeRuneInString(s[j:])
+				if r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+					j += n
+					continue
+				}
+				break
+			}
+			push('w', strings.ToLower(s[i:j]))
+			i = j
+		case strings.ContainsRune("+-*/<>=~!@#%^&|`?", rune(c)):
+			j := i
+			for j < len(s) && strings.ContainsRune("+-*/<>=~!@#%^&|`?", rune(s[j])) &&
+				!strings.HasPrefix(s[j:], "--") && !strings.HasPrefix(s[j:], "/*") {
+				j++
+			}
+			push('o', s[i:j])
+			i = j
+		case c == ':' && i+1 < len(s) && s[i+1] == ':':
+			push('p', "::")
+			i += 2
+		default:
+			r, n := utf8.DecodeRuneInString(s[i:])
+			push('p', string(r))
+			i += n
+		}
+	}
+	return out, nil
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80
+}
+
+func isWordStart(s string, i int) bool {
+	r, _ := utf8.DecodeRuneInString(s[i:])
+	return r == '_' || unicode.IsLetter(r)
+}
+
+// endOfString returns the index after the string that starts at i, its
+// opening quote already read; with escapes, a backslash takes the next byte.
+func endOfString(s string, i int, escapes bool) (int, error) {
+	for i < len(s) {
+		switch {
+		case escapes && s[i] == '\\':
+			i += 2
+		case s[i] == '\'' && i+1 < len(s) && s[i+1] == '\'':
+			i += 2
+		case s[i] == '\'':
+			return i + 1, nil
+		default:
+			i++
+		}
+	}
+	return 0, fmt.Errorf("a string is not closed")
+}
+
+// reach is what the database adds to what a statement can call: the names of
+// its own functions and operators, the relations that reach one of its
+// functions when read, whether a cast or a domain's check reaches one (a
+// statement would run it without naming it), and the server's version.
+type reach struct {
+	functions, operators, relations map[string]bool
+	hidden                          bool
+	version                         int
+}
+
+// sqlReach reads it. A function of the database's own is one outside
+// pg_catalog written in a language other than C or internal - what a role
+// can write; a C function was installed by a superuser, as an extension's
+// are - or any aggregate or window function outside pg_catalog, whose own
+// steps may be either. A relation reaches one through a view's query, a
+// policy or a column's expression, or through a view on such a relation:
+// planning one may run its immutable functions, before the plan is read, so
+// a statement naming one is refused before it is planned.
+const sqlReach = `WITH RECURSIVE own AS (
+  SELECT p.oid, p.proname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+  WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+    AND (l.lanname NOT IN ('c', 'internal') OR p.prokind IN ('a', 'w'))),
+uses AS (
+  SELECT d.classid, d.objid, d.refclassid, d.refobjid FROM pg_depend d
+  WHERE d.classid IN ('pg_rewrite'::regclass, 'pg_policy'::regclass, 'pg_attrdef'::regclass)),
+holder AS (
+  SELECT u.refclassid, u.refobjid, COALESCE(r.ev_class, pol.polrelid, ad.adrelid) AS rel FROM uses u
+  LEFT JOIN pg_rewrite r ON u.classid = 'pg_rewrite'::regclass AND r.oid = u.objid
+  LEFT JOIN pg_policy pol ON u.classid = 'pg_policy'::regclass AND pol.oid = u.objid
+  LEFT JOIN pg_attrdef ad ON u.classid = 'pg_attrdef'::regclass AND ad.oid = u.objid),
+tainted(rel) AS (
+  SELECT h.rel FROM holder h JOIN own ON h.refclassid = 'pg_proc'::regclass AND h.refobjid = own.oid
+  UNION SELECT h.rel FROM holder h JOIN tainted t ON h.refclassid = 'pg_class'::regclass AND h.refobjid = t.rel)
+SELECT 'f', proname FROM own
+UNION SELECT 'r', c.relname FROM pg_class c JOIN tainted t ON t.rel = c.oid
+UNION SELECT 'o', o.oprname FROM pg_operator o JOIN own ON own.oid = o.oprcode
+UNION SELECT 'c', count(*)::text FROM pg_cast c JOIN own ON own.oid = c.castfunc
+UNION SELECT 'd', count(*)::text FROM pg_constraint c JOIN pg_depend d ON d.classid = 'pg_constraint'::regclass AND d.objid = c.oid AND d.refclassid = 'pg_proc'::regclass JOIN own ON own.oid = d.refobjid WHERE c.contypid <> 0
+UNION SELECT 'v', current_setting('server_version_num')`
+
+// guardCalls holds the lexemes to the allow-list. plan says they are
+// Postgres' own deparsed plan rather than the person's statement.
+func guardCalls(toks []token, r reach, plan bool) string {
+	depth := 0
+	for _, t := range toks {
+		if t.kind != 'p' {
+			continue
+		}
+		switch t.text {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		}
+		if depth < 0 {
+			break
+		}
+	}
+	if depth != 0 && !plan {
+		// The statement is wrapped in a query of the console's: it closes
+		// every parenthesis it opens, and no more.
+		return "The statement's parentheses do not match."
+	}
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		next := func(k int) token {
+			if i+k < len(toks) {
+				return toks[i+k]
+			}
+			return token{}
+		}
+		prev := func(k int) token {
+			if i-k >= 0 {
+				return toks[i-k]
+			}
+			return token{}
+		}
+		switch {
+		case t.kind == 'p' && t.text == "::":
+			// A type: its name, the words it goes on with, its modifier.
+			j := i + 1
+			if j < len(toks) && (toks[j].kind == 'w' || toks[j].kind == 'q') {
+				j++
+				for j+1 < len(toks) && toks[j].kind == 'p' && toks[j].text == "." && (toks[j+1].kind == 'w' || toks[j+1].kind == 'q') {
+					j += 2
+				}
+				for j < len(toks) && toks[j].kind == 'w' && typeContinuations[toks[j].text] {
+					j++
+				}
+				if j < len(toks) && toks[j].kind == 'p' && toks[j].text == "(" {
+					j = skipParens(toks, j)
+				}
+			}
+			i = j - 1
+		case t.kind == 'o':
+			if r.operators[t.text] {
+				return "The operator " + t.text + " is this database's own, and is not run here."
+			}
+		case t.kind == 'p' && t.text == ")" && next(1).text == "." && next(1).kind == 'p' && !plan:
+			return "A field taken from an expression, (…).name, is not run here."
+		case t.kind == 'w' && t.text == "operator" && next(1).text == "(":
+			return "OPERATOR(…) is not run here."
+		case (t.kind == 'w' || t.kind == 'q') && next(1).kind == 'p' && next(1).text == "(":
+			if t.kind == 'w' && sqlKeywords[t.text] && !allowedFunctions[t.text] {
+				break
+			}
+			if t.kind == 'w' && prev(1).kind == 'w' && prev(1).text == "as" {
+				// `AS alias(column, …)`, or a type with its modifier.
+				break
+			}
+			if t.kind == 'w' && prev(1).kind == 'w' && (prev(1).text == "with" || prev(1).text == "recursive") {
+				break // a CTE's name and its columns
+			}
+			schema := ""
+			if prev(1).kind == 'p' && prev(1).text == "." {
+				schema = prev(2).text
+			}
+			name := t.text
+			switch {
+			case t.kind == 'q':
+				return fmt.Sprintf("The function %q is not one this route runs.", name)
+			case schema != "" && schema != "pg_catalog":
+				return "The function " + schema + "." + name + " is not one this route runs."
+			case !allowedFunctions[name] && !sqlKeywords[name]:
+				return "The function " + name + " is not one this route runs."
+			case r.functions[name] && schema == "":
+				return "This database has a function of its own named " + name + ", so the name is not run here."
+			}
+		case (t.kind == 'w' || t.kind == 'q') && refusedRelations[t.text]:
+			return t.text + " holds the roles' passwords or another server's, and is not read here."
+		case !plan && (t.kind == 'w' || t.kind == 'q') && r.relations[t.text]:
+			return t.text + " runs a function of this database's own when it is read, and is not read here."
+		case (t.kind == 'w' || t.kind == 'q') && prev(1).kind == 'p' && prev(1).text == "." && r.functions[t.text]:
+			// `t.f` is `f(t)` when f takes t's row.
+			return "This database has a function named " + t.text + ", which .name would call."
+		}
+	}
+	return ""
+}
+
+// skipParens returns the index after the parenthesis that closes the one at i.
+func skipParens(toks []token, i int) int {
+	depth := 0
+	for ; i < len(toks); i++ {
+		switch toks[i].text {
+		case "(":
+			depth++
+		case ")":
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return i
+}
+
+// planNames are the plan's fields that hold names, not expressions.
+var planNames = setOf("Node Type", "Strategy", "Partial Mode", "Parent Relationship", "Subplan Name",
+	"Relation Name", "Schema", "Alias", "Index Name", "Join Type", "Scan Direction", "Command", "Sort Method",
+	"Operation", "CTE Name", "Function Name", "Async Capable", "Inner Unique", "Single Copy",
+	"Sort Space Type", "Workers Planned", "Parallel Aware")
+
+// guardPlan holds Postgres' plan of the statement to the allow-list: every
+// expression it shows, every function a scan runs, and no foreign or custom
+// scan.
+func guardPlan(raw []byte, r reach) string {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return "Postgres' plan of the statement could not be read, so it is not run."
+	}
+	var walk func(v any) string
+	walk = func(v any) string {
+		switch v := v.(type) {
+		case map[string]any:
+			if node, _ := v["Node Type"].(string); node == "Foreign Scan" || node == "Custom Scan" {
+				return "A " + strings.ToLower(node) + " reaches outside this database, and is not run here."
+			}
+			if rel, _ := v["Relation Name"].(string); refusedRelations[rel] {
+				return rel + " holds the roles' passwords or another server's, and is not read here."
+			}
+			if fn, ok := v["Function Name"].(string); ok {
+				schema, _ := v["Schema"].(string)
+				if (schema != "" && schema != "pg_catalog") || !allowedFunctions[fn] || r.functions[fn] {
+					return "The function " + fn + " is not one this route runs."
+				}
+			}
+			for k, field := range v {
+				if planNames[k] {
+					continue
+				}
+				if msg := walk(field); msg != "" {
+					return msg
+				}
+			}
+		case []any:
+			for _, field := range v {
+				if msg := walk(field); msg != "" {
+					return msg
+				}
+			}
+		case string:
+			toks, err := lex(v)
+			if err != nil {
+				return "Postgres' plan of the statement could not be read, so it is not run."
+			}
+			return guardCalls(toks, r, true)
+		}
+		return ""
+	}
+	return walk(doc)
+}
+
+// wrapped is the statement as it runs: inside a query that stops at its row
+// ceiling, so Postgres stops rather than the console reading on. The line
+// breaks keep a closing line comment from swallowing the parenthesis.
+func wrapped(statement string) string {
+	s := strings.TrimRight(statement, " \t\r\n\f;")
+	return fmt.Sprintf("%s%s\n) AS kubetower_statement LIMIT %d", wrapHead, s, MaxResultRows+1)
+}
+
+// wrapHead opens the wrapping query; wrapOffset is its length in characters,
+// which Postgres counts an error's position from.
+const wrapHead = "SELECT * FROM (\n"
+
+var wrapOffset = len(wrapHead)

@@ -334,6 +334,9 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 		_ = conn.Close(context.Background())
 		return nil, err
 	}
+	// No message larger than an answer is read: a huge value is refused
+	// before the driver buffers it.
+	conn.Frontend().SetMaxBodyLen(MaxAnswer)
 	return &pgQuerier{conn: conn}, nil
 }
 
@@ -347,7 +350,10 @@ func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*p
 	}
 	cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database = host, port, c.user, c.password, c.database
 	cfg.TLSConfig, cfg.Fallbacks, cfg.ConnectTimeout = tlsConfig, nil, connectTimeout
-	cfg.RuntimeParams = map[string]string{"application_name": "kubetower", "default_transaction_read_only": "on", "TimeZone": "UTC"}
+	cfg.RuntimeParams = map[string]string{"application_name": "kubetower", "default_transaction_read_only": "on", "TimeZone": "UTC",
+		// A backslash in a string is a backslash, as the statement's guard
+		// reads it (guard.go).
+		"standard_conforming_strings": "on"}
 	cfg.OnNotice, cfg.OnNotification = nil, nil
 	return cfg, nil
 }
@@ -378,7 +384,7 @@ func (p *pgQuerier) query(ctx context.Context, sql string, args []string, each f
 	if stop != nil {
 		return stop
 	}
-	return err
+	return tooLarge(err)
 }
 
 func (p *pgQuerier) run(ctx context.Context, sql string, cols func([]column), each func([][]byte) error) (string, error) {
@@ -402,7 +408,21 @@ func (p *pgQuerier) run(ctx context.Context, sql string, cols func([]column), ea
 	if stop != nil {
 		return "", stop
 	}
-	return tag.String(), err
+	return tag.String(), tooLarge(err)
+}
+
+// errRowTooLarge is a row the protocol refused to read: larger than
+// MaxAnswer (SetMaxBodyLen above).
+var errRowTooLarge = errors.New("a row larger than an answer")
+
+// tooLarge names the driver's refusal of a message past SetMaxBodyLen. Only
+// pgconn is imported here, so it is told by its text; the live test of a
+// huge cell (guard_live_test.go) fails if the text changes.
+func tooLarge(err error) error {
+	if err != nil && strings.Contains(err.Error(), "invalid body length: expected at most") {
+		return fmt.Errorf("%w: %v", errRowTooLarge, err)
+	}
+	return err
 }
 
 func (p *pgQuerier) close() {
