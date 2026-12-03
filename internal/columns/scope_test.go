@@ -347,3 +347,66 @@ func TestAWriteRedirectedToTheSharedLayoutIsGuardedOnTheSharedKey(t *testing.T) 
 		}
 	})
 }
+
+// Every write addressed to a cluster's own layout that another tab took away
+// meanwhile lands on the shared layout, and does not bring the own one back:
+// Resize, Place, AddField and SetLabel each resolve the key themselves.
+func TestEveryWriteToAnOwnLayoutTakenAwayLandsOnTheSharedOne(t *testing.T) {
+	shared := func(store *Store) Layout {
+		return store.Arrangement("deployments", store.Own("deployments", deploymentTitles))
+	}
+	column := func(layout Layout, title string) Column {
+		for _, c := range layout.Columns {
+			if c.Title == title {
+				return c
+			}
+		}
+		return Column{}
+	}
+	for _, write := range []struct {
+		name   string
+		do     func(store *Store, key string) error
+		landed func(store *Store) bool
+	}{
+		{"Resize", func(store *Store, key string) error {
+			_, err := store.Resize(key, []Column{{Title: "Image", Width: 200}}, deploymentTitles)
+			return err
+		}, func(store *Store) bool { return column(shared(store), "Image").Width > 0 }},
+		{"Place", func(store *Store, key string) error {
+			_, err := store.Place(key, "Age", "Name", false, deploymentTitles)
+			return err
+		}, func(store *Store) bool {
+			layout := shared(store)
+			return len(layout.Columns) > 0 && layout.Columns[0].Title == "Age"
+		}},
+		{"AddField", func(store *Store, key string) error {
+			_, err := store.AddField(key, "value:.spec.replicas", "", deploymentTitles)
+			return err
+		}, func(store *Store) bool { return slices.Equal(store.Fields("deployments"), []string{"value:.spec.replicas"}) }},
+		{"SetLabel", func(store *Store, key string) error {
+			_, err := store.SetLabel(key, "Ready", "Up", deploymentTitles)
+			return err
+		}, func(store *Store) bool { return column(shared(store), "Ready").Label == "Up" }},
+	} {
+		t.Run(write.name, func(t *testing.T) {
+			dir := t.TempDir()
+			store := New(dir, t.Logf)
+			if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
+				t.Fatal(err)
+			}
+			key := store.Key("deployments", "prod")
+			if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := write.do(store, key); err != nil {
+				t.Fatalf("%s through the stale key = %v", write.name, err)
+			}
+			if store.OwnLayout("deployments", "prod") || New(dir, t.Logf).OwnLayout("deployments", "prod") {
+				t.Fatalf("%s brought the cluster's own layout back", write.name)
+			}
+			if !write.landed(store) {
+				t.Fatalf("%s did not reach the shared layout: %+v", write.name, shared(store))
+			}
+		})
+	}
+}
