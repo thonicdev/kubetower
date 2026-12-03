@@ -86,6 +86,10 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
         error={failure}
         onCancel={() => setHeld(undefined)}
         onApply={apply}
+        onRenew={() => {
+          setHeld(undefined);
+          start(held.on, held.choice);
+        }}
       />
     );
 

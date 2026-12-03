@@ -221,6 +221,10 @@ type debugRefusal struct {
 func (d *debugRefusal) Error() string { return d.message }
 
 func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wire, spec DebugSpec) {
+	// Counted from the start, so Close also waits for a session whose stop
+	// has not begun yet when its first wait runs out.
+	t.debugging.begin()
+	defer t.debugging.end()
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
@@ -372,17 +376,32 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 // no stdin and no terminal. Its own deadline, since the browser has gone and
 // nothing else would end it.
 //
-// A stop that fails is logged and left: the container then lives as long as
-// the shell the runtime kept, and no longer.
+// **A stop the person is refused is made as the console** (access.AsConsole):
+// the access re-check ends a session whose person lost `pods/exec`, and their
+// own stop is then refused too, while the runtime keeps the dropped exec's
+// shell, so the container would run on with its tools until the pod goes. The
+// console added it on their behalf, and ending it grants them nothing. The
+// record says so: the console's act, on the person's behalf.
+//
+// A stop that still fails is in the audit as failed or refused, and logged:
+// the container then lives as long as the shell the runtime kept.
 func (t *Terminal) stopDebug(ctx context.Context, d debugTarget, container string, life debugLife) {
-	t.stopping.Add(1)
-	defer t.stopping.Add(-1)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), debugStopTimeout)
 	defer cancel()
-	_, err := t.opts.Access.Perform(ctx, d.cluster, execAttributes(d.namespace, d.pod),
-		func(ctx context.Context) error {
-			return t.runCommand(ctx, d.cluster, d.namespace, d.pod, container, life.stop())
-		})
+	stop := func(ctx context.Context) error {
+		_, err := t.opts.Access.Perform(ctx, d.cluster, execAttributes(d.namespace, d.pod),
+			func(ctx context.Context) error {
+				return t.runCommand(ctx, d.cluster, d.namespace, d.pod, container, life.stop())
+			})
+		return err
+	}
+	err := stop(ctx)
+	var refused *access.Refused
+	if errors.As(err, &refused) {
+		t.logf("%s", identity.Line(ctx, "debug container %s on %q %s/%s: the stop is refused to the person, made as the console",
+			container, d.cluster, d.namespace, d.pod))
+		err = stop(access.AsConsole(ctx))
+	}
 	if err != nil {
 		t.logf("%s", identity.Line(ctx, "CANNOT STOP debug container %s on %q %s/%s: %v - it ends when its shell does",
 			container, d.cluster, d.namespace, d.pod, err))

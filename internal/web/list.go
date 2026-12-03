@@ -208,7 +208,7 @@ func (s *Server) computeUsage(ctx context.Context, cluster, namespace string,
 	// them. `From` says which backend measured them.
 	usage := make(map[string]resources.Usage, len(live))
 	for key, u := range live {
-		usage[key] = resources.Usage{CPUMillicores: u.CPUMillicores, MemoryBytes: u.MemoryBytes, From: u.From}
+		usage[key] = resources.Usage{CPUMillicores: u.CPUMillicores, MemoryBytes: u.MemoryBytes, From: u.From, MemoryFrom: u.MemoryFrom}
 	}
 	return usage, nil
 }

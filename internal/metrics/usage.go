@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"regexp"
 	"strings"
 
@@ -30,7 +31,21 @@ type Usage struct {
 	// From is KindMetricsServer or KindPrometheus, which do not measure quite
 	// the same thing.
 	From string `json:"from"`
+	// MemoryFrom says, for a node, what MemoryBytes is: MemoryFromMetricsServer,
+	// MemoryFromNodeExporter (the node's own figure) or MemoryFromContainers
+	// (the sum of its containers' working set, a floor). Empty for a pod.
+	MemoryFrom string `json:"memoryFrom,omitempty"`
 }
+
+// What a node's memory was read from, in order of preference (#256).
+const (
+	MemoryFromMetricsServer = "metrics-server"
+	MemoryFromNodeExporter  = "node-exporter"
+	MemoryFromContainers    = "containers"
+	// MemoryFromContainersPromError is the containers' sum where Prometheus
+	// failed a node-exporter query: the node may well have an exporter.
+	MemoryFromContainersPromError = "containers-prometheus-error"
+)
 
 // ErrNoMetrics is the answer to "what is this using?" on a cluster that has no
 // metrics backend installed. It is an absence, not a failure: test for it with
@@ -97,8 +112,254 @@ func (m *Metrics) PodUsage(ctx context.Context, name, namespace string) (map[str
 }
 
 // NodeUsage reports what every node is using.
+//
+// A node's memory is metrics-server's where it answers. Otherwise, through
+// Prometheus, it is node-exporter's MemTotal - MemAvailable where node-exporter
+// covers the node - what the node has in use, the kubelet, the runtime and the
+// system included - and the sum of its containers' working set only where it
+// does not, a floor (#256). MemoryFrom says which. Only nodes the containers
+// have a row for are answered: one cadvisor says nothing of would read 0m.
 func (m *Metrics) NodeUsage(ctx context.Context, name string) (map[string]Usage, error) {
-	return m.usage(ctx, name, metricsAPIPath+"/nodes", "", nodeKinded)
+	usage, err := m.usage(ctx, name, metricsAPIPath+"/nodes", "", nodeKinded)
+	if err != nil {
+		return nil, err
+	}
+	prom := false
+	for key, u := range usage {
+		if u.From == KindPrometheus {
+			prom = true
+			u.MemoryFrom = MemoryFromContainers
+		} else {
+			u.MemoryFrom = MemoryFromMetricsServer
+		}
+		usage[key] = u
+	}
+	if !prom {
+		return usage, nil
+	}
+	resolved, _ := m.clusters.Resolve(name)
+	exporter, complete, err := m.nodeExporterMemory(ctx, resolved, usage)
+	for node, bytes := range exporter {
+		u := usage[node]
+		u.MemoryBytes, u.MemoryFrom = bytes, MemoryFromNodeExporter
+		usage[node] = u
+	}
+	if err != nil || !complete {
+		// The containers' sum stands where no exporter was joined, and says
+		// that Prometheus failed rather than that no exporter is there: a list
+		// refreshing every few seconds would log the same line each time.
+		for node, u := range usage {
+			if u.MemoryFrom == MemoryFromContainers {
+				u.MemoryFrom = MemoryFromContainersPromError
+				usage[node] = u
+			}
+		}
+	}
+	return usage, nil
+}
+
+// The node-exporter queries (#256). Each is averaged by instance, so two
+// scrapes of one exporter (two Prometheus jobs over it) count once. A node
+// without MemAvailable (an old kernel, a filtered exporter) has no series in
+// the first, and keeps its containers' sum rather than a figure of 100 %.
+const (
+	queryExporterMemory = `avg by (instance) (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes)`
+	queryExporterNames  = `max by (instance, nodename) (node_uname_info)`
+	// kube-state-metrics' node addresses: the join for an exporter whose
+	// node_uname_info is not scraped. Read from Prometheus rather than the
+	// cluster, which would be a read outside the person's review.
+	queryNodeAddresses = `max by (node, internal_ip) (kube_node_info)`
+)
+
+// nodeExporterMemory is node-exporter's memory in use per node, keyed by the
+// node's name, for the nodes known (the containers' rows). An instance is a
+// node by node_uname_info's nodename, or else by its host - the instance
+// without its port. Either is a node when it is a known node's name, its short
+// name where exactly one of the two is a bare name (`node-a` and
+// `node-a.zone1.example`, never two FQDNs), or by kube_node_info its internal
+// address. A name wins over an address; an address or a short name two nodes
+// claim names neither, whether or not both nodes are known. Where several instances are one node, the
+// largest figure is kept, whatever order Prometheus answered in. An instance
+// that is no known node is left out.
+//
+// complete is false when a join query failed: the nodes it would have named
+// keep their containers' sum for a Prometheus error, not for no exporter.
+func (m *Metrics) nodeExporterMemory(ctx context.Context, name string, known map[string]Usage) (map[string]int64, bool, error) {
+	session, release, err := m.acquire(ctx, name)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	memory, err := session.Query(ctx, queryExporterMemory)
+	if err != nil {
+		return nil, false, err
+	}
+	used, err := seriesBy(memory, "instance")
+	if err != nil {
+		return nil, false, err
+	}
+	if len(used) == 0 {
+		return nil, true, nil
+	}
+	complete := true
+	named := map[string]string{}
+	if parsed, err := seriesOf(session.Query(ctx, queryExporterNames)); err == nil {
+		for _, series := range parsed {
+			if i, n := series.Metric["instance"], series.Metric["nodename"]; i != "" && n != "" {
+				named[i] = n
+			}
+		}
+	} else {
+		complete = false
+	}
+	join := nodeJoin{names: map[string]string{}, addresses: map[string]string{}}
+	for node := range known {
+		join.names[node] = node
+	}
+	join.shortNames(known)
+	if parsed, err := seriesOf(session.Query(ctx, queryNodeAddresses)); err == nil {
+		for _, series := range parsed {
+			// Every node's claim, a node with no row included: an address
+			// two nodes share names neither (node).
+			join.address(series.Metric["internal_ip"], series.Metric["node"])
+		}
+	} else {
+		complete = false
+	}
+	out := map[string]int64{}
+	for instance, value := range used {
+		node := join.node(named[instance])
+		if node == "" {
+			node = join.node(instanceHost(instance))
+		}
+		if node == "" {
+			continue
+		}
+		// Strictly more than nothing: a figure of 0 or less is no figure.
+		if bytes := int64(value); bytes > out[node] {
+			out[node] = bytes
+		}
+	}
+	return out, complete, nil
+}
+
+// nodeJoin names a node from what an exporter is known by.
+type nodeJoin struct {
+	// names is a known node's name, and its short name where no other node
+	// shares it, to the node.
+	names map[string]string
+	// addresses is an address to the node claiming it, known or not, or ""
+	// where two nodes claim it.
+	addresses map[string]string
+}
+
+// shortNames adds each node's first DNS label, for an exporter that calls an
+// FQDN node by it; one two nodes share names neither, and a node's own name
+// is never shadowed.
+func (j nodeJoin) shortNames(known map[string]Usage) {
+	claims := map[string][]string{}
+	for node := range known {
+		if short := shortName(node); short != "" {
+			claims[short] = append(claims[short], node)
+		}
+	}
+	for short, nodes := range claims {
+		if _, taken := j.names[short]; !taken && len(nodes) == 1 {
+			j.names[short] = nodes[0]
+		}
+	}
+}
+
+// address records that node has ip.
+func (j nodeJoin) address(ip, node string) {
+	if ip == "" {
+		return
+	}
+	if was, ok := j.addresses[ip]; ok && was != node {
+		j.addresses[ip] = ""
+		return
+	}
+	j.addresses[ip] = node
+}
+
+// node is the known node key names, "" for none: by name first, then by
+// address, then by short name where one side only is a bare name.
+func (j nodeJoin) node(key string) string {
+	if key == "" {
+		return ""
+	}
+	// A bare key against an FQDN node is in names (shortNames).
+	if node := j.names[key]; node != "" {
+		return node
+	}
+	if node := j.addresses[key]; node != "" && j.names[node] == node {
+		return node
+	}
+	// An FQDN key against a bare node name: only a node whose own name is
+	// that short name, never another FQDN that shares it.
+	if short := shortName(key); short != "" && j.names[short] == short {
+		return short
+	}
+	return ""
+}
+
+// shortName is a host name's first DNS label, "" for an address or a name
+// with no dot.
+func shortName(host string) string {
+	if net.ParseIP(host) != nil {
+		return ""
+	}
+	short, _, ok := strings.Cut(host, ".")
+	if !ok || short == "" {
+		return ""
+	}
+	return short
+}
+
+// seriesOf reads an instant query's series, a failed query or an answer that
+// is not a success being an error.
+func seriesOf(raw []byte, err error) ([]promSample, error) {
+	if err != nil {
+		return nil, err
+	}
+	var parsed promSeries
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, err
+	}
+	if parsed.Status != "success" {
+		return nil, fmt.Errorf("Prometheus rejected the query: %s", parsed.Error)
+	}
+	return parsed.Data.Result, nil
+}
+
+// instanceHost is an instance label without its port: `10.0.1.2:9100` and
+// `[fd00::2]:9100` give the address, a bare host stays as it is.
+func instanceHost(instance string) string {
+	if host, _, err := net.SplitHostPort(instance); err == nil {
+		return host
+	}
+	return instance
+}
+
+// seriesBy reads an instant query's answer as one value per label value.
+func seriesBy(raw []byte, label string) (map[string]float64, error) {
+	var parsed promSeries
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("Prometheus answered with something unreadable: %w", err)
+	}
+	if parsed.Status != "success" {
+		return nil, fmt.Errorf("Prometheus rejected the query: %s", parsed.Error)
+	}
+	out := map[string]float64{}
+	for _, series := range parsed.Data.Result {
+		key := series.Metric[label]
+		value, ok := sampleValue(series.Value)
+		if key == "" || !ok {
+			continue
+		}
+		out[key] = value
+	}
+	return out, nil
 }
 
 // kinded is what differs between the pod and node cases, so the flow
@@ -327,11 +588,14 @@ type promSeries struct {
 	Status string `json:"status"`
 	Error  string `json:"error"`
 	Data   struct {
-		Result []struct {
-			Metric map[string]string `json:"metric"`
-			Value  []any             `json:"value"`
-		} `json:"result"`
+		Result []promSample `json:"result"`
 	} `json:"data"`
+}
+
+// promSample is one series of an instant query's answer.
+type promSample struct {
+	Metric map[string]string `json:"metric"`
+	Value  []any             `json:"value"`
 }
 
 func collectSeries(raw []byte, namespace string, kind kinded, into map[string]Usage, set func(*Usage, float64)) error {
