@@ -199,7 +199,7 @@ func (a *API) setColumnSize(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "width is between 16 and 4096 pixels, or null for automatic")
 		return
 	}
-	wrote(w, a.deps.Prefs.SetColumnWidth(ScopedKind(body.Kind, body.Cluster), body.Column, body.Width))
+	wrote(w, a.deps.Prefs.SetColumnWidth(body.Kind, body.Column, body.Width))
 }
 
 // setColumnPlace takes the same two arms as setRailMove, refusing both and
@@ -220,7 +220,7 @@ func (a *API) setColumnPlace(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		wrote(w, a.deps.Prefs.SetColumnPlace(ScopedKind(body.Kind, body.Cluster), body.Column, *body.Target, after))
+		wrote(w, a.deps.Prefs.SetColumnPlace(body.Kind, body.Column, *body.Target, after))
 		return
 	}
 	// `edge` names a side of `target`, so with no target it is refused rather
@@ -233,7 +233,7 @@ func (a *API) setColumnPlace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "order is between 0 and 999")
 		return
 	}
-	wrote(w, a.deps.Prefs.SetColumnOrder(ScopedKind(body.Kind, body.Cluster), body.Column, *body.Order))
+	wrote(w, a.deps.Prefs.SetColumnOrder(body.Kind, body.Column, *body.Order))
 }
 
 // setColumnShow writes one column's visibility; the decoder refuses a second
@@ -245,7 +245,7 @@ func (a *API) setColumnShow(w http.ResponseWriter, r *http.Request) {
 		!a.prefsOrMissing(w) {
 		return
 	}
-	wrote(w, a.deps.Prefs.SetColumnVisible(ScopedKind(body.Kind, body.Cluster), body.Column, *body.Visible))
+	wrote(w, a.deps.Prefs.SetColumnVisible(body.Kind, body.Column, *body.Visible))
 }
 
 // setColumnDensity is the one preference write whose subject is the console
@@ -301,7 +301,7 @@ func (a *API) resetColumns(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "scope is all, widths, order or hidden")
 		return
 	}
-	wrote(w, a.deps.Prefs.ResetColumns(ScopedKind(body.Kind, body.Cluster), scope))
+	wrote(w, a.deps.Prefs.ResetColumns(body.Kind, scope))
 }
 
 // addColumnField keeps one custom column (#232). The field is checked by the
@@ -320,7 +320,7 @@ func (a *API) addColumnField(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "field is at most 512 characters and label at most 64")
 		return
 	}
-	wrote(w, a.deps.Prefs.AddColumnField(ScopedKind(body.Kind, body.Cluster), body.Field, label))
+	wrote(w, a.deps.Prefs.AddColumnField(body.Kind, body.Field, label))
 }
 
 // removeColumnField forgets one custom column.
@@ -330,7 +330,7 @@ func (a *API) removeColumnField(w http.ResponseWriter, r *http.Request) {
 		!a.prefsOrMissing(w) {
 		return
 	}
-	wrote(w, a.deps.Prefs.RemoveColumnField(ScopedKind(body.Kind, body.Cluster), body.Column))
+	wrote(w, a.deps.Prefs.RemoveColumnField(body.Kind, body.Column))
 }
 
 // setColumnLabel renames one column, or gives it its own heading back with "".
@@ -345,7 +345,7 @@ func (a *API) setColumnLabel(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "label is at most 64 characters")
 		return
 	}
-	wrote(w, a.deps.Prefs.SetColumnLabel(ScopedKind(body.Kind, body.Cluster), body.Column, *body.Label))
+	wrote(w, a.deps.Prefs.SetColumnLabel(body.Kind, body.Column, *body.Label))
 }
 
 // --- The kinds column, per person -----------------------
@@ -405,28 +405,6 @@ func (a *API) setKindPreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, kept.normalised())
-}
-
-// ScopedKind is the kind a column write names, with the cluster it was made on
-// when there is one: `kind@cluster`. The store files that cluster's own layout
-// under it when the cluster keeps one, and reads it as the shared kind when it
-// does not. A kind never holds `@`, so the first one splits it.
-func ScopedKind(kind string, cluster *string) string {
-	if cluster == nil || *cluster == "" {
-		return kind
-	}
-	return kind + "@" + *cluster
-}
-
-// setColumnScope gives one cluster its own layout of a kind, or takes it away.
-func (a *API) setColumnScope(w http.ResponseWriter, r *http.Request) {
-	var body ColumnScopeWrite
-	if !decode(w, r, maxBody, &body) ||
-		!requireAll(w, "kind", body.Kind, "cluster", body.Cluster, "own", body.Own) ||
-		!a.prefsOrMissing(w) {
-		return
-	}
-	wrote(w, a.deps.Prefs.SetColumnScope(body.Kind, body.Cluster, *body.Own))
 }
 
 // exportColumns answers every column layout as a file to save.

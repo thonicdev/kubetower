@@ -86,7 +86,12 @@ type sqlSession struct {
 	q        querier
 	tunnel   extension.Tunnel
 	database string
+	// role is the user the session signed in as: a role name, never a
+	// password.
+	role     string
 	verified bool
+	// declared are the databases the cluster's Database resources name.
+	declared []string
 }
 
 func (s *sqlSession) close() {
@@ -116,7 +121,7 @@ type credential struct {
 // reaches the connection's startup message, never a statement, and Postgres
 // itself checks the user may connect to it.
 func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, name, database string) (*sqlSession, bool) {
-	_, crd, ok := resolveClusters(w, r, h, cluster)
+	k, crd, ok := resolveClusters(w, r, h, cluster)
 	if !ok {
 		return nil, false
 	}
@@ -127,6 +132,18 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	secret, bootDatabase := bootstrapped(c.Object)
 	if secret == "" {
 		secret = name + "-app"
+	}
+	// A database a Database resource declares is read as its owner, through
+	// the Secret its role names (roles.go). Where neither the page nor the
+	// bootstrap names the database, it is known only once the bootstrap's
+	// Secret is read, and its owner is looked up then.
+	decl := readDeclared(r, h, cluster, k, namespace, name, c)
+	target := database
+	if target == "" {
+		target = bootDatabase
+	}
+	if owned := decl.secretFor(target); owned != "" {
+		secret = owned
 	}
 	// The tunnel first, as Redis does: a refusal (a read-only cluster, a
 	// port-forward the person may not open) answers before any Secret is
@@ -147,7 +164,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		writeProblem(w, http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+namespace+"/"+name+"-rw could be opened.", err)
 		return nil, false
 	}
-	s := &sqlSession{tunnel: tunnel}
+	s := &sqlSession{tunnel: tunnel, declared: decl.databases}
 	// The password goes only to a pod this cluster's own.
 	if !tunnel.PodKnown || !isInstance(r, h, cluster, namespace, name, tunnel.Pod) {
 		s.close()
@@ -167,7 +184,17 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	case cred.database == "":
 		cred.database = "app"
 	}
-	s.database = cred.database
+	if target == "" {
+		if owned := decl.secretFor(cred.database); owned != "" && owned != secret {
+			db := cred.database
+			if cred, ok = readCredential(w, r, h, cluster, namespace, owned); !ok {
+				s.close()
+				return nil, false
+			}
+			cred.database = db
+		}
+	}
+	s.database, s.role = cred.database, cred.user
 
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: name + "-rw." + namespace + ".svc"}
 	if pem, err := h.Reveal(r, cluster, namespace, name+"-ca", "ca.crt"); err == nil {

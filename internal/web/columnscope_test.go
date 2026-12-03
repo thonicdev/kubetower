@@ -40,61 +40,28 @@ func listDeployments(t *testing.T, server *Server) api.ListPage {
 	return page
 }
 
-// A cluster's own layout is what its lists draw, a write made on it changes
-// that layout only, and its reset of everything gives it the shared layout
-// back (#283).
-func TestAClustersOwnLayoutIsWhatItsListsDrawAndItsResetFallsBack(t *testing.T) {
+// A write is the one layout every cluster's list draws, and the preferences
+// read carries no per-cluster layout.
+func TestAColumnWriteIsTheLayoutEveryClusterDraws(t *testing.T) {
 	server, _ := recordedServer(t)
 	prefs := apiPrefs{server}
-	on := "prod"
-	scoped := api.ScopedKind("deployments", &on)
-
-	if err := prefs.SetColumnScope("deployments", "prod", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := prefs.SetColumnVisible(scoped, imageKey(t), false); err != nil {
+	if err := prefs.SetColumnVisible("deployments", imageKey(t), false); err != nil {
 		t.Fatal(err)
 	}
 	if columnVisible(t, listDeployments(t, server), "Image") {
-		t.Fatal("the cluster's own layout hides Image and its list draws it")
-	}
-	if server.columns.Kinds() != nil && len(server.columns.Kinds()) != 0 {
-		t.Fatalf("a write on the cluster's own layout reached the shared one: %v", server.columns.Kinds())
-	}
-	answer := apiPrefs{server}.Preferences()
-	if _, ok := answer.Columns.Clusters["prod"]["deployments"]; !ok {
-		t.Fatalf("the preferences read does not carry the cluster's layout: %+v", answer.Columns.Clusters)
-	}
-
-	if err := prefs.ResetColumns(scoped, "all"); err != nil {
-		t.Fatal(err)
-	}
-	if server.columns.OwnLayout("deployments", "prod") {
-		t.Fatal("a reset of everything kept the cluster's own layout")
-	}
-	if !columnVisible(t, listDeployments(t, server), "Image") {
-		t.Fatal("after the reset the list does not draw the shared layout")
-	}
-}
-
-// A write naming a cluster that keeps no layout of its own writes the shared
-// one; a cluster this console does not serve is refused.
-func TestAWriteOnAClusterWithoutItsOwnLayoutIsTheSharedOne(t *testing.T) {
-	server, _ := recordedServer(t)
-	prefs := apiPrefs{server}
-	on := "prod"
-	if err := prefs.SetColumnVisible(api.ScopedKind("deployments", &on), imageKey(t), false); err != nil {
-		t.Fatal(err)
+		t.Fatal("the layout hides Image and the list draws it")
 	}
 	if got := server.columns.Kinds(); len(got) != 1 || got[0] != "deployments" {
 		t.Fatalf("the shared layouts are %v", got)
 	}
-	nowhere := "nowhere"
-	if err := prefs.SetColumnVisible(api.ScopedKind("deployments", &nowhere), imageKey(t), false); !errors.Is(err, api.ErrInvalid) {
-		t.Fatalf("a write on an unknown cluster: %v", err)
+	if err := prefs.ResetColumns("deployments", "all"); err != nil {
+		t.Fatal(err)
 	}
-	if err := prefs.SetColumnScope("deployments", "nowhere", true); !errors.Is(err, api.ErrInvalid) {
-		t.Fatalf("an own layout for an unknown cluster: %v", err)
+	if !columnVisible(t, listDeployments(t, server), "Image") {
+		t.Fatal("after the reset the list hides Image")
+	}
+	if err := prefs.SetColumnVisible("deployments@prod", imageKey(t), false); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("a kind naming a cluster: %v, want refused", err)
 	}
 }
 

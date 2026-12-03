@@ -131,8 +131,6 @@ export function ClusterView({
         <Members members={d.members} note={d.diskNote} compact={compact} />
       </section>
 
-      {compact || d.commands.length === 0 ? null : <Commands commands={d.commands} />}
-
       {compact ? null : <Database cluster={cluster} namespace={s.namespace} name={s.name} />}
 
       <div className={compact ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-2'}>
@@ -255,6 +253,7 @@ export function ClusterView({
           </ul>
         </section>
       )}
+      {compact || d.commands.length === 0 ? null : <Commands commands={d.commands} />}
       {compact ? (
         <Link className="text-xs text-accent hover:underline" to={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}/clusters/${encodeURIComponent(s.namespace)}/${encodeURIComponent(s.name)}`}>
           Open the cluster&apos;s page

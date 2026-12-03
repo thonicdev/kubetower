@@ -348,7 +348,7 @@ describe('custom columns on Deployments', () => {
       '/api/preferences/columns/add',
       '/api/preferences/columns/add',
     ]);
-    expect(console.posts[1]?.body).toEqual({ kind: 'deployments', field: PULL, label: 'Pull policy', cluster: 'prod' });
+    expect(console.posts[1]?.body).toEqual({ kind: 'deployments', field: PULL, label: 'Pull policy' });
 
     // A reload: a fresh tree and a fresh cache. The first read already asks
     // for the three, because the list waits for the preferences.
@@ -481,7 +481,7 @@ describe('an extension’s column on Deployments', () => {
     await waitFor(() => {
       expect(console.posts.at(-1)).toEqual({
         url: '/api/preferences/columns/label',
-        body: { kind: 'deployments', column: 'x.events.warnings', label: 'Warnings', cluster: 'prod' },
+        body: { kind: 'deployments', column: 'x.events.warnings', label: 'Warnings' },
       });
     });
     await waitFor(() => {
@@ -492,7 +492,7 @@ describe('an extension’s column on Deployments', () => {
     });
     fireEvent.click(back);
     await waitFor(() => {
-      expect(console.posts.at(-1)?.body).toEqual({ kind: 'deployments', column: 'x.events.warnings', label: '', cluster: 'prod' });
+      expect(console.posts.at(-1)?.body).toEqual({ kind: 'deployments', column: 'x.events.warnings', label: '' });
     });
     await waitFor(() => {
       expect(headings()).toContain('Events');

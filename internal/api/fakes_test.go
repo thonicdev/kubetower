@@ -468,7 +468,6 @@ func (fakePrefs) ResetColumns(string, string) error                 { return nil
 func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
 func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
 func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
-func (fakePrefs) SetColumnScope(string, string, bool) error         { return nil }
 func (fakePrefs) ExportColumns() ([]byte, error) {
 	return []byte(`{"format":"kubetower.columns/v1","kinds":{"deployments":{"hidden":["Image"]}}}`), nil
 }

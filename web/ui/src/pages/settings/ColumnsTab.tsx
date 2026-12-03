@@ -7,7 +7,6 @@ import {
   importColumns,
   queryKeys,
   resetColumns,
-  setColumnScope,
   useClusters,
   usePreferences,
   type ColumnImport,
@@ -19,14 +18,13 @@ import { Dialog } from '../../components/Dialog';
 import { KeyLayer } from '../../keyboard/layers';
 
 /**
- * Settings › Columns (#283): every kind whose columns were changed, shared by
- * every cluster or kept by one cluster for itself, with a way to its list, a
- * reset, and the whole set saved to a file or read back from one.
+ * Settings › Columns (#283): every kind whose columns were changed, one layout
+ * for every cluster, with a way to its list, a reset, and the whole set saved
+ * to a file or read back from one.
  *
- * **Reset here is the list's Reset.** A shared layout forgets its widths, order,
- * hidden columns and headings, as the `⋯` menu's Reset does; a cluster's own
- * layout is taken away, and that cluster reads the shared one again. Nothing
- * is ever written to a cluster: these are the console's own preferences.
+ * **Reset here is the list's Reset**: the kind forgets its widths, order,
+ * hidden columns and headings, as the `⋯` menu's Reset does. Nothing is ever
+ * written to a cluster: these are the console's own preferences.
  *
  * **An import says what it changes before it does.** The file is read by the
  * console first, with nothing written, and the dialog lists each layout it
@@ -35,8 +33,6 @@ import { KeyLayer } from '../../keyboard/layers';
  */
 interface Row {
   kind: string;
-  /** The cluster that keeps this layout for itself; absent for the shared one. */
-  cluster?: string;
   columns: KindColumns;
 }
 
@@ -53,7 +49,6 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
     ]);
 
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
-  const labelOf = (name: string): string => listed.find((one) => one.name === name)?.label ?? name;
   // Where Edit opens a shared layout's list: the cluster Settings was opened
   // for, else the first one.
   const target = cluster ?? listed[0]?.name;
@@ -61,15 +56,11 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
   const columns = preferences.data?.columns;
   const rows: Row[] = [];
   for (const [kind, kept] of Object.entries(columns?.kinds ?? {})) rows.push({ kind, columns: kept });
-  for (const [own, kinds] of Object.entries(columns?.clusters ?? {})) {
-    for (const [kind, kept] of Object.entries(kinds)) rows.push({ kind, cluster: own, columns: kept });
-  }
-  rows.sort((a, b) => a.kind.localeCompare(b.kind) || (a.cluster ?? '').localeCompare(b.cluster ?? ''));
+  rows.sort((a, b) => a.kind.localeCompare(b.kind));
 
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const reset = useMutation({
-    mutationFn: (row: Row) =>
-      row.cluster === undefined ? resetColumns(row.kind) : setColumnScope(row.kind, row.cluster, false),
+    mutationFn: (row: Row) => resetColumns(row.kind),
     onMutate: () => {
       setFailed(undefined);
     },
@@ -118,7 +109,7 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
           type="button"
           className={btnSecondary}
           disabled={exported.isPending}
-          title="Save every kind's columns, shared and per cluster, to a file"
+          title="Save every kind's columns to a file"
           onClick={() => {
             setFailed(undefined);
             exported.mutate();
@@ -166,27 +157,24 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel-2">
           {rows.map((row) => {
-            const on = row.cluster ?? target;
-            const busy = reset.isPending && reset.variables.kind === row.kind && reset.variables.cluster === row.cluster;
+            const busy = reset.isPending && reset.variables.kind === row.kind;
             return (
               <li
-                key={`${row.kind}\u0000${row.cluster ?? ''}`}
+                key={row.kind}
                 data-columns-kind={row.kind}
-                data-columns-cluster={row.cluster ?? ''}
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
               >
-                {/* Its own line on a phone, so the badge and the counts never
-                    cut the kind's name. */}
+                {/* Its own line on a phone, so the counts never cut the kind's
+                    name. */}
                 <span className="min-w-0 basis-full truncate font-mono text-sm sm:flex-1 sm:basis-auto" title={row.kind}>
                   {row.kind}
                 </span>
-                <ScopeBadge cluster={row.cluster} label={row.cluster === undefined ? undefined : labelOf(row.cluster)} />
                 <Summary columns={row.columns} />
                 <span className="flex gap-2">
-                  {on === undefined ? null : (
+                  {target === undefined ? null : (
                     <Link
-                      to={`${clusterPath(on)}/${encodeURIComponent(row.kind)}`}
-                      title={`Open the ${row.kind} list${row.cluster === undefined ? '' : ` on ${labelOf(row.cluster)}`}`}
+                      to={`${clusterPath(target)}/${encodeURIComponent(row.kind)}`}
+                      title={`Open the ${row.kind} list`}
                       className={btnSecondary}
                     >
                       Edit
@@ -197,11 +185,7 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
                     className={btnSecondary}
                     disabled={busy}
                     aria-busy={busy}
-                    title={
-                      row.cluster === undefined
-                        ? 'Forget the widths, order, hidden columns and headings of this kind'
-                        : `Forget ${labelOf(row.cluster)}'s own columns; it uses the shared ones again`
-                    }
+                    title="Forget the widths, order, hidden columns and headings of this kind"
                     onClick={() => {
                       reset.mutate(row);
                     }}
@@ -218,7 +202,6 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
       {preview === undefined ? null : (
         <ImportPreview
           preview={preview.answer}
-          labelOf={labelOf}
           applying={apply.isPending}
           failed={apply.error?.message}
           onApply={() => {
@@ -230,23 +213,6 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
         />
       )}
     </section>
-  );
-}
-
-/** Whose layout a row is: every cluster's, or one cluster's own. */
-function ScopeBadge({ cluster, label }: { cluster?: string | undefined; label?: string | undefined }): ReactNode {
-  return cluster === undefined ? (
-    <span data-scope="shared" className="rounded-full border border-line px-2 py-0.5 text-2xs text-muted">
-      All clusters
-    </span>
-  ) : (
-    <span
-      data-scope="cluster"
-      title={cluster}
-      className="max-w-48 truncate rounded-full border border-accent px-2 py-0.5 text-2xs text-fg"
-    >
-      {label ?? cluster} only
-    </span>
   );
 }
 
@@ -274,14 +240,12 @@ const WHAT: Readonly<Record<string, string>> = {
 /** What an import will change, before it does. */
 function ImportPreview({
   preview,
-  labelOf,
   applying,
   failed,
   onApply,
   onClose,
 }: {
   preview: ColumnImport;
-  labelOf: (cluster: string) => string;
   applying: boolean;
   failed: string | undefined;
   onApply: () => void;
@@ -293,7 +257,7 @@ function ImportPreview({
       <ul aria-label="What the file changes" className="flex max-h-80 flex-col gap-1 overflow-y-auto text-sm">
         {preview.changes.map((change) => (
           <li
-            key={`${change.what}\u0000${change.kind}\u0000${change.cluster ?? ''}`}
+            key={`${change.what}\u0000${change.kind}`}
             data-change={change.what}
             className="flex flex-wrap items-center gap-2"
           >
@@ -302,15 +266,9 @@ function ImportPreview({
               // The row height has no kind: one setting for every table.
               <span className="min-w-0 flex-1">Row height</span>
             ) : (
-              <>
-                <span className="min-w-0 flex-1 truncate font-mono" title={change.kind}>
-                  {change.kind}
-                </span>
-                <ScopeBadge
-                  cluster={change.cluster}
-                  label={change.cluster === undefined ? undefined : labelOf(change.cluster)}
-                />
-              </>
+              <span className="min-w-0 flex-1 truncate font-mono" title={change.kind}>
+                {change.kind}
+              </span>
             )}
           </li>
         ))}

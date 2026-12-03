@@ -3,6 +3,8 @@ package columns
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,91 +22,14 @@ func hiddenIn(layout Layout) []string {
 	return out
 }
 
-// A cluster's own layout starts as the shared one, takes that cluster's
-// writes, leaves the shared layout and every other cluster alone, survives a
-// restart, and once dropped gives the cluster the shared layout back.
-func TestAClusterKeepsItsOwnLayoutAndFallsBackToTheSharedOne(t *testing.T) {
-	dir := t.TempDir()
-	store := New(dir, t.Logf)
-	if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetOwnLayout("deployments", "admin@prod", true); err != nil {
-		t.Fatal(err)
-	}
-	key := store.Key("deployments", "admin@prod")
-	if key != ClusterKey("deployments", "admin@prod") || !store.OwnLayout("deployments", "admin@prod") {
-		t.Fatalf("the cluster's writes go to %q", key)
-	}
-	if got := hiddenIn(store.Arrangement(key, deploymentTitles)); !slices.Equal(got, []string{"Image"}) {
-		t.Fatalf("the cluster's layout did not start as the shared one: hidden %v", got)
-	}
-	// A write on that cluster changes its layout only.
-	if _, err := store.SetVisible(key, "Ready", false, false, deploymentTitles); err != nil {
-		t.Fatal(err)
-	}
-	if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Image"}) {
-		t.Fatalf("the shared layout changed: hidden %v", got)
-	}
-	if other := store.Key("deployments", "staging"); other != "deployments" {
-		t.Fatalf("another cluster reads %q", other)
-	}
-
-	// A restart keeps it, and Kinds lists the shared layout alone.
-	store = New(dir, t.Logf)
-	if got := hiddenIn(store.Arrangement(store.Key("deployments", "admin@prod"), deploymentTitles)); !slices.Equal(got, []string{"Ready", "Image"}) {
-		t.Fatalf("after a restart the cluster's layout hides %v", got)
-	}
-	if kinds := store.Kinds(); !slices.Equal(kinds, []string{"deployments"}) {
-		t.Fatalf("Kinds: %v", kinds)
-	}
-	if scoped := store.ScopedKinds(); !slices.Equal(scoped, []Scoped{{Kind: "deployments", Cluster: "admin@prod"}}) {
-		t.Fatalf("ScopedKinds: %v", scoped)
-	}
-
-	// Dropped: the shared layout again.
-	if err := store.SetOwnLayout("deployments", "admin@prod", false); err != nil {
-		t.Fatal(err)
-	}
-	if key := store.Key("deployments", "admin@prod"); key != "deployments" {
-		t.Fatalf("after the drop the cluster reads %q", key)
-	}
-	store = New(dir, t.Logf)
-	if store.OwnLayout("deployments", "admin@prod") {
-		t.Fatal("the dropped layout came back after a restart")
-	}
-}
-
-// An own layout with nothing in it is still the cluster's: it stands in for a
-// shared layout that may change meanwhile.
-func TestAnEmptyOwnLayoutSurvivesARestart(t *testing.T) {
-	dir := t.TempDir()
-	store := New(dir, t.Logf)
-	if err := store.SetOwnLayout("pods", "prod", true); err != nil {
-		t.Fatal(err)
-	}
-	if !New(dir, t.Logf).OwnLayout("pods", "prod") {
-		t.Fatal("an empty own layout was dropped on restart")
-	}
-	if err := store.SetOwnLayout("pods@x", "prod", true); err == nil {
-		t.Fatal("a kind holding @ was accepted")
-	}
-	if err := store.SetOwnLayout("pods", "", true); err == nil {
-		t.Fatal("an empty cluster was accepted")
-	}
-}
-
-// Export then Import on a clean store gives back every layout, shared and per
-// cluster; Import without apply changes nothing and says what it would do.
+// An export imported on a clean store restores the same layouts and density,
+// and imported again changes nothing.
 func TestAnExportImportedOnACleanStoreRestoresTheSameLayouts(t *testing.T) {
 	store := New(t.TempDir(), t.Logf)
 	if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetLabel(ClusterKey("deployments", "prod"), "Ready", "Up", deploymentTitles); err != nil {
+	if _, err := store.SetLabel("deployments", "Ready", "Up", deploymentTitles); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SetDensity(Compact); err != nil {
@@ -114,6 +39,9 @@ func TestAnExportImportedOnACleanStoreRestoresTheSameLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(string(raw), `"clusters"`) {
+		t.Fatalf("an export wrote per-cluster layouts:\n%s", raw)
+	}
 
 	dir := t.TempDir()
 	clean := New(dir, t.Logf)
@@ -121,11 +49,11 @@ func TestAnExportImportedOnACleanStoreRestoresTheSameLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Change{{Kind: "deployments", What: "add"}, {Kind: "deployments", Cluster: "prod", What: "add"}, {What: "density"}}
+	want := []Change{{Kind: "deployments", What: "add"}, {What: "density"}}
 	if !slices.Equal(preview, want) {
 		t.Fatalf("preview %v, want %v", preview, want)
 	}
-	if len(clean.Kinds()) != 0 || len(clean.ScopedKinds()) != 0 {
+	if len(clean.Kinds()) != 0 {
 		t.Fatal("a preview changed the store")
 	}
 	if _, err := clean.Import(raw, true, nil); err != nil {
@@ -139,7 +67,7 @@ func TestAnExportImportedOnACleanStoreRestoresTheSameLayouts(t *testing.T) {
 	if string(again) != string(raw) {
 		t.Fatalf("the round trip differs:\n%s\n---\n%s", raw, again)
 	}
-	if got, err := clean.Import(raw, false, nil); err != nil || got[0].What != "same" || got[1].What != "same" {
+	if got, err := clean.Import(raw, false, nil); err != nil || len(got) != 1 || got[0].What != "same" {
 		t.Fatalf("a second import of the same file: %v %v", got, err)
 	}
 }
@@ -177,29 +105,6 @@ func TestAMalformedOrUnknownFileIsRefusedAndNothingChanges(t *testing.T) {
 			}
 			return nil
 		})
-}
-
-// A write addressed to a cluster's own layout that another tab took away
-// meanwhile goes to the shared layout, and does not bring the own one back.
-func TestAWriteToAnOwnLayoutTakenAwayMeanwhileGoesToTheSharedOne(t *testing.T) {
-	dir := t.TempDir()
-	store := New(dir, t.Logf)
-	if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
-		t.Fatal(err)
-	}
-	key := store.Key("deployments", "prod")
-	if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetVisible(key, "Image", false, false, deploymentTitles); err != nil {
-		t.Fatal(err)
-	}
-	if store.OwnLayout("deployments", "prod") || New(dir, t.Logf).OwnLayout("deployments", "prod") {
-		t.Fatal("the own layout came back")
-	}
-	if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Image"}) {
-		t.Fatalf("the write did not reach the shared layout: hidden %v", got)
-	}
 }
 
 // A refused file changes nothing, its density included.
@@ -266,149 +171,148 @@ func TestAFileOverMaxKindsLeavesTheDensityAlone(t *testing.T) {
 	}
 }
 
-// fill imports a file holding one hidden column for each of n kinds, so a test
-// reaches MaxKinds with one write.
-func fill(t *testing.T, store *Store, n int) {
-	t.Helper()
+// earlierFile is a state file an earlier build wrote, with per-cluster
+// layouts: deployments has a shared layout and two clusters' own; services
+// has none shared and two clusters' own; pods only one cluster's.
+const earlierFile = `{
+  "kinds": {"deployments": {"hidden": ["Image"]}},
+  "clusters": {
+    "prod": {"deployments": {"hidden": ["Age"]}, "services": {"hidden": ["Ports"]}},
+    "lab": {"services": {"hidden": ["Type"]}, "pods": {"hidden": ["Node"]}}
+  },
+  "widthsAreDeliberate": true
+}`
+
+// Per-cluster layouts are folded on load: a shared layout stays, a kind
+// without one takes the first cluster's by name, each is said, and the next
+// write saves the file without them.
+func TestPerClusterLayoutsAreFoldedOnceIntoTheSharedOnes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	if err := os.WriteFile(path, []byte(earlierFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	store := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+
+	if got := store.Kinds(); !slices.Equal(got, []string{"deployments", "pods", "services"}) {
+		t.Fatalf("kinds %v", got)
+	}
+	if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Image"}) {
+		t.Fatalf("deployments: the shared layout did not win, hidden %v", got)
+	}
+	if got := hiddenIn(store.Arrangement("services", []string{"Name", "Type", "Ports"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("services: not the first cluster by name (lab), hidden %v", got)
+	}
+	if got := hiddenIn(store.Arrangement("pods", []string{"Name", "Node"})); !slices.Equal(got, []string{"Node"}) {
+		t.Fatalf("pods: the only cluster's layout was lost, hidden %v", got)
+	}
+	for _, line := range []string{
+		"deployments@prod dropped", "services@lab kept", "services@prod dropped", "pods@lab kept",
+	} {
+		if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, line) }) {
+			t.Errorf("not said: %q in %q", line, said)
+		}
+	}
+
+	if !slices.ContainsFunc(said, func(s string) bool {
+		return strings.Contains(s, "services@prod dropped") && strings.Contains(s, "the layout of lab")
+	}) {
+		t.Errorf("the dropped line does not name the cluster whose layout won: %q", said)
+	}
+
+	// Not written on load: a profile that never writes columns leaves the
+	// file as it was. The first write saves the shared layouts alone.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != earlierFile {
+		t.Fatalf("the file was rewritten on load:\n%s", raw)
+	}
+	if _, err := store.SetDensity(Compact); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"clusters"`) {
+		t.Fatalf("the file still holds per-cluster layouts after a write:\n%s", raw)
+	}
+	said = nil
+	again := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+	if len(said) != 0 || !slices.Equal(again.Kinds(), store.Kinds()) {
+		t.Fatalf("a start after the write folded again or changed: said %q, kinds %v", said, again.Kinds())
+	}
+}
+
+// An empty layout - This cluster only with nothing changed, as 0.4.0 wrote
+// it - never wins: the next cluster's, or the shared one, is kept.
+func TestAnEmptyLayoutNeverWinsTheFold(t *testing.T) {
+	dir := t.TempDir()
+	file := `{"widthsAreDeliberate":true,
+  "kinds":{"pods":{}},
+  "clusters":{"a":{"services":{},"pods":{}},"b":{"services":{"hidden":["Type"]},"pods":{"hidden":["Node"]}}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := New(dir, t.Logf)
+	if got := hiddenIn(store.Arrangement("services", []string{"Name", "Type"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("services hidden %v, want b's [Type]: a's empty layout won", got)
+	}
+	if got := hiddenIn(store.Arrangement("pods", []string{"Name", "Node"})); !slices.Equal(got, []string{"Node"}) {
+		t.Fatalf("pods hidden %v, want b's [Node]: an empty shared layout won", got)
+	}
+	imported := New(t.TempDir(), t.Logf)
+	if _, err := imported.Import([]byte(strings.Replace(file, "{", `{"format":"`+ExportFormat+`",`, 1)), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := hiddenIn(imported.Arrangement("services", []string{"Name", "Type"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("import: services hidden %v, want [Type]", got)
+	}
+}
+
+// An export from an earlier build, per-cluster layouts included, still
+// imports: folded as the state file is.
+func TestAnEarlierExportWithPerClusterLayoutsImportsFolded(t *testing.T) {
+	store := New(t.TempDir(), t.Logf)
+	file := strings.Replace(earlierFile, "{\n", "{\n  \"format\": \""+ExportFormat+"\",\n", 1)
+	changes, err := store.Import([]byte(file), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Change{{Kind: "deployments", What: "add"}, {Kind: "pods", What: "add"}, {Kind: "services", What: "add"}}
+	if !slices.Equal(changes, want) {
+		t.Fatalf("changes %v, want %v", changes, want)
+	}
+	if got := hiddenIn(store.Arrangement("services", []string{"Name", "Type", "Ports"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("services hidden %v", got)
+	}
+}
+
+// A file past MaxKinds once folded keeps MaxKinds, the shared ones first in
+// name order.
+func TestFoldingStaysWithinMaxKinds(t *testing.T) {
+	dir := t.TempDir()
 	var file strings.Builder
-	file.WriteString(`{"format":"` + ExportFormat + `","kinds":{`)
-	for i := range n {
+	file.WriteString(`{"widthsAreDeliberate":true,"kinds":{`)
+	for i := range MaxKinds {
 		if i > 0 {
 			file.WriteString(",")
 		}
-		fmt.Fprintf(&file, `"things%d.example.com":{"hidden":["Age"]}`, i)
+		fmt.Fprintf(&file, `"a%04d.example.com":{"hidden":["Age"]}`, i)
 	}
-	file.WriteString(`}}`)
-	if _, err := store.Import([]byte(file.String()), true, nil); err != nil {
+	// A folded name that sorts first: the cap keeps the shared ones all the same.
+	file.WriteString(`},"clusters":{"prod":{"0.example.com":{"hidden":["Age"]}}}}`)
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// A write addressed to a cluster's own layout that another tab took away
-// meanwhile is judged on the shared layout it lands on: the last visible
-// column is kept there, the shared entry it empties is forgotten, and at
-// MaxKinds the shared layout, which the file holds, takes the write.
-func TestAWriteRedirectedToTheSharedLayoutIsGuardedOnTheSharedKey(t *testing.T) {
-	addressed := func(t *testing.T, store *Store) string {
-		t.Helper()
-		if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
-			t.Fatal(err)
-		}
-		key := store.Key("deployments", "prod")
-		if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
-			t.Fatal(err)
-		}
-		return key
+	store := New(dir, t.Logf)
+	if n := len(store.Kinds()); n != MaxKinds {
+		t.Fatalf("%d kinds kept, want %d", n, MaxKinds)
 	}
-
-	t.Run("the last visible column", func(t *testing.T) {
-		store := New(t.TempDir(), t.Logf)
-		file := `{"format":"` + ExportFormat + `","kinds":{"deployments":{"hidden":["Image","Name","Ready"]}}}`
-		if _, err := store.Import([]byte(file), true, nil); err != nil {
-			t.Fatal(err)
-		}
-		key := addressed(t, store)
-		if _, err := store.SetVisible(key, "Age", false, false, deploymentTitles); err == nil || !strings.Contains(err.Error(), "only column left") {
-			t.Fatalf("hiding the shared layout's last visible column = %v, want refused", err)
-		}
-		if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); slices.Contains(got, "Age") {
-			t.Fatalf("the shared layout hides every column: %v", got)
-		}
-	})
-
-	t.Run("forget", func(t *testing.T) {
-		dir := t.TempDir()
-		store := New(dir, t.Logf)
-		if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
-			t.Fatal(err)
-		}
-		key := addressed(t, store)
-		layout, err := store.SetVisible(key, "Image", true, false, deploymentTitles)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if layout.Custom || len(store.Kinds()) != 0 || len(New(dir, t.Logf).Kinds()) != 0 {
-			t.Fatalf("the emptied shared layout is kept: custom %t, kinds %v", layout.Custom, store.Kinds())
-		}
-	})
-
-	t.Run("room at MaxKinds", func(t *testing.T) {
-		store := New(t.TempDir(), t.Logf)
-		if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
-			t.Fatal(err)
-		}
-		key := addressed(t, store)
-		fill(t, store, MaxKinds-1)
-		if _, err := store.SetVisible(key, "Ready", false, false, deploymentTitles); err != nil {
-			t.Fatalf("a write the shared layout takes was refused at MaxKinds: %v", err)
-		}
-		if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Ready", "Image"}) {
-			t.Fatalf("the shared layout hides %v, want Ready and Image", got)
-		}
-	})
-}
-
-// Every write addressed to a cluster's own layout that another tab took away
-// meanwhile lands on the shared layout, and does not bring the own one back:
-// Resize, Place, AddField and SetLabel each resolve the key themselves.
-func TestEveryWriteToAnOwnLayoutTakenAwayLandsOnTheSharedOne(t *testing.T) {
-	shared := func(store *Store) Layout {
-		return store.Arrangement("deployments", store.Own("deployments", deploymentTitles))
-	}
-	column := func(layout Layout, title string) Column {
-		for _, c := range layout.Columns {
-			if c.Title == title {
-				return c
-			}
-		}
-		return Column{}
-	}
-	for _, write := range []struct {
-		name   string
-		do     func(store *Store, key string) error
-		landed func(store *Store) bool
-	}{
-		{"Resize", func(store *Store, key string) error {
-			_, err := store.Resize(key, []Column{{Title: "Image", Width: 200}}, deploymentTitles)
-			return err
-		}, func(store *Store) bool { return column(shared(store), "Image").Width > 0 }},
-		{"Place", func(store *Store, key string) error {
-			_, err := store.Place(key, "Age", "Name", false, deploymentTitles)
-			return err
-		}, func(store *Store) bool {
-			layout := shared(store)
-			return len(layout.Columns) > 0 && layout.Columns[0].Title == "Age"
-		}},
-		{"AddField", func(store *Store, key string) error {
-			_, err := store.AddField(key, "value:.spec.replicas", "", deploymentTitles)
-			return err
-		}, func(store *Store) bool {
-			return slices.Equal(store.Fields("deployments"), []string{"value:.spec.replicas"})
-		}},
-		{"SetLabel", func(store *Store, key string) error {
-			_, err := store.SetLabel(key, "Ready", "Up", deploymentTitles)
-			return err
-		}, func(store *Store) bool { return column(shared(store), "Ready").Label == "Up" }},
-	} {
-		t.Run(write.name, func(t *testing.T) {
-			dir := t.TempDir()
-			store := New(dir, t.Logf)
-			if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
-				t.Fatal(err)
-			}
-			key := store.Key("deployments", "prod")
-			if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
-				t.Fatal(err)
-			}
-			if err := write.do(store, key); err != nil {
-				t.Fatalf("%s through the stale key = %v", write.name, err)
-			}
-			if store.OwnLayout("deployments", "prod") || New(dir, t.Logf).OwnLayout("deployments", "prod") {
-				t.Fatalf("%s brought the cluster's own layout back", write.name)
-			}
-			if !write.landed(store) {
-				t.Fatalf("%s did not reach the shared layout: %+v", write.name, shared(store))
-			}
-		})
+	if slices.Contains(store.Kinds(), "0.example.com") {
+		t.Fatal("a folded layout pushed a shared one out")
 	}
 }

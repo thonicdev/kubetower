@@ -66,18 +66,6 @@ type ColumnPreferences struct {
 	WidthsAreDeliberate bool `json:"widthsAreDeliberate,omitempty"`
 	// Kinds is keyed by kind. Required, so never nil (see normalized).
 	Kinds map[string]KindColumns `json:"kinds"`
-	// Clusters is each cluster's own layouts, by context name then kind: on
-	// that cluster they stand in for Kinds. Absent where no cluster keeps one.
-	Clusters map[string]map[string]KindColumns `json:"clusters,omitempty"`
-}
-
-// ColumnScopeWrite gives one cluster its own layout of a kind, a copy of the
-// shared one, or with own false takes it away so the cluster reads the shared
-// layout again.
-type ColumnScopeWrite struct {
-	Kind    string `json:"kind"`
-	Cluster string `json:"cluster"`
-	Own     *bool  `json:"own"`
 }
 
 // ColumnImportWrite is a file Export wrote, as text, and whether to apply it:
@@ -88,11 +76,10 @@ type ColumnImportWrite struct {
 }
 
 // ColumnChange is what an import does to one layout: "add", "replace" or
-// "same". Cluster is set for a cluster's own layout.
+// "same".
 type ColumnChange struct {
-	Kind    string `json:"kind"`
-	Cluster string `json:"cluster,omitempty"`
-	What    string `json:"what"`
+	Kind string `json:"kind"`
+	What string `json:"what"`
 }
 
 // ColumnImport is the answer to an import: each layout the file holds, and
@@ -174,8 +161,8 @@ type RailNameplateWrite struct {
 // ColumnSizeWrite sets one column's width.
 type ColumnSizeWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	Column  string  `json:"column"`
 	Width   *int    `json:"width"`
@@ -185,8 +172,8 @@ type ColumnSizeWrite struct {
 // the weaker absolute `order` is set, as in RailMoveWrite.
 type ColumnPlaceWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	Column  string  `json:"column"`
 	Target  *string `json:"target"`
@@ -198,8 +185,8 @@ type ColumnPlaceWrite struct {
 // ColumnShowWrite shows or hides one column.
 type ColumnShowWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	Column  string  `json:"column"`
 	Visible *bool   `json:"visible"`
@@ -220,8 +207,8 @@ type SeenVersionWrite struct {
 // it names the kind, so it is never a whole-console reset.
 type ColumnResetWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	// Scope is which arrangement to forget: "widths", "order", "hidden", or
 	// "all". Absent is "all". A pointer so that `""` is refused rather than read
@@ -233,8 +220,8 @@ type ColumnResetWrite struct {
 // ColumnAddWrite keeps one custom column for one kind (#232).
 type ColumnAddWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	// Field is `<render>:<JSONPath>`, as the list read's `field` parameter.
 	Field string `json:"field"`
@@ -245,8 +232,8 @@ type ColumnAddWrite struct {
 // ColumnRemoveWrite forgets one custom column, by its key.
 type ColumnRemoveWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	Column  string  `json:"column"`
 }
@@ -254,8 +241,8 @@ type ColumnRemoveWrite struct {
 // ColumnLabelWrite renames one column; "" is its own heading again.
 type ColumnLabelWrite struct {
 	Kind string `json:"kind"`
-	// Cluster, when set, writes that cluster's own layout of the kind if it
-	// keeps one (ColumnScopeWrite), and the shared layout otherwise.
+	// Cluster is ignored: one layout for every cluster. Deprecated, still
+	// accepted so a page open across the update keeps writing.
 	Cluster *string `json:"cluster,omitempty"`
 	Column  string  `json:"column"`
 	Label   *string `json:"label"`
