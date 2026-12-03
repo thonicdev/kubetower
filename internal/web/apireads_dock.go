@@ -10,6 +10,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/logs"
 )
@@ -33,6 +34,11 @@ func (d apiDock) OpenDesktopTerminal(req api.DesktopTerminalRequest) (api.Termin
 	}
 	if err := d.s.claude.OpenDesktopTerminal(
 		req.Cluster, req.Namespace, req.Kind, req.Name); err != nil {
+		// Disconnected from the rail: the shell's `cluster_disconnected`, not a
+		// refusal of the person.
+		if errors.Is(err, cluster.ErrDisconnected) {
+			return api.TerminalSession{}, fmt.Errorf("%w: %s", api.ErrClusterDisconnected, firstLine(err.Error()))
+		}
 		return api.TerminalSession{}, fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
 	}
 	opened := time.Now()

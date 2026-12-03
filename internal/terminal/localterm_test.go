@@ -1,11 +1,14 @@
 package terminal
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
 // TestTheSessionCarriesItsOwnKubeconfigInTheScript.
@@ -144,40 +147,68 @@ func TestTheSweepTakesDesktopSessionsAndNothingElse(t *testing.T) {
 // KubeTower does not touch. A terminal opened on a read-only cluster would have
 // the guardrail *silently* off.
 //
-// Read from the source because reaching the check needs a cluster manager and a
-// resolvable context, and a test that built one would be testing the fixture. What
-// must not happen is the check being deleted as redundant with the drawer.
+// The refusals live in desktopCluster, which openDesktop asks before writing
+// anything. Read from the source for the order, which only Windows can run:
+// elsewhere openDesktop stops at localTerminalSupported. What must not happen
+// is the check being deleted as redundant with the drawer.
 func TestOpeningADesktopTerminalRefusesAReadOnlyCluster(t *testing.T) {
 	source, err := os.ReadFile("localterm.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := string(source)
-
-	open := strings.Index(body, "func (t *Terminal) openDesktop(")
-	if open < 0 {
-		t.Fatal("openDesktop is gone")
+	function := func(signature string) string {
+		at := strings.Index(body, signature)
+		if at < 0 {
+			t.Fatalf("%s is gone", signature)
+		}
+		tail := body[at:]
+		if end := strings.Index(tail, "\nfunc "); end > 0 {
+			tail = tail[:end]
+		}
+		return tail
 	}
-	tail := body[open:]
-	if end := strings.Index(tail, "\nfunc "); end > 0 {
-		tail = tail[:end]
-	}
+	open := function("func (t *Terminal) openDesktop(")
+	refusals := function("func (t *Terminal) desktopCluster(")
 
-	if !strings.Contains(tail, "t.opts.ReadOnly") {
-		t.Error("openDesktop no longer consults ReadOnly. This window's PATH carries no " +
+	if !strings.Contains(refusals, "t.opts.ReadOnly") {
+		t.Error("desktopCluster no longer consults ReadOnly. This window's PATH carries no " +
 			"shims, so this check is the only thing between KT_READONLY_CLUSTERS and a " +
 			"shell with the real kubectl on its PATH")
 	}
-	if !strings.Contains(tail, "ErrLocalTerminalReadOnly") {
-		t.Error("openDesktop does not return ErrLocalTerminalReadOnly, so the console " +
+	if !strings.Contains(refusals, "ErrLocalTerminalReadOnly") {
+		t.Error("desktopCluster does not return ErrLocalTerminalReadOnly, so the console " +
 			"cannot tell that refusal apart from a failure to open a window")
 	}
 	// And it must refuse *before* writing a kubeconfig: a refusal that has
 	// already put live credentials on disk has done the dangerous half.
-	readOnlyAt := strings.Index(tail, "t.opts.ReadOnly")
-	kubeconfigAt := strings.Index(tail, "writeSessionKubeconfig")
-	if kubeconfigAt > 0 && readOnlyAt > kubeconfigAt {
-		t.Error("the read-only check happens after the session kubeconfig is written; " +
-			"a refused request must not leave a credential on disk")
+	askedAt := strings.Index(open, "t.desktopCluster(")
+	kubeconfigAt := strings.Index(open, "writeSessionKubeconfig")
+	if askedAt < 0 || kubeconfigAt < 0 || askedAt > kubeconfigAt {
+		t.Error("openDesktop does not ask desktopCluster before the session kubeconfig is " +
+			"written; a refused request must not leave a credential on disk")
+	}
+}
+
+// A desktop terminal is not opened on a disconnected cluster: its first
+// kubectl would reach the cluster and start the credential plugin, and a
+// disconnected cluster is sent nothing until Connect. The refusal is
+// cluster.ErrDisconnected, which the console answers `cluster_disconnected`.
+func TestADesktopTerminalIsNotOpenedOnADisconnectedCluster(t *testing.T) {
+	term, clusters := disconnectRig(t)
+	if name, err := term.desktopCluster("somewhere"); err != nil || name != "somewhere" {
+		t.Fatalf("a connected cluster answered %q, %v", name, err)
+	}
+	if err := clusters.Disconnect("somewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := term.desktopCluster("somewhere"); !errors.Is(err, cluster.ErrDisconnected) {
+		t.Fatalf("a disconnected cluster answered %v, want cluster.ErrDisconnected", err)
+	}
+	if err := clusters.Connect("somewhere"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := term.desktopCluster("somewhere"); err != nil {
+		t.Fatalf("connected again, it still answered %v", err)
 	}
 }

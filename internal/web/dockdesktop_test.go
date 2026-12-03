@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
 // The desktop terminal opens a window pointed at the cluster it was asked for,
@@ -77,6 +78,21 @@ func TestABuildThatCannotOpenAWindowRefusesAtTheEndpoint(t *testing.T) {
 	}
 }
 
+// A window refused because its cluster is disconnected is the shell's
+// `cluster_disconnected`, not a refusal of the person: Connect is the remedy,
+// and no RoleBinding changes the answer.
+func TestADesktopTerminalOnADisconnectedClusterIsClusterDisconnected(t *testing.T) {
+	fake := &fakeDesktop{supported: true, err: &cluster.DisconnectedError{Context: "dev.example.com"}}
+	_, err := (apiDock{&Server{claude: fake}}).OpenDesktopTerminal(
+		api.DesktopTerminalRequest{Cluster: "dev.example.com"})
+	if !errors.Is(err, api.ErrClusterDisconnected) {
+		t.Errorf("answered %v, want api.ErrClusterDisconnected", err)
+	}
+	if errors.Is(err, api.ErrRefused) {
+		t.Errorf("answered %v as a refusal of the person", err)
+	}
+}
+
 // fakeDesktop records what reached the terminal layer. Only the two methods this
 // operation uses are real; the rest satisfy the interface.
 type fakeDesktop struct {
@@ -87,6 +103,7 @@ type fakeDesktop struct {
 	namespace string
 	kind      string
 	name      string
+	err       error
 }
 
 func (f *fakeDesktop) DesktopTerminalSupported() bool { return f.supported }
@@ -94,5 +111,5 @@ func (f *fakeDesktop) DesktopTerminalSupported() bool { return f.supported }
 func (f *fakeDesktop) OpenDesktopTerminal(cluster, namespace, kind, name string) error {
 	f.opened = true
 	f.cluster, f.namespace, f.kind, f.name = cluster, namespace, kind, name
-	return nil
+	return f.err
 }

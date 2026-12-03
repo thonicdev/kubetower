@@ -628,6 +628,8 @@ func fail(w http.ResponseWriter, err error) {
 		refused(w, ProblemRBACNotInProfile, err.Error())
 	case errors.Is(err, ErrRefused):
 		refused(w, ProblemRBACDenied, err.Error())
+	case errors.Is(err, ErrClusterDisconnected):
+		WriteProblem(w, http.StatusConflict, ProblemClusterDisconnected, "Cluster disconnected", err.Error())
 	case errors.Is(err, ErrConflict):
 		WriteProblem(w, http.StatusConflict, ProblemConflict, "Conflict", err.Error())
 	case errors.Is(err, ErrLimitReached):

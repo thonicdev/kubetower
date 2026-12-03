@@ -29,6 +29,10 @@ func TestAWriteAppliedButNotSavedHasItsOwnCode(t *testing.T) {
 	}{
 		{fmt.Errorf("%w: in effect now, but it will not survive a restart: writing hotbars.json", ErrNotSaved),
 			http.StatusInternalServerError, ProblemNotSaved, "Applied, not saved"},
+		// A cluster disconnected from the rail: nothing was sent, Connect is the
+		// remedy, so neither a refusal nor a bare conflict.
+		{fmt.Errorf("%w: dev.example.com is disconnected from this console", ErrClusterDisconnected),
+			http.StatusConflict, ProblemClusterDisconnected, "Cluster disconnected"},
 		// The refusal it must not be confused with keeps its answer.
 		{fmt.Errorf("%w: there are 4 hotbars", ErrInvalid), http.StatusBadRequest, ProblemInvalidRequest, "Bad request"},
 	} {
