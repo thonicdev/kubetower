@@ -70,7 +70,6 @@ func TestThePreferenceRoutesAnswerNotSavedAndNotFound(t *testing.T) {
 	send := func(t *testing.T, deps Deps, method, path, body string) (int, Problem) {
 		t.Helper()
 		deps.Sessions, deps.Profile = fakeSessions{}, fakeProfile{}
-		deps.AllowOrigin = func(*http.Request, string) bool { return true }
 		mux := http.NewServeMux()
 		New(deps).Mount(mux)
 		request := httptest.NewRequest(method, path, strings.NewReader(body))

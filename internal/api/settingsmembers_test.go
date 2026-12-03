@@ -51,7 +51,6 @@ func TestTheSettingsPayloadCarriesEveryMemberTheContractDeclares(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	// A read and a write, unioned. `applied` is filled on the response to a write
@@ -66,7 +65,7 @@ func TestTheSettingsPayloadCarriesEveryMemberTheContractDeclares(t *testing.T) {
 	write := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader(body))
 	write.Header.Set("Content-Type", "application/json")
 	write.Header.Set("X-KubeTower-Request", "1")
-	write.Header.Set("Origin", "http://localhost")
+	write.Header.Set("Origin", "http://example.com")
 	written := settingsBody(t, mux, write)
 
 	if _, ok := read["applied"]; ok {

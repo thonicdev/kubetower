@@ -166,8 +166,7 @@ func TestWhatDecidesTheSettingsWritesAndTheForwards(t *testing.T) {
 // replica is one API over a store, as one pod would be.
 func replica(kv sharedstate.Store) *http.ServeMux {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}, Shared: kv,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}, Shared: kv}).Mount(mux)
 	return mux
 }
 

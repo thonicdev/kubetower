@@ -38,7 +38,6 @@ func TestTheChangesPanelCarriesEveryMemberTheContractDeclares(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	// Two clusters, because the panel's two halves cannot show every member on

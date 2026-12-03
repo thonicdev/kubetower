@@ -52,7 +52,6 @@ func askedFor(t *testing.T, query string) ListQuery {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: capturingReads{asked: &asked},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	recorder := httptest.NewRecorder()

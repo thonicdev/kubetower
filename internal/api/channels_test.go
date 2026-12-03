@@ -78,7 +78,6 @@ func routerWithClusters(channels Channels, clusters Clusters) *http.ServeMux {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: clusters,
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Channels: channels, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 	return mux
 }
@@ -173,7 +172,6 @@ func TestABuildWithNoChannelsRegistersNone(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	recorder := httptest.NewRecorder()
