@@ -218,6 +218,20 @@ describe("a CNPG cluster's database", () => {
     await waitFor(() => expect(win.querySelector('[data-filter]')).toBeNull());
   });
 
+  it('offers the table in a page of its own, its address naming the database, schema and table', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => {
+      const found = document.querySelector('[data-new-window]');
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    expect(link.getAttribute('href')).toBe('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
   it('runs a statement in the window and draws its result, or its refusal', async () => {
     let answer: { status?: number; body: unknown } = {
       body: { database: 'shop', role: 'app', verified: false, command: 'SELECT 1', more: false, columns: [{ name: 'n', type: 'integer' }], rows: [[{ text: '42' }]] },

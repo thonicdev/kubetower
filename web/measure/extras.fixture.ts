@@ -1407,6 +1407,18 @@ export const EXTRA_SCENES = {
     },
     at: 'x/cnpg/clusters/shop/orders',
   },
+  // The same table in a page of its own, as the window's new-window button opens it.
+  'extra-cnpg-table-page': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables/public/orders`]: {
+        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables/public/orders`] as object),
+        superuser: true,
+      },
+    },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
   // A database whose tables all belong to another role: none readable as the one signed in.
   'extra-cnpg-unreadable': {
     key: 'cnpg',

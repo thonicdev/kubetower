@@ -35,7 +35,13 @@ function stub(replies: Replies): string[] {
 }
 
 function mount(path = 'x/cnpg') {
-  const router = createMemoryRouter([{ path: 'c/:cluster', children: cnpg.routes }], { initialEntries: [`/c/kind/${path}`] });
+  const router = createMemoryRouter(
+    [
+      { path: 'c/:cluster', children: cnpg.routes },
+      { path: 'w/c/:cluster', children: cnpg.windows ?? [] },
+    ],
+    { initialEntries: [path.startsWith('/') ? path : `/c/kind/${path}`] },
+  );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -405,5 +411,18 @@ describe('the Pods column', () => {
     expect(cells['db/pg-2']?.href).toBe('/c/kind/x/cnpg/clusters/db/pg');
     await expect(roleCells({ cluster: 'kind', kind: 'services' }, signal)).resolves.toEqual({});
     expect(asked).toEqual(['/x/kind/cnpg/pods']);
+  });
+
+  it('draws a table in a page of its own, read as the address names it', async () => {
+    const rows = {
+      schema: 'public', table: 'orders', verified: true, columnsTotal: 1, more: false, key: 'primary', start: 0, superuser: true,
+      columns: [{ name: 'id', type: 'bigint', primary: true }], rows: [[{ text: '7' }]],
+    };
+    const asked = stub({ '/x/kind/cnpg/clusters/db/pg/tables/public/orders': { body: rows } });
+    mount('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders');
+    await waitFor(() => expect(document.querySelector('[data-table-page="public.orders"] tbody')?.textContent).toBe('7'));
+    expect(asked).toContain('/x/kind/cnpg/clusters/db/pg/tables/public/orders');
+    expect(document.querySelector('[data-table-page] [data-superuser]')).not.toBeNull();
+    expect(document.querySelector('[data-table-page] a')).toBeNull();
   });
 });

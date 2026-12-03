@@ -131,6 +131,8 @@ type Rows struct {
 	// Filtered is true when filters or a sort narrowed the read: its pages
 	// then follow an offset.
 	Filtered bool `json:"filtered,omitempty"`
+	// Superuser is whether the role read as is one.
+	Superuser bool `json:"superuser,omitempty"`
 }
 
 // Column is one column: its name and its type as Postgres spells it.

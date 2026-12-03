@@ -218,6 +218,9 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 
 		out := Rows{Schema: schema, Table: table, Columns: []Column{}, Rows: [][]Cell{}, Verified: s.verified, Key: key, Start: cursor.Start}
+		if out.Superuser, err = superuser(ctx, s); err != nil {
+			return nil, err
+		}
 		var binary []bool
 		var exprs []string
 		types := map[string]string{}

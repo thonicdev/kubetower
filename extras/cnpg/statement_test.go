@@ -18,6 +18,7 @@ import (
 
 func ordersDB() *fakeDB {
 	return &fakeDB{answers: map[string]func([]string, func([]column, [][]byte) error) error{
+		sqlSuperuser:  rowsOf([]string{"false"}),
 		sqlTableOID:   rowsOf([]string{"16384", "r"}),
 		sqlPrimaryKey: rowsOf([]string{"id", "bigint"}),
 		sqlColumns:    rowsOf([]string{"id", "bigint", "false"}, []string{"title", "text", "false"}, []string{"at", "timestamp with time zone", "false"}),
@@ -261,5 +262,14 @@ func TestAReadOnlyClusterRefusesBeforeAnySecret(t *testing.T) {
 	code, body := runSQL(t, h, db, "select 1")
 	if code != http.StatusForbidden || !strings.Contains(body, CodeReadOnly) || len(h.revealed) != 0 || len(db.asked) != 0 {
 		t.Fatalf("answered %d %s, revealed %v, asked %v", code, body, h.revealed, db.asked)
+	}
+}
+
+func TestARowsAnswerSaysWhenItsRoleIsASuperuser(t *testing.T) {
+	db := ordersDB()
+	db.answers[sqlSuperuser] = rowsOf([]string{"true"})
+	_, code, body := narrow(t, db, `{}`)
+	if code != http.StatusOK || !strings.Contains(body, `"superuser":true`) {
+		t.Fatalf("answered %d %s", code, body)
 	}
 }

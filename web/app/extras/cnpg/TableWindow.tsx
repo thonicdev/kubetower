@@ -1,43 +1,85 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { CloseButton, Dialog, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
-import { getRows, runStatement, type Cell, type Column, type Filter, type FilterOp, type Result, type Sort } from './data';
+import { getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Result, type Sort } from './data';
 import { Problem } from './states';
 
-/**
- * A table in a window of its own, the Network Inspector's size: its rows
- * filtered and sorted on the server a page at a time, and one read-only
- * statement at a time over the same database. Every read is the SQL door's
- * (`extras/cnpg/filter.go`, `statement.go`).
- */
-export function TableWindow({
-  cluster,
-  namespace,
-  name,
-  database,
-  schema,
-  table,
-  superuser,
-  onClose,
-}: {
+interface At {
   cluster: string;
   namespace: string;
   name: string;
   database: string;
   schema: string;
   table: string;
-  superuser: boolean;
-  onClose: () => void;
-}): ReactNode {
-  const [tab, setTab] = useState<'rows' | 'sql'>('rows');
+}
+
+/**
+ * A table, over the page or in a page of its own: its rows filtered and
+ * sorted on the server a page at a time, and one read-only statement at a time
+ * over the same database. Every read is the SQL door's
+ * (`extras/cnpg/filter.go`, `statement.go`).
+ */
+export function TableWindow({ superuser, onClose, ...at }: At & { superuser: boolean; onClose: () => void }): ReactNode {
+  const href = tableHref(at.cluster, at.namespace, at.name, at);
   return (
-    <Dialog title={`${name} · ${database} · ${schema}.${table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
+    <Dialog title={`${at.name} · ${at.database} · ${at.schema}.${at.table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
       <div
-        className="flex h-[75vh] min-h-0 flex-col gap-2 text-xs" // style-allow: the window's height, the manifest editor's
-        data-table-window={`${schema}.${table}`}
+        className="flex h-[60vh] w-full min-h-0 flex-col max-sm:h-full" // style-allow: the window's height, under the page's
+        data-table-window={`${at.schema}.${at.table}`}
       >
+        <Workspace
+          at={at}
+          superuser={superuser}
+          extra={
+            <a href={href} target="_blank" rel="noopener" className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
+              <span aria-hidden="true">⧉</span>
+            </a>
+          }
+        />
+      </div>
+    </Dialog>
+  );
+}
+
+/** The table in a page of its own: the address names the database, the schema and the table. */
+export function TablePage(): ReactNode {
+  const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
+  const [search] = useSearchParams();
+  const at: At = { cluster, namespace, name, database: search.get('db') ?? '', schema: search.get('schema') ?? '', table: search.get('table') ?? '' };
+  useEffect(() => {
+    document.title = `${at.schema}.${at.table} · ${at.name} · KubeTower`;
+  }, [at.schema, at.table, at.name]);
+  return (
+    <main className="flex h-full min-h-0 flex-col gap-2 p-4 max-sm:p-2" data-table-page={`${at.schema}.${at.table}`}>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h1 className="font-mono text-base font-medium">
+          {at.schema === 'public' ? null : <span className="text-muted">{at.schema}.</span>}
+          {at.table}
+        </h1>
+        <span className="text-xs text-muted" title={`${cluster} · ${namespace}`}>
+          {name}
+        </span>
+        <span className="font-mono text-xs text-muted">{at.database}</span>
+      </div>
+      <div
+        className="flex h-[calc(100vh-8rem)] min-h-0 flex-col" // style-allow: the viewport less the page's header and padding
+      >
+        <Workspace at={at} superuser={false} />
+      </div>
+    </main>
+  );
+}
+
+/** Rows and SQL, and what they were read as. */
+function Workspace({ at, superuser: known, extra }: { at: At; superuser: boolean; extra?: ReactNode }): ReactNode {
+  const { cluster, namespace, name, database, schema, table } = at;
+  const [tab, setTab] = useState<'rows' | 'sql'>('rows');
+  const [superuser, setSuperuser] = useState(known);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1" role="group" aria-label="View">
             {(['rows', 'sql'] as const).map((t) => (
@@ -52,14 +94,14 @@ export function TableWindow({
               <Pill tone="warn">superuser</Pill>
             </span>
           ) : null}
+          {extra}
         </div>
         {tab === 'rows' ? (
-          <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
+          <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} onSuperuser={setSuperuser} />
         ) : (
-          <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
+          <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} onSuperuser={setSuperuser} />
         )}
-      </div>
-    </Dialog>
+    </div>
   );
 }
 
@@ -78,7 +120,7 @@ const OPS: readonly { op: FilterOp; word: string }[] = [
 const NO_VALUE: ReadonlySet<FilterOp> = new Set(['null', 'notnull']);
 const opWord = (op: FilterOp): string => OPS.find((o) => o.op === op)?.word ?? op;
 
-function RowsView({ cluster, namespace, name, database, schema, table }: { cluster: string; namespace: string; name: string; database: string; schema: string; table: string }): ReactNode {
+function RowsView({ cluster, namespace, name, database, schema, table, onSuperuser }: At & { onSuperuser: (yes: boolean) => void }): ReactNode {
   const [filters, setFilters] = useState<Filter[]>([]);
   const [sort, setSort] = useState<Sort | undefined>(undefined);
   const [cursors, setCursors] = useState<string[]>(['']);
@@ -102,6 +144,9 @@ function RowsView({ cluster, namespace, name, database, schema, table }: { clust
   };
   const r = query.data?.rows;
   const columns = r?.columns ?? [];
+  useEffect(() => {
+    if (r?.superuser !== undefined) onSuperuser(r.superuser);
+  }, [r?.superuser, onSuperuser]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-window-rows="">
@@ -296,7 +341,7 @@ function Grid({
   );
 }
 
-function SqlView({ cluster, namespace, name, database, schema, table }: { cluster: string; namespace: string; name: string; database: string; schema: string; table: string }): ReactNode {
+function SqlView({ cluster, namespace, name, database, schema, table, onSuperuser }: At & { onSuperuser: (yes: boolean) => void }): ReactNode {
   const [sql, setSql] = useState(`SELECT * FROM ${quote(schema)}.${quote(table)} LIMIT 100`);
   const [cell, setCell] = useState<{ row: number; column: number } | undefined>(undefined);
   const run = useMutation({
@@ -306,6 +351,7 @@ function SqlView({ cluster, namespace, name, database, schema, table }: { cluste
       return { result, ms: Math.round(performance.now() - started) };
     },
     onMutate: () => setCell(undefined),
+    onSuccess: ({ result }) => onSuperuser(result.superuser === true),
   });
   const result = run.data?.result;
   return (

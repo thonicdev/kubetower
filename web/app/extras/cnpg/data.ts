@@ -281,6 +281,10 @@ export const podPath = (cluster: string, namespace: string, name: string) =>
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 
+/** The console's address of one table, alone in a window of its own (`/w/c/…`). */
+export const tableHref = (cluster: string, namespace: string, name: string, at: { database: string; schema: string; table: string }) =>
+  `/w${clusterHref(cluster, namespace, name)}/table?${new URLSearchParams({ db: at.database, schema: at.schema, table: at.table }).toString()}`;
+
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
   try {
@@ -413,6 +417,8 @@ export interface Rows {
   bounded?: boolean;
   /** Filters or a sort narrowed the read: its pages follow an offset. */
   filtered?: boolean;
+  /** The role the table was read as is a superuser. */
+  superuser?: boolean;
 }
 
 /** One filter on a column of a table, as the server reads it (`extras/cnpg/filter.go`). */
