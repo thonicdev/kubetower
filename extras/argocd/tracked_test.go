@@ -2,6 +2,7 @@ package argocd_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -449,12 +450,70 @@ func TestAPodIsAnsweredByTheDeploymentAtTheTopOfItsChain(t *testing.T) {
 	if reads > 4 {
 		t.Errorf("%d lists read, want at most Applications, Pods, ReplicaSets and Jobs", reads)
 	}
+	for _, q := range host.queries {
+		if q.GVR.Group != "argoproj.io" && !q.Columns {
+			t.Errorf("%s read whole, want its metadata only", q.GVR.Resource)
+		}
+	}
 
+	host.queries = nil
 	body, _ = serveAt(t, host.multiHost, "/column?kind=replicasets")
+	for _, q := range host.queries {
+		if q.GVR.Resource == "jobs" || (q.GVR.Resource == "replicasets" && q.GVR.Group != "apps") {
+			t.Errorf("ReplicaSets read %s, want no owner list: a ReplicaSet's head is its own owner", q.GVR.Resource)
+		}
+	}
+	if n := len(host.queries); n > 2 {
+		t.Errorf("ReplicaSets: %d lists read, want the Applications and the ReplicaSets", n)
+	}
 	var sets map[string]argocd.ColumnCell
 	decode(t, body, &sets)
 	if c := sets["guestbook/guestbook-ui-7d9"]; len(sets) != 1 || c.Text != "↑ Deployment · OutOfSync" {
 		t.Errorf("replicasets %+v, want guestbook-ui's alone, as its Deployment's", sets)
+	}
+}
+
+// A Job or a Pod an Application names itself - a migration hook, a bare Pod -
+// keeps its own cell, prune included; a head above it still wins.
+func TestAJobAndAPodListedDirectlyKeepTheirOwnCell(t *testing.T) {
+	host := headedHost()
+	host.pages["jobs"] = []unstructured.Unstructured{owned("Job", "migrate", "", "", "")}
+	host.pages["pods"] = append(host.pages["pods"], owned("Pod", "debug", "", "", ""))
+	app := managing("OutOfSync")
+	resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
+	resources = append(resources,
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "migrate", "status": "OutOfSync", "requiresPruning": true},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "debug", "status": "Synced"},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "guestbook-ui-7d9-abc", "status": "Synced"},
+	)
+	if err := unstructured.SetNestedSlice(app.Object, resources, "status", "resources"); err != nil {
+		t.Fatal(err)
+	}
+	host.pages["applications"] = []unstructured.Unstructured{app}
+	body, status := serveAt(t, host.multiHost, "/column?kind=jobs")
+	var jobs map[string]argocd.ColumnCell
+	decode(t, body, &jobs)
+	if c := jobs["guestbook/migrate"]; status != http.StatusOK || c.Text != "prune" || c.Href != "/c/a-cluster/jobs/guestbook/migrate?tab=x.argocd.sync" {
+		t.Errorf("status %d jobs %+v, want the Job's own prune cell", status, jobs)
+	}
+	body, _ = serveAt(t, host.multiHost, "/column?kind=pods")
+	var pods map[string]argocd.ColumnCell
+	decode(t, body, &pods)
+	if c := pods["guestbook/debug"]; c.Text != "Synced" || strings.HasPrefix(c.Text, "↑") {
+		t.Errorf("debug %+v, want its own Synced", c)
+	}
+	if c := pods["guestbook/guestbook-ui-7d9-abc"]; c.Text != "↑ Deployment · OutOfSync" {
+		t.Errorf("guestbook-ui's Pod %+v, want its Deployment's cell over its own", c)
+	}
+}
+
+// An owner list that fails for another reason than a refusal fails the
+// column, rather than reading as no Application.
+func TestAnOwnerListThatFailsFailsTheColumn(t *testing.T) {
+	host := headedHost()
+	host.listErr["replicasets"] = errors.New("connection reset")
+	if _, status := serveAt(t, host.multiHost, "/column?kind=pods"); status != http.StatusBadGateway {
+		t.Errorf("status %d, want 502", status)
 	}
 }
 

@@ -18,8 +18,9 @@ dialog draws it first, as a New extra line.
 - **The Argo CD column answers a Pod by its Deployment.** On Pods, ReplicaSets
   and Jobs, the column shows the sync state of the object at the top of the
   row's chain that an Application lists (`↑ Deployment · Synced`), names it and
-  the Application in its tooltip, and links to its Argo CD tab. It is read from
-  whole lists, never one read per row. (#323)
+  the Application in its tooltip, and links to its Argo CD tab. A Job or a Pod
+  an Application lists itself keeps its own state. It is read from the lists'
+  metadata, never one read per row. (#323)
 
 ## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
 

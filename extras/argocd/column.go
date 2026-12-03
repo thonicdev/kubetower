@@ -5,7 +5,8 @@ import (
 	"net/url"
 
 	"github.com/thonicdev/kubetower/extension"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
@@ -132,11 +133,11 @@ func (k headKey) row() string {
 	return k.namespace + "/" + k.name
 }
 
-// A Pod, a ReplicaSet and a Job are never in an Application's list: Argo CD
-// lists what it applies, their owners. Their cell is their head's - the
+// A Pod, a ReplicaSet and a Job are seldom in an Application's list: Argo CD
+// lists what it applies, mostly their owners. Their cell is their head's - the
 // Deployment, StatefulSet, DaemonSet, CronJob or Job at the top of their
-// controller chain - read from at most three lists held in memory, never one
-// read per row.
+// controller chain, or their own when an Application names them - read from at
+// most three lists of metadata held in memory, never one read per row.
 var (
 	podsGVR        = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	replicaSetsGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
@@ -161,69 +162,90 @@ var headSegments = map[schema.GroupKind]string{
 }
 
 // headCells answers each object of t by the first object of its controller
-// chain, from the top, that an Application lists. The objects are read whole;
-// an owner list the person may not read ends the chain where it is.
+// chain, from the top, that an Application lists - the object itself last, so
+// a Job or a Pod an Application names directly keeps its own cell, and a head
+// above it still wins. Only metadata is read (owner references), never the
+// objects' bodies. An owner list the person or the console may not read ends
+// the chain where it is; any other failure to read one fails the column.
 func headCells(r *http.Request, h extension.Host, cluster string, t target, owners []schema.GroupVersionResource, managed map[headKey]ColumnCell) (map[string]ColumnCell, error) {
 	out := map[string]ColumnCell{}
 	if len(managed) == 0 {
 		return out, nil
 	}
-	rows, err := h.List(r, cluster, extension.ListQuery{GVR: t.gvr})
+	rows, err := h.List(r, cluster, extension.ListQuery{GVR: t.gvr, Columns: true})
 	if err != nil {
 		return nil, err
 	}
 	// Each owner read once: its controller, by kind, namespace and name.
 	controllers := map[headKey]headKey{}
 	for _, gvr := range owners {
-		page, err := h.List(r, cluster, extension.ListQuery{GVR: gvr})
-		if err != nil {
+		page, err := h.List(r, cluster, extension.ListQuery{GVR: gvr, Columns: true})
+		if refusedList(err) {
 			continue
 		}
+		if err != nil {
+			return nil, err
+		}
 		kind := map[string]string{"replicasets": "ReplicaSet", "jobs": "Job"}[gvr.Resource]
-		for i := range page.Items {
-			if up, ok := controllerKey(page.Items[i]); ok {
-				controllers[headKey{group: gvr.Group, kind: kind, namespace: page.Items[i].GetNamespace(), name: page.Items[i].GetName()}] = up
+		for _, row := range page.Rows {
+			if up, ok := controllerKey(row.Namespace, row.Owners); ok {
+				controllers[headKey{group: gvr.Group, kind: kind, namespace: row.Namespace, name: row.Name}] = up
 			}
 		}
 	}
-	for i := range rows.Items {
-		object := rows.Items[i]
-		var chain []headKey
-		current, ok := controllerKey(object)
+	for _, row := range rows.Rows {
+		self := headKey{group: t.gvr.Group, kind: t.kind, namespace: row.Namespace, name: row.Name}
+		chain := []headKey{self}
+		current, ok := controllerKey(row.Namespace, row.Owners)
 		for hop := 0; ok && hop < 3; hop++ {
 			chain = append(chain, current)
 			current, ok = controllers[current]
 		}
-		// From the top down: the head first, then what it owns.
+		// From the top down: the head first, then what it owns, then the object.
 		for j := len(chain) - 1; j >= 0; j-- {
 			head := chain[j]
 			cell, found := managed[head]
 			if !found {
 				continue
 			}
-			application := cell.Hint
-			cell.Text = "↑ " + head.kind + " · " + cell.Text
-			cell.Hint = head.kind + " " + head.row() + " · " + application
+			if j > 0 {
+				application := cell.Hint
+				cell.Text = "↑ " + head.kind + " · " + cell.Text
+				cell.Hint = head.kind + " " + head.row() + " · " + application
+			}
 			if segment, known := headSegments[schema.GroupKind{Group: head.group, Kind: head.kind}]; known {
 				cell.Href = objectHref(cluster, segment, head.namespace, head.name) + "?tab=x.argocd.sync"
 			}
-			out[headKey{namespace: object.GetNamespace(), name: object.GetName()}.row()] = cell
+			out[self.row()] = cell
 			break
 		}
 	}
 	return out, nil
 }
 
-// controllerKey is the object's controlling owner, as a headKey in the
-// object's namespace.
-func controllerKey(object unstructured.Unstructured) (headKey, bool) {
-	ref, ok := controllerOf(object)
-	if !ok {
-		return headKey{}, false
+// refusedList is a read the person or the console may not make.
+func refusedList(err error) bool {
+	if err == nil {
+		return false
 	}
-	gv, err := schema.ParseGroupVersion(ref.apiVersion)
-	if err != nil {
-		return headKey{}, false
+	if _, ok := extension.RefusedRead(err, ""); ok {
+		return true
 	}
-	return headKey{group: gv.Group, kind: ref.kind, namespace: object.GetNamespace(), name: ref.name}, true
+	return apierrors.IsForbidden(err)
+}
+
+// controllerKey is the controlling owner among an object's references, as a
+// headKey in the object's namespace.
+func controllerKey(namespace string, refs []metav1.OwnerReference) (headKey, bool) {
+	for _, ref := range refs {
+		if ref.Controller == nil || !*ref.Controller {
+			continue
+		}
+		gv, err := schema.ParseGroupVersion(ref.APIVersion)
+		if err != nil {
+			return headKey{}, false
+		}
+		return headKey{group: gv.Group, kind: ref.Kind, namespace: namespace, name: ref.Name}, true
+	}
+	return headKey{}, false
 }
