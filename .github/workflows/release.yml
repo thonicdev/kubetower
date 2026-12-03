@@ -150,7 +150,7 @@ jobs:
       # branch, `release-MAJOR.MINOR`, which takes changes through pull
       # requests as main does. The branch is named from the tag only once the
       # tag is held to bare semver, so a tag reaches one branch and no other:
-      # 0.3.1 is checked against release-0.3 and never release-0.4. R6 puts every change
+      # 0.3.1 is checked against release-0.3 and never release-0.4. Every change goes
       # through a pull request, and the jobs below hold `packages: write` and
       # `contents: write`: without this, a version tag pushed on any commit - a
       # branch nobody reviewed, a local experiment - built and pushed a
@@ -170,7 +170,7 @@ jobs:
       # **The limit, stated rather than discovered.** The workflow that runs is
       # the one at the tagged commit. A commit that rewrote this file can drop
       # the check, and nothing in a file can stop that - tag protection is a
-      # ruleset, which this plan does not offer (R6). What this stops is a tag
+      # ruleset, which this plan does not offer. What this stops is a tag
       # put on the wrong commit, and a name that runs code.
       - name: The tag names a version, and its commit is on main or its release branch
         id: tag
@@ -239,7 +239,7 @@ jobs:
             if [ "$rc" = 0 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
               on=$line
             else
-              echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only (R6)"
+              echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
               exit 1
             fi
           fi

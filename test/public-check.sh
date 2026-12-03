@@ -33,11 +33,11 @@
 # this tree, so its name is an ordinary link; if that document ever moves out,
 # its name goes back into the list below and into the self-test's.
 #
-# Messages, comments and labels also refuse the organization's working rules
-# cited by number (`R` and 1 to 6, in capitals), which nobody outside can read.
-# Not the tree: the CI workflow names its jobs after them. A comment also
-# refuses the word `agent` for whoever did the work: a comment is a person's,
-# and says what was done, not what did it.
+# Every scan also refuses the organization's working rules cited by number
+# (`R` and 1 to 6, in capitals), which nobody outside can read - in the tree
+# everywhere but the value of a CI job's `name:` in a workflow's YAML, where
+# the jobs are named after them. A comment also refuses the word `agent` for whoever did
+# the work: a comment is a person's, and says what was done, not what did it.
 #
 # One allowance, in messages only: a line that does nothing but close an issue
 # on the private documentation repository - `Closes <that repository>#58`,
@@ -107,6 +107,11 @@ rule_alts=(
   "\\b$r \\(([Aa]ttribution|[Cc]ommits|[Ss]essions|[Ii]ssues|[Ww]ork items|[Dd]one|[Bb]ranches)\\)"
 )
 rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
+# The tree's one exception: a CI job's `name:` line in a workflow, where the
+# jobs are named after the rules they check. A job's keys sit at exactly four
+# spaces in these workflows; a step's, a `with:`'s or a script's lines sit
+# deeper. Only the value is passed over: a ` #` comment after it is scanned.
+job_name='^    name:([^ ]| +[^ #])*'
 # Who did the work, in comments only: an agent named as one - `the agent`,
 # `Thomas's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
 # `Agents` opening a sentence - not a product's agent (`the Datadog agent`),
@@ -126,7 +131,8 @@ doer=$(IFS='|'; printf '%s' "${doer_alts[*]}")
 # comment before the doer is looked for: `restart the agent` on a node is a
 # monitoring agent's.
 daemon="\\b(re)?(start|stop|load|install|deploy|upgrade|kill|run|enable|disable|configure)(s|ed|ped|ing|ping)?[[:space:]]+(the|that|this|each|an?|one|another|our|my)[[:space:]]+agents?\\b"
-# Set by the scan: `rules` for messages and labels, `rules doer` for comments.
+# Set by the scan: `rules` for the tree, `rules` for messages and labels,
+# `rules doer` for comments; `jobs` lets the tree pass a CI job's name.
 strict=''
 
 # The allowed Closes line, lower case because it is compared lower-cased.
@@ -157,6 +163,8 @@ match() {
     local flags=-nE text=$input
     case ${spec%%:*} in
       i) flags=-niE ;;
+      # A CI job's name, in a workflow only, may carry its rule's number.
+      r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
       d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig") ;;
     esac
     printf '%s\n' "$text" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
@@ -255,7 +263,10 @@ tree() {
       [ "${rc[1]}" -eq 0 ] && hit=1
       continue
     fi
-    match "$f" < "$f"
+    case $f in
+      .github/workflows/*.yml|.github/workflows/*.yaml) strict="$strict jobs" match "$f" < "$f" ;;
+      *) match "$f" < "$f" ;;
+    esac
     rc=$?
     [ $rc -eq 2 ] && return 2
     [ $rc -eq 0 ] && hit=1
@@ -468,15 +479,13 @@ self_test() {
     | strict='rules doer' match planted > /dev/null
   [ $? -eq 1 ] || { echo "self-test: an ordinary agent was caught in a comment" >&2; return 2; }
   # And each mode carries the patterns it should, end to end: a rule number
-  # fails a message, a commit and a comment and passes the tree; the agent
-  # fails a comment and passes a message.
+  # fails a message, a commit and a comment (the tree: below); the agent fails
+  # a comment and passes a message.
   local cite="as R$((3 + 3)) says"
   printf 'feat: x\n\n%s\n' "$cite" | bash "$self" message "planted description" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: a rule number passed a message" >&2; return 2; }
   printf '%s\n' "$cite" | bash "$self" comment "planted comment" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: a rule number passed a comment" >&2; return 2; }
-  printf '%s\n' "$cite" | match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: a rule number was caught in the tree" >&2; return 2; }
   printf 'taken by the %s\n' "agent" | bash "$self" comment "planted comment" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: the agent passed a comment" >&2; return 2; }
   printf 'feat: x\n\ntaken by the %s\n' "agent" | bash "$self" message "planted description" > /dev/null 2>&1
@@ -567,6 +576,31 @@ self_test() {
   rc=$?
   [ $rc -eq 1 ] || { echo "self-test: a planted file passed ($rc)" >&2; rm -rf "$tmp"; return 2; }
   ( cd "$tmp" && git rm -q --cached b.txt && rm b.txt ) || { rm -rf "$tmp"; return 2; }
+  # The tree refuses a rule number cited anywhere - a code comment, a step of
+  # a workflow, a YAML file outside the workflows - except in the value of a
+  # CI job's `name:` key, at a job's four spaces, in a workflow's YAML.
+  local job="    name: ${R}1 - attribution" lines
+  local passes=(".github/workflows/g.yml:jobs:~  guard:~$job~    runs-on: x"
+    ".github/workflows/g.yaml:jobs:~  guard:~$job # the attribution guard")
+  local refused=(".github/workflows/g.yml:      - run: echo '${R}1 - attribution'"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        with:~          name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - run: |-~          name: ${R}1 - attribution"
+    ".github/workflows/README.md:$job"
+    ".github/workflows/g.yml:jobs:~  guard:~    name: guard # as ${R}6 says"
+    "ci/g.yml:$job" "main.go:// as ${R}6 says, the branch is reviewed")
+  for planted in "${passes[@]/#/0:}" "${refused[@]/#/1:}"; do
+    # want:file:lines, the lines joined by `~`.
+    lines=${planted#*:}; lines=${lines#*:}
+    local want=${planted%%:*} file=${planted#*:}; file=${file%%:*}
+    ( cd "$tmp" && mkdir -p "$(dirname "$file")" && printf '%s\n' "${lines//\~/$'\n'}" > "$file" \
+      && git add "$file" ) || { rm -rf "$tmp"; return 2; }
+    ( cd "$tmp" && bash "$self" tree ) > /dev/null 2>&1
+    rc=$?
+    [ $rc -eq "$want" ] || { echo "self-test: '$lines' in $file answered $rc, not $want" >&2; rm -rf "$tmp"; return 2; }
+    ( cd "$tmp" && git rm -q -f "$file" ) || { rm -rf "$tmp"; return 2; }
+    n=$((n + 1))
+  done
   # Labels, through a stand-in for gh that lists the planted ones: a clean
   # list passes, a description or a name citing a rule or a private name
   # fails, and a repository with no labels is a read that saw nothing. With
@@ -631,14 +665,14 @@ self_test() {
   rm -rf "$tmp"
   echo "ok    self-test - $n planted references caught, each citation and author shape"
   echo "      on its own, ${#ordinary[@]} ordinary lines and two Closes lines passed, and a"
-  echo "      planted commit message, file name, file, label and PNG text chunk each"
-  echo "      failed a real scan while a squash closing an issue and an identifier"
-  echo "      spelt by a PNG's compressed bytes did not"
+  echo "      planted commit message, file name, file, rule citation, label and PNG text"
+  echo "      chunk each failed a real scan while a squash closing an issue, a CI job"
+  echo "      named after its rule and an identifier spelt by a PNG's bytes did not"
 }
 
 case "${1:-}" in
   --self-test) self_test; exit $? ;;
-  tree) tree; rc=$? ;;
+  tree) strict='rules'; tree; rc=$? ;;
   labels) shift; strict='rules'; labels "$@"; rc=$? ;;
   commits)
     [ -n "${2:-}" ] || { echo "usage: $0 commits <range>" >&2; exit 2; }
