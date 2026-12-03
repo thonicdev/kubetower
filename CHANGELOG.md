@@ -95,6 +95,14 @@ dialog draws it first, as a New extra line.
   whichever method it is. A cluster bootstrapped with its own database and a
   Secret holding only a username and a password no longer answers that there
   is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
+- **Read-only clusters answer the same way in every runtime tab and in
+  KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
+  its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
+  are disabled with the read-only tooltip, as Python's already were, and send
+  nothing. KubeCron's check marks the refused port-forward as read-only, the
+  cluster in its tooltip, without pointing to Settings, which cannot change
+  it. A refused tunnel to a Service is recorded with no pod name and the
+  Service as its target (#296).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
