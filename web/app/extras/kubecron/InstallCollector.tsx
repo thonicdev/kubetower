@@ -59,7 +59,14 @@ const MARK: Record<CollectorCheck['state'], { mark: string; tone: string; said: 
   denied: { mark: '✕', tone: 'text-bad', said: 'refused' },
   refused: { mark: '✕', tone: 'text-bad', said: 'refused' },
   failed: { mark: '✕', tone: 'text-bad', said: 'failed' },
+  // Not a failure: the marking holds, and nothing in Settings lifts it.
+  read_only: { mark: '⊘', tone: 'text-warn', said: 'read-only cluster' },
 };
+
+/** Whether a check was stopped by the cluster's read-only marking. */
+function readOnlyCheck(state: CollectorState): boolean {
+  return state.checks?.some((one) => one.state === 'read_only') === true;
+}
 
 const STEP: Record<CollectorCheck['step'], string> = {
   collector: 'Collector',
@@ -81,7 +88,7 @@ const SOURCE: Record<NonNullable<CollectorCheck['source']>, string> = {
  * Where a value came from - the environment, this cluster's setting or the
  * default - is said beside it.
  */
-export function CollectorChecks({ state }: { state: CollectorState }): ReactNode {
+export function CollectorChecks({ state, cluster }: { state: CollectorState; cluster?: string }): ReactNode {
   const checks = state.checks ?? [];
   if (checks.length === 0) return null;
   return (
@@ -90,7 +97,12 @@ export function CollectorChecks({ state }: { state: CollectorState }): ReactNode
         const mark = MARK[one.state] ?? MARK.failed;
         return (
           <li key={`${one.step}-${i}`} className="flex items-baseline gap-2" data-check={one.step} data-check-state={one.state}>
-            <span aria-hidden="true" className={`w-3 shrink-0 text-center ${mark.tone}`}>
+            <span
+              aria-hidden="true"
+              className={`w-3 shrink-0 text-center ${mark.tone}`}
+              data-check-mark=""
+              title={one.state === 'read_only' ? `Read-only cluster${cluster === undefined ? '' : `: ${cluster}`}` : undefined}
+            >
               {mark.mark}
             </span>
             <span className="w-24 shrink-0 text-muted">
@@ -132,12 +144,15 @@ export function CollectorHelp({ cluster, state }: { cluster: string; state: Coll
   if (state.state === 'ok') return null;
   return (
     <section data-collector-help={state.state} className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 p-4 text-sm">
-      <CollectorChecks state={state} />
-      <p className="text-xs text-muted">
-        Set where the collector and its token are in <SettingsLink cluster={cluster} />, with no restart. The
-        deployment&apos;s <code>KT_KUBECRON_COLLECTOR</code> and <code>KT_KUBECRON_TOKEN_SECRET</code>, where set, win
-        over it.
-      </p>
+      <CollectorChecks state={state} cluster={cluster} />
+      {/* A read-only cluster is not something Settings can change. */}
+      {readOnlyCheck(state) ? null : (
+        <p className="text-xs text-muted">
+          Set where the collector and its token are in <SettingsLink cluster={cluster} />, with no restart. The
+          deployment&apos;s <code>KT_KUBECRON_COLLECTOR</code> and <code>KT_KUBECRON_TOKEN_SECRET</code>, where set,
+          win over it.
+        </p>
+      )}
     </section>
   );
 }

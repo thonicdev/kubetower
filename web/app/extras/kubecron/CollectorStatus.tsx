@@ -52,7 +52,7 @@ export default function CollectorStatus({ cluster, revision }: ExtensionSettings
       <p className={`text-xs ${state.state === 'ok' ? 'text-ok' : state.state === 'absent' ? 'text-muted' : 'text-warn'}`}>
         {headline}
       </p>
-      <CollectorChecks state={state} />
+      <CollectorChecks state={state} cluster={cluster} />
       <CollectorSource state={state} />
       {recheck}
     </section>

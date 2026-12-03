@@ -59,7 +59,9 @@ export interface CollectorState {
  *  Secret, reaching it, its token. */
 export interface CollectorCheck {
   step: 'collector' | 'secret' | 'reach' | 'token';
-  state: 'ok' | 'missing' | 'several' | 'denied' | 'failed' | 'refused' | 'skipped';
+  /** `read_only`: the port-forward refused because the cluster is marked
+   *  read-only, which no setting of the collector changes. */
+  state: 'ok' | 'missing' | 'several' | 'denied' | 'failed' | 'refused' | 'skipped' | 'read_only';
   detail: string;
   /** What was looked for, namespace/name, and where that came from. */
   value?: string;
