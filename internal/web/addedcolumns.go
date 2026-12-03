@@ -99,21 +99,24 @@ func columnKind(kind string) error {
 // object (fieldpath.Parse); this bounds the read, whatever the objects hold.
 var projectionBudget = 2 * time.Second
 
+// notReadInTime is why a custom column's cell past projectionBudget is empty.
+const notReadInTime = "not read in time"
+
 // projector draws the custom columns of one object, in the order asked, on the
 // object as a view may show it (shown). Once ctx is done (the client left, or
 // the read failed) it reads nothing more: every cell is the em dash, and the
 // rows are thrown away with the read. Once the read has spent its
-// projectionBudget, every later object's cells are the em dash, saying why on
-// hover.
+// projectionBudget, every later object's cells are unread: the em dash, marked
+// Unread so the page draws them apart from a field the object lacks, with why.
 func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resources.Projector {
 	if len(fields) == 0 {
 		return nil
 	}
 	var spent atomic.Int64
-	unread := func(hint string) []resources.Cell {
+	unread := func(why string) []resources.Cell {
 		cells := make([]resources.Cell, len(fields))
 		for i := range cells {
-			cells[i] = resources.Cell{Text: fieldpath.Missing, Hint: hint}
+			cells[i] = resources.Cell{Text: fieldpath.Missing, Unread: why}
 		}
 		return cells
 	}
@@ -122,7 +125,7 @@ func projector(ctx context.Context, fields []fieldpath.Field, secret bool) resou
 			return unread("")
 		}
 		if time.Duration(spent.Load()) >= projectionBudget {
-			return unread("not read in time")
+			return unread(notReadInTime)
 		}
 		start := time.Now()
 		defer func() { spent.Add(int64(time.Since(start))) }()

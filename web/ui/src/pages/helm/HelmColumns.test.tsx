@@ -235,6 +235,21 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
     expect(screen.getByRole('button', { name: 'This cluster only' })).toBeTruthy();
   });
 
+  it('gives this cluster its own Helm columns: the scope switch posts kind helm and the cluster', async () => {
+    const { writes } = serve(true, () => helmAnswer());
+    mountApp('/c/prod/helm');
+    await listed();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'This cluster only' }));
+
+    await waitFor(() => {
+      expect(writes).toEqual([
+        { path: '/api/preferences/columns/scope', body: { kind: 'helm', cluster: 'prod', own: true } },
+      ]);
+    });
+  });
+
   it('keeps the arrangement in this browser where the console keeps none', async () => {
     const { writes } = serve(false, () => helmAnswer());
     mountApp('/c/prod/helm');

@@ -74,6 +74,14 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A custom column's cell not read in time no longer looks empty.** Past the
+  list read's time budget, such a cell draws an hourglass, the reason on
+  hover, where it drew the em dash of a field the object lacks, and the list
+  shows *partial* beside its count (#300).
+- **A column change on a cluster whose own columns another tab took away is
+  checked against the shared columns it lands on.** Hiding the last visible
+  column is refused there, a shared layout it empties is forgotten, and at the
+  bound on kept layouts the change is no longer refused (#300).
 - **A disconnected cluster opens no terminal window, and Remove hides its tile
   even when the disconnect is refused.** A terminal on this machine is refused
   on a disconnected cluster with `cluster_disconnected`, before a session
