@@ -578,8 +578,8 @@ export interface paths {
          */
         get: operations["getUpdateInstall"];
         /**
-         * Turn "Install updates automatically" on or off, and say when it installs.
-         * @description On, a newer release is downloaded, verified and installed at the moment `when` names. Off, Download and Install stay by hand. Kept in the state directory. A `when` other than `quit` or `now` is refused (400). A write that took effect and could not be saved answers `not_saved`.
+         * Turn "Install updates automatically" on or off.
+         * @description On, a newer release is downloaded and verified on its own, and installed as KubeTower quits or on Restart now (#290). Off, one Download and restart does the whole of it. Kept in the state directory. A `when`, as earlier pages sent it, is accepted and ignored. A write that took effect and could not be saved answers `not_saved`.
          */
         put: operations["setUpdateInstall"];
         post?: never;
@@ -599,9 +599,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The first click - download and verify the newer release.
+         * Download and verify the newer release.
          * @description Starts fetching the latest release's asset for this installation and
-         *     answers at once; `GET /api/settings/update` follows it. **Nothing is
+         *     answers at once; `GET /api/settings/update` follows it. The verified
+         *     file waits in `ready` for the quit or for the install. **Nothing is
          *     kept that the release's signed `checksums.txt` does not vouch for**: the
          *     Ed25519 signature is checked first, then the asset's sha256, and a file
          *     failing either is deleted. Never a downgrade, never a development
@@ -609,6 +610,32 @@ export interface paths {
          *     a download or install runs.
          */
         post: operations["downloadUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/update/download-and-restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download, verify, install and restart, in one request.
+         * @description By hand's one click (#290): the download of
+         *     `POST /api/settings/update/download`, then, once verified, the install
+         *     of `POST /api/settings/update/install`, carried on by the server - the
+         *     page that asked may close. A failed verify ends in `failed`, a folder
+         *     that cannot be written in `manual`, and neither installs. Answers at
+         *     once; the terminals and port-forwards counted in `ends` close at the
+         *     restart. Refused (409) as the download is.
+         */
+        post: operations["downloadAndRestartUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -625,7 +652,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The second click - install the verified download and restart.
+         * Restart now - install the verified download and restart.
          * @description Checks the downloaded file's hash and the version again, then hands it to
          *     this platform's installer, which replaces KubeTower and restarts it: the
          *     terminals and port-forwards counted in `ends` close. Refused (409)
@@ -2617,7 +2644,7 @@ export interface components {
         /**
          * @description Whether a newer release exists. The check itself only offers:
          *     `releaseUrl` is where the operator can go. On the desktop, `install`
-         *     carries the two clicks that download, verify and install it (#47).
+         *     carries the download, verify and install of it (#47, #290).
          *
          *     Present and on the `off` or `notApplicable` arm when the check did
          *     not run, which is a different thing from not having been told.
@@ -2669,14 +2696,14 @@ export interface components {
              * @enum {string}
              */
             phase: "idle" | "downloading" | "verifying" | "ready" | "installing" | "failed" | "manual";
-            /** @description The "Install updates automatically" setting (#122): a newer release the update check found is downloaded and verified on its own, and installed at the moment `when` names. Off, Download and Install stay by hand. */
+            /** @description The "Install updates automatically" setting (#122, #290): a newer release the update check found is downloaded and verified on its own, and installed as KubeTower quits or on Restart now. Off, Download and restart does the whole of it in one request. */
             enabled: boolean;
             /**
-             * @description When an automatic update installs: `quit`, as KubeTower quits, starting nothing (the default); `now`, as soon as no terminal and no port-forward is open, restarting KubeTower.
+             * @description Always `quit` (#290): an automatic update installs as KubeTower quits, starting nothing. Kept for the clients that read it.
              * @enum {string}
              */
-            when: "quit" | "now";
-            /** @description Installing asks for a password (a .deb or .rpm, through pkexec). An automatic update then stops at `ready`, for Install: a password is never asked unprompted. */
+            when: "quit";
+            /** @description Installing asks for a password (a .deb or .rpm, through pkexec). An automatic update then stops at `ready`, never installed on quit: a password is asked only after a click. */
             password: boolean;
             /** @description This installation has an asset in a release and an installer in this build. False draws no Download. */
             supported: boolean;
@@ -2712,10 +2739,10 @@ export interface components {
             /** @description The "Install updates automatically" setting. */
             enabled: boolean;
             /**
-             * @description When an automatic update installs. Absent, the moment set is kept.
-             * @enum {string}
+             * @deprecated
+             * @description What earlier pages sent (`quit` or `now`). Accepted and ignored (#290): an automatic update installs on quit.
              */
-            when?: "quit" | "now";
+            when?: string;
         };
         /**
          * @description What the General tab writes is the archive: whether cluster events
@@ -6124,6 +6151,32 @@ export interface operations {
         };
     };
     downloadUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The download has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstall"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    downloadAndRestartUpdate: {
         parameters: {
             query?: never;
             header: {

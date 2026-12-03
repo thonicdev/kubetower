@@ -363,15 +363,17 @@ type UpdateCheck interface {
 	CheckUpdates(ctx context.Context) SettingsUpdate
 }
 
-// UpdateInstaller is the desktop's two clicks: Download, then Restart to
-// update. A refusal (turned off, nothing to install here, busy, nothing
-// verified) is ErrConflict with its reason.
+// UpdateInstaller is the desktop's update (#290): automatic, Restart now once
+// ready; by hand, Download and restart in one click. A refusal (nothing to
+// install here, busy, nothing verified) is ErrConflict with its reason.
 type UpdateInstaller interface {
 	UpdateInstall() UpdateInstall
-	// SetInstallUpdates writes the automatic setting; an empty when keeps the
-	// moment set. The handler refuses an unknown when before it.
-	SetInstallUpdates(on bool, when string) (UpdateInstall, error)
+	// SetInstallUpdates writes the automatic setting.
+	SetInstallUpdates(on bool) (UpdateInstall, error)
 	DownloadUpdate() (UpdateInstall, error)
+	// DownloadAndRestartUpdate downloads, then installs and restarts once
+	// verified, on the server: a closed page does not stop it.
+	DownloadAndRestartUpdate() (UpdateInstall, error)
 	InstallUpdate(ctx context.Context) (UpdateInstall, error)
 	// OpenUpdateFolder shows the verified file's folder, in the manual phase.
 	OpenUpdateFolder() (UpdateInstall, error)

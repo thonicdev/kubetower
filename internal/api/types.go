@@ -616,10 +616,10 @@ type UpdateInstall struct {
 	Phase string `json:"phase"`
 	// Enabled is the "Install updates automatically" setting (#122).
 	Enabled bool `json:"enabled"`
-	// When is when an automatic update installs: `quit` or `now`.
+	// When is always WhenQuit (#290): kept for the clients that read it.
 	When string `json:"when"`
 	// Password says installing asks for one (a .deb or .rpm): an automatic
-	// update stops at ready, for Install.
+	// update stops at ready, for Restart now.
 	Password bool `json:"password"`
 	// Supported says this installation can be updated from the console.
 	Supported bool `json:"supported"`
@@ -646,11 +646,15 @@ type UpdateEnds struct {
 }
 
 // UpdateInstallWrite is the "Install updates automatically" setting's write:
-// on or off, and, when given, when it installs (`quit` or `now`).
+// on or off. When is what earlier clients sent (`quit` or `now`), accepted
+// and ignored (#290): automatic installs on quit.
 type UpdateInstallWrite struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	When    *string `json:"when,omitempty"`
 }
+
+// WhenQuit is UpdateInstall.When: an automatic update installs on quit.
+const WhenQuit = "quit"
 
 // RetentionChoice is one entry of the retention list.
 //

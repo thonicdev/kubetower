@@ -55,8 +55,29 @@ dialog draws it first, as a New extra line.
   Services. A refused list is said and narrows the page; an edit whose
   workloads come from a refused read says they are partial (#231).
 
+### Changed
+
+- **Updates are automatic or by hand, and either is one click.** Automatic, a
+  newer release is downloaded and verified on its own and installed as
+  KubeTower closes; as soon as it is ready, Settings says **Ready** and the
+  version, with **Restart now** to install it sooner. By hand, **Download and
+  restart** downloads, verifies, installs and restarts in one go, and goes on
+  if Settings is closed meanwhile. What either button closes, terminals and
+  port-forwards, is in its tooltip before the click. The *On quit* / *At once*
+  choice is gone: a setting saved as *At once* reads as on quit. Changing the
+  setting lets the automatic update try again a release it gave up on; one that
+  failed to install on quit still waits for **Retry**.
+
 ### Fixed
 
+- **Hubble flows say which nodes are missing from a read.** A node Hubble
+  Relay reports unavailable or in error now makes the read partial, the
+  *Observed* count in orange with the node named on hover, where its flows
+  were silently left out. Over a period, a node whose buffer covers only the
+  end of it is named with the time it covers from, and the read no longer
+  claims to reach further back. The reason for the orange count is also given
+  to screen readers. A read ended early or cut by the cap no longer leaves a
+  connection to Relay or Goldmane open behind it.
 - **A debug container ends with its session, even when its person has just
   lost exec.** The console's stop of a debug container, refused to a person
   whose access was taken away mid-session, is now made as the console on
