@@ -2101,6 +2101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open one page of this console alone in a window of the desktop's own.
+         * @description The window `openForwardWindow` draws, showing one page of this console from an allow-list (today a CNPG table alone, `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`), signed in through a one-time code bound to that page. The window keeps to that page, in a profile of its own, and closes with the console's window or when its cluster leaves the kubeconfig. Registered only where `openForwardWindow` is; answered 409 while the console is not in the desktop's native window (`capabilities.toolWindow` false), where the page opens in a browser tab instead.
+         */
+        post: operations["openPageWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5154,6 +5174,10 @@ export interface components {
             path?: string;
             /** @description The forward was opened for this window: closing the window closes it, unless another window shows it. */
             closeWithWindow?: boolean;
+        };
+        PageWindowRequest: {
+            /** @description The page's absolute path and query on this console, from the allow-list. Never an address: anything else is refused. */
+            path: string;
         };
         ForwardRequest: {
             cluster: string;
@@ -8260,6 +8284,34 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    openPageWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The window is opening. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
             409: components["responses"]["Conflict"];
         };
     };

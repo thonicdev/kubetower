@@ -13,6 +13,8 @@ func (f toolWindowsFixture) Available() bool { return f.drawn }
 
 func (toolWindowsFixture) OpenToolWindow(string, string, string, bool) error { return nil }
 
+func (toolWindowsFixture) OpenConsolePage(string) error { return nil }
+
 // capabilities.toolWindow is true only where the console is in the desktop's
 // native window, with forwards to show, and the API is handed the windows
 // only where they can be: never under the server profile or with no forwards.

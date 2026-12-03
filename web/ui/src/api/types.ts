@@ -261,3 +261,4 @@ export type Forward = Schemas['Forward'];
 export type ForwardRequest = Schemas['ForwardRequest'];
 /** A forward's flow UI in a window of the desktop's own (#65). */
 export type ForwardWindowRequest = Schemas['ForwardWindowRequest'];
+export type PageWindowRequest = Schemas['PageWindowRequest'];

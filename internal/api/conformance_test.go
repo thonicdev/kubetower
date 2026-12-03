@@ -183,7 +183,7 @@ var order = []string{
 	"addColumnField", "removeColumnField", "setColumnLabel", "setColumnScope", "exportColumns", "importColumns",
 	"setSeenVersion",
 	"openDesktopTerminal", "listLogContainers", "streamLogs",
-	"listForwards", "openForward", "closeForward", "openForwardWindow",
+	"listForwards", "openForward", "closeForward", "openForwardWindow", "openPageWindow",
 }
 
 func exercises() map[string]exercise {
@@ -361,6 +361,8 @@ func exercises() map[string]exercise {
 		"closeForward": {status: 204, path: at("/api/forwards/fwd-1")},
 		"openForwardWindow": {status: 204, path: at("/api/forwards/fwd-1/window"),
 			body: sends(`{"tool":"hubble","path":"/?namespace=default","closeWithWindow":true}`)},
+		"openPageWindow": {status: 204, path: at("/api/window"),
+			body: sends(`{"path":"/w/c/prod/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"}`)},
 	}
 }
 

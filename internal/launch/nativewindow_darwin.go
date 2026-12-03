@@ -891,8 +891,12 @@ func queueToolWindowOp(op toolWindowOp) {
 
 // macToolWindow is one drawn window.
 type macToolWindow struct {
-	id      int
-	origin  string
+	id     int
+	origin string
+	// page is the console page it keeps to, nil for a tool (#321). Its
+	// profile is its own already: each window takes a new non-persistent
+	// data store.
+	page    *consolePageAt
 	webView objc.ID
 	// window carries the hand-out question's sheet (#84).
 	window objc.ID
@@ -961,7 +965,7 @@ func drawToolWindow(id int, target toolWindowTarget) {
 	window.Send(hot.setDelegate, hot.toolDelegate)
 	window.Send(hot.center)
 
-	w := &macToolWindow{id: id, origin: target.Origin, webView: webView, window: window}
+	w := &macToolWindow{id: id, origin: target.Origin, page: target.Page, webView: webView, window: window}
 	macToolWindows.byWindow[window] = w
 	macToolWindows.byWeb[webView] = w
 	webView.Send(hot.loadRequest, objc.ID(hot.nsURLRequest).Send(hot.requestWithURL, nsurl))
@@ -1005,7 +1009,7 @@ func decideToolNavigation(webView, action objc.ID) uintptr {
 		return policyCancel
 	}
 	target := actionURL(action)
-	allow, handOut := toolNavigation(w.origin, target)
+	allow, handOut := navigationOf(w.origin, w.page, target)
 	if allow {
 		return policyAllow
 	}

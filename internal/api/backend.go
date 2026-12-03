@@ -386,6 +386,9 @@ type UpdateInstaller interface {
 type ToolWindows interface {
 	Available() bool
 	OpenToolWindow(forwardID, tool, path string, closeTunnel bool) error
+	// OpenConsolePage opens one page of this console, from an allow-list,
+	// signed in, in a window beside the console's (openPageWindow).
+	OpenConsolePage(path string) error
 }
 
 // PreferenceStore is the read half and the twelve writes.

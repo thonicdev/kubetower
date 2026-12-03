@@ -120,6 +120,13 @@ type ForwardWindowRequest struct {
 	CloseWithWindow bool `json:"closeWithWindow,omitempty"`
 }
 
+// PageWindowRequest opens one console page in a desktop window
+// (openPageWindow).
+type PageWindowRequest struct {
+	// Path is the page's absolute path and query on this console.
+	Path string `json:"path"`
+}
+
 // ForwardRequest opens one.
 type ForwardRequest struct {
 	Cluster   string `json:"cluster"`

@@ -318,3 +318,40 @@ func TestALaunchSessionSaysSoInTheSessionAndThePasswordOneDoesNot(t *testing.T) 
 		}
 	}
 }
+
+func TestAPageCodeLandsOnItsOwnPageOnly(t *testing.T) {
+	a := testAuth(t)
+	page := "/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"
+	code, err := a.IssuePageCode(page)
+	if err != nil {
+		t.Fatalf("IssuePageCode: %v", err)
+	}
+	// A next asked for in the request is not read: the page is the code's.
+	req := httptest.NewRequest(http.MethodGet, LaunchPath+"?"+LaunchCodeParam+"="+code+"&next=/settings/general", nil)
+	req.RemoteAddr = loopback
+	rec := httptest.NewRecorder()
+	a.LaunchSignIn(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != page {
+		t.Fatalf("answered %d to %q; want 302 to %s", rec.Code, rec.Header().Get("Location"), page)
+	}
+	cookie := sessionCookieOf(a, rec)
+	if cookie == nil {
+		t.Fatal("a page code opened no session")
+	}
+	if who, reached := whoBehind(t, a, cookie); !reached || who.Window {
+		t.Errorf("a page window's session reads as %+v (reached %v); want an unmarked one", who, reached)
+	}
+	refusedToSignIn(t, a, arrive(t, a, code, loopback), "a page code a second time")
+}
+
+func TestAPageCodeIsMintedOnlyForAWindowPage(t *testing.T) {
+	a := testAuth(t)
+	for _, next := range []string{
+		"", "/", "/c/kind/pods", "//evil.example/w/", "https://evil.example/w/",
+		"/w/c/kind\\x", "/w/c/kind#x", "/w/c/kind\nx", "w/c/kind",
+	} {
+		if code, err := a.IssuePageCode(next); err == nil || code != "" {
+			t.Errorf("%q: minted a code", next)
+		}
+	}
+}
