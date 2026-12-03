@@ -175,7 +175,9 @@ describe("a CNPG cluster's database", () => {
     stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, tables: [], role: 'app', unreadable: 7 } } });
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('0 tables · 7 not readable as app'));
+    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('7 not readable as app'));
+    // The count is said once, by the pill.
+    expect(screen.getAllByText(/^0 tables$/)).toHaveLength(1);
   });
 
   it('counts the unreadable tables beside the readable ones', async () => {

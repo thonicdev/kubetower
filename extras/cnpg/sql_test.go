@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -401,6 +402,10 @@ func TestADeclaredDatabaseIsReadAsItsOwner(t *testing.T) {
 		return map[string]any{"metadata": map[string]any{"namespace": "db", "name": cluster + "-" + role},
 			"spec": map[string]any{"cluster": map[string]any{"name": cluster}, "name": role, "passwordSecret": map[string]any{"name": secret}}}
 	}
+	absent := func(doc map[string]any) map[string]any {
+		doc["spec"].(map[string]any)["ensure"] = "absent"
+		return doc
+	}
 	secrets := map[string]string{
 		"db/pg-app#username": "app", "db/pg-app#password": "x",
 		"db/notes-db#username": "notes", "db/notes-db#password": "y",
@@ -444,6 +449,25 @@ func TestADeclaredDatabaseIsReadAsItsOwner(t *testing.T) {
 			h.add("databases", dbDoc("pg", "notes", "notes", "absent"))
 			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
 		}, "?db=notes", "app", "notes"},
+		{"a DatabaseRole ensured absent", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", absent(roleDoc("pg", "notes", "notes-db")))
+		}, "?db=notes", "app", "notes"},
+		{"a managed role ensured absent", func(h *fakeHost) {
+			h.objects["clusters"] = nil
+			h.add("clusters", pgCluster("db", "pg", 3, map[string]any{"managed": map[string]any{"roles": []any{
+				map[string]any{"name": "money", "ensure": "absent", "passwordSecret": map[string]any{"name": "money-db"}}}}}, nil))
+			h.add("databases", dbDoc("pg", "money", "money", ""))
+		}, "?db=money", "app", "money"},
+		{"the Secret's own database, declared", func(h *fakeHost) {
+			h.secrets["db/pg-app#dbname"] = "notes"
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "", "notes", "notes"},
+		{"the default database, declared", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "app", "money", ""))
+			h.add("databaseroles", roleDoc("pg", "money", "money-db"))
+		}, "", "money", "app"},
 		{"a database nobody declares", func(h *fakeHost) {
 			h.add("databases", dbDoc("pg", "notes", "notes", ""))
 			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
@@ -467,7 +491,7 @@ func TestADeclaredDatabaseIsReadAsItsOwner(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := sqlHost()
-			h.secrets = secrets
+			h.secrets = maps.Clone(secrets)
 			c.set(h)
 			var cred credential
 			rec := serveWith(t, withDB(&fakeDB{}, &cred), h, "/x/kind/cnpg/clusters/db/pg/tables"+c.ask)
