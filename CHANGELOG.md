@@ -74,6 +74,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A debug session is no longer cut a minute in when its container is slow
+  to start.** The shell could write its pid before the container's own
+  process read its first line, which then erased it: the container ended
+  after its one-minute grace, taking the shell with it, and closing the
+  session earlier could leave the container running until then (#305).
 - **A custom column's cell not read in time no longer looks empty.** Past the
   list read's time budget, such a cell draws an hourglass, the reason on
   hover, where it drew the em dash of a field the object lacks, and the list

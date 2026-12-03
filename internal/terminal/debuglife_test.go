@@ -10,6 +10,7 @@ package terminal
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -35,6 +36,10 @@ type localRuntime struct {
 	// execs is every exec's container and command, in order.
 	execs [][]string
 	procs []*exec.Cmd
+	// lateIn, when set, holds each keeper back until the shell has written
+	// its pid into lateIn/<container>.shell: a container whose sh is slower
+	// to read its first line than the console is to exec the shell.
+	lateIn string
 }
 
 func newLocalRuntime(t *testing.T) *localRuntime {
@@ -60,7 +65,12 @@ func newLocalRuntime(t *testing.T) *localRuntime {
 
 // add starts the keeper of a container the PATCH added.
 func (rt *localRuntime) add(c corev1.EphemeralContainer) {
-	cmd := exec.Command(c.Command[0], c.Command[1:]...)
+	command := append([]string(nil), c.Command...)
+	if rt.lateIn != "" {
+		command[2] = fmt.Sprintf(`until [ -s %s/%s.shell ]; do sleep 0.05; done
+`, rt.lateIn, c.Name) + command[2]
+	}
+	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err := cmd.Start(); err != nil {
 		rt.t.Errorf("the keeper did not start: %v", err)
@@ -277,6 +287,25 @@ func TestClosingADebugSessionEndsItsContainer(t *testing.T) {
 	}
 }
 
+// A keeper that starts after the shell has written its pid keeps it: the
+// shell is exec-ed as soon as the container is reported running, which can
+// be before its sh has read a line. The session's container still ends with
+// it, within the stop's bound rather than at the end of the keeper's grace.
+func TestAKeeperSlowerThanItsShellStillEndsWithTheSession(t *testing.T) {
+	rig, rt := newLifeRig(t)
+	rt.lateIn = rig.term.debugDir
+	closeIt := openShell(t, rig)
+	if rt.running() != 1 {
+		t.Fatalf("%d containers running during the session, want 1", rt.running())
+	}
+
+	closeIt("drop")
+	rt.allEnded(t, stopWindow)
+	if !rig.log.has("debug container", "stopped") {
+		t.Errorf("the stop was not logged: %v", rig.log.lines)
+	}
+}
+
 // A second session adds a second container and leaves the first ended: never
 // two running, and none once both are closed.
 func TestASecondDebugSessionDoesNotLeaveTwoRunning(t *testing.T) {
@@ -363,10 +392,7 @@ func TestTheStopAndTheKeeperActOnlyOnAPidAbove1(t *testing.T) {
 		if got := run(life.stop(), bad); got != "" {
 			t.Errorf("the stop on %q ran %q, want nothing", bad, got)
 		}
-		// The keeper empties the file first, so its check is run on the
-		// part after the wait: the file is written again under it.
-		keeper := strings.Replace(life.container()[2], `: > "$f" || exit 1`, ":", 1)
-		if got := run([]string{"sh", "-c", keeper}, bad); got != "" {
+		if got := run(life.container(), bad); got != "" {
 			t.Errorf("the keeper on %q ran %q, want it to end", bad, got)
 		}
 	}

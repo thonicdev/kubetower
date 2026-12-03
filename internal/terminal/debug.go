@@ -127,14 +127,22 @@ func (t *Terminal) debugLife(container string) debugLife {
 	return debugLife{file: dir + "/" + container + ".shell", grace: grace}
 }
 
-// container is the keeper, what the debug container itself runs. It empties
-// the file, waits for a pid in it (at most grace seconds), then lives as long
-// as that process does. A file holding anything but a pid above 1 ends it. A TERM (the pod deleted) ends it within a second, and
-// an image with no `sleep` ends it at once rather than spinning.
+// container is the keeper, what the debug container itself runs. It makes
+// sure it can write the file, waits for a pid in it (at most grace seconds),
+// then lives as long as that process does. A file holding anything but a pid
+// above 1 ends it. A TERM (the pod deleted) ends it within a second, and an
+// image with no `sleep` ends it at once rather than spinning.
+//
+// It never empties the file: the container counts as running before its sh
+// has read a line, so the shell, exec-ed then, can have written its pid first,
+// and a keeper that emptied the file would erase it. It would then wait out
+// its grace and end, taking the person's shell with it a minute into the
+// session, and the stop would find no pid (#305). The file is the console's
+// own, named after a container it drew, so nothing stale is in it.
 func (l debugLife) container() []string {
 	return []string{"sh", "-c", fmt.Sprintf(`trap 'exit 0' TERM INT HUP
 f=%s
-: > "$f" || exit 1
+: >> "$f" || exit 1
 i=0
 while [ ! -s "$f" ]; do
   [ "$i" -ge %d ] && exit 0
