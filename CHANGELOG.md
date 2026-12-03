@@ -79,7 +79,9 @@ dialog draws it first, as a New extra line.
   by a bare name such as `node-a` was joined to `node-a.zone1.example` even
   when another node, one with no containers' figure, carries the same first
   label. Every node kube-state-metrics reports now counts: a short name two
-  nodes share names neither, and each keeps its containers' sum (#304).
+  nodes share names neither, and each keeps its containers' sum. Likewise an
+  exporter named `node-a.zone2.example`, itself a node with no figure, is no
+  longer taken for a bare `node-a` (#304).
 - **A custom column's cell not read in time no longer looks empty.** Past the
   list read's time budget, such a cell draws an hourglass, the reason on
   hover, where it drew the em dash of a field the object lacks, and the list
