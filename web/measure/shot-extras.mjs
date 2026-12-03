@@ -244,7 +244,7 @@ const MORE = {
     },
   ],
   cnpg: [
-    { scene: 'extra-cnpg-cluster', file: 'cluster.png', ready: ['[data-members]', '[data-backup-timeline]'], height: 1180 },
+    { scene: 'extra-cnpg-cluster', file: 'cluster.png', ready: ['[data-members]', '[data-backup-timeline]', '[data-commands]'], height: 1400 },
     // The topology once Read lag is pressed: each edge carries the replay lag, and the table the three lags.
     {
       scene: 'extra-cnpg-cluster',
