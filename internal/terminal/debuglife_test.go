@@ -67,7 +67,7 @@ func newLocalRuntime(t *testing.T) *localRuntime {
 func (rt *localRuntime) add(c corev1.EphemeralContainer) {
 	command := append([]string(nil), c.Command...)
 	if rt.lateIn != "" {
-		command[2] = fmt.Sprintf(`until [ -s %s/%s.shell ]; do sleep 0.05; done
+		command[2] = fmt.Sprintf(`until [ -s %s/%s.shell ]; do sleep 1; done
 `, rt.lateIn, c.Name) + command[2]
 	}
 	cmd := exec.Command(command[0], command[1:]...)
