@@ -58,7 +58,7 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
         read.isError ? <Problem error={read.error} onRetry={() => void read.refetch()} /> : <Pending what={`the tables of ${database}`} />
       ) : (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} empty={tables.tables.length === 0 && (tables.unreadable ?? 0) > 0 ? `0 tables · ${unreadableText(tables)}` : 'No table'} />
+          <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} empty={tables.tables.length === 0 && (tables.unreadable ?? 0) > 0 ? unreadableText(tables) : 'No table'} />
           {picked === undefined ? null : (
             <TableView
               key={`${database}.${picked.schema}.${picked.table}`}

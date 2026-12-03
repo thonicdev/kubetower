@@ -134,7 +134,9 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		secret = name + "-app"
 	}
 	// A database a Database resource declares is read as its owner, through
-	// the Secret its role names (roles.go).
+	// the Secret its role names (roles.go). Where neither the page nor the
+	// bootstrap names the database, it is known only once the bootstrap's
+	// Secret is read, and its owner is looked up then.
 	decl := readDeclared(r, h, cluster, k, namespace, name, c)
 	target := database
 	if target == "" {
@@ -181,6 +183,16 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		cred.database = bootDatabase
 	case cred.database == "":
 		cred.database = "app"
+	}
+	if target == "" {
+		if owned := decl.secretFor(cred.database); owned != "" && owned != secret {
+			db := cred.database
+			if cred, ok = readCredential(w, r, h, cluster, namespace, owned); !ok {
+				s.close()
+				return nil, false
+			}
+			cred.database = db
+		}
 	}
 	s.database, s.role = cred.database, cred.user
 
