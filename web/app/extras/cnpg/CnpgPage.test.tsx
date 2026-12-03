@@ -359,6 +359,25 @@ describe("a cluster page's commands", () => {
     expect(asked.length).toBe(before);
     Reflect.deleteProperty(navigator, 'clipboard');
   });
+
+  it('draws the commands last, below the conditions', async () => {
+    const s = summary('pg');
+    stub({
+      '/x/kind/cnpg/clusters/db/pg': {
+        body: {
+          now: NOW, summary: s, members: [], conditions: [{ type: 'Ready', status: 'True' }], events: [], backups: [], scheduled: [], poolers: [], declared: [], sources: [],
+          commands: [{ act: 'backup', line: 'kubectl cnpg backup pg -n db' }],
+        },
+      },
+    });
+    mount('x/cnpg/clusters/db/pg');
+    await screen.findByText('Back up now');
+    const labels = [...document.querySelectorAll('section[aria-label]')].map((e) => e.getAttribute('aria-label'));
+    expect(labels.at(-1)).toBe('Commands');
+    expect(labels.indexOf('Conditions')).toBe(labels.length - 2);
+    // Nothing at all after it, labelled or not.
+    expect(document.querySelector('[data-commands]')?.nextElementSibling).toBeNull();
+  });
 });
 
 describe("a cluster page's way back", () => {
