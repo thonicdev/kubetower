@@ -295,21 +295,17 @@ func (s *Store) load() {
 	}
 	// In name order, so which kinds a file past MaxKinds keeps is the same on
 	// every start.
-	kinds := foldClusters(file.Kinds, file.Clusters, s.say.Log)
-	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
+	kinds, folded := foldClusters(file.Kinds, file.Clusters, s.say.Log)
+	for _, kind := range keepOrder(kinds, folded) {
 		entry := fromPersisted(kinds[kind], keepWidths)
 		if entry.empty() || len(s.kinds) >= MaxKinds {
 			continue
 		}
 		s.kinds[kind] = entry
 	}
-	// Folded once: the file is written without its per-cluster layouts, so an
-	// earlier build reading it back sees the shared ones only.
-	if len(file.Clusters) > 0 {
-		if err := s.save(); err != nil {
-			s.say.Log("columns: the per-cluster layouts were folded but %s could not be written (%v)", s.path, err)
-		}
-	}
+	// Folded in memory, not written here: a profile that never writes columns
+	// (the server profile, several replicas) leaves the file as it found it.
+	// The next column write saves the shared layouts alone.
 }
 
 // fromPersisted is one kind's arrangement as the file holds it, read with the

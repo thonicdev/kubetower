@@ -183,9 +183,9 @@ const earlierFile = `{
   "widthsAreDeliberate": true
 }`
 
-// Per-cluster layouts are folded once on load: a shared layout stays, a kind
-// without one takes the first cluster's by name, each is said, and the file is
-// written back without them.
+// Per-cluster layouts are folded on load: a shared layout stays, a kind
+// without one takes the first cluster's by name, each is said, and the next
+// write saves the file without them.
 func TestPerClusterLayoutsAreFoldedOnceIntoTheSharedOnes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, FileName)
@@ -215,17 +215,61 @@ func TestPerClusterLayoutsAreFoldedOnceIntoTheSharedOnes(t *testing.T) {
 		}
 	}
 
+	if !slices.ContainsFunc(said, func(s string) bool {
+		return strings.Contains(s, "services@prod dropped") && strings.Contains(s, "the layout of lab")
+	}) {
+		t.Errorf("the dropped line does not name the cluster whose layout won: %q", said)
+	}
+
+	// Not written on load: a profile that never writes columns leaves the
+	// file as it was. The first write saves the shared layouts alone.
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if string(raw) != earlierFile {
+		t.Fatalf("the file was rewritten on load:\n%s", raw)
+	}
+	if _, err := store.SetDensity(Compact); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(raw), `"clusters"`) {
-		t.Fatalf("the file still holds per-cluster layouts:\n%s", raw)
+		t.Fatalf("the file still holds per-cluster layouts after a write:\n%s", raw)
 	}
 	said = nil
 	again := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
 	if len(said) != 0 || !slices.Equal(again.Kinds(), store.Kinds()) {
-		t.Fatalf("a second start folded again or changed: said %q, kinds %v", said, again.Kinds())
+		t.Fatalf("a start after the write folded again or changed: said %q, kinds %v", said, again.Kinds())
+	}
+}
+
+// An empty layout - This cluster only with nothing changed, as 0.4.0 wrote
+// it - never wins: the next cluster's, or the shared one, is kept.
+func TestAnEmptyLayoutNeverWinsTheFold(t *testing.T) {
+	dir := t.TempDir()
+	file := `{"widthsAreDeliberate":true,
+  "kinds":{"pods":{}},
+  "clusters":{"a":{"services":{},"pods":{}},"b":{"services":{"hidden":["Type"]},"pods":{"hidden":["Node"]}}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := New(dir, t.Logf)
+	if got := hiddenIn(store.Arrangement("services", []string{"Name", "Type"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("services hidden %v, want b's [Type]: a's empty layout won", got)
+	}
+	if got := hiddenIn(store.Arrangement("pods", []string{"Name", "Node"})); !slices.Equal(got, []string{"Node"}) {
+		t.Fatalf("pods hidden %v, want b's [Node]: an empty shared layout won", got)
+	}
+	imported := New(t.TempDir(), t.Logf)
+	if _, err := imported.Import([]byte(strings.Replace(file, "{", `{"format":"`+ExportFormat+`",`, 1)), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := hiddenIn(imported.Arrangement("services", []string{"Name", "Type"})); !slices.Equal(got, []string{"Type"}) {
+		t.Fatalf("import: services hidden %v, want [Type]", got)
 	}
 }
 
@@ -259,7 +303,8 @@ func TestFoldingStaysWithinMaxKinds(t *testing.T) {
 		}
 		fmt.Fprintf(&file, `"a%04d.example.com":{"hidden":["Age"]}`, i)
 	}
-	file.WriteString(`},"clusters":{"prod":{"zz.example.com":{"hidden":["Age"]}}}}`)
+	// A folded name that sorts first: the cap keeps the shared ones all the same.
+	file.WriteString(`},"clusters":{"prod":{"0.example.com":{"hidden":["Age"]}}}}`)
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +312,7 @@ func TestFoldingStaysWithinMaxKinds(t *testing.T) {
 	if n := len(store.Kinds()); n != MaxKinds {
 		t.Fatalf("%d kinds kept, want %d", n, MaxKinds)
 	}
-	if slices.Contains(store.Kinds(), "zz.example.com") {
+	if slices.Contains(store.Kinds(), "0.example.com") {
 		t.Fatal("a folded layout pushed a shared one out")
 	}
 }

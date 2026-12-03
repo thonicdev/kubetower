@@ -256,11 +256,10 @@ export function ListToolbar({
           </div>
 
           {/*
-            The `⋯`, at the far end, holding what is done **to** the table rather
-            than read from it. Drawn whether or not the page has answered: the
-            row height is a console preference, so there is something to set even
-            while a cluster is being asked, and a control that disappears while a
-            list loads is one a person learns not to reach for.
+            The density toggle, drawn whether or not the page has answered: the
+            row height is a console preference, so there is something to set
+            even while a cluster is being asked. The `⋯` beside it holds Reset
+            alone, and is drawn only on a table that has been arranged.
           */}
           <TableMenu
             compact={compact}
