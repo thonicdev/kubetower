@@ -362,11 +362,15 @@ export interface TableRow {
 
 export interface Tables {
   database: string;
-  /** The databases the application user may connect to, `database` among them. */
+  /** The databases the user may connect to and those the cluster's Database resources declare, `database` among them. */
   databases?: string[];
+  /** The role the database was read as. */
+  role?: string;
   verified: boolean;
   schemas: string[];
   tables: TableRow[];
+  /** Tables and views that exist and the role may not select from. */
+  unreadable?: number;
   complete: boolean;
 }
 

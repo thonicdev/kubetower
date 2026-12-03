@@ -43,7 +43,7 @@ func (g registry) Lookup(_ context.Context, kind string) (extension.CRD, error) 
 // every kind the operator serves
 func allServed() map[string]bool {
 	return map[string]bool{ClusterKind: true, BackupKind: true, ScheduledKind: true, PoolerKind: true,
-		DatabaseKind: true, PublicationKind: true, SubscriptionKind: true}
+		DatabaseKind: true, DatabaseRoleKind: true, PublicationKind: true, SubscriptionKind: true}
 }
 
 // fakeHost is extension.Host with what this extra uses made real: List
