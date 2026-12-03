@@ -432,6 +432,21 @@ describe('an unread custom cell on Deployments', () => {
     expect(partial?.getAttribute('title')).toBe('1 / 3: not read in time');
   });
 
+  it('says nothing partial when the only unread column is hidden', async () => {
+    const console = new Console(true);
+    console.fields = [ENV];
+    console.unread.add('storefront-web');
+    console.hidden.add(`f:${ENV}`);
+    console.serve();
+    mount();
+    await waitFor(() => {
+      expect(headings()).toContain('Image');
+    });
+    expect(headings()).not.toContain('env');
+    expect(document.querySelector('[data-unread]')).toBeNull();
+    expect(document.querySelector('[data-note="unread"]')).toBeNull();
+  });
+
   it('says nothing partial over a list read whole', async () => {
     const console = new Console(true);
     console.fields = [ENV];
