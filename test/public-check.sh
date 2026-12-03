@@ -98,7 +98,7 @@ rule_alts=(
   "\\($r\\b"                                # (Rn
   "\\b$r ?§"                                  # Rn §5
   "\\b$r:"                                    # Rn: the merge
-  "\\b$r['’]s\\b"                           # Rn's gate
+  "\\b$r('|’)s\\b"                          # Rn's gate
   "\\b$r(, | and | or | to |/|-|–|—)$r\\b"  # Rn and Rm, Rn/Rm, Rn-Rm
   "\\b$r (-|–|—) "                            # Rn - attribution
   "\\b(as|under|per|see|by|violates|breaks|breaking|according to|cf\\.) $r\\b"
@@ -115,7 +115,7 @@ b='(^|[^-[:alnum:]])'
 end='([^-[:alnum:]]|$)'
 doer_alts=(
   "$b(an?|the|my|our|this|that|each|one|another) agents?$end"
-  "[[:alnum:]]['’]s agents?$end"
+  "[[:alnum:]]('|’)s agents?$end"
   "${b}by-agent$end"
   "$b(ai|coding) agents?$end"
   "${b}agents?-(written|authored|made|generated|produced|opened|created|assisted)$end"
@@ -289,11 +289,13 @@ commits() {
 # each public repository of the current one's owner: a label is shown to
 # anyone who opens an issue or a pull request.
 labels() {
-  local repos=("$@") repo owner rows hit=0 rc n=0
+  local repos=("$@") repo owner listed rows hit=0 rc n=0
   if [ ${#repos[@]} -eq 0 ]; then
     owner=$(gh repo view --json owner --jq .owner.login) || { echo "gh repo view failed" >&2; return 2; }
-    mapfile -t repos < <(gh repo list "$owner" --visibility public --limit 1000 \
-      --json nameWithOwner --jq '.[].nameWithOwner') || return 2
+    # Into a variable first: a process substitution would hide gh's failure.
+    listed=$(gh repo list "$owner" --visibility public --limit 1000 \
+      --json nameWithOwner --jq '.[].nameWithOwner') || { echo "gh repo list $owner failed" >&2; return 2; }
+    [ -n "$listed" ] && mapfile -t repos <<< "$listed"
     if [ ${#repos[@]} -eq 0 ]; then
       echo "no public repository of $owner listed - nothing was scanned" >&2
       return 2
@@ -567,22 +569,40 @@ self_test() {
   ( cd "$tmp" && git rm -q --cached b.txt && rm b.txt ) || { rm -rf "$tmp"; return 2; }
   # Labels, through a stand-in for gh that lists the planted ones: a clean
   # list passes, a description or a name citing a rule or a private name
-  # fails, and a repository with no labels is a read that saw nothing.
+  # fails, and a repository with no labels is a read that saw nothing. With
+  # PLANTED_GH_FAIL=label or repo, that list prints a clean answer and then
+  # fails, as gh does midway: a failed list is no scan.
   # shellcheck disable=SC2016 # the stand-in's own variables, expanded when it runs
   if ! { mkdir "$tmp/bin" \
-    && printf '#!/usr/bin/env bash\n[ "$1 $2" = "label list" ] && cat "$PLANTED_LABELS"\n' > "$tmp/bin/gh" \
+    && printf '%s\n' '#!/usr/bin/env bash' 'case "$1 $2" in' \
+      '  "label list") [ "${PLANTED_GH_FAIL:-}" = label ] && { printf "bug\tclean\n"; exit 1; }; cat "$PLANTED_LABELS" ;;' \
+      '  "repo view") echo example ;;' \
+      '  "repo list") echo example/planted; [ "${PLANTED_GH_FAIL:-}" = repo ] && exit 1; exit 0 ;;' \
+      '  *) exit 1 ;;' 'esac' > "$tmp/bin/gh" \
     && chmod +x "$tmp/bin/gh"; }; then
     rm -rf "$tmp"; return 2
   fi
   local tab=$'\t' labels_rc
   for planted in "0:bug${tab}Something is not working" "1:validated${tab}Qualified as ${R}4 says" \
                  "1:hold${tab}Not merged; see $docs" "1:${R}6's gate${tab}" "2:"; do
-    printf '%s\n' "bug${tab}Something is not working" "${planted#*:}" | sed '/^$/d' > "$tmp/labels"
-    [ "${planted%%:*}" = 2 ] && : > "$tmp/labels"
+    printf '%s\n' "${planted#*:}" | sed '/^$/d' > "$tmp/labels"
     PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" bash "$self" labels example/planted > /dev/null 2>&1
     labels_rc=$?
     [ $labels_rc -eq "${planted%%:*}" ] \
       || { echo "self-test: labels '${planted#*:}' answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
+    n=$((n + 1))
+  done
+  printf 'bug\tclean\n' > "$tmp/labels"
+  for planted in "label:example/planted" "repo:"; do
+    # shellcheck disable=SC2086 # empty: the public repositories are listed
+    PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" bash "$self" labels ${planted#*:} > /dev/null 2>&1
+    labels_rc=$?
+    [ $labels_rc -eq 0 ] || { echo "self-test: clean labels ($planted) answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
+    # shellcheck disable=SC2086 # empty: the public repositories are listed
+    PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" PLANTED_GH_FAIL="${planted%%:*}" \
+      bash "$self" labels ${planted#*:} > /dev/null 2>&1
+    labels_rc=$?
+    [ $labels_rc -eq 2 ] || { echo "self-test: a failing gh ${planted%%:*} list answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
     n=$((n + 1))
   done
   # A binary file is read by its words, not its bytes: an identifier the
