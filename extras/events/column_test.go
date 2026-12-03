@@ -371,3 +371,56 @@ func TestAReadCutByItsCapLeavesEveryNamespaceOut(t *testing.T) {
 		t.Error("a capped pods read must make every workload row partial, and no pod row")
 	}
 }
+
+func TestTheEditKindsAreAskedAboutOncePerNamespace(t *testing.T) {
+	// A person who may list in six namespaces only: every all-namespaces
+	// read comes back narrowed, and the page is read at each window as well
+	// as the column.
+	h := newHost(t)
+	at := testNow.Add(-5 * time.Minute)
+	for i := 0; i < 6; i++ {
+		ns := fmt.Sprintf("team-%02d", i)
+		h.allowed = append(h.allowed, ns)
+		h.add("pods", podDoc(ns, "p", "", "node-a", nil))
+		h.add("events", oldEvent(ns, "Pod", "p", "Failed", "x", "Warning", 1, at, at))
+	}
+	e := newExt()
+	for _, path := range []string{"/column?kind=pods", "/", "/?window=15m", "/?window=3h", "/column?kind=deployments"} {
+		if rec := serve(t, e, h, path, "alice"); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	asked := map[string]int{}
+	for _, q := range h.queries {
+		if q.Limit == 1 && q.Namespace != "" && isEditKind(q.GVR) {
+			asked[q.GVR.Resource+" in "+q.Namespace]++
+		}
+	}
+	if len(asked) != 5*6 {
+		t.Errorf("%d of the five kinds' namespaces asked about, want %d: %v", len(asked), 5*6, asked)
+	}
+	for k, n := range asked {
+		if n > 1 {
+			t.Errorf("%s asked about %d times", k, n)
+		}
+	}
+}
+
+func TestANamespaceAnEditKindWasNotAskedAboutInIsNeverWhole(t *testing.T) {
+	h := editCluster(t, testNow.Add(-5*time.Minute))
+	h.allowed = []string{"shop"}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	for _, c := range []struct {
+		window string
+		d      time.Duration
+		whole  bool
+	}{{DefaultWindow, time.Hour, true}, {"3h", 3 * time.Hour, false}} {
+		a, err := newExt().build(r, h, "kind", "", c.window, c.d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := !a.gaps["horizontalpodautoscalers"].has("shop"); got != c.whole {
+			t.Errorf("window %s: the autoscalers of shop read whole %t, want %t", c.window, got, c.whole)
+		}
+	}
+}
