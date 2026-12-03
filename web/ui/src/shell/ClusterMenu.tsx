@@ -181,12 +181,31 @@ export function useClusterActs(connects: boolean): {
     },
     remove: async (cluster) => {
       await setRailHide(cluster.name);
-      if (connects) await connection(cluster.name, 'disconnect');
+      // The hide is stored: the rail is read again whatever the disconnect
+      // answers, or the tile stays drawn while the server holds it hidden.
+      let refused: unknown;
+      if (connects) {
+        try {
+          await connection(cluster.name, 'disconnect');
+        } catch (error: unknown) {
+          refused = error;
+        }
+      }
       await Promise.all([client.invalidateQueries({ queryKey: queryKeys.preferences }), refresh(cluster.name)]);
+      if (refused !== undefined) {
+        throw new HiddenNotDisconnected(refused instanceof Error ? refused.message : String(refused));
+      }
       announce(`${cluster.label} removed from the rail.`);
     },
     busy,
   };
+}
+
+/** Remove's half failure: the tile is hidden, the disconnect was refused. */
+class HiddenNotDisconnected extends Error {
+  constructor(reason: string) {
+    super(`Hidden, not disconnected: ${reason}`);
+  }
 }
 
 /** One act, its answer's entry; a failure envelope is thrown with its reason. */
@@ -208,6 +227,8 @@ export function RemoveCluster({
 }): ReactNode {
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const [removing, setRemoving] = useState(false);
+  // The tile is already hidden: Remove has nothing left to do, only Close.
+  const [hidden, setHidden] = useState(false);
   return (
     // On the dialog layer: it is raised from the rail, over the page, and the
     // menu that asked for it has already closed.
@@ -224,26 +245,29 @@ export function RemoveCluster({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className={btnSecondary} onClick={onClose}>
-          Cancel
+        <button type="button" className={btnSecondary} onClick={onClose} data-remove-close="">
+          {hidden ? 'Close' : 'Cancel'}
         </button>
-        <button
-          type="button"
-          className={btnDanger}
-          disabled={removing}
-          aria-busy={removing}
-          title="The kubeconfig is not changed; Arrange brings it back"
-          onClick={() => {
-            setRemoving(true);
-            setFailed(undefined);
-            onRemove().then(onClose, (error: unknown) => {
-              setRemoving(false);
-              setFailed(error instanceof Error ? error.message : String(error));
-            });
-          }}
-        >
-          Remove
-        </button>
+        {hidden ? null : (
+          <button
+            type="button"
+            className={btnDanger}
+            disabled={removing}
+            aria-busy={removing}
+            title="The kubeconfig is not changed; Arrange brings it back"
+            onClick={() => {
+              setRemoving(true);
+              setFailed(undefined);
+              onRemove().then(onClose, (error: unknown) => {
+                setRemoving(false);
+                setHidden(error instanceof HiddenNotDisconnected);
+                setFailed(error instanceof Error ? error.message : String(error));
+              });
+            }}
+          >
+            Remove
+          </button>
+        )}
       </div>
     </Dialog>
   );

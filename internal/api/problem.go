@@ -75,6 +75,10 @@ const (
 	// profile before any review (ErrRBACNotInProfile). A 403, never
 	// `rbac_denied`: nobody's rights said no.
 	ProblemRBACNotInProfile ProblemCode = "rbac_not_in_profile"
+	// ProblemClusterDisconnected is a request refused because the operator
+	// disconnected its cluster from the rail (ErrClusterDisconnected). A 409:
+	// nothing was sent, and Connect is the remedy.
+	ProblemClusterDisconnected ProblemCode = "cluster_disconnected"
 )
 
 // problemMediaType lets a client tell a problem from an envelope without

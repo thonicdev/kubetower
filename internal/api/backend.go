@@ -51,6 +51,11 @@ var (
 	// `rbac_not_in_profile`, never `rbac_denied`: nobody's rights said no, and
 	// no RoleBinding changes the answer.
 	ErrRBACNotInProfile = errors.New("RBAC changes are not available in the server profile in this version")
+	// ErrClusterDisconnected — the operator disconnected the cluster from the
+	// rail, so nothing was sent to it. A 409 with its own code,
+	// `cluster_disconnected`: connecting it again is the remedy, not anybody's
+	// rights.
+	ErrClusterDisconnected = errors.New("cluster disconnected")
 	// ErrConflict — the object moved under the write.
 	ErrConflict = errors.New("conflict")
 	// ErrLimitReached — a process-wide limit is full.

@@ -629,9 +629,13 @@ paths:
       summary: Close what the console holds for this cluster, and send it nothing until it is connected again.
       description: >-
         The rail's **Disconnect**. Its clients, its cached discovery and answers
-        are dropped, its open shells, log follows and tunnels end, and every
-        request to it is refused before it leaves the console until
-        `connectCluster`. The entry then reads `unreachable` with
+        are dropped, its open shells, assistant sessions, log follows and
+        tunnels end, and every request to it is refused before it leaves the
+        console until `connectCluster`. Two bounded reads already under way
+        finish, as they make no new round trip: a container file download and
+        a log read that is not a follow. A terminal window on this machine
+        already open, or opening as the disconnect lands, is the person's own
+        shell and keeps working. The entry then reads `unreachable` with
         `cluster_disconnected`. In memory only: a restart connects it again.
         The kubeconfig is not touched. **Local profile only**: under the server
         profile it would cut every person's connection, so the route is not
@@ -3026,7 +3030,14 @@ paths:
               schema: { $ref: '#/components/schemas/TerminalSession' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
-        '409': { $ref: '#/components/responses/LimitReached' }
+        '409':
+          description: >-
+            `cluster_disconnected`: the cluster is disconnected from the rail, so no
+            window is opened and no session kubeconfig is written; connect it again
+            first. `limit_reached` as elsewhere.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /api/logs/containers:
     get:
@@ -3836,6 +3847,11 @@ components:
         the change took effect and could not be written down, so it is in effect
         now and gone at the next start. It is never `invalid_request`, which
         says nothing happened.
+
+        `cluster_disconnected` is a **409** from `openDesktopTerminal` when the
+        operator disconnected the cluster from the rail: the cluster may be
+        fine, nothing reached it, and Connect is the remedy. It is never
+        `rbac_denied`, since nobody's rights said no.
       required: [status, title, code]
       properties:
         type: { type: string, format: uri-reference, default: "about:blank" }
@@ -3884,6 +3900,9 @@ components:
             # A change to RBAC under the server profile, which this version
             # does not make: a 403 before any review, never `rbac_denied`.
             - rbac_not_in_profile
+            # A request on a cluster the operator disconnected from the rail:
+            # a 409, nothing was sent, and Connect is the remedy.
+            - cluster_disconnected
         scope: { $ref: '#/components/schemas/Scope' }
         plan:
           $ref: '#/components/schemas/ConfirmationPlan'

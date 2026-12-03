@@ -282,7 +282,7 @@ export interface paths {
         put?: never;
         /**
          * Close what the console holds for this cluster, and send it nothing until it is connected again.
-         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
          */
         post: operations["disconnectCluster"];
         delete?: never;
@@ -2212,6 +2212,7 @@ export interface components {
          *     `rbac_not_in_profile` is a **403** on a preview or an act that would change RBAC (roles, cluster roles and their bindings, group `rbac.authorization.k8s.io`) under the server profile: this version does not make such a change whoever asks, because the console does not yet review the `bind` and `escalate` verbs. It is refused before any review and before anything is sent; it is never `rbac_denied`, since nobody's rights said no and no RoleBinding changes the answer. The desktop profiles are unchanged.
          *     Two more answers about a write that is neither a refusal nor done, each with its own code so that a client branches on `code` and never on the title. `not_sent` is a **503**: the write never left the console - its time ran out before it was handed to the client, the console's rate limit for the cluster held it, or no connection to the API server was made - so nothing reached the cluster and running it again is safe. `not_answered` is a **504**: the write left and no answer came back - the deadline cut it, or the connection ended after it was written - or the API server answered that it timed out, so it may still happen; either way whether it happened is not known, and a client must not run it again on its own.
          *     `not_saved` is a **500** on a write to the console's own preferences: the change took effect and could not be written down, so it is in effect now and gone at the next start. It is never `invalid_request`, which says nothing happened.
+         *     `cluster_disconnected` is a **409** from `openDesktopTerminal` when the operator disconnected the cluster from the rail: the cluster may be fine, nothing reached it, and Connect is the remedy. It is never `rbac_denied`, since nobody's rights said no.
          */
         Problem: {
             /**
@@ -2228,7 +2229,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -8073,7 +8074,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
-            409: components["responses"]["LimitReached"];
+            /** @description `cluster_disconnected`: the cluster is disconnected from the rail, so no window is opened and no session kubeconfig is written; connect it again first. `limit_reached` as elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listLogContainers: {
