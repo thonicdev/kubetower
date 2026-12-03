@@ -31,7 +31,9 @@ dialog draws it first, as a New extra line.
   sessions, log follows and tunnels - and sends it nothing until Connect, which
   reads the kubeconfig again and builds the connection from scratch. A
   container file download or a log read that is not a follow, already under
-  way, finishes: both are bounded and make no new round trip. Remove takes the tile off the
+  way, finishes: both are bounded and make no new round trip. A terminal
+  window already open on this machine, or opening as the disconnect lands, is
+  the person's own shell and keeps working. Remove takes the tile off the
   rail and disconnects it; Arrange brings it back, and the kubeconfig is never
   changed. On the desktop and container profiles; the server profile offers no
   menu, since a disconnect there would be every person's.

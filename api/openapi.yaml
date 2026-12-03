@@ -633,7 +633,9 @@ paths:
         tunnels end, and every request to it is refused before it leaves the
         console until `connectCluster`. Two bounded reads already under way
         finish, as they make no new round trip: a container file download and
-        a log read that is not a follow. The entry then reads `unreachable` with
+        a log read that is not a follow. A terminal window on this machine
+        already open, or opening as the disconnect lands, is the person's own
+        shell and keeps working. The entry then reads `unreachable` with
         `cluster_disconnected`. In memory only: a restart connects it again.
         The kubeconfig is not touched. **Local profile only**: under the server
         profile it would cut every person's connection, so the route is not
@@ -3819,10 +3821,10 @@ components:
         now and gone at the next start. It is never `invalid_request`, which
         says nothing happened.
 
-        `cluster_disconnected` is a **409** on a request the console will not
-        send because the operator disconnected its cluster from the rail: the
-        cluster may be fine, nothing reached it, and Connect is the remedy. It
-        is never `rbac_denied`, since nobody's rights said no.
+        `cluster_disconnected` is a **409** from `openDesktopTerminal` when the
+        operator disconnected the cluster from the rail: the cluster may be
+        fine, nothing reached it, and Connect is the remedy. It is never
+        `rbac_denied`, since nobody's rights said no.
       required: [status, title, code]
       properties:
         type: { type: string, format: uri-reference, default: "about:blank" }

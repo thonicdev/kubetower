@@ -364,6 +364,12 @@ describe('the rail tile menu', () => {
     await waitFor(() => {
       expect(said()).toContain('Hidden, not disconnected: the console could not drop it');
     });
+    // The tile is already hidden: no Remove to press again, only Close.
+    expect(within(ask).queryByRole('button', { name: 'Remove' })).toBeNull();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('draws a disconnected tile apart from a cluster that is down', async () => {
