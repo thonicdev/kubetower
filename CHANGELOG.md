@@ -22,6 +22,16 @@ dialog draws it first, as a New extra line.
   an Application lists itself keeps its own state. It is read from the lists'
   metadata, never one read per row. (#323)
 
+- **Columns are one layout for every cluster again.** *This cluster only* is
+  gone: a column hidden, moved, sized, renamed or added on one cluster's list
+  is the same on every cluster's. A cluster's own layouts from 0.4.0 are
+  folded when they are read: a kind's shared layout stays, and a kind with none
+  takes the first cluster's by name, an empty layout never winning; the log
+  names each one kept or dropped, and the next column change saves the file
+  without them. A 0.4.0 export still imports, folded the same way. Compact rows is
+  a toggle beside Columns, and the `⋯` appears only on a table you arranged
+  (#320).
+
 ## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
 
 ### Added

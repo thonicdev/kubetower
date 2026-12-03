@@ -1384,6 +1384,17 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // A database whose tables all belong to another role: none readable as the one signed in.
+  'extra-cnpg-unreadable': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables`]: {
+        database: 'app', databases: ['app', 'ledger', 'notes'], role: 'app', verified: true, schemas: ['public'], complete: true, tables: [], unreadable: 16,
+      },
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },
   // A person holding `use` and nothing on cert-manager.io: before (a 200 with nothing in it) and after (a refusal).
