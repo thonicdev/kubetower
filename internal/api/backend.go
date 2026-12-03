@@ -182,11 +182,6 @@ type Deps struct {
 	// The polarity is the zero value's: false is persistent, which is every
 	// desktop.
 	StateEphemeral bool
-
-	// AllowOrigin decides the server-side Origin check every mutation passes.
-	// Nil means same-origin only, worked out from the request's own Host, which
-	// is what a single process serving both halves from one origin wants.
-	AllowOrigin func(r *http.Request, origin string) bool
 }
 
 // Sessions is the front door. Implemented by internal/auth, which owns the

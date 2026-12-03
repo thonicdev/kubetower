@@ -71,7 +71,7 @@ func (a *API) offersDebug() bool {
 // exited container and retry.
 func (a *API) upgrade(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+		if origin := foreignOrigin(r); origin != "" {
 			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 			return
 		}

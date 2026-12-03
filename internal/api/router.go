@@ -347,7 +347,7 @@ func (a *API) guard(next http.HandlerFunc) http.HandlerFunc {
 				"every mutation carries "+requestMarker+": 1")
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+		if origin := foreignOrigin(r); origin != "" {
 			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 			return
 		}
@@ -362,7 +362,7 @@ func (a *API) guard(next http.HandlerFunc) http.HandlerFunc {
 // sends neither header meets nothing here, as with RefuseForged.
 func (a *API) sameSite(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+		if origin := foreignOrigin(r); origin != "" {
 			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 			return
 		}
@@ -398,7 +398,7 @@ func foreignSite(r *http.Request) string {
 // extension GETs open a tunnel or run a command. A browser that sends no
 // Sec-Fetch-Site meets the Origin check alone.
 func RefuseForged(w http.ResponseWriter, r *http.Request) bool {
-	if origin := r.Header.Get("Origin"); origin != "" && !sameHost(r, origin) {
+	if origin := foreignOrigin(r); origin != "" {
 		refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 		return true
 	}
@@ -417,15 +417,22 @@ func RefuseForged(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (a *API) originAllowed(r *http.Request, origin string) bool {
-	if a.deps.AllowOrigin != nil {
-		return a.deps.AllowOrigin(r, origin)
+// foreignOrigin is the request's Origin when it names another origin than
+// this console's, and "" otherwise: the same origin, or no Origin at all, which
+// a browser always sends, so its absence is a non-browser client a hostile page
+// cannot drive. It is the one Origin rule: guard, sameSite, upgrade and
+// RefuseForged (the extension gate and sign-out) all ask it, so no route can
+// accept an Origin another refuses.
+func foreignOrigin(r *http.Request) string {
+	origin := r.Header.Get("Origin")
+	if origin == "" || sameHost(r, origin) {
+		return ""
 	}
-	return sameHost(r, origin)
+	return origin
 }
 
-// sameHost is the default origin policy: same origin only, since one process
-// serves both this API and the front end.
+// sameHost is the origin policy: same origin only, since one process serves
+// both this API and the front end.
 func sameHost(r *http.Request, origin string) bool {
 	host := r.Host
 	if host == "" {

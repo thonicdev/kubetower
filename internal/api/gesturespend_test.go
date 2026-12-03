@@ -21,7 +21,6 @@ import (
 // actPoster is one console's mux, and a POST into it as the front end sends it.
 func actPoster(t *testing.T, deps Deps) func(path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	deps.AllowOrigin = func(*http.Request, string) bool { return true }
 	mux := http.NewServeMux()
 	New(deps).Mount(mux)
 	return func(path, body string) *httptest.ResponseRecorder {

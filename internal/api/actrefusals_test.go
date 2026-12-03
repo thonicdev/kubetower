@@ -100,8 +100,7 @@ var pairs = []pair{
 
 func actsOver(acts *movingActs, kv sharedstate.Store) *http.ServeMux {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: acts, Shared: kv,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: acts, Shared: kv}).Mount(mux)
 	return mux
 }
 

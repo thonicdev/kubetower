@@ -39,8 +39,7 @@ func (notKept) SetKindPreferences(context.Context, KindPreferences) (KindPrefere
 func sendKindPrefs(t *testing.T, store KindPreferenceStore, method, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
-	New(Deps{Sessions: fakeSessions{}, Profile: fakeProfile{}, KindPrefs: store,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Sessions: fakeSessions{}, Profile: fakeProfile{}, KindPrefs: store}).Mount(mux)
 	request := httptest.NewRequest(method, "/api/me/kinds", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-KubeTower-Request", "1")

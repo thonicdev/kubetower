@@ -462,8 +462,7 @@ func walkContract(t *testing.T, spec map[string]any,
 		// declares, and two of them - the node-shell preview and its setting -
 		// exist only where the node-shell channel does. A build offering no
 		// channels is real, and is the one that must NOT serve them.
-		Channels:    allChannels(),
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Channels: allChannels(),
 	}).Mount(mux)
 
 	planned := exercises()
@@ -851,8 +850,7 @@ func TestACrossOriginMutationIsRefusedEvenWithTheMarker(t *testing.T) {
 // rests on: a plan that has been acted on no longer describes anything.
 func TestAPlanTokenIsSingleUse(t *testing.T) {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{},
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}}).Mount(mux)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
@@ -942,7 +940,6 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	planned := exercises()

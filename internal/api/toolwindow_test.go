@@ -27,7 +27,6 @@ func toolWindowAPI(tools ToolWindows, inCluster, replicated bool) *API {
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 		ToolWindows: tools, InCluster: inCluster, Replicated: replicated,
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	})
 }
 

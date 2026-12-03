@@ -23,7 +23,6 @@ func updateCheckAPI(updates UpdateCheck, inCluster bool) *API {
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 		Updates: updates, InCluster: inCluster,
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	})
 }
 
@@ -111,7 +110,6 @@ func TestTheInstallRoutesAreRegisteredOnlyWhereSomethingInstalls(t *testing.T) {
 			Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 			Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 			Installer: c.installer, InCluster: c.inCluster,
-			AllowOrigin: func(*http.Request, string) bool { return true },
 		})
 		for _, r := range routes {
 			_, pattern := a.mux.Handler(httptest.NewRequest(r.method, r.path, nil))
@@ -155,8 +153,7 @@ func TestTheInstallWritesAreGuarded(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		Installer:   countingInstaller{calls: &calls},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Installer: countingInstaller{calls: &calls},
 	})
 	for _, path := range []string{"/api/settings/update/download", "/api/settings/update/download-and-restart", "/api/settings/update/install", "/api/settings/update/open-folder"} {
 		bare := httptest.NewRecorder()
@@ -178,8 +175,7 @@ func TestTheSettingsWriteIgnoresWhen(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		Installer:   fakeInstaller{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Installer: fakeInstaller{},
 	})
 	put := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/settings/update", strings.NewReader(body))

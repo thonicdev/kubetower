@@ -18,7 +18,6 @@ func TestTheReadOnlyStateCarriesEveryMemberTheContractDeclares(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 	body := settingsBody(t, mux, httptest.NewRequest("GET", "/api/capabilities", nil))
 	sent := mapOf(t, body, "readOnly")
