@@ -1246,6 +1246,18 @@ func (a apiSettings) Settings() api.Settings {
 	return settingsOf(a.s)
 }
 
+// KubeconfigContexts is the survey taken at startup, context by context.
+func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
+	out := make([]api.KubeconfigContext, 0, len(a.s.setup.Kubeconfig.Contexts))
+	for _, c := range a.s.setup.Kubeconfig.Contexts {
+		out = append(out, api.KubeconfigContext{
+			Name: c.Name, File: c.File, Cluster: c.Cluster, User: c.User,
+			Server: c.Server, Current: c.Current, Shadowed: c.Shadowed,
+		})
+	}
+	return out
+}
+
 // SaveGeneral writes the three settings the General tab has.
 //
 // **`applied` and not an error on a write that could not be persisted.** Every

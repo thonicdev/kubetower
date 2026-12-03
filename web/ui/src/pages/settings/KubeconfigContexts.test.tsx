@@ -1,0 +1,146 @@
+import { fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { mountApp } from '../../testing/harness';
+
+/**
+ * Settings › General's list of the kubeconfig's contexts: every file's
+ * entries, each joined to its cluster's state and place on the rail, with
+ * Remove (off the rail, disconnected) and Add (back, connected).
+ */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+});
+
+const SESSION = { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' };
+const SETTINGS = {
+  general: {},
+  archive: { state: 'absent', reason: { code: 'not_installed', message: 'no archive' } },
+  nodeShell: { enabled: false, available: false },
+  info: { statePath: '/state', statePersistent: true, kubeconfigFiles: [], listenAddress: '127.0.0.1:5823', withoutPassword: true, version: 'kubetower test', development: false },
+};
+const CONTEXTS = {
+  state: 'ok',
+  items: [
+    { name: 'prod', file: '/home/u/.kube/config', cluster: 'prod', user: 'admin', server: 'prod.example:6443', current: true },
+    { name: 'lab', file: '/home/u/.kube/kind', cluster: 'kind-lab', user: 'kind-lab', server: '127.0.0.1:41234' },
+    { name: 'old', file: '/home/u/.kube/config', cluster: 'old', user: 'old', server: 'old.example:6443' },
+    { name: 'prod', file: '/home/u/.kube/kind', cluster: 'prod', user: 'kind', server: '127.0.0.1:1', shadowed: true },
+  ],
+};
+const DISCONNECTED = { code: 'cluster_disconnected', message: 'disconnected from the rail' };
+
+interface Sent {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+function serve(mode: string): Sent[] {
+  const sent: Sent[] = [];
+  const clusters = [
+    { name: 'prod', label: 'prod', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'dial tcp: i/o timeout' } },
+    { name: 'lab', label: 'lab', state: 'ok' },
+    { name: 'old', label: 'old', state: 'unreachable', reason: DISCONNECTED, hidden: true },
+  ];
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+    const path = decodeURIComponent(raw.split('?')[0] ?? raw);
+    const json = (status: number, body: unknown) =>
+      Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } }));
+    const method = init?.method ?? 'GET';
+    if (method === 'POST') {
+      sent.push({ method, path, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
+      if (path.startsWith('/api/preferences/rail/')) return Promise.resolve(new Response(null, { status: 204 }));
+      const name = /^\/api\/c\/([^/]+)\//.exec(path)?.[1] ?? '';
+      return json(200, { state: 'ok', data: clusters.find((c) => c.name === name) });
+    }
+    const reads: Record<string, unknown> = {
+      '/api/session': SESSION,
+      '/api/capabilities': { mode, localShell: false },
+      '/api/settings': SETTINGS,
+      '/api/kubeconfig/contexts': CONTEXTS,
+      '/api/clusters': { state: 'ok', items: clusters },
+    };
+    const read = reads[path];
+    return read === undefined ? json(404, { status: 404, title: 'Not Found', detail: `no stub for ${path}` }) : json(200, read);
+  });
+  return sent;
+}
+
+function list(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-kubeconfig="ok"]');
+  if (found === null) throw new Error('no kubeconfig list');
+  return found;
+}
+
+function row(name: string, shadowed = false): HTMLElement {
+  const found = [...list().querySelectorAll<HTMLElement>(`tr[data-context="${name}"]`)].find(
+    (one) => one.hasAttribute('data-shadowed') === shadowed,
+  );
+  if (found === undefined) throw new Error(`no row ${name}`);
+  return found;
+}
+
+describe('the kubeconfig list', () => {
+  it('lists every context of every file, with its cluster state and its act', async () => {
+    serve('desktop');
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('lab').textContent).toContain('reachable');
+    });
+    expect(list().querySelectorAll('tbody tr')).toHaveLength(4);
+
+    const prod = row('prod');
+    expect(prod.textContent).toContain('(current)');
+    expect(prod.textContent).toContain('config');
+    expect(prod.querySelector('td[title]')?.getAttribute('title')).toBe('/home/u/.kube/config');
+    expect(prod.textContent).toContain('prod.example:6443');
+    expect(prod.textContent).toContain('could not be reached');
+    expect(prod.querySelector('button')?.textContent).toBe('Remove');
+
+    expect(row('old').textContent).toContain('disconnected · hidden');
+    expect(row('old').querySelector('button')?.textContent).toBe('Add');
+
+    const shadow = row('prod', true);
+    expect(shadow.textContent).toContain('shadowed');
+    expect(shadow.querySelector('button')).toBeNull();
+  });
+
+  it('removes a cluster by taking it off the rail and disconnecting it', async () => {
+    const sent = serve('desktop');
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('lab').querySelector('button')).not.toBeNull();
+    });
+    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/hide', '/api/c/lab/disconnect']);
+    });
+    expect(sent[0]?.body).toEqual({ cluster: 'lab' });
+  });
+
+  it('adds a cluster back to the rail and connects it', async () => {
+    const sent = serve('desktop');
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('old').querySelector('button')).not.toBeNull();
+    });
+    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/reveal', '/api/c/old/connect']);
+    });
+  });
+
+  it('is absent where the console is shared', async () => {
+    serve('shared');
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(document.querySelector('[data-settings="not-kept"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-kubeconfig]')).toBeNull();
+  });
+});

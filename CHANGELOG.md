@@ -13,6 +13,15 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **Settings › General lists the kubeconfig's contexts.** Every context of
+  every file, in precedence order, with its file, cluster, server and state; the
+  current context is marked, and an entry an earlier file shadows is shown as
+  such. Remove takes a cluster off the rail and disconnects it, Add puts it back
+  and connects it; no kubeconfig file is written. Local profile only, served by
+  `GET /api/kubeconfig/contexts`. (#324)
+
 ## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
 
 ### Added

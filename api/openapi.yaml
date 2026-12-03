@@ -1040,6 +1040,28 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
 
+  /api/kubeconfig/contexts:
+    get:
+      operationId: listKubeconfigContexts
+      tags: [clusters]
+      summary: Every context of every kubeconfig file, file by file.
+      description: >-
+        Settings › General's list. Every context each file declares, as read at
+        startup - the list the clusters were built from - in precedence order:
+        the entry in force first, then each entry an earlier file shadows
+        (`shadowed`), discarded whole by the merge. Its state and its place on
+        the rail are `listClusters`' and the rail preferences', joined by the
+        client on `name`. Nothing here writes a kubeconfig. **Local profile
+        only**: under the server profile the files are not a person's own, so
+        the route is not registered there and answers 404.
+      responses:
+        '200':
+          description: The contexts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KubeconfigContextListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   /api/settings/nodeshell:
     put:
       operationId: saveNodeShellSettings
@@ -4314,6 +4336,36 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/Cluster' }
+
+    KubeconfigContextListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ListArms'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/KubeconfigContext' }
+
+    KubeconfigContext:
+      type: object
+      description: One context as one kubeconfig file declares it.
+      required: [name, file]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        file: { type: string, description: The file this entry is in. }
+        cluster: { type: string, description: The cluster entry the context names. }
+        user: { type: string, description: The user entry the context names. }
+        server:
+          type: string
+          description: >-
+            Host and port of the cluster entry in force; for a shadowed entry,
+            its own file's. Absent when no file declares the cluster.
+        current: { type: boolean, description: The merged current-context. }
+        shadowed:
+          type: boolean
+          description: An earlier file declares the same context, so this entry is discarded whole.
 
     ClusterListEnvelope:
       allOf:

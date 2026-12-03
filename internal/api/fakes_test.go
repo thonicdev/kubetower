@@ -236,6 +236,13 @@ type fakeSettings struct{}
 // **`Archive` is an envelope and a zero one is not valid.** Left unset it
 // marshals as `{"state":""}`, which the response-conformance test refuses -
 // the envelope doing its job.
+func (fakeSettings) KubeconfigContexts() []KubeconfigContext {
+	return []KubeconfigContext{
+		{Name: "prod", File: "/home/u/.kube/config", Cluster: "prod", User: "admin", Server: "prod.example:6443", Current: true},
+		{Name: "prod", File: "/home/u/.kube/kind", Cluster: "prod", User: "kind", Server: "127.0.0.1:41234", Shadowed: true},
+	}
+}
+
 func (fakeSettings) Settings() Settings {
 	oldest := testMoment
 	checked := testMoment

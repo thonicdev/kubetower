@@ -7,6 +7,7 @@ import type {
   ColumnImport,
   Capabilities,
   Cluster,
+  KubeconfigContext,
   ConfirmationPlan,
   CreateTemplate,
   PlanTarget,
@@ -121,6 +122,11 @@ export function getCapabilities(signal?: AbortSignal): Promise<Capabilities> {
 }
 
 // ---- Clusters, navigation, extensions -----------------------------------
+
+/** Every context of every kubeconfig file, as read at startup. Local profile only. */
+export async function listKubeconfigContexts(signal?: AbortSignal): Promise<ListResult<KubeconfigContext>> {
+  return asList(await request(url('/api/kubeconfig/contexts'), signal ? { signal } : {}));
+}
 
 export async function listClusters(signal?: AbortSignal): Promise<ListResult<Cluster>> {
   return asList(await request(url('/api/clusters'), signal ? { signal } : {}));

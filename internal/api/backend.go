@@ -330,6 +330,9 @@ type SettingsStore interface {
 	Settings() Settings
 	SaveGeneral(SettingsWrite) (Settings, error)
 	SaveNodeShell(NodeShellSettings) (NodeShellSettings, error)
+	// KubeconfigContexts is every context of every kubeconfig file read at
+	// startup, the list the clusters were built from.
+	KubeconfigContexts() []KubeconfigContext
 	// PreviewClear says what discarding this scope would lose.
 	PreviewClear(scope string) (PlanFacts, error)
 	// Clear discards it.

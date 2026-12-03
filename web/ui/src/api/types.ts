@@ -34,6 +34,7 @@ export type Capabilities = Schemas['Capabilities'];
 
 // Clusters, navigation, extensions.
 export type Cluster = Schemas['Cluster'];
+export type KubeconfigContext = Schemas['KubeconfigContext'];
 export type ClusterColour = Schemas['ClusterColour'];
 export type Ref = Schemas['Ref'];
 export type NavGroup = Schemas['NavGroup'];

@@ -501,6 +501,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kubeconfig/contexts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every context of every kubeconfig file, file by file.
+         * @description Settings › General's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
+         */
+        get: operations["listKubeconfigContexts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/nodeshell": {
         parameters: {
             query?: never;
@@ -2404,6 +2424,25 @@ export interface components {
         };
         ClusterEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["Cluster"];
+        };
+        KubeconfigContextListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
+            items?: components["schemas"]["KubeconfigContext"][];
+        };
+        /** @description One context as one kubeconfig file declares it. */
+        KubeconfigContext: {
+            name: string;
+            /** @description The file this entry is in. */
+            file: string;
+            /** @description The cluster entry the context names. */
+            cluster?: string;
+            /** @description The user entry the context names. */
+            user?: string;
+            /** @description Host and port of the cluster entry in force; for a shadowed entry, its own file's. Absent when no file declares the cluster. */
+            server?: string;
+            /** @description The merged current-context. */
+            current?: boolean;
+            /** @description An earlier file declares the same context, so this entry is discarded whole. */
+            shadowed?: boolean;
         };
         ClusterListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["Cluster"][];
@@ -6013,6 +6052,27 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+        };
+    };
+    listKubeconfigContexts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contexts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubeconfigContextListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     saveNodeShellSettings: {

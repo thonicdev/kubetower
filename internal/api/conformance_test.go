@@ -157,7 +157,7 @@ var order = []string{
 	"getSession", "getCapabilities",
 	"listClusters", "probeCluster", "disconnectCluster", "connectCluster", "reconnectCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
 	"setExtensionSetting",
-	"getSettings", "saveSettings", "saveNodeShellSettings", "getHealth",
+	"getSettings", "listKubeconfigContexts", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
 	"listNamespaces",
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
@@ -217,7 +217,8 @@ func exercises() map[string]exercise {
 		"setExtensionSetting": {status: 204, path: at("/api/c/prod/extensions/sample-extra/settings/list-column"),
 			body: sends(`{"value":false}`)},
 
-		"getSettings": {status: 200, path: at("/api/settings")},
+		"getSettings":            {status: 200, path: at("/api/settings")},
+		"listKubeconfigContexts": {status: 200, path: at("/api/kubeconfig/contexts")},
 		"saveSettings": {status: 200, path: at("/api/settings"),
 			body: sends(`{"archiveEnabled":true,"captureLogs":false,"retentionDays":7}`)},
 		"saveNodeShellSettings": {status: 200, path: at("/api/settings/nodeshell"),

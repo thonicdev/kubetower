@@ -20,6 +20,7 @@ package cluster
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -243,6 +244,28 @@ func (s KubeconfigShadow) Sentence() string {
 type KubeconfigSurvey struct {
 	Files    []KubeconfigFile
 	Shadowed []KubeconfigShadow
+	// Contexts is every context every file declares, in precedence order: the
+	// entry in force first, then each one a file before it shadows.
+	Contexts []KubeconfigContext
+}
+
+// KubeconfigContext is one context as one file declares it.
+type KubeconfigContext struct {
+	Name string
+	// File is the file this entry is in.
+	File string
+	// Cluster and User are the names the context points at.
+	Cluster string
+	User    string
+	// Server is the host of the cluster entry in force for Cluster (for a
+	// shadowed entry, its own file's), empty when no file declares it.
+	Server string
+	// Current is set on the entry in force when it is the merged
+	// current-context.
+	Current bool
+	// Shadowed is set when a file before File declares the same context, so
+	// this entry is discarded whole.
+	Shadowed bool
 }
 
 // Survey reads each file in the list separately and reports what it found.
@@ -254,6 +277,12 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 	declared := map[string]map[string][]string{
 		"context": {}, "cluster": {}, "user": {},
 	}
+
+	// The first non-empty current-context and the first server of each cluster
+	// name win, as in the merge.
+	current := ""
+	servers := map[string]string{}
+	declaredContext := map[string]bool{}
 
 	for _, path := range k {
 		file := KubeconfigFile{Path: path}
@@ -268,8 +297,27 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 			file.Contexts = sortedKeys(raw.Contexts)
 			file.Clusters = sortedKeys(raw.Clusters)
 			file.Users = sortedKeys(raw.AuthInfos)
+			if current == "" {
+				current = raw.CurrentContext
+			}
+			for _, name := range file.Clusters {
+				if _, seen := servers[name]; !seen && raw.Clusters[name] != nil {
+					servers[name] = serverHost(raw.Clusters[name].Server)
+				}
+			}
 			for _, name := range file.Contexts {
 				declared["context"][name] = append(declared["context"][name], path)
+				entry := KubeconfigContext{Name: name, File: path, Shadowed: declaredContext[name]}
+				if c := raw.Contexts[name]; c != nil {
+					entry.Cluster, entry.User = c.Cluster, c.AuthInfo
+				}
+				// A shadowed entry is discarded whole: its server is its own
+				// file's, not the one in force.
+				if entry.Shadowed && raw.Clusters[entry.Cluster] != nil {
+					entry.Server = serverHost(raw.Clusters[entry.Cluster].Server)
+				}
+				declaredContext[name] = true
+				survey.Contexts = append(survey.Contexts, entry)
 			}
 			for _, name := range file.Clusters {
 				declared["cluster"][name] = append(declared["cluster"][name], path)
@@ -279,6 +327,14 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 			}
 		}
 		survey.Files = append(survey.Files, file)
+	}
+
+	for i := range survey.Contexts {
+		entry := &survey.Contexts[i]
+		if !entry.Shadowed {
+			entry.Server = servers[entry.Cluster]
+		}
+		entry.Current = !entry.Shadowed && entry.Name == current
 	}
 
 	// Contexts first and users last, the order an operator can act on, and the
@@ -309,6 +365,16 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 		}
 	}
 	return survey
+}
+
+// serverHost is a server URL's host and port, or the text as written when it
+// does not parse as a URL with a host.
+func serverHost(server string) string {
+	u, err := url.Parse(server)
+	if err != nil || u.Host == "" {
+		return server
+	}
+	return u.Host
 }
 
 // Read is the paths that contributed to the merge.

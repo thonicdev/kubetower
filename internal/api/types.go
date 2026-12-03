@@ -516,6 +516,21 @@ type KubeconfigShadow struct {
 	Sentence   string `json:"sentence"`
 }
 
+// KubeconfigContext is one context as one kubeconfig file declares it, for
+// Settings › General's list. Every file's entries, in precedence order: the
+// entry in force first, then each one an earlier file shadows.
+type KubeconfigContext struct {
+	Name    string `json:"name"`
+	File    string `json:"file"`
+	Cluster string `json:"cluster,omitempty"`
+	User    string `json:"user,omitempty"`
+	// Server is the host and port of the cluster entry in force (a shadowed
+	// entry's own), empty when no file declares the cluster.
+	Server   string `json:"server,omitempty"`
+	Current  bool   `json:"current,omitempty"`
+	Shadowed bool   `json:"shadowed,omitempty"`
+}
+
 // SettingsInfo is the first-run information, a tab of the settings page rather
 // than a page of its own.
 type SettingsInfo struct {
