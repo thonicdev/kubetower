@@ -364,12 +364,17 @@ const (
 	otherBound = 1024
 )
 
-// bound cuts every field to its bound.
+// bound cuts every field to its bound. Target, Container and Image are named
+// by whoever asked (a Service an extension tunnels to, a debug container's
+// target, name and image), so they are bounded too: Target and Container as
+// names, Image and Change as the rest.
 func (r *Record) bound() {
-	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb} {
+	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb,
+		&r.Target, &r.Container} {
 		*field = cut(*field, nameBound)
 	}
-	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command} {
+	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command,
+		&r.Image, &r.Change} {
 		*field = cut(*field, otherBound)
 	}
 }
