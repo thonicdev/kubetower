@@ -473,23 +473,31 @@ func TestAPodIsAnsweredByTheDeploymentAtTheTopOfItsChain(t *testing.T) {
 	}
 }
 
+// listing adds resources to the guestbook Application's list.
+func listing(t *testing.T, host *argoHost, extra ...map[string]any) {
+	t.Helper()
+	app := managing("OutOfSync")
+	resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
+	for _, one := range extra {
+		resources = append(resources, one)
+	}
+	if err := unstructured.SetNestedSlice(app.Object, resources, "status", "resources"); err != nil {
+		t.Fatal(err)
+	}
+	host.pages["applications"] = []unstructured.Unstructured{app}
+}
+
 // A Job or a Pod an Application names itself - a migration hook, a bare Pod -
 // keeps its own cell, prune included; a head above it still wins.
 func TestAJobAndAPodListedDirectlyKeepTheirOwnCell(t *testing.T) {
 	host := headedHost()
 	host.pages["jobs"] = []unstructured.Unstructured{owned("Job", "migrate", "", "", "")}
 	host.pages["pods"] = append(host.pages["pods"], owned("Pod", "debug", "", "", ""))
-	app := managing("OutOfSync")
-	resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
-	resources = append(resources,
+	listing(t, host,
 		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "migrate", "status": "OutOfSync", "requiresPruning": true},
 		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "debug", "status": "Synced"},
 		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "guestbook-ui-7d9-abc", "status": "Synced"},
 	)
-	if err := unstructured.SetNestedSlice(app.Object, resources, "status", "resources"); err != nil {
-		t.Fatal(err)
-	}
-	host.pages["applications"] = []unstructured.Unstructured{app}
 	body, status := serveAt(t, host.multiHost, "/column?kind=jobs")
 	var jobs map[string]argocd.ColumnCell
 	decode(t, body, &jobs)
@@ -499,7 +507,7 @@ func TestAJobAndAPodListedDirectlyKeepTheirOwnCell(t *testing.T) {
 	body, _ = serveAt(t, host.multiHost, "/column?kind=pods")
 	var pods map[string]argocd.ColumnCell
 	decode(t, body, &pods)
-	if c := pods["guestbook/debug"]; c.Text != "Synced" || strings.HasPrefix(c.Text, "↑") {
+	if c := pods["guestbook/debug"]; c.Text != "Synced" || c.Href != "/c/a-cluster/pods/guestbook/debug?tab=x.argocd.sync" {
 		t.Errorf("debug %+v, want its own Synced", c)
 	}
 	if c := pods["guestbook/guestbook-ui-7d9-abc"]; c.Text != "↑ Deployment · OutOfSync" {
@@ -507,13 +515,46 @@ func TestAJobAndAPodListedDirectlyKeepTheirOwnCell(t *testing.T) {
 	}
 }
 
-// An owner list that fails for another reason than a refusal fails the
-// column, rather than reading as no Application.
-func TestAnOwnerListThatFailsFailsTheColumn(t *testing.T) {
+// An owner list that fails, refused or not, leaves blank only the rows whose
+// chain goes through it: a Pod listed directly keeps its cell, and the column
+// answers.
+func TestAnOwnerListThatFailsBlanksOnlyItsRows(t *testing.T) {
 	host := headedHost()
+	host.pages["pods"] = append(host.pages["pods"], owned("Pod", "debug", "", "", ""))
+	listing(t, host,
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "debug", "status": "Synced"},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "guestbook-ui-7d9-abc", "status": "Synced"},
+	)
 	host.listErr["replicasets"] = errors.New("connection reset")
-	if _, status := serveAt(t, host.multiHost, "/column?kind=pods"); status != http.StatusBadGateway {
-		t.Errorf("status %d, want 502", status)
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if status != http.StatusOK || len(got) != 1 || got["guestbook/debug"].Text != "Synced" {
+		t.Errorf("status %d got %+v, want 200 and the directly listed Pod alone: a Pod reached through an unread ReplicaSet is blank, not its own word", status, got)
+	}
+}
+
+// A Job's own prune is kept over its head's state: Argo CD would delete it.
+func TestAJobsOwnPruneIsKeptOverItsHead(t *testing.T) {
+	host := headedHost()
+	host.discovery["batch/v1"] = append(host.discovery["batch/v1"], metav1.APIResource{Name: "cronjobs", Kind: "CronJob", Namespaced: true})
+	host.pages["jobs"] = []unstructured.Unstructured{
+		owned("Job", "nightly-1", "batch/v1", "CronJob", "nightly"),
+		owned("Job", "nightly-2", "batch/v1", "CronJob", "nightly"),
+	}
+	listing(t, host,
+		map[string]any{"group": "batch", "version": "v1", "kind": "CronJob", "namespace": "guestbook", "name": "nightly", "status": "Synced"},
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "nightly-1", "status": "OutOfSync", "requiresPruning": true},
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "nightly-2", "status": "Synced"},
+	)
+	body, _ := serveAt(t, host.multiHost, "/column?kind=jobs")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if c := got["guestbook/nightly-1"]; c.Text != "prune" {
+		t.Errorf("nightly-1 %+v, want its own prune", c)
+	}
+	if c := got["guestbook/nightly-2"]; c.Text != "↑ CronJob · Synced" {
+		t.Errorf("nightly-2 %+v, want its CronJob's Synced", c)
 	}
 }
 

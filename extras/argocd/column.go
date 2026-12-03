@@ -5,7 +5,6 @@ import (
 	"net/url"
 
 	"github.com/thonicdev/kubetower/extension"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -159,14 +158,17 @@ var headSegments = map[schema.GroupKind]string{
 	{Group: "apps", Kind: "ReplicaSet"}:  "replicasets",
 	{Group: "batch", Kind: "CronJob"}:    "cronjobs",
 	{Group: "batch", Kind: "Job"}:        "jobs",
+	{Group: "", Kind: "Pod"}:             "pods",
 }
 
 // headCells answers each object of t by the first object of its controller
 // chain, from the top, that an Application lists - the object itself last, so
 // a Job or a Pod an Application names directly keeps its own cell, and a head
-// above it still wins. Only metadata is read (owner references), never the
-// objects' bodies. An owner list the person or the console may not read ends
-// the chain where it is; any other failure to read one fails the column.
+// above it still wins, unless the object's own word is prune: Argo CD would
+// delete it, which says more than its head's state. Only metadata is read
+// (owner references), never the objects' bodies. An owner list that cannot be
+// read, refused or failed, leaves blank the rows whose chain goes through it;
+// only the kind's own list, refused, is the column's refusal.
 func headCells(r *http.Request, h extension.Host, cluster string, t target, owners []schema.GroupVersionResource, managed map[headKey]ColumnCell) (map[string]ColumnCell, error) {
 	out := map[string]ColumnCell{}
 	if len(managed) == 0 {
@@ -178,15 +180,14 @@ func headCells(r *http.Request, h extension.Host, cluster string, t target, owne
 	}
 	// Each owner read once: its controller, by kind, namespace and name.
 	controllers := map[headKey]headKey{}
+	unread := map[schema.GroupKind]bool{}
 	for _, gvr := range owners {
+		kind := map[string]string{"replicasets": "ReplicaSet", "jobs": "Job"}[gvr.Resource]
 		page, err := h.List(r, cluster, extension.ListQuery{GVR: gvr, Columns: true})
-		if refusedList(err) {
+		if err != nil {
+			unread[schema.GroupKind{Group: gvr.Group, Kind: kind}] = true
 			continue
 		}
-		if err != nil {
-			return nil, err
-		}
-		kind := map[string]string{"replicasets": "ReplicaSet", "jobs": "Job"}[gvr.Resource]
 		for _, row := range page.Rows {
 			if up, ok := controllerKey(row.Namespace, row.Owners); ok {
 				controllers[headKey{group: gvr.Group, kind: kind, namespace: row.Namespace, name: row.Name}] = up
@@ -197,9 +198,20 @@ func headCells(r *http.Request, h extension.Host, cluster string, t target, owne
 		self := headKey{group: t.gvr.Group, kind: t.kind, namespace: row.Namespace, name: row.Name}
 		chain := []headKey{self}
 		current, ok := controllerKey(row.Namespace, row.Owners)
+		blind := false
 		for hop := 0; ok && hop < 3; hop++ {
 			chain = append(chain, current)
+			if unread[schema.GroupKind{Group: current.group, Kind: current.kind}] {
+				blind = true
+				break
+			}
 			current, ok = controllers[current]
+		}
+		if blind {
+			continue
+		}
+		if own, found := managed[self]; found && own.Text == "prune" {
+			chain = chain[:1]
 		}
 		// From the top down: the head first, then what it owns, then the object.
 		for j := len(chain) - 1; j >= 0; j-- {
@@ -221,17 +233,6 @@ func headCells(r *http.Request, h extension.Host, cluster string, t target, owne
 		}
 	}
 	return out, nil
-}
-
-// refusedList is a read the person or the console may not make.
-func refusedList(err error) bool {
-	if err == nil {
-		return false
-	}
-	if _, ok := extension.RefusedRead(err, ""); ok {
-		return true
-	}
-	return apierrors.IsForbidden(err)
 }
 
 // controllerKey is the controlling owner among an object's references, as a
