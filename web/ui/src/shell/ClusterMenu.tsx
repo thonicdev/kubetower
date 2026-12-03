@@ -125,6 +125,7 @@ export function ClusterMenu({
             label="Remove"
             title="Take it off the rail; Arrange brings it back. The kubeconfig is not changed"
             destructive
+            disabled={busy}
             onSelect={onRemove}
           />
         </>
@@ -183,7 +184,8 @@ export function useClusterActs(connects: boolean): {
         });
     },
     remove: async (cluster) => {
-      await setRailHide(cluster.name);
+      // Removed, not only hidden: it stays disconnected across a restart.
+      await setRailHide(cluster.name, true);
       // The hide is stored: the rail is read again whatever the disconnect
       // answers, or the tile stays drawn while the server holds it hidden.
       let refused: unknown;

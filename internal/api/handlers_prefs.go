@@ -152,7 +152,7 @@ func (a *API) railTile(w http.ResponseWriter, r *http.Request, hidden bool) {
 	if !decode(w, r, maxBody, &body) || !requireAll(w, "cluster", body.Cluster) || !a.prefsOrMissing(w) {
 		return
 	}
-	wrote(w, a.deps.Prefs.SetRailHidden(body.Cluster, hidden))
+	wrote(w, a.deps.Prefs.SetRailHidden(body.Cluster, hidden, hidden && body.Removed))
 }
 
 // setRailNameplate sets one tile's appearance (label, short form, color) or

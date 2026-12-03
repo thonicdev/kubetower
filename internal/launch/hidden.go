@@ -3,7 +3,11 @@ package launch
 import (
 	"log"
 
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/columns"
+	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/hotbars"
+	"github.com/thonicdev/kubetower/internal/nameplates"
 )
 
 // railConnections is what disconnectHidden needs of the cluster manager.
@@ -19,12 +23,20 @@ type railConnections interface {
 //
 // The local profile only: under the server profile a disconnect would be
 // every person's, and the rail's connection acts do not exist there.
+// openRail opens the preferences, then leaves every cluster taken off the rail
+// as Remove left it: not asked.
+func openRail(clusters *cluster.Manager, inCluster bool) (*hotbars.Store, *columns.Store, *nameplates.Store, *extras.Store) {
+	bars, cols, plates, xtra := openPreferences(clusters, inCluster)
+	disconnectHidden(clusters, bars, inCluster)
+	return bars, cols, plates, xtra
+}
+
 func disconnectHidden(clusters railConnections, bars *hotbars.Store, inCluster bool) []string {
 	if inCluster || clusters == nil || bars == nil {
 		return nil
 	}
 	var off []string
-	for _, name := range bars.Arrangement(clusters.Contexts()).Hidden {
+	for _, name := range bars.Removed(clusters.Contexts()) {
 		if err := clusters.Disconnect(name); err != nil {
 			log.Printf("[kubetower] %s is off the rail and could not be disconnected: %v", name, err)
 			continue

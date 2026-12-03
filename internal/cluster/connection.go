@@ -20,8 +20,9 @@ import (
 // client or a config built from one: a catalog refresh, a Prometheus session,
 // an executor or a tunnel dialer. Neither alone is "no request leaves".
 //
-// **In memory only.** A restart connects every context again; hiding a tile is
-// the gesture that persists, and it is the preferences', not this file's.
+// **In memory only.** A restart connects every context again, except one the
+// rail's Remove marked removed: that mark is the hotbars file's, and startup
+// disconnects those contexts again (internal/launch, openRail).
 
 // ErrDisconnected is a request to a context the operator disconnected. Nothing
 // was sent: the cluster may be fine.

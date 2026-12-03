@@ -169,7 +169,7 @@ export function clusterBadgeClass(cluster: Cluster): string {
 }
 
 /** What the rail's menu offers on a cluster, in its order: only what would
- *  change something. Disconnected: Connect alone. Down (`isDown`): Reconnect
+ *  change something. Disconnected: Connect alone. Failing (`isFailing`): Reconnect
  *  first, then Disconnect. Otherwise Disconnect, then Reconnect. */
 export function connectionActs(cluster: Cluster): readonly ('disconnect' | 'connect' | 'reconnect')[] {
   if (isDisconnected(cluster)) return ['connect'];

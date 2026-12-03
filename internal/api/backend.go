@@ -415,7 +415,9 @@ type PreferenceStore interface {
 	SetRailStep(cluster string, delta int) error
 	// SetRailPlace drops a tile beside another, on that other one's hotbar.
 	SetRailPlace(cluster, target string, after bool) error
-	SetRailHidden(cluster string, hidden bool) error
+	// SetRailHidden hides or reveals one tile; removed, with hidden, marks it
+	// removed (left disconnected at startup). A reveal clears the mark.
+	SetRailHidden(cluster string, hidden, removed bool) error
 	// SetRailNameplate takes the write itself, because it is the one preference
 	// with optional members: a nil member was not said and is left alone, which
 	// no positional signature can express.

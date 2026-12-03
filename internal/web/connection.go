@@ -57,6 +57,12 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 		log.Printf("[kubetower] %s: %v", name, err)
 	}
 	log.Printf("[kubetower] %s connected from scratch", name)
+	// Connected again is no longer removed: the next start asks it too.
+	if s.bars != nil {
+		if err := s.bars.Unremove(name); err != nil {
+			log.Printf("[kubetower] %s: %v", name, err)
+		}
+	}
 	// Probed now, as Refresh does: the person who pressed Connect is waiting
 	// to see whether it answers.
 	return c.Probe(ctx, name)

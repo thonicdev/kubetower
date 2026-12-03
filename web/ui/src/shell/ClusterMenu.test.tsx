@@ -68,7 +68,7 @@ const lab: Entry = {
 function mounted(
   mode: 'desktop' | 'shared' = 'desktop',
   preferences = true,
-): { posted: string[]; routes: Record<string, StubReply> } {
+): { posted: string[]; bodies: unknown[]; routes: Record<string, StubReply> } {
   const routes: Record<string, StubReply> = {
     '/api/session': session,
     '/api/auth/methods': methods,
@@ -90,14 +90,18 @@ function mounted(
   settleIcon('staging');
   settleIcon('lab');
   const posted: string[] = [];
+  const bodies: unknown[] = [];
   const stubbed = globalThis.fetch;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
-    if (init?.method === 'POST') posted.push(path);
+    if (init?.method === 'POST') {
+      posted.push(path);
+      bodies.push(typeof init.body === 'string' ? JSON.parse(init.body) : undefined);
+    }
     return stubbed(input, init);
   });
   mountApp('/');
-  return { posted, routes };
+  return { posted, bodies, routes };
 }
 
 function said(): string {
@@ -330,7 +334,7 @@ describe('the rail tile menu', () => {
     await menuOf('staging');
     expect(screen.getByRole('menuitem', { name: 'Reconnect' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('menuitem', { name: 'Disconnect' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Remove' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(screen.getByRole('menuitem', { name: 'Remove' }).getAttribute('aria-disabled')).toBe('true');
     fireEvent.keyDown(window, { key: 'Escape' });
     // Staging's act is still running; prod's is sent all the same.
     await menuOf('prod');
@@ -349,7 +353,7 @@ describe('the rail tile menu', () => {
   });
 
   it('asks before Remove, then hides the tile and disconnects it; Cancel changes nothing', async () => {
-    const { posted } = mounted();
+    const { posted, bodies } = mounted();
     await tilesDrawn();
     await waitFor(async () => {
       expect(await menuOf('staging')).toContain('Disconnect');
@@ -369,6 +373,8 @@ describe('the rail tile menu', () => {
     await waitFor(() => {
       expect(posted).toEqual(['/api/preferences/rail/hide', '/api/c/staging/disconnect']);
     });
+    // Removed, not only hidden: the mark keeps it disconnected across a restart.
+    expect(bodies[0]).toEqual({ cluster: 'staging', removed: true });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });

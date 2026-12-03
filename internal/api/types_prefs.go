@@ -151,6 +151,9 @@ type RailPlaceWrite struct {
 // because a toggle sent from a stale view flips the wrong way.
 type RailTileWrite struct {
 	Cluster string `json:"cluster"`
+	// Removed, on a hide, marks the cluster removed: it stays disconnected
+	// across a restart. Ignored on a reveal, which clears the mark.
+	Removed bool `json:"removed,omitempty"`
 }
 
 // RailNameplateWrite sets one cluster's appearance. Every member is a pointer

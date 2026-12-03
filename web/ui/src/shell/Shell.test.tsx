@@ -210,6 +210,23 @@ describe('the rail, by how many clusters there are', () => {
     });
   });
 
+  it('connects a disconnected cluster again when it is revealed', async () => {
+    const entry = { name: 'in-cluster', label: 'in-cluster', state: 'unreachable', reason: { code: 'cluster_disconnected', message: 'disconnected' }, hidden: true };
+    const calls = logged({
+      ...routes({ body: { state: 'ok', items: [entry] } }),
+      '/api/capabilities': { body: { mode: 'desktop', localShell: true } },
+      '/api/preferences': { body: { state: 'ok', data: {} } },
+      '/api/preferences/rail/reveal': { status: 204 },
+      '/api/c/in-cluster/connect': { body: { state: 'ok', data: { name: 'in-cluster', label: 'in-cluster', state: 'ok' } } },
+    });
+    mountApp('/c/in-cluster');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.startsWith('POST '))).toEqual(['POST /api/preferences/rail/reveal', 'POST /api/c/in-cluster/connect']);
+    });
+  });
+
   it('offers no Arrange in the header where the console keeps no preferences', async () => {
     // One cluster under several replicas: the rail is gone for the count, and
     // the header's Arrange is gone for the capability - its writes are not
