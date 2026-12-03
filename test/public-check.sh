@@ -35,8 +35,8 @@
 #
 # Every scan also refuses the organization's working rules cited by number
 # (`R` and 1 to 6, in capitals), which nobody outside can read - in the tree
-# everywhere but a CI job's `name:` line in a workflow, where the jobs are
-# named after them. A comment also refuses the word `agent` for whoever did
+# everywhere but the value of a CI job's `name:` in a workflow's YAML, where
+# the jobs are named after them. A comment also refuses the word `agent` for whoever did
 # the work: a comment is a person's, and says what was done, not what did it.
 #
 # One allowance, in messages only: a line that does nothing but close an issue
@@ -108,8 +108,10 @@ rule_alts=(
 )
 rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
 # The tree's one exception: a CI job's `name:` line in a workflow, where the
-# jobs are named after the rules they check.
-job_name='^[[:space:]]+name:'
+# jobs are named after the rules they check. A job's keys sit at exactly four
+# spaces in these workflows; a step's, a `with:`'s or a script's lines sit
+# deeper. Only the value is passed over: a ` #` comment after it is scanned.
+job_name='^    name:([^ ]| +[^ #])*'
 # Who did the work, in comments only: an agent named as one - `the agent`,
 # `Thomas's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
 # `Agents` opening a sentence - not a product's agent (`the Datadog agent`),
@@ -162,7 +164,7 @@ match() {
     case ${spec%%:*} in
       i) flags=-niE ;;
       # A CI job's name, in a workflow only, may carry its rule's number.
-      r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name.*//") ;;
+      r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
       d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig") ;;
     esac
     printf '%s\n' "$text" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
@@ -262,7 +264,7 @@ tree() {
       continue
     fi
     case $f in
-      .github/workflows/*) strict="$strict jobs" match "$f" < "$f" ;;
+      .github/workflows/*.yml|.github/workflows/*.yaml) strict="$strict jobs" match "$f" < "$f" ;;
       *) match "$f" < "$f" ;;
     esac
     rc=$?
@@ -575,23 +577,28 @@ self_test() {
   [ $rc -eq 1 ] || { echo "self-test: a planted file passed ($rc)" >&2; rm -rf "$tmp"; return 2; }
   ( cd "$tmp" && git rm -q --cached b.txt && rm b.txt ) || { rm -rf "$tmp"; return 2; }
   # The tree refuses a rule number cited anywhere - a code comment, a step of
-  # a workflow, a YAML file outside the workflows - except on a CI job's
-  # `name:` line in a workflow, where the jobs are named after their rule.
-  local job="    name: ${R}1 - attribution"
-  ( cd "$tmp" && mkdir -p .github/workflows \
-    && printf 'jobs:\n  guard:\n%s\n' "$job" > .github/workflows/g.yml && git add .github/workflows/g.yml ) \
-    || { rm -rf "$tmp"; return 2; }
-  ( cd "$tmp" && bash "$self" tree ) > /dev/null 2>&1
-  rc=$?
-  [ $rc -eq 0 ] || { echo "self-test: a CI job named after its rule was refused ($rc)" >&2; rm -rf "$tmp"; return 2; }
-  for planted in ".github/workflows/g.yml:      - run: echo '${R}1 - attribution'" \
-                 "ci/g.yml:$job" "main.go:// as ${R}6 says, the branch is reviewed"; do
-    ( cd "$tmp" && mkdir -p "$(dirname "${planted%%:*}")" && printf '%s\n' "${planted#*:}" >> "${planted%%:*}" \
-      && git add "${planted%%:*}" ) || { rm -rf "$tmp"; return 2; }
+  # a workflow, a YAML file outside the workflows - except in the value of a
+  # CI job's `name:` key, at a job's four spaces, in a workflow's YAML.
+  local job="    name: ${R}1 - attribution" lines
+  local passes=(".github/workflows/g.yml:jobs:~  guard:~$job~    runs-on: x"
+    ".github/workflows/g.yaml:jobs:~  guard:~$job # the attribution guard")
+  local refused=(".github/workflows/g.yml:      - run: echo '${R}1 - attribution'"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        with:~          name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - run: |-~          name: ${R}1 - attribution"
+    ".github/workflows/README.md:$job"
+    ".github/workflows/g.yml:jobs:~  guard:~    name: guard # as ${R}6 says"
+    "ci/g.yml:$job" "main.go:// as ${R}6 says, the branch is reviewed")
+  for planted in "${passes[@]/#/0:}" "${refused[@]/#/1:}"; do
+    # want:file:lines, the lines joined by `~`.
+    lines=${planted#*:}; lines=${lines#*:}
+    local want=${planted%%:*} file=${planted#*:}; file=${file%%:*}
+    ( cd "$tmp" && mkdir -p "$(dirname "$file")" && printf '%s\n' "${lines//\~/$'\n'}" > "$file" \
+      && git add "$file" ) || { rm -rf "$tmp"; return 2; }
     ( cd "$tmp" && bash "$self" tree ) > /dev/null 2>&1
     rc=$?
-    [ $rc -eq 1 ] || { echo "self-test: '${planted#*:}' in ${planted%%:*} passed the tree ($rc)" >&2; rm -rf "$tmp"; return 2; }
-    ( cd "$tmp" && git rm -q -f "${planted%%:*}" ) || { rm -rf "$tmp"; return 2; }
+    [ $rc -eq "$want" ] || { echo "self-test: '$lines' in $file answered $rc, not $want" >&2; rm -rf "$tmp"; return 2; }
+    ( cd "$tmp" && git rm -q -f "$file" ) || { rm -rf "$tmp"; return 2; }
     n=$((n + 1))
   done
   # Labels, through a stand-in for gh that lists the planted ones: a clean
