@@ -149,8 +149,8 @@ func TestAListReadsFetchStopsReadingFieldsOnceItsClientLeft(t *testing.T) {
 }
 
 // A list read spends at most projectionBudget on its custom columns, across
-// every object: past it, an object's cells are the em dash, saying why on
-// hover, whatever path was asked for.
+// every object: past it, an object's cells are the em dash marked unread,
+// saying why, whatever path was asked for.
 func TestAListReadsTimeForCustomColumnsIsBounded(t *testing.T) {
 	was := projectionBudget
 	projectionBudget = time.Nanosecond
@@ -165,8 +165,8 @@ func TestAListReadsTimeForCustomColumnsIsBounded(t *testing.T) {
 		t.Fatalf("the first object = %+v, want 3: the budget is spent by reading", cells)
 	}
 	for range 3 {
-		if cells := project(object, time.Now()); cells[0].Text != fieldpath.Missing || cells[0].Hint == "" {
-			t.Errorf("past the budget = %+v, want an em dash saying why", cells)
+		if cells := project(object, time.Now()); cells[0].Text != fieldpath.Missing || cells[0].Unread != notReadInTime {
+			t.Errorf("past the budget = %+v, want an em dash marked unread, saying why", cells)
 		}
 	}
 }

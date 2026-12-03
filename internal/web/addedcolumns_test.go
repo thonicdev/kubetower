@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -569,5 +570,47 @@ func TestEveryKindsLastAppliedIsWithheldFromACustomColumn(t *testing.T) {
 		if got := cellOfRow(t, page, "ledger", "f:"+field).Text; got != "—" {
 			t.Errorf("%s reads %q on a Deployment, want the dash", field, got)
 		}
+	}
+}
+
+// A custom column's cell the read did not reach in time is a state of its own
+// on the wire - unreadable, with a timeout reason - where a field the object
+// lacks is the plain em dash: an answer cut short does not read as an empty one.
+func TestAnUnreadCustomCellIsNotAnAbsentField(t *testing.T) {
+	server, _ := recordedServer(t)
+	read := func() api.ListPage {
+		t.Helper()
+		page, fail := apiReads{server}.ListResources(context.Background(), api.ListQuery{
+			Cluster: "prod", Kind: "deployments", Fields: []string{envField},
+		})
+		if fail != nil {
+			t.Fatalf("the list failed: %+v", fail.Reason)
+		}
+		return page
+	}
+
+	absent := cellOfRow(t, read(), "cart", "f:"+envField)
+	if absent.Text != "—" || absent.State != "" || absent.Reason != nil {
+		t.Fatalf("a field the object lacks = %+v, want the plain em dash", absent)
+	}
+
+	was := projectionBudget
+	projectionBudget = time.Nanosecond
+	t.Cleanup(func() { projectionBudget = was })
+	page := read()
+	unread := 0
+	for _, row := range page.Rows {
+		cell := row.Cells["f:"+envField]
+		if cell.State == "" {
+			continue
+		}
+		unread++
+		if cell.State != api.StateUnreadable || cell.Reason == nil ||
+			cell.Reason.Code != api.CodeTimeout || cell.Reason.Message != notReadInTime || cell.Text != "—" {
+			t.Errorf("%s: an unread cell = %+v, want unreadable, timeout, %q", row.Name, cell, notReadInTime)
+		}
+	}
+	if unread != len(page.Rows)-1 {
+		t.Errorf("%d of %d rows unread past a 1ns budget, want every row after the first", unread, len(page.Rows))
 	}
 }

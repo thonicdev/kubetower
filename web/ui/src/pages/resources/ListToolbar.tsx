@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { ListPage, useNamespaces } from '../../api';
 import { ColumnMenu } from '../../components/ColumnMenu';
 import { FilterBox } from '../../components/FilterBox';
+import { Icon } from '../../components/Icon';
 import { DroppedFilters, FilterChips, FilterMenu } from '../../components/FilterMenu';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { TableMenu } from '../../components/TableMenu';
@@ -11,6 +12,7 @@ import type { ContributedColumn } from './extensionColumns';
 import { filterColumnsOf, type FilterChip } from './filterChips';
 import { FILTER_SYNTAX } from './filterText';
 import { sameChosen, toggledChosen } from './listFilters';
+import { unreadRows } from './unread';
 import type { useColumnControls } from './useColumnControls';
 import type { useDroppedFilters } from './useDroppedFilters';
 import type { ListFilters } from './useListFilters';
@@ -91,6 +93,7 @@ export function ListToolbar({
   // it: before, it has no name to show.
   const contributedOf = (key: string): ContributedColumn | undefined => contributed.find((one) => one.id === key);
   const menuColumns = (shown?.columns ?? []).filter((column) => !isExtraKey(column.key) || contributedOf(column.key) !== undefined);
+  const unread = unreadRows(page);
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
@@ -123,6 +126,22 @@ export function ListToolbar({
       <p aria-live="polite" className="text-xs text-muted">
         {page === undefined ? '' : `${String(page.rows.length)} listed`}
       </p>
+      {/* Rows whose custom columns the read stopped before: the list is
+          partial, said in the access note's tone, the reason on hover. */}
+      {unread.count > 0 && page !== undefined ? (
+        <span
+          data-note="unread"
+          className="inline-flex items-center gap-1 text-xs text-warn"
+          title={`${String(unread.count)} / ${String(page.rows.length)}: ${unread.why}`}
+        >
+          <Icon name="hourglass" />
+          partial
+          <span className="sr-only">
+            {' '}
+            {String(unread.count)} / {String(page.rows.length)}: {unread.why}
+          </span>
+        </span>
+      ) : null}
 
       {/*
         **`min-w-0` and `max-w-full`, and the search box gives way.** At 1024px
