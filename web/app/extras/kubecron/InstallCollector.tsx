@@ -137,6 +137,10 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
   );
 }
 
+/** Where the collector is set, for the tooltip of the Settings link. */
+export const SETTINGS_TITLE =
+  "Where the collector and its token are: set there, with no restart. The deployment's KT_KUBECRON_COLLECTOR and KT_KUBECRON_TOKEN_SECRET, where set, win over it.";
+
 /**
  * What a collector that is not read needs from the person, under the sentence
  * that says why: each step, and where to set it - the cluster's settings, or
@@ -160,58 +164,70 @@ export function CollectorHelp({ cluster, state }: { cluster: string; state: Coll
       <CollectorChecks state={state} cluster={cluster} />
       {/* A read-only cluster is not something Settings can change. */}
       {readOnlyCheck(state) ? null : (
-        <p className="text-xs text-muted">
-          Set where the collector and its token are in <SettingsLink cluster={cluster} />, with no restart. The
-          deployment&apos;s <code>KT_KUBECRON_COLLECTOR</code> and <code>KT_KUBECRON_TOKEN_SECRET</code>, where set,
-          win over it.
+        <p className="text-xs text-muted" data-collector-where="" title={SETTINGS_TITLE}>
+          <SettingsLink cluster={cluster} />
+          <span className="sr-only">: {SETTINGS_TITLE}</span>
         </p>
       )}
     </section>
   );
 }
 
-/** Why a collector is not read, in the route's words: one that is here, or
- *  KubeTower's own settings for it. Nothing for `ok` and `absent`, which the
- *  history line and the install panel say. `after` follows the sentence. */
-export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
-  const tail = after === undefined ? null : <>. {after}</>;
-  // A read-only cluster: one short line, the route's words on hover.
-  if (state.state === 'unusable' && readOnlyCheck(state)) {
-    return (
-      <span
-        className="text-warn"
-        data-collector-read-only=""
-        title={[`The KubeCron collector could not be read: ${state.detail ?? ''}`, after].filter(Boolean).join('. ')}
-      >
-        Collector: read-only cluster
-      </span>
-    );
-  }
-  if (state.state === 'unusable') {
-    return (
-      <span className="text-warn">
-        The KubeCron collector could not be read: {state.detail}
-        {tail}
-      </span>
-    );
-  }
-  if (state.state === 'misconfigured') {
-    return (
-      <span className="text-warn">
-        KubeTower&apos;s KubeCron configuration is invalid: {state.detail}
-        {tail}
-      </span>
-    );
-  }
-  return null;
+/** A short label on screen, the route's sentence as its tooltip and read out
+ *  to a screen reader. */
+function Short({ label, why, tone, data }: { label: string; why: string; tone: string; data: Record<string, string> }): ReactNode {
+  return (
+    <span className={tone} title={why === '' ? undefined : why} {...data}>
+      {label}
+      {why === '' ? null : <span className="sr-only">: {why}</span>}
+    </span>
+  );
 }
 
-/** How the collector was reached, when the route says. */
+/** Why a collector is not read, as a short label: read-only, several, not
+ *  read or invalid settings. The route's words, and `after`, are its tooltip.
+ *  Nothing for `ok` and `absent`, which the history line and the install panel
+ *  say. */
+export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
+  if (state.state !== 'unusable' && state.state !== 'misconfigured') return null;
+  const lead = state.state === 'misconfigured' ? "KubeTower's KubeCron configuration is invalid" : 'The KubeCron collector could not be read';
+  const why = [`${lead}: ${state.detail ?? ''}`, after].filter(Boolean).join('. ');
+  const several = state.candidates !== undefined && state.candidates.length > 0;
+  const label =
+    state.state === 'misconfigured'
+      ? 'Collector: invalid settings'
+      : readOnlyCheck(state)
+        ? 'Collector: read-only cluster'
+        : several
+          ? `Collector: several · ${(state.candidates ?? []).join(', ')}`
+          : 'Collector: not read';
+  const data: Record<string, string> = { 'data-collector-line': state.state };
+  if (readOnlyCheck(state)) data['data-collector-read-only'] = '';
+  return <Short label={label} why={why} tone="text-warn" data={data} />;
+}
+
+/** How the collector was reached, in short tokens: how it was found, the
+ *  Service, and the token. */
+export function sourceTokens(state: CollectorState): string {
+  const step = (name: CollectorCheck['step']) => state.checks?.find((one) => one.step === name);
+  const where = state.where ?? step('collector')?.value;
+  const secret = step('secret');
+  const token =
+    secret === undefined ? undefined : secret.state === 'skipped' ? 'no token' : secret.value === undefined ? undefined : `token ${secret.value}`;
+  const via = state.via === 'label' ? 'by label' : state.via === 'configuration' ? 'configured' : undefined;
+  const tokens = [via, where, token].filter((t): t is string => t !== undefined && t !== '');
+  return tokens.length === 0 ? 'source' : tokens.join(' · ');
+}
+
+/** How the collector was reached, when the route says: short tokens on screen,
+ *  the route's sentence as their tooltip. */
 export function CollectorSource({ state, className }: { state: CollectorState; className?: string }): ReactNode {
   if (state.source === undefined || state.state === 'absent') return null;
+  const why = sentence(state.source);
   return (
-    <p data-collector-source={state.via} className={className ?? 'text-xs text-muted'}>
-      {sentence(state.source)}
+    <p data-collector-source={state.via} className={className ?? 'text-xs text-muted'} title={why}>
+      {sourceTokens(state)}
+      <span className="sr-only">: {why}</span>
     </p>
   );
 }

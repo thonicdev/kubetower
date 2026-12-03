@@ -88,6 +88,28 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(document.querySelector('[data-check="reach"] [data-check-mark]')?.getAttribute('title')).toBe('Read-only cluster: prod');
   });
 
+  it('says how the collector was reached in short tokens, the sentence in its tooltip', async () => {
+    stub([
+      {
+        collector: {
+          state: 'ok',
+          via: 'configuration',
+          where: 'ops/cron',
+          source: 'the collector at ops/cron, set for this cluster in Settings, read with the token from Secret ops/cron-api',
+          checks: [
+            { step: 'collector', state: 'ok', detail: 'the collector at ops/cron', value: 'ops/cron', source: 'setting' },
+            { step: 'secret', state: 'ok', detail: "the token's Secret ops/cron-api", value: 'ops/cron-api', source: 'default' },
+          ],
+        },
+      },
+    ]);
+    mount();
+    expect(await screen.findByText('Collector: ops/cron')).toBeTruthy();
+    const from = document.querySelector('[data-collector-source]');
+    expect(from?.firstChild?.textContent).toBe('configured · ops/cron · token ops/cron-api');
+    expect(from?.getAttribute('title')).toBe('The collector at ops/cron, set for this cluster in Settings, read with the token from Secret ops/cron-api.');
+  });
+
   it('rechecks on request', async () => {
     const asked = stub([{ collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster' } }]);
     mount();
