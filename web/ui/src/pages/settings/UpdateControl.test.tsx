@@ -262,6 +262,31 @@ describe('the banner and its one click', () => {
     expect(banner()?.querySelector('[data-update-retry]')).toBeNull();
   });
 
+  it('says what a by-hand Retry closes before the click, and nothing when automatic', async () => {
+    const ends = { terminals: 2, forwards: 1 };
+    const cases = [
+      [{ ...idle, phase: 'failed', reason: 'no answer', ends }, 'Closes 2 terminals · 1 forward'],
+      [{ ...idle, phase: 'failed', reason: 'no answer', ends, enabled: true }, ''],
+      [
+        { ...idle, phase: 'manual', version: '0.1.3', asset: 'kubetower.tar.gz', folder: '/tmp/x', ends },
+        'Download again and check the folder\nCloses 2 terminals · 1 forward',
+      ],
+      [
+        { ...idle, phase: 'manual', version: '0.1.3', asset: 'kubetower.tar.gz', folder: '/tmp/x', ends, enabled: true },
+        'Download again and check the folder',
+      ],
+    ] as const;
+    for (const [install, title] of cases) {
+      console(install as UpdateInstall);
+      const { view } = mountApp('/settings/general');
+      await waitFor(() => {
+        expect(banner()?.querySelector<HTMLButtonElement>('[data-update-retry]')?.title).toBe(title);
+      });
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("says a refused download in the server's words", async () => {
     console(idle, () => ({
       status: 409,

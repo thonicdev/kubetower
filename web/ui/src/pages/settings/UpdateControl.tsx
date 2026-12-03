@@ -46,6 +46,8 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
   const primary = prominent ? btnPrimary : btnSecondary;
   const ends = endsText(install);
   const closes = ends === undefined ? undefined : `Closes ${ends}`;
+  // By hand, Retry restarts too, so it says what it closes before the click.
+  const retryCloses = install.enabled ? undefined : closes;
 
   let step: ReactNode;
   switch (install.phase) {
@@ -131,6 +133,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
               className={btnSecondary}
               disabled={busy}
               onClick={start}
+              title={retryCloses}
               data-update-retry=""
             >
               Retry
@@ -166,7 +169,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
             className={btnSecondary}
             disabled={busy}
             onClick={start}
-            title="Download again and check the folder"
+            title={['Download again and check the folder', retryCloses].filter((line) => line !== undefined).join('\n')}
             data-update-retry=""
           >
             Retry

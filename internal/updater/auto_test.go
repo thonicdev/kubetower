@@ -127,7 +127,7 @@ func TestAReadyReleaseInstallsOnlyOnQuitOrRestartNow(t *testing.T) {
 }
 
 // On quit: the verified update is installed with Quit set, synchronously, and
-// only where the setting says on quit and no password is needed.
+// only where automatic updates are on and no password is needed.
 func TestOnQuitInstallsTheReadyUpdateAndStartsNothing(t *testing.T) {
 	f := newFake(t)
 	ctx := context.Background()

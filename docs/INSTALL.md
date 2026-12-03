@@ -172,7 +172,7 @@ ready, and on a failure.
 | Windows zip | `kubetower.exe` is replaced beside itself |
 | macOS `.app` | The new `KubeTower.app` from the disk image takes the old one's place |
 | AppImage, `.tar.gz` (Linux, macOS) | The file is replaced where it is |
-| `.deb`, `.rpm` | The package manager installs it through `pkexec`, which asks for your password: `apt-get`, else `dpkg -i`; `dnf`, else `zypper`, else `rpm -U`. Without `pkexec` or one of them, no Download is offered |
+| `.deb`, `.rpm` | The package manager installs it through `pkexec`, which asks for your password: `apt-get`, else `dpkg -i`; `dnf`, else `zypper`, else `rpm -U`. Without `pkexec` or one of them, no Download and restart is offered |
 
 Where KubeTower's folder is not writable (`C:\Program Files`, a system folder,
 an app run from the disk image or Downloads), Settings says **Not writable**
