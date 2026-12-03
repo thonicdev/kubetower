@@ -194,6 +194,48 @@ describe("a CNPG cluster's database", () => {
     expect(document.querySelector('[data-unreadable]')).toBeNull();
   });
 
+  it('opens the table in a window, where filters and a sort reach the read', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, superuser: true } }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const win = await waitFor(() => {
+      const found = document.querySelector('[data-table-window="public.orders"]');
+      expect(found?.querySelector('tbody')).not.toBeNull();
+      return found as Element;
+    });
+    expect(win.querySelector('[data-superuser]')).not.toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ filter' }));
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"filters":[{"column":"note","op":"starts","value":"ab"}]'))).toBe(true));
+    fireEvent.click(win.querySelector('[data-sort="paid"]') as Element);
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"sort":{"column":"paid"}'))).toBe(true));
+    fireEvent.click(win.querySelector('[data-sort="paid"]') as Element);
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"sort":{"column":"paid","desc":true}'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter on note' }));
+    await waitFor(() => expect(win.querySelector('[data-filter]')).toBeNull());
+  });
+
+  it('runs a statement in the window and draws its result, or its refusal', async () => {
+    let answer: { status?: number; body: unknown } = {
+      body: { database: 'shop', role: 'app', verified: false, command: 'SELECT 1', more: false, columns: [{ name: 'n', type: 'integer' }], rows: [[{ text: '42' }]] },
+    };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS }, [`${BASE}/sql`]: () => answer });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'SQL' })));
+    fireEvent.change(screen.getByRole('textbox', { name: 'SQL' }), { target: { value: 'select 42 as n' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    await waitFor(() => expect(document.querySelector('[data-window-sql] tbody')?.textContent).toBe('42'));
+    expect(sent.find((r) => r.url === `${BASE}/sql`)?.body).toBe('{"database":"shop","sql":"select 42 as n"}');
+    answer = { status: 400, body: { code: 'not_a_read', message: 'Only a read runs here.' } };
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'SQL' }), { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="not_a_read"]')).not.toBeNull());
+  });
+
   it("says a Secret the person may not read as a refusal, not a failure", async () => {
     const refused = { status: 403, body: { code: 'secret_denied', message: 'You may not read the Secret db/pg-app that holds the cluster’s password.' } };
     stub({ [`${BASE}/stats`]: refused, [`${BASE}/tables`]: refused });

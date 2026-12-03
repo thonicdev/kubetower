@@ -23,6 +23,7 @@ type fakeDB struct {
 	answers map[string]func(args []string, each func([]column, [][]byte) error) error
 	asked   []string
 	closed  bool
+	result  *fakeResult
 }
 
 func (f *fakeDB) query(_ context.Context, sql string, args []string, each func([]column, [][]byte) error) error {
@@ -45,6 +46,40 @@ func (f *fakeDB) query(_ context.Context, sql string, args []string, each func([
 }
 
 func (f *fakeDB) close() { f.closed = true }
+
+// fakeResult is what fakeDB.run answers: columns, rows, a tag or an error.
+type fakeResult struct {
+	cols []column
+	rows [][]string
+	tag  string
+	err  error
+}
+
+func (f *fakeDB) run(_ context.Context, sql string, cols func([]column), each func([][]byte) error) (string, error) {
+	f.asked = append(f.asked, "RUN "+sql)
+	if f.result == nil {
+		cols(nil)
+		return "SELECT 0", nil
+	}
+	if f.result.err != nil {
+		return "", f.result.err
+	}
+	cols(f.result.cols)
+	for _, r := range f.result.rows {
+		values := make([][]byte, len(r))
+		for i, v := range r {
+			if v != "\x00null" {
+				values[i] = []byte(v)
+			}
+		}
+		if err := each(values); errors.Is(err, errEnough) {
+			break
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return f.result.tag, nil
+}
 
 func rowsOf(rows ...[]string) func([]string, func([]column, [][]byte) error) error {
 	return func(_ []string, each func([]column, [][]byte) error) error {

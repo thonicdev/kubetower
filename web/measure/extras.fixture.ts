@@ -1384,6 +1384,29 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // The table window: a superuser's session, a page of orders and a statement's result.
+  'extra-cnpg-window': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables`]: {
+        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as object),
+        role: 'postgres',
+        superuser: true,
+        unreadable: 0,
+      },
+      [`${base('cnpg')}clusters/shop/orders/sql`]: {
+        database: 'app', role: 'postgres', superuser: true, verified: true, command: 'SELECT 3', more: false,
+        columns: [{ name: 'status', type: 'text' }, { name: 'orders', type: 'bigint' }, { name: 'total', type: 'numeric' }],
+        rows: [
+          [{ text: 'paid' }, { text: '2391004' }, { text: '184220391.40' }],
+          [{ text: 'pending' }, { text: '10872' }, { text: '902114.75' }],
+          [{ text: 'refunded' }, { text: '242' }, { text: '18230.00' }],
+        ],
+      },
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   // A database whose tables all belong to another role: none readable as the one signed in.
   'extra-cnpg-unreadable': {
     key: 'cnpg',

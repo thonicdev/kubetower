@@ -72,6 +72,9 @@ const (
 // names and type OIDs first. The live one is pgconn's; the tests' is a fake.
 type querier interface {
 	query(ctx context.Context, sql string, args []string, each func(cols []column, row [][]byte) error) error
+	// run runs a statement without parameters: its columns first, even
+	// when it returns no row, then each row; it answers Postgres' tag.
+	run(ctx context.Context, sql string, cols func([]column), each func(row [][]byte) error) (string, error)
 	close()
 }
 
@@ -364,6 +367,30 @@ func (p *pgQuerier) query(ctx context.Context, sql string, args []string, each f
 		return stop
 	}
 	return err
+}
+
+func (p *pgQuerier) run(ctx context.Context, sql string, cols func([]column), each func([][]byte) error) (string, error) {
+	rr := p.conn.ExecParams(ctx, sql, nil, nil, nil, nil)
+	fields := rr.FieldDescriptions()
+	described := make([]column, len(fields))
+	for i, f := range fields {
+		described[i] = column{name: f.Name, oid: f.DataTypeOID}
+	}
+	cols(described)
+	var stop error
+	for rr.NextRow() {
+		if stop == nil {
+			stop = each(rr.Values())
+		}
+	}
+	tag, err := rr.Close()
+	if errors.Is(stop, errEnough) {
+		stop = nil
+	}
+	if stop != nil {
+		return "", stop
+	}
+	return tag.String(), err
 }
 
 func (p *pgQuerier) close() {
