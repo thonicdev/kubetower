@@ -2,6 +2,7 @@ package columns
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -215,4 +216,134 @@ func TestARefusedFileLeavesTheDensityAlone(t *testing.T) {
 	if err != nil || !slices.Equal(preview, []Change{{What: "density"}}) {
 		t.Fatalf("a file changing the density alone previews as %v %v", preview, err)
 	}
+}
+
+// Re-importing the console's own export changes nothing, its row height
+// included: a preview lists every layout as "same" and no density change.
+func TestReimportingTheOwnExportListsNoDensityChange(t *testing.T) {
+	store := New(t.TempDir(), t.Logf)
+	if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetDensity(Compact); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := store.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := store.Import(raw, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Change{{Kind: "deployments", What: "same"}}; !slices.Equal(preview, want) {
+		t.Fatalf("re-importing the own export previews %v, want %v", preview, want)
+	}
+}
+
+// A file refused for holding more than MaxKinds layouts sets no density: every
+// refusal in Import comes before any write.
+func TestAFileOverMaxKindsLeavesTheDensityAlone(t *testing.T) {
+	dir := t.TempDir()
+	store := New(dir, t.Logf)
+	var file strings.Builder
+	file.WriteString(`{"format":"` + ExportFormat + `","density":"compact","kinds":{`)
+	for i := range MaxKinds + 1 {
+		if i > 0 {
+			file.WriteString(",")
+		}
+		fmt.Fprintf(&file, `"things%d.example.com":{"hidden":["Age"]}`, i)
+	}
+	file.WriteString(`}}`)
+	if _, err := store.Import([]byte(file.String()), true, nil); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Fatalf("a file over MaxKinds = %v, want refused", err)
+	}
+	if store.Density() != "" || New(dir, t.Logf).Density() != "" {
+		t.Fatalf("a file refused over MaxKinds set the density to %q", store.Density())
+	}
+	if len(store.Kinds()) != 0 {
+		t.Fatalf("a refused file kept %d kinds", len(store.Kinds()))
+	}
+}
+
+// fill imports a file holding one hidden column for each of n kinds, so a test
+// reaches MaxKinds with one write.
+func fill(t *testing.T, store *Store, n int) {
+	t.Helper()
+	var file strings.Builder
+	file.WriteString(`{"format":"` + ExportFormat + `","kinds":{`)
+	for i := range n {
+		if i > 0 {
+			file.WriteString(",")
+		}
+		fmt.Fprintf(&file, `"things%d.example.com":{"hidden":["Age"]}`, i)
+	}
+	file.WriteString(`}}`)
+	if _, err := store.Import([]byte(file.String()), true, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A write addressed to a cluster's own layout that another tab took away
+// meanwhile is judged on the shared layout it lands on: the last visible
+// column is kept there, the shared entry it empties is forgotten, and at
+// MaxKinds the shared layout, which the file holds, takes the write.
+func TestAWriteRedirectedToTheSharedLayoutIsGuardedOnTheSharedKey(t *testing.T) {
+	addressed := func(t *testing.T, store *Store) string {
+		t.Helper()
+		if err := store.SetOwnLayout("deployments", "prod", true); err != nil {
+			t.Fatal(err)
+		}
+		key := store.Key("deployments", "prod")
+		if err := store.SetOwnLayout("deployments", "prod", false); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+
+	t.Run("the last visible column", func(t *testing.T) {
+		store := New(t.TempDir(), t.Logf)
+		file := `{"format":"` + ExportFormat + `","kinds":{"deployments":{"hidden":["Image","Name","Ready"]}}}`
+		if _, err := store.Import([]byte(file), true, nil); err != nil {
+			t.Fatal(err)
+		}
+		key := addressed(t, store)
+		if _, err := store.SetVisible(key, "Age", false, false, deploymentTitles); err == nil || !strings.Contains(err.Error(), "only column left") {
+			t.Fatalf("hiding the shared layout's last visible column = %v, want refused", err)
+		}
+		if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); slices.Contains(got, "Age") {
+			t.Fatalf("the shared layout hides every column: %v", got)
+		}
+	})
+
+	t.Run("forget", func(t *testing.T) {
+		dir := t.TempDir()
+		store := New(dir, t.Logf)
+		if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
+			t.Fatal(err)
+		}
+		key := addressed(t, store)
+		layout, err := store.SetVisible(key, "Image", true, false, deploymentTitles)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if layout.Custom || len(store.Kinds()) != 0 || len(New(dir, t.Logf).Kinds()) != 0 {
+			t.Fatalf("the emptied shared layout is kept: custom %t, kinds %v", layout.Custom, store.Kinds())
+		}
+	})
+
+	t.Run("room at MaxKinds", func(t *testing.T) {
+		store := New(t.TempDir(), t.Logf)
+		if _, err := store.SetVisible("deployments", "Image", false, false, deploymentTitles); err != nil {
+			t.Fatal(err)
+		}
+		key := addressed(t, store)
+		fill(t, store, MaxKinds-1)
+		if _, err := store.SetVisible(key, "Ready", false, false, deploymentTitles); err != nil {
+			t.Fatalf("a write the shared layout takes was refused at MaxKinds: %v", err)
+		}
+		if got := hiddenIn(store.Arrangement("deployments", deploymentTitles)); !slices.Equal(got, []string{"Ready", "Image"}) {
+			t.Fatalf("the shared layout hides %v, want Ready and Image", got)
+		}
+	})
 }
