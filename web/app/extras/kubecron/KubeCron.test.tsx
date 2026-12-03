@@ -217,7 +217,10 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/could not be read: the cluster is marked read-only/)).toBeTruthy();
+    // One short line; the route's sentence is on hover, not on the page.
+    const line = await screen.findByText('Collector: read-only cluster');
+    expect(line.getAttribute('title')).toContain(`could not be read: ${reach}`);
+    expect(screen.queryByText(/The KubeCron collector could not be read/)).toBeNull();
     const help = document.querySelector('[data-collector-help="unusable"]');
     const check = help?.querySelector('[data-check="reach"]');
     expect(check?.getAttribute('data-check-state')).toBe('read_only');

@@ -162,6 +162,18 @@ export function CollectorHelp({ cluster, state }: { cluster: string; state: Coll
  *  history line and the install panel say. `after` follows the sentence. */
 export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
   const tail = after === undefined ? null : <>. {after}</>;
+  // A read-only cluster: one short line, the route's words on hover.
+  if (state.state === 'unusable' && readOnlyCheck(state)) {
+    return (
+      <span
+        className="text-warn"
+        data-collector-read-only=""
+        title={[`The KubeCron collector could not be read: ${state.detail ?? ''}`, after].filter(Boolean).join('. ')}
+      >
+        Collector: read-only cluster
+      </span>
+    );
+  }
   if (state.state === 'unusable') {
     return (
       <span className="text-warn">
