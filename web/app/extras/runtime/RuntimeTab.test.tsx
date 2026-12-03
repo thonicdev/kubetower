@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Container, PodAnswer, Runtime } from './data';
+import { READ_ONLY_TITLE, type Container, type PodAnswer, type Runtime } from './data';
 import { runtimeInspector } from './index';
 import { tabFor } from './RuntimeTab';
 
@@ -115,10 +115,29 @@ describe('the runtime tabs', () => {
     const asked = stub(withPython);
     const Tab = tabFor(runtime);
     mount(<Tab cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly />);
-    expect((await screen.findAllByText(/kind is read-only/)).length).toBeGreaterThan(0);
+    await screen.findAllByRole('button', { name: runtime === 'go' ? 'Goroutines' : 'Diagnostic report' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
     expect(asked.some((a) => probe.test(a))).toBe(false);
+  });
+
+  it.each([
+    ['go', ['Goroutines', 'Heap profile', 'CPU profile', 'Trace']],
+    ['node', ['Open inspector', 'Heap snapshot', 'CPU profile', 'Diagnostic report']],
+  ] as const)('%s: on a read-only cluster, every action is disabled with the read-only tooltip and a click sends nothing', async (runtime, names) => {
+    const asked = stub(withPython);
+    const Tab = tabFor(runtime);
+    mount(<Tab cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly />);
+    for (const name of names) {
+      const button = (await screen.findAllByRole('button', { name }))[0] as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('title')).toBe(READ_ONLY_TITLE);
+      fireEvent.click(button);
+    }
+    // A refusal line is not how a read-only cluster is said.
+    expect(document.body.textContent).not.toMatch(/kind is read-only/);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });
 
   it.each([
@@ -150,7 +169,9 @@ describe('the runtime tabs', () => {
     mount(<Python cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly />);
     const read = await screen.findByRole('button', { name: 'Read' });
     expect((read as HTMLButtonElement).disabled).toBe(true);
+    expect(read.getAttribute('title')).toBe(READ_ONLY_TITLE);
     expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Check' }).getAttribute('title')).toBe(READ_ONLY_TITLE);
     fireEvent.click(read);
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });

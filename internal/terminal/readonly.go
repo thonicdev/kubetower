@@ -39,7 +39,10 @@ var mutatingVerbs = []string{
 	//	                whatever is sent through it: `proxy`'s reasoning. The
 	//	                console's Forward button is refused on a marked cluster too
 	//	                (internal/forward, refuseOnReadOnlyClusters). The Prometheus
-	//	                panel's tunnels are not this verb and are not refused.
+	//	                panel's tunnels (internal/metrics) are the one exception,
+	//	                and on purpose: they only read metrics from the
+	//	                monitoring backend the console found, so nothing sent
+	//	                through them can change the cluster.
 	"port-forward",
 }
 

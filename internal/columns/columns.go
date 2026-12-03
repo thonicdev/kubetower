@@ -383,18 +383,17 @@ func (s *Store) Resize(kind string, sizes []Column, titles []string) (Layout, er
 	if strings.TrimSpace(kind) == "" {
 		return Layout{}, fmt.Errorf("which kind's columns?")
 	}
-	s.mu.RLock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	kind = s.resolve(kind)
 	titles = s.own(kind, titles, titlesOfColumns(sizes)...)
-	s.mu.RUnlock()
 	live := set(titles)
 	for _, c := range sizes {
 		if !live[c.Title] {
 			return Layout{}, fmt.Errorf("%q is not a column of %s", c.Title, kind)
 		}
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if err := s.room(kind); err != nil {
 		return s.reconcile(kind, titles), err
@@ -423,9 +422,11 @@ func (s *Store) Place(kind, title, target string, after bool, titles []string) (
 	if strings.TrimSpace(kind) == "" {
 		return Layout{}, fmt.Errorf("which kind's columns?")
 	}
-	s.mu.RLock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title, target)
-	s.mu.RUnlock()
 	live := set(titles)
 	if !live[title] {
 		return Layout{}, fmt.Errorf("%q is not a column of %s", title, kind)
@@ -433,9 +434,6 @@ func (s *Store) Place(kind, title, target string, after bool, titles []string) (
 	if !live[target] {
 		return Layout{}, fmt.Errorf("%q is not a column of %s", target, kind)
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	// Reconciled first, so the order edited is the one on screen, new columns
 	// included.
@@ -491,6 +489,7 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 	defer s.mu.Unlock()
 
 	declared := titles
+	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title)
 	// An extension's key past MaxExtras, or a custom column the kind does not
 	// hold, is not a column of the kind: hiding it would store it all the same.
@@ -653,6 +652,7 @@ func (s *Store) AddField(kind, spec, label string, titles []string) (Layout, err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	kind = s.resolve(kind)
 	if err := s.room(kind); err != nil {
 		return s.reconcile(kind, s.own(kind, titles)), err
 	}
@@ -712,6 +712,7 @@ func (s *Store) SetLabel(kind, title, label string, titles []string) (Layout, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title)
 	if !set(titles)[title] {
 		return s.reconcile(kind, titles), fmt.Errorf("%q is not a column of %s", title, kind)
@@ -851,19 +852,26 @@ func (s *Store) room(kind string) error {
 	return fmt.Errorf("columns are kept for %d kinds already; reset one first", MaxKinds)
 }
 
-// entry is one kind's arrangement, created empty if there is none. The caller
-// holds the lock.
+// resolve is the key a write addressed to kind lands on. A cluster's own layout
+// taken away between the write being addressed (Key) and made - another tab's
+// reset - is not made again: the write goes to the shared layout, which is what
+// that cluster reads now (#283). Resolved once, first, so every step of the
+// write - the guards, the entry, forget and the layout it answers - reads the
+// same key. The caller holds the lock.
+func (s *Store) resolve(kind string) string {
+	if shared, _, scoped := splitKey(kind); scoped {
+		if _, ok := s.kinds[kind]; !ok {
+			return shared
+		}
+	}
+	return kind
+}
+
+// entry is one kind's arrangement, created empty if there is none. The key is
+// the one resolve answered. The caller holds the lock.
 func (s *Store) entry(kind string) *arrangement {
 	if s.kinds == nil {
 		s.kinds = map[string]*arrangement{}
-	}
-	// A cluster's own layout taken away between the write being addressed
-	// (Key) and made - another tab's reset - is not made again: the write goes
-	// to the shared layout, which is what that cluster reads now (#283).
-	if shared, _, scoped := splitKey(kind); scoped {
-		if _, ok := s.kinds[kind]; !ok {
-			kind = shared
-		}
 	}
 	found, ok := s.kinds[kind]
 	if !ok {

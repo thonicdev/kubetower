@@ -78,6 +78,8 @@ class Console {
   fields: string[] = [];
   hidden = new Set<string>();
   labels = new Map<string, string>();
+  /** Rows whose custom cells the read did not reach in time. */
+  unread = new Set<string>();
   reads: string[][] = [];
   posts: { url: string; body: unknown }[] = [];
 
@@ -152,7 +154,14 @@ class Console {
           'ready-2': { text: '1/1' },
           'image-3': { text: `registry.example/${name}:1.0` },
           'age-4': { text: '3d' },
-          ...Object.fromEntries(asked.map((spec) => [`f:${spec}`, cells[spec] ?? { text: '—' }])),
+          ...Object.fromEntries(
+            asked.map((spec) => [
+              `f:${spec}`,
+              this.unread.has(name)
+                ? { text: '—', state: 'unreadable', reason: { code: 'timeout', message: 'not read in time' } }
+                : (cells[spec] ?? { text: '—' }),
+            ]),
+          ),
         },
       })),
     };
@@ -385,6 +394,69 @@ describe('custom columns on Deployments', () => {
     });
     const kept = JSON.parse(localStorage.getItem('kubetower.columns') ?? '{}') as { kinds?: Record<string, unknown> };
     expect(kept.kinds?.deployments).toBeUndefined();
+  });
+});
+
+describe('an unread custom cell on Deployments', () => {
+  function td(row: string, column: string): HTMLElement {
+    const index = headings().findIndex((heading) => heading.toLowerCase() === column.toLowerCase());
+    const tr = [...document.querySelectorAll('#panel tbody tr')].find((one) => one.textContent?.includes(row) === true);
+    const found = tr?.querySelectorAll('td')[index];
+    if (!(found instanceof HTMLElement)) throw new Error(`no cell ${row} / ${column}`);
+    return found;
+  }
+
+  it('is drawn apart from an absent field, and the list says it is partial', async () => {
+    const console = new Console(true);
+    console.fields = [ENV];
+    console.unread.add('storefront-web');
+    console.serve();
+    mount();
+    await waitFor(() => {
+      expect(headings()).toContain('env');
+    });
+
+    // Absent: the em dash, no state.
+    const absent = td('cart', 'env');
+    expect(absent.textContent).toBe('—');
+    expect(absent.querySelector('[data-cell-state]')).toBeNull();
+
+    // Unread: a marker of its own, never the em dash, the reason on hover.
+    const unread = td('storefront-web', 'env');
+    const marker = unread.querySelector('[data-unread]');
+    expect(marker?.getAttribute('title')).toBe('not read in time');
+    expect(marker?.querySelector('use')?.getAttribute('href')).toBe('#i-hourglass');
+    expect(unread.textContent).not.toContain('—');
+
+    const partial = document.querySelector('[data-note="unread"]');
+    expect(partial?.getAttribute('title')).toBe('1 / 3: not read in time');
+  });
+
+  it('says nothing partial when the only unread column is hidden', async () => {
+    const console = new Console(true);
+    console.fields = [ENV];
+    console.unread.add('storefront-web');
+    console.hidden.add(`f:${ENV}`);
+    console.serve();
+    mount();
+    await waitFor(() => {
+      expect(headings()).toContain('Image');
+    });
+    expect(headings()).not.toContain('env');
+    expect(document.querySelector('[data-unread]')).toBeNull();
+    expect(document.querySelector('[data-note="unread"]')).toBeNull();
+  });
+
+  it('says nothing partial over a list read whole', async () => {
+    const console = new Console(true);
+    console.fields = [ENV];
+    console.serve();
+    mount();
+    await waitFor(() => {
+      expect(headings()).toContain('env');
+    });
+    expect(document.querySelector('[data-note="unread"]')).toBeNull();
+    expect(document.querySelector('[data-unread]')).toBeNull();
   });
 });
 

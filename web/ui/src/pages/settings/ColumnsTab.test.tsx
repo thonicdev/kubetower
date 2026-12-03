@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
-import { mountApp, stubFetch, type StubReply } from '../../testing/harness';
+import { mountApp, stubFetch, type MountedApp, type StubReply } from '../../testing/harness';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -51,7 +51,11 @@ interface Sent {
   body: unknown;
 }
 
-function mounted(keeps = true, routes: Record<string, StubReply> = {}): Sent[] {
+/** The paths every read asked, in order, and the app last mounted. */
+let reads: string[] = [];
+let app: MountedApp | undefined;
+
+function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/settings/columns'): Sent[] {
   stubFetch({
     '/api/session': session,
     '/api/capabilities': capabilities(keeps),
@@ -76,9 +80,11 @@ function mounted(keeps = true, routes: Record<string, StubReply> = {}): Sent[] {
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
     if (init?.method === 'POST' && url.startsWith('/api/preferences/columns/')) sent.push({ url, body: JSON.parse(String(init.body)) });
+    if (init?.method === undefined || init.method === 'GET') reads.push(url.split('?')[0] ?? url);
     return stubbed(input, init);
   });
-  mountApp('/settings/columns');
+  reads = [];
+  app = mountApp(at);
   return sent;
 }
 
@@ -195,6 +201,36 @@ describe('Settings › Columns', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import 1' }));
     await waitFor(() => {
       expect(sent.at(-1)).toEqual({ url: '/api/preferences/columns/import', body: { file: '{}', apply: true } });
+    });
+  });
+
+  it('reads the Helm list again after a Reset, so it draws the columns the store now holds', async () => {
+    const sent = mounted(
+      true,
+      {
+        '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
+        '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
+        '/api/c/prod/namespaces': { body: { state: 'ok', items: [{ name: 'default' }] } },
+        '/api/c/prod/helm': { body: { state: 'empty', items: [] } },
+      },
+      '/c/prod/helm',
+    );
+    const helmReads = (): number => reads.filter((path) => path === '/api/c/prod/helm').length;
+    await waitFor(() => {
+      expect(helmReads()).toBe(1);
+    });
+    await app?.router.navigate('/settings/columns');
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
+    });
+    fireEvent.click(within(row('deployments')).getByRole('button', { name: 'Reset' }));
+    await waitFor(() => {
+      expect(sent).toEqual([{ url: '/api/preferences/columns/reset', body: { kind: 'deployments' } }]);
+    });
+    // Back within the cache's five seconds: only the invalidation reads it again.
+    await app?.router.navigate('/c/prod/helm');
+    await waitFor(() => {
+      expect(helmReads()).toBe(2);
     });
   });
 

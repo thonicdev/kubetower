@@ -155,7 +155,7 @@ func readOnlyTunnelServerFor(t *testing.T, context string, marked bool) (*Server
 
 // A Service tunnel, the person's or the console's, opens nothing on a cluster
 // marked read-only: refused before it is counted, reviewed or dug, and
-// recorded as a refusal naming the Service.
+// recorded as a refusal naming no pod, the Service in its note.
 func TestAServiceTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *testing.T) {
 	for _, door := range []string{"Forward", "ForwardAsConsole"} {
 		t.Run(door, func(t *testing.T) {
@@ -184,8 +184,14 @@ func TestAServiceTunnelOnAReadOnlyClusterIsRefusedBeforeItIsReviewedOrDug(t *tes
 				// The console's tunnel is recorded as the console acting for the person.
 				t.Fatalf("recorded %+v, want one refusal by the console for grace", got)
 			}
-			if got[0].Namespace != "shop" || got[0].Name != "db-rw" || got[0].Resource != "pods" || got[0].Subresource != "portforward" {
-				t.Errorf("the refusal names %+v, want a portforward from shop/db-rw", got[0])
+			// No pod was chosen: the pod's name stays empty, and the Service
+			// the tunnel was asked for is the note's target.
+			for _, r := range got {
+				if r.Namespace != "shop" || r.Name != "" || r.Target != "db-rw" || r.Resource != "pods" ||
+					r.Subresource != "portforward" {
+					t.Errorf("the %s record names %+v, want a portforward in shop with no pod, targeting db-rw",
+						r.Phase, r)
+				}
 			}
 		})
 	}

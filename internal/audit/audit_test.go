@@ -201,6 +201,30 @@ func TestAFieldIsCutAtItsBound(t *testing.T) {
 	}
 }
 
+// The fields an extension or a person names beyond the resource - a refused
+// tunnel's Service (Target), a debug container's name and image, a change -
+// are cut at their bounds too.
+func TestTheNamedFieldsAreCutAtTheirBounds(t *testing.T) {
+	var out bytes.Buffer
+	r := deletion(alice())
+	r.Target = strings.Repeat("s", 1<<20)
+	r.Container = strings.Repeat("c", 1<<20)
+	r.Image = strings.Repeat("i", 1<<20)
+	r.Change = strings.Repeat("x", 1<<20)
+	_, _ = audit.New(&out).Begin(r)
+
+	if n := out.Len(); n > 8192 {
+		t.Fatalf("a record with megabyte names is %d bytes", n)
+	}
+	got := lines(t, out.String())
+	for field, bound := range map[string]int{"target": 253, "container": 253, "image": 1024, "change": 1024} {
+		value, _ := got[0][field].(string)
+		if len(value) > bound+32 || !strings.HasSuffix(value, " bytes]") {
+			t.Errorf("%s was not cut at %d with a marker: %d bytes", field, bound, len(value))
+		}
+	}
+}
+
 type stalled struct{ release chan struct{} }
 
 func (s stalled) Write(p []byte) (int, error) { <-s.release; return len(p), nil }

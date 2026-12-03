@@ -270,6 +270,12 @@ func (m *Metrics) probeTransport(ctx context.Context, name string, client *clust
 	// The console's own tunnel, to its own monitoring backend: reviewed as the
 	// console whoever's page started the probe, because what it finds is held
 	// for every person (access.AsConsole).
+	//
+	// Opened on a cluster marked read-only (KT_READONLY_CLUSTERS) too, and on
+	// purpose: the one tunnel the marking allows. It only reads metrics from
+	// the backend discovery chose, so nothing sent through it can change the
+	// cluster; every other tunnel is refused there (internal/web's
+	// refuseReadOnly, internal/forward).
 	tunnel, err := m.tunnels.Open(access.AsConsole(ctx), name, target.Namespace, target.Service, target.Port)
 	if err != nil {
 		return "", nil, err
@@ -392,6 +398,10 @@ func (m *Metrics) OpenSession(ctx context.Context, name string) (*Session, error
 	// The session is shared by every person who reads a chart, so its tunnel
 	// is the console's own (access.AsConsole); what each of them is shown out of
 	// it is reviewed in internal/web.
+	//
+	// Opened on a cluster marked read-only as well, as the probe's: the panel's
+	// tunnels only read metrics, so they are the one exception to the marking
+	// refusing every tunnel.
 	tunnel, err := m.tunnels.Open(access.AsConsole(ctx), found.Cluster, found.Prometheus.Namespace, found.Prometheus.Service, found.Prometheus.Port)
 	if err != nil {
 		return nil, fmt.Errorf("reaching Prometheus on %s: %w", found.Cluster, err)

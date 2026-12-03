@@ -564,6 +564,10 @@ function refusedHere(cluster: string, readOnly: boolean): InspectProblem | undef
 /** The tooltip of a button that runs jcmd in a container that has none. */
 export const NO_JDK_TITLE = 'No JDK tools in this container';
 
+/** The tooltip of a button that would run something in a container, or open a
+ *  tunnel to it, on a read-only cluster: disabled, so nothing is sent. */
+export const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
+
 /** What an action learned of the container's jcmd: `false` once one answered
  *  `no_jcmd`. */
 export interface Tools {

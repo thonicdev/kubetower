@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
 
-import { NODE_PROFILE_SECONDS, nodeDownload, nodeQuery, nodeReport, openInspector, type NodeReport } from './data';
+import { NODE_PROFILE_SECONDS, READ_ONLY_TITLE, nodeDownload, nodeQuery, nodeReport, openInspector, type NodeReport } from './data';
 
 /**
  * Node.js's diagnostics on a pod's Node.js tab, through its inspector reached
@@ -36,11 +36,13 @@ type Run =
 export function NodeInspector({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   const client = useQueryClient();
   const query = nodeQuery(cluster, namespace, name, container, readOnly);
-  const state = useQuery(query);
+  // On a read-only cluster the probe is not even asked: it opens a tunnel.
+  const state = useQuery({ ...query, enabled: !readOnly });
   const [run, setRun] = useState<Run>({ status: 'idle' });
   const [seconds, setSeconds] = useState<number>(NODE_PROFILE_SECONDS[0]);
   const [report, setReport] = useState<NodeReport | undefined>(undefined);
 
+  if (readOnly) return <ReadOnlyActions />;
   if (state.data === undefined) {
     return state.isError ? <Failure error={state.error} onRetry={() => void state.refetch()} /> : <Pending what="the inspector" />;
   }
@@ -234,5 +236,29 @@ function ReportView({ report, filename }: { report: NodeReport; filename: string
         <pre className="max-h-96 overflow-auto text-xs">{text}</pre>
       </details>
     </div>
+  );
+}
+
+/** The tab's actions on a read-only cluster: each disabled, the reason in its
+ *  tooltip. Every one would signal the process or open a tunnel to it, so none
+ *  is sent. */
+function ReadOnlyActions(): ReactNode {
+  return (
+    <section data-node-inspector="" data-node-read-only="" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" data-node-open="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          Open inspector
+        </button>
+        <button type="button" data-node-snapshot="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          Heap snapshot
+        </button>
+        <button type="button" data-node-profile="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          CPU profile
+        </button>
+        <button type="button" data-node-report="" className={btnPrimary} disabled title={READ_ONLY_TITLE}>
+          Diagnostic report
+        </button>
+      </div>
+    </section>
   );
 }

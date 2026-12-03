@@ -113,7 +113,8 @@ type Note struct {
 	// secret: whatever is here is written to the audit log.
 	Command string
 	// Image, Target and Container describe a debug container being added: its
-	// image, the container it targets, and its own name (audit.Record).
+	// image, the container it targets, and its own name (audit.Record). Target
+	// alone is the Service of a refused tunnel to a Service, no pod chosen.
 	Image     string
 	Target    string
 	Container string

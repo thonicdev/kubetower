@@ -420,6 +420,12 @@ func cellOf(cell resources.Cell) api.Cell {
 	if len(cell.Addresses) > 0 && cell.Addresses[0].Href != "" {
 		out.Ref = &api.Ref{Text: cell.Addresses[0].Text, Href: cell.Addresses[0].Href}
 	}
+	if cell.Unread != "" {
+		// A cell the read stopped before (a custom column past its budget): its own
+		// state, so it is not drawn as a field the object lacks.
+		reason := api.Because(api.CodeTimeout, cell.Unread)
+		out.State, out.Reason = api.StateUnreadable, &reason
+	}
 	if cell.Gauge != nil {
 		// The bar, with its own value, since the cell's text is the reading ("1163m")
 		// and not the percentage. Nil stays nil: an unanswered source draws a dash and
