@@ -836,8 +836,8 @@ describe('the column declares what its cells cost', () => {
     */
     mount(withSecondary(false));
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+    // Nothing to put back: no `⋯` at all.
+    expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
     // And the user is told it is a default rather than a decision of theirs.
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
     expect(screen.getByText('off by default')).toBeTruthy();
@@ -847,8 +847,8 @@ describe('the column declares what its cells cost', () => {
 
     mount(withSecondary(true));
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+    // Nothing to put back: no `⋯` at all.
+    expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
 
     cleanup();
     vi.unstubAllGlobals();
@@ -1698,12 +1698,10 @@ describe('row height', () => {
     */
     withDensity('comfortable');
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-
     const toggle = screen.getByRole('button', { name: 'Compact rows' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     // Nothing is stored for this kind, so there is nothing to put back.
-    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
   });
 
   it('draws shorter rows when the console says compact, and says so on the control', async () => {
@@ -1724,8 +1722,7 @@ describe('row height', () => {
     expect(cell?.className).toContain('py-0.5');
     expect(cell?.className).toContain('leading-tight');
 
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    // aria-pressed and not only a tick: a mark in a menu is invisible to a reader.
+    // aria-pressed, so a reader hears the state.
     expect(screen.getByRole('button', { name: 'Compact rows' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
@@ -1772,7 +1769,6 @@ describe('row height', () => {
     );
     await settled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Compact rows' }));
 
     await waitFor(() => {
@@ -2143,8 +2139,6 @@ describe('arranging the columns', () => {
       column: 'name',
       target: 'namespace',
       edge: 'after',
-      // The list's cluster: its own layout there, if it keeps one (#283).
-      cluster: 'prod',
     });
   });
 });
@@ -2229,7 +2223,7 @@ describe('a console that keeps no preferences', () => {
     mount(ok, '/c/prod/pods', capabilities(false));
     await settled();
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'More table options' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Compact rows' })).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(document.querySelector('[aria-label^="Resize the"]')).not.toBeNull();
@@ -2270,7 +2264,6 @@ describe('a console that keeps no preferences', () => {
   it('keeps the row height in this browser and sends no request', async () => {
     const { posts } = recorded(false);
     await settled();
-    fireEvent.click(await screen.findByRole('button', { name: 'More table options' }));
     fireEvent.click(await screen.findByRole('button', { name: /compact rows/i }));
 
     await waitFor(() => {
@@ -2468,7 +2461,7 @@ describe('a console that keeps no preferences', () => {
     mount(ok, '/c/prod/pods', capabilities(true));
     await settled();
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'More table options' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Compact rows' })).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(document.querySelector('[aria-label^="Resize the"]')).not.toBeNull();
@@ -2968,7 +2961,7 @@ describe('the filter control', () => {
       field,
       funnel(),
       screen.getByRole('button', { name: 'Columns' }),
-      screen.getByRole('button', { name: 'More table options' }),
+      screen.getByRole('button', { name: 'Compact rows' }),
     ];
     for (const one of sized) expect(one.className).toContain('h-8');
     // The joint: the field squares its right corners, the button its left.
@@ -2983,7 +2976,7 @@ describe('the filter control', () => {
     expect(columns.className).toContain('rounded-l-none');
     expect(field.parentElement?.previousElementSibling?.tagName).toBe('LABEL');
     // The icon-only ones are squares, with no side padding to fight the width.
-    const square = screen.getByRole('button', { name: 'More table options' });
+    const square = screen.getByRole('button', { name: 'Compact rows' });
     expect(square.className).toContain('w-8');
     expect(square.className).not.toContain('px-2');
   });
@@ -3407,12 +3400,12 @@ describe('namespaceNote', () => {
 });
 
 /*
-  A cluster's own layout (#283): the table menu's "This cluster only" gives the
-  list's cluster a copy of the shared layout, or takes it away, and is ticked
-  where the preferences say the cluster keeps one.
+  One layout for every cluster: a column write from a cluster's list names the
+  kind and no cluster, and the table offers no per-cluster switch.
 */
-describe('this cluster only', () => {
-  function posting(): { url: string; body: unknown }[] {
+describe('one layout for every cluster', () => {
+  it('writes a column change with no cluster, and offers no per-cluster switch', async () => {
+    mount({ body: { state: 'ok', data: { ...page, columnsCustomised: true } } }, '/c/prod/pods');
     const sent: { url: string; body: unknown }[] = [];
     const stubbed = globalThis.fetch;
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -3420,62 +3413,12 @@ describe('this cluster only', () => {
       if (init?.method === 'POST') sent.push({ url, body: JSON.parse(String(init.body)) });
       return stubbed(input, init);
     });
-    return sent;
-  }
-
-  it('gives the cluster its own layout, and takes it away once it has one', async () => {
-    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', undefined, {
-      '/api/preferences/columns/scope': { status: 204 },
-    });
-    const sent = posting();
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    const item = screen.getByRole('button', { name: 'This cluster only' });
-    expect(item.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(item);
+    expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset columns' }));
     await waitFor(() => {
-      expect(sent).toEqual([{ url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: true } }]);
-    });
-
-    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', undefined, {
-      '/api/preferences': {
-        body: {
-          rail: { barCount: 1, bars: [], hidden: [], tiles: {} },
-          columns: { kinds: {}, clusters: { prod: { pods: { cells: [] } } } },
-        },
-      },
-      '/api/preferences/columns/scope': { status: 204 },
-    });
-    const again = posting();
-    await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'This cluster only' }).getAttribute('aria-pressed')).toBe('true');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'This cluster only' }));
-    await waitFor(() => {
-      expect(again).toEqual([{ url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: false } }]);
-    });
-  });
-
-  it('is not offered where the console keeps no preferences', async () => {
-    mount({ body: { state: 'ok', data: page } }, '/c/prod/pods', {
-      body: {
-        mode: 'shared',
-        localShell: false,
-        podExec: true,
-        nodeShell: false,
-        assistant: false,
-        portForward: false,
-        preferences: false,
-        replicated: false,
-        readOnly: { writesRefused: false, detailWritesRefused: false },
-      },
-    });
-    await settled();
-    await waitFor(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
-      expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
+      expect(sent).toEqual([{ url: '/api/preferences/columns/reset', body: { kind: 'pods' } }]);
     });
   });
 });
