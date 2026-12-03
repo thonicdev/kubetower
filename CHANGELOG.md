@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
+
 ### Added
 
 - **A cluster can keep its own columns, and Settings › Columns lists them
@@ -59,6 +61,35 @@ dialog draws it first, as a New extra line.
   Services. A refused list is said and narrows the page; an edit whose
   workloads come from a refused read says they are partial (#231).
 
+- **An Events column on the Pods and workload lists.** Event Intelligence
+  adds an Events column to the Pods, Deployments, StatefulSets, DaemonSets,
+  ReplicaSets and Jobs lists: the Warnings of the last hour on the row's
+  object and what it owns, amber when there are any, with the latest change
+  on hover: a rollout, a new node, or an edit of a ConfigMap the workload
+  references. It is hidden until ticked in Settings › Extra, and a whole list
+  is one read, shared with the page (#215, #234).
+- **QPS and SERVFAIL % columns for CoreDNS pods.** The DNS extra adds two
+  columns to the Pods list, filled on the CoreDNS pods it reads, over 15
+  minutes. SERVFAIL % is amber above 1 % and red above 5 %, and a cell links
+  to the DNS page. Without figures, the cell says why, *Absent*, *Failed* or
+  *No data*, with the reason on hover. Both are hidden until ticked in
+  Settings › Extra (#213).
+- **A table of DNS zones.** The DNS page lists each zone CoreDNS serves with
+  its QPS, SERVFAIL share and p99, busiest first: ten rows, and the rest of
+  up to 50 behind `+N`. Past 50 zones the heading reads *Partial* with how
+  many were left out (#220).
+- **Hubble flows live in a pod's Observed panel.** With Hubble, the panel
+  shows the newest 2 000 flows Relay holds and reads them again every five
+  seconds while it is open, with a Live badge and the time the read reaches
+  back to. A read cut by its deadline shows what it read, that time in
+  orange; a failed read stops following, keeps the last rows dimmed and
+  offers a retry. With Calico the period buttons stay (#244).
+- **A node's memory from node-exporter when Prometheus is the source.**
+  Without metrics-server, a node that node-exporter covers reads its memory
+  as MemTotal minus MemAvailable, the kubelet and the system included, where
+  it read only its containers' working set; a node without an exporter keeps
+  that sum. Hovering the memory cell names the source (#256).
+
 ### Changed
 
 - **Updates are automatic or by hand, and either is one click.** Automatic, a
@@ -71,6 +102,11 @@ dialog draws it first, as a New extra line.
   choice is gone: a setting saved as *At once* reads as on quit. Changing the
   setting lets the automatic update try again a release it gave up on; one that
   failed to install on quit still waits for **Retry**.
+
+- **The kinds button shows whether the column is open.** It draws a side
+  panel, pressed while the kinds column is open and plain once folded, at the
+  foot of the rail, at the foot of the column and in the page's corner; its
+  tooltip reads *Hide kinds* or *Show kinds*, with Ctrl+B (#252).
 
 ### Fixed
 
@@ -112,6 +148,11 @@ dialog draws it first, as a New extra line.
   kubeconfig is written, so its first `kubectl` no longer reaches the cluster.
   Remove reads the rail again whatever its disconnect answers, and a refused
   disconnect says the tile is hidden and the cluster not disconnected (#294).
+- **A Hubble read over a period keeps its newest flows.** A period holding
+  more than 2 000 flows showed its oldest 2 000; it now shows the newest and
+  says flows may be missing. A read cut by its deadline shows what it read,
+  and the namespace view's *Observed* count turns orange with the reason on
+  hover, as the pod's panel does (#253).
 - **Hubble flows say which nodes are missing from a read.** A node Hubble
   Relay reports unavailable or in error now makes the read partial, the
   *Observed* count in orange with the node named on hover, where its flows
@@ -133,11 +174,53 @@ dialog draws it first, as a New extra line.
   trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
   other than `same-origin` or `none` is now refused before anything is read
   or recorded.
+- **Read-only clusters answer the same way in every runtime tab and in
+  KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
+  its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
+  are disabled with the read-only tooltip, as Python's already were, and send
+  nothing. KubeCron's check marks the refused port-forward as read-only, the
+  cluster in its tooltip, without pointing to Settings, which cannot change
+  it. A refused tunnel to a Service is recorded with no pod name and the
+  Service as its target (#296).
+- **Smaller fixes to What's new and Event Intelligence.** A release seen in
+  another tab closes the dialog in this one, and on the desktop a dialog
+  whose dismissal could not be saved comes back with *Not saved*. In Event
+  Intelligence a whole share is drawn as that number rather than with `≈`, a
+  cell's tooltip is exact, and two long node names that share a domain stay
+  apart (#183).
+
+## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
+
+### Fixed
+
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
   connection moves to pgx 5.9.2 (GHSA-j88v-2chj-qfwx), and the web build's
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **A read-only cluster opens no Service tunnel.** On a cluster listed in
+  `KT_READONLY_CLUSTERS`, an extension's tunnel to a Service is refused, as
+  a tunnel to a pod already was, before it is opened, and the refusal is
+  recorded. Postgres, Redis, KubeCron, the Argo CD diff and the Network
+  Inspector's Hubble reads stop there; Redis and KubeCron say the cluster
+  is read-only (#264).
+- **The Node.js inspector opens on loopback only.** Before it signals a
+  Node.js process, the runtime inspector reads where the debugger would
+  listen, from the pod spec, the process's command line and its
+  `NODE_OPTIONS`, and opens it only on a loopback address. A process it
+  cannot read is not opened, and the confirmation names the address
+  (#265).
+- **A debug container ends with its session.** A debug container no longer
+  keeps a terminal of its own open: it lives as long as the shell its
+  session started, and ends a minute after it starts if no shell does.
+  Closing the session, by `exit` or otherwise, ends it. Starting one goes
+  through a confirmation that names the pod, the image and the target
+  (#267).
+- **An extension answers only the console's own pages.** A request to an
+  extension that the browser marks as started by another site is refused,
+  whatever its method, and sign-out is held to the same check. The JVM tab
+  no longer runs anything when it opens, and the Python tab reads its
+  processes and `/metrics` only on a click (#266).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
@@ -158,14 +241,19 @@ dialog draws it first, as a New extra line.
   whichever method it is. A cluster bootstrapped with its own database and a
   Secret holding only a username and a password no longer answers that there
   is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
-- **Read-only clusters answer the same way in every runtime tab and in
-  KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
-  its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
-  are disabled with the read-only tooltip, as Python's already were, and send
-  nothing. KubeCron's check marks the refused port-forward as read-only, the
-  cluster in its tooltip, without pointing to Settings, which cannot change
-  it. A refused tunnel to a Service is recorded with no pod name and the
-  Service as its target (#296).
+- **A page that fails to draw leaves the console around it.** A page that
+  throws while it renders is drawn in the page slot: the rail, the menu and
+  the dock, with their terminals, stay, and the next page draws normally. An
+  extension's tab, the Activity view, the shortcut dialog and the Settings
+  status draw one line in place of what failed, and a drawer whose subject
+  failed closes by touch at every width (#202, #223). <!-- highlight -->
+- **Lighter reads for many viewers, and a bounded Node.js inspector.** Event
+  Intelligence and Storage hold a read per person, 45 and 60 seconds, and
+  share one read among concurrent requests; the overview's extra tiles no
+  longer read again on focus. A Node.js inspector message is capped at
+  32 MiB, a CPU profile streams to the page instead of being held, and the
+  inspector's held messages share one 128 MiB budget, past which a read is
+  refused as busy (#205).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 
