@@ -33,6 +33,7 @@ import { events as eventsExtra } from '../app/extras/events';
 import { dns } from '../app/extras/dns';
 import { pending } from '../app/extras/pending';
 import { security } from '../app/extras/security';
+import { argocd } from '../app/extras/argocd';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
@@ -72,7 +73,7 @@ import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
-import { SETTINGS_EXTRA_ITEMS } from './settings.fixture';
+import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
@@ -1449,6 +1450,23 @@ const CONSOLES: Readonly<
     answers: withExtraOn(podsAnswers(false), 'security', 'Security Center'),
     extensions: [security],
     extra: { [`/x/${OVERVIEW_CLUSTER}/security/cells?kind=pods`]: securityPodCells(OVERVIEW_CLUSTER) },
+  },
+  // The Pods list with Delivery Center's column on: each pod answered by the
+  // Deployment or StatefulSet at the top of its chain.
+  'console-pods-argocd': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: {
+      ...withExtraOn(podsAnswers(false), 'argocd', 'Delivery Center'),
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: {
+        state: 'ok',
+        items: SETTINGS_EXTRA_ITEMS.filter((item) => item.key === 'argocd').map((item) => ({
+          ...item,
+          settings: item.settings.map((one) => (one.key === 'list-column' ? { ...one, value: true } : one)),
+        })),
+      },
+    },
+    extensions: [argocd],
+    extra: { [`/x/${OVERVIEW_CLUSTER}/argocd/column?kind=pods`]: ARGOCD_POD_CELLS },
   },
   // The Pods list with DNS on: its QPS and SERVFAIL % columns, on CoreDNS's pods only.
   'console-pods-dns': {

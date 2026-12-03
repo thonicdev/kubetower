@@ -386,3 +386,91 @@ func TestTheTabReadsAProjectKindAsThePageDoes(t *testing.T) {
 		}
 	}
 }
+
+// owned is an object of kind in guestbook, controlled by the given owner.
+func owned(kind, name, ownerAPI, ownerKind, owner string) unstructured.Unstructured {
+	controller := true
+	o := unstructured.Unstructured{Object: map[string]any{"kind": kind}}
+	o.SetNamespace("guestbook")
+	o.SetName(name)
+	if owner != "" {
+		o.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: ownerAPI, Kind: ownerKind, Name: owner, Controller: &controller}})
+	}
+	return o
+}
+
+func headedHost() *argoHost {
+	host := trackedHost()
+	host.discovery["v1"] = append(host.discovery["v1"], metav1.APIResource{Name: "pods", Kind: "Pod", Namespaced: true})
+	host.discovery["apps/v1"] = append(host.discovery["apps/v1"], metav1.APIResource{Name: "replicasets", Kind: "ReplicaSet", Namespaced: true})
+	host.discovery["batch/v1"] = []metav1.APIResource{{Name: "jobs", Kind: "Job", Namespaced: true}}
+	host.pages["replicasets"] = []unstructured.Unstructured{
+		owned("ReplicaSet", "guestbook-ui-7d9", "apps/v1", "Deployment", "guestbook-ui"),
+		owned("ReplicaSet", "other-5c4", "apps/v1", "Deployment", "other"),
+	}
+	host.pages["pods"] = []unstructured.Unstructured{
+		owned("Pod", "guestbook-ui-7d9-abc", "apps/v1", "ReplicaSet", "guestbook-ui-7d9"),
+		owned("Pod", "other-5c4-xyz", "apps/v1", "ReplicaSet", "other-5c4"),
+		owned("Pod", "bare", "", "", ""),
+	}
+	return host
+}
+
+// A Pod is never in an Application's list: its cell is its Deployment's,
+// named, from the lists read once - never a read per row.
+func TestAPodIsAnsweredByTheDeploymentAtTheTopOfItsChain(t *testing.T) {
+	host := headedHost()
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	if status != http.StatusOK {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	cell, ok := got["guestbook/guestbook-ui-7d9-abc"]
+	if len(got) != 1 || !ok {
+		t.Fatalf("got %+v, want guestbook-ui's Pod alone: the other Pod's Deployment and the bare Pod are not managed", got)
+	}
+	if cell.Text != "↑ Deployment · OutOfSync" || cell.Tone != "warn" {
+		t.Errorf("cell %+v, want the Deployment's OutOfSync", cell)
+	}
+	if !strings.Contains(cell.Hint, "Deployment guestbook/guestbook-ui") || !strings.Contains(cell.Hint, "Application argocd/guestbook") {
+		t.Errorf("hint %q, want the Deployment and the Application named", cell.Hint)
+	}
+	if cell.Href != "/c/a-cluster/deployments/guestbook/guestbook-ui?tab=x.argocd.sync" {
+		t.Errorf("href %q, want the Deployment's Argo CD tab", cell.Href)
+	}
+	reads := 0
+	for _, q := range host.queries {
+		if q.FieldSelector != "" || q.Namespace != "" {
+			t.Errorf("a per-object read %+v, want whole lists only", q)
+		}
+		reads++
+	}
+	if reads > 4 {
+		t.Errorf("%d lists read, want at most Applications, Pods, ReplicaSets and Jobs", reads)
+	}
+
+	body, _ = serveAt(t, host.multiHost, "/column?kind=replicasets")
+	var sets map[string]argocd.ColumnCell
+	decode(t, body, &sets)
+	if c := sets["guestbook/guestbook-ui-7d9"]; len(sets) != 1 || c.Text != "↑ Deployment · OutOfSync" {
+		t.Errorf("replicasets %+v, want guestbook-ui's alone, as its Deployment's", sets)
+	}
+}
+
+// A Pod whose ReplicaSets cannot be read is left blank, not refused: only the
+// Pods list itself refused is the list's 403.
+func TestAPodWhoseOwnersCannotBeReadIsBlank(t *testing.T) {
+	host := headedHost()
+	host.listErr["replicasets"] = forbidden("apps", "replicasets")
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if status != http.StatusOK || len(got) != 0 {
+		t.Errorf("status %d got %+v, want 200 and no cell", status, got)
+	}
+	host.listErr["pods"] = forbidden("", "pods")
+	if _, status := serveAt(t, host.multiHost, "/column?kind=pods"); status != http.StatusForbidden {
+		t.Errorf("pods refused: status %d, want 403", status)
+	}
+}

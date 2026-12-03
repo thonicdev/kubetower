@@ -57,7 +57,8 @@ export const argocd: Extension = {
       hydrateFallbackElement: <Pending what="this Application" />,
     },
   ],
-  // Synced or OutOfSync on every row Argo CD manages, in every list.
+  // Synced or OutOfSync on every row Argo CD manages, in every list; a Pod,
+  // ReplicaSet or Job carries the word of the object at the top of its chain.
   // Drawn only while its setting is on for the cluster.
   columns: [{ key: 'sync', label: 'Argo CD', kinds: ['*'], cells: argoColumn, setting: LIST_COLUMN }],
   tabs: [
