@@ -51,7 +51,7 @@ Download from the [Releases](https://github.com/thonicdev/kubetower/releases) pa
 
 Every file is listed in `checksums.txt`, signed with the project's Ed25519 key (`checksums.txt.sig`); see [`docs/INSTALL.md`](docs/INSTALL.md) for details and how to [check a download](docs/INSTALL.md#check-a-download) with OpenSSL.
 
-The desktop then updates itself from **Settings**: Download, verified against that signature, then Restart to update ([Updating](docs/INSTALL.md#updating)).
+The desktop then updates itself, verified against that signature: on its own, installed as it closes or on **Restart now**, or by hand with **Download and restart** in **Settings** ([Updating](docs/INSTALL.md#updating)).
 
 ### Unsigned builds
 

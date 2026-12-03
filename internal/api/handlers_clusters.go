@@ -262,7 +262,9 @@ func (a *API) getUpdateInstall(w http.ResponseWriter, _ *http.Request) {
 	writeOK(w, a.deps.Installer.UpdateInstall())
 }
 
-// saveUpdateInstall writes the "Install updates automatically" setting.
+// saveUpdateInstall writes the "Install updates automatically" setting. A
+// `when` an earlier page sends is read and ignored (#290): refusing it would
+// fail the switch itself.
 func (a *API) saveUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	var body UpdateInstallWrite
 	if !decode(w, r, maxBody, &body) {
@@ -272,15 +274,7 @@ func (a *API) saveUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "enabled is required")
 		return
 	}
-	when := ""
-	if body.When != nil {
-		when = *body.When
-		if when != "quit" && when != "now" {
-			badRequest(w, `when must be "quit" or "now"`)
-			return
-		}
-	}
-	out, err := a.deps.Installer.SetInstallUpdates(*body.Enabled, when)
+	out, err := a.deps.Installer.SetInstallUpdates(*body.Enabled)
 	if err != nil {
 		fail(w, err)
 		return
@@ -288,9 +282,21 @@ func (a *API) saveUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, out)
 }
 
-// downloadUpdate is the first click: it starts the download and answers at once.
+// downloadUpdate starts the download and answers at once: the automatic
+// update's Retry, which leaves the install to the quit or to Restart now.
 func (a *API) downloadUpdate(w http.ResponseWriter, _ *http.Request) {
 	out, err := a.deps.Installer.DownloadUpdate()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeOK(w, out)
+}
+
+// downloadAndRestartUpdate is by hand's one click (#290): download, verify,
+// install and restart, carried on by the server. It answers at once.
+func (a *API) downloadAndRestartUpdate(w http.ResponseWriter, _ *http.Request) {
+	out, err := a.deps.Installer.DownloadAndRestartUpdate()
 	if err != nil {
 		fail(w, err)
 		return
@@ -309,7 +315,7 @@ func (a *API) openUpdateFolder(w http.ResponseWriter, _ *http.Request) {
 	writeOK(w, out)
 }
 
-// installUpdate is the second click: the installer runs and the console restarts.
+// installUpdate is Restart now: the installer runs and the console restarts.
 func (a *API) installUpdate(w http.ResponseWriter, r *http.Request) {
 	out, err := a.deps.Installer.InstallUpdate(r.Context())
 	if err != nil {

@@ -1177,8 +1177,8 @@ func (i apiInstaller) UpdateInstall() api.UpdateInstall {
 	return updateInstallOf(i.s, i.s.setup.Installer.Status())
 }
 
-func (i apiInstaller) SetInstallUpdates(on bool, when string) (api.UpdateInstall, error) {
-	status, err := i.s.setup.Installer.Set(on, when)
+func (i apiInstaller) SetInstallUpdates(on bool) (api.UpdateInstall, error) {
+	status, err := i.s.setup.Installer.Set(on)
 	out := updateInstallOf(i.s, status)
 	if err != nil {
 		return out, fmt.Errorf("%w: %s", api.ErrNotSaved, firstLine(err.Error()))
@@ -1188,6 +1188,14 @@ func (i apiInstaller) SetInstallUpdates(on bool, when string) (api.UpdateInstall
 
 func (i apiInstaller) DownloadUpdate() (api.UpdateInstall, error) {
 	status, err := i.s.setup.Installer.Download()
+	if err != nil {
+		return api.UpdateInstall{}, fmt.Errorf("%w: %s", api.ErrConflict, firstLine(err.Error()))
+	}
+	return updateInstallOf(i.s, status), nil
+}
+
+func (i apiInstaller) DownloadAndRestartUpdate() (api.UpdateInstall, error) {
+	status, err := i.s.setup.Installer.DownloadAndRestart()
 	if err != nil {
 		return api.UpdateInstall{}, fmt.Errorf("%w: %s", api.ErrConflict, firstLine(err.Error()))
 	}

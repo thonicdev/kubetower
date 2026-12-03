@@ -173,7 +173,7 @@ var order = []string{
 	"previewDebug",
 	"getPrereq", "previewPrereq", "installPrereq",
 	"checkUpdates",
-	"getUpdateInstall", "setUpdateInstall", "downloadUpdate", "installUpdate", "openUpdateFolder",
+	"getUpdateInstall", "setUpdateInstall", "downloadUpdate", "downloadAndRestartUpdate", "installUpdate", "openUpdateFolder",
 	"clearState",
 	"getKindPreferences", "setKindPreferences",
 	"getPreferences",
@@ -295,12 +295,13 @@ func exercises() map[string]exercise {
 				return `{"token":` + strconv.Quote(state["prereq"]) + `,"confirmed":"trivy-operator"}`
 			}},
 
-		"checkUpdates":     {status: 200, path: at("/api/settings/update-check")},
-		"getUpdateInstall": {status: 200, path: at("/api/settings/update")},
-		"setUpdateInstall": {status: 200, path: at("/api/settings/update"), body: sends(`{"enabled":false,"when":"now"}`)},
-		"downloadUpdate":   {status: 200, path: at("/api/settings/update/download")},
-		"installUpdate":    {status: 200, path: at("/api/settings/update/install")},
-		"openUpdateFolder": {status: 200, path: at("/api/settings/update/open-folder")},
+		"checkUpdates":             {status: 200, path: at("/api/settings/update-check")},
+		"getUpdateInstall":         {status: 200, path: at("/api/settings/update")},
+		"setUpdateInstall":         {status: 200, path: at("/api/settings/update"), body: sends(`{"enabled":false,"when":"now"}`)},
+		"downloadUpdate":           {status: 200, path: at("/api/settings/update/download")},
+		"downloadAndRestartUpdate": {status: 200, path: at("/api/settings/update/download-and-restart")},
+		"installUpdate":            {status: 200, path: at("/api/settings/update/install")},
+		"openUpdateFolder":         {status: 200, path: at("/api/settings/update/open-folder")},
 
 		"clearState": {status: 200, path: at("/api/settings/clear"),
 			body: sends(`{"scope":"preferences","preview":true}`)},

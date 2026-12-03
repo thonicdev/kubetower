@@ -254,7 +254,7 @@ func updateInstallOf(s *Server, status updater.Status) api.UpdateInstall {
 	out := api.UpdateInstall{
 		Phase:        string(status.Phase),
 		Enabled:      status.Enabled,
-		When:         status.When,
+		When:         api.WhenQuit,
 		Password:     status.Password,
 		Supported:    status.Supported,
 		Installation: string(status.Installation),
