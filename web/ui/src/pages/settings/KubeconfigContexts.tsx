@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import {
   queryKeys,
@@ -13,6 +13,7 @@ import {
 } from '../../api';
 import { Pill } from '../../components/Pill';
 import { btnSecondary } from '../../components/buttons';
+import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
 import { announce } from '../../shell/announce';
 import { clusterBadgeClass, isDisconnected, stateSentence, stateWord } from '../../shell/clusterState';
 
@@ -47,16 +48,16 @@ export function KubeconfigContexts(): ReactNode {
   return (
     <section data-kubeconfig="ok" className="rounded-lg border border-line bg-panel p-3 text-sm xl:col-span-2">
       <h2 className="text-base font-medium">Kubeconfig</h2>
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="text-xs uppercase text-muted">
-            <tr>
-              <th className="py-1 pr-3 font-normal">Context</th>
-              <th className="hidden py-1 pr-3 font-normal sm:table-cell">File</th>
-              <th className="hidden py-1 pr-3 font-normal sm:table-cell">Cluster</th>
-              <th className="hidden py-1 pr-3 font-normal sm:table-cell">Server</th>
-              <th className="py-1 pr-3 font-normal">State</th>
-              <th className="py-1 font-normal">
+      <div className="table-scroll mt-2 min-w-0 overflow-x-auto">
+        <table className={`${TABLE} w-full`} aria-label="Kubeconfig contexts">
+          <thead>
+            <tr className={HEAD_ROW}>
+              <th scope="col" className={headCell()}>Context</th>
+              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>File</th>
+              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Cluster</th>
+              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Server</th>
+              <th scope="col" className={headCell()}>State</th>
+              <th scope="col" className={headCell()}>
                 <span className="sr-only">Rail</span>
               </th>
             </tr>
@@ -76,6 +77,16 @@ export function KubeconfigContexts(): ReactNode {
   );
 }
 
+/** A context name that may wrap after its hyphens, never inside a word. */
+function breakable(name: string): ReactNode {
+  return name.split(/(?<=-)/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 function fileName(path: string): string {
   const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return at < 0 ? path : path.slice(at + 1);
@@ -87,24 +98,24 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
     <tr
       data-context={context.name}
       {...(shadowed ? { 'data-shadowed': '' } : {})}
-      className={`border-t border-line ${shadowed ? 'text-muted' : ''}`}
+      className={`${ROW} ${shadowed ? 'text-muted' : ''}`}
     >
-      <td className="py-1.5 pr-3">
+      <td className={bodyCell()}>
         <span className="inline-flex items-center gap-1.5">
           <span
             aria-hidden="true"
             className={`size-1.5 rounded-full ${context.current === true ? 'bg-accent' : 'bg-transparent'}`}
           />
-          <span className="break-all font-mono">{context.name}</span>
+          <span className="whitespace-normal font-mono">{breakable(context.name)}</span>
           {context.current === true ? <span className="sr-only">(current)</span> : null}
         </span>
       </td>
-      <td className="hidden py-1.5 pr-3 sm:table-cell" title={context.file}>
+      <td className={`${bodyCell()} hidden sm:table-cell`} title={context.file}>
         {fileName(context.file)}
       </td>
-      <td className="hidden py-1.5 pr-3 font-mono sm:table-cell">{context.cluster ?? '—'}</td>
-      <td className="hidden py-1.5 pr-3 font-mono sm:table-cell">{context.server ?? '—'}</td>
-      <td className="py-1.5 pr-3">
+      <td className={`${bodyCell()} hidden font-mono sm:table-cell`}>{context.cluster ?? '—'}</td>
+      <td className={`${bodyCell()} hidden font-mono sm:table-cell`}>{context.server ?? '—'}</td>
+      <td className={bodyCell()}>
         {shadowed ? (
           <Pill neutral="muted" title={`${context.name} is taken from an earlier file`}>
             shadowed
@@ -115,7 +126,7 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
           <State cluster={cluster} />
         )}
       </td>
-      <td className="py-1.5 text-right">{cluster === undefined ? null : <Act cluster={cluster} />}</td>
+      <td className={`${bodyCell()} text-right`}>{cluster === undefined ? null : <Act cluster={cluster} />}</td>
     </tr>
   );
 }
@@ -125,7 +136,7 @@ function State({ cluster }: { cluster: Cluster }): ReactNode {
   return (
     <span className="inline-flex items-center gap-1.5" title={stateSentence(cluster)}>
       <span aria-hidden="true" className={`shrink-0 ${clusterBadgeClass(cluster)}`} />
-      <span>{cluster.hidden === true ? `${word} · hidden` : word}</span>
+      <span className="sr-only sm:not-sr-only">{cluster.hidden === true ? `${word} · hidden` : word}</span>
     </span>
   );
 }
