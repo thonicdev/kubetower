@@ -27,9 +27,11 @@ dialog draws it first, as a New extra line.
 
 - **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
   right-click, a long press or Shift+F10 opens it. Disconnect closes what the
-  console holds for the cluster - its clients, its open shells, log follows and
-  tunnels - and sends it nothing until Connect, which reads the kubeconfig
-  again and builds the connection from scratch. Remove takes the tile off the
+  console holds for the cluster - its clients, its open shells, assistant
+  sessions, log follows and tunnels - and sends it nothing until Connect, which
+  reads the kubeconfig again and builds the connection from scratch. A
+  container file download or a log read that is not a follow, already under
+  way, finishes: both are bounded and make no new round trip. Remove takes the tile off the
   rail and disconnects it; Arrange brings it back, and the kubeconfig is never
   changed. On the desktop and container profiles; the server profile offers no
   menu, since a disconnect there would be every person's.
@@ -57,6 +59,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A disconnected cluster opens no terminal window, and Remove hides its tile
+  even when the disconnect is refused.** A terminal on this machine is refused
+  on a disconnected cluster with `cluster_disconnected`, before a session
+  kubeconfig is written, so its first `kubectl` no longer reaches the cluster.
+  Remove reads the rail again whatever its disconnect answers, and a refused
+  disconnect says the tile is hidden and the cluster not disconnected (#294).
 - **A debug container ends with its session, even when its person has just
   lost exec.** The console's stop of a debug container, refused to a person
   whose access was taken away mid-session, is now made as the console on

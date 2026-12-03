@@ -282,7 +282,7 @@ export interface paths {
         put?: never;
         /**
          * Close what the console holds for this cluster, and send it nothing until it is connected again.
-         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
          */
         post: operations["disconnectCluster"];
         delete?: never;
