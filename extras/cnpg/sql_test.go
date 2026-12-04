@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -348,5 +349,147 @@ func TestQuoteIdentDoublesQuotes(t *testing.T) {
 		if got := quoteIdent(in); got != want {
 			t.Errorf("quoteIdent(%q) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+// A database a Database resource declares is read as its owner, through the
+// Secret that owner's DatabaseRole, or the cluster's managed role, names;
+// anything else keeps the bootstrap's chain.
+func TestADeclaredDatabaseIsReadAsItsOwner(t *testing.T) {
+	dbDoc := func(cluster, db, owner, ensure string) map[string]any {
+		spec := map[string]any{"cluster": map[string]any{"name": cluster}, "name": db, "owner": owner}
+		if ensure != "" {
+			spec["ensure"] = ensure
+		}
+		return map[string]any{"metadata": map[string]any{"namespace": "db", "name": db}, "spec": spec}
+	}
+	roleDoc := func(cluster, role, secret string) map[string]any {
+		return map[string]any{"metadata": map[string]any{"namespace": "db", "name": cluster + "-" + role},
+			"spec": map[string]any{"cluster": map[string]any{"name": cluster}, "name": role, "passwordSecret": map[string]any{"name": secret}}}
+	}
+	absent := func(doc map[string]any) map[string]any {
+		doc["spec"].(map[string]any)["ensure"] = "absent"
+		return doc
+	}
+	secrets := map[string]string{
+		"db/pg-app#username": "app", "db/pg-app#password": "x",
+		"db/notes-db#username": "notes", "db/notes-db#password": "y",
+		"db/money-db#username": "money", "db/money-db#password": "z",
+	}
+	for _, c := range []struct {
+		name     string
+		set      func(h *fakeHost)
+		ask      string
+		user, db string
+	}{
+		{"its DatabaseRole's Secret", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", "present"))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "notes", "notes"},
+		{"the cluster's managed role", func(h *fakeHost) {
+			h.objects["clusters"] = nil
+			h.add("clusters", pgCluster("db", "pg", 3, map[string]any{"managed": map[string]any{"roles": []any{
+				map[string]any{"name": "money", "passwordSecret": map[string]any{"name": "money-db"}}}}}, nil))
+			h.add("databases", dbDoc("pg", "money", "money", ""))
+		}, "?db=money", "money", "money"},
+		{"the DatabaseRole over the managed role", func(h *fakeHost) {
+			h.objects["clusters"] = nil
+			h.add("clusters", pgCluster("db", "pg", 3, map[string]any{"managed": map[string]any{"roles": []any{
+				map[string]any{"name": "notes", "passwordSecret": map[string]any{"name": "money-db"}}}}}, nil))
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "notes", "notes"},
+		{"neither: the bootstrap's chain", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+		}, "?db=notes", "app", "notes"},
+		{"another cluster's DatabaseRole", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("other", "notes", "notes-db"))
+		}, "?db=notes", "app", "notes"},
+		{"another cluster's Database", func(h *fakeHost) {
+			h.add("databases", dbDoc("other", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "app", "notes"},
+		{"a Database ensured absent", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", "absent"))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "app", "notes"},
+		{"a DatabaseRole ensured absent", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", absent(roleDoc("pg", "notes", "notes-db")))
+		}, "?db=notes", "app", "notes"},
+		{"a managed role ensured absent", func(h *fakeHost) {
+			h.objects["clusters"] = nil
+			h.add("clusters", pgCluster("db", "pg", 3, map[string]any{"managed": map[string]any{"roles": []any{
+				map[string]any{"name": "money", "ensure": "absent", "passwordSecret": map[string]any{"name": "money-db"}}}}}, nil))
+			h.add("databases", dbDoc("pg", "money", "money", ""))
+		}, "?db=money", "app", "money"},
+		{"the Secret's own database, declared", func(h *fakeHost) {
+			h.secrets["db/pg-app#dbname"] = "notes"
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "", "notes", "notes"},
+		{"the default database, declared", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "app", "money", ""))
+			h.add("databaseroles", roleDoc("pg", "money", "money-db"))
+		}, "", "money", "app"},
+		{"a database nobody declares", func(h *fakeHost) {
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=shop", "app", "shop"},
+		{"the bootstrap's own database, declared", func(h *fakeHost) {
+			h.objects["clusters"] = nil
+			h.add("clusters", pgCluster("db", "pg", 3, map[string]any{"bootstrap": map[string]any{"initdb": map[string]any{"database": "notes", "owner": "notes"}}}, nil))
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "", "notes", "notes"},
+		{"the DatabaseRole kind not served", func(h *fakeHost) {
+			h.reg.served[DatabaseRoleKind] = false
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "app", "notes"},
+		{"the Databases refused", func(h *fakeHost) {
+			h.listErr["databases"] = extension.ErrDenied
+			h.add("databases", dbDoc("pg", "notes", "notes", ""))
+			h.add("databaseroles", roleDoc("pg", "notes", "notes-db"))
+		}, "?db=notes", "app", "notes"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := sqlHost()
+			h.secrets = maps.Clone(secrets)
+			c.set(h)
+			var cred credential
+			rec := serveWith(t, withDB(&fakeDB{}, &cred), h, "/x/kind/cnpg/clusters/db/pg/tables"+c.ask)
+			got := decode[Tables](t, rec)
+			if rec.Code != http.StatusOK || cred.user != c.user || cred.database != c.db || got.Role != c.user {
+				t.Fatalf("answered %d %s, credential %s@%s, want %s@%s", rec.Code, rec.Body.String(), cred.user, cred.database, c.user, c.db)
+			}
+			for _, p := range []string{"x", "y", "z"} {
+				if strings.Contains(rec.Body.String(), `"`+p+`"`) {
+					t.Error("a password left in the answer")
+				}
+			}
+		})
+	}
+}
+
+// Tables the role may not read are counted, so an unreadable database is not
+// drawn as an empty one, and the declared databases join the menu.
+func TestTablesCountWhatTheRoleMayNotRead(t *testing.T) {
+	h := sqlHost()
+	h.add("databases", map[string]any{"metadata": map[string]any{"namespace": "db", "name": "notes"},
+		"spec": map[string]any{"cluster": map[string]any{"name": "pg"}, "name": "notes", "owner": "notes"}})
+	db := &fakeDB{answers: map[string]func([]string, func([]column, [][]byte) error) error{
+		sqlDatabases:  rowsOf([]string{"shop"}, []string{"postgres"}),
+		sqlSchemas:    rowsOf([]string{"public"}),
+		sqlUnreadable: rowsOf([]string{"7"}),
+	}}
+	rec := serveWith(t, withDB(db, nil), h, "/x/kind/cnpg/clusters/db/pg/tables")
+	got := decode[Tables](t, rec)
+	if rec.Code != http.StatusOK || len(got.Tables) != 0 || got.Unreadable != 7 || got.Role != "app" {
+		t.Fatalf("answered %d %+v", rec.Code, got)
+	}
+	if strings.Join(got.Databases, ",") != "shop,postgres,notes" {
+		t.Errorf("databases %v", got.Databases)
 	}
 }

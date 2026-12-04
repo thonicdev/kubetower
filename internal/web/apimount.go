@@ -1555,18 +1555,6 @@ func (p apiPrefs) Preferences() api.Preferences {
 		out.Columns.WidthsAreDeliberate = out.Columns.WidthsAreDeliberate || sized
 		out.Columns.Kinds[kind] = kept
 	}
-	// Each cluster's own layouts, beside the shared ones (#283).
-	for _, own := range s.columns.ScopedKinds() {
-		kept, sized := kindColumns(s, own.Kind, columns.ClusterKey(own.Kind, own.Cluster))
-		out.Columns.WidthsAreDeliberate = out.Columns.WidthsAreDeliberate || sized
-		if out.Columns.Clusters == nil {
-			out.Columns.Clusters = map[string]map[string]api.KindColumns{}
-		}
-		if out.Columns.Clusters[own.Cluster] == nil {
-			out.Columns.Clusters[own.Cluster] = map[string]api.KindColumns{}
-		}
-		out.Columns.Clusters[own.Cluster][own.Kind] = kept
-	}
 	out.SeenVersion = s.seen.Version()
 	return out
 }
@@ -1669,10 +1657,12 @@ func (p apiPrefs) SetRailPlace(name, target string, after bool) error {
 	return nil
 }
 
-func (p apiPrefs) SetRailHidden(name string, hidden bool) error {
+func (p apiPrefs) SetRailHidden(name string, hidden, removed bool) error {
 	contexts := p.contexts()
 	var err error
-	if hidden {
+	if removed {
+		_, err = p.s.bars.Remove(name, contexts)
+	} else if hidden {
 		_, err = p.s.bars.Hide(name, contexts)
 	} else {
 		_, err = p.s.bars.Reveal(name, contexts)
@@ -1932,14 +1922,6 @@ func (p apiPrefs) ResetColumns(scoped, scope string) error {
 	kind, key, err := p.columnsKey(scoped)
 	if err != nil {
 		return err
-	}
-	// A cluster's own layout reset whole is taken away: the cluster reads the
-	// shared layout again, which is what its reset falls back to (#283).
-	if _, cluster, own := columns.SplitKey(key); own && columns.Scope(scope) == columns.ScopeAll {
-		if err := p.s.columns.SetOwnLayout(kind, cluster, false); err != nil {
-			return storeAnswer(err)
-		}
-		return nil
 	}
 	if _, err := p.s.columns.Reset(key, columns.Scope(scope), titlesOf(kind)); err != nil {
 		return storeAnswer(err)

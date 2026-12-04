@@ -418,7 +418,9 @@ type PreferenceStore interface {
 	SetRailStep(cluster string, delta int) error
 	// SetRailPlace drops a tile beside another, on that other one's hotbar.
 	SetRailPlace(cluster, target string, after bool) error
-	SetRailHidden(cluster string, hidden bool) error
+	// SetRailHidden hides or reveals one tile; removed, with hidden, marks it
+	// removed (left disconnected at startup). A reveal clears the mark.
+	SetRailHidden(cluster string, hidden, removed bool) error
 	// SetRailNameplate takes the write itself, because it is the one preference
 	// with optional members: a nil member was not said and is left alone, which
 	// no positional signature can express.
@@ -448,11 +450,7 @@ type PreferenceStore interface {
 	// SetColumnLabel renames one column, any kind of column; "" is its own
 	// heading again.
 	SetColumnLabel(kind, column, label string) error
-	// SetColumnScope gives a cluster its own layout of a kind, or takes it
-	// away. Every column write above takes `kind@cluster` (ScopedKind) to mean
-	// that cluster's own layout when it keeps one, the shared one otherwise.
-	SetColumnScope(kind, cluster string, own bool) error
-	// ExportColumns is every column layout, shared and per cluster, as a file.
+	// ExportColumns is every column layout as a file.
 	ExportColumns() ([]byte, error)
 	// ImportColumns reads such a file and, with apply, writes it; the answer is
 	// what changes either way. A file that is not an export is ErrInvalid.

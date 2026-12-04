@@ -41,8 +41,8 @@ const preferences = {
         ],
         fields: [{ render: 'value', path: '.spec.replicas' }],
       },
+      pods: { cells: [{ column: 'Age', order: 0, visible: false }] },
     },
-    clusters: { prod: { pods: { cells: [{ column: 'Age', order: 0, visible: false }] } } },
   },
 };
 
@@ -71,7 +71,6 @@ function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/se
     },
     '/api/preferences': { body: preferences },
     '/api/preferences/columns/reset': { status: 204 },
-    '/api/preferences/columns/scope': { status: 204 },
     '/api/preferences/columns/export': { body: { format: 'kubetower.columns/v1', kinds: {} } },
     ...routes,
   });
@@ -88,38 +87,37 @@ function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/se
   return sent;
 }
 
-function row(kind: string, cluster = ''): HTMLElement {
-  const found = document.querySelector<HTMLElement>(
-    `[data-columns-kind="${kind}"][data-columns-cluster="${cluster}"]`,
-  );
-  if (found === null) throw new Error(`no row for ${kind} ${cluster}`);
+function row(kind: string): HTMLElement {
+  const found = document.querySelector<HTMLElement>(`[data-columns-kind="${kind}"]`);
+  if (found === null) throw new Error(`no row for ${kind}`);
   return found;
 }
 
 describe('Settings › Columns', () => {
-  it('lists every kind with its own columns, shared or one cluster’s, with its scope', async () => {
+  it('lists every kind with its own columns, one layout for every cluster', async () => {
     mounted();
     await waitFor(() => {
       expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
     });
-    expect(within(row('deployments')).getByText('All clusters')).toBeTruthy();
     expect(within(row('deployments')).getByText('1 hidden · 1 added · 1 renamed')).toBeTruthy();
-    expect(within(row('pods', 'prod')).getByText('Production only')).toBeTruthy();
-    // Edit opens the kind's list, on the cluster a cluster's own layout is for.
-    expect(within(row('pods', 'prod')).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/c/prod/pods');
+    expect(within(row('pods')).getByText('1 hidden')).toBeTruthy();
+    expect(document.querySelector('[data-scope]')).toBeNull();
+    expect(screen.queryByText(/only$/)).toBeNull();
+    // Edit opens the kind's list on the first cluster.
+    expect(within(row('pods')).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/c/prod/pods');
   });
 
-  it('resets as the list does: a shared layout forgets, a cluster’s own falls back', async () => {
+  it('resets as the list does: the kind forgets its layout', async () => {
     const sent = mounted();
     await waitFor(() => {
       expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
     });
     fireEvent.click(within(row('deployments')).getByRole('button', { name: 'Reset' }));
-    fireEvent.click(within(row('pods', 'prod')).getByRole('button', { name: 'Reset' }));
+    fireEvent.click(within(row('pods')).getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(sent).toEqual([
         { url: '/api/preferences/columns/reset', body: { kind: 'deployments' } },
-        { url: '/api/preferences/columns/scope', body: { kind: 'pods', cluster: 'prod', own: false } },
+        { url: '/api/preferences/columns/reset', body: { kind: 'pods' } },
       ]);
     });
   });
@@ -131,8 +129,8 @@ describe('Settings › Columns', () => {
           applied: false,
           changes: [
             { kind: 'deployments', what: 'replace' },
-            { kind: 'pods', cluster: 'prod', what: 'same' },
-            { kind: 'services', cluster: 'staging', what: 'add' },
+            { kind: 'pods', what: 'same' },
+            { kind: 'services', what: 'add' },
           ],
         },
       },

@@ -232,7 +232,7 @@ func (r apiReads) arrangementOf(table resources.Table, cluster string) columns.L
 		age = len(native)
 	}
 	at = append(append(append(at, nativeAt[:age]...), moreAt...), nativeAt[age:]...)
-	layout := r.s.columns.Arrangement(r.s.columns.Key(table.Kind, cluster), view)
+	layout := r.s.columns.Arrangement(table.Kind, view)
 	for i := range layout.Columns {
 		layout.Columns[i].At = at[layout.Columns[i].At]
 	}

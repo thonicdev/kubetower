@@ -174,9 +174,6 @@ type arrangement struct {
 	labels map[string]string
 	// fields is the custom columns, `<render>:<path>`, in the order added.
 	fields []string
-	// own marks one cluster's own layout of a kind (scope.go): kept even when
-	// it holds nothing, because it still stands in for the shared layout there.
-	own bool
 }
 
 // empty says this kind holds nothing of the operator's: no order, no widths,
@@ -228,8 +225,9 @@ type persisted struct {
 	// carries it too, and a file without it is read as before.
 	Format string                   `json:"format,omitempty"`
 	Kinds  map[string]persistedKind `json:"kinds,omitempty"`
-	// Clusters is each cluster's own layouts, by cluster then kind: they stand
-	// in for the shared layout of that kind on that cluster only.
+	// Clusters is read and never written: the per-cluster layouts an earlier
+	// build kept, folded into the shared ones once (foldClusters). Still a
+	// field, so an export from such a build imports.
 	Clusters map[string]map[string]persistedKind `json:"clusters,omitempty"`
 	// Density is "compact" or absent. Absent is the default, the roomy table.
 	Density string `json:"density,omitempty"`
@@ -297,28 +295,17 @@ func (s *Store) load() {
 	}
 	// In name order, so which kinds a file past MaxKinds keeps is the same on
 	// every start.
-	for _, kind := range slices.Sorted(maps.Keys(file.Kinds)) {
-		entry := fromPersisted(file.Kinds[kind], keepWidths)
+	kinds, folded := foldClusters(file.Kinds, file.Clusters, s.say.Log)
+	for _, kind := range keepOrder(kinds, folded) {
+		entry := fromPersisted(kinds[kind], keepWidths)
 		if entry.empty() || len(s.kinds) >= MaxKinds {
 			continue
 		}
 		s.kinds[kind] = entry
 	}
-	// A cluster's own layouts after the shared ones, so a file past MaxKinds
-	// keeps every shared layout first.
-	for _, cluster := range slices.Sorted(maps.Keys(file.Clusters)) {
-		if !validCluster(cluster) {
-			continue
-		}
-		for _, kind := range slices.Sorted(maps.Keys(file.Clusters[cluster])) {
-			if len(s.kinds) >= MaxKinds || strings.Contains(kind, clusterSep) {
-				continue
-			}
-			entry := fromPersisted(file.Clusters[cluster][kind], keepWidths)
-			entry.own = true
-			s.kinds[ClusterKey(kind, cluster)] = entry
-		}
-	}
+	// Folded in memory, not written here: a profile that never writes columns
+	// (the server profile, several replicas) leaves the file as it found it.
+	// The next column write saves the shared layouts alone.
 }
 
 // fromPersisted is one kind's arrangement as the file holds it, read with the
@@ -386,7 +373,6 @@ func (s *Store) Resize(kind string, sizes []Column, titles []string) (Layout, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	kind = s.resolve(kind)
 	titles = s.own(kind, titles, titlesOfColumns(sizes)...)
 	live := set(titles)
 	for _, c := range sizes {
@@ -425,7 +411,6 @@ func (s *Store) Place(kind, title, target string, after bool, titles []string) (
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title, target)
 	live := set(titles)
 	if !live[title] {
@@ -489,7 +474,6 @@ func (s *Store) SetVisible(kind, title string, visible, defaultHidden bool, titl
 	defer s.mu.Unlock()
 
 	declared := titles
-	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title)
 	// An extension's key past MaxExtras, or a custom column the kind does not
 	// hold, is not a column of the kind: hiding it would store it all the same.
@@ -652,7 +636,6 @@ func (s *Store) AddField(kind, spec, label string, titles []string) (Layout, err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	kind = s.resolve(kind)
 	if err := s.room(kind); err != nil {
 		return s.reconcile(kind, s.own(kind, titles)), err
 	}
@@ -712,7 +695,6 @@ func (s *Store) SetLabel(kind, title, label string, titles []string) (Layout, er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	kind = s.resolve(kind)
 	titles = s.own(kind, titles, title)
 	if !set(titles)[title] {
 		return s.reconcile(kind, titles), fmt.Errorf("%q is not a column of %s", title, kind)
@@ -852,23 +834,8 @@ func (s *Store) room(kind string) error {
 	return fmt.Errorf("columns are kept for %d kinds already; reset one first", MaxKinds)
 }
 
-// resolve is the key a write addressed to kind lands on. A cluster's own layout
-// taken away between the write being addressed (Key) and made - another tab's
-// reset - is not made again: the write goes to the shared layout, which is what
-// that cluster reads now (#283). Resolved once, first, so every step of the
-// write - the guards, the entry, forget and the layout it answers - reads the
-// same key. The caller holds the lock.
-func (s *Store) resolve(kind string) string {
-	if shared, _, scoped := splitKey(kind); scoped {
-		if _, ok := s.kinds[kind]; !ok {
-			return shared
-		}
-	}
-	return kind
-}
-
-// entry is one kind's arrangement, created empty if there is none. The key is
-// the one resolve answered. The caller holds the lock.
+// entry is one kind's arrangement, created empty if there is none. The caller
+// holds the lock.
 func (s *Store) entry(kind string) *arrangement {
 	if s.kinds == nil {
 		s.kinds = map[string]*arrangement{}
@@ -892,7 +859,7 @@ func (s *Store) forget(kind string) {
 	if !ok {
 		return
 	}
-	if found.empty() && !found.own {
+	if found.empty() {
 		delete(s.kinds, kind)
 	}
 }
@@ -972,19 +939,8 @@ func (s *Store) save() error {
 		// An older build ignores a field it does not know.
 		WidthsAreShares: true,
 	}
-	for key, entry := range s.kinds {
-		stored := toPersisted(entry)
-		if kind, cluster, scoped := splitKey(key); scoped {
-			if file.Clusters == nil {
-				file.Clusters = map[string]map[string]persistedKind{}
-			}
-			if file.Clusters[cluster] == nil {
-				file.Clusters[cluster] = map[string]persistedKind{}
-			}
-			file.Clusters[cluster][kind] = stored
-			continue
-		}
-		file.Kinds[key] = stored
+	for kind, entry := range s.kinds {
+		file.Kinds[kind] = toPersisted(entry)
 	}
 	raw, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
@@ -1008,10 +964,7 @@ func (s *Store) Kinds() []string {
 	defer s.mu.RUnlock()
 	out := make([]string, 0, len(s.kinds))
 	for kind := range s.kinds {
-		// A cluster's own layouts are ScopedKinds'.
-		if _, _, scoped := splitKey(kind); !scoped {
-			out = append(out, kind)
-		}
+		out = append(out, kind)
 	}
 	sort.Strings(out)
 	return out

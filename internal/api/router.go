@@ -297,7 +297,6 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/preferences/columns/add", a.guard(a.addColumnField))
 		m.HandleFunc("POST /api/preferences/columns/remove", a.guard(a.removeColumnField))
 		m.HandleFunc("POST /api/preferences/columns/label", a.guard(a.setColumnLabel))
-		m.HandleFunc("POST /api/preferences/columns/scope", a.guard(a.setColumnScope))
 		m.HandleFunc("GET /api/preferences/columns/export", a.exportColumns)
 		m.HandleFunc("POST /api/preferences/columns/import", a.guard(a.importColumns))
 		// What's new (#80): the release whose highlights this desktop has seen.

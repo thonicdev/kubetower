@@ -463,7 +463,7 @@ func (fakePrefs) SetRailAssign(string, int) error                   { return nil
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
 func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
-func (fakePrefs) SetRailHidden(string, bool) error                  { return nil }
+func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
 func (fakePrefs) SetColumnOrder(string, string, int) error          { return nil }
@@ -475,7 +475,6 @@ func (fakePrefs) ResetColumns(string, string) error                 { return nil
 func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
 func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
 func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
-func (fakePrefs) SetColumnScope(string, string, bool) error         { return nil }
 func (fakePrefs) ExportColumns() ([]byte, error) {
 	return []byte(`{"format":"kubetower.columns/v1","kinds":{"deployments":{"hidden":["Image"]}}}`), nil
 }

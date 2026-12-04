@@ -78,12 +78,17 @@ type Replica struct {
 // Tables is `GET /clusters/{namespace}/{name}/tables`.
 type Tables struct {
 	Database string `json:"database"`
-	// Databases are the databases the user may connect to, the one read
-	// among them.
+	// Databases are the databases the user may connect to and those the
+	// cluster's Database resources declare, the one read among them.
 	Databases []string `json:"databases"`
-	Verified  bool     `json:"verified"`
-	Schemas   []string `json:"schemas"`
-	Tables    []Table  `json:"tables"`
+	// Role is the user the database was read as.
+	Role     string   `json:"role"`
+	Verified bool     `json:"verified"`
+	Schemas  []string `json:"schemas"`
+	Tables   []Table  `json:"tables"`
+	// Unreadable counts the tables, views and materialized views the role
+	// may not select from: they exist, and are not listed.
+	Unreadable int64 `json:"unreadable"`
 	// Complete is false when MaxTables cut the list.
 	Complete bool `json:"complete"`
 }
@@ -150,6 +155,7 @@ const (
 	sqlReplicas    = `SELECT coalesce(application_name, ''), coalesce(state, ''), CASE WHEN replay_lsn IS NULL THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint END FROM pg_stat_replication ORDER BY 1 LIMIT 20`
 	sqlSchemas     = `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY 1 LIMIT 200`
 	sqlTables      = `SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid, 'SELECT') ORDER BY 1, 2 LIMIT 1001`
+	sqlUnreadable  = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND NOT has_table_privilege(c.oid, 'SELECT')`
 	sqlTableOID    = `SELECT c.oid::text, c.relkind::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')`
 	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
 	sqlRowsPrefix  = `SELECT `
@@ -211,15 +217,23 @@ func (x CNPG) stats(h extension.Host) http.Handler {
 
 func (x CNPG) tables(h extension.Host) http.Handler {
 	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, _ sqlAsk) (any, error) {
-		out := Tables{Database: s.database, Databases: []string{}, Verified: s.verified, Schemas: []string{}, Tables: []Table{}, Complete: true}
+		out := Tables{Database: s.database, Databases: []string{}, Role: s.role, Verified: s.verified, Schemas: []string{}, Tables: []Table{}, Complete: true}
+		seen := map[string]bool{}
 		err := s.q.query(ctx, sqlDatabases, nil, func(_ []column, row [][]byte) error {
 			if len(out.Databases) < MaxDatabases {
 				out.Databases = append(out.Databases, text(row, 0))
+				seen[text(row, 0)] = true
 			}
 			return nil
 		})
 		if err != nil {
 			return nil, err
+		}
+		for _, db := range s.declared {
+			if !seen[db] && len(out.Databases) < MaxDatabases {
+				out.Databases = append(out.Databases, db)
+				seen[db] = true
+			}
 		}
 		err = s.q.query(ctx, sqlSchemas, nil, func(_ []column, row [][]byte) error {
 			if len(out.Schemas) < maxSchemaNames {
@@ -237,6 +251,13 @@ func (x CNPG) tables(h extension.Host) http.Handler {
 			}
 			out.Tables = append(out.Tables, Table{Schema: text(row, 0), Name: text(row, 1), Kind: relkind(text(row, 2)), Rows: integer(row, 3), Bytes: integer(row, 4)})
 			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		err = s.q.query(ctx, sqlUnreadable, nil, func(_ []column, row [][]byte) error {
+			out.Unreadable = integer(row, 0)
+			return errEnough
 		})
 		return out, err
 	})
