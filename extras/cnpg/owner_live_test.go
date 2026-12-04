@@ -63,7 +63,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	if got := string(exec(admin, "SHOW track_functions")[0].Rows[0][0]); got == "none" {
 		t.Fatal("start Postgres with -c track_functions=pl: whether a function ran is read from its statistics")
 	}
-	dbs := []string{"ktown", "ktop", "ktview", "ktxml", "ktpol", "ktbody", "ktcast", "ktrange", "ktpart", "ktagg", "ktproc", "ktplain", "ktschema", "ktoponly", "ktseq", "ktenum", "ktext",
+	dbs := []string{"ktown", "ktop", "ktview", "ktxml", "ktpol", "ktbody", "ktcast", "ktrange", "ktpart", "ktagg", "ktproc", "ktplain", "ktschema", "ktschemarevoked", "ktoponly", "ktseq", "ktenum", "ktext",
 		"ktcreate", "ktcreatedb", "ktsrv", "ktopf", "ktopc", "ktcoll", "ktconv", "kttscfg", "kttsdict", "ktstx", "ktpriv"}
 	for _, db := range dbs {
 		exec(admin, "DROP DATABASE IF EXISTS "+db+" WITH (FORCE)")
@@ -152,12 +152,16 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	in("kt_other", "ktproc", "CREATE PROCEDURE their_proc() LANGUAGE sql AS $$SELECT 1$$")
 	in("kt_other", "ktplain", "CREATE TABLE their_plain AS SELECT 1 AS a; GRANT SELECT ON their_plain TO kt_owner")
 	in("kt_other", "ktschema", "CREATE SCHEMA theirs")
+	// ktschemarevoked: another role's empty schema, its own privileges on it
+	// revoked (an ACL of {}): it holds no CREATE there, yet as the owner it
+	// can grant itself CREATE again at any moment.
+	in("kt_other", "ktschemarevoked", "CREATE SCHEMA theirs; REVOKE ALL ON SCHEMA theirs FROM kt_other")
 	// ktoponly, ktseq, ktenum: an operator over a built-in function, a
 	// sequence, an enum: one kind of object each.
 	in("kt_other", "ktoponly", "CREATE OPERATOR public.=== (leftarg = int, rightarg = int, function = int4eq)")
 	in("kt_other", "ktseq", "CREATE SEQUENCE their_seq")
 	in("kt_other", "ktenum", "CREATE TYPE their_e AS ENUM ('a')")
-	for _, db := range []string{"ktagg", "ktproc", "ktplain", "ktschema", "ktoponly", "ktseq", "ktenum"} {
+	for _, db := range []string{"ktagg", "ktproc", "ktplain", "ktschema", "ktschemarevoked", "ktoponly", "ktseq", "ktenum"} {
 		in("kt_owner", db, "CREATE TABLE mine AS SELECT 1 AS a")
 	}
 
@@ -244,6 +248,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		{"ktop", "mine"}, {"ktview", "my_view"}, {"ktview", "their_view"}, {"ktxml", "my_view"}, {"ktpol", "my_view"},
 		{"ktbody", "my_view"}, {"ktcast", "mine"}, {"ktrange", "mine"}, {"ktpart", "tpo"}, {"ktpart", "tpo1"},
 		{"ktagg", "mine"}, {"ktproc", "mine"}, {"ktplain", "mine"}, {"ktplain", "their_plain"}, {"ktschema", "mine"},
+		{"ktschemarevoked", "mine"},
 		{"ktoponly", "mine"}, {"ktseq", "mine"}, {"ktenum", "mine"},
 		{"ktsrv", "mine"}, {"ktopf", "mine"}, {"ktopc", "mine"}, {"ktcoll", "mine"}, {"ktconv", "mine"},
 		{"kttscfg", "mine"}, {"kttsdict", "mine"}, {"ktstx", "mine"},
