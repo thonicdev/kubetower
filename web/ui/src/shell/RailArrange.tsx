@@ -25,7 +25,15 @@ import { ListView } from '../state/Result';
 import { announce } from './announce';
 import { iconOf, recolour } from './iconRecipe';
 import { ClusterIcon } from './ClusterIcon';
-import { arrange, colourLabel, isDisconnected, MAX_INITIALS, MAX_NAME, stateSentence } from './clusterState';
+import {
+  arrange,
+  colourLabel,
+  isDisconnected,
+  isFailing,
+  MAX_INITIALS,
+  MAX_NAME,
+  stateSentence,
+} from './clusterState';
 import { ColourButton, SwatchGrid } from './Swatches';
 
 /**
@@ -115,9 +123,11 @@ function Rows({ clusters }: { clusters: readonly Cluster[] }): ReactNode {
    * the same defect as not saying it at all, arriving from the other side.
    */
   const write = useMutation({
-    mutationFn: (change: { run: () => Promise<void>; said: string }) => change.run(),
-    onSuccess: async (_result, change) => {
-      announce(change.said);
+    // `run` may answer its own sentence, in place of `said`: a Reveal whose
+    // connect failed is back on the rail and not connected, and says so.
+    mutationFn: (change: { run: () => Promise<string | void>; said: string }) => change.run(),
+    onSuccess: async (result, change) => {
+      announce(typeof result === 'string' ? result : change.said);
       await refresh();
     },
     // A change the server applied and could not save is on the rail now, so
@@ -313,12 +323,14 @@ function Rows({ clusters }: { clusters: readonly Cluster[] }): ReactNode {
                     onClick={() => {
                       write.mutate({
                         // Back on the rail is back in use: a cluster that was
-                        // disconnected is connected again now.
+                        // disconnected is connected again now. The reveal holds
+                        // whatever the connect answers; a connect that fails is
+                        // said, and the row is read again either way.
                         run: async () => {
                           await setRailReveal(cluster.name);
-                          if (connects() && isDisconnected(cluster)) {
-                            await setClusterConnection(cluster.name, 'connect');
-                          }
+                          if (!connects() || !isDisconnected(cluster)) return;
+                          const failed = await connectFailure(cluster.name);
+                          if (failed !== undefined) return `${cluster.label} is back on the rail, not connected: ${failed}`;
                         },
                         said: `${cluster.label} is back on the rail.`,
                       });
@@ -442,4 +454,19 @@ function TextWrite({
       className={`${width} min-w-0 rounded-sm border border-line bg-panel-2 px-1 py-0.5 text-xs ${focusRingTight}`}
     />
   );
+}
+
+/**
+ * Why a connect left the cluster unusable, or undefined when it answered.
+ * A refused act, a request that did not arrive and a probe that found the
+ * cluster failing are all a failure.
+ */
+async function connectFailure(name: string): Promise<string | undefined> {
+  try {
+    const answer = await setClusterConnection(name, 'connect');
+    if (answer.state !== 'ok') return answer.reason.message;
+    return isFailing(answer.data) ? stateSentence(answer.data) : undefined;
+  } catch (error) {
+    return error instanceof Error && error.message !== '' ? error.message : 'failed';
+  }
 }

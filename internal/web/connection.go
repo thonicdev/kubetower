@@ -38,6 +38,13 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 		return api.Cluster{}, api.Fail(api.StateForbidden, api.CodeNotSupportedHere,
 			"a cluster is not disconnected under the server profile: it would be every person's")
 	}
+	// Taken before anything is dropped: a Remove from another tab that lands
+	// between the Disconnect and the Connect below is stamped after it, and
+	// its mark is kept.
+	var stamp uint64
+	if s.bars != nil {
+		stamp = s.bars.Stamp()
+	}
 	switch act {
 	case api.ActDisconnect, api.ActReconnect:
 		if err := s.clusters.Disconnect(name); err != nil {
@@ -57,9 +64,10 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 		log.Printf("[kubetower] %s: %v", name, err)
 	}
 	log.Printf("[kubetower] %s connected from scratch", name)
-	// Connected again is no longer removed: the next start asks it too.
+	// Connected again is no longer removed: the next start asks it too. A mark
+	// written since stamp is a Remove made while this ran, and stays.
 	if s.bars != nil {
-		if err := s.bars.Unremove(name); err != nil {
+		if err := s.bars.Unremove(name, stamp); err != nil {
 			log.Printf("[kubetower] %s: %v", name, err)
 		}
 	}
