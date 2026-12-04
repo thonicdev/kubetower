@@ -631,3 +631,26 @@ func (m *Manager) mintInProcess(cfg *rest.Config, context string) (*ekstoken.Pro
 func (m *Manager) Kubeconfig() Kubeconfig {
 	return slices.Clone(m.kubeconfig)
 }
+
+// Survey is the survey of the kubeconfig the manager holds, file by file, with
+// each file that does not read now marked with its Problem.
+//
+// The contexts are those of the files as last applied, not as they are on
+// disk: a file that stops parsing keeps the contexts the manager kept
+// (ReloadIfChanged), its Problem set beside them, and a file emptied by a save
+// keeps them until the manager applies it. Empty for the in-cluster source.
+func (m *Manager) Survey() KubeconfigSurvey {
+	m.mu.RLock()
+	held := m.files
+	m.mu.RUnlock()
+	if len(held) != len(m.kubeconfig) {
+		return KubeconfigSurvey{}
+	}
+	survey := m.kubeconfig.heldSurvey(held)
+	for i, path := range m.kubeconfig {
+		if problem := problemNow(path); problem != "" {
+			survey.Files[i].Problem = problem
+		}
+	}
+	return survey
+}

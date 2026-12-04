@@ -571,14 +571,22 @@ current-context: lab
 }
 
 // A server the URL parser cannot read, or that names no host, is never sent as
-// written: it may carry credentials.
+// written: it may carry credentials. One written without a scheme is read as
+// client-go reads it, and shows its host and port alone.
 func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
-	for _, server := range []string{"user:secret@prod.example:6443", "https://user:secret@[::1", "not a url"} {
+	for _, server := range []string{"https://user:secret@[::1", "not a url", ""} {
 		if got := serverHost(server); got != "" {
 			t.Errorf("serverHost(%q) = %q, want empty", server, got)
 		}
 	}
-	if got := serverHost("https://user:secret@prod.example:6443/x"); got != "prod.example:6443" {
-		t.Errorf("serverHost = %q, want the host and port alone", got)
+	for server, want := range map[string]string{
+		"https://user:secret@prod.example:6443/x": "prod.example:6443",
+		"10.0.0.1:6443":           "10.0.0.1:6443",
+		"user:pass@10.0.0.1:6443": "10.0.0.1:6443",
+		"prod.example":            "prod.example",
+	} {
+		if got := serverHost(server); got != want {
+			t.Errorf("serverHost(%q) = %q, want %q", server, got, want)
+		}
 	}
 }
