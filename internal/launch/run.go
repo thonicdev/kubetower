@@ -934,7 +934,14 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// come in, per kind. The same state directory and the same bargain — without
 	// a volume under it the file goes with the container, and "my column widths
 	// reset" is otherwise diagnosed by guesswork.
-	cols := columns.New(columns.Dir(), logf)
+	//
+	// Not read under the server profile: the web server keeps the columns in
+	// memory there and never reads this file, so reading it would only log a
+	// fold of per-cluster layouts that nothing uses.
+	cols := columns.New("", nil)
+	if !inCluster {
+		cols = columns.New(columns.Dir(), logf)
+	}
 	if cols.Path() != "" {
 		log.Printf("[kubetower] column layouts remembered in %s", cols.Path())
 	}

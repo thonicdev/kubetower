@@ -183,10 +183,11 @@ const earlierFile = `{
   "widthsAreDeliberate": true
 }`
 
-// Per-cluster layouts are folded on load: a shared layout stays, a kind
-// without one takes the first cluster's by name, each is said, and the next
-// write saves the file without them.
-func TestPerClusterLayoutsAreFoldedOnceIntoTheSharedOnes(t *testing.T) {
+// Per-cluster layouts are folded on every load until a write: a shared layout
+// stays, a kind without one takes the first cluster's by name, each is said,
+// a second load folds and says the same, and the next write saves the file
+// without them.
+func TestPerClusterLayoutsAreFoldedOnEveryLoadUntilAWrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, FileName)
 	if err := os.WriteFile(path, []byte(earlierFile), 0o600); err != nil {
@@ -229,6 +230,12 @@ func TestPerClusterLayoutsAreFoldedOnceIntoTheSharedOnes(t *testing.T) {
 	}
 	if string(raw) != earlierFile {
 		t.Fatalf("the file was rewritten on load:\n%s", raw)
+	}
+	first := slices.Clone(said)
+	said = nil
+	New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+	if !slices.Equal(said, first) {
+		t.Fatalf("a second load before a write did not fold the same: said %q, first %q", said, first)
 	}
 	if _, err := store.SetDensity(Compact); err != nil {
 		t.Fatal(err)
@@ -308,11 +315,69 @@ func TestFoldingStaysWithinMaxKinds(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store := New(dir, t.Logf)
+	var said []string
+	store := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
 	if n := len(store.Kinds()); n != MaxKinds {
 		t.Fatalf("%d kinds kept, want %d", n, MaxKinds)
 	}
 	if slices.Contains(store.Kinds(), "0.example.com") {
 		t.Fatal("a folded layout pushed a shared one out")
+	}
+	// The folded kind the cap drops is said as dropped, with the cap, and
+	// never as kept.
+	var lines []string
+	for _, line := range said {
+		if strings.Contains(line, "0.example.com@prod") {
+			lines = append(lines, line)
+		}
+	}
+	want := fmt.Sprintf("%d kinds", MaxKinds)
+	if len(lines) != 1 || !strings.Contains(lines[0], "dropped") || !strings.Contains(lines[0], want) {
+		t.Fatalf("the folded kind the cap drops: said %q, want one dropped line naming %q", lines, want)
+	}
+}
+
+// Every per-cluster layout gets one line, an empty one or one that names no
+// kind included: kept or dropped.
+func TestEveryPerClusterLayoutIsSaidOnce(t *testing.T) {
+	dir := t.TempDir()
+	file := `{"widthsAreDeliberate":true,
+  "clusters":{"a":{"services":{},"pods":{"hidden":["Node"]},"x@y":{"hidden":["Age"]}}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+	for _, tc := range []struct{ layout, word string }{
+		{"services@a", "dropped"}, {"pods@a", "kept"}, {`"x@y"@a`, "dropped"},
+	} {
+		var lines []string
+		for _, line := range said {
+			if strings.Contains(line, tc.layout+" ") {
+				lines = append(lines, line)
+			}
+		}
+		if len(lines) != 1 || !strings.Contains(lines[0], tc.word) {
+			t.Errorf("%s: said %q, want one %s line", tc.layout, lines, tc.word)
+		}
+	}
+}
+
+// A folded layout that holds only widths, in a file whose widths are dropped,
+// leaves nothing: it is said as dropped, never as kept.
+func TestAFoldedLayoutLeftEmptyByTheWidthDropIsSaidDropped(t *testing.T) {
+	dir := t.TempDir()
+	file := `{"clusters":{"a":{"pods":{"widths":{"Name":200}}}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	store := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+	if len(store.Kinds()) != 0 {
+		t.Fatalf("kinds %v, want none", store.Kinds())
+	}
+	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@a dropped") }) ||
+		slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@a kept") }) {
+		t.Fatalf("said %q, want pods@a dropped and never kept", said)
 	}
 }
