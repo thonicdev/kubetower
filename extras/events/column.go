@@ -28,13 +28,14 @@ type ColumnEntry struct {
 	// it owns (a ReplicaSet's pods; a workload's ReplicaSets and pods).
 	Warnings int `json:"warnings"`
 	// LastChange is the most recent change to the object's workload, the
-	// ConfigMaps it references or the nodes carrying its pods; null when none.
+	// ConfigMaps it references, an edit that concerns it or the nodes
+	// carrying its pods; null when none.
 	LastChange *Change `json:"lastChange"`
 	// LastChangeAgeSeconds is LastChange's age at GeneratedAt; null with it.
 	LastChangeAgeSeconds *int64 `json:"lastChangeAgeSeconds"`
 	// ChangesPartial is true when a read the changes come from (ReplicaSets,
-	// pods, ConfigMaps, nodes) left the namespace out: LastChange may then
-	// miss a more recent one.
+	// pods, ConfigMaps, nodes, the five kinds of edits) left the namespace
+	// out: LastChange may then miss a more recent one.
 	ChangesPartial bool `json:"changesPartial,omitempty"`
 }
 
@@ -100,8 +101,16 @@ func (a *aggregate) ownersMissing(kind, ns string) bool {
 // changesMissing is whether a read the changes come from left ns out.
 func (a *aggregate) changesMissing(ns string) bool {
 	// Nodes are not namespaced: only a refused or failed read leaves them out.
-	return a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
-		a.sources.Nodes.State != StateRead
+	if a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
+		a.sources.Nodes.State != StateRead {
+		return true
+	}
+	for _, k := range editKinds {
+		if a.gaps[k.gvr.Resource].has(ns) {
+			return true
+		}
+	}
+	return false
 }
 
 // rowOf is the row of a kind's list a resolved group counts on, or "".
@@ -222,6 +231,12 @@ func (a *aggregate) column(segment, kind string) Column {
 			keep("config/"+c.Namespace+"/"+c.Name, c)
 		case ChangeNodeAdded, ChangeNodeNotRead:
 			keep("node/"+c.Name, c)
+		case ChangeEdit:
+			// Also on each workload it concerns.
+			keep("workload/"+c.Namespace+"/"+c.ObjectKind+"/"+c.Name, c)
+			for _, t := range a.editTargets[c.ID] {
+				keep("workload/"+t, c)
+			}
 		default:
 			keep("workload/"+c.Namespace+"/"+c.ObjectKind+"/"+c.Name, c)
 		}
@@ -254,10 +269,8 @@ func (a *aggregate) column(segment, kind string) Column {
 			wk, wn = kind, name
 		}
 		best := newest["workload/"+ns+"/"+wk+"/"+wn]
-		if wk == "Deployment" {
-			for cm := range a.deployConfigs[ns+"/"+wn] {
-				best = later(best, newest["config/"+ns+"/"+cm])
-			}
+		for cm := range a.workloadConfigs[workloadKey(ns, wk, wn)] {
+			best = later(best, newest["config/"+ns+"/"+cm])
 		}
 		for node := range t.nodes {
 			best = later(best, newest["node/"+node])
@@ -269,7 +282,7 @@ func (a *aggregate) column(segment, kind string) Column {
 		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}
-		entry.ChangesPartial = a.changesMissing(ns)
+		entry.ChangesPartial = a.changesMissing(ns) || a.targetsLeftOut(ns, wk, wn)
 		if best != nil {
 			c := *best
 			age := int64(a.built.Sub(c.Time) / time.Second)
@@ -307,13 +320,19 @@ func (a *aggregate) dropWarning(ev event) {
 }
 
 // gap is where one source's read left namespaces out: all of them (refused,
-// failed, or cut by a cap) or the ones named.
+// failed, or cut by a cap) or the ones named. When asked is set, only those
+// namespaces were asked about, and any other counts as left out.
 type gap struct {
-	all bool
-	ns  map[string]bool
+	all   bool
+	ns    map[string]bool
+	asked map[string]bool
 }
 
-func (g gap) has(ns string) bool { return g.all || g.ns[ns] }
+func (g gap) has(ns string) bool { return g.all || g.ns[ns] || (g.asked != nil && !g.asked[ns]) }
+
+// forColumn is whether the aggregate is the one the column reads: every
+// namespace, the default window.
+func (a *aggregate) forColumn() bool { return a.namespace == "" && a.window == DefaultWindow }
 
 // ProbeWorkers is how many namespaces findGaps asks about at once.
 const ProbeWorkers = 6
@@ -333,6 +352,11 @@ func (a *aggregate) gapSources() []struct {
 		{replicaSets, a.sources.ReplicaSets, a.rsCut},
 		{podsGVR, a.sources.Pods, a.podsCut},
 		{configMapsGVR, a.sources.ConfigMaps, false},
+		{hpaGVR, a.sources.HPAs, false},
+		{pdbGVR, a.sources.PDBs, false},
+		{netpolGVR, a.sources.NetworkPolicies, false},
+		{ingressGVR, a.sources.Ingresses, false},
+		{servicesGVR, a.sources.Services, false},
 	}
 }
 
@@ -343,12 +367,20 @@ func (a *aggregate) gapSources() []struct {
 // seen) are asked about one by one, ProbeWorkers at a time; one object is
 // enough to tell, so each read stops at it, and a refused or failed one marks
 // the namespace. Nothing is asked when every read was whole.
+//
+// The five edit kinds' gaps say whether a row's changes are whole, which only
+// the column draws: they are asked about in the column's aggregate alone,
+// which the page at its default window shares. Any other asks only about the
+// Services where a kept Ingress sends to some, whose workloads need them; a
+// namespace not asked about is left out.
 func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns string, rsList []*replicaSet) error {
 	a.gaps = map[string]gap{}
 	var narrowed []schema.GroupVersionResource
 	for _, s := range a.gapSources() {
 		switch {
-		case s.section.State != StateRead || s.cut:
+		case s.section.State != StateRead || s.cut, ns != "" && !s.section.Complete:
+			// A read of one namespace that came back short was cut, not
+			// narrowed: it left that namespace out.
 			a.gaps[s.gvr.Resource] = gap{all: true}
 		case ns == "" && !s.section.Complete:
 			narrowed = append(narrowed, s.gvr)
@@ -369,6 +401,9 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 			seen[g.Namespace] = true
 		}
 	}
+	for n := range a.editNamespaces {
+		seen[n] = true
+	}
 	names := make([]string, 0, len(seen))
 	for n := range seen {
 		names = append(names, n)
@@ -385,8 +420,18 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		fatal error
 		slots = make(chan struct{}, ProbeWorkers)
 	)
+	// asked is, for a source asked about in some namespaces only, those.
+	asked := func(gvr schema.GroupVersionResource) map[string]bool {
+		if a.forColumn() || !isEditKind(gvr) {
+			return nil
+		}
+		if gvr != servicesGVR {
+			return map[string]bool{}
+		}
+		return a.ingressNamespaces
+	}
 	for _, gvr := range narrowed {
-		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}}
+		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}, asked: asked(gvr)}
 	}
 	mark := func(j job) {
 		mu.Lock()
@@ -394,7 +439,11 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		mu.Unlock()
 	}
 	for _, gvr := range narrowed {
+		only := a.gaps[gvr.Resource].asked
 		for _, n := range names {
+			if only != nil && !only[n] {
+				continue
+			}
 			j := job{gvr, n}
 			slots <- struct{}{}
 			wg.Add(1)
@@ -425,4 +474,14 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		fatal = r.Context().Err()
 	}
 	return fatal
+}
+
+// isEditKind is whether gvr is one of the five edit kinds.
+func isEditKind(gvr schema.GroupVersionResource) bool {
+	for _, k := range editKinds {
+		if k.gvr == gvr {
+			return true
+		}
+	}
+	return false
 }

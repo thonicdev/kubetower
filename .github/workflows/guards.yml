@@ -1,5 +1,5 @@
 # The organization's rules, checked by a machine: no machine attribution in
-# the history (R1), Conventional Commits on the messages and the title (R2),
+# the history, Conventional Commits on the messages and the title,
 # and nothing published that names what a reader cannot open (public-*). This
 # is a PRODUCT repository and is exempt from none of them.
 name: guards
@@ -7,13 +7,14 @@ name: guards
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
-  # R6 requires every change to reach main through a pull request, and this
-  # plan cannot enforce that: branch protection answers 403 here. So R6 is
+  # Every change reaches main through a pull request, and this plan cannot
+  # enforce that: branch protection answers 403 here. So the pull request is
   # discipline, and a direct push would otherwise arrive with no check at all -
   # which is the one case where an unenforced rule looks enforced. It runs
-  # after the commit rather than before it; that is what the gap costs.
+  # after the commit rather than before it; that is what the gap costs. A
+  # release branch takes changes the same way, and is checked the same way.
   push:
-    branches: [main]
+    branches: [main, 'release-*']
 
 # A pull request's newer push cancels its older run; anything else is grouped
 # by commit and never canceled (ci.yml says why). The same lines in every
@@ -69,12 +70,12 @@ jobs:
         run: |
           if git log --format='%B' "$FROM..HEAD" \
              | grep -inE 'co-authored-by:.*(claude|anthropic)|generated with .*claude'; then
-            echo "::error::R1 - machine attribution in a commit message"
+            echo "::error::machine attribution in a commit message"
             exit 1
           fi
           echo "no machine attribution in any commit message"
 
-      # R1's third clause: no non-human commit author. Refused by name rather
+      # No non-human commit author. Refused by name rather
       # than by a "looks like a bot" rule, because renovate[bot] and
       # dependabot[bot] are wanted here and a rule broad enough to catch an
       # assistant catches them too. What it cannot name, it prints - a human
@@ -82,7 +83,7 @@ jobs:
       #
       # **No fixed path under /tmp.** The list was `tee /tmp/who`, and a runner
       # sharing its host with another user found that user's /tmp/who there:
-      # "tee: /tmp/who: Permission non accordée" failed R1 once. It
+      # "tee: /tmp/who: Permission non accordée" failed this check once. It
       # is kept in a variable, and pipefail makes a failed `git log` fail the
       # step rather than read as nobody.
       - name: Refuse a machine as author or committer, and report every identity
@@ -94,7 +95,7 @@ jobs:
           who=$(git log --format='%an <%ae>%n%cn <%ce>' "$FROM..HEAD" | sort -u)
           printf '%s\n' "$who"
           if printf '%s\n' "$who" | grep -inE '(claude|anthropic)'; then
-            echo "::error::R1 - a machine is named as author or committer"
+            echo "::error::a machine is named as author or committer"
             exit 1
           fi
 

@@ -6,6 +6,13 @@
 #   bash test/public-check.sh commits <range>   every commit message in a git range
 #   bash test/public-check.sh message <label>   the text on stdin - a pull
 #                                               request's title and description
+#   bash test/public-check.sh comment <label>   the text on stdin - a comment
+#                                               about to be posted on an issue
+#                                               or a pull request
+#   bash test/public-check.sh labels [repo]...  every label's name and
+#                                               description, of each owner/repo
+#                                               given or else of each public
+#                                               repository of this one's owner
 #   bash test/public-check.sh --self-test       prove every scan can fail, then stop
 #
 # What it refuses: the names of the organization's private repositories and
@@ -25,6 +32,12 @@
 # the contract itself. And the server-mode threat model is a public document of
 # this tree, so its name is an ordinary link; if that document ever moves out,
 # its name goes back into the list below and into the self-test's.
+#
+# Every scan also refuses the organization's working rules cited by number
+# (`R` and 1 to 6, in capitals), which nobody outside can read - in the tree
+# everywhere but the value of a CI job's `name:` in a workflow's YAML, where
+# the jobs are named after them. A comment also refuses the word `agent` for whoever did
+# the work: a comment is a person's, and says what was done, not what did it.
 #
 # One allowance, in messages only: a line that does nothing but close an issue
 # on the private documentation repository - `Closes <that repository>#58`,
@@ -76,6 +89,51 @@ ids='\b(D|O|FX)-[0-9]+\b'
 # Case-sensitive: `r-2` or `c1.2` in lower case is ordinary text far more often.
 review='\b(R-[0-9]+|C[0-9]+\.[0-9]+)\b|\(#[0-9]+, C[0-9]+\)'
 extra="${PUBLIC_CHECK_EXTRA:-}"
+# The working rules by number (case-sensitive), in the shapes a citation takes.
+# A bare `R2` is ordinary far more often - a storage bucket, an instance family,
+# a certificate authority's `CN=R3`, a resistor - so only these. One shape per
+# entry, so the self-test can plant each on its own.
+r='R[1-6]'
+rule_alts=(
+  "\\($r\\b"                                # (Rn
+  "\\b$r ?§"                                  # Rn §5
+  "\\b$r:"                                    # Rn: the merge
+  "\\b$r('|’)s\\b"                          # Rn's gate
+  "\\b$r(, | and | or | to |/|-|–|—)$r\\b"  # Rn and Rm, Rn/Rm, Rn-Rm
+  "\\b$r (-|–|—) "                            # Rn - attribution
+  "\\b(as|under|per|see|by|violates|breaks|breaking|according to|cf\\.) $r\\b"
+  "\\b[Rr]ules? $r\\b"                        # rule Rn, per rule Rn
+  "\\b$r (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies)\\b"
+  "\\b$r \\(([Aa]ttribution|[Cc]ommits|[Ss]essions|[Ii]ssues|[Ww]ork items|[Dd]one|[Bb]ranches)\\)"
+)
+rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
+# The tree's one exception: a CI job's `name:` line in a workflow, where the
+# jobs are named after the rules they check. A job's keys sit at exactly four
+# spaces in these workflows; a step's, a `with:`'s or a script's lines sit
+# deeper. Only the value is passed over: a ` #` comment after it is scanned.
+job_name='^    name:([^ ]| +[^ #])*'
+# Who did the work, in comments only: an agent named as one - `the agent`,
+# `Thomas's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
+# `Agents` opening a sentence - not a product's agent (`the Datadog agent`),
+# `agent-based`, `monitoring agents` or the `User-Agent` header.
+b='(^|[^-[:alnum:]])'
+end='([^-[:alnum:]]|$)'
+doer_alts=(
+  "$b(an?|the|my|our|this|that|each|one|another) agents?$end"
+  "[[:alnum:]]('|’)s agents?$end"
+  "${b}by-agent$end"
+  "$b(ai|coding) agents?$end"
+  "${b}agents?-(written|authored|made|generated|produced|opened|created|assisted)$end"
+  "(^[[:space:]>*-]*|[.!?:][[:space:]]+)agents$end"
+)
+doer=$(IFS='|'; printf '%s' "${doer_alts[*]}")
+# A daemon is restarted, stopped or installed; a doer is not. Taken out of a
+# comment before the doer is looked for: `restart the agent` on a node is a
+# monitoring agent's.
+daemon="\\b(re)?(start|stop|load|install|deploy|upgrade|kill|run|enable|disable|configure)(s|ed|ped|ing|ping)?[[:space:]]+(the|that|this|each|an?|one|another|our|my)[[:space:]]+agents?\\b"
+# Set by the scan: `rules` for the tree, `rules` for messages and labels,
+# `rules doer` for comments; `jobs` lets the tree pass a CI job's name.
+strict=''
 
 # The allowed Closes line, lower case because it is compared lower-cased.
 docs_repo="${words%% *}"; docs_repo="${docs_repo//:/-}"
@@ -97,10 +155,19 @@ match() {
   local label=$1 allow=${2:-} input found=1 rc
   input=$(cat) || return 2
   [ "$allow" = closes ] && input=$(printf '%s\n' "$input" | allow_closes)
-  for spec in "i:$names" "i:$ids" "s:$review" ${extra:+"s:$extra"}; do
-    local flags=-nE
-    [ "${spec%%:*}" = i ] && flags=-niE
-    printf '%s\n' "$input" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
+  local specs=("i:$names" "i:$ids" "s:$review")
+  [ -n "$extra" ] && specs+=("s:$extra")
+  [[ " $strict " == *" rules "* ]] && specs+=("r:$rules")
+  [[ " $strict " == *" doer "* ]] && specs+=("d:$doer")
+  for spec in "${specs[@]}"; do
+    local flags=-nE text=$input
+    case ${spec%%:*} in
+      i) flags=-niE ;;
+      # A CI job's name, in a workflow only, may carry its rule's number.
+      r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
+      d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig") ;;
+    esac
+    printf '%s\n' "$text" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
     rc=${PIPESTATUS[1]}
     case $rc in
       0) found=0 ;;
@@ -196,7 +263,10 @@ tree() {
       [ "${rc[1]}" -eq 0 ] && hit=1
       continue
     fi
-    match "$f" < "$f"
+    case $f in
+      .github/workflows/*.yml|.github/workflows/*.yaml) strict="$strict jobs" match "$f" < "$f" ;;
+      *) match "$f" < "$f" ;;
+    esac
     rc=$?
     [ $rc -eq 2 ] && return 2
     [ $rc -eq 0 ] && hit=1
@@ -226,8 +296,42 @@ commits() {
   return $hit
 }
 
+# Every label's name and description, of each repository given, or else of
+# each public repository of the current one's owner: a label is shown to
+# anyone who opens an issue or a pull request.
+labels() {
+  local repos=("$@") repo owner listed rows hit=0 rc n=0
+  if [ ${#repos[@]} -eq 0 ]; then
+    owner=$(gh repo view --json owner --jq .owner.login) || { echo "gh repo view failed" >&2; return 2; }
+    # Into a variable first: a process substitution would hide gh's failure.
+    listed=$(gh repo list "$owner" --visibility public --limit 1000 \
+      --json nameWithOwner --jq '.[].nameWithOwner') || { echo "gh repo list $owner failed" >&2; return 2; }
+    [ -n "$listed" ] && mapfile -t repos <<< "$listed"
+    if [ ${#repos[@]} -eq 0 ]; then
+      echo "no public repository of $owner listed - nothing was scanned" >&2
+      return 2
+    fi
+  fi
+  for repo in "${repos[@]}"; do
+    rows=$(gh label list -R "$repo" --limit 1000 --json name,description \
+      --jq '.[] | .name + "\t" + .description') || { echo "gh label list -R $repo failed" >&2; return 2; }
+    # A repository always has labels: none is a read that saw nothing.
+    if [ -z "$rows" ]; then
+      echo "no labels listed on $repo - nothing was scanned" >&2
+      return 2
+    fi
+    printf '%s\n' "$rows" | match "labels of $repo"
+    rc=${PIPESTATUS[1]}
+    [ $rc -eq 2 ] && return 2
+    [ $rc -eq 0 ] && hit=1
+    n=$((n + $(printf '%s\n' "$rows" | wc -l)))
+  done
+  echo "scanned $n labels of ${#repos[@]} repositories: ${repos[*]}" >&2
+  return $hit
+}
+
 message() {
-  local label=$1 text rc
+  local label=$1 allow=${2:-closes} text rc
   text=$(cat) || return 2
   # A title is never empty, so an empty message is a message that did not
   # arrive - an unset variable, a wrong event field - not a clean one.
@@ -235,7 +339,7 @@ message() {
     echo "the $label is empty - nothing was scanned" >&2
     return 2
   fi
-  printf '%s\n' "$text" | match "$label" closes
+  printf '%s\n' "$text" | match "$label" "$allow"
   rc=${PIPESTATUS[1]}
   [ $rc -eq 2 ] && return 2
   echo "scanned the $label, $(printf '%s\n' "$text" | wc -l | tr -d ' ') lines" >&2
@@ -313,6 +417,90 @@ self_test() {
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
     n=$((n + 1))
   done
+  # The working rules by number, and who did the work. Each shape of
+  # `rule_alts` and `doer_alts`, and each word of a shape, is planted on its
+  # own: every plant is caught, and by exactly one entry, so removing any
+  # alternative leaves at least one plant uncaught. The plants are written out
+  # here rather than built from the patterns, which would follow a removal.
+  local R=R p
+  local rule_plants=("(${R}1)" "${R}5 §5" "${R}5§5" "${R}6: the merge" "${R}4's gate" "${R}4’s gate"
+    "${R}1, ${R}2" "${R}1 and ${R}2" "${R}1 or ${R}2" "${R}1 to ${R}6" "${R}1/${R}2" "${R}1-${R}6"
+    "${R}1–${R}6" "${R}1—${R}6" "${R}1 - attribution" "${R}1 – attribution" "${R}1 — attribution"
+    "rule ${R}6" "Rule ${R}6" "rules ${R}1 and more" "per rule ${R}6")
+  for p in as under per see by violates breaks breaking "according to" cf.; do
+    rule_plants+=("$p ${R}6")
+  done
+  for p in forbids requires says asks states allows permits prohibits mandates demands wants binds \
+           governs applies; do
+    rule_plants+=("${R}1 $p it")
+  done
+  for p in attribution commits sessions issues "work items" "done" branches; do
+    rule_plants+=("${R}1 ($p)" "${R}1 (${p^})")
+  done
+  local doer_plants=("Thomas's agent took it" "Thomas’s agent took it" "labelled by-agent"
+    "written by AI agents" "a coding agent wrote it" "Agents opened it." "Done. Agents opened it."
+    "- Agents opened it")
+  for p in an a the my our this that each one another; do
+    doer_plants+=("$p agent took it")
+  done
+  for p in written authored made generated produced opened created assisted; do
+    doer_plants+=("agent-$p" "agents-$p")
+  done
+  local alt hits
+  for planted in "${rule_plants[@]}"; do
+    printf '%s\n' "$planted" | strict='rules' match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a message" >&2; return 2; }
+    hits=0
+    for alt in "${rule_alts[@]}"; do
+      printf '%s\n' "$planted" | grep -qE -e "$alt" && hits=$((hits + 1))
+    done
+    [ $hits -eq 1 ] || { echo "self-test: '$planted' is caught by $hits citation shapes, not one" >&2; return 2; }
+    n=$((n + 1))
+  done
+  for planted in "${doer_plants[@]}"; do
+    printf '%s\n' "$planted" | strict='rules doer' match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught in a comment" >&2; return 2; }
+    printf '%s\n' "$planted" | strict='rules' match planted > /dev/null
+    [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in a message" >&2; return 2; }
+    hits=0
+    for alt in "${doer_alts[@]}"; do
+      printf '%s\n' "$planted" | grep -qiE -e "$alt" && hits=$((hits + 1))
+    done
+    [ $hits -eq 1 ] || { echo "self-test: '$planted' is caught by $hits author shapes, not one" >&2; return 2; }
+    n=$((n + 1))
+  done
+  printf '%s\n' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' 'Issuer: "CN=R3"' \
+    'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
+    | strict='rules' match planted > /dev/null
+  [ $? -eq 1 ] || { echo "self-test: a bare R-number that cites nothing was caught" >&2; return 2; }
+  printf '%s\n' 'the User-Agent header' 'the Datadog agent' 'an agent-based collector' 'monitoring agents' \
+    'restart the agent on node-a' 'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
+    'Looks good: monitoring agents report in.' \
+    | strict='rules doer' match planted > /dev/null
+  [ $? -eq 1 ] || { echo "self-test: an ordinary agent was caught in a comment" >&2; return 2; }
+  # And each mode carries the patterns it should, end to end: a rule number
+  # fails a message, a commit and a comment (the tree: below); the agent fails
+  # a comment and passes a message.
+  local cite="as R$((3 + 3)) says"
+  printf 'feat: x\n\n%s\n' "$cite" | bash "$self" message "planted description" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a rule number passed a message" >&2; return 2; }
+  printf '%s\n' "$cite" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a rule number passed a comment" >&2; return 2; }
+  printf 'taken by the %s\n' "agent" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: the agent passed a comment" >&2; return 2; }
+  printf 'feat: x\n\ntaken by the %s\n' "agent" | bash "$self" message "planted description" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: the agent failed a message" >&2; return 2; }
+  # A comment gets no Closes allowance, and an empty one is not clean.
+  printf 'Closes thonicdev/%s#58\n' "$docs" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a Closes line passed a comment" >&2; return 2; }
+  printf 'Looks good: the test covers both paths.\n' | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: an ordinary comment was refused" >&2; return 2; }
+  printf 'Restart the agent on node-a after the upgrade.\n' | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: a monitoring agent's restart was refused in a comment" >&2; return 2; }
+  printf '' | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 2 ] || { echo "self-test: an empty comment read as clean" >&2; return 2; }
+  n=$((n + 1))
+
   # And the things that look close and are ordinary.
   local ordinary=('sha-256' 'ISO-8601' 'a D-day' 'kubetower-helm-charts#2' 'FX rates'
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
@@ -368,6 +556,12 @@ self_test() {
   ( cd "$tmp" && bash "$self" commits HEAD~3..HEAD ) > /dev/null 2>&1
   rc=$?
   [ $rc -eq 1 ] || { echo "self-test: a planted commit message passed ($rc)" >&2; rm -rf "$tmp"; return 2; }
+  # A rule number cited in a commit message fails the commits scan.
+  ( cd "$tmp" && git commit -q --allow-empty -m "fix: a change" -m "as R$((3 + 3)) says" ) \
+    || { rm -rf "$tmp"; return 2; }
+  ( cd "$tmp" && bash "$self" commits HEAD~1..HEAD ) > /dev/null 2>&1
+  rc=$?
+  [ $rc -eq 1 ] || { echo "self-test: a rule number passed a commit message ($rc)" >&2; rm -rf "$tmp"; return 2; }
   # A file named after a private repository, with nothing wrong inside it.
   ( cd "$tmp" && printf 'clean\n' > "${docs}-notes.md" && git add "${docs}-notes.md" ) \
     || { rm -rf "$tmp"; return 2; }
@@ -382,6 +576,69 @@ self_test() {
   rc=$?
   [ $rc -eq 1 ] || { echo "self-test: a planted file passed ($rc)" >&2; rm -rf "$tmp"; return 2; }
   ( cd "$tmp" && git rm -q --cached b.txt && rm b.txt ) || { rm -rf "$tmp"; return 2; }
+  # The tree refuses a rule number cited anywhere - a code comment, a step of
+  # a workflow, a YAML file outside the workflows - except in the value of a
+  # CI job's `name:` key, at a job's four spaces, in a workflow's YAML.
+  local job="    name: ${R}1 - attribution" lines
+  local passes=(".github/workflows/g.yml:jobs:~  guard:~$job~    runs-on: x"
+    ".github/workflows/g.yaml:jobs:~  guard:~$job # the attribution guard")
+  local refused=(".github/workflows/g.yml:      - run: echo '${R}1 - attribution'"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - uses: x~        with:~          name: ${R}1 - attribution"
+    ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - run: |-~          name: ${R}1 - attribution"
+    ".github/workflows/README.md:$job"
+    ".github/workflows/g.yml:jobs:~  guard:~    name: guard # as ${R}6 says"
+    "ci/g.yml:$job" "main.go:// as ${R}6 says, the branch is reviewed")
+  for planted in "${passes[@]/#/0:}" "${refused[@]/#/1:}"; do
+    # want:file:lines, the lines joined by `~`.
+    lines=${planted#*:}; lines=${lines#*:}
+    local want=${planted%%:*} file=${planted#*:}; file=${file%%:*}
+    ( cd "$tmp" && mkdir -p "$(dirname "$file")" && printf '%s\n' "${lines//\~/$'\n'}" > "$file" \
+      && git add "$file" ) || { rm -rf "$tmp"; return 2; }
+    ( cd "$tmp" && bash "$self" tree ) > /dev/null 2>&1
+    rc=$?
+    [ $rc -eq "$want" ] || { echo "self-test: '$lines' in $file answered $rc, not $want" >&2; rm -rf "$tmp"; return 2; }
+    ( cd "$tmp" && git rm -q -f "$file" ) || { rm -rf "$tmp"; return 2; }
+    n=$((n + 1))
+  done
+  # Labels, through a stand-in for gh that lists the planted ones: a clean
+  # list passes, a description or a name citing a rule or a private name
+  # fails, and a repository with no labels is a read that saw nothing. With
+  # PLANTED_GH_FAIL=label or repo, that list prints a clean answer and then
+  # fails, as gh does midway: a failed list is no scan.
+  # shellcheck disable=SC2016 # the stand-in's own variables, expanded when it runs
+  if ! { mkdir "$tmp/bin" \
+    && printf '%s\n' '#!/usr/bin/env bash' 'case "$1 $2" in' \
+      '  "label list") [ "${PLANTED_GH_FAIL:-}" = label ] && { printf "bug\tclean\n"; exit 1; }; cat "$PLANTED_LABELS" ;;' \
+      '  "repo view") echo example ;;' \
+      '  "repo list") echo example/planted; [ "${PLANTED_GH_FAIL:-}" = repo ] && exit 1; exit 0 ;;' \
+      '  *) exit 1 ;;' 'esac' > "$tmp/bin/gh" \
+    && chmod +x "$tmp/bin/gh"; }; then
+    rm -rf "$tmp"; return 2
+  fi
+  local tab=$'\t' labels_rc
+  for planted in "0:bug${tab}Something is not working" "1:validated${tab}Qualified as ${R}4 says" \
+                 "1:hold${tab}Not merged; see $docs" "1:${R}6's gate${tab}" "2:"; do
+    printf '%s\n' "${planted#*:}" | sed '/^$/d' > "$tmp/labels"
+    PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" bash "$self" labels example/planted > /dev/null 2>&1
+    labels_rc=$?
+    [ $labels_rc -eq "${planted%%:*}" ] \
+      || { echo "self-test: labels '${planted#*:}' answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
+    n=$((n + 1))
+  done
+  printf 'bug\tclean\n' > "$tmp/labels"
+  for planted in "label:example/planted" "repo:"; do
+    # shellcheck disable=SC2086 # empty: the public repositories are listed
+    PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" bash "$self" labels ${planted#*:} > /dev/null 2>&1
+    labels_rc=$?
+    [ $labels_rc -eq 0 ] || { echo "self-test: clean labels ($planted) answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
+    # shellcheck disable=SC2086 # empty: the public repositories are listed
+    PATH="$tmp/bin:$PATH" PLANTED_LABELS="$tmp/labels" PLANTED_GH_FAIL="${planted%%:*}" \
+      bash "$self" labels ${planted#*:} > /dev/null 2>&1
+    labels_rc=$?
+    [ $labels_rc -eq 2 ] || { echo "self-test: a failing gh ${planted%%:*} list answered $labels_rc" >&2; rm -rf "$tmp"; return 2; }
+    n=$((n + 1))
+  done
   # A binary file is read by its words, not its bytes: an identifier the
   # compressed data of a PNG spells by chance passes, the same identifier in a
   # text file fails, and a PNG saying a private name in a text chunk fails, as
@@ -406,22 +663,31 @@ self_test() {
     n=$((n + 1))
   done
   rm -rf "$tmp"
-  echo "ok    self-test - $n planted references caught, ${#ordinary[@]} ordinary lines and two"
-  echo "      Closes lines passed, and a planted commit message, file name, file and"
-  echo "      PNG text chunk each failed a real scan while a squash closing an issue"
-  echo "      and an identifier spelt by a PNG's compressed bytes did not"
+  echo "ok    self-test - $n planted references caught, each citation and author shape"
+  echo "      on its own, ${#ordinary[@]} ordinary lines and two Closes lines passed, and a"
+  echo "      planted commit message, file name, file, rule citation, label and PNG text"
+  echo "      chunk each failed a real scan while a squash closing an issue, a CI job"
+  echo "      named after its rule and an identifier spelt by a PNG's bytes did not"
 }
 
 case "${1:-}" in
   --self-test) self_test; exit $? ;;
-  tree) tree; rc=$? ;;
+  tree) strict='rules'; tree; rc=$? ;;
+  labels) shift; strict='rules'; labels "$@"; rc=$? ;;
   commits)
     [ -n "${2:-}" ] || { echo "usage: $0 commits <range>" >&2; exit 2; }
+    strict='rules'
     commits "$2"; rc=$? ;;
   message)
     [ -n "${2:-}" ] || { echo "usage: $0 message <label> < text" >&2; exit 2; }
+    strict='rules'
     message "$2"; rc=$? ;;
-  *) echo "usage: $0 tree | commits <range> | message <label> | --self-test" >&2; exit 2 ;;
+  comment)
+    # A comment gets no Closes allowance: closing is the pull request's.
+    [ -n "${2:-}" ] || { echo "usage: $0 comment <label> < text" >&2; exit 2; }
+    strict='rules doer'
+    message "$2" none; rc=$? ;;
+  *) echo "usage: $0 tree | commits <range> | message <label> | comment <label> | labels [owner/repo]... | --self-test" >&2; exit 2 ;;
 esac
 
 case $rc in

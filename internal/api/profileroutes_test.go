@@ -178,8 +178,7 @@ func apiForProfile(inCluster bool) *API {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Channels: allChannels(), Probe: fakeProbe{},
-		InCluster:   inCluster,
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		InCluster: inCluster,
 	})
 }
 
@@ -205,7 +204,6 @@ func TestTheNodeShellPreviewAndSettingFollowTheChannel(t *testing.T) {
 			Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 			Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 			Acts: fakeActs{}, Dock: fakeDock{}, Channels: channels, Probe: fakeProbe{},
-			AllowOrigin: func(*http.Request, string) bool { return true },
 		})
 		want := name == "offered"
 		for _, address := range addresses {
@@ -257,7 +255,6 @@ func TestNoSettingsWriteWhereTheStateDoesNotPersist(t *testing.T) {
 			Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 			Acts: fakeActs{}, Dock: fakeDock{}, Channels: allChannels(), Probe: fakeProbe{},
 			StateEphemeral: ephemeral,
-			AllowOrigin:    func(*http.Request, string) bool { return true },
 		})
 		for _, address := range writes {
 			_, pattern := a.mux.Handler(httptest.NewRequest(address.method, address.path, nil))

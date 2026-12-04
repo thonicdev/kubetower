@@ -1,6 +1,7 @@
-import { fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PLAN_LIFE_MS } from '../../components/PlanDialog';
 import { rememberNoShell } from '../../debug/noShellMemory';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { resetLiveHandles } from '../../live/handles';
@@ -14,9 +15,12 @@ import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
 
 /** Every socket the pane opened, by its address. */
 const sockets: string[] = [];
+/** Every debug preview asked for, by its body. */
+const previews: unknown[] = [];
 
 beforeEach(() => {
   sockets.length = 0;
+  previews.length = 0;
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     media: '',
@@ -95,7 +99,25 @@ function podPage(containers: unknown[], extra: Record<string, unknown> = { debug
   };
 }
 
-function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities()): void {
+const PREVIEW = '/api/c/prod/debug/preview';
+
+function plan(expiresAt = '2999-01-01T00:00:00Z'): StubRoutes[string] {
+  return {
+    body: {
+      token: 'plan-debug-1',
+      expiresAt,
+      channel: '/api/c/prod/ws/debug',
+      sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
+      facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
+    },
+  };
+}
+
+function stub(
+  page: StubRoutes[string],
+  able: StubRoutes[string] = capabilities(),
+  preview: StubRoutes[string] = plan(),
+): void {
   stubFetch({
     '/api/session': {
       body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' },
@@ -104,7 +126,25 @@ function stub(page: StubRoutes[string], able: StubRoutes[string] = capabilities(
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
     '/api/capabilities': able,
     [POD]: page,
+    [PREVIEW]: preview,
   });
+  const stubbed = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+    if (init?.method === 'POST' && path.startsWith(PREVIEW)) previews.push(JSON.parse(String(init.body)));
+    return stubbed(input, init);
+  });
+}
+
+/** Start asks for a plan and opens nothing; the dialog's Apply opens the tab. */
+async function agree(): Promise<void> {
+  await waitFor(() => {
+    expect(document.body.textContent).toContain('Add a debug container to api-0?');
+  });
+  expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+  const apply = [...document.querySelectorAll('button')].find((one) => one.textContent?.trim() === 'Apply');
+  if (apply === undefined) throw new Error('no Apply in the dialog');
+  fireEvent.click(apply);
 }
 
 function terminals(): HTMLElement {
@@ -212,14 +252,11 @@ describe('the Debug control beside Shell', () => {
     expect(form().textContent).toContain('stays in pod');
 
     press(form(), 'Start');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'busybox:1.36', target: 'api' }]);
     const url = await debugSocket();
     expect(url.pathname).toBe('/api/c/prod/ws/debug');
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      namespace: 'pay',
-      pod: 'api-0',
-      image: 'busybox:1.36',
-      target: 'api',
-    });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-1' });
     await waitFor(() => {
       expect(document.querySelector('#dock [role="tab"]')?.textContent).toContain('debug · api-0 · busybox');
     });
@@ -251,9 +288,10 @@ describe('the Shell menu', () => {
     press(form(), 'netshoot');
     press(form(), 'none');
     press(form(), 'Start');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'nicolaka/netshoot:v0.13' }]);
     const url = await debugSocket();
-    expect(url.searchParams.get('image')).toBe('nicolaka/netshoot:v0.13');
-    expect(url.searchParams.has('target')).toBe(false);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ token: 'plan-debug-1' });
   });
 
   it('takes a free reference under Other, and refuses one with a space', async () => {
@@ -275,9 +313,9 @@ describe('the Shell menu', () => {
     expect(start?.disabled).toBe(false);
     press(form(), 'envoy');
     press(form(), 'Start');
-    const url = await debugSocket();
-    expect(url.searchParams.get('image')).toBe('alpine:3.20');
-    expect(url.searchParams.get('target')).toBe('envoy');
+    await agree();
+    expect(previews).toEqual([{ namespace: 'pay', pod: 'api-0', image: 'alpine:3.20', target: 'envoy' }]);
+    await debugSocket();
   });
 });
 
@@ -333,5 +371,82 @@ describe('the page decides whether Debug is offered', () => {
     });
     expect(document.querySelector('button[data-debug-entry]')).toBeNull();
     expect(document.querySelector('button[aria-label="Shell menu"]')).toBeNull();
+  });
+});
+
+describe('the plan a Start asks for', () => {
+  /** Opens the debug form on the container with no shell, and presses Start. */
+  async function start(): Promise<void> {
+    await ready();
+    await waitFor(() => {
+      expect(debugButton()).not.toBeNull();
+    });
+    fireEvent.click(debugButton() as HTMLButtonElement);
+    press(form(), 'Start');
+  }
+
+  function dialogButton(name: string): HTMLButtonElement | undefined {
+    return [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (one) => one.textContent?.trim() === name,
+    );
+  }
+
+  it('asks again on a second Start after a refused preview', async () => {
+    stub(podPage([DISTROLESS]), capabilities(), {
+      status: 403,
+      contentType: 'application/problem+json',
+      body: { status: 403, title: 'Forbidden', code: 'verb_denied', detail: 'not allowed to add a debug container' },
+    });
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(previews).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('not allowed to add a debug container');
+    });
+    // The form closed with the Start; open it again and press Start once more.
+    if (document.querySelector('[data-debug-form]') === null) fireEvent.click(debugButton() as HTMLButtonElement);
+    press(form(), 'Start');
+    await waitFor(() => {
+      expect(previews).toHaveLength(2);
+    });
+  });
+
+  it('opens no socket on Cancel', async () => {
+    stub(podPage([DISTROLESS]));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(dialogButton('Cancel')).toBeDefined();
+    });
+    fireEvent.click(dialogButton('Cancel') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+    expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+  });
+
+  it('asks for a fresh plan, and opens no tab, once the plan has expired', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stub(podPage([DISTROLESS]));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await waitFor(() => {
+      expect(dialogButton('Apply')).toBeDefined();
+    });
+    act(() => {
+      vi.advanceTimersByTime(PLAN_LIFE_MS);
+    });
+    await waitFor(() => {
+      expect(dialogButton('Ask again')).toBeDefined();
+    });
+    expect(dialogButton('Apply')).toBeUndefined();
+    fireEvent.click(dialogButton('Ask again') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(previews).toHaveLength(2);
+    });
+    expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
+    vi.useRealTimers();
   });
 });

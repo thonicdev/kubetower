@@ -555,6 +555,24 @@ export function debugAnswers(after: boolean, withShell = false): Readonly<Record
       debug: { permitted: true },
     },
   };
+  // Start's plan, as `POST .../debug/preview` words it.
+  answers[`/api/c/${CLUSTER}/debug/preview`] = {
+    token: 'plan-debug-measure',
+    expiresAt: '2999-01-01T00:00:00Z',
+    channel: `/api/c/${CLUSTER}/ws/debug`,
+    sentence: `Adds a debug container running busybox:1.36 to pod ${namespace}/${name}.`,
+    facts: {
+      verb: 'debug',
+      count: 1,
+      destructive: true,
+      irreversible: true,
+      button: `Add to ${name}`,
+      headline: `Adds a debug container running busybox:1.36 to pod ${namespace}/${name}.`,
+      targets: [{ kind: 'pods', namespace, name, note: 'an ephemeral container running busybox:1.36, seeing the processes of api' }],
+      warnings: ['an ephemeral container cannot be removed: it stays in the pod until the pod is deleted'],
+      confirmation: { kind: 'acknowledge' },
+    },
+  };
   return answers;
 }
 

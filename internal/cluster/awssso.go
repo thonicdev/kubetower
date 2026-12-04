@@ -184,19 +184,31 @@ const liveMarkerPrefix = ".live-"
 // removes its own within a syscall, so one left over is from a killed process.
 const staleProbeAge = time.Hour
 
-// SweepAWSHomes removes the per-context AWS homes under the temporary
-// directory that nothing has touched for a week, and leftover symlink probes,
-// unless another console is running. It returns how many it removed. Called
-// once at start-up, before any client is built.
+// SweepAWSHomes removes the per-context AWS homes under their base
+// (awsHomeBase) that nothing has touched for a week, and leftover symlink
+// probes, unless another console is running. It returns how many it removed.
+// Called once at start-up, before any client is built.
+//
+// A base that fails its check (checkPrivateDir) is neither swept nor marked:
+// the error says why, and separate refuses it too.
 func SweepAWSHomes() (int, error) {
-	return sweepAWSHomes(filepath.Join(os.TempDir(), awsHomeDirName), time.Now(), os.Getpid(), processAlive)
+	return sweepAWSHomes(awsHomeBase(), time.Now(), os.Getpid(), processAlive)
 }
 
 func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (int, error) {
-	entries, err := os.ReadDir(base)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
+	return sweepAWSHomesAs(base, os.Getuid(), now, self, alive)
+}
+
+// sweepAWSHomesAs is sweepAWSHomes for the account uid, so a test can ask
+// about an owner it cannot create.
+func sweepAWSHomesAs(base string, uid int, now time.Time, self int, alive func(int) bool) (int, error) {
+	if err := checkPrivateDir(base, uid); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("the AWS homes' directory is refused, so it is not swept: %w", err)
 	}
+	entries, err := os.ReadDir(base)
 	if err != nil {
 		return 0, err
 	}
@@ -247,9 +259,17 @@ func sweepAWSHomes(base string, now time.Time, self int, alive func(int) bool) (
 	return removed, errors.Join(errs...)
 }
 
-// markLive writes this console's marker under base, which exists.
+// markLive writes this console's marker under base, which exists and was
+// checked. A marker already there under this pid, from this process or a dead
+// one whose pid was reused, is removed first (os.Remove takes a link, never
+// what it points at), and the new one is created exclusively, so the write
+// never follows a link planted in its place.
 func markLive(base string, self int) error {
-	return os.WriteFile(filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self)), nil, 0o600)
+	path := filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self))
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return createNoFollow(path, 0o600)
 }
 
 // processAlive is whether pid names a running process. In doubt, yes: a

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"go/ast"
 	"log"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/columns"
 	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/statefile"
 	"github.com/thonicdev/kubetower/internal/update"
@@ -203,4 +205,45 @@ func equalNames(got []string, want ...string) bool {
 		}
 	}
 	return true
+}
+
+// Under the server profile the columns file is not read: the web server keeps
+// the columns in memory there, so a file holding per-cluster layouts logs no
+// fold line. The desktop profile, over the same file, still says the fold.
+func TestTheServerProfileLogsNoColumnFold(t *testing.T) {
+	t.Setenv(extras.EnvExtras, "")
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	t.Setenv(statefile.EnvDir, state)
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := `{"widthsAreDeliberate":true,"clusters":{"prod":{"pods":{"hidden":["Node"]}}}}`
+	if err := os.WriteFile(filepath.Join(state, columns.FileName), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clusters, err := cluster.NewManager(writeContextKubeconfig(t, filepath.Join(dir, "kubeconfig"), "alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		inCluster bool
+		folds     bool
+	}{{inCluster: true, folds: false}, {inCluster: false, folds: true}} {
+		var said bytes.Buffer
+		prev, flags := log.Writer(), log.Flags()
+		log.SetOutput(&said)
+		log.SetFlags(0)
+		_, cols, _, _ := openPreferences(clusters, tc.inCluster)
+		log.SetOutput(prev)
+		log.SetFlags(flags)
+
+		if got := strings.Contains(said.String(), "pods@prod kept"); got != tc.folds {
+			t.Errorf("inCluster %v: a fold line logged %v, want %v. The log:\n%s", tc.inCluster, got, tc.folds, said.String())
+		}
+		if tc.inCluster && cols.Path() != "" {
+			t.Errorf("the server profile opened the columns file %s", cols.Path())
+		}
+	}
 }

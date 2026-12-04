@@ -32,7 +32,6 @@ func TestTheEditPanelsCarryEveryMemberTheContractDeclares(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	// Two clusters, because `editable: true` and `editableNote` cannot appear on
@@ -134,7 +133,6 @@ func TestAGuardedClusterIsToldWhichSettingRefusedTheWrite(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	for _, path := range []string{"/manifest", "/data"} {
@@ -196,14 +194,13 @@ func TestThePlanCarriesEveryMemberTheContractDeclares(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	body := strings.NewReader(`{"document":"kind: ConfigMap\n","resourceVersion":"310"}`)
 	request := httptest.NewRequest(http.MethodPost, "/api/c/prod/manifest/preview", body)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-KubeTower-Request", "1")
-	request.Header.Set("Origin", "http://localhost")
+	request.Header.Set("Origin", "http://example.com")
 
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, request)

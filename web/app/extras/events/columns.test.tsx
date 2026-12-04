@@ -39,7 +39,7 @@ function answer(kind: string, objects: ColumnAnswer['objects']): ColumnAnswer {
     kind,
     generatedAt: NOW,
     objects,
-    sources: { events: SECTION, replicasets: SECTION, pods: SECTION, configmaps: SECTION, nodes: SECTION },
+    sources: { events: SECTION, replicasets: SECTION, controllerrevisions: SECTION, pods: SECTION, configmaps: SECTION, nodes: SECTION },
     truncated: false,
     complete: true,
   };

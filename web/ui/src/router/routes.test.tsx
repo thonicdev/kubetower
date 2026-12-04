@@ -154,8 +154,9 @@ describe('the pages arrive as chunks of their own', () => {
     // on its cluster: it decides before any page is drawn, so it cannot wait
     // on a chunk either. `/health` is a redirect to `/`, and a redirect has
     // nothing to load. The third is the pages' own error boundary under the
-    // Shell (#202), which renders nothing of its own.
-    expect(eager).toEqual(['/login', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
+    // Shell (#202), which renders nothing of its own. `/w/c/:cluster` is where
+    // the extensions' windows are mounted: no element, nothing to load.
+    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -338,6 +339,17 @@ describe("an extension's routes stay under x/<key>", () => {
       { path, element: null },
     ]);
     expect(() => buildRoutes([extension])).toThrow(/extension "argocd".*must be "x\/argocd" or begin with "x\/argocd\/"/);
+  });
+
+  it('mounts a window alone under /w/c/:cluster, held to x/<key> as a route is', () => {
+    const page = { path: 'x/argocd/app', element: null };
+    const routes = buildRoutes([{ ...extensionWith([{ path: 'x/argocd', element: null }]), windows: [page] }]);
+    const windows = routes.find((r) => r.path === 'w/c/:cluster');
+    expect(windows?.children).toEqual([page]);
+    expect(windows?.element).toBeUndefined();
+    expect(() => buildRoutes([{ ...extensionWith([{ path: 'x/argocd', element: null }]), windows: [{ path: 'settings', element: null }] }])).toThrow(
+      /extension "argocd" declares a window at "settings"; an extension's windows must be "x\/argocd"/,
+    );
   });
 
   it('refuses a pathless route, whose children would land beside the core pages', () => {

@@ -15,8 +15,9 @@ import { PlanDialog } from '../../components/PlanDialog';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { btn } from '../../components/buttons';
 import { ImageRef } from '../../components/ImageRef';
-import { debugOn, debugRequest, debugTargets, probablyNoShell, type DebugChoice } from '../../debug/debug';
+import { debugOn, debugTargets, probablyNoShell, type DebugChoice } from '../../debug/debug';
 import { DebugForm } from '../../debug/DebugForm';
+import { useDebugStart } from '../../debug/useDebugStart';
 import { knownNoShell, useNoShellFacts } from '../../debug/noShellMemory';
 import { focusRing } from '../../focus';
 import { watching } from '../../hover';
@@ -162,6 +163,7 @@ export function Terminals({
   const giveThePaneTheWidth = (opened: boolean | undefined): void => {
     if (opened === true) shell?.closeDrawer();
   };
+  const debug = useDebugStart(giveThePaneTheWidth);
 
   const openExec = (container?: string, image?: string): void => {
     setPicking(false);
@@ -182,13 +184,13 @@ export function Terminals({
     giveThePaneTheWidth(opened);
   };
 
+  // Start previews; the dialog the plan draws opens the tab, and then the
+  // pane gets the width, as for every control on this row.
   const openDebug = (choice: DebugChoice): void => {
     setPicking(false);
     setDebugging(false);
     if (identity.namespace === undefined) return;
-    giveThePaneTheWidth(
-      dock?.openShell(debugRequest({ cluster: identity.cluster, namespace: identity.namespace, pod: identity.name }, choice)),
-    );
+    debug.start({ cluster: identity.cluster, namespace: identity.namespace, pod: identity.name }, choice);
   };
 
   const openNodeShell = (): void => {
@@ -660,6 +662,12 @@ export function Terminals({
           {failure}
         </span>
       )}
+      {debug.failure === null ? null : (
+        <span role="alert" className="text-xs text-bad">
+          {debug.failure}
+        </span>
+      )}
+      {debug.dialog}
 
       {held === undefined ? null : (
         <PlanDialog
@@ -669,6 +677,10 @@ export function Terminals({
           error={failure}
           onCancel={() => setHeld(undefined)}
           onApply={openNodeShell}
+          onRenew={() => {
+            setHeld(undefined);
+            review.mutate({ cluster: held.cluster, node: held.node });
+          }}
         />
       )}
     </div>

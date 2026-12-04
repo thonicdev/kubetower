@@ -21,13 +21,17 @@ func (r recordingToolWindows) OpenToolWindow(id, tool, path string, closeTunnel 
 	return r.err
 }
 
+func (r recordingToolWindows) OpenConsolePage(path string) error {
+	*r.calls = append(*r.calls, "page "+path)
+	return r.err
+}
+
 func toolWindowAPI(tools ToolWindows, inCluster, replicated bool) *API {
 	return New(Deps{
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 		ToolWindows: tools, InCluster: inCluster, Replicated: replicated,
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	})
 }
 
@@ -100,5 +104,49 @@ func TestAToolWindowRequestIsCheckedAndItsRefusalSaid(t *testing.T) {
 		if rec := send(refusing, true, "/api/forwards/fwd-1/window", `{"tool":"hubble"}`); rec.Code != c.want {
 			t.Errorf("%v: %d, want %d", c.err, rec.Code, c.want)
 		}
+	}
+}
+
+func TestAPageWindowIsRegisteredWithTheToolWindowsAndItsPathChecked(t *testing.T) {
+	for _, c := range []struct {
+		name                  string
+		tools                 ToolWindows
+		inCluster, replicated bool
+		want                  bool
+	}{
+		{"desktop", fakeToolWindows{}, false, false, true},
+		{"server profile", fakeToolWindows{}, true, false, false},
+		{"no native window", nil, false, false, false},
+	} {
+		a := toolWindowAPI(c.tools, c.inCluster, c.replicated)
+		_, pattern := a.mux.Handler(httptest.NewRequest(http.MethodPost, "/api/window", nil))
+		if got := pattern == "POST /api/window"; got != c.want {
+			t.Errorf("%s: registered = %v (pattern %q), want %v", c.name, got, pattern, c.want)
+		}
+	}
+
+	var calls []string
+	a := toolWindowAPI(recordingToolWindows{calls: &calls}, false, false)
+	send := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/window", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(requestMarker, "1")
+		rec := httptest.NewRecorder()
+		a.mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, body := range []string{`{}`, `{"path":""}`, `{"path":"/` + strings.Repeat("a", 1024) + `"}`, `{"path":"/w/","url":"x"}`} {
+		if code := send(body); code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", body, code)
+		}
+	}
+	if len(calls) != 0 {
+		t.Errorf("a refused request reached the windows: %v", calls)
+	}
+	if code := send(`{"path":"/w/c/kind/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c"}`); code != http.StatusNoContent {
+		t.Errorf("a page: %d, want 204", code)
+	}
+	if len(calls) != 1 || calls[0] != "page /w/c/kind/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c" {
+		t.Errorf("asked %v", calls)
 	}
 }

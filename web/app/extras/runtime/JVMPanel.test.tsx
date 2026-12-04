@@ -61,7 +61,6 @@ function stub(inspect: { status: number; body: unknown } = { status: 200, body: 
       let reply: { status: number; body: unknown } = { status: 599, body: `no stub for ${url}` };
       if (url === inventoryPath('kind', '')) reply = { status: 200, body: inventory };
       else if (url.endsWith('/inspect')) reply = inspect;
-      else if (url.endsWith('/tools')) reply = { status: 200, body: { jcmd: true } };
       else {
         const m = /\/runtime\/pod\/shop\/([^/]+)$/.exec(url);
         if (m?.[1] !== undefined) reply = { status: 200, body: podAnswer(m[1]) };

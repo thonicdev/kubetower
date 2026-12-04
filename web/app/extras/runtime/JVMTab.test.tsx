@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Container, Inspection, PodAnswer } from './data';
-import { podQuery } from './data';
+import { READ_ONLY_TITLE, podQuery } from './data';
 import { runtimeInspector as jvm } from './index';
 import JVMTab from './JVMTab';
 import { withinCeiling } from '../../../ui/src/testing/ceiling';
@@ -37,8 +37,7 @@ function stub(replies: Record<string, { status?: number; body: unknown }>): Aske
         marked: new Headers(init?.headers).get('X-KubeTower-Request') === '1',
         body: typeof init?.body === 'string' ? init.body : null,
       });
-      // The tab probes for jcmd on display; a JDK container answers it.
-      const reply = replies[`${method} ${url}`] ?? (method === 'POST' && url.endsWith('/tools') ? { body: { jcmd: true } } : undefined);
+      const reply = replies[`${method} ${url}`];
       if (reply === undefined) return Promise.resolve(new Response(`no stub for ${method} ${url}`, { status: 599 }));
       return Promise.resolve(
         new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json' } }),
@@ -163,17 +162,34 @@ describe('the JVM tab', () => {
     const asked = stub({ [`GET ${POD}`]: { body: pod(true) } });
     mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" readOnly />);
     await screen.findByRole('button', { name: 'Inspect' });
-    // The tools probe had its turn: on a writable cluster it posts at once.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
   });
 
-  it('on a writable cluster, still probes for jcmd when it opens', async () => {
+  it('on a read-only cluster, disables Inspect and every jcmd action with the read-only tooltip, and a click sends nothing', async () => {
+    const asked = stub({ [`GET ${POD}`]: { body: pod(true) }, [`POST ${INSPECT}`]: { body: inspection } });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" readOnly />);
+    const inspectButton = (await screen.findByRole('button', { name: 'Inspect' })) as HTMLButtonElement;
+    expect(inspectButton.disabled).toBe(true);
+    expect(inspectButton.getAttribute('title')).toBe(READ_ONLY_TITLE);
+    fireEvent.click(inspectButton);
+    for (const selector of ['[data-jvm-thread-dump]', '[data-jvm-heap-dump]', '[data-jvm-histogram-start]', '[data-jvm-jfr-record]']) {
+      const button = document.querySelector<HTMLButtonElement>(selector);
+      expect(button?.disabled, selector).toBe(true);
+      expect(button?.getAttribute('title'), selector).toBe(READ_ONLY_TITLE);
+      if (button !== null) fireEvent.click(button);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
+    expect(screen.queryByText('Inspecting…')).toBeNull();
+  });
+
+  it('on a writable cluster, runs nothing in the container when it opens: no jcmd -l, no exec', async () => {
     const asked = stub({ [`GET ${POD}`]: { body: pod(true) } });
     mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" readOnly={false} />);
-    await waitFor(() => {
-      expect(asked.some((a) => a.method === 'POST' && a.url.endsWith('/tools'))).toBe(true);
-    });
+    await screen.findByRole('button', { name: 'Inspect' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
   });
 
   it('runs nothing when it opens, says what Inspect runs in its title, and posts with the request header on the click', async () => {
@@ -183,12 +199,12 @@ describe('the JVM tab', () => {
     expect(button.getAttribute('title')).toBe('Runs jcmd in container app (pods/exec, recorded in the audit log)');
     // No explanatory sentence is drawn under it.
     expect(document.body.textContent).not.toMatch(/Nothing runs until you click|recorded in the audit log/);
-    // Nothing but the reads and the jcmd probe, a POST since #82.
-    expect(asked.filter((a) => a.method !== 'GET' && !a.url.endsWith('/tools'))).toEqual([]);
+    // Nothing but the reads.
+    expect(asked.filter((a) => a.method !== 'GET')).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }));
     await screen.findByText('JDK 21.0.13');
-    const post = asked.find((a) => a.method === 'POST' && !a.url.endsWith('/tools'));
+    const post = asked.find((a) => a.method === 'POST');
     expect(post?.url).toBe(INSPECT);
     expect(post?.marked).toBe(true);
 
@@ -334,7 +350,7 @@ describe('the JVM tab holds nothing open', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(asked.length).toBe(before);
     expect(asked.filter((a) => a.method === 'POST' && a.url === INSPECT)).toHaveLength(1);
-    expect(asked.filter((a) => a.method === 'POST' && a.url.endsWith('/tools'))).toHaveLength(1);
+    expect(asked.filter((a) => a.method === 'POST' && a.url.endsWith('/tools'))).toHaveLength(0);
   });
 
   it('draws a large answer within a time ceiling', async () => {

@@ -271,6 +271,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close what the console holds for this cluster, and send it nothing until it is connected again.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         */
+        post: operations["disconnectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build a fresh connection to this cluster, and probe it.
+         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. It clears the cluster's removed mark (`setRailHide`), so the next start asks it. Local profile only, as `disconnectCluster`.
+         */
+        post: operations["connectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/reconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect this cluster, then connect it, in one request.
+         * @description The rail's **Reconnect**: `disconnectCluster` - its shells, log follows and tunnels end - then `connectCluster`. Local profile only.
+         */
+        post: operations["reconnectCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/nav": {
         parameters: {
             query?: never;
@@ -441,6 +501,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kubeconfig/contexts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every context of every kubeconfig file, file by file.
+         * @description Settings › General's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
+         */
+        get: operations["listKubeconfigContexts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/nodeshell": {
         parameters: {
             query?: never;
@@ -518,8 +598,8 @@ export interface paths {
          */
         get: operations["getUpdateInstall"];
         /**
-         * Turn "Install updates automatically" on or off, and say when it installs.
-         * @description On, a newer release is downloaded, verified and installed at the moment `when` names. Off, Download and Install stay by hand. Kept in the state directory. A `when` other than `quit` or `now` is refused (400). A write that took effect and could not be saved answers `not_saved`.
+         * Turn "Install updates automatically" on or off.
+         * @description On, a newer release is downloaded and verified on its own, and installed as KubeTower quits or on Restart now (#290). Off, one Download and restart does the whole of it. Kept in the state directory. A `when`, as earlier pages sent it, is accepted and ignored. A write that took effect and could not be saved answers `not_saved`.
          */
         put: operations["setUpdateInstall"];
         post?: never;
@@ -539,9 +619,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The first click - download and verify the newer release.
+         * Download and verify the newer release.
          * @description Starts fetching the latest release's asset for this installation and
-         *     answers at once; `GET /api/settings/update` follows it. **Nothing is
+         *     answers at once; `GET /api/settings/update` follows it. The verified
+         *     file waits in `ready` for the quit or for the install. **Nothing is
          *     kept that the release's signed `checksums.txt` does not vouch for**: the
          *     Ed25519 signature is checked first, then the asset's sha256, and a file
          *     failing either is deleted. Never a downgrade, never a development
@@ -549,6 +630,32 @@ export interface paths {
          *     a download or install runs.
          */
         post: operations["downloadUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/update/download-and-restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download, verify, install and restart, in one request.
+         * @description By hand's one click (#290): the download of
+         *     `POST /api/settings/update/download`, then, once verified, the install
+         *     of `POST /api/settings/update/install`, carried on by the server - the
+         *     page that asked may close. A failed verify ends in `failed`, a folder
+         *     that cannot be written in `manual`, and neither installs. Answers at
+         *     once; the terminals and port-forwards counted in `ends` close at the
+         *     restart. Refused (409) as the download is.
+         */
+        post: operations["downloadAndRestartUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -565,7 +672,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The second click - install the verified download and restart.
+         * Restart now - install the verified download and restart.
          * @description Checks the downloaded file's hash and the version again, then hands it to
          *     this platform's installer, which replaces KubeTower and restarts it: the
          *     terminals and port-forwards counted in `ends` close. Refused (409)
@@ -700,6 +807,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fields of one kind's objects, to choose a custom column from.
+         * @description Read-only: the same `list` the page makes, reviewed for the person. The
+         *     tree is the union of the paths of up to 50 objects, each with its type
+         *     and on how many of them it is set (`seen` of `sampled`), **never a
+         *     value**. A CRD's `additionalPrinterColumns` at the served version come
+         *     too, each saying whether the list already draws it and its `priority`.
+         *
+         *     The kind is a parameter rather than a segment under `/r/{kind}`, where a
+         *     cluster-scoped object named `fields` would answer instead.
+         *
+         *     `preview` asks for the first cells of one field, as the list would draw
+         *     them; never for a Secret, whose tree also leaves out `data` and
+         *     `stringData`.
+         */
+        get: operations["getFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/r/{kind}/{name}": {
         parameters: {
             query?: never;
@@ -800,6 +938,10 @@ export interface paths {
          *       `values` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
+         *     - **Refused when another site started it**: a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+         *       `origin_rejected` and nothing is read or recorded. The session
+         *       cookie rides a top-level GET from any page.
          *     - `Cache-Control: no-store`, as every answer under `/api/`.
          *
          *     `revision` is the one the page was drawn from, and it is required: the
@@ -841,6 +983,10 @@ export interface paths {
          *       `notes` - the attempt before the read and the outcome after -
          *       and a `reveal:` line in the process log. Under the server profile a
          *       reveal whose attempt cannot be recorded is refused.
+         *     - **Refused when another site started it**: a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none`, is a 403
+         *       `origin_rejected` and nothing is read or recorded. The session
+         *       cookie rides a top-level GET from any page.
          *     - `Cache-Control: no-store`.
          *
          *     The notes are what Helm rendered, unredacted, as `helm get notes`
@@ -968,6 +1114,10 @@ export interface paths {
          *       object cache never holds the revealed form.
          *     - Revealing is an act with a subject, so in a shared profile it is a line in
          *       the audit log like any other.
+         *     - A request another site started - a foreign `Origin`, or a
+         *       `Sec-Fetch-Site` other than `same-origin` or `none` - is a 403
+         *       `origin_rejected`, and nothing is read or recorded: the session
+         *       cookie rides a top-level GET from any page.
          *
          *     ## `kind` and `name` are the **source object**, not the workload
          *
@@ -1297,9 +1447,29 @@ export interface paths {
         put?: never;
         /**
          * What opening a shell on this node would do. Touches nothing.
-         * @description The only plan whose act is not an operation in this document: the shell itself is a WebSocket upgrade, specified in `api/websocket.md`. The token this returns is what that upgrade carries, so the confirmation and the act are still bound together across the two protocols.
+         * @description A plan whose act is not an operation in this document, as is `previewDebug`'s: the shell itself is a WebSocket upgrade, specified in `api/websocket.md`. The token this returns is what that upgrade carries, so the confirmation and the act are still bound together across the two protocols.
          */
         post: operations["previewNodeShell"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/debug/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What adding this debug container to this pod would do. Touches nothing.
+         * @description The node shell's pair for a debug container. The change, an ephemeral container nothing can remove, is made by the `debug` channel's upgrade (`api/websocket.md`), which carries this token and reads the pod, the image and the target out of the plan, never off its own URL. The request is checked as the channel checks it, so no plan is minted for one the channel would refuse; whether the pod exists and whether the person may add the container are the channel's to say.
+         */
+        post: operations["previewDebug"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1682,6 +1852,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/preferences/columns/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep one custom column for one kind.
+         * @description A field of the kind's objects drawn as a column of its own (#232), with its heading. It is placed before Age where the operator has arranged the table. Adding a column the kind already has changes its heading. A reset keeps custom columns; `/columns/remove` takes one off.
+         */
+        post: operations["addColumnField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget one custom column.
+         * @description Its width, place, visibility and heading go with it.
+         */
+        post: operations["removeColumnField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/label": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename one column.
+         * @description Any column: a declared one, a custom one, an extension's (`x.<extension>.<column>`). An empty label is the column's own heading again.
+         */
+        post: operations["setColumnLabel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every column layout, one for every cluster, as a file to save.
+         * @description The file `importColumns` reads back (`format: kubetower.columns/v1`). It holds headings, orders, widths, what is hidden and the custom columns' paths, never a value of any object.
+         */
+        get: operations["exportColumns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/preferences/columns/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a column file, say what it changes, and with apply write it.
+         * @description Each layout the file holds replaces the one kept for that kind; layouts it does not name are kept. An earlier export's per-cluster layouts are folded: a kind's shared layout wins, else the first cluster's by name. Without `apply` nothing is written and the answer is what would change, so a page can show it first. A file that is not an export - not JSON, another format, an unknown field, a kind the console keeps no columns for, a custom column a column write would refuse - is a 400 and nothing changes.
+         */
+        post: operations["importColumns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dock/terminals": {
         parameters: {
             query?: never;
@@ -1831,6 +2101,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open one page of this console alone in a window of the desktop's own.
+         * @description The window `openForwardWindow` draws, showing one page of this console from an allow-list (today a CNPG table alone, `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`), signed in through a one-time code bound to that page. The window keeps to that page, in a profile of its own, and closes with the console's window or when its cluster leaves the kubeconfig. Registered only where `openForwardWindow` is; answered 409 while the console is not in the desktop's native window (`capabilities.toolWindow` false), where the page opens in a browser tab instead.
+         */
+        post: operations["openPageWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1876,7 +2166,7 @@ export interface components {
          * @description Stable and branchable. `Reason.message` is display text and may be reworded in any release; a client that branches on the message is branching on prose.
          * @enum {string}
          */
-        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "no_session";
+        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "no_session";
         /** @description What was asked. Without it, "unreachable" does not say unreachable for what. */
         Scope: {
             cluster?: string;
@@ -1942,6 +2232,7 @@ export interface components {
          *     `rbac_not_in_profile` is a **403** on a preview or an act that would change RBAC (roles, cluster roles and their bindings, group `rbac.authorization.k8s.io`) under the server profile: this version does not make such a change whoever asks, because the console does not yet review the `bind` and `escalate` verbs. It is refused before any review and before anything is sent; it is never `rbac_denied`, since nobody's rights said no and no RoleBinding changes the answer. The desktop profiles are unchanged.
          *     Two more answers about a write that is neither a refusal nor done, each with its own code so that a client branches on `code` and never on the title. `not_sent` is a **503**: the write never left the console - its time ran out before it was handed to the client, the console's rate limit for the cluster held it, or no connection to the API server was made - so nothing reached the cluster and running it again is safe. `not_answered` is a **504**: the write left and no answer came back - the deadline cut it, or the connection ended after it was written - or the API server answered that it timed out, so it may still happen; either way whether it happened is not known, and a client must not run it again on its own.
          *     `not_saved` is a **500** on a write to the console's own preferences: the change took effect and could not be written down, so it is in effect now and gone at the next start. It is never `invalid_request`, which says nothing happened.
+         *     `cluster_disconnected` is a **409** from `openDesktopTerminal` when the operator disconnected the cluster from the rail: the cluster may be fine, nothing reached it, and Connect is the remedy. It is never `rbac_denied`, since nobody's rights said no.
          */
         Problem: {
             /**
@@ -1958,7 +2249,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -2133,6 +2424,27 @@ export interface components {
         };
         ClusterEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["Cluster"];
+        };
+        KubeconfigContextListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
+            items?: components["schemas"]["KubeconfigContext"][];
+        };
+        /** @description One context as one kubeconfig file declares it. */
+        KubeconfigContext: {
+            name: string;
+            /** @description The file this entry is in. */
+            file: string;
+            /** @description The cluster entry the context names. */
+            cluster?: string;
+            /** @description The user entry the context names. */
+            user?: string;
+            /** @description Host and port of the cluster entry in force; for a shadowed entry, its own file's. Absent when no file declares the cluster. */
+            server?: string;
+            /** @description The merged current-context. */
+            current?: boolean;
+            /** @description A file that could not be read, as a row with an empty name. The reason is not sent: a parse error may quote the file. */
+            unreadable?: boolean;
+            /** @description An earlier file declares the same context, so this entry is discarded whole. */
+            shadowed?: boolean;
         };
         ClusterListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["Cluster"][];
@@ -2374,7 +2686,7 @@ export interface components {
         /**
          * @description Whether a newer release exists. The check itself only offers:
          *     `releaseUrl` is where the operator can go. On the desktop, `install`
-         *     carries the two clicks that download, verify and install it (#47).
+         *     carries the download, verify and install of it (#47, #290).
          *
          *     Present and on the `off` or `notApplicable` arm when the check did
          *     not run, which is a different thing from not having been told.
@@ -2426,14 +2738,14 @@ export interface components {
              * @enum {string}
              */
             phase: "idle" | "downloading" | "verifying" | "ready" | "installing" | "failed" | "manual";
-            /** @description The "Install updates automatically" setting (#122): a newer release the update check found is downloaded and verified on its own, and installed at the moment `when` names. Off, Download and Install stay by hand. */
+            /** @description The "Install updates automatically" setting (#122, #290): a newer release the update check found is downloaded and verified on its own, and installed as KubeTower quits or on Restart now. Off, Download and restart does the whole of it in one request. */
             enabled: boolean;
             /**
-             * @description When an automatic update installs: `quit`, as KubeTower quits, starting nothing (the default); `now`, as soon as no terminal and no port-forward is open, restarting KubeTower.
+             * @description Always `quit` (#290): an automatic update installs as KubeTower quits, starting nothing. Kept for the clients that read it.
              * @enum {string}
              */
-            when: "quit" | "now";
-            /** @description Installing asks for a password (a .deb or .rpm, through pkexec). An automatic update then stops at `ready`, for Install: a password is never asked unprompted. */
+            when: "quit";
+            /** @description Installing asks for a password (a .deb or .rpm, through pkexec). An automatic update then stops at `ready`, never installed on quit: a password is asked only after a click. */
             password: boolean;
             /** @description This installation has an asset in a release and an installer in this build. False draws no Download. */
             supported: boolean;
@@ -2469,10 +2781,10 @@ export interface components {
             /** @description The "Install updates automatically" setting. */
             enabled: boolean;
             /**
-             * @description When an automatic update installs. Absent, the moment set is kept.
-             * @enum {string}
+             * @deprecated
+             * @description What earlier pages sent (`quit` or `now`). Accepted and ignored (#290): an automatic update installs on quit.
              */
-            when?: "quit" | "now";
+            when?: string;
         };
         /**
          * @description What the General tab writes is the archive: whether cluster events
@@ -2790,7 +3102,7 @@ export interface components {
             parts?: components["schemas"]["CellPart"][];
             reading?: components["schemas"]["Reading"];
             gauge?: components["schemas"]["Gauge"];
-            /** @description A cell may be unreadable on its own while its row is fine - a usage column with no metrics source is `absent` in every row, and must not draw as 0. An object present in a reading for one measurement and unknown to the source for another is `absent` in that cell, not zero in it. */
+            /** @description A cell may be unreadable on its own while its row is fine - a usage column with no metrics source is `absent` in every row, and must not draw as 0. An object present in a reading for one measurement and unknown to the source for another is `absent` in that cell, not zero in it. A custom column's cell the list read did not reach within its time budget is `unreadable` with the reason `timeout`, never the bare em dash a field the object lacks is: an answer cut short is not an empty one. */
             state?: components["schemas"]["State"];
             reason?: components["schemas"]["Reason"];
         };
@@ -2881,6 +3193,9 @@ export interface components {
             filterable: boolean;
             /** @description What the filter control offers for a `filterable` column: the values its cells hold across the rows that `search` and **every other column's** filters leave, sorted - so choosing one node does not take the other nodes off the menu. Absent on a column that is not filterable; present and empty on one whose rows were all filtered away. No counts. */
             filterValues?: string[];
+            /** @description The column's own heading, where the operator gave it another one in `label`. Absent when it is not renamed. */
+            original?: string;
+            field?: components["schemas"]["ColumnField"];
         };
         Row: {
             /** @description Stable within a list, for selection and for React keys. */
@@ -3007,6 +3322,50 @@ export interface components {
             columnsCustomised?: boolean;
             /** @description How often this kind is worth re-reading, which is a property of the kind and not of the client. Events move in seconds and CustomResourceDefinitions do not; a single interval in the front end is either wasteful on one or stale on the other. */
             refreshSeconds?: number;
+        };
+        /** @description What a custom column reads, and how it draws it (#232). */
+        ColumnField: {
+            /** @enum {string} */
+            render: "value" | "count" | "present" | "per-container";
+            path: string;
+        };
+        FieldTree: {
+            kind: string;
+            /** @description How many objects the tree was built from. */
+            sampled: number;
+            /** @description How many objects the list holds. */
+            of: number;
+            fields: components["schemas"]["FieldNode"][];
+            printerColumns?: components["schemas"]["PrinterColumn"][];
+            preview?: components["schemas"]["FieldPreview"][];
+        };
+        /** @description One field, with no value. */
+        FieldNode: {
+            name: string;
+            path: string;
+            /** @enum {string} */
+            type: "string" | "integer" | "number" | "boolean" | "object" | "array" | "map";
+            /** @description On how many of the sampled objects it is set. */
+            seen: number;
+            children?: components["schemas"]["FieldNode"][];
+        };
+        PrinterColumn: {
+            name: string;
+            jsonPath: string;
+            type: string;
+            description?: string;
+            /** @description Above zero, kubectl prints it only under `-o wide`. */
+            priority: number;
+            /** @description The list draws it already. */
+            shown: boolean;
+        };
+        FieldPreview: {
+            name: string;
+            namespace?: string;
+            text: string;
+        };
+        FieldTreeEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["FieldTree"];
         };
         /** @description A value envelope, not a list envelope: the page is one object whose `rows` happens to be a list. A kind with nothing in it is `state: ok` with `data.rows: []` **and** `data.columns` filled, because the grid still has to draw its headers. `empty` on the envelope would mean no page at all, which is a different sentence and is never what a readable-but-empty kind deserves. */
         ListPageEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
@@ -4418,6 +4777,14 @@ export interface components {
         NodeShellRequest: {
             node: string;
         };
+        DebugRequest: {
+            namespace: string;
+            pod: string;
+            /** @description The image the debug container runs. */
+            image: string;
+            /** @description The container whose processes the debug container joins. Absent for none. */
+            target?: string;
+        };
         ActResult: {
             target: components["schemas"]["PlanTarget"];
             ok: boolean;
@@ -4497,16 +4864,22 @@ export interface components {
                 widthsAreDeliberate?: boolean;
                 /** @description Keyed by kind. */
                 kinds: {
-                    [key: string]: {
-                        cells?: {
-                            column: string;
-                            width?: number | null;
-                            order?: number;
-                            visible?: boolean;
-                        }[];
-                    };
+                    [key: string]: components["schemas"]["KindColumns"];
                 };
             };
+        };
+        /** @description One kind's stored layout, as the preferences read answers it. */
+        KindColumns: {
+            cells?: {
+                column: string;
+                width?: number | null;
+                order?: number;
+                visible?: boolean;
+                /** @description The operator's heading for it, absent where it keeps its own. */
+                label?: string;
+            }[];
+            /** @description This kind's custom columns in the order added (#232): what a client sends as the list read's `field` parameter. */
+            fields?: components["schemas"]["ColumnField"][];
         };
         /** @description The route shows no bar and hides none: it selects **which hotbar is on screen**, out of several, which a boolean could not say. */
         RailBarWrite: {
@@ -4548,6 +4921,8 @@ export interface components {
         };
         RailTileWrite: {
             cluster: string;
+            /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected across a restart until it is revealed or connected. Ignored on a reveal, which clears the mark. */
+            removed?: boolean;
         };
         /** @description A nameplate is several things. It is what the tile says, what it says when there is no room to say it, and what color it is - and a way back to the derived form for all three, which is what an empty member means. `reset` clears the lot in one gesture, because "nothing chosen" is a nameplate like any other and a route of its own would be a second way to say it that could drift from this one. */
         RailNameplateWrite: {
@@ -4567,6 +4942,11 @@ export interface components {
         };
         ColumnSizeWrite: {
             kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
             column: string;
             /** @description This column's share of the table - `Column.width` carries what that means. **One column per request, and a gesture is therefore several requests**: widening one column means the ones after it give up the same room between them, so a client posts the whole arrangement it is drawing, the dragged column first and one request each in turn. The bounds here are the endpoint's; the store clamps to 56 and 720, and a client scales a whole set rather than letting one number be clamped, because a clamped number is a changed ratio. */
             width: number | null;
@@ -4574,6 +4954,11 @@ export interface components {
         /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, for the reason `RailPlaceWrite` gives at length. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
         ColumnPlaceWrite: {
             kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
             column: string;
             target?: string;
             /**
@@ -4585,8 +4970,64 @@ export interface components {
         } & (unknown | unknown);
         ColumnShowWrite: {
             kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
             column: string;
             visible: boolean;
+        };
+        ColumnAddWrite: {
+            kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
+            /** @description `<render>:<JSONPath>`, as the list read's `field` parameter. */
+            field: string;
+            /** @description The heading; absent or empty is the field's own name. */
+            label?: string;
+        };
+        ColumnRemoveWrite: {
+            kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
+            /** @description The custom column's key, `f:<render>:<JSONPath>`. */
+            column: string;
+        };
+        ColumnLabelWrite: {
+            kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
+            column: string;
+            /** @description The heading; empty is the column's own again. */
+            label: string;
+        };
+        ColumnImportWrite: {
+            /** @description The file `exportColumns` wrote, as text. */
+            file: string;
+            /** @description Write it. Without it, only say what would change. */
+            apply?: boolean;
+        };
+        ColumnChange: {
+            kind: string;
+            /**
+             * @description `density` is the row height, one setting for every table; its `kind` is empty.
+             * @enum {string}
+             */
+            what: "add" | "replace" | "same" | "density";
+        };
+        ColumnImport: {
+            changes: components["schemas"]["ColumnChange"][];
+            applied: boolean;
         };
         /** @description **No `kind`.** Row height is one setting for every table, deliberately - a grid that is comfortable on pods and compact on services is two grids - so the store has no per-kind density to write, and a body member that changes nothing is worse than an absent one: it reads as a promise. This is the one preference write whose subject is the console rather than a table. */
         ColumnDensityWrite: {
@@ -4604,6 +5045,11 @@ export interface components {
          */
         ColumnResetWrite: {
             kind: string;
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
+            cluster?: string;
             /**
              * @description Which arrangement to forget. Absent is `all`.
              * @enum {string}
@@ -4759,6 +5205,10 @@ export interface components {
             path?: string;
             /** @description The forward was opened for this window: closing the window closes it, unless another window shows it. */
             closeWithWindow?: boolean;
+        };
+        PageWindowRequest: {
+            /** @description The page's absolute path and query on this console, from the allow-list. Never an address: anything else is refused. */
+            path: string;
         };
         ForwardRequest: {
             cluster: string;
@@ -5276,6 +5726,93 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    disconnectCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, disconnected. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    connectCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, freshly probed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reconnectCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This cluster's entry, freshly probed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getNav: {
         parameters: {
             query?: never;
@@ -5533,6 +6070,27 @@ export interface operations {
             403: components["responses"]["Refused"];
         };
     };
+    listKubeconfigContexts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contexts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubeconfigContextListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
     saveNodeShellSettings: {
         parameters: {
             query?: never;
@@ -5670,6 +6228,32 @@ export interface operations {
         };
     };
     downloadUpdate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The download has started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstall"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    downloadAndRestartUpdate: {
         parameters: {
             query?: never;
             header: {
@@ -5834,6 +6418,29 @@ export interface operations {
                  *     `count` stays the server's.
                  */
                 filter?: string[];
+                /**
+                 * @description **Repeatable.** A custom column (#232): `<render>:<JSONPath>`, where
+                 *     `render` is `value`, `count`, `present` or `per-container` and the path
+                 *     starts at the object (`.spec.template.spec.containers[*].env`). Each
+                 *     adds a cell to every row under the key `f:<render>:<JSONPath>`, and a
+                 *     column of that key, before Age where the operator has not placed it.
+                 *
+                 *     A field missing on an object is the em dash, never an error. One that
+                 *     does not parse, or one under `.data` or `.stringData` of a Secret
+                 *     (any path not starting at `.metadata`, `.type`, `.immutable`, `.kind`
+                 *     or `.apiVersion` there), is answered 400 before anything is read.
+                 *
+                 *     The server keeps no list of them per request: the client sends the
+                 *     columns it wants on every read, so the read stays one request.
+                 */
+                field?: string[];
+                /**
+                 * @description **Repeatable.** An extension's column this list offers,
+                 *     `x.<extension>.<column>`. The page carries a column of that key, with
+                 *     no cells, arranged with the others - visibility, order, width and
+                 *     heading - so the client draws the extension's cells in its place.
+                 */
+                extra?: string[];
             };
             header?: never;
             path: {
@@ -5853,6 +6460,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListPageEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getFields: {
+        parameters: {
+            query: {
+                kind: string;
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+                /** @description One `<render>:<JSONPath>`, as the list's `field` parameter. */
+                preview?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tree, or why it could not be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldTreeEnvelope"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6019,6 +6668,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -6059,6 +6709,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -6734,6 +7385,40 @@ export interface operations {
             409: components["responses"]["LimitReached"];
         };
     };
+    previewDebug: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebugRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan, and the channel to open with it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationPlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            409: components["responses"]["LimitReached"];
+        };
+    };
     getPrereq: {
         parameters: {
             query?: never;
@@ -7273,6 +7958,143 @@ export interface operations {
             500: components["responses"]["NotSaved"];
         };
     };
+    addColumnField: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnAddWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    removeColumnField: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnRemoveWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    setColumnLabel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnLabelWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    exportColumns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    importColumns: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ColumnImportWrite"];
+            };
+        };
+        responses: {
+            /** @description What the file changes, and whether it was applied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ColumnImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
     openDesktopTerminal: {
         parameters: {
             query?: never;
@@ -7300,7 +8122,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
-            409: components["responses"]["LimitReached"];
+            /** @description `cluster_disconnected`: the cluster is disconnected from the rail, so no window is opened and no session kubeconfig is written; connect it again first. `limit_reached` as elsewhere. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listLogContainers: {
@@ -7478,6 +8308,34 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    openPageWindow: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageWindowRequest"];
+            };
+        };
+        responses: {
+            /** @description The window is opening. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
             409: components["responses"]["Conflict"];
         };
     };

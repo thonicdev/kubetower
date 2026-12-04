@@ -62,15 +62,15 @@ export function formatInstant(at: string | Date, shape: InstantShape = {}): stri
   }).format(date);
 }
 
-/** A time of day alone, seconds included: `14:03:05`. For a stamp on a page
- *  that is about now - when this was read. */
-export function formatClock(at: string | Date): string {
+/** A time of day alone, seconds included unless `seconds: false`: `14:03:05`,
+ *  `14:03`. For a stamp on a page that is about now - when this was read. */
+export function formatClock(at: string | Date, shape: Pick<InstantShape, 'seconds'> = {}): string {
   const date = parsed(at);
   if (date === undefined) return typeof at === 'string' ? at : '';
   return new Intl.DateTimeFormat(uiLocale(), {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
+    ...(shape.seconds === false ? {} : { second: '2-digit' }),
     hourCycle: 'h23',
   }).format(date);
 }

@@ -76,6 +76,7 @@ func (h windowsToolHost) closeToolWindow(id int) {
 type toolWindow struct {
 	id       int
 	origin   string
+	page     *consolePageAt // the console page it keeps to, nil for a tool
 	chromium *edge.Chromium
 	web      *coreWebView2
 	tools    *toolWindows
@@ -218,7 +219,13 @@ func (b *windowsToolBuilder) create() (uintptr, bool) {
 
 func (b *windowsToolBuilder) embed(hwnd uintptr) bool {
 	b.chromium = edge.NewChromium()
-	b.chromium.DataPath = filepath.Join(statefile.Dir(), "toolwindows-webview2")
+	// A console page's profile is its own (#321): its session cookie never
+	// reaches a tool's profile, nor the console's.
+	profile := "toolwindows-webview2"
+	if b.target.Page != nil {
+		profile = "consolepages-webview2"
+	}
+	b.chromium.DataPath = filepath.Join(statefile.Dir(), profile)
 	// No message callback: web messages are turned off in hold, and the
 	// engine drops a message that has no callback.
 	if !embedToolWindow(b.chromium, hwnd) {
@@ -245,7 +252,7 @@ func (b *windowsToolBuilder) hold(uintptr) bool {
 // show registers the window, so its procedure serves it, then shows it and
 // loads the tool.
 func (b *windowsToolBuilder) show(hwnd uintptr) {
-	w := &toolWindow{id: b.id, origin: b.target.Origin, chromium: b.chromium, web: b.web, tools: b.tools}
+	w := &toolWindow{id: b.id, origin: b.target.Origin, page: b.target.Page, chromium: b.chromium, web: b.web, tools: b.tools}
 	toolWindowsOpen[hwnd] = w
 	toolWindowWebs[uintptr(unsafe.Pointer(b.web))] = w
 	procShowWindow.Call(hwnd, swShow)
@@ -410,7 +417,7 @@ func onToolNavigationStarting(_ *windowEvent, sender uintptr, args *navigationSt
 	w, known := toolWindowWebs[sender]
 	allow, handOut := false, false
 	if err == nil && known {
-		allow, handOut = toolNavigation(w.origin, target)
+		allow, handOut = navigationOf(w.origin, w.page, target)
 	}
 	if allow {
 		return 0

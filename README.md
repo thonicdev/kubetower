@@ -12,6 +12,10 @@
 
 ![A deployment's drawer beside the list](docs/images/drawer.png)
 
+## Lists and columns
+
+A list's **Columns** menu shows and hides its columns and renames any of them (the pencil; an empty name is the column's own again). **Add column…** opens the fields of the kind's objects - names, types and on how many of up to 50 objects each is set, never a value - and draws the chosen field as its value, a count, whether it is set (`✓`, or `1/2` where only some containers have it) or one value per container; an object without the field reads `—`. A custom resource's printer columns come first, the `-o wide` ones included, one click each. The server reads the field on every list read, and refuses any path that could reach a Secret's `data` or `stringData`, and on every kind reads only fields, quoted keys, one index (`[0]`) and at most two wildcards (`[*]`, `.*`, or an equality filter `[?(@.type=="Ready")]` on fields and a string or number): no union, slice, other filter or recursive descent. A printer column outside that is drawn as before and not offered as a custom column. An extra's list column is offered in **Settings > Extra** and then shown, placed, sized and renamed like the others, under *Extra* in the menu. What is chosen is kept per kind: by the console on the desktop, in each browser under `--incluster`.
+
 ## Extras
 
 Optional pages for what only some clusters run. All are **off by default** and turned on per cluster in **Settings > Extra** (details in [`docs/EXTRAS.md`](docs/EXTRAS.md) and [`docs/EXTRAS-IN-A-CLUSTER.md`](docs/EXTRAS-IN-A-CLUSTER.md)).
@@ -47,7 +51,7 @@ Download from the [Releases](https://github.com/thonicdev/kubetower/releases) pa
 
 Every file is listed in `checksums.txt`, signed with the project's Ed25519 key (`checksums.txt.sig`); see [`docs/INSTALL.md`](docs/INSTALL.md) for details and how to [check a download](docs/INSTALL.md#check-a-download) with OpenSSL.
 
-The desktop then updates itself from **Settings**: Download, verified against that signature, then Restart to update ([Updating](docs/INSTALL.md#updating)).
+The desktop then updates itself, verified against that signature: on its own, installed as it closes or on **Restart now**, or by hand with **Download and restart** in **Settings** ([Updating](docs/INSTALL.md#updating)).
 
 ### Unsigned builds
 

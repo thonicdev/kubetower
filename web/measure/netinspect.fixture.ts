@@ -2525,7 +2525,8 @@ const SERVICE: Verdict = {
 };
 
 // payments' flows, as the enlarged view of ledger-db-0 reads them over each
-// period: the same pairs, more of them the further back the read goes.
+// period, and live from Hubble's buffers: the same pairs, more of them the
+// further back the read goes.
 const PAYMENTS_ROWS: ReadonlyArray<[string, string, number, string, number, string[]]> = [
   ['payments/ledger-7d9f8b6c5d-akxqb', 'payments/ledger-db-0', 5432, 'FORWARDED', 212, []],
   ['payments/ledger-7d9f8b6c5d-blxrb', 'payments/ledger-db-0', 5432, 'FORWARDED', 187, []],
@@ -2557,6 +2558,7 @@ function paymentsFlows(window: number): Flows {
 
 export const NETINSPECT_ANSWERS: Readonly<Record<string, unknown>> = {
   '/x/production/netinspect/flows?ns=payments': paymentsFlows(300),
+  '/x/production/netinspect/flows?ns=payments&window=live': { ...paymentsFlows(300), window: 0, live: true, oldest: '2026-03-11T09:34:12Z' },
   '/x/production/netinspect/flows?ns=payments&window=60': paymentsFlows(60),
   '/x/production/netinspect/flows?ns=payments&window=900': paymentsFlows(900),
   '/x/production/netinspect/flows?ns=payments&window=3600': paymentsFlows(3600),

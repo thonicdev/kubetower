@@ -23,7 +23,6 @@ func updateCheckAPI(updates UpdateCheck, inCluster bool) *API {
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 		Updates: updates, InCluster: inCluster,
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	})
 }
 
@@ -111,7 +110,6 @@ func TestTheInstallRoutesAreRegisteredOnlyWhereSomethingInstalls(t *testing.T) {
 			Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 			Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
 			Installer: c.installer, InCluster: c.inCluster,
-			AllowOrigin: func(*http.Request, string) bool { return true },
 		})
 		for _, r := range routes {
 			_, pattern := a.mux.Handler(httptest.NewRequest(r.method, r.path, nil))
@@ -134,6 +132,11 @@ func (c countingInstaller) DownloadUpdate() (UpdateInstall, error) {
 	return c.fakeInstaller.DownloadUpdate()
 }
 
+func (c countingInstaller) DownloadAndRestartUpdate() (UpdateInstall, error) {
+	*c.calls++
+	return c.fakeInstaller.DownloadAndRestartUpdate()
+}
+
 func (c countingInstaller) InstallUpdate(ctx context.Context) (UpdateInstall, error) {
 	*c.calls++
 	return c.fakeInstaller.InstallUpdate(ctx)
@@ -150,10 +153,9 @@ func TestTheInstallWritesAreGuarded(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		Installer:   countingInstaller{calls: &calls},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Installer: countingInstaller{calls: &calls},
 	})
-	for _, path := range []string{"/api/settings/update/download", "/api/settings/update/install", "/api/settings/update/open-folder"} {
+	for _, path := range []string{"/api/settings/update/download", "/api/settings/update/download-and-restart", "/api/settings/update/install", "/api/settings/update/open-folder"} {
 		bare := httptest.NewRecorder()
 		a.mux.ServeHTTP(bare, httptest.NewRequest(http.MethodPost, path, nil))
 		if bare.Code != http.StatusForbidden {
@@ -165,15 +167,15 @@ func TestTheInstallWritesAreGuarded(t *testing.T) {
 	}
 }
 
-// The automatic setting's write (#122): `when` is on quit or now, and
-// anything else is refused before the installer is reached.
-func TestTheSettingsWriteTakesWhenAndRefusesAnUnknownOne(t *testing.T) {
+// The automatic setting's write (#290): a `when` an earlier page sends, known
+// or not, is accepted and ignored - the switch is written, and an automatic
+// update installs on quit.
+func TestTheSettingsWriteIgnoresWhen(t *testing.T) {
 	a := New(Deps{
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		Installer:   fakeInstaller{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Installer: fakeInstaller{},
 	})
 	put := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/settings/update", strings.NewReader(body))
@@ -183,17 +185,20 @@ func TestTheSettingsWriteTakesWhenAndRefusesAnUnknownOne(t *testing.T) {
 		a.mux.ServeHTTP(w, r)
 		return w
 	}
-	for body, want := range map[string]string{
-		`{"enabled":true,"when":"now"}`: "now",
-		`{"enabled":false}`:             "quit",
+	for body, on := range map[string]bool{
+		`{"enabled":true,"when":"now"}`:   true,
+		`{"enabled":false,"when":"now"}`:  false,
+		`{"enabled":true,"when":"later"}`: true,
+		`{"enabled":false,"when":"quit"}`: false,
+		`{"enabled":false}`:               false,
 	} {
 		w := put(body)
 		var got UpdateInstall
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.When != want {
-			t.Errorf("%s: %d %s, want when %q", body, w.Code, w.Body, want)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.When != WhenQuit || got.Enabled != on {
+			t.Errorf("%s: %d %s, want enabled %v on quit", body, w.Code, w.Body, on)
 		}
 	}
-	if w := put(`{"enabled":true,"when":"later"}`); w.Code != http.StatusBadRequest {
-		t.Errorf("an unknown when: %d %s", w.Code, w.Body)
+	if w := put(`{"when":"quit"}`); w.Code != http.StatusBadRequest {
+		t.Errorf("no enabled: %d %s", w.Code, w.Body)
 	}
 }

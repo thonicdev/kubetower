@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { NavLink, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 
+import { useKeepsPreferences } from '../../api';
 import { Icon } from '../../components/Icon';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
@@ -8,6 +9,7 @@ import { useKeyLayer } from '../../keyboard/useKeyLayer';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { useNoteSettingsScroll, useSettingsBack } from '../../shell/settingsOrigin';
 import { CLUSTER_PARAM, useExtraTab, useSettings, type ExtraTab as ExtraTabState } from './data';
+import { ColumnsTab } from './ColumnsTab';
 import { ExtraTab } from './ExtraTab';
 import { GeneralTab } from './GeneralTab';
 import { InfosTab } from './InfosTab';
@@ -70,6 +72,7 @@ import { UpdateBanner } from './UpdateControl';
 const TABS = [
   { key: 'general', label: 'General' },
   { key: 'extra', label: 'Extra' },
+  { key: 'columns', label: 'Columns' },
   { key: 'infos', label: 'Infos' },
 ] as const;
 
@@ -100,7 +103,12 @@ export function SettingsPage(): ReactNode {
     way !== undefined,
   );
   // The tabs this console draws: Extra only where `useExtraTab` says so.
-  const drawn = TABS.filter((one) => one.key !== 'extra' || extra.state === 'shown');
+  // Columns only where the console keeps preferences: in a browser's own column
+  // memory there is no shared layout to review, reset or move (#283).
+  const keeps = useKeepsPreferences();
+  const drawn = TABS.filter(
+    (one) => (one.key !== 'extra' || extra.state === 'shown') && (one.key !== 'columns' || keeps),
+  );
   // The tab title and the breadcrumb's last segment. A page that declares
   // nothing leaves the window titled "KubeTower" alone, which is a taskbar of
   // identical entries.
@@ -117,6 +125,7 @@ export function SettingsPage(): ReactNode {
   // other. Not while that is still being read: a reload of the tab would
   // otherwise land on General before the answer came in.
   if (tab === 'extra' && extra.state === 'none') return <Navigate to={`/settings/general${carried}`} state={state} replace />;
+  if (tab === 'columns' && !keeps) return <Navigate to={`/settings/general${carried}`} state={state} replace />;
 
   return (
     // The whole width: the menu column is gone on this route (`Menu.tsx`), and
@@ -178,7 +187,7 @@ export function SettingsPage(): ReactNode {
           </p>
         </div>
       ) : (
-        <Tab tab={tab} settings={settings.data} extra={extra} />
+        <Tab tab={tab} settings={settings.data} extra={extra} cluster={asked ?? undefined} />
       )}
     </div>
   );
@@ -199,8 +208,10 @@ function Tab({
   tab,
   settings,
   extra,
+  cluster,
 }: {
   tab: TabKey;
+  cluster?: string | undefined;
   settings: ReturnType<typeof useSettings>['data'] & object;
   extra: ExtraTabState;
 }): ReactNode {
@@ -213,6 +224,8 @@ function Tab({
           Reading which extra pages this console carries…
         </p>
       );
+    case 'columns':
+      return <ColumnsTab cluster={cluster} />;
     case 'infos':
       return <InfosTab info={settings.info} />;
     default:

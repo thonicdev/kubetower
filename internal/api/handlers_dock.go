@@ -261,6 +261,25 @@ func (a *API) openForwardWindow(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
+// openPageWindow opens one console page, from the desktop's allow-list, in a
+// window of its own, signed in. The route exists only where
+// a.deps.ToolWindows is set; the page itself is checked there.
+func (a *API) openPageWindow(w http.ResponseWriter, r *http.Request) {
+	var body PageWindowRequest
+	if !decode(w, r, maxBody, &body) {
+		return
+	}
+	if body.Path == "" || len(body.Path) > 1024 {
+		badRequest(w, "path is an absolute path of at most 1024 bytes")
+		return
+	}
+	if err := a.deps.ToolWindows.OpenConsolePage(body.Path); err != nil {
+		fail(w, err)
+		return
+	}
+	writeNoContent(w)
+}
+
 // sseWriteWait bounds each write and flush of a log stream to the browser.
 const sseWriteWait = 10 * time.Second
 

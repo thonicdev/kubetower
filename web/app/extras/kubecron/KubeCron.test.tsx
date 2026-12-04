@@ -7,7 +7,7 @@ import { kubecron, PAGE_PATH } from './index';
 import { CELL } from './Heatmap';
 import { yearWindow } from './PageHeatmap';
 import { backHere, backOf } from './data';
-import { installCommand, sentence, settingsHref } from './InstallCollector';
+import { CollectorChecks, installCommand, sentence, settingsHref } from './InstallCollector';
 
 // The stubbed `fetch` goes with the test that stubbed it. The extra's own
 // setup file did this for every test before the extras came into the core;
@@ -15,6 +15,15 @@ import { installCommand, sentence, settingsHref } from './InstallCollector';
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** What an element draws on screen: its text without what only a screen
+ *  reader is given. */
+function onScreen(element: Element | null | undefined): string {
+  if (element === null || element === undefined) return '';
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll('.sr-only').forEach((hidden) => hidden.remove());
+  return copy.textContent ?? '';
+}
 
 /**
  * The pages, mounted the way the console mounts them, with a fetch stub
@@ -147,7 +156,7 @@ describe('KubeCron', () => {
     expect(sentence('no collector here.')).toBe('No collector here.');
   });
 
-  it('says a collector that cannot be read in its own words, and does not offer to install one', async () => {
+  it('says a collector that cannot be read in a short label, its words on hover, and does not offer to install one', async () => {
     stub({
       [BOARD]: {
         body: board({
@@ -157,7 +166,8 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/could not be read: its token could not be read/)).toBeTruthy();
+    const line = await screen.findByText('Collector: not read');
+    expect(line.getAttribute('title')).toContain('could not be read: its token could not be read');
     expect(screen.queryByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeNull();
   });
 
@@ -186,15 +196,84 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/^The KubeCron collector could not be read: the token's Secret/)).toBeTruthy();
+    const line = await screen.findByText('Collector: not read');
+    expect(line.getAttribute('title')).toMatch(/^The KubeCron collector could not be read: the token's Secret/);
+    expect(onScreen(document.body)).not.toMatch(/could not be read/);
     const help = document.querySelector('[data-collector-help="unusable"]');
     expect(help?.querySelector('[data-check="collector"]')?.getAttribute('data-check-state')).toBe('ok');
     expect(help?.querySelector('[data-check="secret"]')?.getAttribute('data-check-state')).toBe('denied');
-    expect(help?.querySelector('[data-check="secret"]')?.textContent).toContain('may not get secrets/kubecron-api');
+    // A short value on the row; the route's sentence in its tooltip, and read
+    // out to a screen reader, never drawn.
+    const secret = help?.querySelector('[data-check="secret"]');
+    expect(secret?.querySelector('[data-check-value]')?.textContent).toBe('kubecron/kubecron-api · refused');
+    expect(secret?.getAttribute('title')).toMatch(/^The token's Secret .* may not get secrets\/kubecron-api in namespace "kubecron"\.$/);
+    expect(secret?.querySelector('.sr-only')?.textContent).toContain('may not get secrets/kubecron-api');
+    expect(help?.querySelector('[data-check="collector"] [data-check-value]')?.textContent).toBe('kubecron/kubecron');
     expect(help?.querySelector('[data-check="secret"] [data-check-source]')?.textContent).toBe('(default)');
     expect(help?.querySelector('[data-collector-settings]')?.getAttribute('href')).toBe(settingsHref('docker-desktop'));
-    expect(help?.textContent).toContain('with no restart');
-    expect(help?.textContent).not.toMatch(/and restart/i);
+    // Only the link on screen; where it is set, and what wins over it, in its tooltip.
+    const where = help?.querySelector('[data-collector-where]');
+    expect(onScreen(where)).toBe('Settings › Extra › KubeCron');
+    expect(where?.getAttribute('title')).toContain('with no restart');
+    expect(where?.getAttribute('title')).toContain('KT_KUBECRON_TOKEN_SECRET');
+    expect(where?.getAttribute('title')).not.toMatch(/and restart/i);
+  });
+
+  it('draws a read-only refusal with its own mark, the cluster in its tooltip, and no Settings help', async () => {
+    const reach = 'the cluster is marked read-only, so no port-forward to the collector at kubecron/kubecron:8080 is opened';
+    stub({
+      [BOARD]: {
+        body: board({
+          collector: {
+            state: 'unusable',
+            detail: reach,
+            via: 'label',
+            checks: [
+              { step: 'collector', state: 'ok', detail: 'the collector\'s Service kubecron/kubecron', value: 'kubecron/kubecron', source: 'default' },
+              { step: 'secret', state: 'skipped', detail: 'no token Secret is set' },
+              { step: 'reach', state: 'read_only', detail: reach },
+            ],
+          },
+          history: { ok: false },
+        }),
+      },
+    });
+    mount(PAGE_PATH);
+    // One short line; the route's sentence is on hover, not on the page.
+    const line = await screen.findByText('Collector: read-only cluster');
+    expect(line.getAttribute('title')).toContain(`could not be read: ${reach}`);
+    expect(onScreen(document.body)).not.toMatch(/The KubeCron collector could not be read/);
+    const help = document.querySelector('[data-collector-help="unusable"]');
+    const check = help?.querySelector('[data-check="reach"]');
+    expect(check?.getAttribute('data-check-state')).toBe('read_only');
+    expect(check?.querySelector('[data-check-mark]')?.getAttribute('title')).toBe('Read-only cluster: docker-desktop');
+    expect(check?.querySelector('[data-check-value]')?.textContent).toBe('read-only cluster');
+    expect(check?.getAttribute('title')).toBe(`${reach.charAt(0).toUpperCase()}${reach.slice(1)}.`);
+    expect(help?.querySelector('[data-check="secret"] [data-check-value]')?.textContent).toBe('not needed');
+    expect(help?.querySelector('[data-collector-settings]')).toBeNull();
+    expect(help?.textContent).not.toContain('KT_KUBECRON_COLLECTOR');
+    expect(document.querySelector('[data-collector-settings]')).toBeNull();
+  });
+
+  it('marks a read-only refusal apart from a failure', () => {
+    render(
+      <CollectorChecks
+        cluster="prod"
+        state={{
+          state: 'unusable',
+          checks: [
+            { step: 'collector', state: 'failed', detail: 'the collector could not be listed' },
+            { step: 'reach', state: 'read_only', detail: 'the cluster is marked read-only' },
+          ],
+        }}
+      />,
+    );
+    const failed = document.querySelector('[data-check="collector"] [data-check-mark]');
+    const readOnly = document.querySelector('[data-check="reach"] [data-check-mark]');
+    expect(readOnly?.textContent).not.toBe(failed?.textContent);
+    expect(readOnly?.className).not.toBe(failed?.className);
+    expect(readOnly?.getAttribute('title')).toBe('Read-only cluster: prod');
+    expect(failed?.getAttribute('title')).toBeNull();
   });
 
   it('names every labeled collector when there are several, and installs nothing', async () => {
@@ -212,7 +291,8 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/and none is chosen: name the collector/)).toBeTruthy();
+    const line = await screen.findByText('Collector: several · a/kubecron, b/kubecron');
+    expect(line.getAttribute('title')).toContain('and none is chosen: name the collector');
     expect(document.querySelector('[data-check="collector"]')?.getAttribute('data-check-state')).toBe('several');
     expect(screen.queryByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeNull();
   });
@@ -231,8 +311,9 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/KubeCron configuration is invalid: KT_KUBECRON_COLLECTOR="kubecron" is not/)).toBeTruthy();
-    expect(screen.queryByText(/The KubeCron collector could not be read/)).toBeNull();
+    const line = await screen.findByText('Collector: invalid settings');
+    expect(line.getAttribute('title')).toContain('KubeCron configuration is invalid: KT_KUBECRON_COLLECTOR="kubecron" is not');
+    expect(line.getAttribute('title')).not.toContain('could not be read');
     expect(document.querySelector('[data-collector-help="misconfigured"] [data-collector-settings]')).toBeTruthy();
   });
 

@@ -313,13 +313,12 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		p.updates.Check(ctx)
 		p.updates.Watch(ctx, update.RecheckEvery)
 	}()
-	// "Install updates automatically" (#122): downloads what the check found
-	// and, set to install now, installs once nothing a restart closes is open.
-	// On quit is quit's own step, below.
+	// "Install updates automatically" (#122): downloads and verifies what the
+	// check found. Installing is quit's own step, below, or a person's
+	// Restart now (#290).
 	if p.installer != nil {
-		open := openWorkOf(w)
 		safego.Go("update: automatic", func() error {
-			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) }, open)
+			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) })
 			return nil
 		}, nil)
 	}
@@ -382,6 +381,11 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		// the Windows one are handed the same address. See windowMint for why
 		// this follows the launch offer and not the password.
 		mint := windowMint(front, inCluster)
+		// A console page in a tool window (#321) signs in the same way, with
+		// a code bound to its page; nowhere a launch code cannot be minted.
+		if mint != nil {
+			w.tools.pagesFor("http://"+dialAddress(bound), front.IssuePageCode)
+		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		closed := openWindow(openCtx, bound, mint, feed)
 		cancel()
@@ -790,7 +794,7 @@ func openProfile(inCluster bool) (*profile, error) {
 		Dir:         statefile.Dir(),
 		Logf:        logf,
 	})
-	// The two clicks after "a newer release exists": on the desktop only, for
+	// The update after "a newer release exists": on the desktop only, for
 	// the installation this binary was started from (internal/updater).
 	var installer *updater.Updater
 	if !inCluster && !cluster.InContainer() {
@@ -867,7 +871,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	})
 
 	// The stores in the state directory. See openPreferences.
-	bars, cols, plates, xtra := openPreferences(clusters, inCluster)
+	bars, cols, plates, xtra := openRail(clusters, inCluster)
 
 	// Several replicas, and the store they share - read before anything that
 	// depends on whether this process is one of several. See replicas.go for
@@ -935,7 +939,14 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// come in, per kind. The same state directory and the same bargain — without
 	// a volume under it the file goes with the container, and "my column widths
 	// reset" is otherwise diagnosed by guesswork.
-	cols := columns.New(columns.Dir(), logf)
+	//
+	// Not read under the server profile: the web server keeps the columns in
+	// memory there and never reads this file, so reading it would only log a
+	// fold of per-cluster layouts that nothing uses.
+	cols := columns.New("", nil)
+	if !inCluster {
+		cols = columns.New(columns.Dir(), logf)
+	}
 	if cols.Path() != "" {
 		log.Printf("[kubetower] column layouts remembered in %s", cols.Path())
 	}
@@ -1295,7 +1306,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 			CheckUpdates: func(ctx context.Context) web.UpdateReport {
 				return webUpdateReport(updates.CheckNow(ctx), updates.Checking())
 			},
-			// Download, then Restart to update (#47), and what the restart ends.
+			// The download and install (#47, #290), and what the restart ends.
 			Installer: setupInstaller(p.installer),
 			// A forward's flow UI in a window of its own (#65), where a
 			// native window can be drawn. A nil interface otherwise.

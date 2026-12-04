@@ -51,6 +51,11 @@ var (
 	// `rbac_not_in_profile`, never `rbac_denied`: nobody's rights said no, and
 	// no RoleBinding changes the answer.
 	ErrRBACNotInProfile = errors.New("RBAC changes are not available in the server profile in this version")
+	// ErrClusterDisconnected — the operator disconnected the cluster from the
+	// rail, so nothing was sent to it. A 409 with its own code,
+	// `cluster_disconnected`: connecting it again is the remedy, not anybody's
+	// rights.
+	ErrClusterDisconnected = errors.New("cluster disconnected")
 	// ErrConflict — the object moved under the write.
 	ErrConflict = errors.New("conflict")
 	// ErrLimitReached — a process-wide limit is full.
@@ -182,11 +187,6 @@ type Deps struct {
 	// The polarity is the zero value's: false is persistent, which is every
 	// desktop.
 	StateEphemeral bool
-
-	// AllowOrigin decides the server-side Origin check every mutation passes.
-	// Nil means same-origin only, worked out from the request's own Host, which
-	// is what a single process serving both halves from one origin wants.
-	AllowOrigin func(r *http.Request, origin string) bool
 }
 
 // Sessions is the front door. Implemented by internal/auth, which owns the
@@ -254,12 +254,30 @@ type Profile interface {
 
 // Clusters is the estate: which clusters exist, what each one's menu is, and
 // which extensions are on.
+// ConnectionAct is what the rail's menu asks of one cluster's connection.
+type ConnectionAct string
+
+const (
+	// ActDisconnect closes what the console holds for the cluster and sends it
+	// nothing until it is connected again.
+	ActDisconnect ConnectionAct = "disconnect"
+	// ActConnect builds a fresh connection: the kubeconfig read again, new
+	// clients, new discovery.
+	ActConnect ConnectionAct = "connect"
+	// ActReconnect is ActDisconnect then ActConnect.
+	ActReconnect ConnectionAct = "reconnect"
+)
+
 type Clusters interface {
 	// List carries each cluster's own state. The envelope's state covers reading
 	// the configuration — a KUBECONFIG naming five files, one of which cannot be
 	// parsed, is `unreadable` here, and that is a different fact from five
 	// clusters that are all down.
 	List(ctx context.Context) ([]Cluster, *Failure)
+	// Connection disconnects, connects or reconnects one cluster, in this
+	// process, and answers its entry as List draws it afterwards. Connect and
+	// reconnect probe it, so they take as long as a probe.
+	Connection(ctx context.Context, cluster string, act ConnectionAct) (Cluster, *Failure)
 	// Known reports whether this context name exists at all, so an unknown one is
 	// a 404 rather than an envelope about nothing.
 	Known(cluster string) bool
@@ -312,6 +330,9 @@ type SettingsStore interface {
 	Settings() Settings
 	SaveGeneral(SettingsWrite) (Settings, error)
 	SaveNodeShell(NodeShellSettings) (NodeShellSettings, error)
+	// KubeconfigContexts is every context of every kubeconfig file read at
+	// startup, the list the clusters were built from.
+	KubeconfigContexts() []KubeconfigContext
 	// PreviewClear says what discarding this scope would lose.
 	PreviewClear(scope string) (PlanFacts, error)
 	// Clear discards it.
@@ -345,15 +366,17 @@ type UpdateCheck interface {
 	CheckUpdates(ctx context.Context) SettingsUpdate
 }
 
-// UpdateInstaller is the desktop's two clicks: Download, then Restart to
-// update. A refusal (turned off, nothing to install here, busy, nothing
-// verified) is ErrConflict with its reason.
+// UpdateInstaller is the desktop's update (#290): automatic, Restart now once
+// ready; by hand, Download and restart in one click. A refusal (nothing to
+// install here, busy, nothing verified) is ErrConflict with its reason.
 type UpdateInstaller interface {
 	UpdateInstall() UpdateInstall
-	// SetInstallUpdates writes the automatic setting; an empty when keeps the
-	// moment set. The handler refuses an unknown when before it.
-	SetInstallUpdates(on bool, when string) (UpdateInstall, error)
+	// SetInstallUpdates writes the automatic setting.
+	SetInstallUpdates(on bool) (UpdateInstall, error)
 	DownloadUpdate() (UpdateInstall, error)
+	// DownloadAndRestartUpdate downloads, then installs and restarts once
+	// verified, on the server: a closed page does not stop it.
+	DownloadAndRestartUpdate() (UpdateInstall, error)
 	InstallUpdate(ctx context.Context) (UpdateInstall, error)
 	// OpenUpdateFolder shows the verified file's folder, in the manual phase.
 	OpenUpdateFolder() (UpdateInstall, error)
@@ -366,6 +389,9 @@ type UpdateInstaller interface {
 type ToolWindows interface {
 	Available() bool
 	OpenToolWindow(forwardID, tool, path string, closeTunnel bool) error
+	// OpenConsolePage opens one page of this console, from an allow-list,
+	// signed in, in a window beside the console's (openPageWindow).
+	OpenConsolePage(path string) error
 }
 
 // PreferenceStore is the read half and the twelve writes.
@@ -395,7 +421,9 @@ type PreferenceStore interface {
 	SetRailStep(cluster string, delta int) error
 	// SetRailPlace drops a tile beside another, on that other one's hotbar.
 	SetRailPlace(cluster, target string, after bool) error
-	SetRailHidden(cluster string, hidden bool) error
+	// SetRailHidden hides or reveals one tile; removed, with hidden, marks it
+	// removed (left disconnected at startup). A reveal clears the mark.
+	SetRailHidden(cluster string, hidden, removed bool) error
 	// SetRailNameplate takes the write itself, because it is the one preference
 	// with optional members: a nil member was not said and is left alone, which
 	// no positional signature can express.
@@ -417,6 +445,19 @@ type PreferenceStore interface {
 	// arrives — the handler defaults an absent one to "all" and refuses anything
 	// else, so an implementation never sees "".
 	ResetColumns(kind, scope string) error
+	// AddColumnField keeps a custom column for one kind (#232): a field, how it
+	// is drawn, and its heading ("" for the field's own name).
+	AddColumnField(kind, field, label string) error
+	// RemoveColumnField forgets one custom column, by its key.
+	RemoveColumnField(kind, column string) error
+	// SetColumnLabel renames one column, any kind of column; "" is its own
+	// heading again.
+	SetColumnLabel(kind, column, label string) error
+	// ExportColumns is every column layout as a file.
+	ExportColumns() ([]byte, error)
+	// ImportColumns reads such a file and, with apply, writes it; the answer is
+	// what changes either way. A file that is not an export is ErrInvalid.
+	ImportColumns(file []byte, apply bool) (ColumnImport, error)
 }
 
 // ListQuery is everything `listResources` was asked.
@@ -429,6 +470,23 @@ type ListQuery struct {
 	// Filters is the repeatable `filter` parameter, each `<column>:<value>` as
 	// it was sent. Parsed where the columns are known.
 	Filters []string
+	// Fields is the repeatable `field` parameter, each `<render>:<JSONPath>`:
+	// the custom columns projected into every row (#232). Parsed by the
+	// backend, which refuses one it will not read.
+	Fields []string
+	// Extras is the repeatable `extra` parameter, each `x.<extension>.<column>`:
+	// the extensions' columns this list offers, arranged with the others.
+	Extras []string
+}
+
+// FieldsQuery is what the field tree of one kind was asked.
+type FieldsQuery struct {
+	Cluster   string
+	Kind      string
+	Namespace string
+	// Preview is one `<render>:<JSONPath>` whose first few cells come back with
+	// the tree, or "".
+	Preview string
 }
 
 // ObjectRef names one object.
@@ -467,6 +525,10 @@ type Reads interface {
 	Namespaces(ctx context.Context, cluster string) (NamespaceReading, *Failure)
 
 	ListResources(ctx context.Context, q ListQuery) (ListPage, *Failure)
+	// Fields is the field tree of one kind's objects, for a custom column:
+	// the union of their paths with types and presence, never a value, and a
+	// CRD's printer columns (#232).
+	Fields(ctx context.Context, q FieldsQuery) (FieldTree, *Failure)
 	GetResource(ctx context.Context, ref ObjectRef) (DetailPage, *Failure)
 
 	// HelmReleases takes a **selection** and not a namespace. `Namespace` is a
@@ -532,6 +594,11 @@ type Acts interface {
 	ApplyCreate(ctx context.Context, cluster string, req ManifestWrite) (ActOutcome, error)
 
 	PreviewNodeShell(ctx context.Context, cluster string, req NodeShellRequest) (PlanFacts, error)
+
+	// PreviewDebug states what a debug session adds to a pod, validated, and
+	// touches nothing: the change happens on the debug channel, which spends the
+	// plan.
+	PreviewDebug(ctx context.Context, cluster string, req DebugRequest) (PlanFacts, error)
 }
 
 // LogQuery is what the stream was asked for.

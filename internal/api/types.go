@@ -516,6 +516,25 @@ type KubeconfigShadow struct {
 	Sentence   string `json:"sentence"`
 }
 
+// KubeconfigContext is one context as one kubeconfig file declares it, for
+// Settings › General's list. Every file's entries, in precedence order: the
+// entry in force first, then each one an earlier file shadows.
+type KubeconfigContext struct {
+	Name    string `json:"name"`
+	File    string `json:"file"`
+	Cluster string `json:"cluster,omitempty"`
+	User    string `json:"user,omitempty"`
+	// Server is the host and port of the cluster entry in force (a shadowed
+	// entry's own), empty when no file declares the cluster.
+	Server   string `json:"server,omitempty"`
+	Current  bool   `json:"current,omitempty"`
+	Shadowed bool   `json:"shadowed,omitempty"`
+	// Unreadable marks a file that could not be read: a row with no name,
+	// so a broken file is not silently missing from the list. The reason is
+	// not sent: a parse error may quote the file, credentials included.
+	Unreadable bool `json:"unreadable,omitempty"`
+}
+
 // SettingsInfo is the first-run information, a tab of the settings page rather
 // than a page of its own.
 type SettingsInfo struct {
@@ -616,10 +635,10 @@ type UpdateInstall struct {
 	Phase string `json:"phase"`
 	// Enabled is the "Install updates automatically" setting (#122).
 	Enabled bool `json:"enabled"`
-	// When is when an automatic update installs: `quit` or `now`.
+	// When is always WhenQuit (#290): kept for the clients that read it.
 	When string `json:"when"`
 	// Password says installing asks for one (a .deb or .rpm): an automatic
-	// update stops at ready, for Install.
+	// update stops at ready, for Restart now.
 	Password bool `json:"password"`
 	// Supported says this installation can be updated from the console.
 	Supported bool `json:"supported"`
@@ -646,11 +665,15 @@ type UpdateEnds struct {
 }
 
 // UpdateInstallWrite is the "Install updates automatically" setting's write:
-// on or off, and, when given, when it installs (`quit` or `now`).
+// on or off. When is what earlier clients sent (`quit` or `now`), accepted
+// and ignored (#290): automatic installs on quit.
 type UpdateInstallWrite struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	When    *string `json:"when,omitempty"`
 }
+
+// WhenQuit is UpdateInstall.When: an automatic update installs on quit.
+const WhenQuit = "quit"
 
 // RetentionChoice is one entry of the retention list.
 //

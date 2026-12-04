@@ -15,6 +15,7 @@ type fakeChannels struct {
 	offers   map[ChannelID]bool
 	served   []string
 	nodes    []string
+	debugs   []DebugRequest
 	clusters []string
 }
 
@@ -44,8 +45,11 @@ func (f *fakeChannels) ServeExec(w http.ResponseWriter, _ *http.Request, cluster
 	w.WriteHeader(http.StatusSwitchingProtocols)
 }
 
-func (f *fakeChannels) ServeDebug(w http.ResponseWriter, _ *http.Request, cluster string) {
+func (f *fakeChannels) ServeDebug(w http.ResponseWriter, _ *http.Request, cluster string, req DebugRequest) {
 	f.record("debug", cluster)
+	f.mu.Lock()
+	f.debugs = append(f.debugs, req)
+	f.mu.Unlock()
 	w.WriteHeader(http.StatusSwitchingProtocols)
 }
 
@@ -74,7 +78,6 @@ func routerWithClusters(channels Channels, clusters Clusters) *http.ServeMux {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: clusters,
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Channels: channels, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 	return mux
 }
@@ -169,7 +172,6 @@ func TestABuildWithNoChannelsRegistersNone(t *testing.T) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 
 	recorder := httptest.NewRecorder()
@@ -224,7 +226,7 @@ func TestAnUpgradeFromAnotherOriginIsRefusedBeforeAnythingIsAllocated(t *testing
 	}
 }
 
-// --- The node shell, which is the one place a plan token crosses protocols ----
+// --- The node shell, where a plan token crosses protocols ---------------------
 
 // The whole confirm-then-act pair, end to end, and the three properties that
 // make it one rather than two unrelated requests.
@@ -356,7 +358,113 @@ func TestThePreviewHandsBackAnAddressThisRouterServes(t *testing.T) {
 	}
 }
 
+// --- The debug container, the other place a plan token crosses protocols -----
+
+// The debug channel spends its plan as the node shell does: once, and with the
+// pod, image and target read out of the plan. A query naming another pod or
+// image is not read, so a container agreed for one pod cannot be added to
+// another, and a socket with no plan adds nothing.
+func TestTheDebugChannelSpendsItsPlanOnceAndReadsTheContainerFromIt(t *testing.T) {
+	channels := allChannels()
+	mux := routerWith(channels)
+
+	plan := previewDebugPlan(t, mux, "prod", `{"namespace":"shop","pod":"api-1","image":"busybox:1.36","target":"api"}`)
+	if !strings.HasSuffix(plan.Channel, "/ws/debug") {
+		t.Fatalf("the preview names channel %q, want the debug channel", plan.Channel)
+	}
+
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet,
+		plan.Channel+"?token="+plan.Token+"&pod=db-0&image=evil:1&target=db", nil))
+	if recorder.Code != http.StatusSwitchingProtocols {
+		t.Fatalf("the first upgrade answered %d: %s", recorder.Code, recorder.Body.String())
+	}
+	want := DebugRequest{Namespace: "shop", Pod: "api-1", Image: "busybox:1.36", Target: "api"}
+	if len(channels.debugs) != 1 || channels.debugs[0] != want {
+		t.Fatalf("the debug channel was handed %+v, want [%+v] from the plan", channels.debugs, want)
+	}
+
+	recorder = httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, plan.Channel+"?token="+plan.Token, nil))
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("the same token added a second container, answering %d", recorder.Code)
+	}
+
+	for _, query := range []string{"", "?token=", "?token=not-a-token",
+		"?namespace=shop&pod=api-1&image=busybox:1.36"} {
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/c/prod/ws/debug"+query, nil))
+		if recorder.Code != http.StatusForbidden {
+			t.Errorf("%q answered %d, want 403: %s", query, recorder.Code, recorder.Body.String())
+		}
+	}
+
+	other := previewDebugPlan(t, mux, "prod", `{"namespace":"shop","pod":"api-1","image":"busybox:1.36"}`)
+	recorder = httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/c/staging/ws/debug?token="+other.Token, nil))
+	if recorder.Code != http.StatusForbidden {
+		t.Errorf("a plan for prod added a container on staging, answering %d", recorder.Code)
+	}
+	if len(channels.debugs) != 1 {
+		t.Errorf("an upgrade with no usable plan reached the backend: %+v", channels.debugs)
+	}
+
+	// A node shell's plan is not a debug plan.
+	token, _ := previewNodeShell(t, mux, "prod", "node-3")
+	recorder = httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/c/prod/ws/debug?token="+token, nil))
+	if recorder.Code != http.StatusForbidden {
+		t.Errorf("a node shell's plan opened the debug channel, answering %d", recorder.Code)
+	}
+}
+
+// The preview refuses what the backend refuses, and is not registered where
+// the channel is not offered.
+func TestTheDebugPreviewIsWhereTheChannelIs(t *testing.T) {
+	channels := allChannels()
+	mux := routerWith(channels)
+	request := httptest.NewRequest(http.MethodPost, "/api/c/prod/debug/preview", strings.NewReader(`{"namespace":"shop","pod":"","image":""}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-KubeTower-Request", "1")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Errorf("an empty debug request answered %d, want 400: %s", recorder.Code, recorder.Body.String())
+	}
+
+	channels.offers[ChannelDebug] = false
+	mux = routerWith(channels)
+	request = httptest.NewRequest(http.MethodPost, "/api/c/prod/debug/preview", strings.NewReader(`{"namespace":"shop","pod":"api-1","image":"busybox:1.36"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-KubeTower-Request", "1")
+	recorder = httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNotFound {
+		t.Errorf("the debug preview answered %d where the channel is not offered, want 404", recorder.Code)
+	}
+}
+
 // --- helpers -----------------------------------------------------------------
+
+func previewDebugPlan(t *testing.T, mux *http.ServeMux, cluster, body string) ConfirmationPlan {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, "/api/c/"+cluster+"/debug/preview", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-KubeTower-Request", "1")
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("previewing a debug container answered %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var plan ConfirmationPlan
+	if err := json.Unmarshal(recorder.Body.Bytes(), &plan); err != nil {
+		t.Fatalf("the preview is not a plan: %v", err)
+	}
+	if plan.Token == "" {
+		t.Fatal("the preview minted no token")
+	}
+	return plan
+}
 
 func previewNodeShellPlan(t *testing.T, mux *http.ServeMux, cluster, node string) ConfirmationPlan {
 	t.Helper()
@@ -389,11 +497,14 @@ func previewNodeShell(t *testing.T, mux *http.ServeMux, cluster, node string) (s
 // reads its list out of the contract rather than carrying a copy of it.
 func nodeShellToken(t *testing.T, mux *http.ServeMux, path string) string {
 	t.Helper()
-	if !strings.HasSuffix(path, "/ws/nodeshell") {
-		return ""
+	switch {
+	case strings.HasSuffix(path, "/ws/nodeshell"):
+		token, _ := previewNodeShell(t, mux, "prod", "node-3")
+		return "?token=" + token
+	case strings.HasSuffix(path, "/ws/debug"):
+		return "?token=" + previewDebugPlan(t, mux, "prod", `{"namespace":"shop","pod":"api-1","image":"busybox:1.36"}`).Token
 	}
-	token, _ := previewNodeShell(t, mux, "prod", "node-3")
-	return "?token=" + token
+	return ""
 }
 
 // channelPathsInContract reads `x-channels` out of `api/openapi.yaml`.

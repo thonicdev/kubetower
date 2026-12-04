@@ -21,11 +21,15 @@
 // Changes are read from what the cluster already holds (changes.go): a
 // Deployment's rollouts and rollbacks from its ReplicaSets, a StatefulSet's
 // and a DaemonSet's from their ControllerRevisions, a ConfigMap's
-// latest edit from managedFields (never its data), scaling from the
-// ScalingReplicaSet and SuccessfulRescale Events, nodes from their creation
-// and NodeNotReady. A group of Events is related to the most recent change that
-// precedes it, concerns the same workload, a ConfigMap the workload
-// references or the node carrying its pods, and was first seen within thirty
+// latest edit from managedFields (never its data), the latest edit of a
+// HorizontalPodAutoscaler, PodDisruptionBudget, NetworkPolicy, Ingress or
+// Service the same way (objects.go), scaling from the ScalingReplicaSet and
+// SuccessfulRescale Events, nodes from their creation and NodeNotReady. A
+// group of Events is related to the most recent change that precedes it,
+// concerns the same workload, a ConfigMap the workload references, an edit
+// that concerns it (an autoscaler's scale target, the workloads whose pods a
+// budget's, a policy's or a Service's selector matches, an Ingress's backend
+// Services') or the node carrying its pods, and was first seen within thirty
 // minutes after it (correlate.go). It is a correlation in time; the answer
 // says "since", never "because".
 //
@@ -34,15 +38,18 @@
 // Every read goes through Host.List, reviewed for the person behind the
 // request and narrowed to the namespaces they may list; Host.Client is never
 // called and nothing here writes. Secrets are not read. A secondary read that
-// is refused (nodes, ConfigMaps, ReplicaSets, ControllerRevisions, pods) marks its source refused
-// in the answer and never reads as an empty one.
+// is refused (nodes, ConfigMaps, ReplicaSets, ControllerRevisions, pods, and
+// the five kinds of edits) marks its source refused in the answer and never
+// reads as an empty one; an edit whose workloads come from a refused or
+// narrowed read says so (`targetsPartial`).
 //
 // # What it costs
 //
-// Events, ReplicaSets, pods and ConfigMaps are walked page by page
-// (ListQuery.Each) and only what is aggregated is kept: never a raw Event, a
-// pod's body or a ConfigMap's data. The aggregate of a (person, cluster,
-// namespace, window) is held for 45 seconds, 32 of them at most, and
+// Events, ReplicaSets, pods, ConfigMaps and the five kinds of edits are
+// walked page by page (ListQuery.Each) and only what is aggregated is kept:
+// never a raw Event, a pod's body, a ConfigMap's data or an edit's spec.
+// The aggregate of a (person, cluster, namespace, window) is held for 45
+// seconds, 32 of them at most, and
 // concurrent requests for it share one read, so the page, the tab and the
 // panel lines open together, and the page's poll, read the cluster once
 // (cache.go); the lists' Events column reads the page's all-namespaces hour
@@ -93,8 +100,12 @@ type Events struct {
 }
 
 // New is the constructor `cmd/kubetower` calls.
-func New() *Events {
-	e := &Events{now: time.Now}
+func New() *Events { return NewAt(time.Now) }
+
+// NewAt is New with its own clock: every read takes now from it, and the
+// cache its age.
+func NewAt(now func() time.Time) *Events {
+	e := &Events{now: now}
 	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() })
 	return e
 }
@@ -104,11 +115,11 @@ func (*Events) Label() string    { return Label }
 func (*Events) Legacy() []string { return nil }
 
 func (*Events) Summary() string {
-	return "Kubernetes Events deduplicated per object and grouped per cause, related to what changed just before: rollouts of Deployments, StatefulSets and DaemonSets, ConfigMap edits, scaling and new nodes."
+	return "Kubernetes Events deduplicated per object and grouped per cause, related to what changed just before: rollouts of Deployments, StatefulSets and DaemonSets, ConfigMap edits, edits of HPAs, PDBs, NetworkPolicies, Ingresses and Services, scaling and new nodes."
 }
 
 func (*Events) Needs() string {
-	return "Nothing beyond the cluster itself; the changes need list on replicasets, controllerrevisions, configmaps, pods and nodes"
+	return "Nothing beyond the cluster itself; the changes need list on replicasets, controllerrevisions, configmaps, pods, nodes, horizontalpodautoscalers, poddisruptionbudgets, networkpolicies, ingresses and services"
 }
 
 // Routes are four reads, all GETs: nothing here changes a cluster.
@@ -294,8 +305,8 @@ type Line struct {
 	// pods, counted as the page counts them.
 	Warnings int `json:"warnings"`
 	// LastChange is the most recent change to the object's workload (a
-	// rollout, a rollback, a scaling, a referenced ConfigMap, its node), or
-	// null when none was found.
+	// rollout, a rollback, a scaling, a referenced ConfigMap, an edit that
+	// concerns it, its node), or null when none was found.
 	LastChange *Change `json:"lastChange"`
 	// LastChangeAgeSeconds is LastChange's age at GeneratedAt; null with it.
 	LastChangeAgeSeconds *int64    `json:"lastChangeAgeSeconds"`

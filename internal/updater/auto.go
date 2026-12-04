@@ -17,14 +17,15 @@ import (
 const AutoEvery = 30 * time.Second
 
 // Auto runs "Install updates automatically" until ctx ends: a newer release
-// the check found is downloaded and verified, and with WhenNow installed once
-// no terminal and no port-forward is open. latest is the check's newer
-// release, or empty; open counts what a restart would close.
-func (u *Updater) Auto(ctx context.Context, every time.Duration, latest func() string, open func() (terminals, forwards int)) {
+// the check found is downloaded and verified, and waits ready for the quit
+// (InstallOnQuit) or a person's Restart now. Nothing restarts on its own
+// (#290): the moment is the person's. latest is the check's newer release, or
+// empty.
+func (u *Updater) Auto(ctx context.Context, every time.Duration, latest func() string) {
 	ticks := time.NewTicker(every)
 	defer ticks.Stop()
 	for {
-		u.autoStep(ctx, latest, open)
+		u.autoStep(latest)
 		select {
 		case <-ctx.Done():
 			return
@@ -33,52 +34,36 @@ func (u *Updater) Auto(ctx context.Context, every time.Duration, latest func() s
 	}
 }
 
-// autoStep is one look: at most one download or one install started.
-func (u *Updater) autoStep(ctx context.Context, latest func() string, open func() (int, int)) {
+// autoStep is one look: at most one download started.
+func (u *Updater) autoStep(latest func() string) {
 	s := u.Status()
 	if !s.Enabled || !s.Supported {
 		return
 	}
 	switch s.Phase {
 	case Idle, Failed, Manual:
-		// A helper that could not be stopped keeps its file (#106): a new
-		// download would remove it from under it.
-		if s.Phase == Failed && s.Reason == errHelperAlive.Error() {
-			return
-		}
-		next := latest()
-		if next == "" || !update.IsNewer(next, u.o.Version) || next == u.failedAtQuit() {
-			return
-		}
-		// A release found not writable stays said until a person asks; a
-		// newer one is downloaded as from Idle (#178).
-		if s.Phase == Manual && !update.IsNewer(next, s.Version) {
-			return
-		}
-		if !u.once(&u.autoDownloaded, next) {
-			return
-		}
-		if _, err := u.Download(); err != nil {
-			u.logf("update: the automatic download did not start: %s", textutil.FirstLine(err.Error()))
-		}
-	case Ready:
-		// A password is never asked unprompted, and on quit is InstallOnQuit's.
-		if s.When != WhenNow || s.Password {
-			return
-		}
-		if terminals, forwards := open(); terminals > 0 || forwards > 0 {
-			return
-		}
-		if !u.once(&u.autoInstalled, s.Version) {
-			return
-		}
-		if u.notWritable() {
-			return
-		}
-		now := func(s Status) bool { return s.Enabled && s.When == WhenNow && !s.Password }
-		if _, err := u.install(ctx, now); err != nil {
-			u.logf("update: the automatic install did not start: %s", textutil.FirstLine(err.Error()))
-		}
+	default:
+		return
+	}
+	// A helper that could not be stopped keeps its file (#106): a new
+	// download would remove it from under it.
+	if s.Phase == Failed && s.Reason == errHelperAlive.Error() {
+		return
+	}
+	next := latest()
+	if next == "" || !update.IsNewer(next, u.o.Version) || next == u.failedAtQuit() {
+		return
+	}
+	// A release found not writable stays said until a person asks; a
+	// newer one is downloaded as from Idle (#178).
+	if s.Phase == Manual && !update.IsNewer(next, s.Version) {
+		return
+	}
+	if !u.once(&u.autoDownloaded, next) {
+		return
+	}
+	if _, err := u.Download(); err != nil {
+		u.logf("update: the automatic download did not start: %s", textutil.FirstLine(err.Error()))
 	}
 }
 
@@ -124,7 +109,7 @@ func (u *Updater) logf(format string, args ...any) {
 var QuitWait = time.Minute
 
 // InstallOnQuit installs a verified update as KubeTower quits, where the
-// automatic setting says WhenQuit and no password is needed: the new build is
+// automatic setting is on and no password is needed: the new build is
 // put in place, nothing is started, and the next start runs it. It says
 // whether it installed. internal/launch calls it once the server has stopped.
 //
@@ -135,7 +120,7 @@ var QuitWait = time.Minute
 func (u *Updater) InstallOnQuit(ctx context.Context) bool {
 	u.mu.Lock()
 	s := u.status
-	if !s.Enabled || !s.Supported || s.When != WhenQuit || s.Password || s.Phase != Ready {
+	if !s.Enabled || !s.Supported || s.Password || s.Phase != Ready {
 		u.mu.Unlock()
 		return false
 	}

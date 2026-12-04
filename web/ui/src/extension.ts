@@ -64,6 +64,13 @@ export interface Extension {
    *  dynamic ones, so a route `pods` would replace the Pods page. */
   routes: RouteObject[];
   /**
+   * Pages drawn alone, with nothing of the console around them, for a window
+   * of their own: mounted under `/w/c/:cluster`, each under `x/<key>` as
+   * `routes` are. **Optional.** The data such a page reads comes from the
+   * extension's own routes, which the server's gate wraps.
+   */
+  windows?: RouteObject[];
+  /**
    * Tabs it adds to the object panel - the drawer and the object's own page -
    * for the kinds each one names.
    *

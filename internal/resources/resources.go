@@ -20,6 +20,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/cluster"
@@ -61,6 +62,12 @@ type Cell struct {
 	// would otherwise have to look up (a node's taint count). Empty on almost
 	// every cell: it is not a general tooltip.
 	Hint string
+	// Unread is why the cell holds no reading although the object may have one:
+	// the read stopped before this object's cell was drawn (a list's custom
+	// columns past their time budget). Empty on every cell that was read, so a
+	// field the object lacks - an em dash with no Unread - stays a different
+	// answer.
+	Unread string
 	// What a Numeric column compares this cell by: 1200 for "1200m",
 	// 2147483648 for "2 GiB", 3600 for "1h". Carried beside the text rather
 	// than parsed back out of it, which would need a second copy of every
@@ -215,6 +222,9 @@ type Usage struct {
 	// metrics.KindMetricsServer or metrics.KindPrometheus - and empty where
 	// nothing did. No table reads it; the readers that name their source do.
 	From string
+	// MemoryFrom says what a node's MemoryBytes is (metrics.MemoryFrom*),
+	// named in the node list's memory cell on hover. Empty for a pod.
+	MemoryFrom string
 
 	// ComputeUnmeasured marks an entry present for another reading (a node's
 	// disk) while the metrics backend said nothing about its CPU and memory,
@@ -291,7 +301,18 @@ type Query struct {
 	// unhealthy first, then by name.
 	Sort       string
 	Descending bool
+	// Project draws a list's custom columns (#232): its cells are appended to
+	// every row kept, after the descriptor's own, read from the object as the
+	// API server returned it. Nil adds nothing. The search and the filters
+	// read the descriptor's columns only.
+	Project Projector
 }
+
+// Projector draws the custom columns of one object, read as its JSON tree.
+//
+// The object is read through a call, so a projector that draws nothing (the
+// read's client has left) does not pay for converting it.
+type Projector func(object func() map[string]any, now time.Time) []Cell
 
 // Descriptor is everything the console knows about one kind.
 type Descriptor struct {
@@ -445,7 +466,7 @@ func List(ctx context.Context, gate *access.Gate, client *cluster.Client, q Quer
 	}
 	match := NewMatcher(q.Filter, descriptor.Columns).WithFilters(q.Filters).Within(q.Within)
 	offered := match.Offer()
-	table.Rows = build(objects, match, offered, namespace, usage, time.Now())
+	table.Rows = build(objects, match, offered, namespace, usage, time.Now(), q.Project)
 	table.Filters, table.Offered = match.Applied(), offered.Lists()
 
 	column := sortColumn(descriptor.Columns, q.Sort)
@@ -462,7 +483,7 @@ func List(ctx context.Context, gate *access.Gate, client *cluster.Client, q Quer
 // A row is rendered before it is filtered, because the filter searches what
 // the row shows (see Matcher). That bounds filtering at the cost of an
 // unfiltered list, which renders every object anyway.
-func build(objects []object, match Matcher, offered Offered, namespace string, usage map[string]Usage, now time.Time) []Row {
+func build(objects []object, match Matcher, offered Offered, namespace string, usage map[string]Usage, now time.Time, project Projector) []Row {
 	rows := make([]Row, 0, len(objects))
 	for _, o := range objects {
 		name, ns := o.meta.GetName(), o.meta.GetNamespace()
@@ -476,6 +497,9 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 		if !match.Keep(name, cells, o.meta.GetLabels(), offered) {
 			continue
 		}
+		if project != nil {
+			cells = append(cells, project(func() map[string]any { return projected(o.meta) }, now)...)
+		}
 
 		rows = append(rows, Row{
 			Name:      name,
@@ -487,6 +511,52 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 		})
 	}
 	return rows
+}
+
+// projected is how a row's object reaches a Projector: converted only when it
+// reads it. A variable so a test can count the conversions.
+var projected = tree
+
+// tree is a typed object as the JSON a dynamic client would have returned, for
+// a custom column's path to read. Converted only when a list asks for one: it
+// costs a reflection walk per object. A conversion that fails reads as an
+// object with no fields, so every cell is the em dash rather than an error.
+func tree(object metav1.Object) map[string]any {
+	out, err := runtime.DefaultUnstructuredConverter.ToUnstructured(object)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// Objects is up to limit objects of one built-in kind as the person may list
+// them, each as the JSON tree a dynamic client returns, and how many there are:
+// what the field tree of a custom column is built from (#232).
+func Objects(ctx context.Context, gate *access.Gate, client *cluster.Client, kind, namespace string, limit int) ([]map[string]any, int, error) {
+	descriptor, ok := Lookup(kind)
+	if !ok {
+		return nil, 0, fmt.Errorf("%w %q", ErrUnknownKind, kind)
+	}
+	if client == nil || client.Clients == nil {
+		return nil, 0, fmt.Errorf("listing %s: no client for this cluster", descriptor.Kind)
+	}
+	if !descriptor.Namespaced {
+		namespace = ""
+	}
+	objects, _, err := descriptor.list(ctx, ReaderFor(gate, client), namespace)
+	if err != nil {
+		return nil, 0, fmt.Errorf("listing %s: %w", descriptor.Kind, err)
+	}
+	out := make([]map[string]any, 0, min(limit, len(objects)))
+	for _, o := range objects {
+		if len(out) >= limit {
+			break
+		}
+		if converted := tree(o.meta); converted != nil {
+			out = append(out, converted)
+		}
+	}
+	return out, len(objects), nil
 }
 
 // switchesOf is a row's `Switches`, read off the typed object: the same two

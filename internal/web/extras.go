@@ -198,7 +198,7 @@ func consoleMayNotUse(label, key string) string {
 // the person's answer and leaves nothing to tell. A review that could not be
 // made is nobody's answer: drawn as a bare absence, a person holding `use`
 // under a failed review would get the menu of a person refused it - an empty
-// answer and a failed one rendered alike (R5 §5). The note is the Extra
+// answer and a failed one rendered alike. The note is the Extra
 // heading's sentence for it, so the heading stays, with no link, and says the
 // review could not be made.
 func (s *Server) extrasInMenu(ctx context.Context, cluster string) (func(string) bool, string) {

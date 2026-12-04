@@ -48,13 +48,19 @@ import (
 // The cost is one AssumeRole per context per token lifetime, where a shared
 // cache makes one per profile.
 
-// awsHomeDirName is the directory the per-context homes are created under,
-// inside os.TempDir().
+// awsHomeBase is the directory the per-context homes are created under: a
+// private directory of this account's (PerUserDir), $XDG_RUNTIME_DIR/kubetower/aws
+// when that is usable, otherwise kubetower-aws-<uid> in os.TempDir. It is read
+// back before every use (SecurePrivateDir): a base another account made, or
+// could reach into, would let it swap a home or read the role cache the AWS
+// CLI keeps there.
 //
 // Temporary rather than the state directory: these are live STS credentials,
 // which should go away with the process, and a cache that starts empty cannot
 // start corrupt. A restart costs one AssumeRole per context in use.
-const awsHomeDirName = "kubetower-aws"
+func awsHomeBase() string {
+	return PerUserDir(filepath.Join("kubetower", "aws"), "kubetower-aws")
+}
 
 // awsHomeKeyHexLen is how much of the context's digest goes in its directory
 // name. Twelve hex characters is 48 bits: no collision among a kubeconfig's
@@ -114,14 +120,18 @@ func defaultAWSHome() awsHome {
 	// `aws sso login` has none at start, and the first login creates it later.
 	// separate() makes it, so that login is seen through the
 	// link instead of being missed until a restart.
-	h := awsHome{Base: filepath.Join(os.TempDir(), awsHomeDirName), SSODir: filepath.Join(aws, "sso")}
+	h := awsHome{Base: awsHomeBase(), SSODir: filepath.Join(aws, "sso")}
 	// Asked once, before any context, whether or not ~/.aws/sso exists yet: a
 	// profile that uses SSO but has never signed in still needs the link for
 	// its first `aws sso login` to be seen (#174). Not where there is no AWS
 	// configuration at all, so the base is not made for nothing.
+	// A base that fails its check is not probed: separate refuses it for each
+	// context, which then says why it keeps the shared cache.
 	if isDir(aws) || os.Getenv("AWS_CONFIG_FILE") != "" {
-		if err := symlinkProbe(h.Base); err != nil {
-			h.NoLink = err
+		if SecurePrivateDir(h.Base, os.Getuid()) == nil {
+			if err := symlinkProbe(h.Base); err != nil {
+				h.NoLink = err
+			}
 		}
 	}
 	if os.Getenv("AWS_CONFIG_FILE") == "" {
@@ -155,9 +165,14 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 		return "", false, nil
 	}
 
+	// Read back before anything is written under it: a base that is a link,
+	// another account's, or open to one is never used, and the context keeps
+	// the shared cache.
+	if err := SecurePrivateDir(h.Base, os.Getuid()); err != nil {
+		return "", false, fmt.Errorf("the AWS homes' directory is refused: %w", err)
+	}
 	dir := filepath.Join(h.Base, awsHomeKey(context))
-	// 0700: these directories hold live credentials, and Base is under a
-	// world-writable temporary directory.
+	// 0700: these directories hold live credentials.
 	if err := os.MkdirAll(filepath.Join(dir, ".aws"), 0o700); err != nil {
 		return "", false, fmt.Errorf("making an AWS home for %q: %w", context, err)
 	}
@@ -334,7 +349,7 @@ func canSymlink(base string) error {
 	if base == "" {
 		return errors.New("no directory to test in")
 	}
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	if err := SecurePrivateDir(base, os.Getuid()); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(base, "symlink-probe-")

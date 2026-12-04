@@ -11,6 +11,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/edit"
+	"github.com/thonicdev/kubetower/internal/terminal"
 	"sigs.k8s.io/yaml"
 )
 
@@ -721,6 +722,41 @@ func (a apiActs) PreviewNodeShell(ctx context.Context, name string, req api.Node
 		Confirmation: &api.Confirmation{Kind: "acknowledge"},
 		Warnings: []string{
 			"this opens a root shell on the node with the host filesystem mounted",
+		},
+	}, nil
+}
+
+// PreviewDebug states the debug container a Start adds, and refuses what the
+// debug channel would: the same check (terminal.DebugSpec.Invalid), so a plan
+// is never minted for a request the socket refuses. Nothing is read or sent:
+// whether the pod and the target exist, and whether the person may add the
+// container, are the channel's to say, after the plan is spent.
+func (a apiActs) PreviewDebug(_ context.Context, _ string, req api.DebugRequest) (api.PlanFacts, error) {
+	if a.s.claude == nil {
+		return api.PlanFacts{}, fmt.Errorf("%w: this build has no debug container", api.ErrNotInProfile)
+	}
+	spec := terminal.DebugSpec{Namespace: req.Namespace, Pod: req.Pod, Image: req.Image, Target: req.Target}
+	if why := spec.Invalid(); why != "" {
+		return api.PlanFacts{}, fmt.Errorf("%w: %s", api.ErrInvalid, why)
+	}
+	note := "an ephemeral container running " + req.Image
+	if req.Target != "" {
+		note += ", seeing the processes of " + req.Target
+	}
+	irreversible := true
+	return api.PlanFacts{
+		Verb: "debug",
+		Targets: []api.PlanTarget{{
+			Kind: "pods", Namespace: req.Namespace, Name: req.Pod, Note: note,
+		}},
+		Count:        1,
+		Headline:     "Adds a debug container running " + req.Image + " to pod " + req.Namespace + "/" + req.Pod + ".",
+		Button:       "Add to " + req.Pod,
+		Destructive:  true,
+		Irreversible: &irreversible,
+		Confirmation: &api.Confirmation{Kind: "acknowledge"},
+		Warnings: []string{
+			"an ephemeral container cannot be removed: it stays in the pod until the pod is deleted",
 		},
 	}, nil
 }

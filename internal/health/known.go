@@ -35,7 +35,8 @@ func (h *Health) Known() Snapshot {
 	if h.clusters == nil {
 		return Snapshot{}
 	}
-	names := h.clusters.Contexts()
+	// A disconnected context is not asked, so it is not counted as unasked.
+	names := h.clusters.Connected()
 	snap := Snapshot{Total: len(names)}
 
 	h.mu.RLock()

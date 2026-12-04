@@ -210,6 +210,23 @@ describe('the rail, by how many clusters there are', () => {
     });
   });
 
+  it('connects a disconnected cluster again when it is revealed', async () => {
+    const entry = { name: 'in-cluster', label: 'in-cluster', state: 'unreachable', reason: { code: 'cluster_disconnected', message: 'disconnected' }, hidden: true };
+    const calls = logged({
+      ...routes({ body: { state: 'ok', items: [entry] } }),
+      '/api/capabilities': { body: { mode: 'desktop', localShell: true } },
+      '/api/preferences': { body: { state: 'ok', data: {} } },
+      '/api/preferences/rail/reveal': { status: 204 },
+      '/api/c/in-cluster/connect': { body: { state: 'ok', data: { name: 'in-cluster', label: 'in-cluster', state: 'ok' } } },
+    });
+    mountApp('/c/in-cluster');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.startsWith('POST '))).toEqual(['POST /api/preferences/rail/reveal', 'POST /api/c/in-cluster/connect']);
+    });
+  });
+
   it('offers no Arrange in the header where the console keeps no preferences', async () => {
     // One cluster under several replicas: the rail is gone for the count, and
     // the header's Arrange is gone for the capability - its writes are not
@@ -356,15 +373,24 @@ describe('Kinds at the foot of the rail, and no Log out with no way back in', ()
     // Its glyph alone at 56px, with its name and its shortcut kept.
     expect(button.textContent).toBe('');
     expect(button.getAttribute('aria-label')).toBe('Kinds');
-    expect(button.getAttribute('title')).toBe('Hide the kinds column (Ctrl+B)');
+    expect(button.getAttribute('title')).toBe('Hide kinds (Ctrl+B)');
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    // Open and folded draw two glyphs, and only open is pressed.
+    expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-open');
+    expect(button.hasAttribute('data-kinds-open')).toBe(true);
+    expect(button.className).toContain('border-accent');
+    expect(button.className).not.toContain('border-line');
 
     fireEvent.click(button);
     await waitFor(() => {
       expect(document.getElementById('menu')?.dataset['hidden']).toBe('');
     });
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(button.getAttribute('title')).toBe('Show the kinds column (Ctrl+B)');
+    expect(button.getAttribute('title')).toBe('Show kinds (Ctrl+B)');
+    expect(button.querySelector('use')?.getAttribute('href')).toBe('#i-panel-closed');
+    expect(button.hasAttribute('data-kinds-open')).toBe(false);
+    expect(button.className).toContain('border-line');
+    expect(button.className).not.toContain('border-accent');
   });
 
   it('puts Kinds in the bottom left corner where there is no rail', async () => {

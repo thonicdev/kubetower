@@ -50,3 +50,24 @@ export const SETTINGS_EXTRA_ITEMS: readonly ExtensionInfo[] = [
   row('certmanager', 'Cert Manager', 'Certificates and their expiry', true),
   row('security', 'Security Center', 'Vulnerabilities from trivy-operator', false),
 ];
+
+/** Delivery Center's column for the Pods list of `pods.fixture.ts`: each pod
+ *  answered by the object at the top of its chain that an Application lists. */
+export const ARGOCD_POD_CELLS = {
+  'payments/ledger-api-7d9f8b6c4-x2k9p': {
+    text: '↑ Deployment · Synced', tone: 'ok', hint: 'Deployment payments/ledger-api · Application argocd/payments',
+    href: '/c/prod-eu-west/deployments/payments/ledger-api?tab=x.argocd.sync',
+  },
+  'payments/ledger-api-7d9f8b6c4-qw4tz': {
+    text: '↑ Deployment · Synced', tone: 'ok', hint: 'Deployment payments/ledger-api · Application argocd/payments',
+    href: '/c/prod-eu-west/deployments/payments/ledger-api?tab=x.argocd.sync',
+  },
+  'argocd/argocd-application-controller-0': {
+    text: '↑ StatefulSet · Synced', tone: 'ok', hint: 'StatefulSet argocd/argocd-application-controller · Application argocd/argocd',
+    href: '/c/prod-eu-west/statefulsets/argocd/argocd-application-controller?tab=x.argocd.sync',
+  },
+  'shop-prod/storefront-web-6f8d7c9b5-lm2xr': {
+    text: '↑ Deployment · OutOfSync', tone: 'warn', hint: 'Deployment shop-prod/storefront-web · Application argocd/shop',
+    href: '/c/prod-eu-west/deployments/shop-prod/storefront-web?tab=x.argocd.sync',
+  },
+};

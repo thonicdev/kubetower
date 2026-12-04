@@ -6,6 +6,7 @@ import { ClusterName } from '../../components/ClusterName';
 import { Icon } from '../../components/Icon';
 import { focusRing, focusRingInside } from '../../focus';
 import { glyphForKind } from '../../shell/kindGlyph';
+import { DISCONNECTED, isDisconnected } from '../../shell/clusterState';
 import { DOWN, useClusterVerdict } from '../../shell/downCluster';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { NoMetrics } from '../../state/NoMetrics';
@@ -105,7 +106,9 @@ export function Overview(): ReactNode {
   const answer = overview.data;
   const refusedDown =
     answer !== undefined && answer.state === DOWN && cluster !== undefined;
-  useDeclarePageFacts({ title: down !== undefined || refusedDown ? 'Unreachable' : 'Overview' });
+  // And "Disconnected" on one the operator disconnected: nothing was tried.
+  const off = (down !== undefined && isDisconnected(down)) || (refusedDown && answer.reason?.code === DISCONNECTED);
+  useDeclarePageFacts({ title: off ? 'Disconnected' : down !== undefined || refusedDown ? 'Unreachable' : 'Overview' });
 
   // A context in the URL that this console does not serve.
   //

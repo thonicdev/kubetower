@@ -283,7 +283,9 @@ test('the tile menu and its dialog keep the keyboard while a save is pending, an
   });
 
   // The menu: a color, written at once, with the POST hung.
+  // The tile's menu, then its color and icon item: the editor.
   await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change color and icon' }).click();
   const menu = page.locator('[data-editor]');
   await menu.waitFor();
   await menu.locator('[role="radiogroup"] [role="radio"]').nth(4).click();
@@ -313,7 +315,9 @@ test('the tile menu and its dialog keep the keyboard while a save is pending, an
   await expect(menu).toHaveCount(0);
 
   // The dialog: a style picked and saved, with the POST hung.
+  // The tile's menu, then its color and icon item: the editor.
   await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change color and icon' }).click();
   await menu.waitFor();
   await menu.getByRole('button', { name: 'Customize icon…' }).click();
   const dialog = page.getByRole('dialog', { name: /^Icon for / });

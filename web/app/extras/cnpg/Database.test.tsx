@@ -171,6 +171,137 @@ describe("a CNPG cluster's database", () => {
     expect(document.querySelector('[data-table="public.orders"]')).toBeNull();
   });
 
+  it('tells tables the role may not read from an empty database', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, tables: [], role: 'app', unreadable: 7 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('7 not readable as app'));
+    // The count is said once, by the pill.
+    expect(screen.getAllByText(/^0 tables$/)).toHaveLength(1);
+  });
+
+  it('counts the unreadable tables beside the readable ones', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, role: 'app', unreadable: 3 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-unreadable]')?.textContent).toBe('3 not readable as app'));
+    expect(document.querySelector('[data-table-empty]')).toBeNull();
+  });
+
+  it('says an empty database is empty', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, tables: [], role: 'app', unreadable: 0 } } });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-table-empty]')?.textContent).toBe('No table'));
+    expect(document.querySelector('[data-unreadable]')).toBeNull();
+  });
+
+  it('opens the table in a window, where filters and a sort reach the read', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const win = await waitFor(() => {
+      const found = document.querySelector('[data-table-window="public.orders"]');
+      expect(found?.querySelector('tbody')).not.toBeNull();
+      return found as Element;
+    });
+    expect(win.querySelector('[data-pill][title="Beta: tell us what you think"]')?.textContent).toBe('Beta');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ filter' }));
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"filters":[{"column":"note","op":"starts","value":"ab"}]'))).toBe(true));
+    fireEvent.click(win.querySelector('[data-sort="paid"]') as Element);
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"sort":{"column":"paid"}'))).toBe(true));
+    fireEvent.click(win.querySelector('[data-sort="paid"]') as Element);
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"sort":{"column":"paid","desc":true}'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the filter on note' }));
+    await waitFor(() => expect(win.querySelector('[data-filter]')).toBeNull());
+  });
+
+  it('offers the table in a page of its own, its address naming the database, schema and table', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => {
+      const found = document.querySelector('[data-new-window]');
+      expect(found).not.toBeNull();
+      return found as HTMLAnchorElement;
+    });
+    expect(link.getAttribute('href')).toBe('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('asks the desktop for a window of its own where it draws one, and opens no tab', async () => {
+    stub({
+      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/window': { status: 204, body: undefined },
+      [`${BASE}/stats`]: { body: STATS },
+      [`${BASE}/tables`]: { body: TABLES },
+      [`${BASE}/tables/public/orders`]: { body: ROWS },
+    });
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => document.querySelector('[data-new-window]') as HTMLAnchorElement);
+    await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(link);
+    await waitFor(() =>
+      expect(sent.find((r) => r.url === '/api/window' && r.method === 'POST')?.body).toBe(
+        JSON.stringify({ path: '/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders' }),
+      ),
+    );
+    expect(tab).not.toHaveBeenCalled();
+  });
+
+  it('opens a tab when the desktop refuses the window', async () => {
+    stub({
+      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/window': { status: 409, body: { code: 'conflict', message: 'no' } },
+      [`${BASE}/stats`]: { body: STATS },
+      [`${BASE}/tables`]: { body: TABLES },
+      [`${BASE}/tables/public/orders`]: { body: ROWS },
+    });
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => document.querySelector('[data-new-window]') as HTMLAnchorElement);
+    await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(link);
+    await waitFor(() => expect(tab).toHaveBeenCalledWith('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders', '_blank', 'noopener'));
+  });
+
+  it("refuses another role's table in the window with the server's line", async () => {
+    const foreign = { status: 403, body: { code: 'foreign_code', message: "public.orders runs another role's code when read: not read." } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: foreign });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    fireEvent.click(await waitFor(() => {
+      const found = document.querySelector('[data-table="public.orders"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    }));
+    await waitFor(() => expect(document.querySelector('[data-code="foreign_code"]')?.textContent).toContain("another role's code"));
+    expect(screen.queryByRole('button', { name: 'SQL' })).toBeNull();
+  });
+
+  it('refuses a superuser credential before any table', async () => {
+    const refused = { status: 403, body: { code: 'superuser_refused', message: 'postgres is a superuser: not read as one.' } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: refused });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-code="superuser_refused"]')?.textContent).toContain('superuser'));
+    expect(document.querySelector('[data-table-window]')).toBeNull();
+  });
+
   it("says a Secret the person may not read as a refusal, not a failure", async () => {
     const refused = { status: 403, body: { code: 'secret_denied', message: 'You may not read the Secret db/pg-app that holds the cluster’s password.' } };
     stub({ [`${BASE}/stats`]: refused, [`${BASE}/tables`]: refused });

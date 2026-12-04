@@ -17,13 +17,23 @@ export function useListQuery(
     settledSearch,
     settledSelector,
   }: Pick<ListFilters, 'namespaces' | 'chosen' | 'settledSearch' | 'settledSelector'>,
+  /** The custom columns to project, each `<render>:<JSONPath>`, the extensions'
+   *  columns to arrange, and whether the first are known yet (#232). */
+  columns: { field: readonly string[]; extra: readonly string[]; ready: boolean } = { field: [], extra: [], ready: true },
 ) {
-  const query = useResourceList(cluster, kind, {
-    namespace: namespaces.length === 0 ? undefined : namespaces,
-    selector: settledSelector === '' ? undefined : settledSelector,
-    search: settledSearch === '' ? undefined : settledSearch,
-    filter: chosen.length === 0 ? undefined : chosen,
-  });
+  const query = useResourceList(
+    cluster,
+    kind,
+    {
+      namespace: namespaces.length === 0 ? undefined : namespaces,
+      selector: settledSelector === '' ? undefined : settledSelector,
+      search: settledSearch === '' ? undefined : settledSearch,
+      filter: chosen.length === 0 ? undefined : chosen,
+      field: columns.field.length === 0 ? undefined : columns.field,
+      extra: columns.extra.length === 0 ? undefined : columns.extra,
+    },
+    columns.ready,
+  );
 
   const answer = query.data;
   const page = answer !== undefined && answer.state === 'ok' ? answer.data : undefined;

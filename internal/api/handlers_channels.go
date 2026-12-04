@@ -28,7 +28,7 @@ func (a *API) channels(m *http.ServeMux) {
 	if a.deps.Channels.Offers(ChannelExec) {
 		m.HandleFunc("/api/c/{cluster}/ws/exec", a.upgrade(a.channelExec))
 	}
-	if a.deps.Channels.Offers(ChannelDebug) {
+	if a.offersDebug() {
 		m.HandleFunc("/api/c/{cluster}/ws/debug", a.upgrade(a.channelDebug))
 	}
 	if a.offersNodeShell() {
@@ -44,6 +44,12 @@ func (a *API) channels(m *http.ServeMux) {
 // plan or configure a shell whose address does not exist.
 func (a *API) offersNodeShell() bool {
 	return a.deps.Channels != nil && a.deps.Channels.Offers(ChannelNodeShell)
+}
+
+// offersDebug is whether this build serves the debug channel; the channel and
+// the preview both ask it.
+func (a *API) offersDebug() bool {
+	return a.deps.Channels != nil && a.deps.Channels.Offers(ChannelDebug)
 }
 
 // upgrade is the mutation guard's socket half.
@@ -65,7 +71,7 @@ func (a *API) offersNodeShell() bool {
 // exited container and retry.
 func (a *API) upgrade(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" && !a.originAllowed(r, origin) {
+		if origin := foreignOrigin(r); origin != "" {
 			refused(w, ProblemOriginRejected, "origin "+origin+" is not this console")
 			return
 		}
@@ -89,15 +95,44 @@ func (a *API) channelExec(w http.ResponseWriter, r *http.Request) {
 	a.deps.Channels.ServeExec(w, r, name)
 }
 
+// channelDebug spends a debug plan as channelNodeShell spends a node shell's:
+// once, on the cluster it was made for, and with the pod, image and target
+// taken from the plan. An ephemeral container cannot be removed, so it is added
+// only for what the person read and agreed to.
 func (a *API) channelDebug(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {
 		return
 	}
-	a.deps.Channels.ServeDebug(w, r, name)
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	if token == "" {
+		refused(w, ProblemPlanExpired,
+			"a debug container is added from an agreed plan; this upgrade carries no token")
+		return
+	}
+	plan, ok, err := a.plans.take(r.Context(), token, planDebug)
+	if err != nil {
+		planStoreFailure(w, err)
+		return
+	}
+	if !ok {
+		refused(w, ProblemPlanExpired,
+			"this plan has expired or has already been used; preview the debug container again")
+		return
+	}
+	if plan.cluster != name {
+		refused(w, ProblemPlanChanged,
+			"this plan was agreed for "+plan.cluster+" and this upgrade is for "+name)
+		return
+	}
+	if plan.debug == nil {
+		refused(w, ProblemPlanChanged, "this plan names no debug container")
+		return
+	}
+	a.deps.Channels.ServeDebug(w, r, name, *plan.debug)
 }
 
-// channelNodeShell is the one place a plan token crosses protocols: the
+// channelNodeShell is one of the two places a plan token crosses protocols: the
 // preview (`POST /api/c/{cluster}/nodeshell/preview`) answers a token and this
 // channel's address, and the token binds the agreed sentence to the pod then
 // created.

@@ -418,6 +418,7 @@ type extraCase struct {
 }
 
 func extraCases() []extraCase {
+	eventsNow := time.Now().UTC().Truncate(time.Second)
 	return []extraCase{{
 		name: "Redis", ext: redis.New(),
 		objects: perNamespace(func(ns, m string) []object {
@@ -597,12 +598,14 @@ func extraCases() []extraCase {
 		totals:  []string{"/?ns=" + seen, "/config?w=" + seen + "/Pod/api-" + seenMark + "&w=" + hidden + "/Pod/api-" + hiddenMark},
 		details: []string{"/workload/{ns}/Pod/api-{m}", "/brief/{ns}/api-{m}?kind=pods"},
 	}, {
-		name: "Event Intelligence", ext: events.New(),
+		// Both people are answered at one instant: an age read off the wall
+		// clock would differ when a second boundary falls between them.
+		name: "Event Intelligence", ext: events.NewAt(func() time.Time { return eventsNow }),
 		objects: append(namespaces(), perNamespace(func(ns, m string) []object {
 			// Enough Warnings to make the suggestion, each on a pod of the
 			// namespace, owned by a Deployment whose ReplicaSet and ConfigMap
 			// are the namespace's own and named with its mark.
-			now := time.Now().UTC()
+			now := eventsNow
 			objs := []object{
 				{"replicasets", map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet",
 					"metadata": map[string]any{"namespace": ns, "name": "web-" + m + "-7f9c8d6b5", "uid": ns + "-rs",
@@ -622,6 +625,11 @@ func extraCases() []extraCase {
 					"revision": int64(2),
 					"data": map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
 						"containers": []any{map[string]any{"name": "db", "image": "db:" + m}}}}}}}},
+				// An edit of a Service, named with the mark.
+				{"services", map[string]any{"apiVersion": "v1", "kind": "Service",
+					"metadata": map[string]any{"namespace": ns, "name": "svc-" + m, "creationTimestamp": "2026-11-01T00:00:00Z",
+						"managedFields": []any{map[string]any{"manager": "helm", "time": now.Add(-14 * time.Minute).Format(time.RFC3339)}}},
+					"spec": map[string]any{"selector": map[string]any{"app": "web-" + m}}}},
 			}
 			for i := 0; i < 25; i++ {
 				name := fmt.Sprintf("web-%s-7f9c8d6b5-p%d", m, i)

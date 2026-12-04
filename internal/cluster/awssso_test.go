@@ -166,7 +166,7 @@ func TestTwoLinksAtOnceLeaveNoDanglingLink(t *testing.T) {
 
 func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 	requireSymlinks(t)
-	base := t.TempDir()
+	base := privateTempDir(t)
 	now := time.Now()
 	shared := filepath.Join(t.TempDir(), "sso")
 	if err := os.MkdirAll(filepath.Join(shared, "cache"), 0o700); err != nil {
@@ -234,7 +234,7 @@ func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 // The sweep removes a home's link to the shared SSO cache, never the cache.
 func TestTheSweepNeverFollowsTheSSOLink(t *testing.T) {
 	requireSymlinks(t)
-	base := t.TempDir()
+	base := privateTempDir(t)
 	shared := filepath.Join(t.TempDir(), "sso")
 	token := filepath.Join(shared, "cache", "token.json")
 	if err := os.MkdirAll(filepath.Dir(token), 0o700); err != nil {
@@ -296,7 +296,7 @@ func nobodyElse(int) bool { return false }
 // nothing has touched for a week. A marker of a process that is gone is
 // removed, and this console writes its own.
 func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
-	base := t.TempDir()
+	base := privateTempDir(t)
 	old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
 	if err := os.MkdirAll(filepath.Join(old, ".aws"), 0o700); err != nil {
 		t.Fatal(err)

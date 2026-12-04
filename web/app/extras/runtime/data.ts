@@ -564,8 +564,12 @@ function refusedHere(cluster: string, readOnly: boolean): InspectProblem | undef
 /** The tooltip of a button that runs jcmd in a container that has none. */
 export const NO_JDK_TITLE = 'No JDK tools in this container';
 
-/** `POST .../{container}/tools`: whether jcmd is in the container. A container
- *  without it answers the `no_jcmd` problem instead. */
+/** The tooltip of a button that would run something in a container, or open a
+ *  tunnel to it, on a read-only cluster: disabled, so nothing is sent. */
+export const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
+
+/** What an action learned of the container's jcmd: `false` once one answered
+ *  `no_jcmd`. */
 export interface Tools {
   jcmd: boolean;
 }
@@ -574,32 +578,10 @@ export function toolsKey(cluster: string, namespace: string, name: string, conta
   return [KEY, 'tools', cluster, namespace, name, container, readOnly] as const;
 }
 
-/** The probe: runs `jcmd -l` once for a container, then is remembered. */
-export function toolsQuery(cluster: string, namespace: string, name: string, container: string, readOnly: boolean) {
-  return queryOptions({
-    queryKey: toolsKey(cluster, namespace, name, container, readOnly),
-    queryFn: async ({ signal }): Promise<Tools> => {
-      const refused = refusedHere(cluster, readOnly);
-      if (refused !== undefined) throw refused;
-      try {
-        // A POST: it runs jcmd in the container, which a link from another
-        // site must not reach (#82).
-        return await request<Tools>(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/tools`, { method: 'POST', signal });
-      } catch (error) {
-        throw problemOf(error);
-      }
-    },
-    staleTime: 5 * 60_000,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-}
-
 /**
  * Whether the container is known to have no JDK tools, and a way to say so
- * when an action finds out first. Only an answer of `no_jcmd` counts: a probe
- * that is pending, refused or failed leaves the buttons as they were.
+ * when an action finds out. Nothing is asked when the tab opens: jcmd runs on
+ * a click only, and the first click that answers `no_jcmd` greys the rest.
  */
 export function useJdkTools(
   cluster: string,
@@ -610,12 +592,12 @@ export function useJdkTools(
 ): { noJdk: boolean; offTitle: string; attachOff: string | undefined; markNoJdk: (error?: unknown) => void } {
   const client = useQueryClient();
   const enabled = container !== '';
-  const query = useQuery({ ...toolsQuery(cluster, namespace, name, container, readOnly), enabled });
+  // Never fetched, only set by markNoJdk.
+  const query = useQuery<Tools>({ queryKey: toolsKey(cluster, namespace, name, container, readOnly), queryFn: skipToken, staleTime: Infinity });
   // What an action learned: the JVM refuses the attach. Never fetched, only set.
   const attach = useQuery({ queryKey: attachKey(cluster, namespace, name, container), queryFn: skipToken, staleTime: Infinity });
   const attachOff = typeof attach.data === 'string' ? attach.data : undefined;
-  const noJdk =
-    enabled && (query.data?.jcmd === false || (query.error instanceof InspectProblem && query.error.code === 'no_jcmd'));
+  const noJdk = enabled && query.data?.jcmd === false;
   return {
     noJdk: noJdk || attachOff !== undefined,
     offTitle: noJdk ? NO_JDK_TITLE : (attachOff ?? NO_JDK_TITLE),
@@ -1069,6 +1051,8 @@ export async function pprofDownload(
 
 /** `GET …/{container}/node`: the inspector's port and whether it answers. */
 export interface NodeState {
+  /** Where the inspector listens or would, `host:port`. */
+  address: string;
   port: number;
   source: 'command' | 'env' | 'default';
   started: boolean;
@@ -1225,8 +1209,8 @@ const ONCE = {
   staleTime: 30_000,
   gcTime: 60_000,
   retry: false,
-  // Each read runs an audited command or opens an audited tunnel: once when
-  // the tab opens, and on Refresh, never because the window came back.
+  // Each read runs an audited command or opens an audited tunnel: on a click
+  // of Read or Check, never because the tab opened or the window came back.
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
