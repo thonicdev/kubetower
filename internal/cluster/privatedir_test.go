@@ -200,3 +200,43 @@ func TestTheAWSBaseIsPerUser(t *testing.T) {
 		t.Errorf("the base is %q, want %q under $XDG_RUNTIME_DIR", got, want)
 	}
 }
+
+// createNoFollow never writes through what is already at its path: a link to
+// a file, a link to nowhere, or a file. The marker's remove-first is one layer;
+// this is the other, and it holds alone.
+func TestCreateNoFollowRefusesWhatIsAlreadyThere(t *testing.T) {
+	dir := privateTempDir(t)
+	target := filepath.Join(t.TempDir(), "precious")
+	if err := os.WriteFile(target, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nowhere := filepath.Join(t.TempDir(), "nowhere")
+	linked, dangling, plain := filepath.Join(dir, "linked"), filepath.Join(dir, "dangling"), filepath.Join(dir, "plain")
+	if err := os.Symlink(target, linked); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if err := os.Symlink(nowhere, dangling); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plain, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{linked, dangling, plain} {
+		if err := createNoFollow(path, 0o600); err == nil {
+			t.Errorf("createNoFollow(%s) succeeded over what was there", filepath.Base(path))
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "precious" {
+		t.Errorf("the link's target reads %q, %v; want it untouched", got, err)
+	}
+	if _, err := os.Lstat(nowhere); !os.IsNotExist(err) {
+		t.Errorf("the dangling link's target was created: %v", err)
+	}
+	if got, _ := os.ReadFile(plain); string(got) != "kept" {
+		t.Errorf("the existing file reads %q, want it untouched", got)
+	}
+	fresh := filepath.Join(dir, "fresh")
+	if err := createNoFollow(fresh, 0o600); err != nil {
+		t.Fatalf("createNoFollow on a free path: %v", err)
+	}
+}
