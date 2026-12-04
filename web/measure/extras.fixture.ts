@@ -1384,7 +1384,7 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
-  // The table window: the owner's session, a page of orders and a statement's result.
+  // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {
     key: 'cnpg',
     answers: {
@@ -1394,15 +1394,7 @@ export const EXTRA_SCENES = {
         role: 'app',
         unreadable: 0,
       },
-      [`${base('cnpg')}clusters/shop/orders/sql`]: {
-        database: 'app', role: 'app', verified: true, command: 'SELECT 3', more: false,
-        columns: [{ name: 'status', type: 'text' }, { name: 'orders', type: 'bigint' }, { name: 'total', type: 'numeric' }],
-        rows: [
-          [{ text: 'paid' }, { text: '2391004' }, { text: '184220391.40' }],
-          [{ text: 'pending' }, { text: '10872' }, { text: '902114.75' }],
-          [{ text: 'refunded' }, { text: '242' }, { text: '18230.00' }],
-        ],
-      },
+
     },
     at: 'x/cnpg/clusters/shop/orders',
   },

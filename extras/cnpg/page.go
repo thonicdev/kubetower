@@ -47,8 +47,8 @@ const (
 	// maxCursor bounds a cursor, in its encoded form: a key too long to send
 	// back ends the paging rather than growing a request without bound.
 	maxCursor = 8 << 10
-	// maxAsk bounds a request's body: a cursor, the filters, or a statement.
-	maxAsk = maxStatement + maxCursor + 1<<10
+	// maxAsk bounds a request's body: a cursor and the filters.
+	maxAsk = maxCursor + 16<<10
 	// maxIdentifier is Postgres' NAMEDATALEN - 1.
 	maxIdentifier = 63
 )
@@ -60,8 +60,6 @@ type sqlAsk struct {
 	// filters and sort narrow and order a table's rows (filter.go).
 	filters []filterAsk
 	sort    sortAsk
-	// statement is the free read of the SQL route (statement.go).
-	statement string
 }
 
 // readAsk reads the database (`?db=` on a GET, the body on a POST) and the
@@ -70,11 +68,10 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	var ask sqlAsk
 	if r.Method == http.MethodPost {
 		var body struct {
-			Database  string      `json:"database"`
-			Cursor    string      `json:"cursor"`
-			Filters   []filterAsk `json:"filters"`
-			Sort      sortAsk     `json:"sort"`
-			Statement string      `json:"sql"`
+			Database string      `json:"database"`
+			Cursor   string      `json:"cursor"`
+			Filters  []filterAsk `json:"filters"`
+			Sort     sortAsk     `json:"sort"`
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, maxAsk+1))
 		switch {
@@ -86,7 +83,7 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 			return ask, errors.New("the request's body is not the JSON this console sends")
 		}
 		ask.database, ask.cursor = body.Database, body.Cursor
-		ask.filters, ask.sort, ask.statement = body.Filters, body.Sort, body.Statement
+		ask.filters, ask.sort = body.Filters, body.Sort
 	} else {
 		ask.database = r.URL.Query().Get("db")
 	}
@@ -98,9 +95,6 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	}
 	if err := checkNarrowing(ask.filters, ask.sort); err != nil {
 		return ask, err
-	}
-	if len(ask.statement) > maxStatement || !utf8.ValidString(ask.statement) || strings.ContainsRune(ask.statement, 0) {
-		return ask, errors.New("the statement is longer than this console sends")
 	}
 	return ask, nil
 }
@@ -185,6 +179,15 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 		if oid == "" {
 			return nil, &sqlProblem{http.StatusNotFound, CodeNoSuchTable, "There is no table " + schema + "." + table + " the cluster's user may read."}
+		}
+		// Read as the owner, another role's relation or code would run with
+		// the owner's rights: such a table's rows are not read.
+		foreign, err := readForeign(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		if err := foreign.refuses(oid, schema+"."+table); err != nil {
+			return nil, err
 		}
 		var keys []keyColumn
 		if err := s.q.query(ctx, sqlPrimaryKey, []string{oid}, func(_ []column, row [][]byte) error {

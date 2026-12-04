@@ -1,10 +1,10 @@
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
-import { getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Result, type Sort } from './data';
+import { getRows, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort } from './data';
 import { Problem } from './states';
 
 interface At {
@@ -18,9 +18,8 @@ interface At {
 
 /**
  * A table, over the page or in a page of its own: its rows filtered and
- * sorted on the server a page at a time, and one read-only statement at a time
- * over the same database. Every read is the SQL door's
- * (`extras/cnpg/filter.go`, `statement.go`).
+ * sorted on the server a page at a time, read as the database's owner only
+ * (`extras/cnpg/filter.go`, `owner.go`).
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
@@ -72,28 +71,16 @@ export function TablePage(): ReactNode {
   );
 }
 
-/** Rows and SQL, and what they were read as. */
+/** The rows, and how they were read. */
 function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
   const { cluster, namespace, name, database, schema, table } = at;
-  const [tab, setTab] = useState<'rows' | 'sql'>('rows');
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1" role="group" aria-label="View">
-            {(['rows', 'sql'] as const).map((t) => (
-              <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? btnPrimary : btnSecondary} onClick={() => setTab(t)}>
-                {t === 'rows' ? 'Rows' : 'SQL'}
-              </button>
-            ))}
-          </div>
           <Pill tone="info">read-only</Pill>
           {extra}
         </div>
-        {tab === 'rows' ? (
-          <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
-        ) : (
-          <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
-        )}
+        <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
     </div>
   );
 }
@@ -329,69 +316,4 @@ function Grid({
       </table>
     </div>
   );
-}
-
-function SqlView({ cluster, namespace, name, database, schema, table }: At): ReactNode {
-  const [sql, setSql] = useState(`SELECT * FROM ${quote(schema)}.${quote(table)} LIMIT 100`);
-  const [cell, setCell] = useState<{ row: number; column: number } | undefined>(undefined);
-  const run = useMutation({
-    mutationFn: async (text: string): Promise<{ result: Result; ms: number }> => {
-      const started = performance.now();
-      const result = await runStatement(cluster, namespace, name, { database, sql: text });
-      return { result, ms: Math.round(performance.now() - started) };
-    },
-    onMutate: () => setCell(undefined),
-  });
-  const result = run.data?.result;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-window-sql="">
-      <form
-        className="flex flex-col gap-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run.mutate(sql);
-        }}
-      >
-        <textarea
-          aria-label="SQL"
-          className={`h-24 resize-y rounded-md border border-line bg-panel-2 p-2 font-mono ${focusRing}`}
-          spellCheck={false}
-          value={sql}
-          onChange={(e) => setSql(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              run.mutate(sql);
-            }
-          }}
-        />
-        <div className="flex items-center gap-2">
-          <button type="submit" className={btnPrimary} disabled={run.isPending || sql.trim() === ''}>
-            Run <span className="text-2xs opacity-75">⌘↵</span>
-          </button>
-          {result === undefined || run.isPending ? null : (
-            <>
-              <Pill neutral="muted">{result.command}</Pill>
-              <Pill neutral="muted">{`${String(run.data?.ms ?? 0)} ms`}</Pill>
-              {result.more ? <Pill tone="warn">{result.bounded === true ? '4 MiB' : `first ${result.rows.length.toLocaleString('en-US')} rows`}</Pill> : null}
-            </>
-          )}
-        </div>
-      </form>
-      {run.isError ? (
-        <Problem error={run.error} onRetry={() => run.mutate(sql)} />
-      ) : run.isPending ? (
-        <Pending what="the statement" />
-      ) : result === undefined ? null : (
-        <>
-          <Grid columns={result.columns} rows={result.rows} cell={cell} onCell={setCell} />
-          {cell === undefined ? null : <CellDetail column={result.columns[cell.column]} value={result.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
-        </>
-      )}
-    </div>
-  );
-}
-
-function quote(identifier: string): string {
-  return /^[a-z_][a-z0-9_]*$/.test(identifier) ? identifier : `"${identifier.replaceAll('"', '""')}"`;
 }

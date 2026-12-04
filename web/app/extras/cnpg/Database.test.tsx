@@ -233,35 +233,18 @@ describe("a CNPG cluster's database", () => {
     expect(link.getAttribute('target')).toBe('_blank');
   });
 
-  it('runs a statement in the window and draws its result, or its refusal', async () => {
-    let answer: { status?: number; body: unknown } = {
-      body: { database: 'shop', role: 'app', verified: false, command: 'SELECT 1', more: false, columns: [{ name: 'n', type: 'integer' }], rows: [[{ text: '42' }]] },
-    };
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS }, [`${BASE}/sql`]: () => answer });
+  it("refuses another role's table in the window with the server's line", async () => {
+    const foreign = { status: 403, body: { code: 'foreign_code', message: "public.orders runs another role's code when read: not read." } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: foreign });
     mount();
-    await openOrders();
-    fireEvent.click(document.querySelector('[data-open-window]') as Element);
-    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'SQL' })));
-    fireEvent.change(screen.getByRole('textbox', { name: 'SQL' }), { target: { value: 'select 42 as n' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
-    await waitFor(() => expect(document.querySelector('[data-window-sql] tbody')?.textContent).toBe('42'));
-    expect(sent.find((r) => r.url === `${BASE}/sql`)?.body).toBe('{"database":"shop","sql":"select 42 as n"}');
-    answer = { status: 400, body: { code: 'not_a_read', message: 'Only a read runs here.' } };
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'SQL' }), { key: 'Enter', ctrlKey: true });
-    await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="not_a_read"]')).not.toBeNull());
-  });
-
-  it('keeps the rows where SQL is off', async () => {
-    const off = { status: 409, body: { code: 'sql_unavailable', message: 'SQL needs PostgreSQL 16 or later.' } };
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS }, [`${BASE}/sql`]: off });
-    mount();
-    await openOrders();
-    fireEvent.click(document.querySelector('[data-open-window]') as Element);
-    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'SQL' })));
-    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
-    await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="sql_unavailable"]')?.textContent).toContain('PostgreSQL 16'));
-    fireEvent.click(screen.getByRole('button', { name: 'Rows' }));
-    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    fireEvent.click(await waitFor(() => {
+      const found = document.querySelector('[data-table="public.orders"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    }));
+    await waitFor(() => expect(document.querySelector('[data-code="foreign_code"]')?.textContent).toContain("another role's code"));
+    expect(screen.queryByRole('button', { name: 'SQL' })).toBeNull();
   });
 
   it('refuses a superuser credential before any table', async () => {
