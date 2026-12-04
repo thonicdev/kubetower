@@ -188,6 +188,18 @@ func TestLiveTheRowsStatementsRun(t *testing.T) {
 			t.Errorf("%s: %v", statement, err)
 		}
 	}
+	// Every read of the request in one snapshot, read-only, names resolved
+	// in pg_catalog.
+	var settings []string
+	if err := q.query(ctx, `SELECT pg_catalog.current_setting('transaction_isolation'), pg_catalog.current_setting('transaction_read_only'), pg_catalog.current_setting('search_path')`, nil,
+		func(_ []column, row [][]byte) error {
+			for _, v := range row {
+				settings = append(settings, string(v))
+			}
+			return nil
+		}); err != nil || strings.Join(settings, "|") != "repeatable read|on|pg_catalog, pg_temp" {
+		t.Errorf("the transaction: %q, %v", settings, err)
+	}
 	from := quoteIdent("pg_catalog") + "." + quoteIdent("pg_class")
 	n, err := narrowing(from, map[string]string{"relname": "name", "relpages": "integer"},
 		[]filterAsk{{Column: "relname", Op: "starts", Value: "pg_"}, {Column: "relpages", Op: "ge", Value: "0"}}, sortAsk{Column: "relname", Desc: true}, nil, "r")

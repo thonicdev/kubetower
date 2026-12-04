@@ -19,8 +19,8 @@ import (
 // finds them all: so a database where any other role owns an object - a
 // schema, a relation, a type, an operator, a function, a procedure or an
 // aggregate, an operator class or family, a collation, a conversion, a text
-// search configuration or dictionary, an extended statistics - is not read
-// at all. Another role is any role but the owner (or pg_database_owner,
+// search configuration or dictionary, an extended statistics, a foreign
+// server - or where another role can create one, is not read at all. Another role is any role but the owner (or pg_database_owner,
 // which stands for it: the public schema's, from PostgreSQL 15) and the
 // superusers; an
 // extension's objects are its installing script's, run as the bootstrap
@@ -29,26 +29,40 @@ import (
 // Names here resolve in pg_catalog only (sqlconn.go), so another role's
 // operator or function is never called by name.
 
-// sqlForeign counts the objects of the database another role owns.
-const sqlForeign = `WITH others AS (
-  SELECT r.oid FROM pg_catalog.pg_roles r JOIN pg_catalog.pg_database d ON d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()
-  WHERE r.oid OPERATOR(pg_catalog.<>) d.datdba AND NOT r.rolsuper AND r.rolname OPERATOR(pg_catalog.<>) 'pg_database_owner'),
-owned(owner) AS (
-  SELECT nspowner FROM pg_catalog.pg_namespace
-  UNION ALL SELECT relowner FROM pg_catalog.pg_class
-  UNION ALL SELECT typowner FROM pg_catalog.pg_type
-  UNION ALL SELECT oprowner FROM pg_catalog.pg_operator
-  UNION ALL SELECT proowner FROM pg_catalog.pg_proc
-  UNION ALL SELECT opcowner FROM pg_catalog.pg_opclass
-  UNION ALL SELECT opfowner FROM pg_catalog.pg_opfamily
-  UNION ALL SELECT collowner FROM pg_catalog.pg_collation
-  UNION ALL SELECT conowner FROM pg_catalog.pg_conversion
-  UNION ALL SELECT cfgowner FROM pg_catalog.pg_ts_config
-  UNION ALL SELECT dictowner FROM pg_catalog.pg_ts_dict
-  UNION ALL SELECT stxowner FROM pg_catalog.pg_statistic_ext)
-SELECT pg_catalog.count(*)::pg_catalog.text FROM owned WHERE owner IN (SELECT oid FROM others)`
+// sqlForeign counts what makes the database another role's: the objects
+// another role owns, outside the other sessions' temporary schemas (no name
+// the owner writes reaches them unless spelled pg_temp_<n>), and the other
+// roles that could add one while the rows are read - a function overloading
+// one the owner's code calls, in a schema on that code's search_path - by
+// holding CREATE on the database or on one of its schemas, or by being a
+// member of the owner, which lets a session act as it.
+const sqlForeign = `WITH db AS (
+  SELECT d.oid, d.datdba FROM pg_catalog.pg_database d WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()),
+others AS (
+  SELECT r.oid FROM pg_catalog.pg_roles r, db
+  WHERE r.oid OPERATOR(pg_catalog.<>) db.datdba AND NOT r.rolsuper AND r.rolname OPERATOR(pg_catalog.<>) 'pg_database_owner'),
+owned(owner, ns) AS (
+  SELECT nspowner, oid FROM pg_catalog.pg_namespace
+  UNION ALL SELECT relowner, relnamespace FROM pg_catalog.pg_class
+  UNION ALL SELECT typowner, typnamespace FROM pg_catalog.pg_type
+  UNION ALL SELECT oprowner, oprnamespace FROM pg_catalog.pg_operator
+  UNION ALL SELECT proowner, pronamespace FROM pg_catalog.pg_proc
+  UNION ALL SELECT opcowner, opcnamespace FROM pg_catalog.pg_opclass
+  UNION ALL SELECT opfowner, opfnamespace FROM pg_catalog.pg_opfamily
+  UNION ALL SELECT collowner, collnamespace FROM pg_catalog.pg_collation
+  UNION ALL SELECT conowner, connamespace FROM pg_catalog.pg_conversion
+  UNION ALL SELECT cfgowner, cfgnamespace FROM pg_catalog.pg_ts_config
+  UNION ALL SELECT dictowner, dictnamespace FROM pg_catalog.pg_ts_dict
+  UNION ALL SELECT stxowner, stxnamespace FROM pg_catalog.pg_statistic_ext
+  UNION ALL SELECT srvowner, NULL FROM pg_catalog.pg_foreign_server)
+SELECT ((SELECT pg_catalog.count(*) FROM owned
+         WHERE owner IN (SELECT oid FROM others) AND NOT COALESCE(pg_catalog.pg_is_other_temp_schema(ns), false))
+  OPERATOR(pg_catalog.+) (SELECT pg_catalog.count(*) FROM others o, db
+         WHERE pg_catalog.has_database_privilege(o.oid, db.oid, 'CREATE')
+            OR pg_catalog.pg_has_role(o.oid, db.datdba, 'MEMBER')
+            OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n WHERE pg_catalog.has_schema_privilege(o.oid, n.oid, 'CREATE'))))::pg_catalog.text`
 
-// foreignObjects counts the objects another role owns in the database read.
+// foreignObjects counts what makes the database read another role's (sqlForeign).
 func foreignObjects(ctx context.Context, s *sqlSession) (int, error) {
 	n := 0
 	err := s.q.query(ctx, sqlForeign, nil, func(_ []column, row [][]byte) error {
@@ -59,7 +73,7 @@ func foreignObjects(ctx context.Context, s *sqlSession) (int, error) {
 }
 
 // errForeign refuses a database where another role owns objects.
-var errForeign = &sqlProblem{http.StatusForbidden, CodeForeign, "Another role owns objects in this database: not read as the owner."}
+var errForeign = &sqlProblem{http.StatusForbidden, CodeForeign, "Another role owns objects in this database, or can create them: not read as the owner."}
 
 // invisible is whether a name holds a character that draws nothing or
 // passes for another: a format or control character, a combining mark, a

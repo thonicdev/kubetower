@@ -63,7 +63,8 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	if got := string(exec(admin, "SHOW track_functions")[0].Rows[0][0]); got == "none" {
 		t.Fatal("start Postgres with -c track_functions=pl: whether a function ran is read from its statistics")
 	}
-	dbs := []string{"ktown", "ktop", "ktview", "ktxml", "ktpol", "ktbody", "ktcast", "ktrange", "ktpart", "ktagg", "ktproc", "ktplain", "ktschema", "ktoponly", "ktseq", "ktenum", "ktext", "ktpriv"}
+	dbs := []string{"ktown", "ktop", "ktview", "ktxml", "ktpol", "ktbody", "ktcast", "ktrange", "ktpart", "ktagg", "ktproc", "ktplain", "ktschema", "ktoponly", "ktseq", "ktenum", "ktext",
+		"ktcreate", "ktcreatedb", "ktsrv", "ktopf", "ktopc", "ktcoll", "ktconv", "kttscfg", "kttsdict", "ktstx", "ktpriv"}
 	for _, db := range dbs {
 		exec(admin, "DROP DATABASE IF EXISTS "+db+" WITH (FORCE)")
 	}
@@ -77,7 +78,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	exec(admin, "GRANT pg_signal_backend TO kt_priv WITH INHERIT FALSE, SET FALSE")
 	exec(admin, "ALTER ROLE kt_su SUPERUSER")
 	exec(admin, "ALTER ROLE kt_su SET role = kt_owner")
-	exec(admin, "GRANT kt_owner TO kt_member")
+	exec(admin, "GRANT kt_owner TO kt_member WITH INHERIT FALSE")
 	exec(admin, "ALTER ROLE kt_member SET role = kt_owner")
 	owned := dbs[:len(dbs)-1]
 	for _, db := range owned {
@@ -160,6 +161,37 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		in("kt_owner", db, "CREATE TABLE mine AS SELECT 1 AS a")
 	}
 
+	// ktsrv, ktopf, ktopc, ktcoll, ktconv, kttscfg, kttsdict, ktstx: one
+	// more kind of object each, another role's; what only a superuser
+	// creates is handed to it.
+	in("postgres", "ktsrv", "CREATE FOREIGN DATA WRAPPER kt_fdw; GRANT USAGE ON FOREIGN DATA WRAPPER kt_fdw TO kt_other")
+	in("kt_other", "ktsrv", "CREATE SERVER their_srv FOREIGN DATA WRAPPER kt_fdw")
+	in("postgres", "ktopf", "CREATE OPERATOR FAMILY their_f USING btree; ALTER OPERATOR FAMILY their_f USING btree OWNER TO kt_other")
+	in("postgres", "ktopc", `CREATE OPERATOR CLASS their_c FOR TYPE int4 USING btree AS
+		OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >, FUNCTION 1 btint4cmp(int4, int4);
+		ALTER OPERATOR CLASS their_c USING btree OWNER TO kt_other`)
+	in("kt_other", "ktcoll", `CREATE COLLATION their_coll FROM "C"`)
+	in("kt_other", "ktconv", "CREATE CONVERSION their_conv FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8")
+	in("kt_other", "kttscfg", "CREATE TEXT SEARCH CONFIGURATION their_cfg (COPY = simple)")
+	in("kt_other", "kttsdict", "CREATE TEXT SEARCH DICTIONARY their_dict (TEMPLATE = simple)")
+	in("kt_owner", "ktstx", "CREATE TABLE mine AS SELECT 1 AS a, 2 AS b; CREATE STATISTICS their_stx ON a, b FROM mine")
+	in("postgres", "ktstx", "ALTER STATISTICS their_stx OWNER TO kt_other")
+	for _, db := range []string{"ktsrv", "ktopf", "ktopc", "ktcoll", "ktconv", "kttscfg", "kttsdict", "ktcreate", "ktcreatedb"} {
+		in("kt_owner", db, "CREATE TABLE mine AS SELECT 1 AS a")
+	}
+	// Another role keeps nothing but CREATE: on the public schema
+	// (ktcreate), on the database (ktcreatedb). Everywhere else it is taken
+	// back once its objects are made, so a database reads or not for what
+	// it holds.
+	for _, db := range owned {
+		if db != "ktcreatedb" {
+			exec(admin, "REVOKE CREATE ON DATABASE "+db+" FROM kt_other")
+		}
+		if db != "ktcreate" {
+			in("kt_owner", db, "REVOKE CREATE ON SCHEMA public FROM kt_other")
+		}
+	}
+
 	route := func(user, database, path, body string) (int, string) {
 		t.Helper()
 		x := testExtra()
@@ -195,6 +227,11 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	check("a superuser whose session sets the owner's role", code, body, http.StatusForbidden, CodeSuperuser)
 	code, body = rows("kt_member", "ktown", "mine")
 	check("another role whose session sets the owner's role", code, body, http.StatusForbidden, CodeNotOwner)
+	// A member of the owner can act as it, and create what the owner's code
+	// calls: while it is one, the owner's database is not read.
+	code, body = rows("kt_owner", "ktown", "mine")
+	check("a database whose owner has another member", code, body, http.StatusForbidden, CodeForeign)
+	exec(admin, "REVOKE kt_owner FROM kt_member")
 
 	// Another role's operators on the search path: the table list reads
 	// without calling them.
@@ -208,6 +245,9 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		{"ktbody", "my_view"}, {"ktcast", "mine"}, {"ktrange", "mine"}, {"ktpart", "tpo"}, {"ktpart", "tpo1"},
 		{"ktagg", "mine"}, {"ktproc", "mine"}, {"ktplain", "mine"}, {"ktplain", "their_plain"}, {"ktschema", "mine"},
 		{"ktoponly", "mine"}, {"ktseq", "mine"}, {"ktenum", "mine"},
+		{"ktsrv", "mine"}, {"ktopf", "mine"}, {"ktopc", "mine"}, {"ktcoll", "mine"}, {"ktconv", "mine"},
+		{"kttscfg", "mine"}, {"kttsdict", "mine"}, {"ktstx", "mine"},
+		{"ktcreate", "mine"}, {"ktcreatedb", "mine"},
 	} {
 		code, body = rows("kt_owner", c.database, c.table)
 		check(c.database+"."+c.table, code, body, http.StatusForbidden, CodeForeign)
@@ -216,7 +256,11 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	check("a zero-width space", code, body, http.StatusBadRequest, CodeInvisible)
 
 	// The owner's own tables read, beside extensions, its own partitioned
-	// table included; and beside a trusted extension another role created.
+	// table included; beside a trusted extension another role created; and
+	// while another role's session holds a temporary table.
+	temp := connect("kt_other", "ktown")
+	defer temp.Close(ctx)
+	exec(temp, "CREATE TEMP TABLE their_temp AS SELECT 1 AS a")
 	for _, table := range []string{"mine", "tpk", "probe"} {
 		code, body = rows("kt_owner", "ktown", table)
 		check("the owner's "+table, code, body, http.StatusOK, `"text":"1"`)
