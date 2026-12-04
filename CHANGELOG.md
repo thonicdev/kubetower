@@ -19,8 +19,8 @@ dialog draws it first, as a New extra line.
   and Jobs, the column shows the sync state of the object at the top of the
   row's chain that an Application lists (`↑ Deployment · Synced`), names it and
   the Application in its tooltip, and links to its Argo CD tab. A Job or a Pod
-  an Application lists itself keeps its own state, and its own prune over its
-  head's. It is read from the lists'
+  an Application lists itself keeps its own state, and a Job to be pruned shows
+  its prune on itself and its Pods rather than its CronJob's state. It is read from the lists'
   metadata, never one read per row. (#323)
 
 - **Columns are one layout for every cluster again.** *This cluster only* is

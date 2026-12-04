@@ -164,8 +164,9 @@ var headSegments = map[schema.GroupKind]string{
 // headCells answers each object of t by the first object of its controller
 // chain, from the top, that an Application lists - the object itself last, so
 // a Job or a Pod an Application names directly keeps its own cell, and a head
-// above it still wins, unless the object's own word is prune: Argo CD would
-// delete it, which says more than its head's state. Only metadata is read
+// above it still wins, unless an object of the chain below the head - the row
+// itself or an owner - is to be pruned: Argo CD would delete it, which says
+// more than its head's state. Only metadata is read
 // (owner references), never the objects' bodies. An owner list that cannot be
 // read, refused or failed, leaves blank the rows whose chain goes through it;
 // only the kind's own list, refused, is the column's refusal.
@@ -210,8 +211,13 @@ func headCells(r *http.Request, h extension.Host, cluster string, t target, owne
 		if blind {
 			continue
 		}
-		if own, found := managed[self]; found && own.Text == "prune" {
-			chain = chain[:1]
+		// A prune anywhere below the head wins, the nearest first: Argo CD
+		// would delete that object, which says more than its head's state.
+		for j, link := range chain {
+			if cell, found := managed[link]; found && cell.Text == "prune" {
+				chain = chain[:j+1]
+				break
+			}
 		}
 		// From the top down: the head first, then what it owns, then the object.
 		for j := len(chain) - 1; j >= 0; j-- {

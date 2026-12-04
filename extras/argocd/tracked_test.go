@@ -556,6 +556,21 @@ func TestAJobsOwnPruneIsKeptOverItsHead(t *testing.T) {
 	if c := got["guestbook/nightly-2"]; c.Text != "↑ CronJob · Synced" {
 		t.Errorf("nightly-2 %+v, want its CronJob's Synced", c)
 	}
+
+	// Its Pods show the Job's prune, not the CronJob's Synced.
+	host.pages["pods"] = []unstructured.Unstructured{
+		owned("Pod", "nightly-1-abc", "batch/v1", "Job", "nightly-1"),
+		owned("Pod", "nightly-2-abc", "batch/v1", "Job", "nightly-2"),
+	}
+	body, _ = serveAt(t, host.multiHost, "/column?kind=pods")
+	var pods map[string]argocd.ColumnCell
+	decode(t, body, &pods)
+	if c := pods["guestbook/nightly-1-abc"]; c.Text != "↑ Job · prune" || c.Href != "/c/a-cluster/jobs/guestbook/nightly-1?tab=x.argocd.sync" {
+		t.Errorf("nightly-1's Pod %+v, want its Job's prune", c)
+	}
+	if c := pods["guestbook/nightly-2-abc"]; c.Text != "↑ CronJob · Synced" {
+		t.Errorf("nightly-2's Pod %+v, want the CronJob's Synced", c)
+	}
 }
 
 // A Pod whose ReplicaSets cannot be read is left blank, not refused: only the
