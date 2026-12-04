@@ -43,9 +43,11 @@ type consolePages struct {
 }
 
 // consolePageAt is one allow-listed page, checked: its cluster, its title and
-// the canonical path and query the window keeps to.
+// the canonical path and query the window keeps to, and the path's segments
+// decoded, which a navigation is compared with whatever its escaping.
 type consolePageAt struct {
 	cluster, title, path string
+	segments             []string
 	query                url.Values
 }
 
@@ -74,7 +76,7 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	var names [3]string
 	for i, at := range []int{3, 7, 8} {
 		n, err := url.PathUnescape(parts[at])
-		if err != nil || !pageName(n, 253) || strings.Contains(n, "/") {
+		if err != nil || !pageName(n, 253) || strings.Contains(n, "/") || n == "." || n == ".." {
 			return refused("not a page that opens in a window")
 		}
 		names[i] = n
@@ -96,10 +98,11 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	path := "/w/c/" + url.PathEscape(cluster) + "/x/cnpg/clusters/" + url.PathEscape(namespace) + "/" +
 		url.PathEscape(name) + "/table"
 	return consolePageAt{
-		cluster: cluster,
-		title:   "KubeTower · " + cluster + " · " + name + " · " + q.Get("schema") + "." + q.Get("table"),
-		path:    path,
-		query:   q,
+		cluster:  cluster,
+		title:    "KubeTower · " + cluster + " · " + name + " · " + q.Get("schema") + "." + q.Get("table"),
+		path:     path,
+		segments: []string{"", "w", "c", cluster, "x", "cnpg", "clusters", namespace, name, "table"},
+		query:    q,
 	}, nil
 }
 
@@ -130,10 +133,27 @@ func consolePageNavigation(origin string, page *consolePageAt, target string) (a
 	switch {
 	case u.Path == auth.LaunchPath:
 		return true, false
-	case u.Path == page.path && maps.EqualFunc(u.Query(), page.query, slices.Equal):
+	case samePath(u, page.segments) && maps.EqualFunc(u.Query(), page.query, slices.Equal):
 		return true, false
 	}
 	return false, false
+}
+
+// samePath reports whether u's path is segments, each segment decoded on its
+// own: an engine may escape a name otherwise than url.PathEscape does, and an
+// escaped slash stays inside its segment.
+func samePath(u *url.URL, segments []string) bool {
+	parts := strings.Split(u.EscapedPath(), "/")
+	if len(parts) != len(segments) {
+		return false
+	}
+	for i, part := range parts {
+		n, err := url.PathUnescape(part)
+		if err != nil || n != segments[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // navigationOf is the navigation decision of a window: a console page's
@@ -176,13 +196,9 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	if host == nil {
 		return errNoToolWindow
 	}
-	code, err := pages.mint(page.address())
-	if err != nil {
-		return fmt.Errorf("%w: the window could not be signed in (%v)", api.ErrConflict, err)
-	}
-	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
-	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
 
+	// The window's place is taken before its code is minted, so a refusal at
+	// the limit leaves no code waiting.
 	t.mu.Lock()
 	if t.host == nil {
 		t.mu.Unlock()
@@ -197,6 +213,14 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	t.open[n] = toolWindowEntry{cluster: page.cluster}
 	host = t.host
 	t.mu.Unlock()
+
+	code, err := pages.mint(page.address())
+	if err != nil {
+		t.refused(n)
+		return fmt.Errorf("%w: the window could not be signed in (%v)", api.ErrConflict, err)
+	}
+	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
+	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
 
 	log.Printf("[kubetower] opening %s in a window (%s)", page.path, target.Title)
 	if err := host.openToolWindow(n, target); err != nil {

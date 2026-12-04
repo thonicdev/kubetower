@@ -43,6 +43,11 @@ func TestOnlyAnAllowListedPageOpensInAWindow(t *testing.T) {
 		"/w/c/kind-demo/x/cnpg/clusters/db/pg/table?db=a%0A&schema=b&table=c",
 		"/w/c/kind-demo/x/cnpg/clusters/db/pg/table/more?db=a&schema=b&table=c",
 		"/w/c/kind-demo/x/cnpg/clusters/db%2Fx/pg/table?db=a&schema=b&table=c",
+		"/w/c/kind-demo/x/cnpg/clusters/../pg/table?db=a&schema=b&table=c",
+		"/w/c/kind-demo/x/cnpg/clusters/db/./table?db=a&schema=b&table=c",
+		"/w/c/kind-demo/x/cnpg/clusters/%2e%2e/pg/table?db=a&schema=b&table=c",
+		"/w/c/kind-demo/x/cnpg/clusters/db/%2E/table?db=a&schema=b&table=c",
+		"/w/c/../x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c",
 		"/w/c/other/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c",
 		"//evil.example/w/c/kind-demo/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c",
 		"http://127.0.0.1:1/w/c/kind-demo/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c",
@@ -83,6 +88,34 @@ func TestAConsolePageWindowKeepsToItsPage(t *testing.T) {
 		if allow != c.allow || handOut != c.handOut {
 			t.Errorf("%s: allow %v hand out %v, want %v %v", c.target, allow, handOut, c.allow, c.handOut)
 		}
+	}
+	// A cluster whose name url.PathEscape escapes: its page loads, however
+	// the engine escapes it, and another cluster's does not.
+	odd := func(c string) bool { return c == "my cluster" || c == "café" || c == "a!'()*b" }
+	for _, c := range []struct{ name, spelled string }{
+		{"my cluster", "my%20cluster"},
+		{"café", "caf%C3%A9"},
+		{"café", "caf%c3%a9"},
+		{"a!'()*b", "a%21%27%28%29%2Ab"},
+		{"a!'()*b", "a!'()*b"},
+	} {
+		raw := "/w/c/" + url.PathEscape(c.name) + "/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"
+		p, err := consolePage(raw, odd)
+		if err != nil {
+			t.Fatalf("%q: %v", c.name, err)
+		}
+		for _, target := range []string{origin + p.address(), origin + "/w/c/" + c.spelled + "/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"} {
+			if allow, _ := navigationOf(origin, &p, target); !allow {
+				t.Errorf("%s: the page of %q was canceled", target, c.name)
+			}
+		}
+		if allow, _ := navigationOf(origin, &p, origin+tablePage); allow {
+			t.Errorf("%q: another cluster's page loads", c.name)
+		}
+	}
+	// An escaped slash stays inside its segment.
+	if allow, _ := navigationOf(origin, &page, origin+"/w/c/kind-demo/x/cnpg/clusters/db%2Fpg/table?db=shop&schema=public&table=orders"); allow {
+		t.Error("an escaped slash loads the page")
 	}
 	// A tool's window keeps the tools' rule.
 	if allow, _ := navigationOf("http://127.0.0.1:8091", nil, "http://127.0.0.1:8091/anything"); !allow {
@@ -141,7 +174,8 @@ func TestAConsolePageWindowClosesWithItsClusterAndCountsTowardsTheLimit(t *testi
 	var mu sync.Mutex
 	known := func(c string) bool { mu.Lock(); defer mu.Unlock(); return clusters[c] }
 	tw := newToolWindows(&fakeTunnels{}, known)
-	tw.pagesFor("http://127.0.0.1:8080", func(string) (string, error) { return "c", nil })
+	minted := 0
+	tw.pagesFor("http://127.0.0.1:8080", func(string) (string, error) { minted++; return "c", nil })
 	host := &fakeHost{}
 	tw.attach(host)
 	for i := range maxToolWindows {
@@ -149,8 +183,8 @@ func TestAConsolePageWindowClosesWithItsClusterAndCountsTowardsTheLimit(t *testi
 			t.Fatalf("window %d: %v", i+1, err)
 		}
 	}
-	if err := tw.OpenConsolePage(tablePage); !errors.Is(err, api.ErrConflict) {
-		t.Fatalf("past the limit: %v", err)
+	if err := tw.OpenConsolePage(tablePage); !errors.Is(err, api.ErrConflict) || minted != maxToolWindows {
+		t.Fatalf("past the limit: %v, %d codes minted for %d windows", err, minted, maxToolWindows)
 	}
 	// No tunnel, and its cluster still there: it stays.
 	if n := tw.sweep(); n != 0 {

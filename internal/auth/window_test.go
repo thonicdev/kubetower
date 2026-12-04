@@ -349,6 +349,7 @@ func TestAPageCodeIsMintedOnlyForAWindowPage(t *testing.T) {
 	for _, next := range []string{
 		"", "/", "/c/kind/pods", "//evil.example/w/", "https://evil.example/w/",
 		"/w/c/kind\\x", "/w/c/kind#x", "/w/c/kind\nx", "w/c/kind",
+		"/w/c/kind/../x", "/w/./c/kind", "/w/c/%2e%2e/x", "/w/c/kind/%2E", "/w/c/kind/..?db=a",
 	} {
 		if code, err := a.IssuePageCode(next); err == nil || code != "" {
 			t.Errorf("%q: minted a code", next)
