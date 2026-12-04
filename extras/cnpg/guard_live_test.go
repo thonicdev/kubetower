@@ -60,12 +60,12 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 	admin := connect("postgres", "postgres")
 	defer admin.Close(ctx)
 	exec(admin, "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name LIKE 'kt_%'")
-	for _, db := range []string{"ktguard", "ktcast", "ktdomain"} {
+	for _, db := range []string{"ktguard", "ktcast", "ktdomain", "ktop"} {
 		exec(admin, "DROP DATABASE IF EXISTS "+db+" WITH (FORCE)")
 	}
 	exec(admin, "DROP ROLE IF EXISTS kt_app")
 	exec(admin, "CREATE ROLE kt_app LOGIN PASSWORD 'kt_app'")
-	for _, db := range []string{"ktguard", "ktcast", "ktdomain"} {
+	for _, db := range []string{"ktguard", "ktcast", "ktdomain", "ktop"} {
 		exec(admin, "CREATE DATABASE "+db+" OWNER kt_app")
 	}
 	owner := connect("kt_app", "ktguard")
@@ -77,9 +77,20 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		CREATE VIEW kt_view2 AS SELECT * FROM kt_view;
 		CREATE FUNCTION kt_sfunc(text, text) RETURNS text LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_lock(4243); RETURN $2; END$$;
 		CREATE AGGREGATE sum(text) (sfunc = kt_sfunc, stype = text);
-		CREATE FUNCTION kt_eq(int, int) RETURNS bool LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_lock(4244); RETURN $1 = $2; END$$;
-		CREATE OPERATOR === (leftarg = int, rightarg = int, function = kt_eq)`)
+		CREATE FUNCTION kt_imm(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4250); RETURN $1; END$$;
+		CREATE FUNCTION kt_true(int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4251); RETURN true; END$$;
+		CREATE TABLE ti (a int); CREATE INDEX ON ti ((a + kt_imm(1)));
+		CREATE TABLE tpi (a int); CREATE INDEX ON tpi (a) WHERE kt_true(a);
+		CREATE TABLE tst (a int); CREATE STATISTICS kt_st ON (a + kt_imm(2)) FROM tst;
+		CREATE TABLE tparent (a int); CREATE TABLE tchild (CHECK (kt_true(a))) INHERITS (tparent);
+		CREATE VIEW kt_plan_view AS SELECT pg_try_advisory_lock(4252) AS x;
+		CREATE FUNCTION "ran`+"\u212a"+`"() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4253); RETURN 1; END$$`)
 	owner.Close(ctx)
+	op := connect("kt_app", "ktop")
+	exec(op, `CREATE FUNCTION kt_eq(int, int) RETURNS bool LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_lock(4244); RETURN $1 = $2; END$$;
+		CREATE OPERATOR === (leftarg = int, rightarg = int, function = kt_eq);
+		CREATE TABLE kept AS SELECT 1 AS a`)
+	op.Close(ctx)
 	cast := connect("kt_app", "ktcast")
 	exec(cast, `CREATE TYPE kt_t AS (a int);
 		CREATE FUNCTION kt_to_int(kt_t) RETURNS int LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_lock(4245); RETURN 1; END$$;
@@ -124,26 +135,48 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT * FROM kt_view"},
 		{"kt_app", "SELECT * FROM public.kt_view2"},
 		{"kt_app", "SELECT sum('x')"},
-		{"kt_app", "SELECT 1 === 1"},
 		{"kt_app", "SELECT 1) AS a, (SELECT g FROM big"},
-		{"postgres", "SELECT pg_switch_wal()"},
-		{"postgres", "SELECT pg_create_restore_point('kt')"},
-		{"postgres", "SELECT pg_read_file('postgresql.conf')"},
-		{"postgres", "SELECT pg_stat_reset()"},
-		{"postgres", "SELECT * FROM pg_logical_slot_get_changes('kt_slot', NULL, NULL)"},
-		{"postgres", "SELECT pg_replication_slot_advance('kt_slot', pg_current_wal_lsn())"},
-		{"postgres", "SELECT pg_copy_logical_replication_slot('kt_slot', 'kt_copy')"},
-		{"postgres", "SELECT rolpassword FROM pg_authid"},
-		{"postgres", "SELECT passwd FROM pg_shadow"},
+		// What planning alone would run: an index's expression or
+		// predicate, an extended statistics' expression, a child's check;
+		// a call only the plan shows; a name Postgres does not fold.
+		{"kt_app", "SELECT * FROM ti"},
+		{"kt_app", "SELECT * FROM tpi WHERE a = 1"},
+		{"kt_app", "SELECT * FROM tst WHERE a + 2 = 3"},
+		{"kt_app", "SELECT * FROM tparent WHERE a = 1"},
+		{"kt_app", "SELECT * FROM kt_plan_view"},
+		{"kt_app", "SELECT ran\u212a()"},
+		{"kt_app", "SELECT pg_switch_wal()"},
+		{"kt_app", "SELECT pg_create_restore_point('kt')"},
+		{"kt_app", "SELECT pg_read_file('postgresql.conf')"},
+		{"kt_app", "SELECT pg_stat_reset()"},
+		{"kt_app", "SELECT * FROM pg_logical_slot_get_changes('kt_slot', NULL, NULL)"},
+		{"kt_app", "SELECT pg_replication_slot_advance('kt_slot', pg_current_wal_lsn())"},
+		{"kt_app", "SELECT pg_copy_logical_replication_slot('kt_slot', 'kt_copy')"},
+		{"kt_app", "SELECT rolpassword FROM pg_authid"},
+		{"kt_app", "SELECT subconninfo FROM pg_subscription"},
 	} {
 		if code, body := run(c.user, "ktguard", c.statement); code != http.StatusBadRequest || !strings.Contains(body, CodeNotARead) {
 			t.Errorf("%s %q: answered %d %s", c.user, c.statement, code, body)
 		}
 	}
-	for _, database := range []string{"ktcast", "ktdomain"} {
-		if code, body := run("kt_app", database, "SELECT 1"); code != http.StatusConflict || !strings.Contains(body, CodeNotARead) {
+	// A superuser's credential reads nothing, whatever the statement.
+	for _, statement := range []string{"SELECT 1", "SELECT * FROM ti"} {
+		if code, body := run("postgres", "ktguard", statement); code != http.StatusForbidden || !strings.Contains(body, CodeSuperuser) {
+			t.Errorf("as postgres %q: answered %d %s", statement, code, body)
+		}
+	}
+	for _, database := range []string{"ktcast", "ktdomain", "ktop"} {
+		if code, body := run("kt_app", database, "SELECT 1"); code != http.StatusConflict || !strings.Contains(body, CodeSQLUnavailable) {
 			t.Errorf("%s: answered %d %s", database, code, body)
 		}
+	}
+	// There, a table's rows still read.
+	x := testExtra()
+	x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
+		return dialPostgres(ctx, addr, credential{user: "kt_app", password: "kt_app", database: "ktop"}, insecure)
+	}
+	if rec := servePage(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg/tables/public/kept", `{"database":"notes"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"text":"1"`) {
+		t.Errorf("rows where SQL is off: answered %d %.300s", rec.Code, rec.Body.String())
 	}
 
 	// Nothing happened: the application's backend is there, no advisory

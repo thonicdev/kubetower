@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -81,12 +82,11 @@ type Tables struct {
 	// Databases are the databases the user may connect to and those the
 	// cluster's Database resources declare, the one read among them.
 	Databases []string `json:"databases"`
-	// Role is the user the database was read as; Superuser whether it is one.
-	Role      string   `json:"role"`
-	Superuser bool     `json:"superuser,omitempty"`
-	Verified  bool     `json:"verified"`
-	Schemas   []string `json:"schemas"`
-	Tables    []Table  `json:"tables"`
+	// Role is the user the database was read as, never a superuser.
+	Role     string   `json:"role"`
+	Verified bool     `json:"verified"`
+	Schemas  []string `json:"schemas"`
+	Tables   []Table  `json:"tables"`
 	// Unreadable counts the tables, views and materialized views the role
 	// may not select from: they exist, and are not listed.
 	Unreadable int64 `json:"unreadable"`
@@ -131,8 +131,6 @@ type Rows struct {
 	// Filtered is true when filters or a sort narrowed the read: its pages
 	// then follow an offset.
 	Filtered bool `json:"filtered,omitempty"`
-	// Superuser is whether the role read as is one.
-	Superuser bool `json:"superuser,omitempty"`
 }
 
 // Column is one column: its name and its type as Postgres spells it.
@@ -223,7 +221,7 @@ func (x CNPG) stats(h extension.Host) http.Handler {
 }
 
 func (x CNPG) tables(h extension.Host) http.Handler {
-	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, _ sqlAsk) (any, error) {
+	return x.contentRoute(h, func(ctx context.Context, s *sqlSession, _ sqlAsk) (any, error) {
 		out := Tables{Database: s.database, Databases: []string{}, Role: s.role, Verified: s.verified, Schemas: []string{}, Tables: []Table{}, Complete: true}
 		seen := map[string]bool{}
 		err := s.q.query(ctx, sqlDatabases, nil, func(_ []column, row [][]byte) error {
@@ -269,8 +267,34 @@ func (x CNPG) tables(h extension.Host) http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		out.Superuser, err = superuser(ctx, s)
-		return out, err
+		return out, nil
+	})
+}
+
+// CodeSuperuser: the database's credential is a superuser's, and a
+// database's content is never read as one.
+const CodeSuperuser = "superuser_refused"
+
+// contentRoute is a route that reads a database's content - its tables, a
+// table's rows, a statement - as the database's owner. A superuser's
+// credential is refused before anything is read: a superuser's read reaches
+// what a mistake or a function of the database's own could do as one.
+func (x CNPG) contentRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
+	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
+		// Postgres cuts a name at 63 bytes: a longer one names nothing, and
+		// is refused before any statement.
+		if schema, table := ask.schema, ask.table; len(schema) > maxIdentifier || len(table) > maxIdentifier ||
+			!utf8.ValidString(schema) || !utf8.ValidString(table) || strings.ContainsRune(schema+table, 0) {
+			return nil, &sqlProblem{http.StatusBadRequest, CodeBadRequest, "The address does not name a table."}
+		}
+		yes, err := superuser(ctx, s)
+		switch {
+		case err != nil:
+			return nil, err
+		case yes:
+			return nil, &sqlProblem{http.StatusForbidden, CodeSuperuser, s.role + " is a superuser: not read as one."}
+		}
+		return read(ctx, s, ask)
 	})
 }
 

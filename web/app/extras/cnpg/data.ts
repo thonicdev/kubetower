@@ -225,7 +225,7 @@ export interface PodAnswer {
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
 const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'not_instance', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'not_a_read', 'statement_failed', 'bad_filter']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'not_a_read', 'statement_failed', 'bad_filter', 'sql_unavailable', 'superuser_refused']);
 const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database']);
 
 export class CnpgProblem extends Error {
@@ -368,9 +368,8 @@ export interface Tables {
   database: string;
   /** The databases the user may connect to and those the cluster's Database resources declare, `database` among them. */
   databases?: string[];
-  /** The role the database was read as, and whether it is a superuser. */
+  /** The role the database was read as, never a superuser. */
   role?: string;
-  superuser?: boolean;
   verified: boolean;
   schemas: string[];
   tables: TableRow[];
@@ -417,8 +416,6 @@ export interface Rows {
   bounded?: boolean;
   /** Filters or a sort narrowed the read: its pages follow an offset. */
   filtered?: boolean;
-  /** The role the table was read as is a superuser. */
-  superuser?: boolean;
 }
 
 /** One filter on a column of a table, as the server reads it (`extras/cnpg/filter.go`). */
@@ -447,7 +444,6 @@ export interface PageAsk {
 export interface Result {
   database: string;
   role: string;
-  superuser?: boolean;
   verified: boolean;
   /** Postgres' tag, `SELECT 12`. */
   command: string;

@@ -71,7 +71,6 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
               table={tables.tables.find((t) => t.schema === picked.schema && t.name === picked.table)}
               schema={picked.schema}
               tableName={picked.table}
-              superuser={tables.superuser === true}
             />
           )}
         </div>
@@ -164,7 +163,6 @@ function TableView({
   schema,
   tableName,
   table,
-  superuser,
 }: {
   cluster: string;
   namespace: string;
@@ -173,7 +171,6 @@ function TableView({
   schema: string;
   tableName: string;
   table: TableRow | undefined;
-  superuser: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   // The cursors of the pages read so far: the first is '', each next one the
@@ -270,7 +267,7 @@ function TableView({
         </>
       )}
       {open ? (
-        <TableWindow cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={tableName} superuser={superuser} onClose={() => setOpen(false)} />
+        <TableWindow cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={tableName} onClose={() => setOpen(false)} />
       ) : null}
     </section>
   );

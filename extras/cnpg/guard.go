@@ -102,7 +102,7 @@ var allowedFunctions = setOf(
 
 // refusedRelations hold the roles' passwords and other servers' secrets: no
 // statement names one, and no plan reads one, through a view or not.
-var refusedRelations = setOf("pg_authid", "pg_shadow", "pg_user_mapping", "pg_user_mappings")
+var refusedRelations = setOf("pg_authid", "pg_shadow", "pg_user_mapping", "pg_user_mappings", "pg_subscription")
 
 // sqlKeywords are words that stand before `(` without being a function, or
 // are SQL's own syntax for one in the list.
@@ -114,6 +114,7 @@ var sqlKeywords = setOf(
 	"collate", "escape", "asc", "desc", "nulls", "first", "last", "order", "group", "partition", "rows",
 	"range", "groups", "sets", "cube", "rollup", "natural", "inner", "outer", "full", "cross", "into",
 	"fetch", "next", "ties", "returning", "materialized", "zone", "time", "at", "for", "of", "to", "do",
+	"repeatable",
 )
 
 // typeContinuations are the words a type's name goes on with after its
@@ -321,41 +322,56 @@ func endOfString(s string, i int, escapes bool) (int, error) {
 }
 
 // reach is what the database adds to what a statement can call: the names of
-// its own functions and operators, the relations that reach one of its
-// functions when read, whether a cast or a domain's check reaches one (a
-// statement would run it without naming it), and the server's version.
+// its own functions, the relations that reach one of them when read, whether
+// a cast, a domain's check or an operator reaches one (a statement would run
+// it without naming it), the server's version, and all of it as read, to
+// tell whether it changed while the statement ran.
 type reach struct {
-	functions, operators, relations map[string]bool
-	hidden                          bool
-	version                         int
+	functions, relations map[string]bool
+	hidden               bool
+	version              int
+	read                 string
 }
 
 // sqlReach reads it. A function of the database's own is one outside
 // pg_catalog written in a language other than C or internal - what a role
 // can write; a C function was installed by a superuser, as an extension's
-// are - or any aggregate or window function outside pg_catalog, whose own
-// steps may be either. A relation reaches one through a view's query, a
-// policy or a column's expression, or through a view on such a relation:
-// planning one may run its immutable functions, before the plan is read, so
-// a statement naming one is refused before it is planned.
-const sqlReach = `WITH RECURSIVE own AS (
+// are - or an aggregate outside pg_catalog one of whose steps is one. A relation reaches one through a view's query, a
+// policy, a column's expression, an index's expression or predicate, an
+// extended statistics' expression or a check constraint, or through a view
+// on such a relation or a partition or child of one: planning may run its
+// immutable functions before the plan is read, so a statement naming one is
+// refused before it is planned.
+const sqlReach = `WITH RECURSIVE written AS (
   SELECT p.oid, p.proname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
   WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
-    AND (l.lanname NOT IN ('c', 'internal') OR p.prokind IN ('a', 'w'))),
-uses AS (
-  SELECT d.classid, d.objid, d.refclassid, d.refobjid FROM pg_depend d
-  WHERE d.classid IN ('pg_rewrite'::regclass, 'pg_policy'::regclass, 'pg_attrdef'::regclass)),
+    AND l.lanname NOT IN ('c', 'internal')),
+own AS (
+  SELECT oid, proname FROM written
+  UNION SELECT p.oid, p.proname FROM pg_proc p JOIN pg_aggregate a ON a.aggfnoid = p.oid
+  WHERE p.pronamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+    AND ARRAY[a.aggtransfn, a.aggfinalfn, a.aggcombinefn, a.aggserialfn, a.aggdeserialfn, a.aggmtransfn,
+      a.aggminvtransfn, a.aggmfinalfn]::oid[] && ARRAY(SELECT oid FROM written)),
 holder AS (
-  SELECT u.refclassid, u.refobjid, COALESCE(r.ev_class, pol.polrelid, ad.adrelid) AS rel FROM uses u
-  LEFT JOIN pg_rewrite r ON u.classid = 'pg_rewrite'::regclass AND r.oid = u.objid
-  LEFT JOIN pg_policy pol ON u.classid = 'pg_policy'::regclass AND pol.oid = u.objid
-  LEFT JOIN pg_attrdef ad ON u.classid = 'pg_attrdef'::regclass AND ad.oid = u.objid),
+  SELECT d.refclassid, d.refobjid, COALESCE(r.ev_class, pol.polrelid, ad.adrelid, i.indrelid, se.stxrelid, con.conrelid) AS rel
+  FROM pg_depend d
+  LEFT JOIN pg_rewrite r ON d.classid = 'pg_rewrite'::regclass AND r.oid = d.objid
+  LEFT JOIN pg_policy pol ON d.classid = 'pg_policy'::regclass AND pol.oid = d.objid
+  LEFT JOIN pg_attrdef ad ON d.classid = 'pg_attrdef'::regclass AND ad.oid = d.objid
+  LEFT JOIN pg_index i ON d.classid = 'pg_class'::regclass AND i.indexrelid = d.objid
+  LEFT JOIN pg_statistic_ext se ON d.classid = 'pg_statistic_ext'::regclass AND se.oid = d.objid
+  LEFT JOIN pg_constraint con ON d.classid = 'pg_constraint'::regclass AND con.oid = d.objid AND con.conrelid <> 0
+  WHERE d.classid IN ('pg_rewrite'::regclass, 'pg_policy'::regclass, 'pg_attrdef'::regclass, 'pg_class'::regclass,
+    'pg_statistic_ext'::regclass, 'pg_constraint'::regclass)),
+edge AS (
+  SELECT h.refobjid AS ref, h.rel FROM holder h WHERE h.refclassid = 'pg_class'::regclass AND h.rel IS NOT NULL
+  UNION SELECT inh.inhrelid, inh.inhparent FROM pg_inherits inh),
 tainted(rel) AS (
-  SELECT h.rel FROM holder h JOIN own ON h.refclassid = 'pg_proc'::regclass AND h.refobjid = own.oid
-  UNION SELECT h.rel FROM holder h JOIN tainted t ON h.refclassid = 'pg_class'::regclass AND h.refobjid = t.rel)
+  SELECT h.rel FROM holder h JOIN own ON h.refclassid = 'pg_proc'::regclass AND h.refobjid = own.oid WHERE h.rel IS NOT NULL
+  UNION SELECT e.rel FROM edge e JOIN tainted t ON e.ref = t.rel)
 SELECT 'f', proname FROM own
 UNION SELECT 'r', c.relname FROM pg_class c JOIN tainted t ON t.rel = c.oid
-UNION SELECT 'o', o.oprname FROM pg_operator o JOIN own ON own.oid = o.oprcode
+UNION SELECT 'o', count(*)::text FROM pg_operator o JOIN own ON own.oid = o.oprcode
 UNION SELECT 'c', count(*)::text FROM pg_cast c JOIN own ON own.oid = c.castfunc
 UNION SELECT 'd', count(*)::text FROM pg_constraint c JOIN pg_depend d ON d.classid = 'pg_constraint'::regclass AND d.objid = c.oid AND d.refclassid = 'pg_proc'::regclass JOIN own ON own.oid = d.refobjid WHERE c.contypid <> 0
 UNION SELECT 'v', current_setting('server_version_num')`
@@ -414,10 +430,6 @@ func guardCalls(toks []token, r reach, plan bool) string {
 				}
 			}
 			i = j - 1
-		case t.kind == 'o':
-			if r.operators[t.text] {
-				return "The operator " + t.text + " is this database's own, and is not run here."
-			}
 		case t.kind == 'p' && t.text == ")" && next(1).text == "." && next(1).kind == 'p' && !plan:
 			return "A field taken from an expression, (…).name, is not run here."
 		case t.kind == 'w' && t.text == "operator" && next(1).text == "(":
@@ -429,6 +441,13 @@ func guardCalls(toks []token, r reach, plan bool) string {
 			if t.kind == 'w' && prev(1).kind == 'w' && prev(1).text == "as" {
 				// `AS alias(column, …)`, or a type with its modifier.
 				break
+			}
+			if t.kind == 'w' && !plan && prev(1).kind == 'p' && prev(1).text == ")" {
+				// `FROM f(…) alias(column, …)`: no call follows a parenthesis.
+				break
+			}
+			if t.kind == 'w' && prev(1).kind == 'w' && prev(1).text == "tablesample" && (t.text == "system" || t.text == "bernoulli") {
+				break // the sampling methods Postgres ships
 			}
 			if t.kind == 'w' && prev(1).kind == 'w' && (prev(1).text == "with" || prev(1).text == "recursive") {
 				break // a CTE's name and its columns

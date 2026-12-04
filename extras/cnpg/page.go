@@ -174,14 +174,8 @@ func pagedBy(relkind string, keyColumns int) string {
 }
 
 func (x CNPG) rows(h extension.Host) http.Handler {
-	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
+	return x.contentRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
 		schema, table := ask.schema, ask.table
-		// Postgres cuts a name at 63 bytes: a longer one names nothing, and
-		// is refused before it can weigh on the answer.
-		if len(schema) > maxIdentifier || len(table) > maxIdentifier ||
-			!utf8.ValidString(schema) || !utf8.ValidString(table) || strings.ContainsRune(schema+table, 0) {
-			return nil, &sqlProblem{http.StatusBadRequest, CodeBadRequest, "The address does not name a table."}
-		}
 		oid, relkind := "", ""
 		if err := s.q.query(ctx, sqlTableOID, []string{schema, table}, func(_ []column, row [][]byte) error {
 			oid, relkind = text(row, 0), text(row, 1)
@@ -218,9 +212,6 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 
 		out := Rows{Schema: schema, Table: table, Columns: []Column{}, Rows: [][]Cell{}, Verified: s.verified, Key: key, Start: cursor.Start}
-		if out.Superuser, err = superuser(ctx, s); err != nil {
-			return nil, err
-		}
 		var binary []bool
 		var exprs []string
 		types := map[string]string{}

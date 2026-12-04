@@ -174,6 +174,8 @@ func TestOnlyAReadIsRun(t *testing.T) {
 		"with recursive r(n) as (values (1) union all select n + 1 from r where n < 3) select * from r",
 		"select 'pg_terminate_backend(1)', $$query_to_xml($q$)$$, e'\\'' || 'x', /* dblink( */ 1 -- set_config(",
 		"select cast(a as varchar(3)), pg_catalog.lower('A'), \"t\".\"x\" from t",
+		"select g from generate_series(1, 3) a(g)", "select * from t tablesample system (10) repeatable (1)",
+		"select * from t tablesample bernoulli (5)",
 	} {
 		if msg := checkStatement(ok); msg != "" {
 			t.Errorf("%q refused: %s", ok, msg)
@@ -200,7 +202,8 @@ func TestOnlyAReadIsRun(t *testing.T) {
 		"select pg_copy_logical_replication_slot('a', 'b')", "select pg_replication_slot_advance('a', '0/0')",
 		"select * from pg_logical_slot_get_changes('a', null, null)", "select lo_from_bytea(0, 'x')", "select pg_notify('c', 'x')",
 		"select current_setting('x')", "select xmlelement(name a)", "select public.lower('A')", "select myfunc()",
-		"select pg_catalog.pg_sleep(1)", `select pg_catalog."pg_sleep"(1)`, "select * from pg_catalog.pg_authid", `select * from "pg_shadow"`,
+		"select pg_catalog.pg_sleep(1)", "select subconninfo from pg_subscription", "select * from t tablesample kt_method (5)",
+		"select * from t a(x)", `select pg_catalog."pg_sleep"(1)`, "select * from pg_catalog.pg_authid", `select * from "pg_shadow"`,
 		"select 1 OPERATOR(pg_catalog.+) 1", "select (t).x from t", "select 1) as a, (select 2",
 		"select 1 ) union (select 2", "select \u212aelvin_unknown(1)", "select \u212a_lock() from t",
 		"select pg_advisory_loc\u212a(1)", "\u212aELECT 1", "select 'x", "select 1 /* not closed", "select $tag$ not closed",
@@ -242,7 +245,7 @@ func TestAStatementRunsAfterASnapshotAndIsCheckedReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Command != "SELECT 2" || len(got.Rows) != 2 || !got.Rows[1][1].Null || got.Columns[0] != (Column{Name: "id", Type: "bigint"}) ||
-		got.Columns[1].Type != "text" || got.Role != "app" || got.Database != "notes" || got.Superuser {
+		got.Columns[1].Type != "text" || got.Role != "app" || got.Database != "notes" {
 		t.Fatalf("result %+v", got)
 	}
 	order := []string{sqlSuperuser, sqlSnapshot, sqlReach, sqlExplain + wrapped("select id, title from orders"),
@@ -312,12 +315,31 @@ func TestAReadOnlyClusterRefusesBeforeAnySecret(t *testing.T) {
 	}
 }
 
-func TestARowsAnswerSaysWhenItsRoleIsASuperuser(t *testing.T) {
-	db := ordersDB()
-	db.answers[sqlSuperuser] = rowsOf([]string{"true"})
-	_, code, body := narrow(t, db, `{}`)
-	if code != http.StatusOK || !strings.Contains(body, `"superuser":true`) {
-		t.Fatalf("answered %d %s", code, body)
+// A superuser's credential reads no database content: tables, rows or a
+// statement. Refused before any of it is asked.
+func TestASuperusersCredentialReadsNoContent(t *testing.T) {
+	for _, c := range []struct{ path, body string }{
+		{"/x/kind/cnpg/clusters/db/pg/tables", ""},
+		{"/x/kind/cnpg/clusters/db/pg/tables/public/orders", `{}`},
+		{"/x/kind/cnpg/clusters/db/pg/sql", `{"database":"notes","sql":"select 1"}`},
+	} {
+		db := statementDB()
+		for k, v := range ordersDB().answers {
+			db.answers[k] = v
+		}
+		db.answers[sqlSuperuser] = rowsOf([]string{"true"})
+		var rec *httptest.ResponseRecorder
+		if c.body == "" {
+			rec = serveWith(t, withDB(db, nil), sqlHost(), c.path)
+		} else {
+			rec = servePage(t, withDB(db, nil), sqlHost(), c.path, c.body)
+		}
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), CodeSuperuser) {
+			t.Errorf("%s: answered %d %s", c.path, rec.Code, rec.Body.String())
+		}
+		if len(db.asked) != 1 || !strings.HasPrefix(db.asked[0], sqlSuperuser) || !db.closed {
+			t.Errorf("%s: asked %q, closed %v", c.path, db.asked, db.closed)
+		}
 	}
 }
 
@@ -328,16 +350,17 @@ func TestTheDatabasesOwnReachIsRefused(t *testing.T) {
 		reach     [][]string
 		statement string
 		code      int
+		problem   string
 	}{
-		{[][]string{{"f", "lower"}}, "select lower(title) from orders", http.StatusBadRequest},
-		{[][]string{{"f", "sum"}}, "select sum(title) from orders", http.StatusBadRequest},
-		{[][]string{{"f", "total"}}, "select o.total from orders o", http.StatusBadRequest},
-		{[][]string{{"o", "==="}}, "select 1 === 2", http.StatusBadRequest},
-		{[][]string{{"r", "evil_view"}}, "select * from evil_view", http.StatusBadRequest},
-		{[][]string{{"r", "Evil"}}, `select * from public."Evil"`, http.StatusBadRequest},
-		{[][]string{{"c", "1"}}, "select 1", http.StatusConflict},
-		{[][]string{{"d", "2"}}, "select 1", http.StatusConflict},
-		{[][]string{{"v", "150008"}}, "select 1", http.StatusConflict},
+		{[][]string{{"f", "lower"}}, "select lower(title) from orders", http.StatusBadRequest, CodeNotARead},
+		{[][]string{{"f", "sum"}}, "select sum(title) from orders", http.StatusBadRequest, CodeNotARead},
+		{[][]string{{"f", "total"}}, "select o.total from orders o", http.StatusBadRequest, CodeNotARead},
+		{[][]string{{"r", "evil_view"}}, "select * from evil_view", http.StatusBadRequest, CodeNotARead},
+		{[][]string{{"r", "Evil"}}, `select * from public."Evil"`, http.StatusBadRequest, CodeNotARead},
+		{[][]string{{"o", "1"}}, "select 1", http.StatusConflict, CodeSQLUnavailable},
+		{[][]string{{"c", "1"}}, "select 1", http.StatusConflict, CodeSQLUnavailable},
+		{[][]string{{"d", "2"}}, "select 1", http.StatusConflict, CodeSQLUnavailable},
+		{[][]string{{"v", "150008"}}, "select 1", http.StatusConflict, CodeSQLUnavailable},
 	} {
 		db := statementDB()
 		if c.reach[0][0] != "v" {
@@ -345,7 +368,7 @@ func TestTheDatabasesOwnReachIsRefused(t *testing.T) {
 		}
 		db.answers[sqlReach] = rowsOf(c.reach...)
 		code, body := runSQL(t, sqlHost(), db, c.statement)
-		if code != c.code || !strings.Contains(body, CodeNotARead) {
+		if code != c.code || !strings.Contains(body, c.problem) {
 			t.Errorf("%v %q: answered %d %s", c.reach, c.statement, code, body)
 		}
 		for _, q := range db.asked {
@@ -430,6 +453,35 @@ func TestANameFoldsAsPostgresFoldsIt(t *testing.T) {
 	for _, statement := range []string{"select ran\u212a() over ()", "select ma\u212ae_date(2026, 1, 1)"} {
 		if msg := checkStatement(statement); msg == "" {
 			t.Errorf("%q passed as an allowed name", statement)
+		}
+	}
+}
+
+// What the database adds is read again once the plan has locked the
+// statement's relations, and again after the statement: a function, cast or
+// index made meanwhile refuses the statement, or its result.
+func TestAChangeDuringTheReadIsRefused(t *testing.T) {
+	for _, changedAt := range []int{2, 3} {
+		db := statementDB()
+		reads := 0
+		db.answers[sqlReach] = func(args []string, each func([]column, [][]byte) error) error {
+			reads++
+			rows := [][]string{{"v", "180001"}}
+			if reads >= changedAt {
+				rows = append(rows, []string{"f", "lower"})
+			}
+			return rowsOf(rows...)(args, each)
+		}
+		code, body := runSQL(t, sqlHost(), db, "select 1")
+		if code != http.StatusConflict || !strings.Contains(body, "changed during the read") || strings.Contains(body, `"rows"`) {
+			t.Errorf("changed at read %d: answered %d %s", changedAt, code, body)
+		}
+		ran := false
+		for _, q := range db.asked {
+			ran = ran || strings.HasPrefix(q, "RUN")
+		}
+		if ran != (changedAt == 3) {
+			t.Errorf("changed at read %d: ran %v (%q)", changedAt, ran, db.asked)
 		}
 	}
 }

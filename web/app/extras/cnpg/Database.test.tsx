@@ -197,7 +197,7 @@ describe("a CNPG cluster's database", () => {
   });
 
   it('opens the table in a window, where filters and a sort reach the read', async () => {
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, superuser: true } }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
     mount();
     await openOrders();
     fireEvent.click(document.querySelector('[data-open-window]') as Element);
@@ -206,7 +206,6 @@ describe("a CNPG cluster's database", () => {
       expect(found?.querySelector('tbody')).not.toBeNull();
       return found as Element;
     });
-    expect(win.querySelector('[data-superuser]')).not.toBeNull();
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });
@@ -250,6 +249,28 @@ describe("a CNPG cluster's database", () => {
     answer = { status: 400, body: { code: 'not_a_read', message: 'Only a read runs here.' } };
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'SQL' }), { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="not_a_read"]')).not.toBeNull());
+  });
+
+  it('keeps the rows where SQL is off', async () => {
+    const off = { status: 409, body: { code: 'sql_unavailable', message: 'SQL needs PostgreSQL 16 or later.' } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS }, [`${BASE}/sql`]: off });
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'SQL' })));
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="sql_unavailable"]')?.textContent).toContain('PostgreSQL 16'));
+    fireEvent.click(screen.getByRole('button', { name: 'Rows' }));
+    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+  });
+
+  it('refuses a superuser credential before any table', async () => {
+    const refused = { status: 403, body: { code: 'superuser_refused', message: 'postgres is a superuser: not read as one.' } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: refused });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-code="superuser_refused"]')?.textContent).toContain('superuser'));
+    expect(document.querySelector('[data-table-window]')).toBeNull();
   });
 
   it("says a Secret the person may not read as a refusal, not a failure", async () => {

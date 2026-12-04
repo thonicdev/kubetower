@@ -1384,19 +1384,18 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
-  // The table window: a superuser's session, a page of orders and a statement's result.
+  // The table window: the owner's session, a page of orders and a statement's result.
   'extra-cnpg-window': {
     key: 'cnpg',
     answers: {
       ...CNPG_ANSWERS,
       [`${base('cnpg')}clusters/shop/orders/tables`]: {
         ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as object),
-        role: 'postgres',
-        superuser: true,
+        role: 'app',
         unreadable: 0,
       },
       [`${base('cnpg')}clusters/shop/orders/sql`]: {
-        database: 'app', role: 'postgres', superuser: true, verified: true, command: 'SELECT 3', more: false,
+        database: 'app', role: 'app', verified: true, command: 'SELECT 3', more: false,
         columns: [{ name: 'status', type: 'text' }, { name: 'orders', type: 'bigint' }, { name: 'total', type: 'numeric' }],
         rows: [
           [{ text: 'paid' }, { text: '2391004' }, { text: '184220391.40' }],
@@ -1410,13 +1409,7 @@ export const EXTRA_SCENES = {
   // The same table in a page of its own, as the window's new-window button opens it.
   'extra-cnpg-table-page': {
     key: 'cnpg',
-    answers: {
-      ...CNPG_ANSWERS,
-      [`${base('cnpg')}clusters/shop/orders/tables/public/orders`]: {
-        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables/public/orders`] as object),
-        superuser: true,
-      },
-    },
+    answers: CNPG_ANSWERS,
     at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
   },
   // A database whose tables all belong to another role: none readable as the one signed in.

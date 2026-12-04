@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,10 @@ const (
 	// CodeStatementFailed: Postgres refused or failed the statement; its
 	// own message is in the answer.
 	CodeStatementFailed = "statement_failed"
+	// CodeSQLUnavailable: no statement runs on this database (its server
+	// is older than PostgreSQL 16, or it has casts, domains or operators
+	// of its own); its tables' rows still read.
+	CodeSQLUnavailable = "sql_unavailable"
 )
 
 const (
@@ -65,10 +70,9 @@ var readWords = map[string]bool{"select": true, "with": true, "table": true, "va
 
 // Result is `POST /clusters/{namespace}/{name}/sql`.
 type Result struct {
-	Database  string `json:"database"`
-	Role      string `json:"role"`
-	Superuser bool   `json:"superuser,omitempty"`
-	Verified  bool   `json:"verified"`
+	Database string `json:"database"`
+	Role     string `json:"role"`
+	Verified bool   `json:"verified"`
 	// Command is Postgres' tag for the statement, `SELECT 12` or `EXPLAIN`.
 	Command string   `json:"command"`
 	Columns []Column `json:"columns"`
@@ -101,42 +105,65 @@ func checkStatement(statement string) string {
 
 // readReach reads what the database adds to what a statement can call.
 func readReach(ctx context.Context, s *sqlSession) (reach, error) {
-	r := reach{functions: map[string]bool{}, operators: map[string]bool{}, relations: map[string]bool{}}
+	r := reach{functions: map[string]bool{}, relations: map[string]bool{}}
+	var read []string
 	err := s.q.query(ctx, sqlReach, nil, func(_ []column, row [][]byte) error {
+		read = append(read, text(row, 0)+"\x00"+text(row, 1))
 		switch text(row, 0) {
 		case "f":
 			r.functions[text(row, 1)] = true
 		case "r":
 			r.relations[text(row, 1)] = true
-		case "o":
-			r.operators[text(row, 1)] = true
-		case "c", "d":
+		case "c", "d", "o":
 			r.hidden = r.hidden || integer(row, 1) > 0
 		case "v":
 			r.version = int(integer(row, 1))
 		}
 		return nil
 	})
+	slices.Sort(read)
+	r.read = strings.Join(read, "\n")
 	return r, err
+}
+
+// sqlUnavailable is the refusal of a database where no statement runs: the
+// rows of its tables still read.
+func sqlUnavailable(msg string) error {
+	return &sqlProblem{http.StatusConflict, CodeSQLUnavailable, msg}
+}
+
+// unchanged reads what the database adds again, and refuses when it is not
+// what the statement was checked against. The statement's relations are
+// locked from its plan to the end of the transaction, so a view stays as it
+// was checked; a function, a cast or an index made meanwhile is not, and is
+// seen here.
+func unchanged(ctx context.Context, s *sqlSession, checked reach) error {
+	now, err := readReach(ctx, s)
+	if err != nil {
+		return err
+	}
+	if now.read != checked.read {
+		return &sqlProblem{http.StatusConflict, CodeNotARead, "The database's functions changed during the read: run it again."}
+	}
+	return nil
 }
 
 // guardStatement holds the statement to the allow-list with what the
 // database adds, then to Postgres' plan of it, and answers the statement as
 // it runs: wrapped at its ceiling.
-func guardStatement(ctx context.Context, s *sqlSession, statement string) (string, error) {
+func guardStatement(ctx context.Context, s *sqlSession, statement string) (string, reach, error) {
 	reached, err := readReach(ctx, s)
 	if err != nil {
-		return "", err
+		return "", reach{}, err
 	}
-	refused := func(msg string) (string, error) {
-		return "", &sqlProblem{http.StatusBadRequest, CodeNotARead, msg}
+	refused := func(msg string) (string, reach, error) {
+		return "", reach{}, &sqlProblem{http.StatusBadRequest, CodeNotARead, msg}
 	}
 	switch {
 	case reached.version < minServerVersion:
-		return "", &sqlProblem{http.StatusConflict, CodeNotARead, "A statement runs here on PostgreSQL 16 or later."}
+		return "", reach{}, sqlUnavailable("SQL needs PostgreSQL 16 or later.")
 	case reached.hidden:
-		return "", &sqlProblem{http.StatusConflict, CodeNotARead,
-			"This database casts or checks a type through a function of its own, which any statement could run unnamed: no statement runs here."}
+		return "", reach{}, sqlUnavailable("SQL is off: this database has its own casts, domains or operators.")
 	}
 	toks, err := lex(statement)
 	if err != nil {
@@ -151,12 +178,17 @@ func guardStatement(ctx context.Context, s *sqlSession, statement string) (strin
 		plan = append(plan, text(row, 0)...)
 		return nil
 	}); err != nil {
-		return "", failed(err, statement, len(sqlExplain)+wrapOffset)
+		return "", reach{}, failed(err, statement, len(sqlExplain)+wrapOffset)
+	}
+	// The plan locked the statement's relations: what the database adds is
+	// read again under those locks, and the plan held to it.
+	if err := unchanged(ctx, s, reached); err != nil {
+		return "", reach{}, err
 	}
 	if msg := guardPlan(plan, reached); msg != "" {
 		return refused(msg)
 	}
-	return run, nil
+	return run, reached, nil
 }
 
 // failed is a statement's failure as the route answers it: Postgres' own
@@ -229,18 +261,14 @@ func firstWord(s string) string {
 }
 
 func (x CNPG) statement(h extension.Host) http.Handler {
-	run := x.sqlRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
+	run := x.contentRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
 		out := Result{Database: s.database, Role: s.role, Verified: s.verified, Columns: []Column{}, Rows: [][]Cell{}}
-		var err error
-		if out.Superuser, err = superuser(ctx, s); err != nil {
-			return nil, err
-		}
 		// The snapshot: from here on, the transaction cannot be made
 		// read-write.
 		if err := s.q.query(ctx, sqlSnapshot, nil, func([]column, [][]byte) error { return errEnough }); err != nil {
 			return nil, err
 		}
-		statement, err := guardStatement(ctx, s, ask.statement)
+		statement, checked, err := guardStatement(ctx, s, ask.statement)
 		if err != nil {
 			return nil, err
 		}
@@ -272,6 +300,11 @@ func (x CNPG) statement(h extension.Host) http.Handler {
 		})
 		if err != nil {
 			return nil, failed(err, ask.statement, wrapOffset)
+		}
+		// Nothing the statement was not checked against ran: a result read
+		// past a change is not shown.
+		if err := unchanged(ctx, s, checked); err != nil {
+			return nil, err
 		}
 		out.Command = tag
 		readOnly := ""
