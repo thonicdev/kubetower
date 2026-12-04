@@ -25,8 +25,11 @@ dialog draws it first, as a New extra line.
   signed in, and elsewhere in a browser tab. The window is marked Beta: its
   tooltip asks what you think. Rows are read in a read-only transaction, as
   the database's owner, and the table list is read the same way. A superuser
-  credential is refused, and so is a database where another role owns
-  objects or can create them (#317, #321).
+  credential is refused. So is a whole database, its rows and its table list,
+  where a role other than the owner or a superuser owns an object, may create
+  in the database or in one of its schemas, or is a member of the owner. On
+  PostgreSQL 13 and 14, whose default lets every role create in `public`,
+  that means until that grant is revoked (#317, #321).
 
 - **Settings › General lists the kubeconfig's contexts.** Every context of
   every file, in precedence order, with its file, cluster, server and state; the
@@ -43,9 +46,10 @@ dialog draws it first, as a New extra line.
   and Jobs, the column shows the sync state of the object at the top of the
   row's chain that an Application lists (`↑ Deployment · Synced`), names it and
   the Application in its tooltip, and links to its Argo CD tab. A Job or a Pod
-  an Application lists itself keeps its own state, and a Job to be pruned shows
-  its prune on itself and its Pods rather than its CronJob's state. It is read
-  from the lists' metadata, never one read per row (#323).
+  an Application lists itself keeps its own state unless an owner above it is
+  listed too, and a Job to be pruned shows its prune on itself and its Pods
+  rather than its CronJob's state. It is read from the lists' metadata, never
+  one read per row (#323).
 
 ### Changed
 
@@ -55,9 +59,13 @@ dialog draws it first, as a New extra line.
   folded when they are read: a kind's shared layout stays, and a kind with none
   takes the first cluster's by name, an empty layout never winning. The log
   names each one kept or dropped, on every start until the next column change,
-  which saves the file without them. A 0.4.0 export still imports, folded the
-  same way. Compact rows is a toggle beside Columns, and the `⋯` appears only
-  on a table you arranged (#320, #332).
+  which saves the file without them. A layout the fold drops is lost, and
+  going back to 0.4.0 once the file is saved does not bring the others back:
+  export them from 0.4.0 first to keep them. A 0.4.0 export still imports,
+  folded the same way. `POST /api/preferences/columns/scope` is gone, and
+  the preferences no longer carry `columns.clusters`. Compact rows is a
+  toggle beside Columns, and the `⋯` appears only on a table you arranged
+  (#320, #332).
 
 - **The CNPG cluster page draws its commands last.** Back up now, Restart,
   Reload, Promote and the `kubectl cnpg` lines now come after Conditions
@@ -69,9 +77,11 @@ dialog draws it first, as a New extra line.
   `Database` resource declares, its tables were read with the bootstrap's
   role, which usually cannot select them, and the page said *No table*. It
   now uses the password Secret of the owner's `DatabaseRole`, else the
-  cluster's managed role of that name. The database menu lists the declared
-  databases too, and a role that may not read some tables says so:
-  `0 tables · 3 not readable as app` (#315). <!-- highlight -->
+  cluster's managed role of that name; a person who may not read that Secret
+  is refused, where they used to reach the database as the bootstrap's role.
+  The database menu lists the declared databases too, and a role that may
+  not read some tables says so: `0 tables · 3 not readable as app` (#315).
+  <!-- highlight -->
 - **A cluster that cannot be reached is drawn dark on the rail.** Its tile
   keeps its red diamond, and the background probe still asks it, so it comes
   back on its own. The menu follows the state: Disconnect then Reconnect when
@@ -84,9 +94,10 @@ dialog draws it first, as a New extra line.
   reason (#333).
 - **The AWS sign-in caches are kept per user.** Each context's AWS home is
   under `$XDG_RUNTIME_DIR/kubetower/aws`, else `kubetower-aws-<uid>` in the
-  temporary directory, instead of a shared `/tmp/kubetower-aws`. The
-  directory must be this user's, private and not a link, or it is left
-  alone and the context keeps the shared cache (#331).
+  temporary directory, instead of a shared `/tmp/kubetower-aws`, which is not
+  removed. The directory must be this user's, private and not a link, or it
+  is left alone and the context keeps the shared cache. Nothing changes on
+  Windows, whose temporary directory is already each account's (#331).
 
 ## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
 
