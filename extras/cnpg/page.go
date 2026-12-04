@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/textutil"
 )
 
 // A table's rows, a page at a time. `POST /clusters/{namespace}/{name}/tables/
@@ -46,8 +47,8 @@ const (
 	// maxCursor bounds a cursor, in its encoded form: a key too long to send
 	// back ends the paging rather than growing a request without bound.
 	maxCursor = 8 << 10
-	// maxAsk bounds a request's body.
-	maxAsk = maxCursor + 1<<10
+	// maxAsk bounds a request's body: a cursor, the filters, or a statement.
+	maxAsk = maxStatement + maxCursor + 1<<10
 	// maxIdentifier is Postgres' NAMEDATALEN - 1.
 	maxIdentifier = 63
 )
@@ -56,6 +57,11 @@ const (
 type sqlAsk struct {
 	database, cursor string
 	schema, table    string
+	// filters and sort narrow and order a table's rows (filter.go).
+	filters []filterAsk
+	sort    sortAsk
+	// statement is the free read of the SQL route (statement.go).
+	statement string
 }
 
 // readAsk reads the database (`?db=` on a GET, the body on a POST) and the
@@ -64,8 +70,11 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	var ask sqlAsk
 	if r.Method == http.MethodPost {
 		var body struct {
-			Database string `json:"database"`
-			Cursor   string `json:"cursor"`
+			Database  string      `json:"database"`
+			Cursor    string      `json:"cursor"`
+			Filters   []filterAsk `json:"filters"`
+			Sort      sortAsk     `json:"sort"`
+			Statement string      `json:"sql"`
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, maxAsk+1))
 		switch {
@@ -77,6 +86,7 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 			return ask, errors.New("the request's body is not the JSON this console sends")
 		}
 		ask.database, ask.cursor = body.Database, body.Cursor
+		ask.filters, ask.sort, ask.statement = body.Filters, body.Sort, body.Statement
 	} else {
 		ask.database = r.URL.Query().Get("db")
 	}
@@ -85,6 +95,12 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	}
 	if len(ask.cursor) > maxCursor {
 		return ask, errors.New("the cursor is longer than this console hands out")
+	}
+	if err := checkNarrowing(ask.filters, ask.sort); err != nil {
+		return ask, err
+	}
+	if len(ask.statement) > maxStatement || !utf8.ValidString(ask.statement) || strings.ContainsRune(ask.statement, 0) {
+		return ask, errors.New("the statement is longer than this console sends")
 	}
 	return ask, nil
 }
@@ -184,6 +200,12 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 			return nil, err
 		}
 		key := pagedBy(relkind, len(keys))
+		narrowed := len(ask.filters) > 0 || ask.sort.Column != ""
+		if narrowed {
+			// A filtered or sorted read follows an offset: the key's order
+			// is no longer the page's.
+			key = keyOffset
+		}
 		cursor, err := decodeCursor(ask.cursor, oid, key, len(keys))
 		if err != nil {
 			return nil, err
@@ -196,10 +218,21 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 
 		out := Rows{Schema: schema, Table: table, Columns: []Column{}, Rows: [][]Cell{}, Verified: s.verified, Key: key, Start: cursor.Start}
+		if out.Superuser, err = superuser(ctx, s); err != nil {
+			return nil, err
+		}
 		var binary []bool
 		var exprs []string
+		types := map[string]string{}
 		if err := s.q.query(ctx, sqlColumns, []string{oid}, func(_ []column, row [][]byte) error {
 			out.ColumnsTotal++
+			// A filter's value is cast to the column's type without its
+			// modifier: `varchar(3)` or `numeric(5,2)` would cut or round
+			// the value before it is compared.
+			types[text(row, 0)] = text(row, 3)
+			if types[text(row, 0)] == "" {
+				types[text(row, 0)] = text(row, 1)
+			}
 			if len(out.Columns) == MaxColumns {
 				return nil
 			}
@@ -219,7 +252,19 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 			return out, nil
 		}
 		shown := len(exprs)
-		statement, args := pageStatement(exprs, quoteIdent(schema)+"."+quoteIdent(table), key, keys, cursor)
+		from := quoteIdent(schema) + "." + quoteIdent(table)
+		var statement string
+		var args []string
+		if narrowed {
+			n, err := narrowing(from, types, ask.filters, ask.sort, keys, relkind)
+			if err != nil {
+				return nil, err
+			}
+			statement, args = narrowedStatement(exprs, from, n, cursor)
+			out.Filtered = true
+		} else {
+			statement, args = pageStatement(exprs, from, key, keys, cursor)
+		}
 		var last []string
 		size := answerHead(out)
 		err = s.q.query(ctx, statement, args, func(_ []column, row [][]byte) error {
@@ -248,7 +293,12 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 			return nil
 		})
 		var pgErr *pgconn.PgError
-		if err != nil && len(args) > 0 && errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") {
+		if err != nil && narrowed && errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || pgErr.Code == "42883") {
+			// A filter's value that does not read as its column's type, or a
+			// type that has no such comparison.
+			return nil, &sqlProblem{http.StatusBadRequest, CodeBadFilter, "A filter does not apply to its column: " + textutil.FirstLineN(pgErr.Message, 200) + "."}
+		}
+		if err != nil && len(args) > 0 && !narrowed && errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") {
 			// A cursor value that does not read as the key's type: not one
 			// this table handed out. Only where values were bound: a view's
 			// own data error (a division by zero on page 2) stays a failure.

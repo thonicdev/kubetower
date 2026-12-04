@@ -81,11 +81,12 @@ type Tables struct {
 	// Databases are the databases the user may connect to and those the
 	// cluster's Database resources declare, the one read among them.
 	Databases []string `json:"databases"`
-	// Role is the user the database was read as.
-	Role     string   `json:"role"`
-	Verified bool     `json:"verified"`
-	Schemas  []string `json:"schemas"`
-	Tables   []Table  `json:"tables"`
+	// Role is the user the database was read as; Superuser whether it is one.
+	Role      string   `json:"role"`
+	Superuser bool     `json:"superuser,omitempty"`
+	Verified  bool     `json:"verified"`
+	Schemas   []string `json:"schemas"`
+	Tables    []Table  `json:"tables"`
 	// Unreadable counts the tables, views and materialized views the role
 	// may not select from: they exist, and are not listed.
 	Unreadable int64 `json:"unreadable"`
@@ -127,6 +128,11 @@ type Rows struct {
 	// Bounded is true when the page stopped short of MaxRows to stay under
 	// MaxAnswer; Next then goes on from its last row.
 	Bounded bool `json:"bounded,omitempty"`
+	// Filtered is true when filters or a sort narrowed the read: its pages
+	// then follow an offset.
+	Filtered bool `json:"filtered,omitempty"`
+	// Superuser is whether the role read as is one.
+	Superuser bool `json:"superuser,omitempty"`
 }
 
 // Column is one column: its name and its type as Postgres spells it.
@@ -155,9 +161,10 @@ const (
 	sqlReplicas    = `SELECT coalesce(application_name, ''), coalesce(state, ''), CASE WHEN replay_lsn IS NULL THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint END FROM pg_stat_replication ORDER BY 1 LIMIT 20`
 	sqlSchemas     = `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY 1 LIMIT 200`
 	sqlTables      = `SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid, 'SELECT') ORDER BY 1, 2 LIMIT 1001`
+	sqlSuperuser   = `SELECT rolsuper::text FROM pg_roles WHERE rolname = current_user`
 	sqlUnreadable  = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND NOT has_table_privilege(c.oid, 'SELECT')`
 	sqlTableOID    = `SELECT c.oid::text, c.relkind::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')`
-	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
+	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text, format_type(atttypid, NULL) FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
 	sqlRowsPrefix  = `SELECT `
 	sqlRowsSuffix  = ` LIMIT 101`
 	sqlCellText    = `left((%s)::text, 513)`
@@ -259,8 +266,22 @@ func (x CNPG) tables(h extension.Host) http.Handler {
 			out.Unreadable = integer(row, 0)
 			return errEnough
 		})
+		if err != nil {
+			return nil, err
+		}
+		out.Superuser, err = superuser(ctx, s)
 		return out, err
 	})
+}
+
+// superuser is whether the session's role is a superuser.
+func superuser(ctx context.Context, s *sqlSession) (bool, error) {
+	yes := false
+	err := s.q.query(ctx, sqlSuperuser, nil, func(_ []column, row [][]byte) error {
+		yes = text(row, 0) == "true"
+		return errEnough
+	})
+	return yes, err
 }
 
 // quoteIdent is an identifier as SQL quotes it: in double quotes, a double
@@ -298,14 +319,24 @@ type sqlProblem struct {
 
 func (p *sqlProblem) Error() string { return p.message }
 
+// askKey carries an ask a route already read, its body being spent.
+type askKey struct{}
+
+func withAsk(r *http.Request, ask sqlAsk) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), askKey{}, ask))
+}
+
 // sqlRoute opens the door, runs read, closes the door, and answers.
 func (x CNPG) sqlRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster, namespace, name := r.PathValue("cluster"), r.PathValue("namespace"), r.PathValue("name")
-		ask, err := readAsk(r)
-		if err != nil {
-			writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
-			return
+		ask, carried := r.Context().Value(askKey{}).(sqlAsk)
+		if !carried {
+			var err error
+			if ask, err = readAsk(r); err != nil {
+				writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
+				return
+			}
 		}
 		ask.schema, ask.table = r.PathValue("schema"), r.PathValue("table")
 		s, ok := x.openSQL(w, r, h, cluster, namespace, name, ask.database)

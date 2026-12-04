@@ -115,7 +115,8 @@ func (CNPG) Needs() string {
 // Legacy is empty: the key has never been anything else.
 func (CNPG) Legacy() []string { return nil }
 
-// Routes are reads only, every one a GET: nothing here changes a cluster.
+// Routes are reads only, nothing here changes a cluster: every one a GET, but
+// for the two whose body carries what has no place in an address.
 func (x CNPG) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
@@ -129,6 +130,9 @@ func (x CNPG) Routes(h extension.Host) []extension.Route {
 		// Replication lag: one fixed psql query in the primary, on a click (lag.go).
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}/lag", Handler: x.lag(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/tables/{schema}/{table}", Handler: x.rows(h)},
+		// One read-only statement the person writes, in a read-only
+		// transaction, its text in the body (statement.go).
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/sql", Handler: x.statement(h)},
 	}
 }
 
