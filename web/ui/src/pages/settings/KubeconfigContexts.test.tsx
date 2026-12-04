@@ -45,6 +45,7 @@ interface Options {
   /** POST paths answered 200 with a failure envelope. */
   fail?: Record<string, string>;
   settings?: unknown;
+  /** The contexts answer, or a function giving it at each read. */
   contexts?: unknown;
   clusters?: { name: string; [key: string]: unknown }[];
   /** Every GET path, in order. */
@@ -83,7 +84,7 @@ function serve(mode: string, options: Options = {}): Sent[] {
       '/api/session': SESSION,
       '/api/capabilities': { mode, localShell: false },
       '/api/settings': options.settings ?? SETTINGS,
-      '/api/kubeconfig/contexts': options.contexts ?? CONTEXTS,
+      '/api/kubeconfig/contexts': typeof options.contexts === 'function' ? (options.contexts as () => unknown)() : (options.contexts ?? CONTEXTS),
       '/api/clusters': { state: 'ok', items: clusters },
     };
     const read = reads[path];
@@ -226,6 +227,25 @@ describe('the kubeconfig list', () => {
     expect(broken.textContent).toContain('unreadable');
     expect(broken.textContent).toContain('broken');
     expect(broken.querySelector('button')).toBeNull();
+  });
+
+  it('reads the list again while the page is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let contexts = CONTEXTS;
+      serve('desktop', { contexts: () => contexts });
+      mountApp('/settings/general');
+      await waitFor(() => {
+        expect(list().querySelectorAll('tbody tr')).toHaveLength(4);
+      });
+      contexts = { ...CONTEXTS, items: [...CONTEXTS.items, { name: 'new', file: '/home/u/.kube/config', cluster: 'new', user: 'new', server: 'new.example:6443' }] };
+      await vi.advanceTimersByTimeAsync(6_000);
+      await waitFor(() => {
+        expect(row('new').textContent).toContain('new.example:6443');
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is absent where the console is shared, even where nothing is kept', async () => {

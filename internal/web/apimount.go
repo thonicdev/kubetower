@@ -1246,17 +1246,18 @@ func (a apiSettings) Settings() api.Settings {
 	return settingsOf(a.s)
 }
 
-// KubeconfigContexts is the survey taken at startup, context by context.
+// KubeconfigContexts is the kubeconfig the manager holds, context by context,
+// and a row for each file that does not read now.
 //
-// Surveyed again on every read, as the rail re-reads the files when they
-// change: a context added, removed or made current shows here as on the rail.
-// The startup survey is the fallback where the manager holds no files.
+// Taken on every read from the manager (cluster.Manager.Survey), so the list
+// follows the rail: a context added, removed or made current shows here once
+// the manager has applied it, and a file that stops parsing keeps the contexts
+// the manager kept beside its unreadable row. The startup survey is the
+// fallback where the manager holds no files.
 func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
 	survey := a.s.setup.Kubeconfig
-	if a.s.clusters != nil {
-		if files := a.s.clusters.Kubeconfig(); len(files) > 0 {
-			survey = files.Survey()
-		}
+	if a.s.clusters != nil && len(a.s.clusters.Kubeconfig()) > 0 {
+		survey = a.s.clusters.Survey()
 	}
 	out := make([]api.KubeconfigContext, 0, len(survey.Contexts))
 	for _, c := range survey.Contexts {
