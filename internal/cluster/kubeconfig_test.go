@@ -574,7 +574,8 @@ current-context: lab
 // written: it may carry credentials. One written without a scheme is read as
 // client-go reads it, and shows its host and port alone.
 func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
-	for _, server := range []string{"https://user:secret@[::1", "not a url", ""} {
+	for _, server := range []string{"https://user:secret@[::1", "not a url", "",
+		"admin:1234/x@host:6443", "https://admin:1234/x@host:6443", "admin:hunter2@", "host:secret", "admin:12345678"} {
 		if got := serverHost(server); got != "" {
 			t.Errorf("serverHost(%q) = %q, want empty", server, got)
 		}

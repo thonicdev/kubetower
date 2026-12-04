@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"k8s.io/client-go/tools/clientcmd"
@@ -410,6 +411,17 @@ func serverHost(server string) string {
 	if err != nil || u.Host == "" {
 		// Never the text itself: it may carry credentials.
 		return ""
+	}
+	// An @ past the host means the host was read from what was meant as
+	// userinfo (`admin:1234/x@host:6443`), and a port that is not a number
+	// means the same: either could show a password, so neither is shown.
+	if strings.ContainsRune(u.Path+u.RawQuery+u.Fragment, '@') {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return ""
+		}
 	}
 	return u.Host
 }
