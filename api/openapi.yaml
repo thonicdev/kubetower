@@ -3268,6 +3268,34 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/window:
+    post:
+      operationId: openPageWindow
+      tags: [dock]
+      summary: Open one page of this console alone in a window of the desktop's own.
+      description: >-
+        The window `openForwardWindow` draws, showing one page of this console
+        from an allow-list (today a CNPG table alone,
+        `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`),
+        signed in through a one-time code bound to that page. The window keeps
+        to that page, in a profile of its own, and closes with the console's
+        window or when its cluster leaves the kubeconfig. Registered only where
+        `openForwardWindow` is; answered 409 while the console is not in the
+        desktop's native window (`capabilities.toolWindow` false), where the
+        page opens in a browser tab instead.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PageWindowRequest' }
+      responses:
+        '204': { description: The window is opening. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
 components:
   # The session is an HttpOnly, SameSite=Lax, same-origin cookie. Declared
   # here rather than described only in prose so a generated client knows to send
@@ -9875,6 +9903,18 @@ components:
           description: >-
             The forward was opened for this window: closing the window closes it,
             unless another window shows it.
+    PageWindowRequest:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: >-
+            The page's absolute path and query on this console, from the
+            allow-list. Never an address: anything else is refused.
     ForwardRequest:
       type: object
       additionalProperties: false

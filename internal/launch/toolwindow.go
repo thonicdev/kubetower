@@ -62,6 +62,9 @@ type toolWindowTarget struct {
 	URL    string // what the window opens
 	Origin string // scheme://host:port of the tunnel: the window keeps to it
 	Title  string // "KubeTower · <cluster> · Hubble UI"
+	// Page is the console page the window shows (consolepage.go), nil for a
+	// tool's: it keeps to that page, in a profile of its own.
+	Page *consolePageAt
 }
 
 // toolWindowTitle is the window's title: the application, the cluster, the
@@ -160,7 +163,7 @@ type tunnelSet interface {
 
 // toolWindowEntry is one open window.
 type toolWindowEntry struct {
-	forward string // the forward's id
+	forward string // the forward's id, "" for a console page
 	cluster string
 	// closeTunnel is the page saying the forward was opened for this window:
 	// closing the window then closes it, unless another window shows it.
@@ -175,10 +178,11 @@ type toolWindows struct {
 	// every cluster.
 	known func(cluster string) bool
 
-	mu   sync.Mutex
-	host toolWindowHost // nil until the native window is drawn, and after
-	next int
-	open map[int]toolWindowEntry
+	mu    sync.Mutex
+	host  toolWindowHost // nil until the native window is drawn, and after
+	pages *consolePages  // nil where console pages do not open in a window
+	next  int
+	open  map[int]toolWindowEntry
 }
 
 func newToolWindows(forwards tunnelSet, known func(string) bool) *toolWindows {
@@ -323,7 +327,8 @@ func (t *toolWindows) closeTunnel(id string) {
 }
 
 // sweep closes every window whose forward is gone or whose cluster left the
-// kubeconfig, and returns how many it closed.
+// kubeconfig, and returns how many it closed. A console page has no forward:
+// its cluster alone holds it open.
 func (t *toolWindows) sweep() int {
 	live := map[string]bool{}
 	for _, tunnel := range t.forwards.List() {
@@ -334,7 +339,7 @@ func (t *toolWindows) sweep() int {
 	var gone []int
 	var tunnels []string
 	for n, entry := range t.open {
-		if live[entry.forward] && (t.known == nil || t.known(entry.cluster)) {
+		if (entry.forward == "" || live[entry.forward]) && (t.known == nil || t.known(entry.cluster)) {
 			continue
 		}
 		gone = append(gone, n)

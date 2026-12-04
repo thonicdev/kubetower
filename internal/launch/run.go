@@ -381,6 +381,11 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		// the Windows one are handed the same address. See windowMint for why
 		// this follows the launch offer and not the password.
 		mint := windowMint(front, inCluster)
+		// A console page in a tool window (#321) signs in the same way, with
+		// a code bound to its page; nowhere a launch code cannot be minted.
+		if mint != nil {
+			w.tools.pagesFor("http://"+dialAddress(bound), front.IssuePageCode)
+		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		closed := openWindow(openCtx, bound, mint, feed)
 		cancel()

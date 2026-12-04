@@ -206,6 +206,7 @@ describe("a CNPG cluster's database", () => {
       expect(found?.querySelector('tbody')).not.toBeNull();
       return found as Element;
     });
+    expect(win.querySelector('[data-pill][title="Beta: tell us what you think"]')?.textContent).toBe('Beta');
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });
@@ -231,6 +232,51 @@ describe("a CNPG cluster's database", () => {
     });
     expect(link.getAttribute('href')).toBe('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders');
     expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('asks the desktop for a window of its own where it draws one, and opens no tab', async () => {
+    stub({
+      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/window': { status: 204, body: undefined },
+      [`${BASE}/stats`]: { body: STATS },
+      [`${BASE}/tables`]: { body: TABLES },
+      [`${BASE}/tables/public/orders`]: { body: ROWS },
+    });
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => document.querySelector('[data-new-window]') as HTMLAnchorElement);
+    await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(link);
+    await waitFor(() =>
+      expect(sent.find((r) => r.url === '/api/window' && r.method === 'POST')?.body).toBe(
+        JSON.stringify({ path: '/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders' }),
+      ),
+    );
+    expect(tab).not.toHaveBeenCalled();
+  });
+
+  it('opens a tab when the desktop refuses the window', async () => {
+    stub({
+      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/window': { status: 409, body: { code: 'conflict', message: 'no' } },
+      [`${BASE}/stats`]: { body: STATS },
+      [`${BASE}/tables`]: { body: TABLES },
+      [`${BASE}/tables/public/orders`]: { body: ROWS },
+    });
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    const link = await waitFor(() => document.querySelector('[data-new-window]') as HTMLAnchorElement);
+    await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(link);
+    await waitFor(() => expect(tab).toHaveBeenCalledWith('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders', '_blank', 'noopener'));
   });
 
   it("refuses another role's table in the window with the server's line", async () => {

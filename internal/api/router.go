@@ -329,6 +329,9 @@ func (a *API) routes() {
 		// be drawn.
 		if a.deps.ToolWindows != nil {
 			m.HandleFunc("POST /api/forwards/{id}/window", a.guard(a.openForwardWindow))
+			// One console page alone, signed in, in the same kind of window
+			// (#321).
+			m.HandleFunc("POST /api/window", a.guard(a.openPageWindow))
 		}
 	}
 

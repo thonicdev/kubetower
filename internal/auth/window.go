@@ -32,8 +32,11 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/thonicdev/kubetower/internal/api"
 )
@@ -84,6 +87,9 @@ type launchCodes struct {
 type launchCode struct {
 	lapses time.Time
 	native bool
+	// next is the console page the sign-in lands on, "" for the root
+	// (IssuePageCode). Kept here, never read from the request.
+	next string
 }
 
 // IssueLaunchCode mints a single-use code for one window opening, which
@@ -91,6 +97,33 @@ type launchCode struct {
 // window's (identity.Who.Window). Refused where the shared account does not
 // exist, since the session would be that account's.
 func (a *Auth) IssueLaunchCode(native bool) (string, error) {
+	return a.issueLaunchCode(launchCode{native: native})
+}
+
+// IssuePageCode mints a single-use code, as IssueLaunchCode does, for a
+// desktop window that shows one console page alone: the sign-in it opens
+// lands on next, an absolute path under /w/, and nowhere else. Its session is
+// not the native window's.
+func (a *Auth) IssuePageCode(next string) (string, error) {
+	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || dotSegment(next) {
+		return "", errors.New("auth: a page code lands only on a window page of this console")
+	}
+	return a.issueLaunchCode(launchCode{next: next})
+}
+
+// dotSegment reports whether next's path holds a `.` or `..` segment, escaped
+// or not: the redirect would clean it into another page than the one checked.
+func dotSegment(next string) bool {
+	path, _, _ := strings.Cut(next, "?")
+	for _, part := range strings.Split(path, "/") {
+		if n, err := url.PathUnescape(part); err != nil || n == "." || n == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Auth) issueLaunchCode(c launchCode) (string, error) {
 	if !a.OffersLaunch() {
 		return "", errors.New("auth: no launch code here: not the desktop, or the shared account does not exist")
 	}
@@ -110,7 +143,8 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 	if a.launch.codes == nil {
 		a.launch.codes = map[[sha256.Size]byte]launchCode{}
 	}
-	a.launch.codes[sha256.Sum256([]byte(code))] = launchCode{lapses: now.Add(launchCodeLife), native: native}
+	c.lapses = now.Add(launchCodeLife)
+	a.launch.codes[sha256.Sum256([]byte(code))] = c
 	return code, nil
 }
 
@@ -125,13 +159,13 @@ func (l *launchCodes) prune(now time.Time) {
 
 // spendLaunchCode reports whether code is one this process minted, unspent and
 // not lapsed, and spends it if so; and whether it was minted for a native
-// window.
+// window; and the page it lands on, "" for the root.
 //
 // The lookup is by SHA-256 digest, so what an attacker could time is the
 // comparison of a hash they cannot steer towards a match.
-func (a *Auth) spendLaunchCode(code string) (ok, native bool) {
+func (a *Auth) spendLaunchCode(code string) (ok, native bool, next string) {
 	if code == "" {
-		return false, false
+		return false, false, ""
 	}
 	digest := sha256.Sum256([]byte(code))
 	now := a.now()
@@ -140,10 +174,10 @@ func (a *Auth) spendLaunchCode(code string) (ok, native bool) {
 	a.launch.prune(now)
 	c, ok := a.launch.codes[digest]
 	if !ok {
-		return false, false
+		return false, false, ""
 	}
 	delete(a.launch.codes, digest)
-	return true, c.native
+	return true, c.native, c.next
 }
 
 // LaunchSignIn is `GET /auth/launch?code=…`: the native window's arrival.
@@ -171,7 +205,7 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	// Spent before the address is checked, so a code presented from the
 	// wrong place is gone too: the window lands on the sign-in page and says
 	// so, rather than racing whoever held its secret.
-	ok, native := a.spendLaunchCode(r.URL.Query().Get(LaunchCodeParam))
+	ok, native, next := a.spendLaunchCode(r.URL.Query().Get(LaunchCodeParam))
 	if ok && !fromLoopback(r) {
 		a.refusals.say(a.now(), "launch-remote", "[auth] a window's one-time code was presented from %s, "+
 			"which is not this machine; it is spent and no session was opened", r.RemoteAddr)
@@ -193,13 +227,20 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, a.sessionCookie(token, c, now))
 	if native {
 		log.Printf("[auth] a native window signed in with a one-time code (%s)", a.cfg.User)
+	} else if next != "" {
+		log.Printf("[auth] a desktop window for one console page signed in with a one-time code (%s)", a.cfg.User)
 	} else {
 		log.Printf("[auth] a browser window this process opened signed in with a one-time code (%s)", a.cfg.User)
 	}
 	// Not afterLogin: its hook deletes the drawn first-run password once
 	// somebody used it, and nobody has; a person who never saw it still needs
 	// the file to open the console in a browser.
-	http.Redirect(w, r, "/", http.StatusFound)
+	//
+	// A page code lands on the page it was minted for, kept with the code.
+	if next == "" {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
 }
 
 // OfferLaunches says this console opens its own windows: the desktop profile.

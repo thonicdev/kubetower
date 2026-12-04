@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, openPageWindow, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { getRows, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort } from './data';
@@ -23,6 +23,14 @@ interface At {
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
+  // The desktop draws the page in a window of its own, signed in; elsewhere,
+  // or when it refuses, a browser tab.
+  const inWindow = useCapabilities().data?.toolWindow === true;
+  const openWindow = (e: MouseEvent): void => {
+    if (!inWindow) return;
+    e.preventDefault();
+    openPageWindow({ path: href }).catch(() => window.open(href, '_blank', 'noopener'));
+  };
   return (
     <Dialog title={`${at.name} · ${at.database} · ${at.schema}.${at.table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
       <div
@@ -32,7 +40,7 @@ export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): R
         <Workspace
           at={at}
           extra={
-            <a href={href} target="_blank" rel="noopener" className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
+            <a href={href} target="_blank" rel="noopener" onClick={openWindow} className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
               <span aria-hidden="true">⧉</span>
             </a>
           }
@@ -78,6 +86,7 @@ function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="info">read-only</Pill>
+          <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
           {extra}
         </div>
         <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />

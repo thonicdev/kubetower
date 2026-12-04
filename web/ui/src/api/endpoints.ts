@@ -22,6 +22,7 @@ import type {
   Forward,
   ForwardRequest,
   ForwardWindowRequest,
+  PageWindowRequest,
   ListPage,
   LogPage,
   LoginRequest,
@@ -1295,4 +1296,11 @@ export function closeForward(id: string): Promise<void> {
  *  the address from the forward, so only the path on it is sent. */
 export function openForwardWindow(id: string, body: ForwardWindowRequest): Promise<void> {
   return request<void>(url('/api/forwards/{id}/window', { id }), { method: 'POST', body });
+}
+
+/** Open one page of this console, from the desktop's allow-list, alone in a
+ *  window of the desktop's own, signed in. Only where
+ *  `capabilities.toolWindow` is true. */
+export function openPageWindow(body: PageWindowRequest): Promise<void> {
+  return request<void>('/api/window', { method: 'POST', body });
 }
