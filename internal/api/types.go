@@ -529,6 +529,10 @@ type KubeconfigContext struct {
 	Server   string `json:"server,omitempty"`
 	Current  bool   `json:"current,omitempty"`
 	Shadowed bool   `json:"shadowed,omitempty"`
+	// Unreadable marks a file that could not be read: a row with no name,
+	// so a broken file is not silently missing from the list. The reason is
+	// not sent: a parse error may quote the file, credentials included.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 // SettingsInfo is the first-run information, a tab of the settings page rather

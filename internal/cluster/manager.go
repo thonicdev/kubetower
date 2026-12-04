@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -623,4 +624,10 @@ func (m *Manager) mintInProcess(cfg *rest.Config, context string) (*ekstoken.Pro
 		return nil, spec, false
 	}
 	return minter, spec, true
+}
+
+// Kubeconfig is the kubeconfig files the manager reads, in precedence order,
+// and re-reads when they change. Empty for the in-cluster source.
+func (m *Manager) Kubeconfig() Kubeconfig {
+	return slices.Clone(m.kubeconfig)
 }

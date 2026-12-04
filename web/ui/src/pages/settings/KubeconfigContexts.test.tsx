@@ -39,9 +39,21 @@ interface Sent {
   body: unknown;
 }
 
-function serve(mode: string): Sent[] {
+interface Options {
+  /** POST paths answered with this status. */
+  refuse?: Record<string, number>;
+  /** POST paths answered 200 with a failure envelope. */
+  fail?: Record<string, string>;
+  settings?: unknown;
+  contexts?: unknown;
+  clusters?: { name: string; [key: string]: unknown }[];
+  /** Every GET path, in order. */
+  reads?: string[];
+}
+
+function serve(mode: string, options: Options = {}): Sent[] {
   const sent: Sent[] = [];
-  const clusters = [
+  const clusters = options.clusters ?? [
     { name: 'prod', label: 'prod', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'dial tcp: i/o timeout' } },
     { name: 'lab', label: 'lab', state: 'ok' },
     { name: 'old', label: 'old', state: 'unreachable', reason: DISCONNECTED, hidden: true },
@@ -54,15 +66,24 @@ function serve(mode: string): Sent[] {
     const method = init?.method ?? 'GET';
     if (method === 'POST') {
       sent.push({ method, path, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
+      const refused = options.refuse?.[path];
+      if (refused !== undefined) {
+        return json(refused, { status: refused, title: 'Refused', code: 'internal', detail: 'refused' });
+      }
+      const failure = options.fail?.[path];
+      if (failure !== undefined) {
+        return json(200, { state: 'unreachable', reason: { code: 'cluster_unreachable', message: failure } });
+      }
       if (path.startsWith('/api/preferences/rail/')) return Promise.resolve(new Response(null, { status: 204 }));
       const name = /^\/api\/c\/([^/]+)\//.exec(path)?.[1] ?? '';
       return json(200, { state: 'ok', data: clusters.find((c) => c.name === name) });
     }
+    options.reads?.push(path);
     const reads: Record<string, unknown> = {
       '/api/session': SESSION,
       '/api/capabilities': { mode, localShell: false },
-      '/api/settings': SETTINGS,
-      '/api/kubeconfig/contexts': CONTEXTS,
+      '/api/settings': options.settings ?? SETTINGS,
+      '/api/kubeconfig/contexts': options.contexts ?? CONTEXTS,
       '/api/clusters': { state: 'ok', items: clusters },
     };
     const read = reads[path];
@@ -134,6 +155,91 @@ describe('the kubeconfig list', () => {
     await waitFor(() => {
       expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/reveal', '/api/c/old/connect']);
     });
+  });
+
+  it('sends no disconnect when the hide is refused, and says it failed', async () => {
+    const sent = serve('desktop', { refuse: { '/api/preferences/rail/hide': 500 } });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('lab').querySelector('button')).not.toBeNull();
+    });
+    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(row('lab').querySelector('[role="alert"]')).not.toBeNull();
+    });
+    expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/hide']);
+  });
+
+  it('says why when Remove hid the cluster and the disconnect failed', async () => {
+    serve('desktop', { fail: { '/api/c/lab/disconnect': 'the console could not drop it' } });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('lab').querySelector('button')).not.toBeNull();
+    });
+    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(row('lab').querySelector('[role="alert"]')?.textContent).toBe(
+        'Hidden, not disconnected: the console could not drop it',
+      );
+    });
+  });
+
+  it('says why when Add put the cluster back and the connect failed', async () => {
+    serve('desktop', { fail: { '/api/c/old/connect': 'dial tcp: i/o timeout' } });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('old').querySelector('button')).not.toBeNull();
+    });
+    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(row('old').querySelector('[role="alert"]')?.textContent).toBe('Added, not connected: dial tcp: i/o timeout');
+    });
+  });
+
+  it('adds a hidden cluster that is still connected without connecting it again', async () => {
+    const sent = serve('desktop', {
+      clusters: [
+        { name: 'prod', label: 'prod', state: 'ok' },
+        { name: 'lab', label: 'lab', state: 'ok' },
+        { name: 'old', label: 'old', state: 'ok', hidden: true },
+      ],
+    });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(row('old').querySelector('button')?.textContent).toBe('Add');
+    });
+    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    await waitFor(() => {
+      expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/reveal']);
+    });
+  });
+
+  it('draws a file that could not be read as a row of its own', async () => {
+    serve('desktop', {
+      contexts: { state: 'ok', items: [...CONTEXTS.items, { name: '', file: '/home/u/.kube/broken', unreadable: true }] },
+    });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(list().querySelector('tr[data-unreadable="/home/u/.kube/broken"]')).not.toBeNull();
+    });
+    const broken = list().querySelector('tr[data-unreadable="/home/u/.kube/broken"]') as HTMLElement;
+    expect(broken.textContent).toContain('unreadable');
+    expect(broken.textContent).toContain('broken');
+    expect(broken.querySelector('button')).toBeNull();
+  });
+
+  it('is absent where the console is shared, even where nothing is kept', async () => {
+    // The not-persistent branch draws the list for the other profiles: only
+    // the mode keeps it off here.
+    const reads: string[] = [];
+    serve('shared', { settings: { ...SETTINGS, info: { ...SETTINGS.info, statePersistent: false } }, reads });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(document.querySelector('[data-state-persistent="false"]')).not.toBeNull();
+    });
+    // Asked for nothing: the section is not mounted, so the list is never read.
+    expect(reads).not.toContain('/api/kubeconfig/contexts');
+    expect(document.querySelector('[data-kubeconfig]')).toBeNull();
   });
 
   it('is absent where the console is shared', async () => {

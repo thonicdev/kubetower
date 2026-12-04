@@ -76,8 +76,7 @@ export const queryKeys = {
   signInMethods: ['signInMethods'] as const,
   capabilities: ['capabilities'] as const,
   clusters: ['clusters'] as const,
-  /** The kubeconfig's contexts, read at startup: nothing changes them while
-   *  the console runs. */
+  /** The kubeconfig's contexts, as the files are now. */
   kubeconfigContexts: ['kubeconfigContexts'] as const,
   preferences: ['preferences'] as const,
   /** The port-forwards this process holds. Process state, not a cluster read,
@@ -579,7 +578,9 @@ export function useKubeconfigContexts(enabled: boolean): UseQueryResult<ListResu
   return useQuery({
     queryKey: queryKeys.kubeconfigContexts,
     queryFn: ({ signal }) => listKubeconfigContexts(signal),
-    staleTime: Infinity,
+    // Read again while the page is open, as the rail follows the files: a
+    // context added, removed or made current shows here too.
+    refetchInterval: 5_000,
     enabled,
   });
 }

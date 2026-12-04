@@ -65,7 +65,7 @@ export function KubeconfigContexts(): ReactNode {
           <tbody>
             {result.items.map((context) => (
               <Row
-                key={`${context.file}\u0000${context.name}`}
+                key={`${context.file}\u0000${context.name}\u0000${context.unreadable === true ? 'x' : ''}`}
                 context={context}
                 cluster={context.shadowed === true ? undefined : byName.get(context.name)}
               />
@@ -93,6 +93,33 @@ function fileName(path: string): string {
 }
 
 function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluster | undefined }): ReactNode {
+  if (context.unreadable === true) {
+    return (
+      <tr data-unreadable={context.file} className={ROW}>
+        <td className={bodyCell()} title={context.file}>
+          <span className="pl-3 text-muted sm:hidden">{fileName(context.file)}</span>
+          <span className="hidden pl-3 text-muted sm:inline">—</span>
+        </td>
+        <td className={`${bodyCell()} hidden sm:table-cell`} title={context.file}>
+          {fileName(context.file)}
+        </td>
+        <td className={`${bodyCell()} hidden sm:table-cell`}>—</td>
+        <td className={`${bodyCell()} hidden sm:table-cell`}>—</td>
+        <td className={bodyCell()}>
+          <span className="hidden sm:inline">
+            <Pill tone="bad" title={`${context.file} could not be read`}>
+              unreadable
+            </Pill>
+          </span>
+          <span className="inline-flex items-center sm:hidden" title={`${context.file} could not be read`}>
+            <span aria-hidden="true" className="size-2 rounded-full bg-bad" />
+            <span className="sr-only">unreadable</span>
+          </span>
+        </td>
+        <td className={bodyCell()} />
+      </tr>
+    );
+  }
   const shadowed = context.shadowed === true;
   return (
     <tr
@@ -145,22 +172,31 @@ function State({ cluster }: { cluster: Cluster }): ReactNode {
  *  connected where it was disconnected. */
 function Act({ cluster }: { cluster: Cluster }): ReactNode {
   const queryClient = useQueryClient();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const hidden = cluster.hidden === true;
   const label = cluster.label ?? cluster.name;
   const act = useMutation({
     mutationFn: async () => {
+      // The rail half first: a refused hide or reveal stops here, before the
+      // connection is touched. A connection answer that is not ok is a half
+      // done, said as the rail says it.
       if (hidden) {
         await setRailReveal(cluster.name);
-        if (isDisconnected(cluster)) await setClusterConnection(cluster.name, 'connect');
+        if (isDisconnected(cluster)) {
+          const answer = await setClusterConnection(cluster.name, 'connect');
+          if (answer.state !== 'ok') throw new Error(`Added, not connected: ${answer.reason.message}`);
+        }
       } else {
         await setRailHide(cluster.name, true);
-        if (!isDisconnected(cluster)) await setClusterConnection(cluster.name, 'disconnect');
+        if (!isDisconnected(cluster)) {
+          const answer = await setClusterConnection(cluster.name, 'disconnect');
+          if (answer.state !== 'ok') throw new Error(`Hidden, not disconnected: ${answer.reason.message}`);
+        }
       }
     },
-    onMutate: () => setFailed(false),
+    onMutate: () => setFailed(undefined),
     onSuccess: () => announce(hidden ? `${label} added to the rail.` : `${label} removed from the rail.`),
-    onError: () => setFailed(true),
+    onError: (error) => setFailed(error instanceof Error && error.message !== '' ? error.message : 'Failed'),
     onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.clusters }),
@@ -170,11 +206,11 @@ function Act({ cluster }: { cluster: Cluster }): ReactNode {
   });
   return (
     <span className="inline-flex items-center gap-2">
-      {failed ? (
-        <span role="alert" className="text-bad">
-          Failed
+      {failed === undefined ? null : (
+        <span role="alert" title={failed} className="max-w-48 truncate text-bad">
+          {failed}
         </span>
-      ) : null}
+      )}
       <button
         type="button"
         disabled={act.isPending}

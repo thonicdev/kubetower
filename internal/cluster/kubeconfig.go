@@ -372,7 +372,8 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 func serverHost(server string) string {
 	u, err := url.Parse(server)
 	if err != nil || u.Host == "" {
-		return server
+		// Never the text itself: it may carry credentials.
+		return ""
 	}
 	return u.Host
 }

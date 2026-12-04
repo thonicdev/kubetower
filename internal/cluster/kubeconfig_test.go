@@ -569,3 +569,16 @@ current-context: lab
 		}
 	}
 }
+
+// A server the URL parser cannot read, or that names no host, is never sent as
+// written: it may carry credentials.
+func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
+	for _, server := range []string{"user:secret@prod.example:6443", "https://user:secret@[::1", "not a url"} {
+		if got := serverHost(server); got != "" {
+			t.Errorf("serverHost(%q) = %q, want empty", server, got)
+		}
+	}
+	if got := serverHost("https://user:secret@prod.example:6443/x"); got != "prod.example:6443" {
+		t.Errorf("serverHost = %q, want the host and port alone", got)
+	}
+}

@@ -4341,6 +4341,11 @@ components:
             Host and port of the cluster entry in force; for a shadowed entry,
             its own file's. Absent when no file declares the cluster.
         current: { type: boolean, description: The merged current-context. }
+        unreadable:
+          type: boolean
+          description: >-
+            A file that could not be read, as a row with an empty name. The
+            reason is not sent: a parse error may quote the file.
         shadowed:
           type: boolean
           description: An earlier file declares the same context, so this entry is discarded whole.

@@ -2421,6 +2421,8 @@ export interface components {
             server?: string;
             /** @description The merged current-context. */
             current?: boolean;
+            /** @description A file that could not be read, as a row with an empty name. The reason is not sent: a parse error may quote the file. */
+            unreadable?: boolean;
             /** @description An earlier file declares the same context, so this entry is discarded whole. */
             shadowed?: boolean;
         };

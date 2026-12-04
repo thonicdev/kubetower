@@ -20,7 +20,8 @@ dialog draws it first, as a New extra line.
   current context is marked, and an entry an earlier file shadows is shown as
   such. Remove takes a cluster off the rail and disconnects it, as the rail's Remove
   does, so it stays disconnected across a restart; Add puts it back
-  and connects it; no kubeconfig file is written. Local profile only, served by
+  and connects it; no kubeconfig file is written. A file that cannot be read is a row of its own, and
+  the list follows the files as the rail does. Local profile only, served by
   `GET /api/kubeconfig/contexts`. (#324)
 
 ### Changed
