@@ -1323,6 +1323,34 @@ const CONSOLES: Readonly<
       { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
+  // Settings › General on the desktop: the kubeconfig's contexts, one hidden
+  // and disconnected, one shadowed by an earlier file.
+  'settings-kubeconfig': {
+    at: '/settings/general',
+    answers: {
+      ...OVERVIEW_ANSWERS,
+      ...updateSettings(UPDATE_STEPS.idle),
+      '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop' },
+      '/api/clusters': {
+        state: 'ok',
+        items: [
+          { name: OVERVIEW_CLUSTER, label: 'Prod EU West', initials: 'PE', colour: 'violet', state: 'ok', order: 0 },
+          { name: 'staging', label: 'Staging', initials: 'ST', colour: 'green-pale', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'dial tcp 10.0.4.12:6443: i/o timeout' }, order: 1 },
+          { name: 'docker-desktop', label: 'Docker Desktop', initials: 'DD', colour: 'teal', state: 'unreachable', reason: { code: 'cluster_disconnected', message: 'disconnected from the rail' }, hidden: true, order: 2 },
+        ],
+      },
+      '/api/kubeconfig/contexts': {
+        state: 'ok',
+        items: [
+          { name: OVERVIEW_CLUSTER, file: '/home/user/.kube/config', cluster: OVERVIEW_CLUSTER, user: 'admin', server: 'api.prod-eu-west.example:6443', current: true },
+          { name: 'staging', file: '/home/user/.kube/config', cluster: 'staging', user: 'admin', server: 'api.staging.example:6443' },
+          { name: 'docker-desktop', file: '/home/user/.kube/docker.yaml', cluster: 'docker-desktop', user: 'docker-desktop', server: 'kubernetes.docker.internal:6443' },
+          { name: 'staging', file: '/home/user/.kube/old.yaml', cluster: 'staging', user: 'ops', server: '10.0.4.12:6443', shadowed: true },
+          { name: '', file: '/home/user/.kube/broken.yaml', unreadable: true },
+        ],
+      },
+    },
+  },
   // Welcome and What's new (#80): a first visit, an upgrade across two
   // releases with highlights, and a release with nothing notable.
   ...Object.fromEntries(

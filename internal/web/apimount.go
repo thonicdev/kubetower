@@ -1246,6 +1246,33 @@ func (a apiSettings) Settings() api.Settings {
 	return settingsOf(a.s)
 }
 
+// KubeconfigContexts is the survey taken at startup, context by context.
+//
+// Surveyed again on every read, as the rail re-reads the files when they
+// change: a context added, removed or made current shows here as on the rail.
+// The startup survey is the fallback where the manager holds no files.
+func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
+	survey := a.s.setup.Kubeconfig
+	if a.s.clusters != nil {
+		if files := a.s.clusters.Kubeconfig(); len(files) > 0 {
+			survey = files.Survey()
+		}
+	}
+	out := make([]api.KubeconfigContext, 0, len(survey.Contexts))
+	for _, c := range survey.Contexts {
+		out = append(out, api.KubeconfigContext{
+			Name: c.Name, File: c.File, Cluster: c.Cluster, User: c.User,
+			Server: c.Server, Current: c.Current, Shadowed: c.Shadowed,
+		})
+	}
+	for _, f := range survey.Files {
+		if f.Problem != "" {
+			out = append(out, api.KubeconfigContext{File: f.Path, Unreadable: true})
+		}
+	}
+	return out
+}
+
 // SaveGeneral writes the three settings the General tab has.
 //
 // **`applied` and not an error on a write that could not be persisted.** Every

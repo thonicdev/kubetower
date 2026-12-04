@@ -172,6 +172,11 @@ func (a *API) routes() {
 
 	// Settings.
 	m.HandleFunc("GET /api/settings", a.getSettings)
+	// The kubeconfig's contexts, file by file: the local profile's only, where
+	// the files are the person's own.
+	if !a.deps.InCluster {
+		m.HandleFunc("GET /api/kubeconfig/contexts", a.listKubeconfigContexts)
+	}
 	// No settings write and no clear where the state directory is not the
 	// console's to keep: not persistent (Deps.StateEphemeral), or shared by
 	// several replicas (Deps.Replicated). And none under the server profile,

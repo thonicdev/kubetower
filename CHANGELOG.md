@@ -13,6 +13,17 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **Settings › General lists the kubeconfig's contexts.** Every context of
+  every file, in precedence order, with its file, cluster, server and state; the
+  current context is marked, and an entry an earlier file shadows is shown as
+  such. Remove takes a cluster off the rail and disconnects it, as the rail's Remove
+  does, so it stays disconnected across a restart; Add puts it back
+  and connects it; no kubeconfig file is written. A file that cannot be read is a row of its own, and
+  the list follows the files as the rail does. Local profile only, served by
+  `GET /api/kubeconfig/contexts`. (#324)
+
 ### Changed
 
 - **The Argo CD column answers a Pod by its Deployment.** On Pods, ReplicaSets
