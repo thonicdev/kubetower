@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -132,5 +134,63 @@ func TestDisconnectForgetsWhatTheServerHeld(t *testing.T) {
 	}
 	if _, ok := server.menuAccess.slots["prod"]; ok {
 		t.Error("the menu verdicts were kept")
+	}
+}
+
+// A Remove from another tab that lands while a Reconnect runs, between its
+// Disconnect and its Connect, keeps its mark: the Reconnect clears only a mark
+// written before it began. The Remove runs on its own goroutine, released by
+// the Reconnect's Disconnect and awaited before its Connect.
+func TestARemoveDuringAReconnectKeepsItsMark(t *testing.T) {
+	for _, act := range []api.ConnectionAct{api.ActReconnect, api.ActConnect} {
+		t.Run(string(act), func(t *testing.T) {
+			server := navFixture(t, "prod")
+			server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+			prefs := apiPrefs{server}
+			// A mark from before the act: the act clears it.
+			if err := prefs.SetRailHidden("prod", true, true); err != nil {
+				t.Fatal(err)
+			}
+
+			var once sync.Once
+			removed := make(chan error, 1)
+			during := func() {
+				once.Do(func() {
+					go func() { removed <- prefs.SetRailHidden("prod", true, true) }()
+					if err := <-removed; err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			// Called by Disconnect for a Reconnect and by Connect for a
+			// Connect, after the stamp and before the mark is cleared.
+			server.clusters.OnDisconnect(func(string) { during() })
+
+			if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", act); fail != nil {
+				t.Fatalf("%s failed: %+v", act, fail.Reason)
+			}
+			if got := server.bars.Removed(server.clusters.Contexts()); !slices.Equal(got, []string{"prod"}) {
+				t.Fatalf("removed %v after a Remove during the %s, want [prod]", got, act)
+			}
+			if !server.bars.Arrangement(server.clusters.Contexts()).IsHidden("prod") {
+				t.Fatal("the removed cluster is on the rail")
+			}
+		})
+	}
+}
+
+// Without a Remove during it, a Reconnect clears the mark: connected again is
+// no longer removed.
+func TestAReconnectClearsAnEarlierMark(t *testing.T) {
+	server := navFixture(t, "prod")
+	server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+	if err := (apiPrefs{server}).SetRailHidden("prod", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActReconnect); fail != nil {
+		t.Fatalf("reconnect failed: %+v", fail.Reason)
+	}
+	if got := server.bars.Removed(server.clusters.Contexts()); len(got) != 0 {
+		t.Fatalf("removed %v after a reconnect, want none", got)
 	}
 }

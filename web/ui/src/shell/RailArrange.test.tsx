@@ -547,3 +547,113 @@ describe('Arrange is the nameplate editor for every cluster', () => {
     expect(said()).toContain('Production has its automatic color again.');
   });
 });
+
+/*
+  Reveal connects a disconnected cluster again. The reveal holds whatever the
+  connect answers, so the sentence says whether the cluster answered, and the
+  rows are read again either way.
+*/
+describe('a reveal says whether its connect answered', () => {
+  const disconnected = { code: 'cluster_disconnected', message: 'disconnected from this console' };
+  const hidden = { name: 'staging', label: 'staging', state: 'unreachable', reason: disconnected, hidden: true, order: 1 };
+
+  async function reveal(connect: { status?: number; body?: unknown }): Promise<string[]> {
+    const calls: string[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/capabilities': { body: { mode: 'desktop', localShell: true } },
+      '/api/clusters': {
+        body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok', order: 0 }, hidden] },
+      },
+      '/api/preferences': { body: { state: 'ok', data: {} } },
+      '/api/preferences/rail/reveal': { status: 204 },
+      '/api/c/staging/connect': connect,
+    } as never);
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      calls.push(`${init?.method ?? 'GET'} ${path.split('?')[0] ?? path}`);
+      return stubbed(input, init);
+    });
+    mountApp('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }));
+    await waitFor(() => {
+      expect(calls).toContain('POST /api/c/staging/connect');
+    });
+    return calls;
+  }
+
+  /** The rows are read again after the connect: a GET of the list after it. */
+  function readAgain(calls: readonly string[]): boolean {
+    const connect = calls.indexOf('POST /api/c/staging/connect');
+    return calls.slice(connect + 1).includes('GET /api/clusters');
+  }
+
+  it('says back on the rail when the connect answered', async () => {
+    const calls = await reveal({ body: { state: 'ok', data: { ...hidden, state: 'ok', reason: undefined, hidden: false } } });
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail.');
+    });
+    expect(readAgain(calls)).toBe(true);
+  });
+
+  it('says a refused connect, and reads the rows again', async () => {
+    const calls = await reveal({
+      body: { state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'the kubeconfig could not be read' } },
+    });
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail, not connected: the kubeconfig could not be read');
+    });
+    expect(said()).not.toContain('staging is back on the rail.');
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
+
+  it('says a cluster that connected and could not be reached', async () => {
+    const calls = await reveal({
+      body: {
+        state: 'ok',
+        data: { ...hidden, hidden: false, reason: { code: 'cluster_unreachable', message: 'dial tcp: i/o timeout' } },
+      },
+    });
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail, not connected:');
+    });
+    expect(said()).toContain('dial tcp: i/o timeout');
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
+
+  it('says a connect that did not arrive, and reads the rows again', async () => {
+    const calls = await reveal({
+      status: 502,
+      contentType: 'application/problem+json',
+      body: { status: 502, title: 'Bad Gateway', code: 'internal', detail: 'the console did not answer' },
+    } as never);
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail, not connected:');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
+
+  it('says a connect a proxy answered with a page in a fixed phrase', async () => {
+    const calls = await reveal({
+      status: 502,
+      contentType: 'text/html',
+      body: '<html><body>Bad Gateway</body></html>',
+    } as never);
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail, not connected: no answer from the console (502)');
+    });
+    expect(said()).not.toContain('text/html');
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
+});

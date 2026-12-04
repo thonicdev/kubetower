@@ -54,9 +54,13 @@ const ACT_TITLE: Readonly<Record<ConnectionAct, string>> = {
  * server keeps preferences. Of the connection acts, only those that would
  * change something are drawn (`connectionActs`).
  *
- * **Remove** hides the tile (the preferences' own Hide, which Arrange's Reveal
- * undoes) and, on the local profile, disconnects the cluster. The kubeconfig is
- * never touched. It asks first, in the page.
+ * **Remove** hides the tile and marks it removed, in one preference write
+ * (`/api/preferences/rail/hide` with `removed`), and on the local profile
+ * disconnects the cluster. The mark is what a Hide lacks: the next start leaves
+ * a marked cluster disconnected. Arrange's Reveal clears the hide and the mark
+ * together; a Connect or a Reconnect clears the mark alone, unless a Remove
+ * landed after that act began. The kubeconfig is never touched. It asks first,
+ * in the page.
  *
  * The menu is `MenuPanel`, drawn at the point it was opened from, so its keys,
  * scrim and Escape are the list row menu's.

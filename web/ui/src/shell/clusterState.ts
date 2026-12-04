@@ -177,7 +177,7 @@ export function connectionActs(cluster: Cluster): readonly ('disconnect' | 'conn
 }
 
 /** A cluster the probe could not use: reconnecting is what the menu offers first. */
-function isFailing(cluster: Cluster): boolean {
+export function isFailing(cluster: Pick<Cluster, 'state'>): boolean {
   return (
     cluster.state === 'unreachable' ||
     cluster.state === 'unreadable' ||

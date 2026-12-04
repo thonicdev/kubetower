@@ -9,6 +9,8 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/hotbars"
+	"github.com/thonicdev/kubetower/internal/statefile"
+	"github.com/thonicdev/kubetower/internal/update"
 )
 
 type fakeConnections struct {
@@ -72,11 +74,9 @@ func TestARefusedDisconnectIsNotCountedAndTheOthersGoOn(t *testing.T) {
 	}
 }
 
-// Startup opens the rail through openRail: a cluster hidden in the state
-// directory comes up disconnected in the real manager, the others connected.
-func TestStartupLeavesAHiddenClusterDisconnected(t *testing.T) {
-	state := t.TempDir()
-	t.Setenv("KT_STATE_DIR", state)
+// twoContexts writes a kubeconfig of the contexts a and b.
+func twoContexts(t *testing.T) string {
+	t.Helper()
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	body := `apiVersion: v1
 kind: Config
@@ -98,7 +98,15 @@ current-context: a
 	if err := os.WriteFile(kubeconfig, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	clusters, err := cluster.NewManager(kubeconfig)
+	return kubeconfig
+}
+
+// Startup opens the rail through openRail: a cluster hidden in the state
+// directory comes up disconnected in the real manager, the others connected.
+func TestStartupLeavesAHiddenClusterDisconnected(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("KT_STATE_DIR", state)
+	clusters, err := cluster.NewManager(twoContexts(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +116,30 @@ current-context: a
 	openRail(clusters, false)
 	if !clusters.Disconnected("b") || clusters.Disconnected("a") {
 		t.Errorf("b disconnected %v, a disconnected %v: want b alone", clusters.Disconnected("b"), clusters.Disconnected("a"))
+	}
+}
+
+// The profile the desktop starts with opens the rail through openRail, not
+// openPreferences alone: a cluster removed before the start is disconnected
+// in the profile's own manager.
+func TestOpenProfileLeavesARemovedClusterDisconnected(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	t.Setenv("HOME", dir)
+	t.Setenv(statefile.EnvDir, state)
+	t.Setenv(update.EnvEnabled, "off")
+	t.Setenv(cluster.EnvKubeconfig, twoContexts(t))
+	if _, err := hotbars.New(state, nil).Remove("b", []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openProfile(false)
+	if err != nil {
+		t.Fatalf("openProfile(false): %v", err)
+	}
+	if !p.clusters.Disconnected("b") || p.clusters.Disconnected("a") {
+		t.Errorf("b disconnected %v, a disconnected %v: want b alone, as Remove left it",
+			p.clusters.Disconnected("b"), p.clusters.Disconnected("a"))
 	}
 }
 
