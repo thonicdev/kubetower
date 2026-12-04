@@ -258,7 +258,7 @@ func lex(s string) ([]token, error) {
 				}
 				break
 			}
-			push('w', strings.ToLower(s[i:j]))
+			push('w', foldIdent(s[i:j]))
 			i = j
 		case strings.ContainsRune("+-*/<>=~!@#%^&|`?", rune(c)):
 			j := i
@@ -278,6 +278,19 @@ func lex(s string) ([]token, error) {
 		}
 	}
 	return out, nil
+}
+
+// foldIdent folds an unquoted name as Postgres does: A to Z only. Unicode's
+// own lower-casing would read the Kelvin sign as k, and a name Postgres
+// keeps as written would then match the allow-list.
+func foldIdent(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 func isWordByte(c byte) bool {

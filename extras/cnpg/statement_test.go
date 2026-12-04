@@ -202,7 +202,8 @@ func TestOnlyAReadIsRun(t *testing.T) {
 		"select current_setting('x')", "select xmlelement(name a)", "select public.lower('A')", "select myfunc()",
 		"select pg_catalog.pg_sleep(1)", `select pg_catalog."pg_sleep"(1)`, "select * from pg_catalog.pg_authid", `select * from "pg_shadow"`,
 		"select 1 OPERATOR(pg_catalog.+) 1", "select (t).x from t", "select 1) as a, (select 2",
-		"select 1 ) union (select 2", "select 'x", "select 1 /* not closed", "select $tag$ not closed",
+		"select 1 ) union (select 2", "select \u212aelvin_unknown(1)", "select \u212a_lock() from t",
+		"select pg_advisory_loc\u212a(1)", "\u212aELECT 1", "select 'x", "select 1 /* not closed", "select $tag$ not closed",
 	} {
 		if checkStatement(refused) == "" {
 			t.Errorf("%q was not refused", refused)
@@ -415,6 +416,20 @@ func TestACallOnlyThePlanShowsIsRefusedBeforeItRuns(t *testing.T) {
 	for _, q := range db.asked {
 		if strings.HasPrefix(q, "RUN") {
 			t.Fatalf("the statement ran: %q", db.asked)
+		}
+	}
+}
+
+// An unquoted name folds as Postgres folds it: A to Z only, so a Kelvin sign
+// stays itself and is not an allowed name.
+func TestANameFoldsAsPostgresFoldsIt(t *testing.T) {
+	if got := foldIdent("LoWeR\u212a"); got != "lower\u212a" {
+		t.Errorf("folded as %q", got)
+	}
+	// The database may own a function so named, and Postgres calls it.
+	for _, statement := range []string{"select ran\u212a() over ()", "select ma\u212ae_date(2026, 1, 1)"} {
+		if msg := checkStatement(statement); msg == "" {
+			t.Errorf("%q passed as an allowed name", statement)
 		}
 	}
 }

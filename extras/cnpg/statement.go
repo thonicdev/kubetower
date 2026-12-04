@@ -85,7 +85,7 @@ type Result struct {
 // (guard.go). It answers with the problem's message, or "".
 func checkStatement(statement string) string {
 	body := stripComments(statement)
-	word := strings.ToLower(firstWord(body))
+	word := foldIdent(firstWord(body))
 	switch {
 	case strings.TrimSpace(body) == "":
 		return "There is no statement to run."
