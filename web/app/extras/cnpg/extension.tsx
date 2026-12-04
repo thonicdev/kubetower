@@ -78,6 +78,13 @@ export const cnpg: Extension = {
       hydrateFallbackElement: <Pending what="this Postgres cluster" />,
     },
   ],
+  windows: [
+    {
+      path: `${PAGE_PATH}/clusters/:namespace/:name/table`,
+      lazy: async () => ({ Component: (await import('./TableWindow')).TablePage }),
+      hydrateFallbackElement: <Pending what="this table" />,
+    },
+  ],
   columns: [{ key: 'role', label: 'Postgres', kinds: ['pods'], cells: roleCells }],
   shortcuts: [
     { key: 'instance', kinds: ['pods'], when: isInstance, resolve: podShortcut },

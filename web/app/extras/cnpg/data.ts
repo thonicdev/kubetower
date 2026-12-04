@@ -225,7 +225,7 @@ export interface PodAnswer {
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
 const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'not_instance', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'bad_filter', 'superuser_refused', 'not_owner', 'foreign_code', 'invisible_name']);
 const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database']);
 
 export class CnpgProblem extends Error {
@@ -280,6 +280,10 @@ export const podPath = (cluster: string, namespace: string, name: string) =>
 /** The console's address of a cluster's page. */
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+
+/** The console's address of one table, alone in a window of its own (`/w/c/…`). */
+export const tableHref = (cluster: string, namespace: string, name: string, at: { database: string; schema: string; table: string }) =>
+  `/w${clusterHref(cluster, namespace, name)}/table?${new URLSearchParams({ db: at.database, schema: at.schema, table: at.table }).toString()}`;
 
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
@@ -364,7 +368,7 @@ export interface Tables {
   database: string;
   /** The databases the user may connect to and those the cluster's Database resources declare, `database` among them. */
   databases?: string[];
-  /** The role the database was read as. */
+  /** The role the database was read as, never a superuser. */
   role?: string;
   verified: boolean;
   schemas: string[];
@@ -387,10 +391,17 @@ export interface Cell {
  *  table without one, by offset for a view (capped). */
 export type PageKey = 'primary' | 'ctid' | 'offset';
 
+/** A column: its name and its type as Postgres spells it. */
+export interface Column {
+  name: string;
+  type: string;
+  primary?: boolean;
+}
+
 export interface Rows {
   schema: string;
   table: string;
-  columns: { name: string; type: string; primary?: boolean }[];
+  columns: Column[];
   rows: Cell[][];
   verified: boolean;
   columnsTotal: number;
@@ -403,6 +414,30 @@ export interface Rows {
   start?: number;
   /** The page stopped short of 100 rows to stay under 4 MiB. */
   bounded?: boolean;
+  /** Filters or a sort narrowed the read: its pages follow an offset. */
+  filtered?: boolean;
+}
+
+/** One filter on a column of a table, as the server reads it (`extras/cnpg/filter.go`). */
+export type FilterOp = 'eq' | 'ne' | 'lt' | 'gt' | 'le' | 'ge' | 'contains' | 'starts' | 'null' | 'notnull';
+export interface Filter {
+  column: string;
+  op: FilterOp;
+  value?: string;
+}
+export interface Sort {
+  column: string;
+  desc?: boolean;
+}
+
+/** A table's page, its reading: where it starts, and how it is narrowed. */
+export interface PageAsk {
+  database: string;
+  schema: string;
+  table: string;
+  cursor: string;
+  filters?: readonly Filter[];
+  sort?: Sort;
 }
 
 const sqlBase = (cluster: string, namespace: string, name: string) => `${clusterPath(cluster, namespace, name)}`;
@@ -423,11 +458,17 @@ export function getRows(
   cluster: string,
   namespace: string,
   name: string,
-  page: { database: string; schema: string; table: string; cursor: string },
+  page: PageAsk,
   signal?: AbortSignal,
 ): Promise<Rows> {
   const path = `${sqlBase(cluster, namespace, name)}/tables/${encodeURIComponent(page.schema)}/${encodeURIComponent(page.table)}`;
-  return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', { database: page.database, cursor: page.cursor });
+  const body = {
+    database: page.database,
+    cursor: page.cursor,
+    ...(page.filters === undefined || page.filters.length === 0 ? {} : { filters: page.filters }),
+    ...(page.sort === undefined ? {} : { sort: page.sort }),
+  };
+  return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', body);
 }
 
 // --- replication lag (`extras/cnpg/lag.go`) -----------------------------------------
@@ -470,9 +511,9 @@ export function tablesQuery(cluster: string, namespace: string, name: string, da
   });
 }
 
-export function rowsQuery(cluster: string, namespace: string, name: string, page: { database: string; schema: string; table: string; cursor: string }) {
+export function rowsQuery(cluster: string, namespace: string, name: string, page: PageAsk) {
   return queryOptions({
-    queryKey: [KEY, 'rows', cluster, namespace, name, page.database, page.schema, page.table, page.cursor] as const,
+    queryKey: [KEY, 'rows', cluster, namespace, name, page.database, page.schema, page.table, page.cursor, JSON.stringify(page.filters ?? []), JSON.stringify(page.sort ?? null)] as const,
     queryFn: ({ signal }) => getRows(cluster, namespace, name, page, signal),
     ...ONCE,
     gcTime: 60_000,

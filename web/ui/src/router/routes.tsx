@@ -111,6 +111,13 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
       errorElement: <RouteError />,
     },
     {
+      // **The extensions' windows**: a page alone, for a window of its own,
+      // held to `x/<key>` as their routes are.
+      path: WINDOW,
+      errorElement: <RouteError />,
+      children: windowRoutes(extensions),
+    },
+    {
       element: <Shell />,
       errorElement: <RouteError />,
       // **The pages sit under a pathless child with an errorElement of its
@@ -306,7 +313,19 @@ function LegacyRedirect({ from, to }: { from: string; to: string }): ReactNode {
  *  Read as text by a Go test: keep it one regular-expression literal. */
 const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 
+/** Where an extension's windows are mounted: the cluster scope, without the console. */
+const WINDOW = 'w/c/:cluster';
+
+/** Every extension's windows, held to its own `x/<key>` as its routes are. */
+function windowRoutes(extensions: readonly Extension[]): RouteObject[] {
+  return extensions.flatMap((extension) => ownRoutes(extension, extension.windows ?? [], 'window'));
+}
+
 function routesOf(extension: Extension): RouteObject[] {
+  return ownRoutes(extension, extension.routes, 'route');
+}
+
+function ownRoutes(extension: Extension, routes: RouteObject[], what: 'route' | 'window'): RouteObject[] {
   const { key } = extension;
   if (!KEY_PATTERN.test(key)) {
     throw new Error(
@@ -314,16 +333,16 @@ function routesOf(extension: Extension): RouteObject[] {
     );
   }
   const own = `${EXTENSION}/${key}`;
-  for (const route of extension.routes) {
+  for (const route of routes) {
     const path = route.path;
     if (path === undefined || (path !== own && !path.startsWith(`${own}/`))) {
       throw new Error(
-        `The extension "${key}" declares a route at ${path === undefined ? 'no path' : JSON.stringify(path)}; ` +
-          `an extension's routes must be "${own}" or begin with "${own}/", so that none replaces a console page.`,
+        `The extension "${key}" declares a ${what} at ${path === undefined ? 'no path' : JSON.stringify(path)}; ` +
+          `an extension's ${what}s must be "${own}" or begin with "${own}/", so that none replaces a console page.`,
       );
     }
   }
-  return extension.routes;
+  return routes;
 }
 
 /**

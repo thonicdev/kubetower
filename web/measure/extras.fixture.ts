@@ -1384,6 +1384,26 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // The table window: the owner's session and a page of orders.
+  'extra-cnpg-window': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables`]: {
+        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as object),
+        role: 'app',
+        unreadable: 0,
+      },
+
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
+  // The same table in a page of its own, as the window's new-window button opens it.
+  'extra-cnpg-table-page': {
+    key: 'cnpg',
+    answers: CNPG_ANSWERS,
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
   // A database whose tables all belong to another role: none readable as the one signed in.
   'extra-cnpg-unreadable': {
     key: 'cnpg',

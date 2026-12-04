@@ -1734,6 +1734,8 @@ function ExtraScene({ extensionKey, at, tab, shortcut }: { extensionKey: string 
   const [router] = useState(() =>
     createMemoryRouter(
       [
+        // An extension's windows, alone (`at` starting with `/w/`).
+        { path: 'w/c/:cluster', children: extension.windows ?? [] },
         {
           path: 'c/:cluster',
           children:
@@ -1781,7 +1783,9 @@ function ExtraScene({ extensionKey, at, tab, shortcut }: { extensionKey: string 
         // A scene may open the page on a question of its own (`at`).
         initialEntries: [
           Tab === undefined && shortcut === undefined
-            ? `/c/${EXTRA_CLUSTER}/${at ?? extension.nav.path}`
+            ? at?.startsWith('/w/') === true
+              ? at
+              : `/c/${EXTRA_CLUSTER}/${at ?? extension.nav.path}`
             : `/c/${EXTRA_CLUSTER}/`,
         ],
       },
