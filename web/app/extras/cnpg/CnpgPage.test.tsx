@@ -442,5 +442,6 @@ describe('the Pods column', () => {
     await waitFor(() => expect(document.querySelector('[data-table-page="public.orders"] tbody')?.textContent).toBe('7'));
     expect(asked).toContain('/x/kind/cnpg/clusters/db/pg/tables/public/orders');
     expect(document.querySelector('[data-table-page] a')).toBeNull();
+    expect(document.querySelector('[data-table-page] [data-pill][title="Beta: tell us what you think"]')?.textContent).toBe('Beta');
   });
 });

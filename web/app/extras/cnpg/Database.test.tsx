@@ -206,6 +206,7 @@ describe("a CNPG cluster's database", () => {
       expect(found?.querySelector('tbody')).not.toBeNull();
       return found as Element;
     });
+    expect(win.querySelector('[data-pill][title="Beta: tell us what you think"]')?.textContent).toBe('Beta');
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });

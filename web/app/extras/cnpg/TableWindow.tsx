@@ -86,6 +86,7 @@ function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="info">read-only</Pill>
+          <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
           {extra}
         </div>
         <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
