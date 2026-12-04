@@ -641,4 +641,19 @@ describe('a reveal says whether its connect answered', () => {
       expect(readAgain(calls)).toBe(true);
     });
   });
+
+  it('says a connect a proxy answered with a page in a fixed phrase', async () => {
+    const calls = await reveal({
+      status: 502,
+      contentType: 'text/html',
+      body: '<html><body>Bad Gateway</body></html>',
+    } as never);
+    await waitFor(() => {
+      expect(said()).toContain('staging is back on the rail, not connected: no answer from the console (502)');
+    });
+    expect(said()).not.toContain('text/html');
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
 });

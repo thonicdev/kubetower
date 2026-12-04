@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 
 import {
   ApiError,
+  NotJsonError,
   queryKeys,
   setRailAssign,
   setRailHide,
@@ -467,6 +468,8 @@ async function connectFailure(name: string): Promise<string | undefined> {
     if (answer.state !== 'ok') return answer.reason.message;
     return isFailing(answer.data) ? stateSentence(answer.data) : undefined;
   } catch (error) {
+    // A body that is not JSON - a proxy's HTML page - has no reason to give.
+    if (error instanceof NotJsonError) return error.excerpt ?? `no answer from the console (${error.status})`;
     return error instanceof Error && error.message !== '' ? error.message : 'failed';
   }
 }
