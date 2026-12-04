@@ -154,7 +154,7 @@ function Act({ cluster }: { cluster: Cluster }): ReactNode {
         await setRailReveal(cluster.name);
         if (isDisconnected(cluster)) await setClusterConnection(cluster.name, 'connect');
       } else {
-        await setRailHide(cluster.name);
+        await setRailHide(cluster.name, true);
         if (!isDisconnected(cluster)) await setClusterConnection(cluster.name, 'disconnect');
       }
     },

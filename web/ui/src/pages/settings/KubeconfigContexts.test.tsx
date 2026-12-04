@@ -120,7 +120,8 @@ describe('the kubeconfig list', () => {
     await waitFor(() => {
       expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/hide', '/api/c/lab/disconnect']);
     });
-    expect(sent[0]?.body).toEqual({ cluster: 'lab' });
+    // Removed, as the rail's Remove: it stays disconnected across a restart.
+    expect(sent[0]?.body).toEqual({ cluster: 'lab', removed: true });
   });
 
   it('adds a cluster back to the rail and connects it', async () => {

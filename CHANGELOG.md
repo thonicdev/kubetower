@@ -18,7 +18,8 @@ dialog draws it first, as a New extra line.
 - **Settings › General lists the kubeconfig's contexts.** Every context of
   every file, in precedence order, with its file, cluster, server and state; the
   current context is marked, and an entry an earlier file shadows is shown as
-  such. Remove takes a cluster off the rail and disconnects it, Add puts it back
+  such. Remove takes a cluster off the rail and disconnects it, as the rail's Remove
+  does, so it stays disconnected across a restart; Add puts it back
   and connects it; no kubeconfig file is written. Local profile only, served by
   `GET /api/kubeconfig/contexts`. (#324)
 
