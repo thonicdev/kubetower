@@ -9,9 +9,11 @@ import {
   setRailMove,
   setRailNameplate,
   setRailReveal,
+  setClusterConnection,
   useClusters,
   usePreferences,
   writeInOrder,
+  type Capabilities,
   type Cluster,
   type ClusterColour,
 } from '../api';
@@ -23,7 +25,7 @@ import { ListView } from '../state/Result';
 import { announce } from './announce';
 import { iconOf, recolour } from './iconRecipe';
 import { ClusterIcon } from './ClusterIcon';
-import { arrange, colourLabel, MAX_INITIALS, MAX_NAME, stateSentence } from './clusterState';
+import { arrange, colourLabel, isDisconnected, MAX_INITIALS, MAX_NAME, stateSentence } from './clusterState';
 import { ColourButton, SwatchGrid } from './Swatches';
 
 /**
@@ -87,6 +89,12 @@ export function RailArrange({ onClose }: { onClose: () => void }): ReactNode {
 function Rows({ clusters }: { clusters: readonly Cluster[] }): ReactNode {
   const queryClient = useQueryClient();
   const plates = usePreferences().data?.rail?.nameplates;
+  // The connection routes are the local profile's, as on the rail. Read from
+  // what the rail already asked, at the click: a failed read is no connect.
+  const connects = (): boolean => {
+    const mode = queryClient.getQueryData<Capabilities>(queryKeys.capabilities)?.mode;
+    return mode !== undefined && mode !== 'shared';
+  };
 
   const refresh = async (): Promise<void> => {
     await Promise.all([
@@ -304,7 +312,14 @@ function Rows({ clusters }: { clusters: readonly Cluster[] }): ReactNode {
                     type="button"
                     onClick={() => {
                       write.mutate({
-                        run: () => setRailReveal(cluster.name),
+                        // Back on the rail is back in use: a cluster that was
+                        // disconnected is connected again now.
+                        run: async () => {
+                          await setRailReveal(cluster.name);
+                          if (connects() && isDisconnected(cluster)) {
+                            await setClusterConnection(cluster.name, 'connect');
+                          }
+                        },
                         said: `${cluster.label} is back on the rail.`,
                       });
                     }}

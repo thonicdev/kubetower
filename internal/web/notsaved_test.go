@@ -70,7 +70,7 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 		{"rail step", func() error { return prefs.SetRailStep(second, -1) }},
 		{"rail place", func() error { return prefs.SetRailPlace(third, second, false) }},
 		{"rail nameplate", func() error { return prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: second, Label: &label}) }},
-		{"rail hide", func() error { return prefs.SetRailHidden(third, true) }},
+		{"rail hide", func() error { return prefs.SetRailHidden(third, true, false) }},
 		{"column width", func() error { return prefs.SetColumnWidth("pods", key(1), &width) }},
 		{"column order", func() error { return prefs.SetColumnOrder("pods", key(last), 1) }},
 		{"column place", func() error { return prefs.SetColumnPlace("pods", key(1), key(last), true) }},

@@ -1645,10 +1645,12 @@ func (p apiPrefs) SetRailPlace(name, target string, after bool) error {
 	return nil
 }
 
-func (p apiPrefs) SetRailHidden(name string, hidden bool) error {
+func (p apiPrefs) SetRailHidden(name string, hidden, removed bool) error {
 	contexts := p.contexts()
 	var err error
-	if hidden {
+	if removed {
+		_, err = p.s.bars.Remove(name, contexts)
+	} else if hidden {
 		_, err = p.s.bars.Hide(name, contexts)
 	} else {
 		_, err = p.s.bars.Reveal(name, contexts)

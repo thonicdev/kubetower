@@ -108,7 +108,7 @@ users:
 
 	state := filepath.Join(dir, "state")
 	server := removalServer(t, kubeconfig, state)
-	if err := (apiPrefs{server}).SetRailHidden("prod", true); err != nil {
+	if err := (apiPrefs{server}).SetRailHidden("prod", true, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActDisconnect); fail != nil {
@@ -125,7 +125,17 @@ users:
 	}
 	same("after a restart,")
 
-	if err := (apiPrefs{restarted}).SetRailHidden("prod", false); err != nil {
+	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 1 || got[0] != "prod" {
+		t.Fatalf("removed %v after a restart, want [prod]", got)
+	}
+	// Connect clears the mark: the next start asks it again.
+	// This server has no probe, so the answer is a failure; the connect and
+	// the mark's clearing come before it.
+	_, _ = (apiClusters{restarted}).Connection(context.Background(), "prod", api.ActConnect)
+	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 0 {
+		t.Fatalf("removed %v after Connect, want none", got)
+	}
+	if err := (apiPrefs{restarted}).SetRailHidden("prod", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if hiddenIn(t, restarted, "prod") {

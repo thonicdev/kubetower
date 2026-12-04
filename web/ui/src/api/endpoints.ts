@@ -386,8 +386,8 @@ export function setRailPlace(
 /** Deliberately not `hide` with a boolean: a client with a stale view of what is
  *  hidden flips the wrong way. `api/openapi.yaml` keeps them as two routes and
  *  so does this. */
-export function setRailHide(cluster: string): Promise<void> {
-  return request<void>(url('/api/preferences/rail/hide'), { method: 'POST', body: { cluster } });
+export function setRailHide(cluster: string, removed = false): Promise<void> {
+  return request<void>(url('/api/preferences/rail/hide'), { method: 'POST', body: removed ? { cluster, removed } : { cluster } });
 }
 
 export function setRailReveal(cluster: string): Promise<void> {

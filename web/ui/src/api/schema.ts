@@ -282,7 +282,7 @@ export interface paths {
         put?: never;
         /**
          * Close what the console holds for this cluster, and send it nothing until it is connected again.
-         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
          */
         post: operations["disconnectCluster"];
         delete?: never;
@@ -302,7 +302,7 @@ export interface paths {
         put?: never;
         /**
          * Build a fresh connection to this cluster, and probe it.
-         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. Local profile only, as `disconnectCluster`.
+         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. It clears the cluster's removed mark (`setRailHide`), so the next start asks it. Local profile only, as `disconnectCluster`.
          */
         post: operations["connectCluster"];
         delete?: never;
@@ -4860,6 +4860,8 @@ export interface components {
         };
         RailTileWrite: {
             cluster: string;
+            /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected across a restart until it is revealed or connected. Ignored on a reveal, which clears the mark. */
+            removed?: boolean;
         };
         /** @description A nameplate is several things. It is what the tile says, what it says when there is no room to say it, and what color it is - and a way back to the derived form for all three, which is what an empty member means. `reset` clears the lot in one gesture, because "nothing chosen" is a nameplate like any other and a route of its own would be a second way to say it that could drift from this one. */
         RailNameplateWrite: {

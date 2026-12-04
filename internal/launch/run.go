@@ -866,7 +866,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	})
 
 	// The stores in the state directory. See openPreferences.
-	bars, cols, plates, xtra := openPreferences(clusters, inCluster)
+	bars, cols, plates, xtra := openRail(clusters, inCluster)
 
 	// Several replicas, and the store they share - read before anything that
 	// depends on whether this process is one of several. See replicas.go for

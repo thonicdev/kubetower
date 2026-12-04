@@ -456,7 +456,7 @@ func (fakePrefs) SetRailAssign(string, int) error                   { return nil
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
 func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
-func (fakePrefs) SetRailHidden(string, bool) error                  { return nil }
+func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
 func (fakePrefs) SetColumnOrder(string, string, int) error          { return nil }
