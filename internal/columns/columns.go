@@ -226,7 +226,8 @@ type persisted struct {
 	Format string                   `json:"format,omitempty"`
 	Kinds  map[string]persistedKind `json:"kinds,omitempty"`
 	// Clusters is read and never written: the per-cluster layouts an earlier
-	// build kept, folded into the shared ones once (foldClusters). Still a
+	// build kept, folded into the shared ones on every load until the next
+	// column write (foldClusters). Still a
 	// field, so an export from such a build imports.
 	Clusters map[string]map[string]persistedKind `json:"clusters,omitempty"`
 	// Density is "compact" or absent. Absent is the default, the roomy table.
@@ -293,19 +294,33 @@ func (s *Store) load() {
 			"stored all of them on one resize, so they are a side effect rather than a choice. " +
 			"The order and the hidden columns are kept, and widths set from now on stick")
 	}
-	// In name order, so which kinds a file past MaxKinds keeps is the same on
-	// every start.
-	kinds, folded := foldClusters(file.Kinds, file.Clusters, s.say.Log)
+	// In keepOrder's order - the shared kinds, then the folded ones, each by
+	// name - so which kinds a file past MaxKinds keeps is the same on every
+	// start, and a folded layout never pushes a shared one out.
+	kinds, folded := foldClusters(file.Kinds, file.Clusters, keepWidths, s.say.Log)
 	for _, kind := range keepOrder(kinds, folded) {
 		entry := fromPersisted(kinds[kind], keepWidths)
-		if entry.empty() || len(s.kinds) >= MaxKinds {
+		cluster := folded[kind]
+		switch {
+		case entry.empty():
+			// A shared layout of widths alone; a folded one never gets here,
+			// foldClusters judged it with the same keepWidths.
+			continue
+		case len(s.kinds) >= MaxKinds:
+			if cluster != "" {
+				s.say.Log("columns: %s@%s dropped, the file already keeps columns for %d kinds, the most it keeps",
+					kind, cluster, MaxKinds)
+			}
 			continue
 		}
 		s.kinds[kind] = entry
+		if cluster != "" {
+			s.say.Log("columns: %s@%s kept as the layout of %s on every cluster", kind, cluster, kind)
+		}
 	}
 	// Folded in memory, not written here: a profile that never writes columns
-	// (the server profile, several replicas) leaves the file as it found it.
-	// The next column write saves the shared layouts alone.
+	// leaves the file as it found it, so every load folds and logs again until
+	// the next column write saves the shared layouts alone.
 }
 
 // fromPersisted is one kind's arrangement as the file holds it, read with the

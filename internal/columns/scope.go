@@ -12,8 +12,9 @@ import (
 
 // A kind's layout is one for every cluster. An earlier build let one cluster
 // keep its own layout of a kind, written apart under `clusters` in the file
-// and in an export; such layouts are folded into the shared ones once, on load
-// and on import (foldClusters), and never written again.
+// and in an export; such layouts are folded into the shared ones on import and
+// on every load until the next column write (foldClusters): load does not
+// write, and a write saves the shared layouts alone.
 
 // clusterSep joined a kind and a context name in an earlier build's key: a
 // kind never holds `@`.
@@ -38,15 +39,24 @@ func validCluster(cluster string) bool {
 
 // foldClusters folds per-cluster layouts into the shared ones: a kind with a
 // shared layout keeps it; a kind without one takes the layout of the first
-// cluster by name that kept its own. Each per-cluster layout is said, kept or
-// dropped, so an operator who misses one knows where it went.
-func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string]persistedKind, logf func(string, ...any)) (map[string]persistedKind, map[string]bool) {
+// cluster by name that kept its own. folded names, for each kind a cluster's
+// layout gave, that cluster. Every per-cluster layout that is not folded is
+// said here as dropped; a folded one is said by the caller, kept or dropped,
+// once it knows what MaxKinds leaves (load), so an operator who misses one
+// knows where it went. keepWidths is the file's, as load reads it: a layout
+// that holds only widths the load drops holds nothing, and never wins.
+func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string]persistedKind, keepWidths bool, logf func(string, ...any)) (map[string]persistedKind, map[string]string) {
 	if len(clusters) == 0 {
 		return kinds, nil
 	}
+	say := func(format string, args ...any) {
+		if logf != nil {
+			logf(format, args...)
+		}
+	}
 	// An empty layout - This cluster only with nothing changed, which 0.4.0
 	// wrote - holds nothing to keep, so it never wins over one that does.
-	blank := func(p persistedKind) bool { return fromPersisted(p, true).empty() }
+	blank := func(p persistedKind) bool { return fromPersisted(p, keepWidths).empty() }
 	out := make(map[string]persistedKind, len(kinds))
 	winner := map[string]string{}
 	for kind, layout := range kinds {
@@ -55,25 +65,25 @@ func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string
 			winner[kind] = "the shared layout"
 		}
 	}
-	folded := map[string]bool{}
+	folded := map[string]string{}
 	for _, cluster := range slices.Sorted(maps.Keys(clusters)) {
 		for _, kind := range slices.Sorted(maps.Keys(clusters[cluster])) {
 			layout := clusters[cluster][kind]
-			if strings.TrimSpace(kind) == "" || strings.Contains(kind, clusterSep) || blank(layout) {
+			switch {
+			case strings.TrimSpace(kind) == "" || strings.Contains(kind, clusterSep):
+				say("columns: %s@%s dropped, not a kind", kind, cluster)
+				continue
+			case blank(layout):
+				say("columns: %s@%s dropped, it holds no layout", kind, cluster)
 				continue
 			}
 			if _, taken := out[kind]; taken {
-				if logf != nil {
-					logf("columns: %s@%s dropped, one layout for every cluster: %s of %s stays", kind, cluster, winner[kind], kind)
-				}
+				say("columns: %s@%s dropped, one layout for every cluster: %s of %s stays", kind, cluster, winner[kind], kind)
 				continue
 			}
 			out[kind] = layout
 			winner[kind] = "the layout of " + cluster
-			folded[kind] = true
-			if logf != nil {
-				logf("columns: %s@%s kept as the layout of %s on every cluster", kind, cluster, kind)
-			}
+			folded[kind] = cluster
 		}
 	}
 	return out, folded
@@ -81,13 +91,14 @@ func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string
 
 // keepOrder is the kinds a file holds, the order MaxKinds keeps them in: the
 // shared ones first, then those a cluster's layout gave, each in name order.
-func keepOrder(kinds map[string]persistedKind, folded map[string]bool) []string {
+func keepOrder(kinds map[string]persistedKind, folded map[string]string) []string {
 	names := slices.Sorted(maps.Keys(kinds))
 	slices.SortStableFunc(names, func(a, b string) int {
+		fa, fb := folded[a] != "", folded[b] != ""
 		switch {
-		case folded[a] == folded[b]:
+		case fa == fb:
 			return 0
-		case folded[a]:
+		case fa:
 			return 1
 		}
 		return -1
@@ -183,7 +194,7 @@ func (s *Store) Import(raw []byte, apply bool, check func(kind string, fields []
 		}
 	}
 	incoming := map[string]*arrangement{}
-	kinds, _ := foldClusters(file.Kinds, file.Clusters, nil)
+	kinds, _ := foldClusters(file.Kinds, file.Clusters, true, nil)
 	for kind, stored := range kinds {
 		if err := judge(kind, stored); err != nil {
 			return nil, err
