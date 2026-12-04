@@ -349,7 +349,7 @@ func TestEveryPerClusterLayoutIsSaidOnce(t *testing.T) {
 	var said []string
 	New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
 	for _, tc := range []struct{ layout, word string }{
-		{"services@a", "dropped"}, {"pods@a", "kept"}, {`"x@y"@a`, "dropped"},
+		{"services@a", "dropped"}, {"pods@a", "kept"}, {"x@y@a", "dropped"},
 	} {
 		var lines []string
 		for _, line := range said {
@@ -379,5 +379,31 @@ func TestAFoldedLayoutLeftEmptyByTheWidthDropIsSaidDropped(t *testing.T) {
 	if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@a dropped") }) ||
 		slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@a kept") }) {
 		t.Fatalf("said %q, want pods@a dropped and never kept", said)
+	}
+}
+
+// A layout that holds only widths the load drops holds nothing: it never wins
+// the fold over a cluster's real layout, whether it is a cluster's or the
+// shared one.
+func TestALayoutOfDroppedWidthsNeverWinsTheFold(t *testing.T) {
+	for name, file := range map[string]string{
+		"a cluster's": `{"clusters":{"a":{"pods":{"widths":{"Name":200}}},"b":{"pods":{"hidden":["Node"]}}}}`,
+		"the shared":  `{"kinds":{"pods":{"widths":{"Name":200}}},"clusters":{"b":{"pods":{"hidden":["Node"]}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, FileName), []byte(file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			store := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+			if got := hiddenIn(store.Arrangement("pods", []string{"Name", "Node"})); !slices.Equal(got, []string{"Node"}) {
+				t.Fatalf("pods hidden %v, want b's [Node]; said %q", got, said)
+			}
+			if !slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@b kept") }) ||
+				slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, "pods@b dropped") }) {
+				t.Fatalf("said %q, want pods@b kept and never dropped", said)
+			}
+		})
 	}
 }

@@ -297,15 +297,14 @@ func (s *Store) load() {
 	// In keepOrder's order - the shared kinds, then the folded ones, each by
 	// name - so which kinds a file past MaxKinds keeps is the same on every
 	// start, and a folded layout never pushes a shared one out.
-	kinds, folded := foldClusters(file.Kinds, file.Clusters, s.say.Log)
+	kinds, folded := foldClusters(file.Kinds, file.Clusters, keepWidths, s.say.Log)
 	for _, kind := range keepOrder(kinds, folded) {
 		entry := fromPersisted(kinds[kind], keepWidths)
 		cluster := folded[kind]
 		switch {
 		case entry.empty():
-			if cluster != "" {
-				s.say.Log("columns: %s@%s dropped, nothing is left of it without its widths", kind, cluster)
-			}
+			// A shared layout of widths alone; a folded one never gets here,
+			// foldClusters judged it with the same keepWidths.
 			continue
 		case len(s.kinds) >= MaxKinds:
 			if cluster != "" {

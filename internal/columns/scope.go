@@ -43,8 +43,9 @@ func validCluster(cluster string) bool {
 // layout gave, that cluster. Every per-cluster layout that is not folded is
 // said here as dropped; a folded one is said by the caller, kept or dropped,
 // once it knows what MaxKinds leaves (load), so an operator who misses one
-// knows where it went.
-func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string]persistedKind, logf func(string, ...any)) (map[string]persistedKind, map[string]string) {
+// knows where it went. keepWidths is the file's, as load reads it: a layout
+// that holds only widths the load drops holds nothing, and never wins.
+func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string]persistedKind, keepWidths bool, logf func(string, ...any)) (map[string]persistedKind, map[string]string) {
 	if len(clusters) == 0 {
 		return kinds, nil
 	}
@@ -55,7 +56,7 @@ func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string
 	}
 	// An empty layout - This cluster only with nothing changed, which 0.4.0
 	// wrote - holds nothing to keep, so it never wins over one that does.
-	blank := func(p persistedKind) bool { return fromPersisted(p, true).empty() }
+	blank := func(p persistedKind) bool { return fromPersisted(p, keepWidths).empty() }
 	out := make(map[string]persistedKind, len(kinds))
 	winner := map[string]string{}
 	for kind, layout := range kinds {
@@ -70,7 +71,7 @@ func foldClusters(kinds map[string]persistedKind, clusters map[string]map[string
 			layout := clusters[cluster][kind]
 			switch {
 			case strings.TrimSpace(kind) == "" || strings.Contains(kind, clusterSep):
-				say("columns: %q@%s dropped, not a kind", kind, cluster)
+				say("columns: %s@%s dropped, not a kind", kind, cluster)
 				continue
 			case blank(layout):
 				say("columns: %s@%s dropped, it holds no layout", kind, cluster)
@@ -193,7 +194,7 @@ func (s *Store) Import(raw []byte, apply bool, check func(kind string, fields []
 		}
 	}
 	incoming := map[string]*arrangement{}
-	kinds, _ := foldClusters(file.Kinds, file.Clusters, nil)
+	kinds, _ := foldClusters(file.Kinds, file.Clusters, true, nil)
 	for kind, stored := range kinds {
 		if err := judge(kind, stored); err != nil {
 			return nil, err
