@@ -290,7 +290,7 @@ func TestATablesRowsAreReadQuotedCappedAndCut(t *testing.T) {
 	if !first[1].Cut || len([]rune(first[1].Text)) != MaxCell || !first[2].Null || first[3].Bytes == nil || *first[3].Bytes != 2048 || first[3].Hex != "25504446" {
 		t.Errorf("cells %+v", first)
 	}
-	statement := db.asked[len(db.asked)-1]
+	statement := lastAsked(db)
 	want := `SELECT left(("id")::text, 513), left(("note")::text, 513), left(("gone")::text, 513), octet_length("blob")::text || ':' || encode(substring("blob" from 1 for 16), 'hex') FROM "we""ird;"."t""bl" LIMIT 101`
 	if strings.TrimSpace(statement) != want {
 		t.Errorf("statement\n%s\nwant\n%s", statement, want)

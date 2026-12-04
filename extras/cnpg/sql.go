@@ -159,10 +159,11 @@ const (
 	sqlReplicas  = `SELECT coalesce(application_name, ''), coalesce(state, ''), CASE WHEN replay_lsn IS NULL THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint END FROM pg_stat_replication ORDER BY 1 LIMIT 20`
 	sqlSchemas   = `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY 1 LIMIT 200`
 	sqlTables    = `SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid, 'SELECT') ORDER BY 1, 2 LIMIT 1001`
-	// sqlTrust: whether the role owns the database read, who does, and
-	// whether the role is, or is a member of, a superuser or a role that
-	// reaches the server's programs, files or other backends.
-	sqlTrust       = `SELECT (current_user = pg_get_userbyid(d.datdba))::text, pg_get_userbyid(d.datdba), EXISTS (SELECT 1 FROM pg_roles r WHERE (r.rolsuper OR r.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files', 'pg_signal_backend')) AND pg_has_role(current_user, r.oid, 'MEMBER'))::text FROM pg_database d WHERE d.datname = current_database()`
+	// sqlTrust: whether the role, as signed in and as current, owns the
+	// database read, who does, and whether either is, or is a member of, a
+	// superuser or a role that reaches the server's programs, files or other
+	// backends.
+	sqlTrust       = `SELECT (current_user = pg_get_userbyid(d.datdba) AND session_user = current_user)::text, pg_get_userbyid(d.datdba), EXISTS (SELECT 1 FROM pg_roles r WHERE (r.rolsuper OR r.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files', 'pg_signal_backend')) AND (pg_has_role(current_user, r.oid, 'MEMBER') OR pg_has_role(session_user, r.oid, 'MEMBER')))::text FROM pg_database d WHERE d.datname = current_database()`
 	sqlUnreadable  = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND NOT has_table_privilege(c.oid, 'SELECT')`
 	sqlTableOID    = `SELECT c.oid::text, c.relkind::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')`
 	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text, format_type(atttypid, NULL) FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
@@ -373,24 +374,14 @@ type sqlProblem struct {
 
 func (p *sqlProblem) Error() string { return p.message }
 
-// askKey carries an ask a route already read, its body being spent.
-type askKey struct{}
-
-func withAsk(r *http.Request, ask sqlAsk) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), askKey{}, ask))
-}
-
 // sqlRoute opens the door, runs read, closes the door, and answers.
 func (x CNPG) sqlRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster, namespace, name := r.PathValue("cluster"), r.PathValue("namespace"), r.PathValue("name")
-		ask, carried := r.Context().Value(askKey{}).(sqlAsk)
-		if !carried {
-			var err error
-			if ask, err = readAsk(r); err != nil {
-				writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
-				return
-			}
+		ask, err := readAsk(r)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
+			return
 		}
 		ask.schema, ask.table = r.PathValue("schema"), r.PathValue("table")
 		s, ok := x.openSQL(w, r, h, cluster, namespace, name, ask.database)

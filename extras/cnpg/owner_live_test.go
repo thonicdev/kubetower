@@ -8,16 +8,19 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // A database's content is read as its owner and nothing more, against a real
-// Postgres (KT_TEST_POSTGRES, as in sql_live_test.go): a role that is not the
-// owner, or holds a server role, is refused; another role's relations and
-// code are refused, a partition key and a range's subtype_diff included,
-// while the owner's own tables read. Each function here takes an advisory
-// lock, so a run of one shows as a lock held. Run on PostgreSQL 16, 17 and 18.
+// Postgres (KT_TEST_POSTGRES, as in sql_live_test.go, started with
+// `-c track_functions=pl`): a role that is not the owner, or holds a server
+// role, is refused; a database where another role owns a function is not
+// read, whatever reaches that function; another role's table is not read;
+// another role's operator on the search path is never called. Whether a
+// function ran is read from pg_stat_user_functions, which a view over the
+// owner's own function shows to work. Run on PostgreSQL 16, 17 and 18.
 func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	addr := os.Getenv("KT_TEST_POSTGRES")
 	if addr == "" {
@@ -57,56 +60,82 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 
 	admin := connect("postgres", "postgres")
 	defer admin.Close(ctx)
-	dbs := []string{"ktown", "ktalien", "ktrange", "ktpriv"}
+	if got := string(exec(admin, "SHOW track_functions")[0].Rows[0][0]); got == "none" {
+		t.Fatal("start Postgres with -c track_functions=pl: whether a function ran is read from its statistics")
+	}
+	dbs := []string{"ktown", "ktop", "ktview", "ktbody", "ktcast", "ktrange", "ktpart", "ktpriv"}
 	for _, db := range dbs {
 		exec(admin, "DROP DATABASE IF EXISTS "+db+" WITH (FORCE)")
 	}
-	for _, role := range []string{"kt_owner", "kt_other", "kt_priv"} {
+	for _, role := range []string{"kt_owner", "kt_other", "kt_priv", "kt_su", "kt_member"} {
 		exec(admin, "DROP ROLE IF EXISTS "+role)
 		exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+role+"'")
 	}
-	exec(admin, "GRANT pg_signal_backend TO kt_priv")
-	for _, db := range dbs[:3] {
+	// A member of a server role that neither inherits it nor may SET it is
+	// still refused; and a superuser whose session turns into the owner.
+	exec(admin, "GRANT pg_signal_backend TO kt_priv WITH INHERIT FALSE, SET FALSE")
+	exec(admin, "ALTER ROLE kt_su SUPERUSER")
+	exec(admin, "ALTER ROLE kt_su SET role = kt_owner")
+	exec(admin, "GRANT kt_owner TO kt_member")
+	exec(admin, "ALTER ROLE kt_member SET role = kt_owner")
+	for _, db := range dbs[:7] {
 		exec(admin, "CREATE DATABASE "+db+" OWNER kt_owner")
+		in("kt_owner", db, "GRANT CREATE ON SCHEMA public TO kt_other")
 	}
 	exec(admin, "CREATE DATABASE ktpriv OWNER kt_priv")
+	in("kt_priv", "ktpriv", "CREATE TABLE mine AS SELECT 1 AS a")
 
-	// The owner's own: a partition key through an immutable function.
-	in("kt_owner", "ktown", `GRANT CREATE ON SCHEMA public TO kt_other;
-		CREATE FUNCTION kt_imm(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4270); RETURN $1; END$$;
-		CREATE TABLE tpk (a int) PARTITION BY RANGE ((a + kt_imm(3)));
+	// ktown: the owner's own code reads (a partition key; a view whose
+	// function only the route runs, which shows a run is seen); another
+	// role's plain table is not read.
+	in("kt_owner", "ktown", `CREATE FUNCTION kt_own(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1; END$$;
+		CREATE TABLE tpk (a int) PARTITION BY RANGE ((kt_own(a)));
 		CREATE TABLE tpk1 PARTITION OF tpk FOR VALUES FROM (0) TO (100);
 		INSERT INTO tpk VALUES (1);
+		CREATE FUNCTION kt_probe() RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE VIEW probe AS SELECT kt_probe() AS a;
 		CREATE TABLE mine AS SELECT 1 AS a`)
-	// Another role's, in the owner's database: a function, a view on it, a
-	// table with an index expression through it, all readable by the owner,
-	// and the owner's own table partitioned by that role's function.
-	in("kt_other", "ktown", `CREATE FUNCTION kt_theirs(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4272); RETURN $1; END$$;
-		CREATE VIEW their_view AS SELECT kt_theirs(1) AS x;
-		CREATE TABLE their_table (a int); CREATE INDEX ON their_table ((a + kt_theirs(2)));
-		CREATE TABLE their_plain AS SELECT 1 AS a;
-		GRANT SELECT ON their_view, their_table, their_plain TO kt_owner`)
-	in("kt_owner", "ktown", `CREATE TABLE tpo (a int) PARTITION BY RANGE ((a + kt_theirs(3)));
-		CREATE TABLE tpo1 PARTITION OF tpo FOR VALUES FROM (0) TO (100);
-		CREATE VIEW my_view AS SELECT * FROM their_view`)
-	// Another role's type in a table of the owner's: its cast to text runs
-	// that role's code when a cell is read.
-	in("kt_owner", "ktalien", "GRANT CREATE ON SCHEMA public TO kt_other")
-	in("kt_other", "ktalien", `CREATE TYPE their_t AS (a int);
-		CREATE FUNCTION their_text(their_t) RETURNS text LANGUAGE plpgsql AS $$BEGIN PERFORM pg_advisory_lock(4273); RETURN 'x'; END$$;
-		CREATE CAST (their_t AS text) WITH FUNCTION their_text(their_t)`)
-	in("kt_owner", "ktalien", "CREATE TABLE mine (a int, t their_t); INSERT INTO mine VALUES (1, ROW(1))")
-	// A range whose subtype_diff is another role's: run while estimating.
-	in("kt_owner", "ktrange", "GRANT CREATE ON SCHEMA public TO kt_other; CREATE TABLE tr AS SELECT 1 AS a")
-	in("kt_other", "ktrange", `CREATE FUNCTION kt_diff(float8, float8) RETURNS float8 LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4274); RETURN $1 - $2; END$$;
-		CREATE TYPE kt_r AS RANGE (subtype = float8, subtype_diff = kt_diff)`)
-	in("kt_priv", "ktpriv", "CREATE TABLE mine AS SELECT 1 AS a")
+	in("kt_other", "ktown", "CREATE TABLE their_plain AS SELECT 1 AS a; GRANT SELECT ON their_plain TO kt_owner")
+	// ktop: another role's operators on the search path, over the types the
+	// door's own statements compare.
+	in("kt_other", "ktop", `CREATE FUNCTION kt_b_like(name, name) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN false; END$$;
+		CREATE OPERATOR public.!~~ (leftarg = name, rightarg = name, function = kt_b_like);
+		CREATE FUNCTION kt_b_ne(oid, int4) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN true; END$$;
+		CREATE OPERATOR public.<> (leftarg = oid, rightarg = int4, function = kt_b_ne)`)
+	in("kt_owner", "ktop", "CREATE TABLE mine AS SELECT 1 AS a")
+	// ktview: the owner's view over another role's view that names that
+	// role's function only in a string.
+	in("kt_other", "ktview", `CREATE FUNCTION kt_b_hit() RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE VIEW their_view AS SELECT query_to_xml('SELECT public.kt_b_hit()', true, true, '') AS x;
+		GRANT SELECT ON their_view TO kt_owner`)
+	in("kt_owner", "ktview", "CREATE VIEW my_view AS SELECT * FROM their_view")
+	// ktbody: the owner's function calls another role's from its body.
+	in("kt_other", "ktbody", "CREATE FUNCTION kt_b_body() RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$")
+	in("kt_owner", "ktbody", `CREATE FUNCTION kt_mine() RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN public.kt_b_body(); END$$;
+		CREATE VIEW my_view AS SELECT kt_mine() AS x`)
+	// ktcast: another role's type and its cast to text, in the owner's table.
+	in("kt_other", "ktcast", `CREATE TYPE their_t AS (a int);
+		CREATE FUNCTION kt_b_text(their_t) RETURNS text LANGUAGE plpgsql AS $$BEGIN RETURN 'x'; END$$;
+		CREATE CAST (their_t AS text) WITH FUNCTION kt_b_text(their_t)`)
+	in("kt_owner", "ktcast", "CREATE TABLE mine (a int, t their_t); INSERT INTO mine VALUES (1, ROW(1))")
+	// ktrange: another role's range, whose subtype_diff runs while estimating.
+	in("kt_other", "ktrange", `CREATE FUNCTION kt_b_diff(float8, float8) RETURNS float8 LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1 - $2; END$$;
+		CREATE TYPE their_r AS RANGE (subtype = float8, subtype_diff = kt_b_diff)`)
+	in("kt_owner", "ktrange", "CREATE TABLE mine (r their_r); INSERT INTO mine VALUES ('[1,2)')")
+	// ktpart: the owner's table partitioned by another role's function.
+	in("kt_other", "ktpart", "CREATE FUNCTION kt_b_key(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1; END$$")
+	in("kt_owner", "ktpart", `CREATE TABLE tpo (a int) PARTITION BY RANGE ((public.kt_b_key(a)));
+		CREATE TABLE tpo1 PARTITION OF tpo FOR VALUES FROM (0) TO (100)`)
 
 	route := func(user, database, path, body string) (int, string) {
 		t.Helper()
 		x := testExtra()
 		x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
 			return dialPostgres(ctx, addr, credential{user: user, password: user, database: database}, insecure)
+		}
+		if body == "" {
+			rec := serveWith(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg"+path)
+			return rec.Code, rec.Body.String()
 		}
 		rec := servePage(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg"+path, body)
 		return rec.Code, rec.Body.String()
@@ -115,7 +144,6 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		t.Helper()
 		return route(user, database, "/tables/public/"+table, `{"database":"notes"}`)
 	}
-
 	check := func(what string, code int, body string, wantCode int, want string) {
 		t.Helper()
 		if code != wantCode || !strings.Contains(body, want) {
@@ -127,29 +155,67 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	code, body := rows("kt_other", "ktown", "mine")
 	check("another role's credential", code, body, http.StatusForbidden, CodeNotOwner)
 	code, body = rows("kt_priv", "ktpriv", "mine")
-	check("a member of pg_signal_backend", code, body, http.StatusForbidden, CodeSuperuser)
+	check("a member of pg_signal_backend, without INHERIT or SET", code, body, http.StatusForbidden, CodeSuperuser)
 	code, body = rows("postgres", "ktown", "mine")
 	check("a superuser", code, body, http.StatusForbidden, CodeSuperuser)
+	code, body = rows("kt_su", "ktown", "mine")
+	check("a superuser whose session sets the owner's role", code, body, http.StatusForbidden, CodeSuperuser)
+	code, body = rows("kt_member", "ktown", "mine")
+	check("another role whose session sets the owner's role", code, body, http.StatusForbidden, CodeNotOwner)
 
-	// Another role's relations and code.
-	for _, table := range []string{"their_plain", "their_view", "their_table", "tpo", "tpo1", "my_view"} {
-		code, body = rows("kt_owner", "ktown", table)
-		check("rows of "+table, code, body, http.StatusForbidden, CodeForeign)
+	// Another role's operators on the search path: the table list reads
+	// without calling them; the rows are refused, that role owning functions.
+	code, body = route("kt_owner", "ktop", "/tables", "")
+	check("the tables beside another role's operators", code, body, http.StatusOK, `"mine"`)
+	code, body = rows("kt_owner", "ktop", "mine")
+	check("rows beside another role's operators", code, body, http.StatusForbidden, CodeForeign)
+
+	// Another role's function, however it is reached: nothing is read.
+	for _, c := range []struct{ database, table string }{
+		{"ktview", "my_view"}, {"ktview", "their_view"}, {"ktbody", "my_view"},
+		{"ktcast", "mine"}, {"ktrange", "mine"}, {"ktpart", "tpo"}, {"ktpart", "tpo1"},
+	} {
+		code, body = rows("kt_owner", c.database, c.table)
+		check(c.database+"."+c.table, code, body, http.StatusForbidden, CodeForeign)
 	}
-	code, body = rows("kt_owner", "ktalien", "mine")
-	check("rows through another role's cast", code, body, http.StatusForbidden, CodeForeign)
-	code, body = rows("kt_owner", "ktrange", "tr")
-	check("a range's subtype_diff of another role's", code, body, http.StatusForbidden, CodeForeign)
+	code, body = rows("kt_owner", "ktown", "their_plain")
+	check("another role's plain table", code, body, http.StatusForbidden, CodeForeign)
 	code, body = route("kt_owner", "ktown", "/tables/public/mi%E2%80%8Bne", `{"database":"notes"}`)
 	check("a zero-width space", code, body, http.StatusBadRequest, CodeInvisible)
 
-	// The owner's own tables read, a partition key of its own included.
+	// The owner's own tables read, its own partitioned table included.
 	code, body = rows("kt_owner", "ktown", "mine")
 	check("the owner's table", code, body, http.StatusOK, `"text":"1"`)
 	code, body = rows("kt_owner", "ktown", "tpk")
 	check("the owner's partitioned table", code, body, http.StatusOK, `"text":"1"`)
-	if n := string(exec(admin, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid <> 4270")[0].Rows[0][0]); n != "0" {
-		t.Errorf("%s advisory locks of another role's code are held: it ran", n)
+	code, body = rows("kt_owner", "ktown", "probe")
+	check("the owner's view over its own function", code, body, http.StatusOK, `"text":"1"`)
+
+	// What ran, from each database's function statistics: the owner's own
+	// probe did, so a run is seen; none of another role's did.
+	calls := func(database string) map[string]int {
+		t.Helper()
+		conn := connect("postgres", database)
+		defer conn.Close(ctx)
+		got := map[string]int{}
+		for _, r := range exec(conn, `SELECT p.proname, COALESCE(s.calls, 0) FROM pg_proc p LEFT JOIN pg_stat_user_functions s ON s.funcid = p.oid WHERE p.proname LIKE 'kt\_%'`)[0].Rows {
+			n, _ := strconv.Atoi(string(r[1]))
+			got[string(r[0])] = n
+		}
+		return got
 	}
-	exec(admin, "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory'")
+	deadline := time.Now().Add(10 * time.Second)
+	for calls("ktown")["kt_probe"] == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the owner's probe never shows as run: the statistics see nothing")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	for _, db := range dbs[1:7] {
+		for name, n := range calls(db) {
+			if strings.HasPrefix(name, "kt_b_") && n > 0 {
+				t.Errorf("%s.%s, another role's, ran %d times", db, name, n)
+			}
+		}
+	}
 }

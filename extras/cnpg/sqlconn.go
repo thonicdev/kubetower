@@ -325,7 +325,10 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 	if err != nil {
 		return nil, err
 	}
-	begin := fmt.Sprintf("BEGIN READ ONLY; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
+	// One snapshot for every read of the request, and names resolved in
+	// pg_catalog only: an operator or function another role puts in a
+	// schema on the search path is never the one a statement here calls.
+	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
 		statementTimeout.Milliseconds(), (2 * statementTimeout).Milliseconds())
 	if err := conn.Exec(ctx, begin).Close(); err != nil {
 		_ = conn.Close(context.Background())
