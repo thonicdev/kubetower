@@ -533,6 +533,14 @@ func (h *multiHost) List(_ *http.Request, _ string, q extension.ListQuery) (exte
 		}
 		items = append(items, item)
 	}
+	if q.Columns {
+		// The table read: metadata only, as the host answers it.
+		rows := make([]extension.Row, 0, len(items))
+		for _, item := range items {
+			rows = append(rows, extension.Row{Namespace: item.GetNamespace(), Name: item.GetName(), Labels: item.GetLabels(), Owners: item.GetOwnerReferences()})
+		}
+		return extension.Page{Rows: rows, Complete: true}, nil
+	}
 	return extension.Page{Items: items, Complete: true}, nil
 }
 

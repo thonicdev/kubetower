@@ -15,6 +15,14 @@ dialog draws it first, as a New extra line.
 
 ### Changed
 
+- **The Argo CD column answers a Pod by its Deployment.** On Pods, ReplicaSets
+  and Jobs, the column shows the sync state of the object at the top of the
+  row's chain that an Application lists (`↑ Deployment · Synced`), names it and
+  the Application in its tooltip, and links to its Argo CD tab. A Job or a Pod
+  an Application lists itself keeps its own state, and a Job to be pruned shows
+  its prune on itself and its Pods rather than its CronJob's state. It is read from the lists'
+  metadata, never one read per row. (#323)
+
 - **Columns are one layout for every cluster again.** *This cluster only* is
   gone: a column hidden, moved, sized, renamed or added on one cluster's list
   is the same on every cluster's. A cluster's own layouts from 0.4.0 are
