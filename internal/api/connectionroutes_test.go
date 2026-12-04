@@ -30,3 +30,19 @@ func TestTheConnectionRoutesAreTheLocalProfiles(t *testing.T) {
 		}
 	}
 }
+
+// The kubeconfig's contexts are the local profile's too: under the server
+// profile the files are not a person's own.
+func TestTheKubeconfigContextsAreTheLocalProfiles(t *testing.T) {
+	for _, inCluster := range []bool{false, true} {
+		a := New(Deps{Settings: fakeSettings{}, InCluster: inCluster})
+		req := httptest.NewRequest(http.MethodGet, "/api/kubeconfig/contexts", nil)
+		_, pattern := a.mux.Handler(req)
+		if inCluster && pattern != "" {
+			t.Errorf("registered under the server profile as %q", pattern)
+		}
+		if !inCluster && pattern == "" {
+			t.Error("not registered on the local profile")
+		}
+	}
+}

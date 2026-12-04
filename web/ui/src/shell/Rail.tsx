@@ -31,7 +31,7 @@ import { lastKind, lastOpen, watchViewMemory } from './viewMemory';
 import { useFirstIcons } from './firstIcon';
 import { iconOf } from './iconRecipe';
 import { ClusterIcon } from './ClusterIcon';
-import { arrange, clusterBadgeClass, isDisconnected, stateSentence } from './clusterState';
+import { arrange, clusterBadgeClass, isDisconnected, isDown, stateSentence } from './clusterState';
 import { ClusterMenu, RemoveCluster, useClusterActs } from './ClusterMenu';
 import { ClusterEditor } from './ClusterEditor';
 import { DOWN } from './downCluster';
@@ -262,6 +262,7 @@ export function Rail(): ReactNode {
           onAct={(act) => {
             acts.act(menuCluster, act);
           }}
+          busy={acts.busy.has(menuCluster.name)}
           onRemove={() => {
             setRemoving(menu.name);
           }}
@@ -650,6 +651,7 @@ function Tile({
   const chosenHere = settings !== undefined && settings.chosen === cluster.name;
   const described = useId();
   const off = isDisconnected(cluster);
+  const down = isDown(cluster);
   // A long press on a touch screen opens the menu, which iOS does not raise
   // as a context menu.
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -696,6 +698,7 @@ function Tile({
       aria-describedby={described}
       aria-busy={busy ? true : undefined}
       data-disconnected={off ? '' : undefined}
+      data-down={down ? '' : undefined}
       title={cluster.label}
       data-cluster={cluster.name}
       data-state={cluster.state}
@@ -770,7 +773,7 @@ function Tile({
           (`tileName`) and nowhere on its face. */}
       <ClusterIcon
         recipe={recipe}
-        frame={`absolute inset-0 overflow-hidden rounded-lg ${off ? 'opacity-40 grayscale' : ''}`}
+        frame={`absolute inset-0 overflow-hidden rounded-lg ${off || down ? 'opacity-40 grayscale' : ''}`}
         fallback={null}
       />
       {/* The state, as a badge in the corner. Its color is

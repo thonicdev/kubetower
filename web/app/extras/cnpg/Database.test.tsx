@@ -197,7 +197,7 @@ describe("a CNPG cluster's database", () => {
   });
 
   it('opens the table in a window, where filters and a sort reach the read', async () => {
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, superuser: true } }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
     mount();
     await openOrders();
     fireEvent.click(document.querySelector('[data-open-window]') as Element);
@@ -206,7 +206,6 @@ describe("a CNPG cluster's database", () => {
       expect(found?.querySelector('tbody')).not.toBeNull();
       return found as Element;
     });
-    expect(win.querySelector('[data-superuser]')).not.toBeNull();
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'ab' } });
@@ -279,22 +278,27 @@ describe("a CNPG cluster's database", () => {
     await waitFor(() => expect(tab).toHaveBeenCalledWith('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders', '_blank', 'noopener'));
   });
 
-  it('runs a statement in the window and draws its result, or its refusal', async () => {
-    let answer: { status?: number; body: unknown } = {
-      body: { database: 'shop', role: 'app', verified: false, command: 'SELECT 1', more: false, columns: [{ name: 'n', type: 'integer' }], rows: [[{ text: '42' }]] },
-    };
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS }, [`${BASE}/sql`]: () => answer });
+  it("refuses another role's table in the window with the server's line", async () => {
+    const foreign = { status: 403, body: { code: 'foreign_code', message: "public.orders runs another role's code when read: not read." } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: foreign });
     mount();
-    await openOrders();
-    fireEvent.click(document.querySelector('[data-open-window]') as Element);
-    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'SQL' })));
-    fireEvent.change(screen.getByRole('textbox', { name: 'SQL' }), { target: { value: 'select 42 as n' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
-    await waitFor(() => expect(document.querySelector('[data-window-sql] tbody')?.textContent).toBe('42'));
-    expect(sent.find((r) => r.url === `${BASE}/sql`)?.body).toBe('{"database":"shop","sql":"select 42 as n"}');
-    answer = { status: 400, body: { code: 'not_a_read', message: 'Only a read runs here.' } };
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'SQL' }), { key: 'Enter', ctrlKey: true });
-    await waitFor(() => expect(document.querySelector('[data-window-sql] [data-code="not_a_read"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    fireEvent.click(await waitFor(() => {
+      const found = document.querySelector('[data-table="public.orders"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    }));
+    await waitFor(() => expect(document.querySelector('[data-code="foreign_code"]')?.textContent).toContain("another role's code"));
+    expect(screen.queryByRole('button', { name: 'SQL' })).toBeNull();
+  });
+
+  it('refuses a superuser credential before any table', async () => {
+    const refused = { status: 403, body: { code: 'superuser_refused', message: 'postgres is a superuser: not read as one.' } };
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: refused });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(document.querySelector('[data-code="superuser_refused"]')?.textContent).toContain('superuser'));
+    expect(document.querySelector('[data-table-window]')).toBeNull();
   });
 
   it("says a Secret the person may not read as a refusal, not a failure", async () => {

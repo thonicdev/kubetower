@@ -10,6 +10,7 @@ package hotbars
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,7 +92,10 @@ type Store struct {
 	// its hotbar. Its place within that bar lasts until the next arranging
 	// action, which (commit) puts everything held back at the end.
 	hidden []string
-	active int
+	// removed are the hidden contexts the operator removed from the rail, which
+	// stay disconnected across a restart (Remove, not Hide).
+	removed []string
+	active  int
 }
 
 // Dir is where the arrangement is kept: KT_STATE_DIR, or a per-user path when
@@ -119,6 +123,9 @@ type persisted struct {
 	Bars   [Count][]string `json:"bars"`
 	// Hidden absent means nothing is hidden.
 	Hidden []string `json:"hidden,omitempty"`
+	// Removed are the hidden contexts Remove took off the rail: left
+	// disconnected at startup. Absent means none.
+	Removed []string `json:"removed,omitempty"`
 }
 
 func (s *Store) load() {
@@ -142,6 +149,7 @@ func (s *Store) load() {
 	defer s.mu.Unlock()
 	s.bars = file.Bars
 	s.hidden = file.Hidden
+	s.removed = file.Removed
 	s.active = clampBar(file.Active)
 }
 
@@ -294,9 +302,53 @@ func (s *Store) Hide(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, true, contexts)
 }
 
-// Reveal puts a hidden context back on the rail, on the hotbar it was on.
+// Remove hides a context and marks it removed: unlike a Hide, it stays
+// disconnected across a restart (Removed), until Reveal or Unremove.
+func (s *Store) Remove(context string, contexts []string) (Layout, error) {
+	layout, err := s.setHidden(context, true, contexts)
+	if err != nil && !errors.Is(err, statefile.ErrNotSaved) {
+		return layout, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !statefile.Contains(s.removed, context) {
+		s.removed = append(s.removed, context)
+		if saveErr := s.save(); saveErr != nil {
+			err = saveErr
+		}
+	}
+	return layout, err
+}
+
+// Reveal puts a hidden context back on the rail, on the hotbar it was on, and
+// clears its removed mark.
 func (s *Store) Reveal(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, false, contexts)
+}
+
+// Unremove clears a context's removed mark - it was connected again - and
+// leaves it hidden or not as it is.
+func (s *Store) Unremove(context string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !statefile.Contains(s.removed, context) {
+		return nil
+	}
+	s.removed = statefile.Remove(s.removed, context)
+	return s.save()
+}
+
+// Removed is the contexts marked removed that are still in the kubeconfig.
+func (s *Store) Removed(contexts []string) []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []string
+	for _, name := range s.removed {
+		if statefile.Contains(contexts, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (s *Store) setHidden(context string, hide bool, contexts []string) (Layout, error) {
@@ -315,6 +367,12 @@ func (s *Store) setHidden(context string, hide bool, contexts []string) (Layout,
 			s.hidden = statefile.Remove(s.hidden, context)
 		}
 		err = s.save()
+	}
+	if !hide && statefile.Contains(s.removed, context) {
+		s.removed = statefile.Remove(s.removed, context)
+		if saveErr := s.save(); saveErr != nil {
+			err = saveErr
+		}
 	}
 	layout, _ := s.reconcile(contexts, "")
 	// The layout goes back even on a failed write: the change holds in memory.
@@ -410,7 +468,7 @@ func (s *Store) save() error {
 	if s.path == "" {
 		return nil
 	}
-	raw, err := json.MarshalIndent(persisted{Active: s.active, Bars: s.bars, Hidden: s.hidden}, "", "  ")
+	raw, err := json.MarshalIndent(persisted{Active: s.active, Bars: s.bars, Hidden: s.hidden, Removed: s.removed}, "", "  ")
 	if err != nil {
 		// Unreachable for today's persisted, but reported rather than ignored.
 		err = fmt.Errorf("%w: the arrangement could not be encoded (%v)", statefile.ErrNotSaved, err)

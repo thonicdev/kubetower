@@ -72,9 +72,6 @@ const (
 // names and type OIDs first. The live one is pgconn's; the tests' is a fake.
 type querier interface {
 	query(ctx context.Context, sql string, args []string, each func(cols []column, row [][]byte) error) error
-	// run runs a statement without parameters: its columns first, even
-	// when it returns no row, then each row; it answers Postgres' tag.
-	run(ctx context.Context, sql string, cols func([]column), each func(row [][]byte) error) (string, error)
 	close()
 }
 
@@ -328,7 +325,10 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 	if err != nil {
 		return nil, err
 	}
-	begin := fmt.Sprintf("BEGIN READ ONLY; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
+	// One snapshot for every read of the request, and names resolved in
+	// pg_catalog only: an operator or function another role puts in a
+	// schema on the search path is never the one a statement here calls.
+	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
 		statementTimeout.Milliseconds(), (2 * statementTimeout).Milliseconds())
 	if err := conn.Exec(ctx, begin).Close(); err != nil {
 		_ = conn.Close(context.Background())
@@ -379,30 +379,6 @@ func (p *pgQuerier) query(ctx context.Context, sql string, args []string, each f
 		return stop
 	}
 	return err
-}
-
-func (p *pgQuerier) run(ctx context.Context, sql string, cols func([]column), each func([][]byte) error) (string, error) {
-	rr := p.conn.ExecParams(ctx, sql, nil, nil, nil, nil)
-	fields := rr.FieldDescriptions()
-	described := make([]column, len(fields))
-	for i, f := range fields {
-		described[i] = column{name: f.Name, oid: f.DataTypeOID}
-	}
-	cols(described)
-	var stop error
-	for rr.NextRow() {
-		if stop == nil {
-			stop = each(rr.Values())
-		}
-	}
-	tag, err := rr.Close()
-	if errors.Is(stop, errEnough) {
-		stop = nil
-	}
-	if stop != nil {
-		return "", stop
-	}
-	return tag.String(), err
 }
 
 func (p *pgQuerier) close() {

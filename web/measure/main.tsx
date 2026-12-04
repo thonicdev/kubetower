@@ -33,6 +33,7 @@ import { events as eventsExtra } from '../app/extras/events';
 import { dns } from '../app/extras/dns';
 import { pending } from '../app/extras/pending';
 import { security } from '../app/extras/security';
+import { argocd } from '../app/extras/argocd';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
@@ -72,7 +73,7 @@ import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
-import { SETTINGS_EXTRA_ITEMS } from './settings.fixture';
+import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
@@ -1322,6 +1323,34 @@ const CONSOLES: Readonly<
       { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
+  // Settings › General on the desktop: the kubeconfig's contexts, one hidden
+  // and disconnected, one shadowed by an earlier file.
+  'settings-kubeconfig': {
+    at: '/settings/general',
+    answers: {
+      ...OVERVIEW_ANSWERS,
+      ...updateSettings(UPDATE_STEPS.idle),
+      '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop' },
+      '/api/clusters': {
+        state: 'ok',
+        items: [
+          { name: OVERVIEW_CLUSTER, label: 'Prod EU West', initials: 'PE', colour: 'violet', state: 'ok', order: 0 },
+          { name: 'staging', label: 'Staging', initials: 'ST', colour: 'green-pale', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'dial tcp 10.0.4.12:6443: i/o timeout' }, order: 1 },
+          { name: 'docker-desktop', label: 'Docker Desktop', initials: 'DD', colour: 'teal', state: 'unreachable', reason: { code: 'cluster_disconnected', message: 'disconnected from the rail' }, hidden: true, order: 2 },
+        ],
+      },
+      '/api/kubeconfig/contexts': {
+        state: 'ok',
+        items: [
+          { name: OVERVIEW_CLUSTER, file: '/home/user/.kube/config', cluster: OVERVIEW_CLUSTER, user: 'admin', server: 'api.prod-eu-west.example:6443', current: true },
+          { name: 'staging', file: '/home/user/.kube/config', cluster: 'staging', user: 'admin', server: 'api.staging.example:6443' },
+          { name: 'docker-desktop', file: '/home/user/.kube/docker.yaml', cluster: 'docker-desktop', user: 'docker-desktop', server: 'kubernetes.docker.internal:6443' },
+          { name: 'staging', file: '/home/user/.kube/old.yaml', cluster: 'staging', user: 'ops', server: '10.0.4.12:6443', shadowed: true },
+          { name: '', file: '/home/user/.kube/broken.yaml', unreadable: true },
+        ],
+      },
+    },
+  },
   // Welcome and What's new (#80): a first visit, an upgrade across two
   // releases with highlights, and a release with nothing notable.
   ...Object.fromEntries(
@@ -1449,6 +1478,23 @@ const CONSOLES: Readonly<
     answers: withExtraOn(podsAnswers(false), 'security', 'Security Center'),
     extensions: [security],
     extra: { [`/x/${OVERVIEW_CLUSTER}/security/cells?kind=pods`]: securityPodCells(OVERVIEW_CLUSTER) },
+  },
+  // The Pods list with Delivery Center's column on: each pod answered by the
+  // Deployment or StatefulSet at the top of its chain.
+  'console-pods-argocd': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: {
+      ...withExtraOn(podsAnswers(false), 'argocd', 'Delivery Center'),
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: {
+        state: 'ok',
+        items: SETTINGS_EXTRA_ITEMS.filter((item) => item.key === 'argocd').map((item) => ({
+          ...item,
+          settings: item.settings.map((one) => (one.key === 'list-column' ? { ...one, value: true } : one)),
+        })),
+      },
+    },
+    extensions: [argocd],
+    extra: { [`/x/${OVERVIEW_CLUSTER}/argocd/column?kind=pods`]: ARGOCD_POD_CELLS },
   },
   // The Pods list with DNS on: its QPS and SERVFAIL % columns, on CoreDNS's pods only.
   'console-pods-dns': {

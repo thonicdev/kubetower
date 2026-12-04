@@ -225,7 +225,7 @@ export interface PodAnswer {
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
 const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'not_instance', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'not_a_read', 'statement_failed', 'bad_filter']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'bad_filter', 'superuser_refused', 'not_owner', 'foreign_code', 'invisible_name']);
 const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database']);
 
 export class CnpgProblem extends Error {
@@ -368,9 +368,8 @@ export interface Tables {
   database: string;
   /** The databases the user may connect to and those the cluster's Database resources declare, `database` among them. */
   databases?: string[];
-  /** The role the database was read as, and whether it is a superuser. */
+  /** The role the database was read as, never a superuser. */
   role?: string;
-  superuser?: boolean;
   verified: boolean;
   schemas: string[];
   tables: TableRow[];
@@ -417,8 +416,6 @@ export interface Rows {
   bounded?: boolean;
   /** Filters or a sort narrowed the read: its pages follow an offset. */
   filtered?: boolean;
-  /** The role the table was read as is a superuser. */
-  superuser?: boolean;
 }
 
 /** One filter on a column of a table, as the server reads it (`extras/cnpg/filter.go`). */
@@ -441,21 +438,6 @@ export interface PageAsk {
   cursor: string;
   filters?: readonly Filter[];
   sort?: Sort;
-}
-
-/** `POST …/clusters/{ns}/{name}/sql`: one read-only statement's result. */
-export interface Result {
-  database: string;
-  role: string;
-  superuser?: boolean;
-  verified: boolean;
-  /** Postgres' tag, `SELECT 12`. */
-  command: string;
-  columns: Column[];
-  rows: Cell[][];
-  /** Rows past 1,000, or past 4 MiB (`bounded`), are not shown. */
-  more: boolean;
-  bounded?: boolean;
 }
 
 const sqlBase = (cluster: string, namespace: string, name: string) => `${clusterPath(cluster, namespace, name)}`;
@@ -487,11 +469,6 @@ export function getRows(
     ...(page.sort === undefined ? {} : { sort: page.sort }),
   };
   return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', body);
-}
-
-/** One read-only statement, its text in the body. */
-export function runStatement(cluster: string, namespace: string, name: string, ask: { database: string; sql: string }, signal?: AbortSignal): Promise<Result> {
-  return read<Result>(`${sqlBase(cluster, namespace, name)}/sql`, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a statement', ask);
 }
 
 // --- replication lag (`extras/cnpg/lag.go`) -----------------------------------------

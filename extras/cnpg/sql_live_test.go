@@ -168,10 +168,9 @@ func TestLivePagesFollow(t *testing.T) {
 	}
 }
 
-// The statement route's guards, as Postgres itself holds them: two statements
-// in one, a transaction made read-write after its snapshot, a write, and the
-// route's own statements and a narrowed read.
-func TestLiveAStatementStaysARead(t *testing.T) {
+// The rows route's own statements, against Postgres: the owner check, what
+// another role holds, and a narrowed read.
+func TestLiveTheRowsStatementsRun(t *testing.T) {
 	addr := os.Getenv("KT_TEST_POSTGRES")
 	if addr == "" {
 		t.Skip("KT_TEST_POSTGRES names no Postgres")
@@ -179,44 +178,27 @@ func TestLiveAStatementStaysARead(t *testing.T) {
 	ctx := context.Background()
 	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
 	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
-	open := func() querier {
-		q, err := dialPostgres(ctx, addr, cred, insecure)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := q.query(ctx, sqlSnapshot, nil, func([]column, [][]byte) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
-		return q
+	q, err := dialPostgres(ctx, addr, cred, insecure)
+	if err != nil {
+		t.Fatal(err)
 	}
-	ignore := func([]column) {}
-	none := func([][]byte) error { return nil }
-	for _, refused := range []string{"SELECT 1; SELECT 2", "SET TRANSACTION READ WRITE", "CREATE TABLE kt_should_not_exist (id int)"} {
-		q := open()
-		if _, err := q.run(ctx, refused, ignore, none); err == nil {
-			t.Errorf("%q ran", refused)
-		}
-		q.close()
-	}
-	q := open()
 	defer q.close()
-	var cols []column
-	rows := 0
-	tag, err := q.run(ctx, "SELECT oid, relname FROM pg_class WHERE false", func(c []column) { cols = c }, func([][]byte) error { rows++; return nil })
-	if err != nil || len(cols) != 2 || rows != 0 || tag != "SELECT 0" {
-		t.Fatalf("an empty result: %v %v %d %q", err, cols, rows, tag)
-	}
-	for _, statement := range []string{sqlSuperuser, sqlUnreadable, sqlReadOnly} {
+	for _, statement := range []string{sqlTrust, sqlForeign, sqlUnreadable} {
 		if err := q.query(ctx, statement, nil, func([]column, [][]byte) error { return nil }); err != nil {
 			t.Errorf("%s: %v", statement, err)
 		}
 	}
-	names := map[string]string{}
-	if err := q.query(ctx, sqlTypeName, []string{"{20,25}"}, func(_ []column, row [][]byte) error {
-		names[string(row[0])] = string(row[1])
-		return nil
-	}); err != nil || names["20"] != "bigint" || names["25"] != "text" {
-		t.Errorf("type names %v %v", names, err)
+	// Every read of the request in one snapshot, read-only, names resolved
+	// in pg_catalog.
+	var settings []string
+	if err := q.query(ctx, `SELECT pg_catalog.current_setting('transaction_isolation'), pg_catalog.current_setting('transaction_read_only'), pg_catalog.current_setting('search_path')`, nil,
+		func(_ []column, row [][]byte) error {
+			for _, v := range row {
+				settings = append(settings, string(v))
+			}
+			return nil
+		}); err != nil || strings.Join(settings, "|") != "repeatable read|on|pg_catalog, pg_temp" {
+		t.Errorf("the transaction: %q, %v", settings, err)
 	}
 	from := quoteIdent("pg_catalog") + "." + quoteIdent("pg_class")
 	n, err := narrowing(from, map[string]string{"relname": "name", "relpages": "integer"},

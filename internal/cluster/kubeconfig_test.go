@@ -517,3 +517,68 @@ func forEachSourceFile(t *testing.T, fn func(path, text string)) {
 		}
 	}
 }
+
+// The settings page's list: every context of every file, the entry in force
+// first, the server in force, the merged current-context, and a shadowed
+// entry with its own file's values.
+func TestTheSurveyListsEveryContextWithTheEntryInForce(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	first := write("first", `apiVersion: v1
+kind: Config
+clusters:
+- name: prod-cluster
+  cluster: {server: "https://first.example:6443"}
+contexts:
+- name: prod
+  context: {cluster: prod-cluster, user: alice}
+current-context: prod
+`)
+	second := write("second", `apiVersion: v1
+kind: Config
+clusters:
+- name: prod-cluster
+  cluster: {server: "https://second.example:6443"}
+- name: kind-lab
+  cluster: {server: "https://127.0.0.1:41234"}
+contexts:
+- name: prod
+  context: {cluster: prod-cluster, user: bob}
+- name: lab
+  context: {cluster: kind-lab, user: kind-lab}
+current-context: lab
+`)
+	got := Kubeconfig{first, second}.Survey().Contexts
+	want := []KubeconfigContext{
+		{Name: "prod", File: first, Cluster: "prod-cluster", User: "alice", Server: "first.example:6443", Current: true},
+		{Name: "lab", File: second, Cluster: "kind-lab", User: "kind-lab", Server: "127.0.0.1:41234"},
+		{Name: "prod", File: second, Cluster: "prod-cluster", User: "bob", Server: "second.example:6443", Shadowed: true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("contexts %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("context %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// A server the URL parser cannot read, or that names no host, is never sent as
+// written: it may carry credentials.
+func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
+	for _, server := range []string{"user:secret@prod.example:6443", "https://user:secret@[::1", "not a url"} {
+		if got := serverHost(server); got != "" {
+			t.Errorf("serverHost(%q) = %q, want empty", server, got)
+		}
+	}
+	if got := serverHost("https://user:secret@prod.example:6443/x"); got != "prod.example:6443" {
+		t.Errorf("serverHost = %q, want the host and port alone", got)
+	}
+}

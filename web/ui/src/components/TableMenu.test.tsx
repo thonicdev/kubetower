@@ -39,8 +39,7 @@ describe('the table menu', () => {
     show({ arranged: false });
 
     expect(screen.queryByTestId('table-arranged')).toBeNull();
-    const more = screen.getByRole('button', { name: MORE });
-    expect(more.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByRole('button', { name: MORE })).toBeNull();
     expect(screen.queryByText('this table is arranged')).toBeNull();
   });
 
@@ -62,12 +61,11 @@ describe('the table menu', () => {
 
   it('offers the reset only where there is something to go back from', () => {
     show({ arranged: false });
-    fireEvent.click(screen.getByRole('button', { name: MORE }));
-    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
-    // Compact rows is drawn either way, and that asymmetry is the component's
-    // own argument: a preference that only appears once you have changed it is
-    // one nobody finds, and an undo with nothing to undo is a dead control.
-    expect(screen.getByRole('button', { name: /Compact rows/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: MORE })).toBeNull();
+    // Compact rows is drawn either way, in the row: a preference that hides in
+    // a menu is one nobody finds, and an undo with nothing to undo is a dead
+    // control.
+    expect(screen.getByRole('button', { name: 'Compact rows' })).toBeTruthy();
 
     // cleanup() and not a wiped body: a wiped body leaves the React tree alive
     // (and a lint rule holds it).
@@ -108,5 +106,29 @@ describe('the table menu', () => {
     // same thing would be a worse lie than one honest item.
     expect(onReset).toHaveBeenCalledWith();
     expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+  });
+
+  it('draws compact rows as a toggle in the row, its state pressed and accented', () => {
+    const { onDensity } = show({ compact: false });
+    const toggle = screen.getByRole('button', { name: 'Compact rows' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.className).not.toContain('border-accent');
+    fireEvent.click(toggle);
+    expect(onDensity).toHaveBeenCalledWith(true);
+    // Not behind the `⋯`: no menu opened for it.
+    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+
+    cleanup();
+    const on = show({ compact: true, arranged: true });
+    const pressed = screen.getByRole('button', { name: 'Compact rows' });
+    expect(pressed.getAttribute('aria-pressed')).toBe('true');
+    expect(pressed.className).toContain('border-accent');
+    fireEvent.click(pressed);
+    expect(on.onDensity).toHaveBeenCalledWith(false);
+    // The toggle comes before the `⋯`.
+    const more = screen.getByRole('button', { name: MORE });
+    expect(pressed.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(more);
+    expect(screen.queryByRole('button', { name: /Compact rows/ })).toBe(pressed);
   });
 });

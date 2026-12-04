@@ -29,6 +29,7 @@ import {
   getSession,
   getSignInMethods,
   listClusters,
+  listKubeconfigContexts,
   listExtensions,
   listForwards,
   listNamespaces,
@@ -41,6 +42,7 @@ import { ApiError } from './errors';
 import type {
   Capabilities,
   Cluster,
+  KubeconfigContext,
   DetailPage,
   ListPage,
   ManifestPanel,
@@ -74,6 +76,8 @@ export const queryKeys = {
   signInMethods: ['signInMethods'] as const,
   capabilities: ['capabilities'] as const,
   clusters: ['clusters'] as const,
+  /** The kubeconfig's contexts, as the files are now. */
+  kubeconfigContexts: ['kubeconfigContexts'] as const,
   preferences: ['preferences'] as const,
   /** The port-forwards this process holds. Process state, not a cluster read,
    *  so no cluster in the key: one list, read by every Ports panel, and one
@@ -568,6 +572,17 @@ const SIGN_IN_METHODS_RETRIES = 12;
  *  final, and a lost request is an `ApiError` with status 0 (`request.ts`). */
 function mayPass(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
+}
+
+export function useKubeconfigContexts(enabled: boolean): UseQueryResult<ListResult<KubeconfigContext>> {
+  return useQuery({
+    queryKey: queryKeys.kubeconfigContexts,
+    queryFn: ({ signal }) => listKubeconfigContexts(signal),
+    // Read again while the page is open, as the rail follows the files: a
+    // context added, removed or made current shows here too.
+    refetchInterval: 5_000,
+    enabled,
+  });
 }
 
 export function useClusters(): UseQueryResult<ListResult<Cluster>> {

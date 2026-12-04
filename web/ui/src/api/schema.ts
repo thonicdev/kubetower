@@ -282,7 +282,7 @@ export interface paths {
         put?: never;
         /**
          * Close what the console holds for this cluster, and send it nothing until it is connected again.
-         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
+         * @description The rail's **Disconnect**. Its clients, its cached discovery and answers are dropped, its open shells, assistant sessions, log follows and tunnels end, and every request to it is refused before it leaves the console until `connectCluster`. Two bounded reads already under way finish, as they make no new round trip: a container file download and a log read that is not a follow. A terminal window on this machine already open, or opening as the disconnect lands, is the person's own shell and keeps working. The entry then reads `unreachable` with `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect. The kubeconfig is not touched. **Local profile only**: under the server profile it would cut every person's connection, so the route is not registered there and answers 404.
          */
         post: operations["disconnectCluster"];
         delete?: never;
@@ -302,7 +302,7 @@ export interface paths {
         put?: never;
         /**
          * Build a fresh connection to this cluster, and probe it.
-         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. Local profile only, as `disconnectCluster`.
+         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. It clears the cluster's removed mark (`setRailHide`), so the next start asks it. Local profile only, as `disconnectCluster`.
          */
         post: operations["connectCluster"];
         delete?: never;
@@ -494,6 +494,26 @@ export interface paths {
          * @description **Not registered where the state directory is not persistent** (`info.statePersistent: false`). The three settings this writes are the archive's, and both the archive and the file they are kept in live in that directory: a retention of seven days on a disk wiped at the next restart is a control that lies. The address then answers what an address that never existed answers - the contract's 404 - rather than a handler that refuses.
          */
         put: operations["saveSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/kubeconfig/contexts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every context of every kubeconfig file, file by file.
+         * @description Settings › General's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
+         */
+        get: operations["listKubeconfigContexts"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1892,26 +1912,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/preferences/columns/scope": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Give one cluster its own column layout of a kind, or take it away.
-         * @description With `own: true` the cluster gets a copy of the shared layout of the kind, and from then on every column write made on that cluster (one naming it in `cluster`) changes that copy only. With `own: false` the copy is dropped and the cluster reads the shared layout again; a reset of everything made on that cluster does the same. Asking for what already holds changes nothing. A cluster this console does not serve is a 400.
-         */
-        post: operations["setColumnScope"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/preferences/columns/export": {
         parameters: {
             query?: never;
@@ -1920,7 +1920,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every column layout, shared and per cluster, as a file to save.
+         * Every column layout, one for every cluster, as a file to save.
          * @description The file `importColumns` reads back (`format: kubetower.columns/v1`). It holds headings, orders, widths, what is hidden and the custom columns' paths, never a value of any object.
          */
         get: operations["exportColumns"];
@@ -1943,7 +1943,7 @@ export interface paths {
         put?: never;
         /**
          * Read a column file, say what it changes, and with apply write it.
-         * @description Each layout the file holds replaces the one kept for that kind (and cluster); layouts it does not name are kept. Without `apply` nothing is written and the answer is what would change, so a page can show it first. A file that is not an export - not JSON, another format, an unknown field, a kind the console keeps no columns for, a custom column a column write would refuse - is a 400 and nothing changes.
+         * @description Each layout the file holds replaces the one kept for that kind; layouts it does not name are kept. An earlier export's per-cluster layouts are folded: a kind's shared layout wins, else the first cluster's by name. Without `apply` nothing is written and the answer is what would change, so a page can show it first. A file that is not an export - not JSON, another format, an unknown field, a kind the console keeps no columns for, a custom column a column write would refuse - is a 400 and nothing changes.
          */
         post: operations["importColumns"];
         delete?: never;
@@ -2424,6 +2424,27 @@ export interface components {
         };
         ClusterEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["Cluster"];
+        };
+        KubeconfigContextListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
+            items?: components["schemas"]["KubeconfigContext"][];
+        };
+        /** @description One context as one kubeconfig file declares it. */
+        KubeconfigContext: {
+            name: string;
+            /** @description The file this entry is in. */
+            file: string;
+            /** @description The cluster entry the context names. */
+            cluster?: string;
+            /** @description The user entry the context names. */
+            user?: string;
+            /** @description Host and port of the cluster entry in force; for a shadowed entry, its own file's. Absent when no file declares the cluster. */
+            server?: string;
+            /** @description The merged current-context. */
+            current?: boolean;
+            /** @description A file that could not be read, as a row with an empty name. The reason is not sent: a parse error may quote the file. */
+            unreadable?: boolean;
+            /** @description An earlier file declares the same context, so this entry is discarded whole. */
+            shadowed?: boolean;
         };
         ClusterListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["Cluster"][];
@@ -4845,12 +4866,6 @@ export interface components {
                 kinds: {
                     [key: string]: components["schemas"]["KindColumns"];
                 };
-                /** @description Each cluster's own layouts (`setColumnScope`), by context name then kind. On that cluster a layout here stands in for the one under `kinds`. Absent where no cluster keeps one. */
-                clusters?: {
-                    [key: string]: {
-                        [key: string]: components["schemas"]["KindColumns"];
-                    };
-                };
             };
         };
         /** @description One kind's stored layout, as the preferences read answers it. */
@@ -4906,6 +4921,8 @@ export interface components {
         };
         RailTileWrite: {
             cluster: string;
+            /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected across a restart until it is revealed or connected. Ignored on a reveal, which clears the mark. */
+            removed?: boolean;
         };
         /** @description A nameplate is several things. It is what the tile says, what it says when there is no room to say it, and what color it is - and a way back to the derived form for all three, which is what an empty member means. `reset` clears the lot in one gesture, because "nothing chosen" is a nameplate like any other and a route of its own would be a second way to say it that could drift from this one. */
         RailNameplateWrite: {
@@ -4925,7 +4942,10 @@ export interface components {
         };
         ColumnSizeWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             column: string;
             /** @description This column's share of the table - `Column.width` carries what that means. **One column per request, and a gesture is therefore several requests**: widening one column means the ones after it give up the same room between them, so a client posts the whole arrangement it is drawing, the dragged column first and one request each in turn. The bounds here are the endpoint's; the store clamps to 56 and 720, and a client scales a whole set rather than letting one number be clamped, because a clamped number is a changed ratio. */
@@ -4934,7 +4954,10 @@ export interface components {
         /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, for the reason `RailPlaceWrite` gives at length. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
         ColumnPlaceWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             column: string;
             target?: string;
@@ -4947,14 +4970,20 @@ export interface components {
         } & (unknown | unknown);
         ColumnShowWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             column: string;
             visible: boolean;
         };
         ColumnAddWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             /** @description `<render>:<JSONPath>`, as the list read's `field` parameter. */
             field: string;
@@ -4963,23 +4992,24 @@ export interface components {
         };
         ColumnRemoveWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             /** @description The custom column's key, `f:<render>:<JSONPath>`. */
             column: string;
         };
         ColumnLabelWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             column: string;
             /** @description The heading; empty is the column's own again. */
             label: string;
-        };
-        ColumnScopeWrite: {
-            kind: string;
-            cluster: string;
-            own: boolean;
         };
         ColumnImportWrite: {
             /** @description The file `exportColumns` wrote, as text. */
@@ -4989,8 +5019,6 @@ export interface components {
         };
         ColumnChange: {
             kind: string;
-            /** @description Set for a cluster's own layout; absent for the shared one. */
-            cluster?: string;
             /**
              * @description `density` is the row height, one setting for every table; its `kind` is empty.
              * @enum {string}
@@ -5017,7 +5045,10 @@ export interface components {
          */
         ColumnResetWrite: {
             kind: string;
-            /** @description The cluster the list is on. Where that cluster keeps its own layout of the kind (`setColumnScope`), the write goes to it; otherwise to the layout every cluster shares. */
+            /**
+             * @deprecated
+             * @description Ignored: one layout for every cluster. Still accepted for one release, so a page left open across an update keeps writing.
+             */
             cluster?: string;
             /**
              * @description Which arrangement to forget. Absent is `all`.
@@ -6037,6 +6068,27 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+        };
+    };
+    listKubeconfigContexts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contexts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KubeconfigContextListEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     saveNodeShellSettings: {
@@ -7975,34 +8027,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ColumnLabelWrite"];
-            };
-        };
-        responses: {
-            /** @description Written. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            500: components["responses"]["NotSaved"];
-        };
-    };
-    setColumnScope: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ColumnScopeWrite"];
             };
         };
         responses: {

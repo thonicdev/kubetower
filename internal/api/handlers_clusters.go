@@ -251,6 +251,15 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, a.deps.Settings.Settings())
 }
 
+// listKubeconfigContexts is Settings › General's list of contexts.
+func (a *API) listKubeconfigContexts(w http.ResponseWriter, _ *http.Request) {
+	if a.deps.Settings == nil {
+		missing(w, "a settings store")
+		return
+	}
+	writeOK(w, Items(a.deps.Settings.KubeconfigContexts()))
+}
+
 // checkUpdates is Check now: the update check past its cache, answered once it
 // has settled. The route exists only where a.deps.Updates is set.
 func (a *API) checkUpdates(w http.ResponseWriter, r *http.Request) {

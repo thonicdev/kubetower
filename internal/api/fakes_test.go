@@ -236,6 +236,13 @@ type fakeSettings struct{}
 // **`Archive` is an envelope and a zero one is not valid.** Left unset it
 // marshals as `{"state":""}`, which the response-conformance test refuses -
 // the envelope doing its job.
+func (fakeSettings) KubeconfigContexts() []KubeconfigContext {
+	return []KubeconfigContext{
+		{Name: "prod", File: "/home/u/.kube/config", Cluster: "prod", User: "admin", Server: "prod.example:6443", Current: true},
+		{Name: "prod", File: "/home/u/.kube/kind", Cluster: "prod", User: "kind", Server: "127.0.0.1:41234", Shadowed: true},
+	}
+}
+
 func (fakeSettings) Settings() Settings {
 	oldest := testMoment
 	checked := testMoment
@@ -456,7 +463,7 @@ func (fakePrefs) SetRailAssign(string, int) error                   { return nil
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
 func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
-func (fakePrefs) SetRailHidden(string, bool) error                  { return nil }
+func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
 func (fakePrefs) SetColumnOrder(string, string, int) error          { return nil }
@@ -468,7 +475,6 @@ func (fakePrefs) ResetColumns(string, string) error                 { return nil
 func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
 func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
 func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
-func (fakePrefs) SetColumnScope(string, string, bool) error         { return nil }
 func (fakePrefs) ExportColumns() ([]byte, error) {
 	return []byte(`{"format":"kubetower.columns/v1","kinds":{"deployments":{"hidden":["Image"]}}}`), nil
 }

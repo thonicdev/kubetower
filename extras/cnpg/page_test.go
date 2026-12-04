@@ -41,7 +41,16 @@ func pageOf(t *testing.T, db *fakeDB, path, body string) Rows {
 	return decode[Rows](t, rec)
 }
 
-func lastAsked(db *fakeDB) string { return db.asked[len(db.asked)-1] }
+// lastAsked is the last statement asked but the foreign-code read that
+// follows every page.
+func lastAsked(db *fakeDB) string {
+	for i := len(db.asked) - 1; i > 0; i-- {
+		if !strings.HasPrefix(db.asked[i], sqlForeign) {
+			return db.asked[i]
+		}
+	}
+	return db.asked[0]
+}
 
 func TestPagesFollowThePrimaryKey(t *testing.T) {
 	db := &fakeDB{answers: answers{

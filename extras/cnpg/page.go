@@ -47,8 +47,8 @@ const (
 	// maxCursor bounds a cursor, in its encoded form: a key too long to send
 	// back ends the paging rather than growing a request without bound.
 	maxCursor = 8 << 10
-	// maxAsk bounds a request's body: a cursor, the filters, or a statement.
-	maxAsk = maxStatement + maxCursor + 1<<10
+	// maxAsk bounds a request's body: a cursor and the filters.
+	maxAsk = maxCursor + 16<<10
 	// maxIdentifier is Postgres' NAMEDATALEN - 1.
 	maxIdentifier = 63
 )
@@ -60,8 +60,6 @@ type sqlAsk struct {
 	// filters and sort narrow and order a table's rows (filter.go).
 	filters []filterAsk
 	sort    sortAsk
-	// statement is the free read of the SQL route (statement.go).
-	statement string
 }
 
 // readAsk reads the database (`?db=` on a GET, the body on a POST) and the
@@ -70,11 +68,10 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	var ask sqlAsk
 	if r.Method == http.MethodPost {
 		var body struct {
-			Database  string      `json:"database"`
-			Cursor    string      `json:"cursor"`
-			Filters   []filterAsk `json:"filters"`
-			Sort      sortAsk     `json:"sort"`
-			Statement string      `json:"sql"`
+			Database string      `json:"database"`
+			Cursor   string      `json:"cursor"`
+			Filters  []filterAsk `json:"filters"`
+			Sort     sortAsk     `json:"sort"`
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, maxAsk+1))
 		switch {
@@ -86,7 +83,7 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 			return ask, errors.New("the request's body is not the JSON this console sends")
 		}
 		ask.database, ask.cursor = body.Database, body.Cursor
-		ask.filters, ask.sort, ask.statement = body.Filters, body.Sort, body.Statement
+		ask.filters, ask.sort = body.Filters, body.Sort
 	} else {
 		ask.database = r.URL.Query().Get("db")
 	}
@@ -98,9 +95,6 @@ func readAsk(r *http.Request) (sqlAsk, error) {
 	}
 	if err := checkNarrowing(ask.filters, ask.sort); err != nil {
 		return ask, err
-	}
-	if len(ask.statement) > maxStatement || !utf8.ValidString(ask.statement) || strings.ContainsRune(ask.statement, 0) {
-		return ask, errors.New("the statement is longer than this console sends")
 	}
 	return ask, nil
 }
@@ -174,14 +168,8 @@ func pagedBy(relkind string, keyColumns int) string {
 }
 
 func (x CNPG) rows(h extension.Host) http.Handler {
-	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
+	return x.contentRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
 		schema, table := ask.schema, ask.table
-		// Postgres cuts a name at 63 bytes: a longer one names nothing, and
-		// is refused before it can weigh on the answer.
-		if len(schema) > maxIdentifier || len(table) > maxIdentifier ||
-			!utf8.ValidString(schema) || !utf8.ValidString(table) || strings.ContainsRune(schema+table, 0) {
-			return nil, &sqlProblem{http.StatusBadRequest, CodeBadRequest, "The address does not name a table."}
-		}
 		oid, relkind := "", ""
 		if err := s.q.query(ctx, sqlTableOID, []string{schema, table}, func(_ []column, row [][]byte) error {
 			oid, relkind = text(row, 0), text(row, 1)
@@ -191,6 +179,13 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 		if oid == "" {
 			return nil, &sqlProblem{http.StatusNotFound, CodeNoSuchTable, "There is no table " + schema + "." + table + " the cluster's user may read."}
+		}
+		// Read as the owner, another role's relation or code would run with
+		// the owner's rights: such a table's rows are not read.
+		if n, err := foreignObjects(ctx, s); err != nil {
+			return nil, err
+		} else if n > 0 {
+			return nil, errForeign
 		}
 		var keys []keyColumn
 		if err := s.q.query(ctx, sqlPrimaryKey, []string{oid}, func(_ []column, row [][]byte) error {
@@ -218,15 +213,18 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 
 		out := Rows{Schema: schema, Table: table, Columns: []Column{}, Rows: [][]Cell{}, Verified: s.verified, Key: key, Start: cursor.Start}
-		if out.Superuser, err = superuser(ctx, s); err != nil {
-			return nil, err
-		}
 		var binary []bool
 		var exprs []string
 		types := map[string]string{}
 		if err := s.q.query(ctx, sqlColumns, []string{oid}, func(_ []column, row [][]byte) error {
 			out.ColumnsTotal++
-			types[text(row, 0)] = text(row, 1)
+			// A filter's value is cast to the column's type without its
+			// modifier: `varchar(3)` or `numeric(5,2)` would cut or round
+			// the value before it is compared.
+			types[text(row, 0)] = text(row, 3)
+			if types[text(row, 0)] == "" {
+				types[text(row, 0)] = text(row, 1)
+			}
 			if len(out.Columns) == MaxColumns {
 				return nil
 			}

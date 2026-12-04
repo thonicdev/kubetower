@@ -636,7 +636,7 @@ paths:
         a log read that is not a follow. A terminal window on this machine
         already open, or opening as the disconnect lands, is the person's own
         shell and keeps working. The entry then reads `unreachable` with
-        `cluster_disconnected`. In memory only: a restart connects it again.
+        `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect.
         The kubeconfig is not touched. **Local profile only**: under the server
         profile it would cut every person's connection, so the route is not
         registered there and answers 404.
@@ -663,8 +663,9 @@ paths:
         client and answer held for this cluster is dropped, and the probe asks
         it now, as `probeCluster` does - so it is as slow as a probe of a
         cluster that is down. Not a retry of the old connection. On a cluster
-        that was not disconnected it is `reconnectCluster`. Local profile only,
-        as `disconnectCluster`.
+        that was not disconnected it is `reconnectCluster`. It clears the
+        cluster's removed mark (`setRailHide`), so the next start asks it.
+        Local profile only, as `disconnectCluster`.
       parameters:
         - $ref: '#/components/parameters/Cluster'
         - $ref: '#/components/parameters/RequestMarker'
@@ -1039,6 +1040,28 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+
+  /api/kubeconfig/contexts:
+    get:
+      operationId: listKubeconfigContexts
+      tags: [clusters]
+      summary: Every context of every kubeconfig file, file by file.
+      description: >-
+        Settings › General's list. Every context each file declares, as read at
+        startup - the list the clusters were built from - in precedence order:
+        the entry in force first, then each entry an earlier file shadows
+        (`shadowed`), discarded whole by the merge. Its state and its place on
+        the rail are `listClusters`' and the rail preferences', joined by the
+        client on `name`. Nothing here writes a kubeconfig. **Local profile
+        only**: under the server profile the files are not a person's own, so
+        the route is not registered there and answers 404.
+      responses:
+        '200':
+          description: The contexts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KubeconfigContextListEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
 
   /api/settings/nodeshell:
     put:
@@ -2933,35 +2956,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
-  /api/preferences/columns/scope:
-    post:
-      operationId: setColumnScope
-      tags: [preferences]
-      summary: Give one cluster its own column layout of a kind, or take it away.
-      description: >-
-        With `own: true` the cluster gets a copy of the shared layout of the kind,
-        and from then on every column write made on that cluster (one naming it in
-        `cluster`) changes that copy only. With `own: false` the copy is dropped and
-        the cluster reads the shared layout again; a reset of everything made on
-        that cluster does the same. Asking for what already holds changes nothing.
-        A cluster this console does not serve is a 400.
-      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ColumnScopeWrite' }
-      responses:
-        '204': { description: Written. }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '500': { $ref: '#/components/responses/NotSaved' }
-
   /api/preferences/columns/export:
     get:
       operationId: exportColumns
       tags: [preferences]
-      summary: Every column layout, shared and per cluster, as a file to save.
+      summary: Every column layout, one for every cluster, as a file to save.
       description: >-
         The file `importColumns` reads back (`format: kubetower.columns/v1`). It
         holds headings, orders, widths, what is hidden and the custom columns'
@@ -2980,8 +2979,9 @@ paths:
       tags: [preferences]
       summary: Read a column file, say what it changes, and with apply write it.
       description: >-
-        Each layout the file holds replaces the one kept for that kind (and
-        cluster); layouts it does not name are kept. Without `apply` nothing is
+        Each layout the file holds replaces the one kept for that kind; layouts
+        it does not name are kept. An earlier export's per-cluster layouts are
+        folded: a kind's shared layout wins, else the first cluster's by name. Without `apply` nothing is
         written and the answer is what would change, so a page can show it first.
         A file that is not an export - not JSON, another format, an unknown field,
         a kind the console keeps no columns for, a custom column a column write
@@ -4342,6 +4342,41 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/Cluster' }
+
+    KubeconfigContextListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ListArms'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/KubeconfigContext' }
+
+    KubeconfigContext:
+      type: object
+      description: One context as one kubeconfig file declares it.
+      required: [name, file]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        file: { type: string, description: The file this entry is in. }
+        cluster: { type: string, description: The cluster entry the context names. }
+        user: { type: string, description: The user entry the context names. }
+        server:
+          type: string
+          description: >-
+            Host and port of the cluster entry in force; for a shadowed entry,
+            its own file's. Absent when no file declares the cluster.
+        current: { type: boolean, description: The merged current-context. }
+        unreadable:
+          type: boolean
+          description: >-
+            A file that could not be read, as a row with an empty name. The
+            reason is not sent: a parse error may quote the file.
+        shadowed:
+          type: boolean
+          description: An earlier file declares the same context, so this entry is discarded whole.
 
     ClusterListEnvelope:
       allOf:
@@ -9163,15 +9198,6 @@ components:
               type: object
               description: Keyed by kind.
               additionalProperties: { $ref: '#/components/schemas/KindColumns' }
-            clusters:
-              type: object
-              description: >-
-                Each cluster's own layouts (`setColumnScope`), by context name then
-                kind. On that cluster a layout here stands in for the one under
-                `kinds`. Absent where no cluster keeps one.
-              additionalProperties:
-                type: object
-                additionalProperties: { $ref: '#/components/schemas/KindColumns' }
 
     KindColumns:
       description: One kind's stored layout, as the preferences read answers it.
@@ -9270,6 +9296,13 @@ components:
       required: [cluster]
       properties:
         cluster: { type: string, maxLength: 253 }
+        removed:
+          type: boolean
+          description: >-
+            On a hide, marks the cluster removed: the rail's Remove, which
+            also disconnects it. A removed cluster stays disconnected across a
+            restart until it is revealed or connected. Ignored on a reveal,
+            which clears the mark.
 
     RailNameplateWrite:
       type: object
@@ -9325,10 +9358,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         column: { type: string, maxLength: 512 }
         width:
           type: [integer, "null"]
@@ -9361,10 +9394,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         column: { type: string, maxLength: 512 }
         target: { type: string, maxLength: 512 }
         edge: { type: string, enum: [before, after], default: before }
@@ -9379,10 +9412,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         column: { type: string, maxLength: 512 }
         visible: { type: boolean }
 
@@ -9395,10 +9428,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         field:
           type: string
           maxLength: 512
@@ -9417,10 +9450,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         column:
           type: string
           maxLength: 512
@@ -9435,25 +9468,16 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         column: { type: string, maxLength: 512 }
         label:
           type: string
           maxLength: 64
           description: The heading; empty is the column's own again.
 
-
-    ColumnScopeWrite:
-      type: object
-      additionalProperties: false
-      required: [kind, cluster, own]
-      properties:
-        kind: { type: string, maxLength: 128 }
-        cluster: { type: string, maxLength: 253 }
-        own: { type: boolean }
 
     ColumnImportWrite:
       type: object
@@ -9474,9 +9498,6 @@ components:
       required: [kind, what]
       properties:
         kind: { type: string }
-        cluster:
-          type: string
-          description: Set for a cluster's own layout; absent for the shared one.
         what:
           type: string
           description: >-
@@ -9537,10 +9558,10 @@ components:
         cluster:
           type: string
           maxLength: 253
+          deprecated: true
           description: >-
-            The cluster the list is on. Where that cluster keeps its own layout
-            of the kind (`setColumnScope`), the write goes to it; otherwise to the
-            layout every cluster shares.
+            Ignored: one layout for every cluster. Still accepted for one
+            release, so a page left open across an update keeps writing.
         scope:
           type: string
           enum: [all, widths, order, hidden]

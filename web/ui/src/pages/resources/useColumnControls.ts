@@ -8,7 +8,6 @@ import {
   removeColumnField,
   resetColumns,
   setColumnLabel,
-  setColumnScope,
   setColumnBeside,
   setColumnDensity,
   setColumnShow,
@@ -61,17 +60,13 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
   // One column, one request. The schema refuses a second field and so does this.
   const show = useMutation({
     mutationFn: ({ column, visible }: { column: string; visible: boolean }) =>
-      setColumnShow(kind ?? '', column, visible, cluster),
+      setColumnShow(kind ?? '', column, visible),
     onSuccess: invalidate,
   });
 
   const reset = useMutation({
-    mutationFn: () => resetColumns(kind ?? '', cluster),
-    onSuccess: () => {
-      invalidate();
-      // A cluster's own layout reset whole is taken away (#283).
-      void client.invalidateQueries({ queryKey: queryKeys.preferences });
-    },
+    mutationFn: () => resetColumns(kind ?? ''),
+    onSuccess: invalidate,
   });
 
   /*
@@ -118,7 +113,7 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
   */
   const resize = useMutation({
     mutationFn: (sizes: readonly { key: string; width: number | null }[]) =>
-      writeInOrder(sizes.map((each) => () => setColumnSize(kind ?? '', each.key, each.width, cluster))),
+      writeInOrder(sizes.map((each) => () => setColumnSize(kind ?? '', each.key, each.width))),
     onSuccess: invalidate,
     onError: (error) => {
       if (error instanceof ApiError && error.isNotSaved) invalidate();
@@ -134,7 +129,7 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
       column: string;
       target: string;
       edge: 'before' | 'after';
-    }) => setColumnBeside(kind ?? '', column, target, edge, cluster),
+    }) => setColumnBeside(kind ?? '', column, target, edge),
     onSuccess: invalidate,
   });
 
@@ -221,15 +216,15 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
     invalidate();
   };
   const addField = useMutation({
-    mutationFn: ({ field, label }: { field: string; label: string }) => addColumnField(kind ?? '', field, label, cluster),
+    mutationFn: ({ field, label }: { field: string; label: string }) => addColumnField(kind ?? '', field, label),
     onSuccess: fieldsChanged,
   });
   const removeField = useMutation({
-    mutationFn: (column: string) => removeColumnField(kind ?? '', column, cluster),
+    mutationFn: (column: string) => removeColumnField(kind ?? '', column),
     onSuccess: fieldsChanged,
   });
   const rename = useMutation({
-    mutationFn: ({ column, label }: { column: string; label: string }) => setColumnLabel(kind ?? '', column, label, cluster),
+    mutationFn: ({ column, label }: { column: string; label: string }) => setColumnLabel(kind ?? '', column, label),
     onSuccess: invalidate,
   });
 
@@ -260,33 +255,10 @@ export function useColumnControls<P extends ArrangedColumns = ListPage>(
     rememberLabel(kind, column, label, sent?.original ?? sent?.label);
   };
 
-  /*
-    Whether this cluster keeps its own layout of the kind (#283), and the switch
-    that gives it one - a copy of the shared layout - or takes it away. Only
-    where the console keeps preferences and the list is on a cluster: in the
-    browser's own memory there is one machine and no shared layout to set apart.
-  */
-  const scopes = keeps && cluster !== undefined && cluster !== '' && kind !== undefined;
-  const own = scopes && preferences.data?.columns.clusters?.[cluster]?.[kind] !== undefined;
-  const scope = useMutation({
-    mutationFn: (want: boolean) => setColumnScope(kind ?? '', cluster ?? '', want),
-    onSuccess: () => {
-      invalidate();
-      void client.invalidateQueries({ queryKey: queryKeys.preferences });
-    },
-  });
-  const onScope = scopes
-    ? (want: boolean): void => {
-        if (!scope.isPending) scope.mutate(want);
-      }
-    : undefined;
-
   return {
     arranged,
     shown,
     compact,
-    own,
-    onScope,
     onShow,
     onReset,
     onDensity,

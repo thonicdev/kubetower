@@ -332,7 +332,7 @@ for (const width of [1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/?scene=console-pods-open');
     await page.locator('#drawer:not([hidden])').waitFor();
-    await page.getByRole('button', { name: 'More table options' }).waitFor();
+    await page.getByRole('button', { name: 'Compact rows' }).waitFor();
 
     const at = await page.evaluate(() => {
       const drawer = document.getElementById('drawer');

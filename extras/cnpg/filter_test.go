@@ -2,23 +2,21 @@ package cnpg
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/thonicdev/kubetower/extension"
 )
 
-// The table window's reads: filters and a sort on a table's rows, and one
-// read-only statement the person writes.
+// The table window's reads: filters and a sort on a table's rows, read as
+// the database's owner only.
 
 func ordersDB() *fakeDB {
 	return &fakeDB{answers: map[string]func([]string, func([]column, [][]byte) error) error{
-		sqlSuperuser:  rowsOf([]string{"false"}),
+		sqlTrust:      rowsOf([]string{"true", "app", "false"}),
 		sqlTableOID:   rowsOf([]string{"16384", "r"}),
 		sqlPrimaryKey: rowsOf([]string{"id", "bigint"}),
 		sqlColumns:    rowsOf([]string{"id", "bigint", "false"}, []string{"title", "text", "false"}, []string{"at", "timestamp with time zone", "false"}),
@@ -61,6 +59,27 @@ func TestEachFilterIsABoundParameterOnACatalogColumn(t *testing.T) {
 				t.Errorf("answer %s", body)
 			}
 		})
+	}
+}
+
+// A filter's value is cast to the column's type without its modifier, so
+// `abcdef` is not cut to `abc` before it is compared with a varchar(3).
+func TestAFilterIsCastToTheTypeWithoutItsModifier(t *testing.T) {
+	db := ordersDB()
+	db.answers[sqlColumns] = rowsOf([]string{"id", "bigint", "false", "bigint"}, []string{"code", "character varying(3)", "false", "character varying"},
+		[]string{"price", "numeric(5,2)", "false", "numeric"})
+	for column, cast := range map[string]string{"code": "$1::character varying", "price": "$1::numeric"} {
+		_, code, body := narrow(t, db, `{"filters":[{"column":"`+column+`","op":"eq","value":"abcdef"}]}`)
+		if code != http.StatusOK {
+			t.Fatalf("answered %d %s", code, body)
+		}
+		if got := lastAsked(db); !strings.Contains(got, `"public"."orders"."`+column+`" = `+cast+" ") {
+			t.Errorf("%s: statement %q, want a cast to %s", column, got, cast)
+		}
+	}
+	// The column still reads with its modifier.
+	if _, _, body := narrow(t, db, `{}`); !strings.Contains(body, `"type":"character varying(3)"`) {
+		t.Errorf("answer %s", body)
 	}
 }
 
@@ -140,136 +159,74 @@ func TestAValueThatIsNotTheColumnsTypeIsABadFilter(t *testing.T) {
 	}
 }
 
-// The statement route.
-
-func TestOnlyAReadIsRun(t *testing.T) {
-	for _, ok := range []string{
-		"select 1", " -- a note\n SELECT 1", "-- a note\rSELECT 1", "/* a /* nested */ note */ with x as (select 1) select * from x",
-		"(select 1)", "EXPLAIN select 1", "show server_version", "TABLE orders", "VALUES (1)", "select 'pg_' || 'x'",
+// A credential that is not the owner's, or holds more than the owner's
+// rights, reads no database content: tables or rows. Refused
+// before any of it is asked.
+func TestOnlyTheOwnersCredentialReadsContent(t *testing.T) {
+	for _, trust := range []struct {
+		row  []string
+		code string
+	}{
+		{[]string{"true", "app", "true"}, CodeSuperuser},
+		{[]string{"false", "owner", "false"}, CodeNotOwner},
+		{[]string{"false", "owner", "true"}, CodeSuperuser},
 	} {
-		if msg := checkStatement(ok); msg != "" {
-			t.Errorf("%q refused: %s", ok, msg)
+		for _, c := range []struct{ path, body string }{
+			{"/x/kind/cnpg/clusters/db/pg/tables", ""},
+			{"/x/kind/cnpg/clusters/db/pg/tables/public/orders", `{}`},
+		} {
+			db := ordersDB()
+			db.answers[sqlTrust] = rowsOf(trust.row)
+			var rec *httptest.ResponseRecorder
+			if c.body == "" {
+				rec = serveWith(t, withDB(db, nil), sqlHost(), c.path)
+			} else {
+				rec = servePage(t, withDB(db, nil), sqlHost(), c.path, c.body)
+			}
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), trust.code) {
+				t.Errorf("%v %s: answered %d %s", trust.row, c.path, rec.Code, rec.Body.String())
+			}
+			if len(db.asked) != 1 || !strings.HasPrefix(db.asked[0], sqlTrust) || !db.closed {
+				t.Errorf("%v %s: asked %q, closed %v", trust.row, c.path, db.asked, db.closed)
+			}
 		}
 	}
-	for _, refused := range []string{
-		"", "-- only a note", "insert into t values (1)", "update t set a = 1", "delete from t", "commit", "rollback",
-		"begin", "set transaction read write", "set default_transaction_read_only = off", "do $$ begin end $$",
-		"copy t to stdout", "call p()", "vacuum t", "lock t", "listen x", "notify x", "prepare p as select 1",
-		"select pg_terminate_backend(1)", "SELECT PG_CANCEL_BACKEND(1)", "select * from pg_authid", "select * from pg_shadow",
-		`select "pg_sleep"(10)`, "select dblink('host=x', 'select 1')", "select pg_read_file('/etc/passwd')",
-		"select set_config('default_transaction_read_only', 'off', true)", "select pg_advisory_lock(1)",
-		"select nextval('s')", `select U&"\0070g_sleep"(1)`, "select * from pg_ls_dir('.')", "select lo_import('/x')",
-		"select 1 /* pg_terminate_backend */",
-	} {
-		if checkStatement(refused) == "" {
-			t.Errorf("%q was not refused", refused)
-		}
-	}
 }
 
-func statementDB() *fakeDB {
-	return &fakeDB{
-		answers: map[string]func([]string, func([]column, [][]byte) error) error{
-			sqlSuperuser: rowsOf([]string{"false"}),
-			sqlReadOnly:  rowsOf([]string{"on"}),
-			sqlTypeName:  rowsOf([]string{"20", "bigint"}, []string{"25", "text"}),
-		},
-		result: &fakeResult{cols: []column{{"id", 20}, {"title", 25}}, rows: [][]string{{"1", "a"}, {"2", "\x00null"}}, tag: "SELECT 2"},
-	}
-}
-
-func runSQL(t *testing.T, h *fakeHost, db *fakeDB, statement string) (int, string) {
-	t.Helper()
-	body, _ := json.Marshal(map[string]string{"database": "notes", "sql": statement})
-	rec := servePage(t, withDB(db, nil), h, "/x/kind/cnpg/clusters/db/pg/sql", string(body))
-	return rec.Code, rec.Body.String()
-}
-
-func TestAStatementRunsAfterASnapshotAndIsCheckedReadOnly(t *testing.T) {
-	db := statementDB()
-	code, body := runSQL(t, sqlHost(), db, "select id, title from orders")
-	if code != http.StatusOK {
-		t.Fatalf("answered %d %s", code, body)
-	}
-	var got Result
-	if err := json.Unmarshal([]byte(body), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Command != "SELECT 2" || len(got.Rows) != 2 || !got.Rows[1][1].Null || got.Columns[0] != (Column{Name: "id", Type: "bigint"}) ||
-		got.Columns[1].Type != "text" || got.Role != "app" || got.Database != "notes" || got.Superuser {
-		t.Fatalf("result %+v", got)
-	}
-	order := []string{sqlSuperuser, sqlSnapshot, "RUN select id, title from orders", sqlReadOnly, sqlTypeName}
-	at := 0
-	for _, q := range db.asked {
-		if at < len(order) && strings.HasPrefix(q, order[at]) {
-			at++
-		}
-	}
-	if at != len(order) {
-		t.Fatalf("asked %q, want in order %q", db.asked, order)
-	}
-	if !db.closed {
-		t.Error("the connection was left open")
-	}
-}
-
-func TestAStatementThatLeftItsTransactionWritableIsNotShown(t *testing.T) {
-	db := statementDB()
-	db.answers[sqlReadOnly] = rowsOf([]string{"off"})
-	code, body := runSQL(t, sqlHost(), db, "select 1")
-	if code != http.StatusConflict || !strings.Contains(body, CodeNotARead) || strings.Contains(body, `"rows"`) {
-		t.Fatalf("answered %d %s", code, body)
-	}
-}
-
-func TestPostgresRefusalIsItsOwnWord(t *testing.T) {
-	db := statementDB()
-	db.result = &fakeResult{err: &pgconn.PgError{Code: "25006", Message: "cannot execute INSERT in a read-only transaction", Position: 3}}
-	code, body := runSQL(t, sqlHost(), db, "with x as (insert into t values (1) returning 1) select * from x")
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, CodeStatementFailed) || !strings.Contains(body, "read-only transaction (at character 3)") {
-		t.Fatalf("answered %d %s", code, body)
-	}
-}
-
-func TestAResultIsCappedAtItsRows(t *testing.T) {
-	db := statementDB()
-	rows := make([][]string, MaxResultRows+5)
-	for i := range rows {
-		rows[i] = []string{fmt.Sprint(i), "x"}
-	}
-	db.result.rows = rows
-	code, body := runSQL(t, sqlHost(), db, "select * from big")
-	var got Result
-	_ = json.Unmarshal([]byte(body), &got)
-	if code != http.StatusOK || len(got.Rows) != MaxResultRows || !got.More {
-		t.Fatalf("answered %d, %d rows, more %v", code, len(got.Rows), got.More)
-	}
-}
-
-func TestARefusedStatementOpensNothing(t *testing.T) {
-	h := sqlHost()
-	code, body := runSQL(t, h, statementDB(), "select pg_terminate_backend(42)")
-	if code != http.StatusBadRequest || !strings.Contains(body, CodeNotARead) || len(h.forwarded) != 0 || len(h.revealed) != 0 {
-		t.Fatalf("answered %d %s, forwarded %v, revealed %v", code, body, h.forwarded, h.revealed)
-	}
-}
-
-func TestAReadOnlyClusterRefusesBeforeAnySecret(t *testing.T) {
-	h := sqlHost()
-	h.forwardErr = fmt.Errorf("%w: prod is marked read-only", extension.ErrReadOnly)
-	db := statementDB()
-	code, body := runSQL(t, h, db, "select 1")
-	if code != http.StatusForbidden || !strings.Contains(body, CodeReadOnly) || len(h.revealed) != 0 || len(db.asked) != 0 {
-		t.Fatalf("answered %d %s, revealed %v, asked %v", code, body, h.revealed, db.asked)
-	}
-}
-
-func TestARowsAnswerSaysWhenItsRoleIsASuperuser(t *testing.T) {
+// A database where another role owns any object: no column or row is read.
+// The count it is refused on is the catalogue's, so the fake answers it.
+func TestADatabaseWithAnotherRolesObjectsIsNotRead(t *testing.T) {
 	db := ordersDB()
-	db.answers[sqlSuperuser] = rowsOf([]string{"true"})
+	db.answers[sqlForeign] = rowsOf([]string{"1"})
 	_, code, body := narrow(t, db, `{}`)
-	if code != http.StatusOK || !strings.Contains(body, `"superuser":true`) {
-		t.Fatalf("answered %d %s", code, body)
+	if code != http.StatusForbidden || !strings.Contains(body, CodeForeign) {
+		t.Errorf("answered %d %s", code, body)
+	}
+	for _, q := range db.asked {
+		if strings.HasPrefix(q, sqlColumns) || strings.Contains(q, "LIMIT") {
+			t.Errorf("%q was asked", q)
+		}
+	}
+	db = ordersDB()
+	db.answers[sqlForeign] = rowsOf([]string{"0"})
+	if _, code, body := narrow(t, db, `{}`); code != http.StatusOK {
+		t.Errorf("none: answered %d %s", code, body)
+	}
+}
+
+// A table whose name holds a character that draws nothing, or passes for
+// another, is not opened: nothing is asked.
+func TestATableNamedWithAnInvisibleCharacterIsNotOpened(t *testing.T) {
+	for _, name := range []string{"ord\u200bers", "\u0301orders", "orders\u00a0", "ord\u2066ers", "\u3164"} {
+		db := ordersDB()
+		rec := servePage(t, withDB(db, nil), sqlHost(), "/x/kind/cnpg/clusters/db/pg/tables/public/"+url.PathEscape(name), `{}`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), CodeInvisible) || len(db.asked) != 0 {
+			t.Errorf("%q: answered %d %s, asked %q", name, rec.Code, rec.Body.String(), db.asked)
+		}
+	}
+	for _, name := range []string{"orders", "commandes_été", "заказы", "注文"} {
+		if invisible(name) {
+			t.Errorf("%q is invisible", name)
+		}
 	}
 }

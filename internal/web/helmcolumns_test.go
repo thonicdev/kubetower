@@ -91,9 +91,8 @@ func TestHelmIsNotAResourceKind(t *testing.T) {
 	}
 }
 
-// On a cluster that keeps its own layout of the Helm list, that layout is the
-// one the list answers with, and the shared layout is left as it was (#283).
-func TestTheHelmListDrawsTheClustersOwnLayout(t *testing.T) {
+// The Helm list answers with the one layout of its columns.
+func TestTheHelmListDrawsTheSharedLayout(t *testing.T) {
 	server := helmPageFixture(t, helmRevisionSecret(t, 1, "deployed", "Install complete", "", nil))
 	reads, prefs := apiReads{server}, apiPrefs{server}
 	reading, fail := reads.HelmReleases(context.Background(), "prod", nil)
@@ -106,11 +105,7 @@ func TestTheHelmListDrawsTheClustersOwnLayout(t *testing.T) {
 			description = column
 		}
 	}
-	if err := prefs.SetColumnScope(helmKind, "prod", true); err != nil {
-		t.Fatal(err)
-	}
-	on := "prod"
-	if err := prefs.SetColumnVisible(api.ScopedKind(helmKind, &on), description.Key, false); err != nil {
+	if err := prefs.SetColumnVisible(helmKind, description.Key, false); err != nil {
 		t.Fatal(err)
 	}
 	after, fail := reads.HelmReleases(context.Background(), "prod", nil)
@@ -119,10 +114,7 @@ func TestTheHelmListDrawsTheClustersOwnLayout(t *testing.T) {
 	}
 	for _, column := range after.Columns {
 		if column.Label == "Description" && column.Visible {
-			t.Fatal("the cluster's own layout hides Description and the Helm list draws it")
+			t.Fatal("the layout hides Description and the Helm list draws it")
 		}
-	}
-	if len(server.columns.Kinds()) != 0 {
-		t.Fatalf("the shared layout changed: %v", server.columns.Kinds())
 	}
 }

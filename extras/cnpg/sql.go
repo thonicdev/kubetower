@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -81,12 +82,11 @@ type Tables struct {
 	// Databases are the databases the user may connect to and those the
 	// cluster's Database resources declare, the one read among them.
 	Databases []string `json:"databases"`
-	// Role is the user the database was read as; Superuser whether it is one.
-	Role      string   `json:"role"`
-	Superuser bool     `json:"superuser,omitempty"`
-	Verified  bool     `json:"verified"`
-	Schemas   []string `json:"schemas"`
-	Tables    []Table  `json:"tables"`
+	// Role is the user the database was read as, never a superuser.
+	Role     string   `json:"role"`
+	Verified bool     `json:"verified"`
+	Schemas  []string `json:"schemas"`
+	Tables   []Table  `json:"tables"`
 	// Unreadable counts the tables, views and materialized views the role
 	// may not select from: they exist, and are not listed.
 	Unreadable int64 `json:"unreadable"`
@@ -131,8 +131,6 @@ type Rows struct {
 	// Filtered is true when filters or a sort narrowed the read: its pages
 	// then follow an offset.
 	Filtered bool `json:"filtered,omitempty"`
-	// Superuser is whether the role read as is one.
-	Superuser bool `json:"superuser,omitempty"`
 }
 
 // Column is one column: its name and its type as Postgres spells it.
@@ -155,16 +153,20 @@ type Cell struct {
 }
 
 const (
-	sqlVersion     = `SELECT current_setting('server_version'), pg_postmaster_start_time()::text, current_setting('max_connections')::bigint, (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')`
-	sqlTotals      = `SELECT coalesce(sum(blks_hit), 0), coalesce(sum(blks_read), 0), coalesce(sum(xact_commit), 0), coalesce(sum(xact_rollback), 0), coalesce(sum(deadlocks), 0) FROM pg_stat_database`
-	sqlDatabases   = `SELECT datname, pg_database_size(oid) FROM pg_database WHERE datallowconn AND has_database_privilege(oid, 'CONNECT') ORDER BY 2 DESC, 1 LIMIT 50`
-	sqlReplicas    = `SELECT coalesce(application_name, ''), coalesce(state, ''), CASE WHEN replay_lsn IS NULL THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint END FROM pg_stat_replication ORDER BY 1 LIMIT 20`
-	sqlSchemas     = `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY 1 LIMIT 200`
-	sqlTables      = `SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid, 'SELECT') ORDER BY 1, 2 LIMIT 1001`
-	sqlSuperuser   = `SELECT rolsuper::text FROM pg_roles WHERE rolname = current_user`
+	sqlVersion   = `SELECT current_setting('server_version'), pg_postmaster_start_time()::text, current_setting('max_connections')::bigint, (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend')`
+	sqlTotals    = `SELECT coalesce(sum(blks_hit), 0), coalesce(sum(blks_read), 0), coalesce(sum(xact_commit), 0), coalesce(sum(xact_rollback), 0), coalesce(sum(deadlocks), 0) FROM pg_stat_database`
+	sqlDatabases = `SELECT datname, pg_database_size(oid) FROM pg_database WHERE datallowconn AND has_database_privilege(oid, 'CONNECT') ORDER BY 2 DESC, 1 LIMIT 50`
+	sqlReplicas  = `SELECT coalesce(application_name, ''), coalesce(state, ''), CASE WHEN replay_lsn IS NULL THEN NULL ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint END FROM pg_stat_replication ORDER BY 1 LIMIT 20`
+	sqlSchemas   = `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY 1 LIMIT 200`
+	sqlTables    = `SELECT n.nspname, c.relname, c.relkind::text, c.reltuples::bigint, pg_total_relation_size(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid, 'SELECT') ORDER BY 1, 2 LIMIT 1001`
+	// sqlTrust: whether the role, as signed in and as current, owns the
+	// database read, who does, and whether either is, or is a member of, a
+	// superuser or a role that reaches the server's programs, files or other
+	// backends.
+	sqlTrust       = `SELECT (current_user = pg_get_userbyid(d.datdba) AND session_user = current_user)::text, pg_get_userbyid(d.datdba), EXISTS (SELECT 1 FROM pg_roles r WHERE (r.rolsuper OR r.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files', 'pg_signal_backend')) AND (pg_has_role(current_user, r.oid, 'MEMBER') OR pg_has_role(session_user, r.oid, 'MEMBER')))::text FROM pg_database d WHERE d.datname = current_database()`
 	sqlUnreadable  = `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' AND NOT has_table_privilege(c.oid, 'SELECT')`
 	sqlTableOID    = `SELECT c.oid::text, c.relkind::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(c.oid, 'SELECT')`
-	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
+	sqlColumns     = `SELECT attname, format_type(atttypid, atttypmod), (atttypid = 'bytea'::regtype)::text, format_type(atttypid, NULL) FROM pg_attribute WHERE attrelid = $1::oid AND attnum > 0 AND NOT attisdropped ORDER BY attnum`
 	sqlRowsPrefix  = `SELECT `
 	sqlRowsSuffix  = ` LIMIT 101`
 	sqlCellText    = `left((%s)::text, 513)`
@@ -223,7 +225,7 @@ func (x CNPG) stats(h extension.Host) http.Handler {
 }
 
 func (x CNPG) tables(h extension.Host) http.Handler {
-	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, _ sqlAsk) (any, error) {
+	return x.contentRoute(h, func(ctx context.Context, s *sqlSession, _ sqlAsk) (any, error) {
 		out := Tables{Database: s.database, Databases: []string{}, Role: s.role, Verified: s.verified, Schemas: []string{}, Tables: []Table{}, Complete: true}
 		seen := map[string]bool{}
 		err := s.q.query(ctx, sqlDatabases, nil, func(_ []column, row [][]byte) error {
@@ -269,19 +271,72 @@ func (x CNPG) tables(h extension.Host) http.Handler {
 		if err != nil {
 			return nil, err
 		}
-		out.Superuser, err = superuser(ctx, s)
-		return out, err
+		return out, nil
 	})
 }
 
-// superuser is whether the session's role is a superuser.
-func superuser(ctx context.Context, s *sqlSession) (bool, error) {
-	yes := false
-	err := s.q.query(ctx, sqlSuperuser, nil, func(_ []column, row [][]byte) error {
-		yes = text(row, 0) == "true"
+// CodeSuperuser: the database's credential is a superuser's, and a
+// database's content is never read as one.
+const CodeSuperuser = "superuser_refused"
+
+// CodeForeign: another role owns objects in the database, which read as
+// the owner would act with the owner's rights (owner.go).
+const CodeForeign = "foreign_code"
+
+// CodeInvisible: a schema or table name holds a character that draws
+// nothing or passes for another (owner.go, invisible).
+const CodeInvisible = "invisible_name"
+
+// CodeNotOwner: the credential's role is not the database's owner, and a
+// database's content is read as its owner only.
+const CodeNotOwner = "not_owner"
+
+// contentRoute is a route that reads a database's content - its tables, a
+// table's rows - as the database's owner, and as nothing more: a role that
+// is not the owner, or that is or belongs to a superuser or a role reaching
+// the server's programs, files or other backends, is refused before
+// anything is read. Reading may run code the database holds, with the
+// reader's rights (owner.go).
+func (x CNPG) contentRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
+	return x.sqlRoute(h, func(ctx context.Context, s *sqlSession, ask sqlAsk) (any, error) {
+		// Postgres cuts a name at 63 bytes: a longer one names nothing, and
+		// is refused before any statement.
+		if schema, table := ask.schema, ask.table; len(schema) > maxIdentifier || len(table) > maxIdentifier ||
+			!utf8.ValidString(schema) || !utf8.ValidString(table) || strings.ContainsRune(schema+table, 0) {
+			return nil, &sqlProblem{http.StatusBadRequest, CodeBadRequest, "The address does not name a table."}
+		}
+		if invisible(ask.schema) || invisible(ask.table) {
+			return nil, &sqlProblem{http.StatusBadRequest, CodeInvisible, "The table's name holds an invisible character: not opened."}
+		}
+		owner, dba, privileged, err := trust(ctx, s)
+		switch {
+		case err != nil:
+			return nil, err
+		case privileged:
+			return nil, &sqlProblem{http.StatusForbidden, CodeSuperuser, s.role + " is or belongs to a superuser or a server role: not read as it."}
+		case !owner:
+			return nil, &sqlProblem{http.StatusForbidden, CodeNotOwner, s.role + " does not own " + s.database + ownedBy(dba) + ": not read."}
+		}
+		return read(ctx, s, ask)
+	})
+}
+
+// trust reads whether the session's role owns its database, who does, and
+// whether it holds more than the owner's rights. A database it cannot read
+// answers "not the owner".
+func trust(ctx context.Context, s *sqlSession) (owner bool, dba string, privileged bool, err error) {
+	err = s.q.query(ctx, sqlTrust, nil, func(_ []column, row [][]byte) error {
+		owner, dba, privileged = text(row, 0) == "true", text(row, 1), text(row, 2) == "true"
 		return errEnough
 	})
-	return yes, err
+	return owner, dba, privileged, err
+}
+
+func ownedBy(dba string) string {
+	if dba == "" {
+		return ""
+	}
+	return " (" + dba + " does)"
 }
 
 // quoteIdent is an identifier as SQL quotes it: in double quotes, a double
@@ -319,24 +374,14 @@ type sqlProblem struct {
 
 func (p *sqlProblem) Error() string { return p.message }
 
-// askKey carries an ask a route already read, its body being spent.
-type askKey struct{}
-
-func withAsk(r *http.Request, ask sqlAsk) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), askKey{}, ask))
-}
-
 // sqlRoute opens the door, runs read, closes the door, and answers.
 func (x CNPG) sqlRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster, namespace, name := r.PathValue("cluster"), r.PathValue("namespace"), r.PathValue("name")
-		ask, carried := r.Context().Value(askKey{}).(sqlAsk)
-		if !carried {
-			var err error
-			if ask, err = readAsk(r); err != nil {
-				writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
-				return
-			}
+		ask, err := readAsk(r)
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
+			return
 		}
 		ask.schema, ask.table = r.PathValue("schema"), r.PathValue("table")
 		s, ok := x.openSQL(w, r, h, cluster, namespace, name, ask.database)

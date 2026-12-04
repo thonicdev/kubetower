@@ -108,7 +108,7 @@ export function ResourceList(): ReactNode {
 
   // The custom columns this kind has, sent on every read, and the extensions'
   // columns offered here, arranged by the server with its own (#232).
-  const custom = useCustomFields(kind, cluster);
+  const custom = useCustomFields(kind);
   const [picking, setPicking] = useState(false);
   const { query, answer, page, standingIn, answered, answersFilter, namespaced } = useListQuery(
     cluster,
@@ -159,7 +159,7 @@ export function ResourceList(): ReactNode {
      plan dialog, the act, the re-reads - and not a copy of it. */
   const rowAct = useObjectAct();
 
-  const { arranged, shown, compact, own, onScope, onShow, onReset, onDensity, onResize, onPlace, onAddField, onRemoveField, onRename } =
+  const { arranged, shown, compact, onShow, onReset, onDensity, onResize, onPlace, onAddField, onRemoveField, onRename } =
     useColumnControls(cluster, kind, page);
 
   const { droppedHere, dismissDropped } = useDroppedFilters(cluster, kind, page, standingIn, filters, contributed);
@@ -204,8 +204,6 @@ export function ResourceList(): ReactNode {
         compact={compact}
         onShow={onShow}
         onReset={onReset}
-        own={own}
-        onScope={onScope}
         onDensity={onDensity}
         contributed={contributed}
         onAddColumn={

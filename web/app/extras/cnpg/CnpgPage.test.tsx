@@ -434,14 +434,13 @@ describe('the Pods column', () => {
 
   it('draws a table in a page of its own, read as the address names it', async () => {
     const rows = {
-      schema: 'public', table: 'orders', verified: true, columnsTotal: 1, more: false, key: 'primary', start: 0, superuser: true,
+      schema: 'public', table: 'orders', verified: true, columnsTotal: 1, more: false, key: 'primary', start: 0,
       columns: [{ name: 'id', type: 'bigint', primary: true }], rows: [[{ text: '7' }]],
     };
     const asked = stub({ '/x/kind/cnpg/clusters/db/pg/tables/public/orders': { body: rows } });
     mount('/w/c/kind/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders');
     await waitFor(() => expect(document.querySelector('[data-table-page="public.orders"] tbody')?.textContent).toBe('7'));
     expect(asked).toContain('/x/kind/cnpg/clusters/db/pg/tables/public/orders');
-    expect(document.querySelector('[data-table-page] [data-superuser]')).not.toBeNull();
     expect(document.querySelector('[data-table-page] a')).toBeNull();
   });
 });

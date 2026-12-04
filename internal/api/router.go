@@ -172,6 +172,11 @@ func (a *API) routes() {
 
 	// Settings.
 	m.HandleFunc("GET /api/settings", a.getSettings)
+	// The kubeconfig's contexts, file by file: the local profile's only, where
+	// the files are the person's own.
+	if !a.deps.InCluster {
+		m.HandleFunc("GET /api/kubeconfig/contexts", a.listKubeconfigContexts)
+	}
 	// No settings write and no clear where the state directory is not the
 	// console's to keep: not persistent (Deps.StateEphemeral), or shared by
 	// several replicas (Deps.Replicated). And none under the server profile,
@@ -292,7 +297,6 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/preferences/columns/add", a.guard(a.addColumnField))
 		m.HandleFunc("POST /api/preferences/columns/remove", a.guard(a.removeColumnField))
 		m.HandleFunc("POST /api/preferences/columns/label", a.guard(a.setColumnLabel))
-		m.HandleFunc("POST /api/preferences/columns/scope", a.guard(a.setColumnScope))
 		m.HandleFunc("GET /api/preferences/columns/export", a.exportColumns)
 		m.HandleFunc("POST /api/preferences/columns/import", a.guard(a.importColumns))
 		// What's new (#80): the release whose highlights this desktop has seen.
