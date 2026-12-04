@@ -182,12 +182,10 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 		// Read as the owner, another role's relation or code would run with
 		// the owner's rights: such a table's rows are not read.
-		foreign, err := readForeign(ctx, s)
-		if err != nil {
+		if n, err := foreignObjects(ctx, s); err != nil {
 			return nil, err
-		}
-		if err := foreign.refuses(oid, schema+"."+table); err != nil {
-			return nil, err
+		} else if n > 0 {
+			return nil, errForeign
 		}
 		var keys []keyColumn
 		if err := s.q.query(ctx, sqlPrimaryKey, []string{oid}, func(_ []column, row [][]byte) error {
@@ -300,14 +298,6 @@ func (x CNPG) rows(h extension.Host) http.Handler {
 		}
 		if err != nil {
 			return nil, err
-		}
-		// Read again after: a function another role created while the rows
-		// were read refuses them. The catalogue is read at its latest, not
-		// at the transaction's snapshot.
-		if again, err := readForeign(ctx, s); err != nil {
-			return nil, err
-		} else if again.functions != foreign.functions || again.refuses(oid, schema+"."+table) != nil {
-			return nil, &sqlProblem{http.StatusConflict, CodeForeign, "Another role's code appeared during the read: not shown."}
 		}
 		if out.More {
 			next := pageCursor{Table: oid, Key: key, Start: cursor.Start + len(out.Rows)}

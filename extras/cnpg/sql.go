@@ -279,8 +279,8 @@ func (x CNPG) tables(h extension.Host) http.Handler {
 // database's content is never read as one.
 const CodeSuperuser = "superuser_refused"
 
-// CodeForeign: what was asked is another role's, or runs another role's
-// code, which read as the owner would run with the owner's rights.
+// CodeForeign: another role owns objects in the database, which read as
+// the owner would act with the owner's rights (owner.go).
 const CodeForeign = "foreign_code"
 
 // CodeInvisible: a schema or table name holds a character that draws

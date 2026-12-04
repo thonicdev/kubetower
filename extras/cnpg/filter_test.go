@@ -193,31 +193,24 @@ func TestOnlyTheOwnersCredentialReadsContent(t *testing.T) {
 	}
 }
 
-// Another role's table, or any table of a database where another role owns
-// a function: no rows are read.
-func TestAnotherRolesCodeIsNotReadAsTheOwner(t *testing.T) {
-	for _, reach := range [][][]string{
-		{{"x", "16384"}, {"f", "0"}},
-		{{"f", "1"}},
-	} {
-		db := ordersDB()
-		db.answers[sqlForeign] = rowsOf(reach...)
-		_, code, body := narrow(t, db, `{}`)
-		if code != http.StatusForbidden || !strings.Contains(body, CodeForeign) {
-			t.Errorf("%v: answered %d %s", reach, code, body)
-		}
-		for _, q := range db.asked {
-			if strings.HasPrefix(q, sqlColumns) || strings.Contains(q, "LIMIT") {
-				t.Errorf("%v: %q was asked", reach, q)
-			}
+// A database where another role owns any object: no column or row is read.
+// The count it is refused on is the catalogue's, so the fake answers it.
+func TestADatabaseWithAnotherRolesObjectsIsNotRead(t *testing.T) {
+	db := ordersDB()
+	db.answers[sqlForeign] = rowsOf([]string{"1"})
+	_, code, body := narrow(t, db, `{}`)
+	if code != http.StatusForbidden || !strings.Contains(body, CodeForeign) {
+		t.Errorf("answered %d %s", code, body)
+	}
+	for _, q := range db.asked {
+		if strings.HasPrefix(q, sqlColumns) || strings.Contains(q, "LIMIT") {
+			t.Errorf("%q was asked", q)
 		}
 	}
-	// Another table of that role's, and another role's code elsewhere, do
-	// not stop this one.
-	db := ordersDB()
-	db.answers[sqlForeign] = rowsOf([]string{"x", "16999"}, []string{"f", "0"})
+	db = ordersDB()
+	db.answers[sqlForeign] = rowsOf([]string{"0"})
 	if _, code, body := narrow(t, db, `{}`); code != http.StatusOK {
-		t.Errorf("answered %d %s", code, body)
+		t.Errorf("none: answered %d %s", code, body)
 	}
 }
 
@@ -235,24 +228,5 @@ func TestATableNamedWithAnInvisibleCharacterIsNotOpened(t *testing.T) {
 		if invisible(name) {
 			t.Errorf("%q is invisible", name)
 		}
-	}
-}
-
-// A function another role creates while the rows are read refuses them:
-// the foreign-code read after the rows differs from the one before.
-func TestAFunctionAppearingDuringTheReadRefusesTheRows(t *testing.T) {
-	db := ordersDB()
-	reads := 0
-	db.answers[sqlForeign] = func(_ []string, each func([]column, [][]byte) error) error {
-		reads++
-		n := "0"
-		if reads > 1 {
-			n = "1"
-		}
-		return each(nil, [][]byte{[]byte("f"), []byte(n)})
-	}
-	_, code, body := narrow(t, db, `{}`)
-	if code != http.StatusConflict || !strings.Contains(body, CodeForeign) || reads != 2 {
-		t.Errorf("answered %d %s after %d reads", code, body, reads)
 	}
 }
