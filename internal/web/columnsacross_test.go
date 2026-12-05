@@ -138,6 +138,8 @@ func TestEditingColumnsSendsTheClustersNothingButReads(t *testing.T) {
 		{"density", func() error { return prefs.SetColumnDensity("compact") }},
 		{"write on staging", func() error { return prefs.SetColumnVisible(onStaging, image, true) }},
 		{"place on staging", func() error { return prefs.SetColumnPlace(onStaging, image, ready, false) }},
+		// API coverage, not a gesture: the page sends no scope, so a reset of
+		// the widths or of the order alone comes only from a client of the API.
 		{"reset widths on staging", func() error { return prefs.ResetColumns(onStaging, "widths") }},
 		{"reset on staging", func() error { return prefs.ResetColumns(onStaging, "all") }},
 		{"reset order", func() error { return prefs.ResetColumns(onProd, "order") }},

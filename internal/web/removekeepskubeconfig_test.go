@@ -53,8 +53,9 @@ func hiddenIn(t *testing.T, server *Server, name string) bool {
 // and `POST /api/c/{cluster}/disconnect` reach SetRailHidden and Connection),
 // not the routes themselves. It holds Remove and Reveal only: Connect builds a
 // client, and client-go may write a refreshed token back to the kubeconfig
-// for a user whose credentials refresh themselves, which is client-go's and
-// is tested with Connect, not here.
+// for a user whose auth-provider refreshes itself (the manager hands it the
+// loading rules as ConfigAccess). Nothing tests that write-back, here or with
+// Connect.
 func TestRemovingAClusterLeavesTheKubeconfigByteIdentical(t *testing.T) {
 	dir := t.TempDir()
 	kubeconfig := filepath.Join(dir, "config")
