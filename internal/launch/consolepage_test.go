@@ -282,6 +282,30 @@ func TestASweepDuringTheMintNeverLeavesAWindowUntracked(t *testing.T) {
 	}
 }
 
+// The console's window closing during the mint (attach(nil)) leaves nothing
+// to draw on: no window is asked of the host that is gone, nor of one attached
+// in its place, and no slot is left behind.
+func TestAConsoleWindowClosedDuringTheMintDrawsNothing(t *testing.T) {
+	for _, reattach := range []bool{false, true} {
+		tw := newToolWindows(&fakeTunnels{}, knownDemo)
+		host, next := &fakeHost{}, &fakeHost{}
+		tw.pagesFor("http://127.0.0.1:8080", func(string) (string, error) {
+			tw.attach(nil)
+			if reattach {
+				tw.attach(next)
+			}
+			return "c", nil
+		})
+		tw.attach(host)
+		if err := tw.OpenConsolePage(tablePage); err == nil {
+			t.Errorf("reattached %v: a window closed during the mint opened one", reattach)
+		}
+		if len(host.opened) != 0 || len(next.opened) != 0 || len(tw.open) != 0 {
+			t.Errorf("reattached %v: opened %v then %v, tracked %v", reattach, host.opened, next.opened, tw.open)
+		}
+	}
+}
+
 // A console page window's request for a new window goes to the browser only
 // for another origin; the console's own origin is refused, as a navigation to
 // it is. A tool's request keeps going to the browser.

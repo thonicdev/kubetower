@@ -817,7 +817,9 @@ func registerClasses() {
 	//
 	//   - The operator closed a tool window: it is forgotten and reported, and
 	//     its tunnel follows (toolWindows.closed).
-	//   - A new window from a tool's page goes to the default browser.
+	//   - A new window from a tool's page goes to the default browser; a
+	//     console page window's for the console's own origin is refused
+	//     (newWindowHandOut).
 	//   - A main-frame navigation keeps to the tunnel (toolNavigation); a
 	//     download is canceled.
 	toolDelegateClass, registerErr = objc.RegisterClass(
@@ -831,6 +833,12 @@ func registerClasses() {
 					var window objc.ID
 					if w, ok := macToolWindows.byWeb[webView]; ok {
 						window = w.window
+						// A console page window's request for the console's
+						// own origin is refused, as a navigation to it is.
+						if target := actionURL(action); !newWindowHandOut(w.origin, w.page, target) {
+							log.Printf("[kubetower] a console page window's request for a new window on %s was refused", loggableURL(target))
+							return 0
+						}
 					}
 					handOutOfToolWindow(window, action)
 					return 0

@@ -119,15 +119,24 @@ func (a *Auth) IssuePageCode(next string) (string, error) {
 // uncleanSegment reports whether next's path holds a segment that path
 // cleaning would rewrite: `.` or `..`, escaped or not, or an empty one (`//`,
 // a trailing `/`). The redirect would clean it into another page than the one
-// checked.
+// checked. A segment holding an escaped slash holds only names between them:
+// no empty piece, no `.` or `..`.
 func uncleanSegment(next string) bool {
 	path, _, _ := strings.Cut(next, "?")
 	for i, part := range strings.Split(path, "/") {
 		if i == 0 {
 			continue // before the leading slash
 		}
-		if n, err := url.PathUnescape(part); err != nil || n == "" || n == "." || n == ".." {
+		n, err := url.PathUnescape(part)
+		if err != nil {
 			return true
+		}
+		// An escaped slash stays inside its segment (a cluster's context
+		// name), and each piece between them is a name too.
+		for _, piece := range strings.Split(n, "/") {
+			if piece == "" || piece == "." || piece == ".." {
+				return true
+			}
 		}
 	}
 	return false

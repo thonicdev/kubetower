@@ -357,6 +357,8 @@ func TestAPageCodeIsMintedOnlyForAWindowPage(t *testing.T) {
 		"/w/c/kind/../x", "/w/./c/kind", "/w/c/%2e%2e/x", "/w/c/kind/%2E", "/w/c/kind/..?db=a",
 		// An empty segment, which path cleaning collapses into another page.
 		"/w//c/kind", "/w/c//kind/table", "/w/c/kind/table/", "/w/c/kind/table/?db=a",
+		// An escaped slash with an empty piece, or a dot piece, beside it.
+		"/w/c/a%2F%2Fb/x", "/w/c/%2F/x", "/w/c/a%2F/x", "/w/c/a%2F..%2Fb/x", "/w/c/a%2F.%2Fb/x",
 	} {
 		if code, err := a.IssuePageCode(next); err == nil || code != "" {
 			t.Errorf("%q: minted a code", next)
@@ -389,5 +391,36 @@ func TestAPageCodeTakesAnEscapedSlashInItsCluster(t *testing.T) {
 	page := "/w/c/arn:aws:eks:eu-west-1:123456789012:cluster%2Fprod/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"
 	if code, err := a.IssuePageCode(page); err != nil || code == "" {
 		t.Fatalf("IssuePageCode(%q): %v", page, err)
+	}
+}
+
+// A console page window's session keeps its session cookie through the
+// sliding refresh: a refresh minted as a launch session would hand the window
+// a lasting cookie again.
+func TestAPageWindowsRefreshKeepsASessionCookie(t *testing.T) {
+	a := testAuth(t)
+	clock := frozen(a, midday)
+	code, err := a.IssuePageCode("/w/c/kind/x/cnpg/clusters/db/pg/table")
+	if err != nil {
+		t.Fatalf("IssuePageCode: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, LaunchPath+"?"+LaunchCodeParam+"="+code, nil)
+	req.RemoteAddr = loopback
+	rec := httptest.NewRecorder()
+	a.LaunchSignIn(rec, req)
+	cookie := sessionCookieOf(a, rec)
+	if cookie == nil {
+		t.Fatal("a page code opened no session")
+	}
+	*clock = clock.Add(31 * time.Minute)
+	reached, refreshed := use(t, a, cookie)
+	if !reached || refreshed == nil {
+		t.Fatalf("a page window's session was not refreshed (reached %v)", reached)
+	}
+	if refreshed.MaxAge != 0 || !refreshed.Expires.IsZero() {
+		t.Errorf("a page window's refreshed cookie carries MaxAge %d, Expires %v; want a session cookie", refreshed.MaxAge, refreshed.Expires)
+	}
+	if c, ok := a.parseToken(refreshed.Value); !ok || c.opened != byPage {
+		t.Errorf("the refreshed token reads as opened %v (valid %v); want a page session", c.opened, ok)
 	}
 }

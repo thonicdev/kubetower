@@ -244,6 +244,15 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 		t.refused(n)
 		return fmt.Errorf("%w: no cluster %s in the kubeconfig", api.ErrConflict, page.cluster)
 	}
+	// The console's window may have closed during the mint too: attach(nil)
+	// forgets every slot, this one included, so a slot gone means the host it
+	// was taken on is gone, whatever was attached since. Nothing is drawn.
+	t.mu.Lock()
+	_, slotHeld := t.open[n]
+	t.mu.Unlock()
+	if !slotHeld {
+		return errNoToolWindow
+	}
 	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
 	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
 
@@ -253,8 +262,10 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	}
 	// Asked for, and tracked: from here a sweep closes it like any other, so a
-	// cluster that leaves between the check above and now closes it at the
-	// next sweep. A slot already gone (the console's window closed) stays gone.
+	// cluster that leaves between the checks above and now closes it at the
+	// next sweep. The host is not held across openToolWindow, whose platform
+	// side calls back into t; a console window that closes in that last gap
+	// takes its tool windows with it, and the slot it forgot stays gone.
 	t.mu.Lock()
 	if entry, ok := t.open[n]; ok {
 		entry.opening = false
