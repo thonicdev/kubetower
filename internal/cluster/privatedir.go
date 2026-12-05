@@ -11,7 +11,8 @@ import (
 // A private directory is one only this account can change: the terminal's work
 // root, which holds the kubectl and helm overrides a read-only session runs,
 // and the per-context AWS homes, which hold live STS credentials. Both are
-// named per user (PerUserDir) and read back before use (SecurePrivateDir).
+// named per user (PerUserDir; the AWS homes in the cache directory first,
+// PerUserCacheDir) and read back before use (SecurePrivateDir).
 //
 // `os.MkdirAll(path, 0o700)` alone is wrong twice on a shared Unix host: /tmp
 // is writable by every account, and MkdirAll accepts an existing directory of
@@ -40,6 +41,27 @@ func PerUserDir(runtimeName, tempName string) string {
 		name = fmt.Sprintf("%s-%d", tempName, uid)
 	}
 	return filepath.Join(os.TempDir(), name)
+}
+
+// PerUserCacheDir is this account's cache directory (os.UserCacheDir:
+// $XDG_CACHE_HOME or ~/.cache, ~/Library/Caches, %LocalAppData%) when it is an
+// absolute path to a directory that already exists, and "" otherwise.
+//
+// **Only one that exists**: this names a place, it creates nothing. A
+// container whose HOME is not writable has none, and its caller then keeps
+// its temporary directory rather than failing on a path it cannot make. What
+// is created under it is a private directory of its own, read back like any
+// other (SecurePrivateDir); the cache directory itself is the account's,
+// as its home is.
+func PerUserCacheDir() string {
+	dir, err := os.UserCacheDir()
+	if err != nil || !filepath.IsAbs(dir) {
+		return ""
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 // runtimeDir returns $XDG_RUNTIME_DIR when it can hold a private directory: an

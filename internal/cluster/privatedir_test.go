@@ -188,18 +188,76 @@ func TestCheckPrivateDir(t *testing.T) {
 	}
 }
 
-func TestTheAWSBaseIsPerUser(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows keeps its per-account temp directory")
+// pointCacheDir points os.UserCacheDir at dir on whichever system this runs:
+// $XDG_CACHE_HOME on Linux and the BSDs, $HOME/Library/Caches on macOS,
+// %LocalAppData% on Windows. It answers what os.UserCacheDir now says.
+func pointCacheDir(t *testing.T, dir string) string {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("LocalAppData", dir)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		t.Setenv("HOME", dir)
+		if err := os.MkdirAll(filepath.Join(dir, "Library", "Caches"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
+	got, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// The homes and the markers live in the cache directory, out of reach of the
+// temp cleaners, on every system.
+func TestTheAWSBaseIsInTheUserCacheDirectory(t *testing.T) {
+	cache := pointCacheDir(t, privateTempDir(t))
+	if got, want := awsHomeBase(), filepath.Join(cache, "kubetower", "aws"); got != want {
+		t.Errorf("the base is %q, want %q under the cache directory", got, want)
+	}
+}
+
+// With no cache directory to use, the per-user temporary base, as before.
+func TestTheAWSBaseIsPerUserWithNoCacheDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "none"))
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if got, want := awsHomeBase(), filepath.Join(os.TempDir(), fmt.Sprintf("kubetower-aws-%d", os.Getuid())); got != want {
-		t.Errorf("with no runtime directory the base is %q, want %q", got, want)
+		t.Errorf("with no cache or runtime directory the base is %q, want %q", got, want)
 	}
 	dir := privateTempDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	if got, want := awsHomeBase(), filepath.Join(dir, "kubetower", "aws"); got != want {
 		t.Errorf("the base is %q, want %q under $XDG_RUNTIME_DIR", got, want)
+	}
+	// A relative XDG_CACHE_HOME is no cache directory either.
+	t.Setenv("XDG_CACHE_HOME", "relative")
+	if got := awsHomeBase(); got != filepath.Join(dir, "kubetower", "aws") {
+		t.Errorf("a relative cache directory was used: %q", got)
+	}
+}
+
+// A base in the cache directory that another account could reach into is
+// refused as one in the temporary directory is: not swept, not marked.
+func TestABaseInTheCacheDirectoryThatIsOpenIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the mode check is Unix-only")
+	}
+	cache := pointCacheDir(t, privateTempDir(t))
+	base := filepath.Join(cache, "kubetower", "aws")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SweepAWSHomes(); err == nil {
+		t.Error("a base of mode 0755 in the cache directory was swept")
+	}
+	if got := entries(t, base); len(got) != 0 {
+		t.Errorf("the refused base was marked: %v", got)
 	}
 }
 
