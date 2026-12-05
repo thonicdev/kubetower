@@ -1,0 +1,192 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { TableWindow, ident } from './TableWindow';
+import type { Rows, StatementAnswer } from './data';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+type Reply = { status?: number; body: unknown };
+type Replies = Record<string, Reply | ((sent: { method: string; body: string }) => Reply)>;
+
+/** What each request sent: its address, its method and its body. */
+const sent: { url: string; method: string; body: string }[] = [];
+
+function stub(replies: Replies): void {
+  sent.length = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
+      const one = { url, method: (init?.method ?? 'GET').toUpperCase(), body: typeof init?.body === 'string' ? init.body : '' };
+      sent.push(one);
+      const answer = replies[url];
+      const reply = typeof answer === 'function' ? answer(one) : answer;
+      if (reply === undefined) return Promise.resolve(new Response(`no stub for ${url}`, { status: 599 }));
+      return Promise.resolve(new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json' } }));
+    }),
+  );
+}
+
+function mount(table = 'orders'): void {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWindow cluster="kind" namespace="db" name="pg" database="shop" schema="public" table={table} onClose={() => undefined} />
+    </QueryClientProvider>,
+  );
+}
+
+const BASE = '/x/kind/cnpg/clusters/db/pg';
+const STATEMENT = `${BASE}/statement`;
+const CHECK = `${STATEMENT}?db=shop`;
+const ROWS: Rows = {
+  schema: 'public', table: 'orders', verified: false, columnsTotal: 2, more: false, key: 'primary', start: 0,
+  columns: [{ name: 'id', type: 'integer', primary: true }, { name: 'note', type: 'text' }],
+  rows: [[{ text: '1' }, { text: 'a' }], [{ text: '2' }, { null: true }]],
+};
+const ANSWER: StatementAnswer = {
+  database: 'shop', role: 'app', verified: true, command: 'SELECT', more: false,
+  columns: [{ name: 'status', type: 'text' }, { name: 'n', type: 'bigint' }],
+  rows: [[{ text: 'paid' }, { text: '12' }], [{ text: 'shipped' }, { text: '3' }], [{ text: 'pending' }, { null: true }]],
+};
+const OK = { [CHECK]: { body: { available: true } }, [`${BASE}/tables/public/orders`]: { body: ROWS } };
+
+const statements = (): string[] => sent.filter((s) => s.url === STATEMENT && s.method === 'POST').map((s) => (JSON.parse(s.body) as { statement: string }).statement);
+
+async function openSql(): Promise<HTMLTextAreaElement> {
+  fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+  return waitFor(() => {
+    const found = document.querySelector<HTMLTextAreaElement>('[data-statement]');
+    expect(found).not.toBeNull();
+    return found as HTMLTextAreaElement;
+  });
+}
+
+describe("a table window's SQL tab", () => {
+  it('asks nothing of the statement route until the SQL tab opens, then checks with a GET', async () => {
+    stub(OK);
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+    expect(sent.some((s) => s.url.startsWith(STATEMENT))).toBe(false);
+    await openSql();
+    const check = sent.filter((s) => s.url.startsWith(STATEMENT));
+    expect(check).toEqual([{ url: CHECK, method: 'GET', body: '' }]);
+  });
+
+  it('runs the statement on Run, as a POST naming the database, and draws the grid with its row count', async () => {
+    stub({ ...OK, [STATEMENT]: { body: ANSWER } });
+    mount();
+    const box = await openSql();
+    expect(box.value).toBe('SELECT * FROM public.orders');
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-window-sql] tbody')).not.toBeNull());
+    expect(JSON.parse(sent.find((s) => s.url === STATEMENT)?.body ?? '{}')).toEqual({ database: 'shop', statement: 'SELECT * FROM public.orders' });
+    const first = [...document.querySelectorAll('[data-window-sql] tbody tr:first-child td')].map((td) => td.textContent);
+    expect(first).toEqual(['paid', '12']);
+    expect(document.querySelectorAll('[data-window-sql] tbody tr')).toHaveLength(3);
+    expect(document.querySelector('[data-sql-result]')?.textContent).toContain('3 rows');
+  });
+
+  it('says 1,000+ rows when the statement had rows past the cap', async () => {
+    const many = { ...ANSWER, more: true, rows: Array.from({ length: 1000 }, (_, i) => [{ text: String(i) }, { text: '1' }]) };
+    stub({ ...OK, [STATEMENT]: { body: many } });
+    mount();
+    await openSql();
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
+    expect(document.querySelector('[data-sql-result]')?.textContent).toContain('1,000+ rows');
+  });
+
+  it('runs on Ctrl+Enter and on Cmd+Enter, never on Enter alone', async () => {
+    stub({ ...OK, [STATEMENT]: { body: ANSWER } });
+    mount();
+    const box = await openSql();
+    fireEvent.change(box, { target: { value: 'SELECT 1' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(statements()).toEqual([]);
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(statements()).toEqual(['SELECT 1']));
+    await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
+    fireEvent.change(box, { target: { value: 'SELECT 2' } });
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(statements()).toEqual(['SELECT 1', 'SELECT 2']));
+  });
+
+  it("marks Postgres' error under its line and column in a statement of several lines", async () => {
+    const failed = { status: 422, body: { code: 'statement_failed', message: 'column "totl" does not exist', detail: 'SQLSTATE 42703 · Perhaps you meant "total".', position: 22 } };
+    stub({ ...OK, [STATEMENT]: failed });
+    mount();
+    const box = await openSql();
+    // "totl" starts at character 22: line 2, column 7.
+    fireEvent.change(box, { target: { value: 'SELECT status,\n  sum(totl) AS revenue\nFROM public.orders' } });
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    const error = await waitFor(() => {
+      const found = document.querySelector('[data-sql-error="statement_failed"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(error.querySelector('p')?.textContent).toBe('column "totl" does not exist');
+    expect(error.querySelector('p')?.getAttribute('title')).toBe('SQLSTATE 42703 · Perhaps you meant "total".');
+    const pre = error.querySelector('[data-sql-position="22"]');
+    expect(pre?.textContent).toBe('  sum(totl) AS revenue\n      ^');
+    expect(pre?.getAttribute('title')).toBe('Line 2, column 7');
+  });
+
+  it("draws the guard's refusal as the statement's error, with no caret", async () => {
+    const refused = { status: 400, body: { code: 'not_a_read', message: 'The function lpad is not one this route runs.' } };
+    stub({ ...OK, [STATEMENT]: refused });
+    mount();
+    await openSql();
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    const error = await waitFor(() => {
+      const found = document.querySelector('[data-sql-error="not_a_read"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(error.textContent).toBe('The function lpad is not one this route runs.');
+    expect(error.querySelector('[data-sql-position]')).toBeNull();
+    expect(document.querySelector('[data-statement]')).not.toBeNull();
+  });
+
+  it.each([
+    ['409 sql_unavailable', 409, 'sql_unavailable', 'SQL needs PostgreSQL 16 or later.'],
+    ['403 foreign_code', 403, 'foreign_code', "public.orders runs another role's code when read: not read."],
+  ])('draws SQL off in one line on %s, and the rows still read', async (_, status, code, message) => {
+    stub({ ...OK, [CHECK]: { status, body: { code, message } } });
+    mount();
+    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    const off = await waitFor(() => {
+      const found = document.querySelector(`[data-sql-off="${code}"]`);
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(off.tagName).toBe('P');
+    expect(off.textContent).toBe(message);
+    expect(document.querySelector('[data-statement]')).toBeNull();
+    expect(document.querySelector('[data-state]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    await waitFor(() => expect(document.querySelectorAll('[data-window-rows] tbody tr')).toHaveLength(2));
+  });
+});
+
+describe('ident', () => {
+  it('leaves a name Postgres folds to itself bare and quotes any other', () => {
+    expect(ident('orders')).toBe('orders');
+    expect(ident('order_lines2')).toBe('order_lines2');
+    expect(ident('Orders')).toBe('"Orders"');
+    expect(ident('a"b')).toBe('"a""b"');
+    expect(ident('2024')).toBe('"2024"');
+  });
+
+  it('prefills the statement with the schema and the table, each quoted when needed', async () => {
+    stub({ [`${STATEMENT}?db=shop`]: { body: { available: true } }, [`${BASE}/tables/public/Orders`]: { body: ROWS } });
+    mount('Orders');
+    const box = await openSql();
+    expect(box.value).toBe('SELECT * FROM public."Orders"');
+  });
+});
