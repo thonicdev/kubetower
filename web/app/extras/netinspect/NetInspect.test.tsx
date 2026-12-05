@@ -504,6 +504,8 @@ describe('observed traffic', () => {
     expect(badge?.getAttribute('title')).toContain('partial');
     expect(badge?.querySelector('span')?.className).toContain('text-warn');
     expect(description(badge)).toContain('partial: a node did not answer in time');
+    // The description, and out of the reading order: not read again after the button.
+    expect(document.getElementById(badge?.getAttribute('aria-describedby') ?? '')?.hidden).toBe(true);
     cleanup();
     stub({ [BASE]: overview(), [`${BASE}flows`]: flows() });
     mount();
