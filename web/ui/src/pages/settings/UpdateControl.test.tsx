@@ -542,6 +542,21 @@ describe('what is drawn for odd states', () => {
   });
 });
 
+/**
+ * Clicks what find returns once it is drawn. Read once, a target a slow render
+ * has not drawn yet - or has just drawn again - is null, and fireEvent.click
+ * refuses it ("please provide a DOM element"), which a loaded machine turns
+ * into a test that fails now and then.
+ */
+async function clickWhenDrawn(find: () => Element | null | undefined): Promise<void> {
+  const target = await waitFor(() => {
+    const found = find();
+    if (found === null || found === undefined) throw new Error('not drawn yet');
+    return found;
+  });
+  fireEvent.click(target);
+}
+
 describe('the install timeout', () => {
   const installing: UpdateInstall = { ...idle, phase: 'installing', version: '0.1.3' };
   const ready: UpdateInstall = { ...idle, phase: 'ready', version: '0.1.3' };
@@ -592,11 +607,11 @@ describe('the install timeout', () => {
         expect(control()?.querySelector('[data-update-wait]')).not.toBeNull();
       });
       c.now.install = ready;
-      fireEvent.click(control()?.querySelector('[data-update-wait]') as Element);
+      await clickWhenDrawn(() => control()?.querySelector('[data-update-wait]'));
       await waitFor(() => {
         expect(control()?.getAttribute('data-update-control')).toBe('ready');
       });
-      fireEvent.click(banner()?.querySelector('[data-update-restart]') as Element);
+      await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });
@@ -633,15 +648,15 @@ describe('the install timeout, once the console answers', () => {
       });
       // On, then off again: by hand, Restart now is in the banner.
       const box = switchOf;
-      fireEvent.click(box() as Element);
+      await clickWhenDrawn(box);
       await waitFor(() => {
         expect(box()?.getAttribute('aria-checked')).toBe('true');
       });
-      fireEvent.click(box() as Element);
+      await clickWhenDrawn(box);
       await waitFor(() => {
         expect(control()?.getAttribute('data-update-control')).toBe('ready');
       });
-      fireEvent.click(banner()?.querySelector('[data-update-restart]') as Element);
+      await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });
