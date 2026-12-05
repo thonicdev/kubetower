@@ -188,10 +188,11 @@ func readTemplate(spec map[string]any) (images, configs []string) {
 // keeps a ReplicaSet.
 type controllerRevision struct {
 	namespace, name string
-	// kind and owner are the StatefulSet or DaemonSet that controls it.
-	kind, owner string
-	revision    int64
-	created     time.Time
+	// kind and owner are the StatefulSet or DaemonSet that controls it, and
+	// ownerUID that object's UID: a name deleted and recreated is two owners.
+	kind, owner, ownerUID string
+	revision              int64
+	created               time.Time
 	// renumbered is the latest managedFields time: when the controller last
 	// wrote the revision, which on a rollback is when it gave an old template
 	// the next number (the revision keeps its creation date).
@@ -205,12 +206,18 @@ type controllerRevision struct {
 // patch, `{"spec":{"template":{…,"$patch":"replace"}}}`, so data.spec.template
 // is the whole of it. A revision no StatefulSet or DaemonSet controls is not
 // a rollout of one, and says so with an empty kind.
+//
+// **The owner is an `apps/v1` StatefulSet or DaemonSet**, matched by API
+// version as well as kind: OpenKruise's Advanced StatefulSet and DaemonSet
+// (`apps.kruise.io`) carry the same kind names, and read as `apps` workloads
+// they would link to objects that do not exist. Its UID is kept so a name
+// deleted and recreated is not read as one workload (deriveChanges).
 func readControllerRevision(u *unstructured.Unstructured) controllerRevision {
 	cr := controllerRevision{namespace: u.GetNamespace(), name: u.GetName(), created: u.GetCreationTimestamp().Time,
 		revision: num(u.Object["revision"])}
 	for _, o := range u.GetOwnerReferences() {
-		if o.Controller != nil && *o.Controller && (o.Kind == "StatefulSet" || o.Kind == "DaemonSet") {
-			cr.kind, cr.owner = o.Kind, o.Name
+		if o.Controller != nil && *o.Controller && o.APIVersion == "apps/v1" && (o.Kind == "StatefulSet" || o.Kind == "DaemonSet") {
+			cr.kind, cr.owner, cr.ownerUID = o.Kind, o.Name, string(o.UID)
 		}
 	}
 	fields, _ := sub(u.Object, "metadata")["managedFields"].([]any)
