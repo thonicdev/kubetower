@@ -318,11 +318,20 @@ func (s *Sources) setEdits(kind string, sec Section) {
 
 func whole(s Section) bool { return s.State == StateRead && s.Complete }
 
+// editReach is an edit's time and every workload it concerns, by
+// workloadKey: what targetsLeftOut reads for an edit the answer does not
+// carry to all of them.
+type editReach struct {
+	at  time.Time
+	all map[string]bool
+}
+
 // editChanges is the edits as changes, each with the workloads it concerns;
 // the ones the answer names, the first MaxTargets by kind and name, are kept
 // in editTargets for the correlation, and TargetCount says how many there
-// are; an edit that concerns more is filed in targetsCut, so that a workload
-// it no longer names reads its changes as partial. Where
+// are; an edit that concerns more is filed in targetsCut, with every workload
+// it concerns in cutReach, so that a workload it concerns and no longer names
+// reads its changes as partial. Where
 // the pods' read (or, for an Ingress, the Services') left the edit's
 // namespace out (findGaps), its workloads are partial.
 func (a *aggregate) editChanges(o *editReads) []Change {
@@ -331,6 +340,7 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 	}
 	a.editTargets = map[string][]string{}
 	a.targetsCut = map[string][]string{}
+	a.cutReach = map[string]editReach{}
 	var out []Change
 	for _, e := range o.edits {
 		id := changeID(ChangeEdit, e.namespace, e.kind+"/"+e.name, e.at.Unix())
@@ -379,6 +389,14 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 			Manager: e.manager, TargetCount: len(targets), TargetsPartial: partial,
 			Referenced: len(targets) > 0 || partial}
 		if len(targets) > MaxTargets {
+			// The whole set, known only here: the answer keeps the first
+			// MaxTargets, and a row past them is told apart from a row the
+			// edit never concerned by this alone.
+			all := make(map[string]bool, len(targets))
+			for _, t := range targets {
+				all[e.namespace+"/"+t] = true
+			}
+			a.cutReach[id] = editReach{at: e.at, all: all}
 			targets = targets[:MaxTargets]
 			a.targetsCut[e.namespace] = append(a.targetsCut[e.namespace], id)
 		}
@@ -395,10 +413,16 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 	return out
 }
 
-// targetsLeftOut is whether an edit of ns concerns more workloads than it
-// names and does not name this one: whether it concerns it is unknown.
-func (a *aggregate) targetsLeftOut(ns, kind, name string) bool {
+// targetsLeftOut is whether the workload's last change, best (nil when it
+// has none), may miss an edit the answer does not carry to it: one that
+// concerns more workloads than it names and concerns this one without naming
+// it, or one MaxChanges dropped that concerns it. **Only a workload the edit
+// concerns, and only when the edit is newer than best**: a workload it never
+// concerned misses nothing, and one whose own last change is newer could not
+// have it as its last change anyway.
+func (a *aggregate) targetsLeftOut(ns, kind, name string, best *Change) bool {
 	key := workloadKey(ns, kind, name)
+	missed := func(r editReach) bool { return r.all[key] && (best == nil || best.Time.Before(r.at)) }
 	for _, id := range a.targetsCut[ns] {
 		named := false
 		for _, t := range a.editTargets[id] {
@@ -407,7 +431,12 @@ func (a *aggregate) targetsLeftOut(ns, kind, name string) bool {
 				break
 			}
 		}
-		if !named {
+		if !named && missed(a.cutReach[id]) {
+			return true
+		}
+	}
+	for _, r := range a.droppedEdits[ns] {
+		if missed(r) {
 			return true
 		}
 	}

@@ -595,3 +595,93 @@ func TestAnAutoscalerOfAReplicaSetTheReadLeftOutIsPartial(t *testing.T) {
 		t.Errorf("the ReplicaSets of shop were not read: %+v", ch)
 	}
 }
+
+// batchCluster is shop with MaxTargets+10 bare pods labelled app=batch, each
+// a workload of its own, beside a Deployment web whose pod has no such label;
+// a NetworkPolicy edited at editAt selects the batch pods alone.
+func batchCluster(t *testing.T, editAt time.Time) *fakeHost {
+	h := newHost(t)
+	h.add("replicasets", replicaSetDoc("shop", "web-5d8f", "web", 1, testNow.Add(-72*time.Hour), "web:1"))
+	h.add("pods", podDoc("shop", "web-5d8f-x2k9p", "web-5d8f", "node-a", labelled("app", "web")))
+	for i := 0; i < MaxTargets+10; i++ {
+		h.add("pods", podDoc("shop", fmt.Sprintf("job-%02d", i), "", "node-a", labelled("app", "batch")))
+	}
+	h.add("networkpolicies", netpolDoc("shop", "web", matchLabels("app", "batch"), editAt))
+	return h
+}
+
+func TestACutEditLeavesAWorkloadItDoesNotConcernWhole(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	col := decode[Column](t, serve(t, newExt(), batchCluster(t, editAt), "/column?kind=deployments", ""))
+	if d, ok := col.Objects["shop/web"]; !ok || d.ChangesPartial {
+		t.Errorf("shop/web, which the policy over the batch pods does not select: %+v (present %t)", d, ok)
+	}
+	pods := decode[Column](t, serve(t, newExt(), batchCluster(t, editAt), "/column?kind=pods", ""))
+	last := fmt.Sprintf("shop/job-%02d", MaxTargets+9)
+	if d := pods.Objects[last]; !d.ChangesPartial {
+		t.Errorf("%s, concerned and not named, must read its changes partial: %+v", last, d)
+	}
+}
+
+func TestACutEditLeavesAWorkloadWhoseOwnChangeIsNewerWhole(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := batchCluster(t, editAt)
+	last := fmt.Sprintf("job-%02d", MaxTargets+9)
+	// The last batch pod runs on a node that joined after the edit: that is
+	// its last change, whatever the edit says.
+	for i := range h.objects["pods"] {
+		if p := &h.objects["pods"][i]; p.GetName() == last {
+			p.Object["spec"] = map[string]any{"nodeName": "node-new"}
+		}
+	}
+	h.add("nodes", nodeDoc("node-new", editAt.Add(10*time.Minute)))
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	d := col.Objects["shop/"+last]
+	if d.LastChange == nil || d.LastChange.Kind != ChangeNodeAdded || d.ChangesPartial {
+		t.Errorf("shop/%s, whose node joined after the edit: %+v, last change %+v", last, d, d.LastChange)
+	}
+}
+
+func TestAnEditMaxChangesDroppedLeavesNoStaleCutAndMarksTheWorkloadsItNamed(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := batchCluster(t, editAt)
+	// A second policy, over one batch pod only: named in full, and dropped.
+	h.add("networkpolicies", netpolDoc("shop", "one", matchLabels("app", "solo"), editAt.Add(-time.Minute)))
+	h.add("pods", podDoc("shop", "solo-0", "", "", labelled("app", "solo")))
+	// MaxChanges newer changes, so both edits are dropped.
+	for i := 0; i < MaxChanges; i++ {
+		h.add("nodes", nodeDoc(fmt.Sprintf("node-%03d", i), editAt.Add(5*time.Minute)))
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	a, err := newExt().build(r, h, "kind", "", DefaultWindow, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.truncated || len(a.changes) != MaxChanges {
+		t.Fatalf("truncated %t, %d changes: the edits were not dropped", a.truncated, len(a.changes))
+	}
+	if ids := a.targetsCut["shop"]; len(ids) != 0 {
+		t.Errorf("targetsCut still holds %v, which the answer no longer carries", ids)
+	}
+	col := a.column("pods", "Pod")
+	if d := col.Objects["shop/solo-0"]; !d.ChangesPartial {
+		t.Errorf("shop/solo-0, named by an edit MaxChanges dropped, reads whole: %+v", d)
+	}
+	if d := col.Objects["shop/job-00"]; !d.ChangesPartial {
+		t.Errorf("shop/job-00, named by a cut edit MaxChanges dropped, reads whole: %+v", d)
+	}
+	if d := col.Objects["shop/web-5d8f-x2k9p"]; d.ChangesPartial {
+		t.Errorf("web's pod, which neither dropped edit concerns, reads partial: %+v", d)
+	}
+}
+
+func TestAnAutoscalerOfABareReplicaSetReadInFullIsWhole(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := editCluster(t, editAt.Add(5*time.Minute))
+	h.add("replicasets", replicaSetDoc("shop", "solo-1a2b", "", 1, testNow.Add(-72*time.Hour), "solo:1"))
+	h.add("horizontalpodautoscalers", hpaDoc("shop", "web", "ReplicaSet", "solo-1a2b", editAt))
+	ch := changeOf(page(t, newExt(), h, "/"), editID("HorizontalPodAutoscaler", editAt))
+	if ch == nil || ch.TargetsPartial || len(ch.Targets) != 1 || ch.Targets[0] != "ReplicaSet/solo-1a2b" {
+		t.Errorf("the ReplicaSets of shop were read in full: %+v", ch)
+	}
+}

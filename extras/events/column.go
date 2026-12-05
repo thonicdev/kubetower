@@ -282,7 +282,7 @@ func (a *aggregate) column(segment, kind string) Column {
 		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}
-		entry.ChangesPartial = a.changesMissing(ns) || a.targetsLeftOut(ns, wk, wn)
+		entry.ChangesPartial = a.changesMissing(ns) || a.targetsLeftOut(ns, wk, wn, best)
 		if best != nil {
 			c := *best
 			age := int64(a.built.Sub(c.Time) / time.Second)
