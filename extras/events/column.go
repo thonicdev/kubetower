@@ -1,6 +1,7 @@
 package events
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -98,11 +99,28 @@ func (a *aggregate) ownersMissing(kind, ns string) bool {
 	return a.gaps["pods"].has(ns)
 }
 
-// changesMissing is whether a read the changes come from left ns out.
-func (a *aggregate) changesMissing(ns string) bool {
+// changesMissing is whether a read the changes of a row of kind come from
+// left ns out. **Only the reads that row draws from**: a gap in one it never
+// reads ends nothing it could show, and a tooltip saying "not all read" there
+// is a warning about nothing.
+//
+//   - ReplicaSets carry a Deployment's rollouts, and are how a ReplicaSet row
+//     and a pod row reach their workload (rsWorkload, podOwner). A StatefulSet's
+//     or DaemonSet's rollouts are its ControllerRevisions; a Job has none.
+//   - ConfigMaps join the workloads whose template is read from a revision
+//     (setConfigs): Deployments, StatefulSets and DaemonSets, and the ReplicaSet
+//     and pod rows that resolve to one. Never a Job.
+//   - The pods (the nodes carrying a row's pods, and an edit's selector), the
+//     nodes and the five edit kinds reach every kind.
+func (a *aggregate) changesMissing(kind, ns string) bool {
+	if kind != "StatefulSet" && kind != "DaemonSet" && kind != "Job" && a.gaps["replicasets"].has(ns) {
+		return true
+	}
+	if kind != "Job" && a.gaps["configmaps"].has(ns) {
+		return true
+	}
 	// Nodes are not namespaced: only a refused or failed read leaves them out.
-	if a.gaps["replicasets"].has(ns) || a.gaps["pods"].has(ns) || a.gaps["configmaps"].has(ns) ||
-		a.sources.Nodes.State != StateRead {
+	if a.gaps["pods"].has(ns) || a.sources.Nodes.State != StateRead {
 		return true
 	}
 	for _, k := range editKinds {
@@ -282,7 +300,7 @@ func (a *aggregate) column(segment, kind string) Column {
 		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}
-		entry.ChangesPartial = a.changesMissing(ns) || a.targetsLeftOut(ns, wk, wn)
+		entry.ChangesPartial = a.changesMissing(kind, ns) || a.targetsLeftOut(ns, wk, wn)
 		if best != nil {
 			c := *best
 			age := int64(a.built.Sub(c.Time) / time.Second)
@@ -465,6 +483,16 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 					mu.Unlock()
 				default:
 					mark(j)
+					// A probe that timed out or answered 500 marks the gap all
+					// the same, but says nothing lasting: the build is not
+					// held (settled), so the next request asks again rather
+					// than being served this gap for the cache's lifetime. A
+					// refusal is the person's grants, and lasts.
+					if !refusal(err) {
+						mu.Lock()
+						a.transient = true
+						mu.Unlock()
+					}
 				}
 			})
 		}
@@ -484,4 +512,31 @@ func isEditKind(gvr schema.GroupVersionResource) bool {
 		}
 	}
 	return false
+}
+
+// refusal is a read refused for the person rather than one that failed
+// (extension.Host: ErrDenied or ErrUnreviewable, wrapped).
+func refusal(err error) bool {
+	return errors.Is(err, extension.ErrDenied) || errors.Is(err, extension.ErrUnreviewable)
+}
+
+// settled is whether an aggregate may be held for the cache's lifetime
+// (extension.ReadCache.Keeping): not when a section's read failed, or a
+// namespace's probe did, other than by a refusal. A timeout or a 5xx is
+// likely gone at the next read, and holding the answer would show the gap it
+// left for 45 s to everybody polling; a refusal is the person's grants, which
+// the next read would only meet again. The request that read it is still
+// answered with it.
+func (a *aggregate) settled() bool {
+	if a.transient {
+		return false
+	}
+	s := a.sources
+	for _, sec := range []Section{s.Events, s.ReplicaSets, s.ControllerRevisions, s.Pods, s.ConfigMaps, s.Nodes,
+		s.HPAs, s.PDBs, s.NetworkPolicies, s.Ingresses, s.Services} {
+		if sec.State == StateFailed {
+			return false
+		}
+	}
+	return true
 }

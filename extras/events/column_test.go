@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/safego"
 )
 
@@ -423,4 +425,115 @@ func TestANamespaceAnEditKindWasNotAskedAboutInIsNeverWhole(t *testing.T) {
 			t.Errorf("window %s: the autoscalers of shop read whole %t, want %t", c.window, got, c.whole)
 		}
 	}
+}
+
+// jobPod is a pod a Job named batch owns, in shop.
+func jobPod(d map[string]any) {
+	d["metadata"].(map[string]any)["ownerReferences"] = []any{map[string]any{"kind": "Job", "name": "batch", "controller": true}}
+}
+
+func TestAChangesGapCountsOnlyOnTheRowsThatDrawFromThatRead(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		narrow string
+		kind   string
+		want   map[string]bool
+	}{
+		// A StatefulSet's or DaemonSet's rollouts are its revisions, never ReplicaSets.
+		{"ReplicaSets narrowed away from shop", "replicasets", "deployments", map[string]bool{"shop/web": true, "other/web": false}},
+		{"ReplicaSets narrowed away from shop, statefulsets", "replicasets", "statefulsets", map[string]bool{"shop/db": false}},
+		{"ReplicaSets narrowed away from shop, daemonsets", "replicasets", "daemonsets", map[string]bool{"shop/agent": false}},
+		{"ReplicaSets narrowed away from shop, jobs", "replicasets", "jobs", map[string]bool{"shop/batch": false}},
+		// A Job's template is read from no revision, so no ConfigMap joins it.
+		{"ConfigMaps narrowed away from shop", "configmaps", "deployments", map[string]bool{"shop/web": true}},
+		{"ConfigMaps narrowed away from shop, statefulsets", "configmaps", "statefulsets", map[string]bool{"shop/db": true}},
+		{"ConfigMaps narrowed away from shop, jobs", "configmaps", "jobs", map[string]bool{"shop/batch": false}},
+		// The pods reach every row.
+		{"pods narrowed away from shop, jobs", "pods", "jobs", map[string]bool{"shop/batch": true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := columnCluster(t)
+			h.add("pods", podDoc("shop", "batch-x7k2q", "", "node-a", jobPod))
+			at := testNow.Add(-5 * time.Minute)
+			// Events on the StatefulSet, the DaemonSet and the Job themselves, so their rows
+			// exist whatever the pods read says.
+			h.add("events",
+				oldEvent("shop", "StatefulSet", "db", "SuccessfulCreate", "create Pod db-0", "Normal", 1, at, at),
+				oldEvent("shop", "DaemonSet", "agent", "SuccessfulCreate", "create Pod agent-q2x8w", "Normal", 1, at, at),
+				oldEvent("shop", "Job", "batch", "SuccessfulCreate", "create Pod batch-x7k2q", "Normal", 1, at, at))
+			h.allowedFor = map[string][]string{c.narrow: {"other"}}
+			col := decode[Column](t, serve(t, newExt(), h, "/column?kind="+c.kind, ""))
+			for k, want := range c.want {
+				got, ok := col.Objects[k]
+				if !ok {
+					t.Fatalf("no row %s in %v", k, states(col))
+				}
+				if got.ChangesPartial != want {
+					t.Errorf("%s changesPartial = %t, want %t", k, got.ChangesPartial, want)
+				}
+			}
+		})
+	}
+}
+
+func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsNotHeld(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+		held bool
+	}{
+		{"timed out", context.DeadlineExceeded, false},
+		{"answered 500", errors.New("the server is currently unable to handle the request (get replicasets.apps)"), false},
+		{"refused", fmt.Errorf("%w: you may not list replicasets in shop", extension.ErrDenied), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := columnCluster(t)
+			// Narrowed, so each namespace is probed; the probe in shop fails.
+			h.allowedFor = map[string][]string{"replicasets": {"shop", "other"}}
+			h.probeErr = map[string]error{"replicasets": c.err}
+			e := newExt()
+			col := decode[Column](t, serve(t, e, h, "/column?kind=deployments", "alice"))
+			if !col.Objects["shop/web"].ChangesPartial {
+				t.Errorf("shop/web %+v: a probe that %s marked no gap", col.Objects["shop/web"], c.name)
+			}
+			before := h.listsOf("events")
+			serve(t, e, h, "/column?kind=deployments", "alice")
+			read := h.listsOf("events") != before
+			if c.held && read {
+				t.Errorf("a refused probe was read again: a refusal lasts, and is held")
+			}
+			if !c.held && (!read || e.cache.Len() != 0) {
+				t.Errorf("a probe that %s was held (read again %t, %d held): its gap is served for the cache's lifetime",
+					c.name, read, e.cache.Len())
+			}
+		})
+	}
+}
+
+func TestAFailedSectionIsNotHeld(t *testing.T) {
+	h := columnCluster(t)
+	e := newExt()
+	failing := &failingHost{fakeHost: h, resource: "configmaps", err: errors.New("etcdserver: request timed out")}
+	serve(t, e, failing, "/column?kind=deployments", "alice")
+	if n := e.cache.Len(); n != 0 {
+		t.Errorf("a build whose ConfigMaps read failed is held (%d)", n)
+	}
+	serve(t, e, h, "/column?kind=deployments", "alice")
+	if n := e.cache.Len(); n != 1 {
+		t.Errorf("a whole build is not held (%d)", n)
+	}
+}
+
+// failingHost fails every read of one resource.
+type failingHost struct {
+	*fakeHost
+	resource string
+	err      error
+}
+
+func (f *failingHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	if q.GVR.Resource == f.resource {
+		return extension.Page{}, f.err
+	}
+	return f.fakeHost.List(r, cluster, q)
 }
