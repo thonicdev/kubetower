@@ -691,7 +691,14 @@ describe('a refusal', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-infos]')).toBeNull();
     });
-    expect(document.querySelector('[data-update-refused]')).toBeNull();
+    // Cleared by the effect's cleanup, one render after the page change, and
+    // well before REFUSED_MS, whose timer would clear it too.
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-update-refused]')).toBeNull();
+      },
+      { timeout: REFUSED_MS / 2 },
+    );
   });
 
   it('is forgotten after REFUSED_MS', async () => {
