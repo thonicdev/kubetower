@@ -307,6 +307,13 @@ describe('the enlarged pod picture', () => {
     expect(named?.getAttribute('title')).toContain('partial: 1 node unavailable (node-b)');
     expect(named?.getAttribute('title')).not.toContain('in time');
     expect(named?.textContent).toBe('partial: 1 node unavailable (node-b)');
+    // Cut and a node unavailable: two notes, the word said once.
+    cleanup();
+    over = { truncated: false, partial: true, cut: true, unavailable: ['node-b'], oldest: '2026-03-11T09:21:00Z' };
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());
+    expect(dialog()?.querySelector('[data-pod-flows-notes]')?.textContent).toBe('partial: a node did not answer in time. 1 node unavailable (node-b)');
     expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull();
     // A live read with no flow shown, a node unavailable: partial, not an
     // empty read.

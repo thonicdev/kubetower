@@ -65,9 +65,9 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
   const usable = data !== undefined && !failed && (data.state === 'read' || data.state === 'empty');
   const partial = usable && data.partial === true;
   const word = partial ? 'partial' : 'short';
-  // What follows the word: a note that starts with it starts after it here,
-  // or the word is said twice.
-  const said = notes.map((note, i) => (i === 0 && note.startsWith(`${word}: `) ? note.slice(word.length + 2) : note));
+  // What follows the word: every note that starts with it starts after it
+  // here - a cut read can also name a node - or the word is said again.
+  const said = notes.map((note) => (note.startsWith(`${word}: `) ? note.slice(word.length + 2) : note));
   const marked =
     usable && notes.length > 0 ? (
       <span
