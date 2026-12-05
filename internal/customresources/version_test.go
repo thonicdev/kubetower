@@ -79,8 +79,8 @@ func gizmoCRDWith(versions string) string {
 // publishedAsTheAPIServerDoes is the discovery document the API server serves
 // for these CRDs, built the way kube-apiserver builds it rather than by hand.
 //
-// Read in k8s.io/apiextensions-apiserver v0.37.1 (the release matching this
-// module's k8s.io/apimachinery v0.37.1),
+// Read in k8s.io/apiextensions-apiserver v0.37.1 (the release this module's
+// k8s.io/apimachinery was at when it was read),
 // pkg/apiserver/customresource_discovery_controller.go: every served version of
 // every CRD in a group, and no unserved one, enters that group's list (line
 // 116); the list is sorted by `sortGroupDiscoveryByKubeAwareVersion` (lines 242,
