@@ -1,0 +1,512 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/access/accesstest"
+	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/metrics"
+)
+
+// Host.Tools adds an ephemeral container from a pinned image next to a pod's
+// container, or reuses one: refused on a read-only cluster, reviewed twice for
+// the person, the pod read, the user taken from the spec or `id`, the memory
+// headroom held, then one PATCH and a wait. Driven against toolsAPI, a fake
+// API server holding one pod that answers the PATCH as the API server would
+// and runs the container at once (or refuses it as configured).
+
+const toolsExt = "runtime"
+
+var toolsImage = "ghcr.io/thonicdev/kubetower-tools@sha256:" + strings.Repeat("ab", 32)
+
+type toolsAPI struct {
+	mu      sync.Mutex
+	pod     corev1.Pod
+	patches []string
+	// refuse answers the PATCH with this status and message instead.
+	refuse      int
+	refuseWords string
+	// ends makes an added container end at once instead of running.
+	ends bool
+}
+
+func (a *toolsAPI) patched() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.patches...)
+}
+
+func (a *toolsAPI) start(t *testing.T) string {
+	t.Helper()
+	write := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	podPath := "/api/v1/namespaces/shop/pods/api-1"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		switch {
+		case r.URL.Path == "/api":
+			write(w, map[string]any{"kind": "APIVersions", "versions": []string{"v1"}})
+		case r.URL.Path == "/apis":
+			write(w, map[string]any{"kind": "APIGroupList", "apiVersion": "v1", "groups": []any{}})
+		case r.URL.Path == podPath && r.Method == http.MethodGet:
+			write(w, a.pod)
+		case r.URL.Path == podPath+"/ephemeralcontainers" && r.Method == http.MethodPatch:
+			body, _ := io.ReadAll(r.Body)
+			a.patches = append(a.patches, string(body))
+			if a.refuse != 0 {
+				reason := metav1.StatusReasonForbidden
+				if a.refuse == http.StatusNotFound {
+					reason = metav1.StatusReasonNotFound
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(a.refuse)
+				_ = json.NewEncoder(w).Encode(metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+					Status: "Failure", Code: int32(a.refuse), Message: a.refuseWords, Reason: reason})
+				return
+			}
+			var patch struct {
+				Spec struct {
+					EphemeralContainers []corev1.EphemeralContainer `json:"ephemeralContainers"`
+				} `json:"spec"`
+			}
+			_ = json.Unmarshal(body, &patch)
+			for _, c := range patch.Spec.EphemeralContainers {
+				a.pod.Spec.EphemeralContainers = append(a.pod.Spec.EphemeralContainers, c)
+				state := corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}}
+				if a.ends {
+					state = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}}
+				}
+				a.pod.Status.EphemeralContainerStatuses = append(a.pod.Status.EphemeralContainerStatuses,
+					corev1.ContainerStatus{Name: c.Name, State: state})
+			}
+			write(w, a.pod)
+		default:
+			http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+// toolsPod is api-1 in shop, its container `app` running as 1000:3000 with a
+// 512 MiB limit.
+func toolsPod() corev1.Pod {
+	user, group := int64(1000), int64(3000)
+	return corev1.Pod{
+		TypeMeta:   metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: "api-1", Namespace: "shop", ResourceVersion: "7"},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "app", Image: "app:1",
+			SecurityContext: &corev1.SecurityContext{RunAsUser: &user, RunAsGroup: &group},
+			Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{
+				corev1.ResourceMemory: resource.MustParse("512Mi")}},
+		}}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+}
+
+// usedMemory is metrics-server answering one figure for api-1's app.
+type usedMemory struct{ bytes int64 }
+
+func (u usedMemory) PodUsage(context.Context, string, string) (map[string]metrics.Usage, error) {
+	return nil, errors.New("not used")
+}
+
+func (u usedMemory) NodeUsage(context.Context, string) (map[string]metrics.Usage, error) {
+	return nil, errors.New("not used")
+}
+
+func (u usedMemory) ContainerUsage(context.Context, string, string) (map[string]metrics.Usage, error) {
+	return map[string]metrics.Usage{metrics.ContainerKey("shop", "api-1", "app"): {MemoryBytes: u.bytes}}, nil
+}
+
+type toolsSetup struct {
+	review   func(accesstest.Question) (bool, error)
+	readOnly bool
+	usage    Usage
+}
+
+func toolsServer(t *testing.T, api *toolsAPI, set toolsSetup, out io.Writer) *Server {
+	t.Helper()
+	url := api.start(t)
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := os.WriteFile(kubeconfig, []byte(`apiVersion: v1
+kind: Config
+current-context: prod
+clusters:
+- name: prod
+  cluster: {server: `+url+`}
+contexts:
+- name: prod
+  context: {cluster: prod, user: sa}
+users:
+- name: sa
+  user: {token: sa-token}
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := cluster.NewManager(kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := set.review
+	if review == nil {
+		review = func(accesstest.Question) (bool, error) { return true, nil }
+	}
+	reviews := &accesstest.Reviews{Answer: review}
+	s, err := New(Options{Clusters: manager, InCluster: true, Metrics: set.usage,
+		ReadOnly: func(name string) bool { return set.readOnly && name == "prod" },
+		Access:   access.New(access.Options{Reviews: reviews.For, InCluster: true, Audit: audit.New(out)})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolsWait, toolsPoll = 2*time.Second, 10*time.Millisecond
+	t.Cleanup(func() { toolsWait, toolsPoll = 2*time.Minute, 500*time.Millisecond })
+	return s
+}
+
+func toolsQuery(purpose extension.ToolPurpose) extension.ToolQuery {
+	return extension.ToolQuery{Namespace: "shop", Pod: "api-1", Target: "app", Purpose: purpose, Image: toolsImage}
+}
+
+func addedContainer(t *testing.T, patch string) corev1.EphemeralContainer {
+	t.Helper()
+	var p struct {
+		Spec struct {
+			EphemeralContainers []corev1.EphemeralContainer `json:"ephemeralContainers"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal([]byte(patch), &p); err != nil || len(p.Spec.EphemeralContainers) != 1 {
+		t.Fatalf("the patch %s does not add one container: %v", patch, err)
+	}
+	return p.Spec.EphemeralContainers[0]
+}
+
+func TestAToolContainerIsAddedAsTheTargetsUserWithEveryCapabilityDropped(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	sink := &revealSink{}
+	s := toolsServer(t, api, toolsSetup{usage: usedMemory{bytes: 100 << 20}}, sink)
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsJVM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got.Name, "kt-tools-jvm-") || got.Reused || got.Planned || !got.Stays {
+		t.Errorf("answered %+v", got)
+	}
+	if got.User != 1000 || got.Group != 3000 || !got.HeadroomKnown || got.Headroom != 412<<20 {
+		t.Errorf("user %d group %d headroom %d (known %v)", got.User, got.Group, got.Headroom, got.HeadroomKnown)
+	}
+	patches := api.patched()
+	if len(patches) != 1 {
+		t.Fatalf("patches %v", patches)
+	}
+	c := addedContainer(t, patches[0])
+	sc := c.SecurityContext
+	if c.Name != got.Name || c.Image != toolsImage || c.TargetContainerName != "app" ||
+		strings.Join(c.Command, " ") != "sleep 300" || c.Stdin || c.TTY {
+		t.Errorf("the container added is %+v", c)
+	}
+	if sc == nil || *sc.RunAsUser != 1000 || *sc.RunAsGroup != 3000 || sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot ||
+		*sc.AllowPrivilegeEscalation || len(sc.Capabilities.Add) != 0 ||
+		len(sc.Capabilities.Drop) != 1 || sc.Capabilities.Drop[0] != "ALL" ||
+		sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault || sc.Privileged != nil {
+		t.Errorf("the security context is %+v", sc)
+	}
+	records := sink.records(t)
+	if len(records) != 2 || records[0].Act != audit.Write || records[0].Subresource != "ephemeralcontainers" ||
+		records[0].Extension != toolsExt || records[0].Image != toolsImage || records[0].Target != "app" ||
+		records[0].Container != got.Name || records[1].Outcome != audit.Applied {
+		t.Errorf("records %+v", records)
+	}
+}
+
+func TestOnlyPythonGetsAPtraceCapability(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsPython)); err != nil {
+		t.Fatal(err)
+	}
+	sc := addedContainer(t, api.patched()[0]).SecurityContext
+	if len(sc.Capabilities.Add) != 1 || sc.Capabilities.Add[0] != "SYS_PTRACE" || sc.Capabilities.Drop[0] != "ALL" {
+		t.Errorf("python's capabilities %+v", sc.Capabilities)
+	}
+}
+
+func TestARunningToolContainerIsReusedRatherThanAnotherAdded(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	first, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.Reused || second.Name != first.Name || len(api.patched()) != 1 {
+		t.Errorf("second %+v after %d patches", second, len(api.patched()))
+	}
+	// Another purpose is another container.
+	if third, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsJVM)); err != nil || third.Reused {
+		t.Errorf("another purpose reused %+v, %v", third, err)
+	}
+}
+
+func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
+	pod := toolsPod()
+	user, group := int64(1000), int64(3000)
+	pod.Spec.EphemeralContainers = []corev1.EphemeralContainer{{
+		EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "kt-tools-proc-old00", Image: toolsImage,
+			Command: []string{"sleep", "300"}, SecurityContext: &corev1.SecurityContext{RunAsUser: &user, RunAsGroup: &group}},
+		TargetContainerName: "app"}}
+	pod.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: "kt-tools-proc-old00",
+		State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{
+			StartedAt: metav1.NewTime(time.Now().Add(-270 * time.Second))}}}}
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" {
+		t.Errorf("a container with 30 s left answered %+v, %v", got, err)
+	}
+}
+
+func TestAPlanChangesNothing(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	sink := &revealSink{}
+	s := toolsServer(t, api, toolsSetup{usage: usedMemory{bytes: 100 << 20}}, sink)
+	q := toolsQuery(extension.ToolsJVM)
+	q.Plan, q.Life = true, 10*time.Minute
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Planned || got.Name != "" || !got.Stays || got.Image != toolsImage || got.User != 1000 ||
+		time.Until(got.Until) < 9*time.Minute {
+		t.Errorf("the plan reads %+v", got)
+	}
+	if len(api.patched()) != 0 || len(sink.records(t)) != 0 {
+		t.Errorf("a plan patched %v and wrote %v", api.patched(), sink.records(t))
+	}
+}
+
+func TestAPodNearItsMemoryLimitIsRefused(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{usage: usedMemory{bytes: 480 << 20}}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsJVM))
+	if !errors.Is(err, extension.ErrLowHeadroom) || len(api.patched()) != 0 {
+		t.Errorf("32 MiB left answered %v after %d patches", err, len(api.patched()))
+	}
+}
+
+func TestAPodWithNoLimitHasAnUnknownHeadroomAndIsNotRefused(t *testing.T) {
+	pod := toolsPod()
+	pod.Spec.Containers[0].Resources = corev1.ResourceRequirements{}
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{usage: usedMemory{bytes: 480 << 20}}, io.Discard)
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsJVM))
+	if err != nil || got.HeadroomKnown {
+		t.Errorf("no limit answered %+v, %v", got, err)
+	}
+}
+
+func TestToolsOnAReadOnlyClusterAreRefusedBeforeAnythingIsAsked(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	asked := 0
+	s := toolsServer(t, api, toolsSetup{readOnly: true, review: func(accesstest.Question) (bool, error) {
+		asked++
+		return true, nil
+	}}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if !errors.Is(err, extension.ErrReadOnly) || asked != 0 || len(api.patched()) != 0 {
+		t.Errorf("read-only answered %v after %d reviews and %d patches", err, asked, len(api.patched()))
+	}
+}
+
+func TestBothReviewsAreAskedAndEitherRefusalAddsNothing(t *testing.T) {
+	for _, denied := range []string{"ephemeralcontainers", "exec"} {
+		t.Run(denied, func(t *testing.T) {
+			api := &toolsAPI{pod: toolsPod()}
+			sink := &revealSink{}
+			s := toolsServer(t, api, toolsSetup{review: func(q accesstest.Question) (bool, error) {
+				return q.Attributes.Subresource != denied, nil
+			}}, sink)
+			_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+			if !errors.Is(err, extension.ErrDenied) || len(api.patched()) != 0 {
+				t.Errorf("denied %s answered %v after %d patches", denied, err, len(api.patched()))
+			}
+			records := sink.records(t)
+			if len(records) != 2 || records[1].Outcome != audit.Refused || records[0].Subresource != denied {
+				t.Errorf("records %+v", records)
+			}
+		})
+	}
+}
+
+func TestAPodThePersonMayNotReadTakesNoToolContainer(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{review: func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Verb != "get", nil
+	}}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if !errors.Is(err, extension.ErrDenied) || len(api.patched()) != 0 {
+		t.Errorf("a pod not to be read answered %v after %d patches", err, len(api.patched()))
+	}
+}
+
+func TestAnUnreviewableToolContainerIsRefusedUnderTheServerProfile(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{review: cannotAsk}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if !errors.Is(err, extension.ErrUnreviewable) || len(api.patched()) != 0 {
+		t.Errorf("answered %v after %d patches", err, len(api.patched()))
+	}
+}
+
+func TestTheClustersRefusalsAreNamed(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int
+		words  string
+		want   error
+	}{
+		{"pod security", http.StatusForbidden,
+			`pods "api-1" is forbidden: violates PodSecurity "restricted:latest": unrestricted capabilities`, extension.ErrPodSecurity},
+		{"webhook", http.StatusForbidden,
+			`admission webhook "validate.kyverno.svc" denied the request: ephemeral containers are blocked`, extension.ErrAdmissionDenied},
+		{"rbac", http.StatusForbidden, `pods "api-1" is forbidden: User cannot patch resource`, extension.ErrDenied},
+		{"no subresource", http.StatusNotFound, `the server could not find the requested resource`, extension.ErrToolsNotSupported},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			api := &toolsAPI{pod: toolsPod(), refuse: c.status, refuseWords: c.words}
+			s := toolsServer(t, api, toolsSetup{}, io.Discard)
+			_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsPython))
+			if !errors.Is(err, c.want) {
+				t.Errorf("answered %v, want %v", err, c.want)
+			}
+			if err != nil && strings.Contains(err.Error(), "debug container") {
+				t.Errorf("a tool container's refusal speaks of a debug container: %v", err)
+			}
+		})
+	}
+}
+
+func TestAToolContainerThatEndsAtOnceIsNamed(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod(), ends: true}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if !errors.Is(err, extension.ErrToolsNotStarted) {
+		t.Errorf("answered %v", err)
+	}
+}
+
+func TestAQueryThatCannotBeOneIsRefusedBeforeAnyReview(t *testing.T) {
+	for name, change := range map[string]func(*extension.ToolQuery){
+		"tag only":       func(q *extension.ToolQuery) { q.Image = "ghcr.io/thonicdev/kubetower-tools:latest" },
+		"no image":       func(q *extension.ToolQuery) { q.Image = "" },
+		"no target":      func(q *extension.ToolQuery) { q.Target = "" },
+		"purpose":        func(q *extension.ToolQuery) { q.Purpose = "root" },
+		"too long":       func(q *extension.ToolQuery) { q.Life = time.Hour },
+		"too short":      func(q *extension.ToolQuery) { q.Life = time.Second },
+		"namespace":      func(q *extension.ToolQuery) { q.Namespace = "Shop/x" },
+		"missing target": func(q *extension.ToolQuery) { q.Target = "sidecar" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &toolsAPI{pod: toolsPod()}
+			s := toolsServer(t, api, toolsSetup{}, io.Discard)
+			q := toolsQuery(extension.ToolsProc)
+			change(&q)
+			if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil || len(api.patched()) != 0 {
+				t.Errorf("answered %v after %d patches", err, len(api.patched()))
+			}
+		})
+	}
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	q := toolsQuery(extension.ToolsProc)
+	q.Image = "ghcr.io/thonicdev/kubetower-tools:latest"
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); !errors.Is(err, extension.ErrToolsImage) {
+		t.Errorf("a tag answered %v, want ErrToolsImage", err)
+	}
+	q = toolsQuery(extension.ToolsProc)
+	q.Target = "sidecar"
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); !errors.Is(err, extension.ErrNoSuchTarget) {
+		t.Errorf("a missing target answered %v, want ErrNoSuchTarget", err)
+	}
+}
+
+func TestAnUnknownUserIsAskedOfIdAndRefusedWhenItCannotBeRead(t *testing.T) {
+	pod := toolsPod()
+	pod.Spec.Containers[0].SecurityContext = nil
+	api := &toolsAPI{pod: pod}
+	sink := &revealSink{}
+	s := toolsServer(t, api, toolsSetup{}, sink)
+	// The fake does not speak exec, so `id` fails: the user is unknown.
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsJVM))
+	if !errors.Is(err, extension.ErrUserUnknown) || len(api.patched()) != 0 {
+		t.Errorf("answered %v after %d patches", err, len(api.patched()))
+	}
+	ran := false
+	for _, r := range sink.records(t) {
+		if r.Act == audit.Exec && r.Command == `"id" "-u"` {
+			ran = true
+		}
+	}
+	if !ran {
+		t.Errorf("`id -u` was not asked: %+v", sink.records(t))
+	}
+}
+
+func TestTheUserComesFromThePodWhenTheContainerSaysNothing(t *testing.T) {
+	pod := toolsPod()
+	user, group := int64(0), int64(0)
+	pod.Spec.Containers[0].SecurityContext = nil
+	pod.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsUser: &user, RunAsGroup: &group}
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc)); err != nil {
+		t.Fatal(err)
+	}
+	sc := addedContainer(t, api.patched()[0]).SecurityContext
+	if *sc.RunAsUser != 0 || sc.RunAsNonRoot != nil {
+		t.Errorf("a root target's tools run as %d, runAsNonRoot %v", *sc.RunAsUser, sc.RunAsNonRoot)
+	}
+}
+
+func TestToolsAreAnsweredOnlyToAMountedExtension(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	if _, err := s.Host().Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc)); err == nil {
+		t.Error("the unattributed door added a tool container")
+	}
+}
+
+func TestAToolCommandIsBoundedAndItsArgvIsNeverPastedIntoTheShell(t *testing.T) {
+	c := extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsJVM]}
+	got := c.Command(1500*time.Millisecond, "cat", "/proc/1/status; rm -rf /")
+	want := []string{"timeout", "1", "nice", "-n", "19", "sh", "-c", `ulimit -v 131072 && exec "$@"`, "sh",
+		"cat", "/proc/1/status; rm -rf /"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("Command = %q", got)
+	}
+}

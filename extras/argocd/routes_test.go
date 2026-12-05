@@ -808,3 +808,7 @@ func TestAnApplicationsEventsRefusedAreASentence(t *testing.T) {
 		t.Errorf("got events %+v note %q project ns %q", got.Events, got.EventsNote, got.ProjectNamespace)
 	}
 }
+
+func (h *multiHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

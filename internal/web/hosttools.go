@@ -1,0 +1,306 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/metrics"
+	"github.com/thonicdev/kubetower/internal/terminal"
+)
+
+// toolsWait bounds the wait for a tool container to run: usually an image
+// pull on a node that has not seen the tools image yet. toolsPoll is how often
+// the pod is read meanwhile. Variables so a test need not wait.
+var (
+	toolsWait = 2 * time.Minute
+	toolsPoll = 500 * time.Millisecond
+)
+
+// toolsUserTimeout bounds the `id` run in the target when its spec does not
+// say which user it runs as.
+const toolsUserTimeout = 10 * time.Second
+
+// Tools adds a tool container, or reuses one, in the order the debug shell
+// adds its container: checked, refused on a read-only cluster, both reviews
+// asked, the pod read, then the change made through Gate.Perform and the
+// container waited for. A plan stops before the change.
+func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extension.ToolContainer, error) {
+	if h.ext == "" {
+		return extension.ToolContainer{}, errors.New("Tools is answered only to a mounted extension, so the record can " +
+			"name who asked; this door was handed to none")
+	}
+	life, budget, err := toolsQueryProblems(q)
+	if err != nil {
+		return extension.ToolContainer{}, err
+	}
+	client, err := h.client(r, name)
+	if err != nil {
+		return extension.ToolContainer{}, err
+	}
+	patch := terminal.EphemeralAttributes(q.Namespace, q.Pod)
+	ctx := access.WithNote(r.Context(), access.Note{Extension: h.ext, Image: q.Image, Target: q.Target})
+	if err := h.refuseReadOnly(ctx, client.Context, audit.Write, patch, "adding a tool container to a pod"); err != nil {
+		return extension.ToolContainer{}, err
+	}
+
+	// Both questions before anything is read or changed, refused at the first
+	// no with its record, as the debug shell asks them: the change, and the
+	// exec every use of the container is.
+	for _, step := range []struct {
+		act   string
+		attrs access.Attributes
+	}{
+		{audit.Write, patch},
+		{audit.Exec, terminal.ExecAttributes(q.Namespace, q.Pod)},
+	} {
+		answer := h.s.gate.Review(ctx, client.Context, step.attrs)
+		if answer.Allowed() || h.s.gate.LetsThrough(answer) {
+			continue
+		}
+		pending, _ := h.s.gate.Begin(ctx, h.s.gate.Record(ctx, step.act, client.Context, step.attrs, answer.Decision))
+		h.s.gate.End(ctx, pending, audit.Refused, "")
+		return extension.ToolContainer{}, &access.Refused{Cluster: client.Context, Attributes: step.attrs, Answer: answer}
+	}
+
+	// The pod is read as the person may read it: the reviews above are of a
+	// change and an exec, and neither one lets the pod's spec be shown.
+	var pod *corev1.Pod
+	_, err = h.s.gate.Read(ctx, client.Context, access.Attributes{Verb: "get", Version: "v1", Resource: "pods",
+		Namespace: q.Namespace, Name: q.Pod}, func(ctx context.Context) error {
+		var err error
+		pod, err = client.Clients.CoreV1().Pods(q.Namespace).Get(ctx, q.Pod, metav1.GetOptions{})
+		return err
+	})
+	var refused *access.Refused
+	switch {
+	case errors.As(err, &refused):
+		return extension.ToolContainer{}, err
+	case apierrors.IsNotFound(err):
+		return extension.ToolContainer{}, fmt.Errorf("there is no pod %s in namespace %s", q.Pod, q.Namespace)
+	case err != nil:
+		return extension.ToolContainer{}, fmt.Errorf("the pod %s/%s could not be read: %w", q.Namespace, q.Pod, err)
+	}
+	target := specContainer(pod, q.Target)
+	if target == nil {
+		return extension.ToolContainer{}, fmt.Errorf("%w: pod %s has no container named %s", extension.ErrNoSuchTarget, q.Pod, q.Target)
+	}
+
+	user, group, err := h.toolsUser(r, name, q, pod, target)
+	if err != nil {
+		return extension.ToolContainer{}, err
+	}
+	out := extension.ToolContainer{
+		Image: q.Image, Target: q.Target, User: user, Group: group,
+		Capabilities: budget.Capabilities, Budget: budget, Stays: true,
+	}
+	if reused, until := reusableTools(pod, q, user, group, time.Now()); reused != "" {
+		out.Name, out.Reused, out.Until, out.Planned = reused, true, until, q.Plan
+		return out, nil
+	}
+
+	out.Headroom, out.HeadroomKnown = h.podHeadroom(ctx, client.Context, pod)
+	if out.HeadroomKnown && out.Headroom < budget.Memory+extension.ToolMargin {
+		return out, fmt.Errorf("%w: %d MiB left under its limit, the tools need %d MiB and keep %d MiB spare",
+			extension.ErrLowHeadroom, out.Headroom>>20, budget.Memory>>20, extension.ToolMargin>>20)
+	}
+	out.Until = time.Now().Add(life)
+	if q.Plan {
+		out.Planned = true
+		return out, nil
+	}
+
+	container := terminal.ToolsName(q.Purpose)
+	body, err := terminal.ToolsPatch(container, q.Image, q.Target, life,
+		terminal.ToolsSecurity(user, group, budget.Capabilities))
+	if err != nil {
+		return extension.ToolContainer{}, err
+	}
+	noted := access.WithNote(ctx, access.Note{Extension: h.ext, Image: q.Image, Target: q.Target, Container: container})
+	_, err = h.s.gate.Perform(noted, client.Context, patch, func(ctx context.Context) error {
+		return terminal.PatchEphemeral(ctx, client.Clients, q.Namespace, q.Pod, body)
+	})
+	if err != nil {
+		return extension.ToolContainer{}, terminal.ToolsRefusal(err)
+	}
+	if err := terminal.WaitTools(ctx, client.Clients.CoreV1().Pods(q.Namespace), q.Pod, container, toolsWait, toolsPoll); err != nil {
+		return extension.ToolContainer{}, err
+	}
+	out.Name = container
+	return out, nil
+}
+
+// toolsQueryProblems refuses a query before anything is reviewed, and answers
+// its life and its purpose's budget.
+func toolsQueryProblems(q extension.ToolQuery) (time.Duration, extension.ToolBudget, error) {
+	for _, part := range []struct{ what, value string }{
+		{"namespace", q.Namespace}, {"pod", q.Pod}, {"target container", q.Target},
+	} {
+		if part.value == "" {
+			return 0, extension.ToolBudget{}, fmt.Errorf("a tool container is added next to one container of one pod; the %s is missing", part.what)
+		}
+	}
+	if problems := validation.IsDNS1123Label(q.Namespace); len(problems) > 0 {
+		return 0, extension.ToolBudget{}, fmt.Errorf("the namespace %q is not one: %s", q.Namespace, strings.Join(problems, "; "))
+	}
+	if problems := validation.IsDNS1123Subdomain(q.Pod); len(problems) > 0 {
+		return 0, extension.ToolBudget{}, fmt.Errorf("the pod name %q is not one: %s", q.Pod, strings.Join(problems, "; "))
+	}
+	if problems := validation.IsDNS1123Label(q.Target); len(problems) > 0 {
+		return 0, extension.ToolBudget{}, fmt.Errorf("the container name %q is not one: %s", q.Target, strings.Join(problems, "; "))
+	}
+	budget, ok := extension.ToolBudgets[q.Purpose]
+	if !ok {
+		return 0, extension.ToolBudget{}, fmt.Errorf("%q is not a tool container's purpose", q.Purpose)
+	}
+	if !extension.PinnedImage(q.Image) {
+		return 0, extension.ToolBudget{}, fmt.Errorf("%w: %q", extension.ErrToolsImage, q.Image)
+	}
+	switch {
+	case q.Life < 0:
+		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container's life is not negative; asked for %s", q.Life)
+	case q.Life == 0:
+		return extension.DefaultToolLife, budget, nil
+	case q.Life > extension.MaxToolLife:
+		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container lives at most %s; asked for %s", extension.MaxToolLife, q.Life)
+	case q.Life < extension.MinToolReuse:
+		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container lives at least %s; asked for %s", extension.MinToolReuse, q.Life)
+	}
+	return q.Life.Truncate(time.Second), budget, nil
+}
+
+// specContainer is the pod's container by that name, or nil. Containers only:
+// an init container has ended by the time anything reads it.
+func specContainer(pod *corev1.Pod, name string) *corev1.Container {
+	for i := range pod.Spec.Containers {
+		if pod.Spec.Containers[i].Name == name {
+			return &pod.Spec.Containers[i]
+		}
+	}
+	return nil
+}
+
+// toolsUser is the user and group the target runs as: its own security
+// context, then the pod's, then what `id` says in the target (an exec,
+// reviewed and recorded as any). The group is never guessed: HotSpot's attach
+// compares it, and a container run as another group than the target's reads
+// less of /proc than it should. One that cannot be read is ErrUserUnknown.
+func (h host) toolsUser(r *http.Request, name string, q extension.ToolQuery, pod *corev1.Pod, c *corev1.Container) (int64, int64, error) {
+	var user, group *int64
+	if sc := pod.Spec.SecurityContext; sc != nil {
+		user, group = sc.RunAsUser, sc.RunAsGroup
+	}
+	if sc := c.SecurityContext; sc != nil {
+		if sc.RunAsUser != nil {
+			user = sc.RunAsUser
+		}
+		if sc.RunAsGroup != nil {
+			group = sc.RunAsGroup
+		}
+	}
+	ask := func(flag string) (*int64, error) {
+		res, err := h.Exec(r, name, extension.ExecQuery{
+			Namespace: q.Namespace, Pod: q.Pod, Container: q.Target,
+			Command: []string{"id", flag}, Timeout: toolsUserTimeout,
+		})
+		if err != nil {
+			if errors.Is(err, extension.ErrDenied) || errors.Is(err, extension.ErrUnreviewable) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: `id %s` in %s: %w", extension.ErrUserUnknown, flag, q.Target, err)
+		}
+		v, perr := strconv.ParseInt(strings.TrimSpace(string(res.Stdout)), 10, 64)
+		if res.ExitCode != 0 || perr != nil || v < 0 {
+			return nil, fmt.Errorf("%w: `id %s` in %s answered %q", extension.ErrUserUnknown, flag, q.Target,
+				strings.TrimSpace(string(res.Stdout)))
+		}
+		return &v, nil
+	}
+	var err error
+	if user == nil {
+		if user, err = ask("-u"); err != nil {
+			return 0, 0, err
+		}
+	}
+	if group == nil {
+		if group, err = ask("-g"); err != nil {
+			return 0, 0, err
+		}
+	}
+	return *user, *group, nil
+}
+
+// reusableTools is a tool container already running in the pod for the same
+// purpose, image, target, user and group, with at least MinToolReuse left, and
+// when it stops; "" when there is none.
+func reusableTools(pod *corev1.Pod, q extension.ToolQuery, user, group int64, now time.Time) (string, time.Time) {
+	prefix := terminal.ToolsContainerPrefix + string(q.Purpose) + "-"
+	for _, c := range pod.Spec.EphemeralContainers {
+		if !strings.HasPrefix(c.Name, prefix) || c.Image != q.Image || c.TargetContainerName != q.Target {
+			continue
+		}
+		sc := c.SecurityContext
+		if sc == nil || sc.RunAsUser == nil || *sc.RunAsUser != user || sc.RunAsGroup == nil || *sc.RunAsGroup != group {
+			continue
+		}
+		if len(c.Command) != 2 || c.Command[0] != "sleep" {
+			continue
+		}
+		seconds, err := strconv.ParseInt(c.Command[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		status := terminal.EphemeralStatus(pod, c.Name)
+		if status == nil || status.State.Running == nil {
+			continue
+		}
+		until := status.State.Running.StartedAt.Add(time.Duration(seconds) * time.Second)
+		if until.Sub(now) >= extension.MinToolReuse {
+			return c.Name, until
+		}
+	}
+	return "", time.Time{}
+}
+
+// podHeadroom is the pod's memory limit less what its containers use now, from
+// metrics-server. Unknown when a container has no memory limit (the pod then
+// has none), when there is no metrics layer, or when its answer has no figure
+// for one of the pod's containers.
+func (h host) podHeadroom(ctx context.Context, cluster string, pod *corev1.Pod) (int64, bool) {
+	var limit int64
+	for _, c := range pod.Spec.Containers {
+		q, ok := c.Resources.Limits[corev1.ResourceMemory]
+		if !ok {
+			return 0, false
+		}
+		limit += q.Value()
+	}
+	if h.s.usage == nil {
+		return 0, false
+	}
+	figures, err := h.s.usage.ContainerUsage(ctx, cluster, pod.Namespace)
+	if err != nil {
+		return 0, false
+	}
+	var used int64
+	for _, c := range pod.Spec.Containers {
+		u, ok := figures[metrics.ContainerKey(pod.Namespace, pod.Name, c.Name)]
+		if !ok {
+			return 0, false
+		}
+		used += u.MemoryBytes
+	}
+	return limit - used, true
+}
