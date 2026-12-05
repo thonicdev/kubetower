@@ -64,6 +64,10 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
   // tone and one word.
   const usable = data !== undefined && !failed && (data.state === 'read' || data.state === 'empty');
   const partial = usable && data.partial === true;
+  const word = partial ? 'partial' : 'short';
+  // What follows the word: a note that starts with it starts after it here,
+  // or the word is said twice.
+  const said = notes.map((note, i) => (i === 0 && note.startsWith(`${word}: `) ? note.slice(word.length + 2) : note));
   const marked =
     usable && notes.length > 0 ? (
       <span
@@ -72,8 +76,8 @@ export function PodFlows({ cluster, namespace, pod, address, query }: { cluster:
         data-pod-flows-partial={partial ? '' : undefined}
         title={notes.join('\n')}
       >
-        {partial ? 'partial' : 'short'}
-        <span className="sr-only">: {notes.join('. ')}</span>
+        {word}
+        <span className="sr-only">: {said.join('. ')}</span>
       </span>
     ) : null;
   let periods: ReactNode;

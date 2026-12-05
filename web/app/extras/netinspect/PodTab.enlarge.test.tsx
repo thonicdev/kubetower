@@ -201,6 +201,42 @@ describe('the enlarged pod picture', () => {
     await waitFor(() => expect(reads()).toHaveLength(4));
   });
 
+  it('drops the partial note when another period fails over a partial read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
+        if (!url.startsWith('/x/kind/netinspect/flows')) return new Promise<Response>(() => undefined);
+        if (fail) return Promise.resolve(new Response('upstream gone', { status: 502 }));
+        return Promise.resolve(
+          new Response(JSON.stringify(flows([row('shop/web-1', 'shop/api-0', 8080, 'FORWARDED', 120)], { ...calico(url), partial: true, unavailable: ['node-b'] })), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }),
+    );
+    mount();
+    fireEvent.click(document.querySelector('[data-enlarge]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-windows] [data-pod-flows-partial]')).not.toBeNull());
+    // A period read, another, then back once the first is stale: its answer is
+    // held, and reading it again fails over it.
+    const pick = async (w: string) => {
+      fireEvent.click(dialog()?.querySelector(`[data-flow-windows] [data-window="${w}"]`) as Element);
+      await waitFor(() => expect(dialog()?.querySelector(`[data-window="${w}"]`)?.getAttribute('aria-pressed')).toBe('true'));
+    };
+    await pick('900');
+    await pick('3600');
+    await vi.advanceTimersByTimeAsync(61_000);
+    fail = true;
+    fireEvent.click(dialog()?.querySelector('[data-flow-windows] [data-window="900"]') as Element);
+    await waitFor(() => expect(dialog()?.querySelector('[data-flow-failed]')).not.toBeNull());
+    // The rows drawn are the held answer, stale: what it missed is not the failed read's to say.
+    expect(dialog()?.querySelector('[data-pod-flows-notes]')).toBeNull();
+  });
+
   it('does not follow a live read the source answered with a failure, and reads it again from the retry', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetch = vi.fn((input: RequestInfo | URL) => {
@@ -258,7 +294,9 @@ describe('the enlarged pod picture', () => {
     expect(since?.className).toContain('text-warn');
     expect(since?.getAttribute('title')).toContain('partial');
     // The reason is in the text a screen reader reads, not drawn.
-    expect(since?.querySelector('.sr-only')?.textContent).toContain('partial: a node did not answer in time');
+    expect(since?.querySelector('.sr-only')?.textContent).toContain('a node did not answer in time');
+    // The word on screen, then what follows it: never the word twice.
+    expect(since?.textContent).toBe('partial: a node did not answer in time');
     // Nodes Relay could not read are named, the reason said apart from the deadline.
     cleanup();
     over = { truncated: false, partial: true, unavailable: ['node-b'], oldest: '2026-03-11T09:21:00Z' };
@@ -268,7 +306,7 @@ describe('the enlarged pod picture', () => {
     const named = dialog()?.querySelector('[data-pod-flows-notes]');
     expect(named?.getAttribute('title')).toContain('partial: 1 node unavailable (node-b)');
     expect(named?.getAttribute('title')).not.toContain('in time');
-    expect(named?.querySelector('.sr-only')?.textContent).toContain('partial: 1 node unavailable (node-b)');
+    expect(named?.textContent).toBe('partial: 1 node unavailable (node-b)');
     expect(dialog()?.querySelector('[data-flow-live]')).not.toBeNull();
     // A live read with no flow shown, a node unavailable: partial, not an
     // empty read.
