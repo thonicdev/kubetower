@@ -238,6 +238,14 @@ export function RemoveCluster({
   const [removing, setRemoving] = useState(false);
   // The tile is already hidden: Remove has nothing left to do, only Close.
   const [hidden, setHidden] = useState(false);
+  // Turning to the hidden state unmounts Remove, which held the focus: left
+  // alone, the focus would drop to <body> and Close would need a Tab to reach.
+  // Close is the one control left, so it takes the focus in the same frame,
+  // before a keystroke can land on the page behind the dialog.
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (hidden) close.current?.focus();
+  }, [hidden]);
   return (
     // On the dialog layer: it is raised from the rail, over the page, and the
     // menu that asked for it has already closed.
@@ -254,7 +262,7 @@ export function RemoveCluster({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" className={btnSecondary} onClick={onClose} data-remove-close="">
+        <button ref={close} type="button" className={btnSecondary} onClick={onClose}>
           {hidden ? 'Close' : 'Cancel'}
         </button>
         {hidden ? null : (
