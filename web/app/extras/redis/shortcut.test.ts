@@ -34,6 +34,10 @@ const sentinel: Deployment = {
   evidence: ['release'],
   chart: 'redis-28.3.9',
   workloads: [],
+  health: 'healthy',
+  ready: 2,
+  total: 2,
+  nodes: [],
   members: [
     member('n', 'rsent-redis', ['rsent-redis-node-0', 'rsent-redis-node-1']),
     member('s', 'rsent-redis', ['rsent-redis-node-0', 'rsent-redis-node-1'], {

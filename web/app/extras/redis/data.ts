@@ -79,6 +79,28 @@ export interface Deployment {
   chart?: string;
   workloads: string[];
   members: Member[];
+  /** From the server pods' readiness, Sentinels apart; `unknown` when a pod
+   *  or what is behind a Service could not be read. No tunnel. */
+  health: Health;
+  ready: number;
+  total: number;
+  /** `Redis` or `Valkey`, from the pods' image or else the chart's name. */
+  engine?: string;
+  engineFrom?: 'image' | 'chart';
+  /** The image tag's major.minor; two joined by " / " during an upgrade. */
+  version?: string;
+  image?: string;
+  primary?: string;
+  nodes: PodNode[];
+}
+
+export type Health = 'healthy' | 'degraded' | 'down' | 'unknown';
+
+/** One server pod, for the topology. */
+export interface PodNode {
+  name: string;
+  role?: 'primary' | 'replica';
+  state: 'ready' | 'notready' | 'unknown';
 }
 
 /** An ExternalName Service to a Redis outside the cluster: listed, never probed or opened. */
@@ -134,6 +156,8 @@ export interface Credential {
 export interface Overview {
   keys: number;
   usedMemory?: string;
+  /** INFO clients' `connected_clients`. */
+  clients?: number;
   keyspace: { index: number; keys: number; expires: number }[];
 }
 

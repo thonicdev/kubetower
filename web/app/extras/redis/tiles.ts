@@ -1,7 +1,5 @@
-import type { TileTone } from '@kubetower/ui';
-
 import { plural } from './parts';
-import { roleOf, stateOf, type Deployment, type Door, type Member, type ProbeState, type StateTile } from './data';
+import { roleOf, type Deployment, type Door, type Member, type ProbeState } from './data';
 
 /**
  * What one deployment's tile says (the operator's review: one
@@ -126,97 +124,4 @@ export function shapeOf(d: Deployment, probes: Readonly<Record<string, ProbeStat
     other === 0 ? '' : plural(other, 'pod'),
   ].filter((p) => p !== '');
   return parts.join(' · ');
-}
-
-/** The tile's status: the state of the member it opens. */
-export function statusOf(d: Deployment, probes: Readonly<Record<string, ProbeState>>): StateTile {
-  const main = mainMember(d);
-  if (main === undefined) return 'notserving';
-  return stateOf(main, probes[main.key]);
-}
-
-export const STATUS_WORD: Readonly<Record<StateTile, string>> = {
-  reachable: 'reachable',
-  unreachable: 'unreachable',
-  password: 'password',
-  unhandled: 'not handled',
-  notserving: 'not serving',
-  unprobed: 'not probed',
-};
-
-/** The hover sentence per status: the short word on the pill, the reason here. */
-export const STATUS_HINT: Readonly<Record<StateTile, string>> = {
-  reachable: 'It answered a probe.',
-  unreachable: 'The probe did not reach it.',
-  password: 'It wants a password this console could not use.',
-  unhandled: 'A Cluster node or a Sentinel: this viewer reads single nodes.',
-  notserving: 'No pod behind it, or what is behind it could not be read.',
-  unprobed: 'Nothing has been asked of it yet. Probe opens one tunnel.',
-};
-
-export const STATUS_TONE: Readonly<Record<StateTile, TileTone | undefined>> = {
-  reachable: 'ok',
-  unreachable: 'bad',
-  password: 'warn',
-  unhandled: 'warn',
-  notserving: 'off',
-  unprobed: undefined,
-};
-
-export const PILL_TONE: Readonly<Record<StateTile, string | undefined>> = {
-  reachable: 'ok',
-  unreachable: 'bad',
-  password: 'warn',
-  unhandled: 'warn',
-  notserving: undefined,
-  unprobed: undefined,
-};
-
-export const SAID_WORDS: Readonly<Record<Said, string>> = {
-  info: 'what the server said when probed',
-  chart: 'the chart its Helm labels name',
-  members: 'its Services and their roles',
-};
-
-// --- the filters: one value per axis, several axes at once ---------------------
-
-export const AXES = ['engine', 'mode', 'state'] as const;
-export type Axis = (typeof AXES)[number];
-export type Filters = Partial<Record<Axis, string>>;
-
-export const FILTER_PARAMETER = 'show';
-
-/** `?show=engine.Valkey&show=state.reachable`: one per axis, the last wins. */
-export function parseFilters(raw: readonly string[]): Filters {
-  const out: Filters = {};
-  for (const item of raw) {
-    const [axis, ...rest] = item.split('.');
-    const value = rest.join('.');
-    if (value === '' || !(AXES as readonly string[]).includes(axis ?? '')) continue;
-    out[axis as Axis] = value;
-  }
-  return out;
-}
-
-export function filterParams(f: Filters): string[] {
-  return AXES.flatMap((a) => (f[a] === undefined ? [] : [`${a}.${f[a]}`]));
-}
-
-/** What one deployment reads as, on each axis. */
-export interface TileReading {
-  engine: Reading;
-  mode: Reading;
-  state: StateTile;
-}
-
-export function readingOf(d: Deployment, probes: Readonly<Record<string, ProbeState>>): TileReading {
-  return { engine: engineOfDeployment(d, probes), mode: modeOf(d, probes), state: statusOf(d, probes) };
-}
-
-export function value(r: TileReading, axis: Axis): string {
-  return axis === 'state' ? r.state : r[axis].value;
-}
-
-export function passes(r: TileReading, f: Filters): boolean {
-  return AXES.every((a) => f[a] === undefined || value(r, a) === f[a]);
 }

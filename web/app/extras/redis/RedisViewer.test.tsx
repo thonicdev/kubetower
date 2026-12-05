@@ -78,6 +78,14 @@ const alone = (member: ReturnType<typeof backend>) => ({
   evidence: [],
   workloads: [],
   members: [{ workloads: [], ...member }],
+  health: member.pods.length === 0 ? 'down' : 'healthy',
+  ready: member.pods.length,
+  total: member.pods.length,
+  engine: member.key === 'valkey' ? 'Valkey' : 'Redis',
+  engineFrom: 'image',
+  version: member.key === 'valkey' ? '8.1' : '7.4',
+  image: member.key === 'valkey' ? 'valkey/valkey:8.1.1' : 'redis:7.4.2',
+  nodes: member.pods.map((name) => ({ name, state: 'ready' })),
 });
 
 type Namespace = { name: string; backends?: ReturnType<typeof backend>[]; deployments?: unknown[] };
@@ -105,16 +113,6 @@ const inventory = (over: Record<string, unknown> = {}) => {
   );
   return body;
 };
-
-const answered = (engine: string, version: string, mode = 'standalone', keys = 4) => ({
-  instance: door('x', 'y'),
-  pod: 'p-0',
-  db: 0,
-  server: { engine, version, mode, databases: 16 },
-  overview: { keys, usedMemory: '1.0 MiB', keyspace: [] },
-});
-
-const PROBE_REDIS = '/x/docker-desktop/redis/instances/cache/redis-master/6379/probe';
 
 
 const sel = (namespace: string, service: string, role: string, roleFrom: string) => ({
@@ -163,6 +161,19 @@ const replication = {
       workloads: [],
     },
   ],
+  health: 'degraded',
+  ready: 2,
+  total: 3,
+  engine: 'Redis',
+  engineFrom: 'image',
+  version: '7.4',
+  image: 'docker.io/bitnami/redis:7.4.2-debian-12-r0',
+  primary: 'cache-redis-master-0',
+  nodes: [
+    { name: 'cache-redis-master-0', role: 'primary', state: 'ready' },
+    { name: 'cache-redis-replicas-0', role: 'replica', state: 'ready' },
+    { name: 'cache-redis-replicas-1', role: 'replica', state: 'notready' },
+  ],
 };
 const body = (deployments: unknown[]) =>
   inventory({ services: 3, members: 3, redises: deployments.length, namespaces: [{ name: 'apps', deployments }] });
@@ -174,24 +185,22 @@ const count = (f: string) => filter(f)?.getAttribute('data-count');
 const press = (f: string) => fireEvent.click(filter(f)?.querySelector('button') as HTMLButtonElement);
 const pressed = (f: string) => filter(f)?.querySelector('button')?.getAttribute('aria-pressed');
 
-describe('the inventory: one tile per deployment', () => {
-  it('opens no connection until a probe is pressed, and then exactly one', async () => {
-    const asked = stub({ [INVENTORY]: { body: inventory() }, [PROBE_REDIS]: { body: answered('Redis', '7.2.4') } });
+describe('the inventory: one tile per deployment, read with no tunnel', () => {
+  it('draws health, engine and version on arrival, asking the inventory and nothing else', async () => {
+    const asked = stub({ [INVENTORY]: { body: inventory() } });
     mount('x/redis');
-
     await waitFor(() => expect(tiles()).toEqual(['d:valkey', 'd:redis']));
+    const valkey = tileOf('d:valkey');
+    expect(valkey?.getAttribute('data-health')).toBe('healthy');
+    expect(valkey?.getAttribute('data-tone')).toBe('ok');
+    expect(valkey?.textContent).toContain('Healthy');
+    expect(valkey?.textContent).toContain('Valkey 8.1');
+    expect(valkey?.querySelector('[data-ring]')?.getAttribute('aria-label')).toBe('1 of 1 instances ready');
+    // No probe on the page, and no request but the inventory's.
+    expect(document.querySelector('[data-probe], [data-probe-each]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /probe/i })).toBeNull();
     expect(asked).toEqual([INVENTORY]);
-
-    fireEvent.click(tileOf('d:redis')?.querySelector('[data-probe]') as HTMLButtonElement);
-    await waitFor(() => expect(tileOf('d:redis')?.getAttribute('data-status')).toBe('reachable'));
-    expect(asked.filter((u) => u.includes('/instances/'))).toEqual([PROBE_REDIS]);
-    // The tile now reads what the server said, and offers the address to copy.
-    const tile = tileOf('d:redis');
-    expect(tile?.getAttribute('data-engine')).toBe('Redis');
-    expect(tile?.getAttribute('data-tone')).toBe('ok');
-    expect(tile?.querySelector('[data-tile-detail]')?.textContent).toBe('cache · 1 pod · 4 keys');
-    expect(tile?.querySelector('[data-probe]')).toBeNull();
-    expect(tile?.querySelector('[aria-label="Copy address"], [title="Copy address"]')).toBeTruthy();
+    expect(asked.some((u) => u.includes('/instances/') || u.endsWith('/probe'))).toBe(false);
   });
 
   it('opens the instance page from the whole tile, carrying the scope as `scope`', async () => {
@@ -201,62 +210,82 @@ describe('the inventory: one tile per deployment', () => {
     const open = tileOf('d:redis')?.querySelector('[data-tile-open]');
     expect(open?.getAttribute('href')).toBe('/c/docker-desktop/x/redis/cache/redis-master/6379?scope=cache');
     expect(open?.textContent).toBe('redis');
-    expect(document.querySelector('[data-counts]')?.textContent).toContain('1 deployment, 2 Services');
   });
 
-  it('groups a primary, its replicas, the headless Service and the Sentinels into one tile', async () => {
+  it('draws a primary, its replicas and its Sentinels as one tile: degraded, its ring and its topology', async () => {
     const asked = stub({ [INVENTORY]: { body: body([replication]) } });
     mount('x/redis');
     await waitFor(() => expect(tiles()).toEqual(['d:cache-redis']));
     expect(asked).toEqual([INVENTORY]);
-
     const tile = tileOf('d:cache-redis');
-    expect(tile?.querySelector('[data-tile-open]')?.textContent).toBe('cache-redis');
-    // master + replicas + headless + sentinel: one tile, the primary opened.
     expect(tile?.querySelector('[data-tile-open]')?.getAttribute('href')).toBe('/c/docker-desktop/x/redis/apps/cache-redis-master/6379');
-    expect(tile?.querySelector('[data-tile-open]')?.getAttribute('class')).toContain('focus-visible:after:outline-solid');
-    expect(tile?.querySelector('[data-tile-detail]')?.textContent).toBe('apps · 1 primary · 2 replicas');
-    expect(tile?.getAttribute('data-mode')).toBe('sentinel');
-    // The engine from the chart its Helm labels name, said as such until probed.
-    expect(tile?.getAttribute('data-engine')).toBe('Redis');
-    expect(tile?.querySelector('[data-pill]')?.getAttribute('title')).toBe('Redis, from the chart its Helm labels name.');
-    expect(tile?.getAttribute('data-status')).toBe('unprobed');
-    expect(count('state.unprobed')).toBe('1');
+    expect(tile?.getAttribute('data-health')).toBe('degraded');
+    expect(tile?.getAttribute('data-tone')).toBe('warn');
+    expect(tile?.querySelector('[data-tile-detail]')?.textContent).toBe('apps · primary cache-redis-master-0');
+    expect(tile?.textContent).toContain('Redis 7.4');
+    expect(tile?.textContent).toContain('sentinel');
+    expect(tile?.querySelector('[data-ring]')?.getAttribute('aria-label')).toBe('2 of 3 instances ready');
+    const topology = screen.getByRole('img', { name: /^Topology: / });
+    expect(topology.getAttribute('aria-label')).toBe('Topology: primary, ready; replica, ready; replica, not ready');
+    expect(topology.querySelector('[data-instance="cache-redis-master-0"]')?.getAttribute('data-role')).toBe('primary');
   });
 
   it('draws one Service in front of the same Redis as one tile, not two', async () => {
     stub({ [INVENTORY]: { body: inventory() } });
     mount('x/redis');
     await waitFor(() => expect(tiles()).toHaveLength(2));
-    // redis-master and redis-headless reach one backend: one tile.
     expect(document.querySelectorAll('[data-tile-grid="regular"] > li')).toHaveLength(2);
   });
 
-  it('tells Valkey from Redis: by the server once probed, by the chart before, never by a name', async () => {
-    const valkeyChart = { key: 'd:vk', name: 'redis-lookalike', evidence: ['release'], release: 'vk', chart: 'valkey-2.1.0', workloads: [], members: [{ workloads: [], ...backend('vk', 'apps', ['redis-lookalike']) }] };
-    const named = { key: 'd:nm', name: 'valkey', evidence: [], workloads: [], members: [{ workloads: [], ...backend('nm', 'apps', ['valkey']) }] };
+  it('says unknown, not down, when the pods could not be read, and names the chart when no image said the engine', async () => {
+    const unread = {
+      ...replication,
+      health: 'unknown',
+      ready: 0,
+      engineFrom: 'chart',
+      version: undefined,
+      image: undefined,
+      nodes: replication.nodes.map((n) => ({ ...n, state: 'unknown' })),
+    };
+    stub({ [INVENTORY]: { body: body([unread]) } });
+    mount('x/redis');
+    await waitFor(() => expect(tiles()).toEqual(['d:cache-redis']));
+    const tile = tileOf('d:cache-redis');
+    expect(tile?.getAttribute('data-health')).toBe('unknown');
+    expect(tile?.getAttribute('data-tone')).toBe('none');
+    expect(tile?.textContent).toContain('Unknown');
+    expect([...(tile?.querySelectorAll('[data-pill]') ?? [])].map((p) => p.textContent)).toContain('Redis');
+    expect(count('down')).toBe('0');
+    expect(count('unknown')).toBe('1');
+  });
+
+  it('draws a deployment with nothing behind it as down, with no link and no ring', async () => {
     stub({
-      [INVENTORY]: { body: body([valkeyChart, named]) },
-      '/x/docker-desktop/redis/instances/apps/valkey/6379/probe': { body: answered('Valkey', '8.0.1') },
+      [INVENTORY]: {
+        body: inventory({
+          namespaces: [
+            {
+              name: 'cache',
+              backends: [backend('a', 'cache', ['a']), backend('b', 'cache', ['b'], { pods: [], reachable: false, endpointless: true, behind: 'nothing is behind this Service' })],
+            },
+          ],
+        }),
+      },
     });
     mount('x/redis');
-    await waitFor(() => expect(tiles()).toHaveLength(2));
-    expect(tileOf('d:vk')?.getAttribute('data-engine')).toBe('Valkey');
-    // A Service called valkey is not a Valkey until it says so.
-    expect(tileOf('d:nm')?.getAttribute('data-engine')).toBe('unknown');
-    expect(count('engine.Valkey')).toBe('1');
-    expect(count('engine.unknown')).toBe('1');
-
-    fireEvent.click(tileOf('d:nm')?.querySelector('[data-probe]') as HTMLButtonElement);
-    await waitFor(() => expect(tileOf('d:nm')?.getAttribute('data-engine')).toBe('Valkey'));
-    expect(count('engine.Valkey')).toBe('2');
-    expect(filter('engine.unknown')).toBeNull();
+    await waitFor(() => expect(tiles()).toEqual(['d:a', 'd:b']));
+    const b = tileOf('d:b');
+    expect(b?.getAttribute('data-health')).toBe('down');
+    expect(b?.getAttribute('data-tone')).toBe('bad');
+    expect(b?.querySelector('a')).toBeNull();
+    expect(b?.querySelector('[data-ring]')).toBeNull();
+    expect(count('down')).toBe('1');
   });
 
   it('draws none found, refused, could not list, narrowed and the list as different things', async () => {
     stub({ [INVENTORY]: { body: inventory({ services: 0, redises: 0, namespaces: [] }) } });
     mount('x/redis');
-    const empty = await screen.findByText('No Redis found');
+    const empty = await screen.findByText('No Redis.');
     expect(empty.closest('[data-state]')?.getAttribute('data-state')).toBe('empty');
     cleanup();
 
@@ -264,9 +293,8 @@ describe('the inventory: one tile per deployment', () => {
     mount('x/redis');
     const refused = await screen.findByText('You may not list Services on this cluster.');
     expect(refused.closest('[data-problem]')?.getAttribute('data-kind')).toBe('refusal');
-    expect(screen.getByText('Refused')).toBeTruthy();
-    expect(screen.queryByText('No Redis found')).toBeNull();
-    expect(document.querySelector('[data-filters]')).toBeNull();
+    expect(screen.queryByText('No Redis.')).toBeNull();
+    expect(filter('all')).toBeNull();
     cleanup();
 
     stub({
@@ -280,18 +308,14 @@ describe('the inventory: one tile per deployment', () => {
     expect(failed.closest('[data-problem]')?.getAttribute('data-kind')).toBe('failure');
     cleanup();
 
-    // A namespace this person may not list is said, and the counts are lower
-    // bounds - never a plain number that would read as all there is.
+    // A namespace this person may not list is said, and the counts are floors.
     stub({ [INVENTORY]: { body: inventory({ complete: false, note: 'the Services in payments could not be listed (forbidden)' }) } });
     mount('x/redis');
-    const narrowed = await screen.findByText('Incomplete list');
-    expect(narrowed.closest('[data-state]')?.getAttribute('data-state')).toBe('narrowed');
-    expect(narrowed.closest('[data-state]')?.textContent).toContain('payments could not be listed (forbidden)');
-    expect(tiles()).toHaveLength(2);
-    expect(filter('state.unprobed')?.textContent).toContain('2+');
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('Incomplete list: the Services in payments could not be listed (forbidden)');
+    expect(filter('all')?.textContent).toContain('≥ 2');
     cleanup();
 
-    // An empty body has no sentence of the gate's to show, so the page says its own.
     stub({ [INVENTORY]: { body: '', status: 404, contentType: 'text/plain' } });
     mount('x/redis');
     expect(await screen.findByText(/not enabled for this cluster/)).toBeTruthy();
@@ -314,8 +338,6 @@ describe('the inventory: one tile per deployment', () => {
   });
 
   it("draws the gate's unknown cluster as not here, with its sentence and no retry", async () => {
-    // What the console's gate writes for a cluster the kubeconfig does not
-    // hold, before the route runs (`api.UnknownCluster`).
     const sentence = 'There is no cluster called "docker-desktop" in the kubeconfig this KubeTower reads.';
     stub({
       [INVENTORY]: {
@@ -331,180 +353,58 @@ describe('the inventory: one tile per deployment', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('lists an ExternalName Service to a managed Redis apart, opening its Service, with no probe', async () => {
+  it('lists an ExternalName Service to a managed Redis apart, opening its Service', async () => {
     const asked = stub({
-      [INVENTORY]: { body: inventory({ services: 0, members: 0, redises: 0, namespaces: [], external: [{ namespace: 'apps', service: 'sessions', host: 'demo.abc123.cache.amazonaws.com', port: 6379, why: 'it is on 6379' }] }) },
+      [INVENTORY]: { body: inventory({ services: 0, members: 0, redises: 0, namespaces: [], external: [EXTERNAL_DOOR] }) },
     });
     mount('x/redis');
     await waitFor(() => expect(document.querySelector('[data-external="apps/sessions"]')).not.toBeNull());
     const tile = document.querySelector('[data-external="apps/sessions"]');
     expect(tile?.querySelector('a')?.getAttribute('href')).toBe('/c/docker-desktop/services/apps/sessions?tab=x.redis.backend');
     expect(tile?.querySelector('[data-tile-detail]')?.textContent).toBe('apps · demo.abc123.cache.amazonaws.com:6379');
-    expect(tile?.querySelector('[data-probe]')).toBeNull();
     expect(document.querySelector('[data-state="empty"]')).toBeNull();
-    expect(document.querySelector('[data-counts]')?.textContent).toContain('1 external');
     expect(asked).toEqual([INVENTORY]);
-  });
-
-  it('hides the external tiles and their count while a filter narrows the grid', async () => {
-    stub({ [INVENTORY]: { body: inventory({ external: [EXTERNAL_DOOR] }) } });
-    mount('x/redis?show=engine.Valkey');
-    await waitFor(() => expect(document.querySelector('[data-counts]')?.textContent).toContain('2 deployments'));
-    expect(document.querySelector('[data-external]')).toBeNull();
-    expect(document.querySelector('[data-counts]')?.textContent).not.toContain('external');
-  });
-
-  it('counts the deployments the filter shows, out of all of them', async () => {
-    stub({ [INVENTORY]: { body: inventory() } });
-    mount('x/redis?show=state.unprobed');
-    await waitFor(() => expect(document.querySelector('[data-counts]')?.textContent).toContain('2 of 2 deployments'));
-    expect(document.querySelector('[data-counts]')?.textContent).not.toContain('Services');
-    cleanup();
-    stub({ [INVENTORY]: { body: inventory() } });
-    mount('x/redis?show=engine.Valkey');
-    await waitFor(() => expect(document.querySelector('[data-counts]')?.textContent).toContain('0 of 2 deployments'));
-  });
-
-  it('draws a tile with nothing behind it as not serving, with no probe and no link', async () => {
-    stub({
-      [INVENTORY]: {
-        body: inventory({
-          namespaces: [
-            {
-              name: 'cache',
-              backends: [
-                backend('a', 'cache', ['a']),
-                backend('b', 'cache', ['b'], { pods: [], reachable: false, endpointless: true, behind: 'nothing is behind this Service' }),
-              ],
-            },
-          ],
-        }),
-      },
-    });
-    mount('x/redis');
-    await waitFor(() => expect(tiles()).toEqual(['d:a', 'd:b']));
-    const b = tileOf('d:b');
-    expect(b?.getAttribute('data-status')).toBe('notserving');
-    expect(b?.getAttribute('data-tone')).toBe('off');
-    expect(b?.querySelector('[data-probe]')).toBeNull();
-    expect(b?.querySelector('a')).toBeNull();
-    expect(b?.querySelector('[data-tile-detail]')?.textContent).toBe('cache · no pods');
-    expect(count('state.notserving')).toBe('1');
   });
 });
 
 describe('the filter tiles', () => {
-  it('give every status its count, and each narrows the grid to exactly its tiles', async () => {
-    const ns = 'cache';
-    const rows = [
-      backend('ok', ns, ['ok']),
-      backend('down', ns, ['down']),
-      backend('locked', ns, ['locked']),
-      backend('sharded', ns, ['sharded']),
-      backend('empty', ns, ['empty'], { pods: [], reachable: false, endpointless: true, behind: 'nothing is behind this Service' }),
-      backend('later', ns, ['later']),
-    ];
-    const probeOf = (s: string) => `/x/docker-desktop/redis/instances/cache/${s}/6379/probe`;
-    stub({
-      [INVENTORY]: { body: inventory({ services: 6, redises: 6, namespaces: [{ name: ns, backends: rows }] }) },
-      [probeOf('ok')]: { body: answered('Redis', '7.2.4') },
-      [probeOf('down')]: { status: 502, body: { code: 'unreachable', kind: 'failure', message: 'The tunnel opened and nothing answered.' } },
-      [probeOf('locked')]: { status: 409, body: { code: 'no_credential', kind: 'refusal', message: 'This instance asked for a password.' } },
-      [probeOf('sharded')]: { body: answered('Valkey', '8.0.1', 'cluster') },
-    });
-    const router = mount('x/redis');
-    await waitFor(() => expect(tiles()).toHaveLength(6));
-    expect(count('state.notserving')).toBe('1');
-    expect(count('state.unprobed')).toBe('5');
+  const rows = () =>
+    body([
+      replication,
+      alone(backend('valkey', 'apps', ['valkey'])),
+      alone(backend('gone', 'apps', ['gone'], { pods: [], reachable: false, endpointless: true, behind: 'nothing' })),
+    ]);
 
-    for (const key of ['ok', 'down', 'locked', 'sharded']) {
-      fireEvent.click(tileOf(`d:${key}`)?.querySelector('[data-probe]') as HTMLButtonElement);
-    }
-    await waitFor(() => expect(count('state.unprobed')).toBe('1'));
-
-    const expected: Record<string, string[]> = {
-      reachable: ['d:ok'],
-      unreachable: ['d:down'],
-      password: ['d:locked'],
-      unhandled: ['d:sharded'],
-      notserving: ['d:empty'],
-      unprobed: ['d:later'],
-    };
-    for (const [state, keys] of Object.entries(expected)) {
-      expect(count(`state.${state}`)).toBe(String(keys.length));
-      press(`state.${state}`);
-      expect(pressed(`state.${state}`)).toBe('true');
-      expect(tiles()).toEqual(keys);
-      expect(router.state.location.search).toBe(`?show=state.${state}`);
-      press(`state.${state}`);
-      expect(tiles()).toHaveLength(6);
-    }
-    expect(count('engine.Redis')).toBe('1');
-    expect(count('engine.Valkey')).toBe('1');
-    // A Cluster node reads as a cluster, by the server's word.
-    expect(tileOf('d:sharded')?.getAttribute('data-mode')).toBe('cluster');
-    expect(screen.queryByText(/0 keys/)).toBeNull();
-    expect(tileOf('d:locked')?.querySelector('[data-problem="no_credential"]')?.getAttribute('data-kind')).toBe('refusal');
-    expect(tileOf('d:down')?.querySelector('[data-problem="unreachable"]')?.getAttribute('data-kind')).toBe('failure');
-    expect(tileOf('d:down')?.getAttribute('data-tone')).toBe('bad');
-  });
-
-  it('combine across engine, mode and status, from the address and back to it', async () => {
-    const replicated = { ...replication, key: 'd:rep', chart: 'valkey-2.1.0', members: replication.members.filter((m) => !('sentinel' in m)) };
-    stub({ [INVENTORY]: { body: body([replication, replicated, { ...alone(backend('solo', 'apps', ['solo'])), chart: 'valkey-2.1.0' }]) } });
-    const router = mount('x/redis?show=engine.Valkey');
-    await waitFor(() => expect(tiles()).toEqual(['d:rep', 'd:solo']));
-    expect(pressed('engine.Valkey')).toBe('true');
-    expect(count('mode.replication')).toBe('1');
-    expect(count('mode.sentinel')).toBe('1');
-    expect(count('mode.standalone')).toBe('1');
-
-    press('mode.replication');
-    expect(tiles()).toEqual(['d:rep']);
-    expect(router.state.location.search).toBe('?show=engine.Valkey&show=mode.replication');
-    expect(router.state.historyAction).toBe('REPLACE');
-
-    press('engine.Valkey');
-    expect(tiles()).toEqual(['d:rep']);
-    expect(router.state.location.search).toBe('?show=mode.replication');
-
-    fireEvent.click(screen.getByText('All'));
-    expect(tiles()).toHaveLength(3);
-    expect(router.state.location.search).toBe('');
-  });
-
-  it('probe the rest one tunnel at a time, and stop when told', async () => {
-    const asked: string[] = [];
-    const pending: ((r: Response) => void)[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
-        asked.push(url);
-        const json = (b: unknown) => new Response(JSON.stringify(b), { headers: { 'Content-Type': 'application/json' } });
-        if (url === INVENTORY) return Promise.resolve(json(inventory()));
-        return new Promise<Response>((resolve) => pending.push(() => resolve(json(answered('Redis', '7.2.4')))));
-      }),
-    );
+  it('count each health and engine, and each narrows the grid to exactly its tiles', async () => {
+    stub({ [INVENTORY]: { body: rows() } });
     mount('x/redis');
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    expect(['all', 'degraded', 'down', 'redis', 'valkey'].map(count)).toEqual(['3', '1', '1', '2', '1']);
+    // No pod unread: no Unknown tile.
+    expect(filter('unknown')).toBeNull();
+
+    press('degraded');
+    await waitFor(() => expect(tiles()).toEqual(['d:cache-redis']));
+    expect(pressed('degraded')).toBe('true');
+    press('valkey');
+    await waitFor(() => expect(tiles()).toEqual(['d:valkey']));
+    // The same tile again goes back to every deployment.
+    press('valkey');
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+  });
+
+  it('reads the filter from the address, says no match, and hides the external tiles under a filter', async () => {
+    stub({ [INVENTORY]: { body: inventory({ external: [EXTERNAL_DOOR] }) } });
+    mount('x/redis?show=down');
+    expect(await screen.findByText('No match.')).toBeTruthy();
+    expect(pressed('down')).toBe('true');
+    expect(document.querySelector('[data-external]')).toBeNull();
+    cleanup();
+    stub({ [INVENTORY]: { body: inventory({ external: [EXTERNAL_DOOR] }) } });
+    mount('x/redis?show=nonsense');
     await waitFor(() => expect(tiles()).toHaveLength(2));
-    const probes = () => asked.filter((u) => u.endsWith('/probe'));
-    expect(document.querySelector('[data-probe-each]')?.textContent).toBe('Probe all (2)');
-
-    fireEvent.click(document.querySelector('[data-probe-each]') as HTMLButtonElement);
-    await waitFor(() => expect(probes()).toHaveLength(1));
-    // The second waits for the first: never two tunnels at once.
-    await new Promise((r) => setTimeout(r, 20));
-    expect(probes()).toHaveLength(1);
-    pending.shift()?.(new Response());
-    await waitFor(() => expect(probes()).toHaveLength(2));
-    expect(count('state.reachable')).toBe('1');
-
-    fireEvent.click(document.querySelector('[data-probe-stop]') as HTMLButtonElement);
-    await waitFor(() => expect(document.querySelector('[data-probe-stop]')).toBeNull());
-    // The probe in flight was abandoned, and its tile is back to not probed.
-    expect(count('state.unprobed')).toBe('1');
-    expect(count('state.reachable')).toBe('1');
+    expect(pressed('all')).toBe('true');
+    expect(document.querySelector('[data-external]')).not.toBeNull();
   });
 });
 
@@ -520,6 +420,6 @@ describe('what the inventory could not read', () => {
     });
     mount('x/redis');
     await waitFor(() => expect(tiles()).toEqual(['d:cache-redis']));
-    expect(document.querySelector('[data-pods="unread"]')?.textContent).toContain('The pods in apps could not be read');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('The pods in apps could not be read');
   });
 });

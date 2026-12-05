@@ -364,6 +364,8 @@ export function Strip({
     <section aria-label="This instance" className="flex flex-wrap items-start gap-x-6 gap-y-2 rounded-lg border border-line bg-panel px-3 py-2">
       {o === undefined ? null : fact(`keys · db${data.db}`, String(o.keys))}
       {o?.usedMemory === undefined ? null : fact('memory', o.usedMemory)}
+      {o?.clients === undefined ? null : fact('clients', String(o.clients))}
+      {data.server.role === 'primary' && data.server.replicas !== undefined ? fact('replicas', String(data.server.replicas)) : null}
       {data.pod === undefined || data.pod === '' ? null : fact('pod reached', <code className="font-mono text-xs">{data.pod}</code>)}
       {o === undefined || o.keyspace.length === 0
         ? null

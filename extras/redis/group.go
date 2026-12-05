@@ -77,6 +77,8 @@ type deployment struct {
 	// Workloads are the owners of the pods behind every member, sorted.
 	Workloads []string
 	Members   []member
+	// Status is what the pods say, read with the inventory: no tunnel.
+	Status status
 }
 
 // member is one backend - one server, or one set of pods - inside a
@@ -261,6 +263,8 @@ type node struct {
 	stems     []string
 	pods      map[string]bool
 	workloads map[string]bool
+	// found are the pod objects behind the member that were read, by name.
+	found map[string]*corev1.Pod
 }
 
 // assemble folds the backends into deployments, per namespace, in namespace
@@ -299,12 +303,13 @@ func assemble(in groupInput) []deployment {
 }
 
 func describeMember(in groupInput, b svcgroup.Backend, sentinel bool) *node {
-	n := &node{m: member{Backend: b, Sentinel: sentinel}, pods: map[string]bool{}, workloads: map[string]bool{}}
+	n := &node{m: member{Backend: b, Sentinel: sentinel}, pods: map[string]bool{}, workloads: map[string]bool{}, found: map[string]*corev1.Pod{}}
 	var pods []*corev1.Pod
 	for _, name := range b.Pods {
 		n.pods[name] = true
 		if pod := in.pods[b.Namespace+"/"+name]; pod != nil {
 			pods = append(pods, pod)
+			n.found[name] = pod
 			if w := workloadRef(pod); w != "" {
 				n.workloads[w] = true
 			}
@@ -552,6 +557,7 @@ func deploymentOf(namespace string, group []*node, evidence map[string]bool) dep
 		return firstService(a) < firstService(b)
 	})
 	d.Workloads = sortedKeys(workloads)
+	d.Status = statusOf(group, d.Chart)
 	if len(group) > 1 {
 		for _, kind := range []string{byWorkload, byPods, byRelease, byName} {
 			if evidence[kind] {

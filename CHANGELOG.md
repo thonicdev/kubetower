@@ -13,6 +13,16 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The Redis viewer shows each deployment's health and version on arrival.**
+  Drawn as the Postgres (CNPG) page: a row of filter tiles (Degraded, Down,
+  Redis, Valkey), then one tile per Redis or Valkey deployment with its health
+  from its pods' readiness, its engine and version from their image, a ready
+  ring and its topology. Nothing is probed any more: the server's own figures
+  (memory, keys, connected clients, replicas) are on the instance page a tile
+  opens.
+
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
 ### Added
