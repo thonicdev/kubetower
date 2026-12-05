@@ -237,7 +237,12 @@ func (f *fake) updater(dir string, rec *recorder, over func(*Options)) *Updater 
 	if over != nil {
 		over(&o)
 	}
-	return New(o)
+	u := New(o)
+	// Cleanups run last first: the updater's goroutines have ended before
+	// any folder made, or package variable swapped, before this call is undone.
+	// A test makes its folders and swaps first.
+	f.t.Cleanup(u.stopAndWait)
+	return u
 }
 
 func settle(t *testing.T, u *Updater) Status {
@@ -504,6 +509,7 @@ func TestAFailingInstallerSaysWhy(t *testing.T) {
 
 func TestTheRealHostsAreHTTPSOnGitHubOnly(t *testing.T) {
 	u := New(Options{Dir: t.TempDir()})
+	t.Cleanup(u.stopAndWait)
 	for raw, ok := range map[string]bool{
 		"https://github.com/thonicdev/kubetower/releases/download/0.1.3/x": true,
 		"https://objects.githubusercontent.com/x":                          true,
@@ -634,5 +640,38 @@ func TestInstalledNotRestartedIsLogged(t *testing.T) {
 			t.Fatalf("the install log does not say it: %s", raw)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A stopped updater ends its exit wait at once and acts on nothing: no
+// goroutine of it outlives the test that made it, however long ExitWait is.
+func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
+	f := newFake(t)
+	was := abandonHelper
+	t.Cleanup(func() { abandonHelper = was })
+	abandoned := make(chan struct{}, 1)
+	abandonHelper = func() error { abandoned <- struct{}{}; return nil }
+	staged := filepath.Join(t.TempDir(), "install-1", "kubetower")
+	// Longer than the wait below, short enough that a wait that ignores the
+	// stop fails with its message rather than the test binary's timeout.
+	u := f.updater(t.TempDir(), &recorder{}, func(o *Options) { o.ExitWait = 10 * time.Second })
+	u.mu.Lock()
+	u.status.Phase = Installing
+	u.mu.Unlock()
+	u.awaitExit(staged)
+	stopped := make(chan struct{})
+	go func() { u.stopAndWait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopAndWait did not end the exit wait")
+	}
+	select {
+	case <-abandoned:
+		t.Fatal("the stopped wait stopped the helper")
+	default:
+	}
+	if s := u.Status(); s.Phase != Installing {
+		t.Fatalf("the stopped wait changed the phase: %+v", s)
 	}
 }
