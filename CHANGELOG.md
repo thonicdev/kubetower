@@ -13,6 +13,17 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
+  beside Rows, in the table window and the table page, runs one statement as
+  the database's owner, in a read-only transaction, prefilled with the table's
+  `SELECT`; **Ctrl+Enter** runs it. Up to 1,000 rows and 4 MiB are drawn in
+  the same grid as the rows; a Postgres error names its line and column. Only
+  reads are run: names resolve in `pg_catalog` alone, so a table is written
+  with its schema. SQL is off, the rows still read, on a server older than
+  PostgreSQL 16 or a database with its own casts, domains or operators.
+
 ### Changed
 
 - **The Redis viewer shows each deployment's health and version on arrival.**
