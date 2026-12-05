@@ -29,7 +29,7 @@ import { ReleaseStatus, Updated } from './Parts';
  * ## A resource list, drawn as one
  *
  * The same panel head as `ResourceList` - heading, namespace menu, count, then
- * the search box, the filter funnel, Columns and the `⋯` at the far end - and
+ * the search box, the filter funnel, Columns and Compact rows at the far end - and
  * the same `DataGrid`, so the headings, the widths, the sort and the row
  * affordance are the ones every other list has. A row opens the release in the
  * drawer (`ReleasePanel`, chrome `drawer`), whose "Open as page" control is the
@@ -258,7 +258,7 @@ export function HelmList(): ReactNode {
           />
           <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
             {/* The field, the funnel and Columns are one segmented control, as
-                on a resource list; the `⋯` keeps its gap. */}
+                on a resource list; Compact rows keeps its gap. */}
             <div className="flex min-w-0 items-center">
               <FilterBox
                 name="search"

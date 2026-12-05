@@ -218,5 +218,21 @@ describe('Reset at the foot of the Columns menu', () => {
     expect(onReset).toHaveBeenCalledTimes(1);
     expect(onReset).toHaveBeenCalledWith();
     expect(document.querySelector('[data-column-menu]')).toBeNull();
+    // The focus is back on Columns, not lost to the body with the item.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Columns' }));
+  });
+});
+
+describe('the focus after an item that closes the menu', () => {
+  it('is on Columns when the field picker opens, so the dialog gives it back there', () => {
+    const calls = mount();
+    const trigger = screen.getByRole('button', { name: 'Columns' });
+    let focused: Element | null = null;
+    calls.add.mockImplementation(() => {
+      focused = document.activeElement;
+    });
+    fireEvent.click(document.querySelector('[data-add-column]') as Element);
+    expect(calls.add).toHaveBeenCalledTimes(1);
+    expect(focused).toBe(trigger);
   });
 });

@@ -111,6 +111,7 @@ export function ColumnMenu<C extends Arrangeable>({
   // The column whose name is being typed, if any.
   const [renaming, setRenaming] = useState<string | undefined>(undefined);
   const settled = useRef<string | undefined>(undefined);
+  const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const arrangedId = useId();
   const resettable = arranged && onReset !== undefined;
@@ -283,6 +284,7 @@ export function ColumnMenu<C extends Arrangeable>({
         aria-expanded={open}
         aria-controls={panelId}
         aria-describedby={resettable ? arrangedId : undefined}
+        ref={trigger}
         onClick={() => {
           setOpen((was) => !was);
         }}
@@ -334,6 +336,9 @@ export function ColumnMenu<C extends Arrangeable>({
                   className={`flex w-full items-center gap-2 rounded-sm px-1 py-1 text-left text-sm text-accent hover:bg-panel ${focusRing}`}
                   onClick={() => {
                     setOpen(false);
+                    // On Columns before the picker opens: the dialog gives the
+                    // focus back to what held it, so it comes back here.
+                    trigger.current?.focus();
                     onAdd();
                   }}
                 >
@@ -354,6 +359,10 @@ export function ColumnMenu<C extends Arrangeable>({
                   onClick={() => {
                     setRenaming(undefined);
                     setOpen(false);
+                    // The item goes with the menu: the focus goes back to
+                    // Columns, as an overflow menu's choice puts it back on
+                    // its trigger, rather than to the page's body.
+                    trigger.current?.focus();
                     onReset();
                   }}
                 >
