@@ -141,6 +141,7 @@ export function debugRequest(
   on: { cluster: string; namespace: string; pod: string },
   choice: DebugChoice,
   token: string,
+  planLapses?: number,
 ): ShellRequest {
   return {
     kind: 'debug',
@@ -150,6 +151,7 @@ export function debugRequest(
     name: on.pod,
     image: choice.image,
     token,
+    ...(planLapses === undefined ? {} : { planLapses }),
     ...(choice.target === undefined || choice.target === '' ? {} : { target: choice.target }),
   };
 }

@@ -74,6 +74,12 @@ export interface Tab {
    *  node is not here**, deliberately - the server reads it out of the plan, so
    *  there is nothing in the browser that could name a different one. */
   readonly token?: string;
+  /** When the plan behind `token` is surely spent, by this browser's clock:
+   *  when the plan arrived plus the life it said it had (`expiresIn`). A
+   *  debug tab closed before any answer past that moment was refused for an
+   *  expired plan, and offers to ask again. Never stored, as the token is
+   *  not. */
+  readonly planLapses?: number;
   /** A debug tab's image, and the container whose processes it joins (absent:
    *  none). The tab's address, as `container` is an exec tab's - and unlike an
    *  exec tab's, **opening it again is a change to the pod**: every session on

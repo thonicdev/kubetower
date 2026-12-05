@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ActOutcome, ConfirmationPlan } from '../api';
 import { Dialog } from './Dialog';
@@ -15,11 +15,23 @@ import { Icon } from './Icon';
 export const PIN_CHANGED_HOLD_MS = 1500;
 
 /**
- * How long a plan stays good once drawn: the server's two minutes
- * (`planLife`, internal/api/plans.go) less the trip it took to arrive, so
- * "Ask again" comes before the server would refuse the token, not after.
+ * How much sooner than the server a plan stops being offered here: the trip
+ * it took to arrive, so "Ask again" comes before the server would refuse the
+ * token, not after.
  */
-export const PLAN_LIFE_MS = 2 * 60 * 1000 - 5000;
+export const PLAN_MARGIN_MS = 5000;
+
+/**
+ * How long a plan stays good once drawn: the life the server says it has
+ * (`expiresIn`, from `planLife` in internal/api/plans.go) less
+ * `PLAN_MARGIN_MS`. Undefined where the plan says none, and then the dialog
+ * counts nothing down. The server's figure and never a copy of it here: a copy
+ * stays two minutes when the server's life changes.
+ */
+export function planLifeMs(plan: ConfirmationPlan): number | undefined {
+  if (plan.expiresIn === undefined) return undefined;
+  return Math.max(0, plan.expiresIn * 1000 - PLAN_MARGIN_MS);
+}
 
 /**
  * What a plan asks the operator to agree to, as one string: the members
@@ -244,9 +256,10 @@ export function PlanDialog({
   /** `force` is the "Force delete" box, ticked; only ever true on a plan that
    *  says `forceable`. */
   onApply: (confirmed?: string, force?: boolean) => void;
-  /** Ask for a fresh plan in place of this one. Given, the dialog watches the
-   *  plan's `expiresAt`: once it has passed, the commit control reads "Ask
-   *  again" and calls this instead, so nothing is opened on a spent plan. */
+  /** Ask for a fresh plan in place of this one. Given, the dialog counts the
+   *  plan's life down (`planLifeMs`): once it has passed, the commit control
+   *  reads "Ask again" and calls this instead, so nothing is opened on a spent
+   *  plan. */
   onRenew?: (() => void) | undefined;
   /** Preview the plan `facts.alternative` offers. */
   onAlternative?: (request: NonNullable<ConfirmationPlan['facts']['alternative']>['request']) => void;
@@ -287,18 +300,31 @@ export function PlanDialog({
     return () => clearTimeout(timer);
   }, [held, drawnPin]);
 
-  // The token of a plan that has outlived PLAN_LIFE_MS here, when the owner
-  // can ask for a fresh one. Keyed on the token, so a fresh plan is live again.
-  // Counted from when this dialog first drew the plan, never from
+  // The token of a plan that has outlived its life here (`planLifeMs`), when
+  // the owner can ask for a fresh one. Keyed on the token, so a fresh plan is
+  // live again. Counted from when this dialog first drew the plan, never from
   // `expiresAt` against this browser's clock: a clock running a few minutes
   // ahead would read every plan as spent and leave nothing to apply.
   const [expiredToken, setExpiredToken] = useState<string | undefined>(undefined);
   const renewable = onRenew !== undefined;
+  const life = planLifeMs(plan);
+  // When this dialog drew the plan, by this browser's clock. A timer does not
+  // run while a laptop sleeps, so the commit control reads the clock as well:
+  // a plan whose life passed in its sleep is asked for again, not applied.
+  const drawn = useRef<{ token: string; at: number } | undefined>(undefined);
   useEffect(() => {
-    if (!renewable) return undefined;
-    const timer = setTimeout(() => setExpiredToken(plan.token), PLAN_LIFE_MS);
+    drawn.current = { token: plan.token, at: Date.now() };
+  }, [plan.token]);
+  useEffect(() => {
+    if (!renewable || life === undefined) return undefined;
+    const timer = setTimeout(() => setExpiredToken(plan.token), life);
     return () => clearTimeout(timer);
-  }, [renewable, plan.token]);
+  }, [renewable, life, plan.token]);
+  const lapsed = (): boolean =>
+    renewable &&
+    life !== undefined &&
+    drawn.current?.token === plan.token &&
+    Date.now() - drawn.current.at >= life;
   const expired = renewable && expiredToken === plan.token;
 
   const expected = gesture?.expected ?? '';
@@ -473,6 +499,7 @@ export function PlanDialog({
             disabled={pending || (!expired && (held || !satisfied))}
             onClick={() => {
               if (expired) onRenew?.();
+              else if (lapsed()) setExpiredToken(plan.token);
               else onApply(gesture === undefined || gesture.kind === 'acknowledge' ? undefined : typed, force);
             }}
             title={

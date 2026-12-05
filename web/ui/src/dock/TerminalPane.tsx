@@ -186,12 +186,52 @@ function Dormant({ tab }: { tab: Tab }): ReactNode {
   );
 }
 
+/**
+ * Ask again, on a debug tab whose plan had expired: a fresh plan for the same
+ * pod, image and target, through the same confirmation, and the tab it opens
+ * in place of this one. Never a reconnect, as the dormant tab's Start again is
+ * not: adding a container is a change to the pod.
+ */
+function DebugAskAgain({ tab }: { tab: Tab }): ReactNode {
+  const { dispatch } = useDock();
+  const debug = useDebugStart((opened) => {
+    if (opened) dispatch({ type: 'close', id: tab.id });
+  });
+  const { namespace, name: pod, image, target } = tab;
+  if (namespace === undefined || pod === undefined || image === undefined) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={btnSecondary}
+        data-ask-again=""
+        disabled={debug.pending}
+        title={`Add a debug container to ${pod} from ${image}`}
+        onClick={() => {
+          debug.start({ cluster: tab.cluster, namespace, pod }, { image, ...(target === undefined || target === '' ? {} : { target }) });
+        }}
+      >
+        Ask again
+      </button>
+      {debug.failure === null ? null : (
+        <span role="alert" className="text-xs text-bad">
+          {debug.failure}
+        </span>
+      )}
+      {debug.dialog}
+    </>
+  );
+}
+
 function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
   const { dispatch } = useDock();
   const host = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad: boolean; title?: string } | null>(null);
   // A pod shell refused with `no_shell`: the pane offers Debug (`PaneDebug`).
   const [noShell, setNoShell] = useState(false);
+  // A debug tab refused for a plan that had expired: the pane offers to ask
+  // again (`DebugAskAgain`).
+  const [planExpired, setPlanExpired] = useState(false);
   // Whether the server said anything at all - a byte or a frame. A debug
   // session closed before either was refused before the upgrade (a read-only
   // cluster answers 403 there), which a close cannot say but this can narrow.
@@ -323,6 +363,25 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
     // whether the server was reached - so the sentence names what is knowable and
     // claims no cause. A refusal would have arrived as a frame or as an HTTP
     // status before the upgrade; this is neither.
+    //
+    // **One cause it can name: a plan past its life.** The server refuses an
+    // expired plan with a 403 the browser never shows, but a debug tab closed
+    // before any answer once its plan is surely spent (`planLapses`: when the
+    // plan arrived plus the life it said it had, on this browser's clock) was
+    // refused for that, whatever else may also have been wrong. It says so,
+    // and offers to ask again rather than the generic refusal.
+    if (
+      tab.kind === 'debug' &&
+      !heard.current &&
+      tab.planLapses !== undefined &&
+      Date.now() >= tab.planLapses
+    ) {
+      setNote((was) => was ?? { text: 'plan expired', bad: true, title: 'The plan had expired before the session opened' });
+      setPlanExpired(true);
+      hold(null);
+      dispatch({ type: 'ended', id: tab.id });
+      return;
+    }
     setNote(
       (was) =>
         was ??
@@ -337,7 +396,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
     );
     hold(null);
     dispatch({ type: 'ended', id: tab.id });
-  }, [dispatch, hold, tab.id, tab.kind]);
+  }, [dispatch, hold, tab.id, tab.kind, tab.planLapses]);
 
   const latest = useRef({ onState, onExit, onClosed });
   useEffect(() => {
@@ -578,6 +637,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             — {note.text} —
           </p>
           {noShell ? <PaneDebug tab={tab} /> : null}
+          {planExpired ? <DebugAskAgain tab={tab} /> : null}
         </div>
       )}
       {held !== null && (

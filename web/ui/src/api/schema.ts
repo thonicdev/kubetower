@@ -4746,6 +4746,8 @@ export interface components {
             token: string;
             /** Format: date-time */
             expiresAt: string;
+            /** @description The plan's life in seconds, from when it was minted. A client counts down from it on its own clock, from when it asked for the plan, rather than reading `expiresAt` against a clock that may disagree with the server's by minutes. This server always sends it. */
+            expiresIn?: number;
             /** @description The server-composed sentence. This server fills it; the member stays optional and nullable by design, so a client must handle its absence. A client that receives one renders it verbatim and composes nothing. */
             sentence?: string | null;
             facts: components["schemas"]["PlanFacts"];

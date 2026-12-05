@@ -1,7 +1,7 @@
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PLAN_LIFE_MS } from '../../components/PlanDialog';
+import { PLAN_MARGIN_MS } from '../../components/PlanDialog';
 import { rememberNoShell } from '../../debug/noShellMemory';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { resetLiveHandles } from '../../live/handles';
@@ -15,11 +15,14 @@ import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
 
 /** Every socket the pane opened, by its address. */
 const sockets: string[] = [];
+/** The sockets themselves, so a test can close one before any answer. */
+const opened: { url: string; onclose: (() => void) | null }[] = [];
 /** Every debug preview asked for, by its body. */
 const previews: unknown[] = [];
 
 beforeEach(() => {
   sockets.length = 0;
+  opened.length = 0;
   previews.length = 0;
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
@@ -44,8 +47,12 @@ beforeEach(() => {
     class {
       static readonly OPEN = 1;
       readyState = 0;
+      onclose: (() => void) | null = null;
+      readonly url: string;
       constructor(url: string) {
+        this.url = url;
         sockets.push(url);
+        opened.push(this);
       }
       close(): void {}
       send(): void {}
@@ -54,6 +61,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A test that failed with fake timers on leaves none for the next.
+  vi.useRealTimers();
   resetKeyboardStack();
   resetLiveHandles();
   vi.unstubAllGlobals();
@@ -106,6 +115,7 @@ function plan(expiresAt = '2999-01-01T00:00:00Z'): StubRoutes[string] {
     body: {
       token: 'plan-debug-1',
       expiresAt,
+      expiresIn: 120,
       channel: '/api/c/prod/ws/debug',
       sentence: 'Adds a debug container running busybox:1.36 to pod pay/api-0.',
       facts: { verb: 'debug', count: 1, destructive: true, targets: [{ kind: 'pods', namespace: 'pay', name: 'api-0' }] },
@@ -427,6 +437,54 @@ describe('the plan a Start asks for', () => {
     expect(sockets.some((one) => one.includes('/ws/debug'))).toBe(false);
   });
 
+  it('says an expired plan in the tab its Apply opened, and asks again from there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    stub(podPage([DISTROLESS]));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await agree();
+    const socket = await waitFor(() => {
+      const found = opened.find((one) => one.url.includes('/ws/debug'));
+      if (found === undefined) throw new Error('no debug socket yet');
+      return found;
+    });
+    // The plan's life passed before the server answered, which refuses it
+    // with a 403 the browser never shows: the socket closes before any answer.
+    vi.setSystemTime(Date.now() + 121_000);
+    act(() => {
+      socket.onclose?.();
+    });
+    await waitFor(() => {
+      expect(document.querySelector('#dock')?.textContent).toContain('plan expired');
+    });
+    expect(document.querySelector('#dock')?.textContent).not.toContain('not opened');
+    const again = document.querySelector<HTMLButtonElement>('#dock button[data-ask-again]');
+    if (again === null) throw new Error('no Ask again in the tab');
+    fireEvent.click(again);
+    await waitFor(() => {
+      expect(previews).toHaveLength(2);
+    });
+  });
+
+  it('says not opened, and offers nothing to ask, where the plan was still live', async () => {
+    stub(podPage([DISTROLESS]));
+    mountApp('/c/prod/pods/pay/api-0');
+    await start();
+    await agree();
+    const socket = await waitFor(() => {
+      const found = opened.find((one) => one.url.includes('/ws/debug'));
+      if (found === undefined) throw new Error('no debug socket yet');
+      return found;
+    });
+    act(() => {
+      socket.onclose?.();
+    });
+    await waitFor(() => {
+      expect(document.querySelector('#dock')?.textContent).toContain('not opened');
+    });
+    expect(document.querySelector('#dock button[data-ask-again]')).toBeNull();
+  });
+
   it('asks for a fresh plan, and opens no tab, once the plan has expired', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     stub(podPage([DISTROLESS]));
@@ -436,7 +494,8 @@ describe('the plan a Start asks for', () => {
       expect(dialogButton('Apply')).toBeDefined();
     });
     act(() => {
-      vi.advanceTimersByTime(PLAN_LIFE_MS);
+      // The plan's own life, 120 s, less the margin.
+      vi.advanceTimersByTime(120_000 - PLAN_MARGIN_MS);
     });
     await waitFor(() => {
       expect(dialogButton('Ask again')).toBeDefined();
