@@ -975,6 +975,33 @@ func TestAShortNodeIsDecidedFromTheFlowsThePersonMaySee(t *testing.T) {
 	}
 }
 
+// A node that answered the cap is truncated, not short, even when the flows
+// the person may see start late: the cap counts every flow Relay answered,
+// and a node at it may hold older ones of any namespace. A node they see no
+// flow of, under the cap, is never short either.
+func TestANodeAtTheCapIsTruncatedWhateverThePersonMaySee(t *testing.T) {
+	const limit = 10
+	since := time.Now().Add(-time.Hour)
+	// Ten flows: five hidden ones 50 minutes ago, then five the person may
+	// see in the last seconds, which alone would read as a late start.
+	flows := periodNode("web", limit, time.Second)
+	for i := range flows[:5] {
+		flows[i].srcNS, flows[i].srcPod, flows[i].at = "secret", "vault", time.Now().Add(-50*time.Minute+time.Duration(i)*time.Second)
+	}
+	seesShop := func(f *flow) bool { return f.srcNS == "shop" && f.dstNS == "shop" }
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{flows}
+	if _, rd, err := getFlows(context.Background(), fr.addr(), limit, since, nil, seesShop); err != nil || !rd.truncated || rd.short != nil {
+		t.Errorf("at the cap: truncated %v, short %v, err %v; want truncated and no short node", rd.truncated, rd.short, err)
+	}
+	// Under the cap with every flow hidden: no visible oldest, never short.
+	quiet := startRelay(t)
+	quiet.nodes = [][]testFlow{flows[:5]}
+	if _, rd, err := getFlows(context.Background(), quiet.addr(), limit, since, nil, seesShop); err != nil || rd.truncated || rd.short != nil {
+		t.Errorf("no visible flow: truncated %v, short %v, err %v; want neither", rd.truncated, rd.short, err)
+	}
+}
+
 // A period read whose node answered under the cap without reaching back to
 // the start, its oldest flow late in the period, is short of the period on
 // that node: said with the time it covers from, its oldest flow the person

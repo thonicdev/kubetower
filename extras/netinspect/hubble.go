@@ -657,6 +657,13 @@ func seesEveryEnd(f *flow, allowed map[string]bool) bool {
 // taken over all of them would say whether its buffer starts late from flows
 // of namespaces the person may not read. A node they see no flow of is never
 // said short; aggregate could not say from when anyway.
+//
+// One count is still taken over every flow, and comes first: a node that
+// answered limit flows says the read is truncated, not short, whatever share
+// of them the person may see. The cap is what Relay answered, and a node at
+// it may hold older flows of any namespace, so short could not be said of it
+// from the visible ones without claiming more than was read. Truncated names
+// no node; it is the read's.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string, sees func(*flow) bool) ([]flow, flowRead, error) {
 	var conns dialed
 	defer conns.close()
@@ -751,7 +758,7 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		// period came late answers the same, and is said the same: nothing in
 		// its answer tells them apart. Nor does a node whose earlier flows are
 		// all of namespaces the person may not read, which is the point.
-		if name != "" && !n.oldest.IsZero() && n.oldest.Sub(since) > end.Sub(n.oldest) {
+		if name != "" && n.oldest.Sub(since) > end.Sub(n.oldest) {
 			if read.short == nil {
 				read.short = map[string]bool{}
 			}
