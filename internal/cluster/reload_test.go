@@ -419,3 +419,31 @@ func TestTheSurveyOfAnEmptiedFileFollowsTheHoldBack(t *testing.T) {
 		t.Errorf("survey %v once the empty file is applied, want nothing", got)
 	}
 }
+
+// Files held that do not line up with the paths read answer as a failure, file
+// by file, never as an empty kubeconfig.
+func TestASurveyOfMismatchedFilesFailsEveryFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	twoContexts(t, path, "alpha", "https://beta.invalid")
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(t.TempDir(), "second")
+	m.kubeconfig = append(m.kubeconfig, second)
+	survey := m.Survey()
+	if len(survey.Contexts) != 0 {
+		t.Errorf("contexts %v from files that do not line up", survey.Contexts)
+	}
+	if len(survey.Files) != 2 {
+		t.Fatalf("files %+v, want both paths", survey.Files)
+	}
+	for i, want := range []string{path, second} {
+		if f := survey.Files[i]; f.Path != want || f.Problem == "" {
+			t.Errorf("file %d: %+v, want %s with a problem", i, f, want)
+		}
+	}
+	if got := surveyNames(survey); !slices.Equal(got, []string{"unreadable", "unreadable"}) {
+		t.Errorf("survey %v, want two unreadable files", got)
+	}
+}
