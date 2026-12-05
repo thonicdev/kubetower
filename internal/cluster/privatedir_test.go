@@ -339,3 +339,47 @@ func TestMarkLiveRefusesALinkPlantedAfterItsRemove(t *testing.T) {
 		t.Errorf("the link's target reads %q, %v; want it untouched", got, err)
 	}
 }
+
+// With no cache directory the homes fall back to the per-user temporary base,
+// and that base gets the same control as the cache one: made 0700, read back
+// before a home is put in it, refused once another account could reach in.
+func TestWithNoCacheDirectoryTheFallbackBaseIsStillChecked(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only, and the mode check is Unix-only")
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "none"))
+	run := privateTempDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	base := awsHomeBase()
+	if want := filepath.Join(run, "kubetower", "aws"); base != want {
+		t.Fatalf("with no cache directory the base is %q, want the per-user %q", base, want)
+	}
+
+	h := awsHome{Base: base, Getenv: func(string) string { return "" }}
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("the fallback base was not used: changed=%v err=%v", changed, err)
+	}
+	info, err := os.Lstat(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Errorf("the fallback base is mode %#o, want 0700", perm)
+	}
+	if err := checkPrivateDir(base, os.Getuid()); err != nil {
+		t.Errorf("the fallback base fails its own check: %v", err)
+	}
+
+	// Opened to the group and others: refused for a new home, and not swept.
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg = &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-2"); err == nil || changed {
+		t.Errorf("a fallback base of mode 0755 was used: changed=%v err=%v", changed, err)
+	}
+	if _, err := SweepAWSHomes(); err == nil {
+		t.Error("a fallback base of mode 0755 was swept")
+	}
+}
