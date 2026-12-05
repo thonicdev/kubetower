@@ -388,20 +388,50 @@ describe("What's new", () => {
     });
   });
 
-  it('closes for this session when closed again over Not saved, with no second write', async () => {
+  /** Mounted, closed once, and back over "Not saved". */
+  async function notSaved(): Promise<{ c: ReturnType<typeof console>; first: ReturnType<typeof mountApp> }> {
     const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true });
-    mountApp('/');
+    const first = mountApp('/');
     await shown('news');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     const box = await shown('news');
     await waitFor(() => {
       expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    return { c, first };
+  }
+
+  /** Gone, and still gone once any write it sent has had time to fail. */
+  async function staysGone(): Promise<void> {
     await waitFor(() => {
-      expect(document.querySelector('[data-whats-new]')).toBeNull();
+      expect(content()).toBeNull();
     });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(content()).toBeNull();
+  }
+
+  it('closes for this session when closed again over Not saved, with no second write', async () => {
+    const { c } = await notSaved();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await staysGone();
     expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
+  it('closes for this session when Escape closes it again over Not saved', async () => {
+    const { c } = await notSaved();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await staysGone();
+    expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
+  it('stays closed when the console is mounted again in the same session', async () => {
+    const { first } = await notSaved();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await staysGone();
+    first.view.unmount();
+    mountApp('/');
+    await settled();
+    expect(content()).toBeNull();
   });
 
   it('closes when another tab of this browser keeps the release (#183)', async () => {
