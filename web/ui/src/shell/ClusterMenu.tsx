@@ -246,6 +246,14 @@ export function RemoveCluster({
   useLayoutEffect(() => {
     if (hidden) close.current?.focus();
   }, [hidden]);
+  // Remove is disabled while its request runs, and a browser drops the focus
+  // of a control that turns disabled. When the hide is refused and Remove is
+  // offered again, it takes the focus back, so a second Enter tries again.
+  const remove = useRef<HTMLButtonElement>(null);
+  const [refused, setRefused] = useState(0);
+  useLayoutEffect(() => {
+    if (refused > 0) remove.current?.focus();
+  }, [refused]);
   return (
     // On the dialog layer: it is raised from the rail, over the page, and the
     // menu that asked for it has already closed.
@@ -267,6 +275,7 @@ export function RemoveCluster({
         </button>
         {hidden ? null : (
           <button
+            ref={remove}
             type="button"
             className={btnDanger}
             disabled={removing}
@@ -278,6 +287,7 @@ export function RemoveCluster({
               onRemove().then(onClose, (error: unknown) => {
                 setRemoving(false);
                 setHidden(error instanceof HiddenNotDisconnected);
+                if (!(error instanceof HiddenNotDisconnected)) setRefused((n) => n + 1);
                 setFailed(error instanceof Error ? error.message : String(error));
               });
             }}

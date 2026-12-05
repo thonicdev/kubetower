@@ -436,12 +436,25 @@ describe('the rail tile menu', () => {
     };
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     const ask = await screen.findByRole('dialog', { name: 'Remove staging?' });
-    fireEvent.click(within(ask).getByRole('button', { name: 'Remove' }));
+    const remove = within(ask).getByRole('button', { name: 'Remove' });
+    remove.focus();
+    fireEvent.click(remove);
+    // Close takes the focus only on the turn to the hidden state, not on the
+    // render that starts the request.
+    expect(document.activeElement).toBe(remove);
+    // A browser drops the focus of a button that turns disabled; jsdom keeps
+    // it there, so the drop is made by hand, onto the rail behind.
+    tile('staging').focus();
+    expect(document.activeElement).toBe(tile('staging'));
     await waitFor(() => {
       expect(said()).toContain('the preferences could not be written');
     });
     expect(posted).toEqual(['/api/preferences/rail/hide']);
-    expect(within(ask).getByRole('button', { name: 'Remove' })).toBeDefined();
+    const again = within(ask).getByRole('button', { name: 'Remove' });
+    expect((again as HTMLButtonElement).disabled).toBe(false);
+    // Offered again, Remove holds the focus: Close does not take it outside
+    // the turn to the hidden state.
+    expect(document.activeElement).toBe(again);
     expect(within(ask).getByRole('button', { name: 'Cancel' })).toBeDefined();
     expect(tile('staging')).toBeDefined();
   });
