@@ -23,7 +23,7 @@ import { KeyLayer } from '../../keyboard/layers';
  * to a file or read back from one.
  *
  * **Reset here is the list's Reset**: the kind forgets its widths, order,
- * hidden columns and headings, as the `⋯` menu's Reset does. Nothing is ever
+ * hidden columns and headings, as Reset at the foot of Columns does. Nothing is ever
  * written to a cluster: these are the console's own preferences.
  *
  * **An import says what it changes before it does.** The file is read by the

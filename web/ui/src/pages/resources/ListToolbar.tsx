@@ -21,7 +21,7 @@ type Columns = ReturnType<typeof useColumnControls>;
 
 /**
  * The list's heading row: the kind's name, the namespace it is narrowed to,
- * the count, then the filters, Columns and the `⋯` at the far right, and the
+ * the count, then the filters, Columns and Compact rows at the far right, and the
  * server's notes about what the table holds under them.
  */
 export function ListToolbar({
@@ -142,7 +142,7 @@ export function ListToolbar({
       {/*
         **`min-w-0` and `max-w-full`, and the search box gives way.** At 1024px
         with a drawer open the page is about 360px wide; a group that stayed
-        its full width there would run Columns and the `⋯` on under the
+        its full width there would run Columns and Compact rows on under the
         drawer. Held to the line: what does not fit wraps onto a line of its
         own, the field gives way where even that is too narrow (`FilterBox`),
         and every button is drawn whole.
@@ -180,7 +180,7 @@ export function ListToolbar({
             placeholder says what the box is.
           */}
           {/* The field, the funnel and Columns are one segmented control: no
-              gap between them. The `⋯` is a separate control and keeps its gap. */}
+              gap between them. Compact rows is a separate control and keeps its gap. */}
           <div className="flex min-w-0 items-center">
             <FilterBox
               name="filter"
@@ -235,6 +235,8 @@ export function ListToolbar({
                   const from = isExtraKey(column.key) ? contributedOf(column.key) : undefined;
                   return from === undefined ? undefined : { origin: from.origin ?? from.extension, icon: from.icon };
                 }}
+                onReset={onReset}
+                arranged={shown.columnsCustomised === true}
                 /*
                   **Whether anything is stored is the server's answer, not an
                   inference from the payload.** `ListPage.columnsCustomised` says
@@ -258,15 +260,10 @@ export function ListToolbar({
           {/*
             The density toggle, drawn whether or not the page has answered: the
             row height is a console preference, so there is something to set
-            even while a cluster is being asked. The `⋯` beside it holds Reset
-            alone, and is drawn only on a table that has been arranged.
+            even while a cluster is being asked. Reset is at the foot of
+            Columns, drawn only on a table that has been arranged.
           */}
-          <TableMenu
-            compact={compact}
-            onDensity={onDensity}
-            onReset={onReset}
-            arranged={shown?.columnsCustomised === true}
-          />
+          <TableMenu compact={compact} onDensity={onDensity} />
         </div>
       </div>
 

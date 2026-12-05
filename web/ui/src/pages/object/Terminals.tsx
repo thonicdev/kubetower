@@ -355,7 +355,7 @@ export function Terminals({
           container?* resting option is a second click bought for nothing.
 
           **A popover anchored to the button** is what this is - the pattern
-          `ColumnMenu` and `TableMenu` already implement, in the console's own
+          `ColumnMenu` and `OverflowMenu` already implement, in the console's own
           style, and deliberately not a fifth private popover: the same
           `MenuScrim` four other menus share for the pointer, and the same
           `KeyLayer.Menu` Escape claim above for the keyboard. `relative` here

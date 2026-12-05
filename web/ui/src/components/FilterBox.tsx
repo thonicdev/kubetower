@@ -70,7 +70,7 @@ export function FilterBox({
     // `min-w-0` here and a floor on the field: in a toolbar narrower than its
     // controls the field is what gives way, down to 96px, rather than the
     // toolbar running on under whatever is beside it (at 1024px with a drawer
-    // open, Columns and the `⋯` would be drawn under it).
+    // open, Columns and Compact rows would be drawn under it).
     <div className="flex min-w-0 items-center gap-2">
       {/* Before the field and not after it: the marker keeps its room (see
           `SettlingMark`), and placed beyond the funnel that room would sit
