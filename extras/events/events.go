@@ -106,7 +106,9 @@ func New() *Events { return NewAt(time.Now) }
 // cache its age.
 func NewAt(now func() time.Time) *Events {
 	e := &Events{now: now}
-	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() })
+	// Held only when nothing in it failed for a passing reason (settled).
+	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() }).
+		Keeping((*aggregate).settled)
 	return e
 }
 
