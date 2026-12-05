@@ -205,3 +205,105 @@ func TestAConsolePageWindowClosesWithItsClusterAndCountsTowardsTheLimit(t *testi
 		t.Error("a page opened with the console's window closed")
 	}
 }
+
+// A mint that fails gives its slot back: failures never count towards the
+// limit, so the window after them still opens.
+func TestAFailedMintGivesItsSlotBack(t *testing.T) {
+	tw := newToolWindows(&fakeTunnels{}, knownDemo)
+	fail := true
+	tw.pagesFor("http://127.0.0.1:8080", func(string) (string, error) {
+		if fail {
+			return "", errors.New("no")
+		}
+		return "c", nil
+	})
+	host := &fakeHost{}
+	tw.attach(host)
+	for i := range maxToolWindows {
+		if err := tw.OpenConsolePage(tablePage); !errors.Is(err, api.ErrConflict) {
+			t.Fatalf("failed mint %d: %v, want ErrConflict", i+1, err)
+		}
+	}
+	fail = false
+	if err := tw.OpenConsolePage(tablePage); err != nil {
+		t.Fatalf("after %d failed mints: %v", maxToolWindows, err)
+	}
+	if len(host.opened) != 1 {
+		t.Errorf("opened %d windows, want 1", len(host.opened))
+	}
+}
+
+// A sweep during the mint neither forgets the slot nor closes a window not
+// yet drawn. Where the cluster left the kubeconfig meanwhile, no window is
+// drawn at all; where it stayed, the window opens tracked, and a later sweep
+// closes it once the cluster leaves.
+func TestASweepDuringTheMintNeverLeavesAWindowUntracked(t *testing.T) {
+	clusters := map[string]bool{"kind-demo": true}
+	var mu sync.Mutex
+	known := func(c string) bool { mu.Lock(); defer mu.Unlock(); return clusters[c] }
+	tw := newToolWindows(&fakeTunnels{}, known)
+	leave := true
+	swept := -1
+	tw.pagesFor("http://127.0.0.1:8080", func(string) (string, error) {
+		if leave {
+			mu.Lock()
+			delete(clusters, "kind-demo")
+			mu.Unlock()
+		}
+		swept = tw.sweep()
+		return "c", nil
+	})
+	host := &fakeHost{}
+	tw.attach(host)
+
+	if err := tw.OpenConsolePage(tablePage); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("a cluster gone during the mint: %v, want ErrConflict", err)
+	}
+	if swept != 0 || len(host.opened) != 0 || len(host.closed) != 0 || len(tw.open) != 0 {
+		t.Fatalf("a cluster gone during the mint: swept %d, opened %v, closed %v, tracked %v",
+			swept, host.opened, host.closed, tw.open)
+	}
+
+	mu.Lock()
+	clusters["kind-demo"] = true
+	mu.Unlock()
+	leave = false
+	if err := tw.OpenConsolePage(tablePage); err != nil {
+		t.Fatal(err)
+	}
+	if swept != 0 || len(host.opened) != 1 || len(tw.open) != 1 {
+		t.Fatalf("a cluster kept: swept %d, opened %v, tracked %v", swept, host.opened, tw.open)
+	}
+	mu.Lock()
+	delete(clusters, "kind-demo")
+	mu.Unlock()
+	if n := tw.sweep(); n != 1 || len(host.closed) != 1 {
+		t.Errorf("once the cluster left: swept %d, closed %v", n, host.closed)
+	}
+}
+
+// A console page window's request for a new window goes to the browser only
+// for another origin; the console's own origin is refused, as a navigation to
+// it is. A tool's request keeps going to the browser.
+func TestANewWindowFromAConsolePageNeverHandsOutItsOwnOrigin(t *testing.T) {
+	page, err := consolePage(tablePage, knownDemo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "http://127.0.0.1:8080"
+	for target, want := range map[string]bool{
+		origin + "/c/kind-demo/pods": false,
+		origin + tablePage:           false,
+		origin + auth.LaunchPath:     false,
+		"https://cloudnative-pg.io/": true,
+		"http://127.0.0.1:30001/":    true,
+		"javascript:alert(1)":        false,
+	} {
+		if got := newWindowHandOut(origin, &page, target); got != want {
+			t.Errorf("page window, %s: hand out = %v, want %v", target, got, want)
+		}
+	}
+	if !newWindowHandOut(origin, nil, origin+"/anything") {
+		t.Error("a tool window's new-window request is no longer handed out")
+	}
+}

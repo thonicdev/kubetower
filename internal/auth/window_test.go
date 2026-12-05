@@ -350,6 +350,8 @@ func TestAPageCodeIsMintedOnlyForAWindowPage(t *testing.T) {
 		"", "/", "/c/kind/pods", "//evil.example/w/", "https://evil.example/w/",
 		"/w/c/kind\\x", "/w/c/kind#x", "/w/c/kind\nx", "w/c/kind",
 		"/w/c/kind/../x", "/w/./c/kind", "/w/c/%2e%2e/x", "/w/c/kind/%2E", "/w/c/kind/..?db=a",
+		// An empty segment, which path cleaning collapses into another page.
+		"/w//c/kind", "/w/c//kind/table", "/w/c/kind/table/", "/w/c/kind/table/?db=a",
 	} {
 		if code, err := a.IssuePageCode(next); err == nil || code != "" {
 			t.Errorf("%q: minted a code", next)

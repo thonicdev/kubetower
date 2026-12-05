@@ -105,18 +105,23 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 // lands on next, an absolute path under /w/, and nowhere else. Its session is
 // not the native window's.
 func (a *Auth) IssuePageCode(next string) (string, error) {
-	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || dotSegment(next) {
+	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || uncleanSegment(next) {
 		return "", errors.New("auth: a page code lands only on a window page of this console")
 	}
 	return a.issueLaunchCode(launchCode{next: next})
 }
 
-// dotSegment reports whether next's path holds a `.` or `..` segment, escaped
-// or not: the redirect would clean it into another page than the one checked.
-func dotSegment(next string) bool {
+// uncleanSegment reports whether next's path holds a segment that path
+// cleaning would rewrite: `.` or `..`, escaped or not, or an empty one (`//`,
+// a trailing `/`). The redirect would clean it into another page than the one
+// checked.
+func uncleanSegment(next string) bool {
 	path, _, _ := strings.Cut(next, "?")
-	for _, part := range strings.Split(path, "/") {
-		if n, err := url.PathUnescape(part); err != nil || n == "." || n == ".." {
+	for i, part := range strings.Split(path, "/") {
+		if i == 0 {
+			continue // before the leading slash
+		}
+		if n, err := url.PathUnescape(part); err != nil || n == "" || n == "." || n == ".." {
 			return true
 		}
 	}

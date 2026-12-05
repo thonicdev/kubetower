@@ -210,7 +210,10 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	}
 	t.next++
 	n := t.next
-	t.open[n] = toolWindowEntry{cluster: page.cluster}
+	// Opening until the window is asked for: a sweep while the code is minted
+	// leaves the slot alone rather than forget it and close a window not yet
+	// drawn, which the platform would then draw untracked.
+	t.open[n] = toolWindowEntry{cluster: page.cluster, opening: true}
 	host = t.host
 	t.mu.Unlock()
 
@@ -218,6 +221,12 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	if err != nil {
 		t.refused(n)
 		return fmt.Errorf("%w: the window could not be signed in (%v)", api.ErrConflict, err)
+	}
+	// The cluster may have left the kubeconfig during the mint, the gap sweep
+	// was kept out of: nothing is drawn for it. The code minted lapses unspent.
+	if t.known != nil && !t.known(page.cluster) {
+		t.refused(n)
+		return fmt.Errorf("%w: no cluster %s in the kubeconfig", api.ErrConflict, page.cluster)
 	}
 	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
 	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
@@ -227,5 +236,14 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 		t.refused(n)
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	}
+	// Asked for, and tracked: from here a sweep closes it like any other, so a
+	// cluster that leaves between the check above and now closes it at the
+	// next sweep. A slot already gone (the console's window closed) stays gone.
+	t.mu.Lock()
+	if entry, ok := t.open[n]; ok {
+		entry.opening = false
+		t.open[n] = entry
+	}
+	t.mu.Unlock()
 	return nil
 }
