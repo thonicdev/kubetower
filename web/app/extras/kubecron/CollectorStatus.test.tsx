@@ -162,6 +162,12 @@ describe("the collector's source tokens", () => {
     expect(sourceTokens({ state: 'unusable', where: '', checks: [] })).toBe('');
   });
 
+  it('reads an empty where on a working collector as read', async () => {
+    stub([{ collector: { state: 'ok', detail: 'the collector answers', where: '', checks: [] } }]);
+    mount();
+    expect(await screen.findByText('Collector: read')).toBeDefined();
+  });
+
   it('draws no source line where there is no token', async () => {
     stub([{ collector: { state: 'unusable', detail: 'not read', source: 'the default', checks: [] } }]);
     mount();

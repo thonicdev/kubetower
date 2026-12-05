@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { btnSecondary, type ExtensionSettingsStatusProps } from '@kubetower/ui';
 
 import { KEY, getStatus } from './data';
-import { CollectorChecks, CollectorSource, notReadLabel, sentence } from './InstallCollector';
+import { CollectorChecks, CollectorSource, given, notReadLabel, sentence } from './InstallCollector';
 
 /**
  * The collector's standing on this cluster, in KubeCron's tile on the Settings
@@ -44,7 +44,7 @@ export default function CollectorStatus({ cluster, revision }: ExtensionSettings
   // A short label; the route's sentence is its tooltip.
   // Not read: the KubeCron page's own label, so one state reads one way.
   const headline =
-    state.state === 'ok' ? `Collector: ${state.where ?? 'read'}` : state.state === 'absent' ? 'Collector: none' : notReadLabel(state);
+    state.state === 'ok' ? `Collector: ${given(state.where) ?? 'read'}` : state.state === 'absent' ? 'Collector: none' : notReadLabel(state);
   const why = state.detail === undefined || state.detail === '' ? undefined : sentence(state.detail);
   return (
     <section className="flex flex-col gap-1 border-t border-line pt-2" data-collector-status={state.state} aria-label="KubeCron collector">

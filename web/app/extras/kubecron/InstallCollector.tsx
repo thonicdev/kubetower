@@ -215,7 +215,7 @@ export function CollectorSentence({ state, after }: { state: CollectorState; aft
 }
 
 /** A value the route sent, or undefined where it sent none or an empty one. */
-function given(value: string | undefined): string | undefined {
+export function given(value: string | undefined): string | undefined {
   return value === undefined || value === '' ? undefined : value;
 }
 
@@ -246,7 +246,7 @@ export function CollectorSource({ state, className }: { state: CollectorState; c
   if (tokens === '') return null;
   const why = sentence(state.source);
   return (
-    <p data-collector-source={state.via} className={className ?? 'text-xs text-muted'} title={why}>
+    <p data-collector-source={state.via ?? ''} className={className ?? 'text-xs text-muted'} title={why}>
       {tokens}
       <span className="sr-only">: {why}</span>
     </p>
