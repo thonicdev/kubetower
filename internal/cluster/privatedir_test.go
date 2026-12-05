@@ -266,12 +266,16 @@ func TestMarkLiveRefusesALinkPlantedAfterItsRemove(t *testing.T) {
 	t.Cleanup(func() { removeLiveMarker = was })
 	removeLiveMarker = func(path string) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			t.Fatalf("the stub's remove: %v", err)
 		}
-		return os.Symlink(target, path)
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatalf("the stub could not plant its link: %v", err)
+		}
+		return nil
 	}
-	if err := markLive(base, 4242); err == nil {
-		t.Error("markLive wrote through a link planted after its remove")
+	// Refused because something is there, and for no other reason.
+	if err := markLive(base, 4242); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("markLive over a link planted after its remove: %v, want an error that something exists", err)
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "precious" {
 		t.Errorf("the link's target reads %q, %v; want it untouched", got, err)
