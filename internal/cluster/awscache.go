@@ -86,8 +86,9 @@ type awsHome struct {
 	// exists yet (linkSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials. Set only when the process environment does not already
-	// name them, since the exec plugin inherits it.
+	// ~/.aws/credentials, or the process environment's own value with its `~`
+	// expanded (AWSFileFor). Empty when the process environment names them
+	// otherwise, since the exec plugin inherits it.
 	ConfigFile      string
 	CredentialsFile string
 	// NoLink is why this host cannot link the SSO token cache into a home at
@@ -134,12 +135,8 @@ func defaultAWSHome() awsHome {
 			}
 		}
 	}
-	if os.Getenv("AWS_CONFIG_FILE") == "" {
-		h.ConfigFile = filepath.Join(aws, "config")
-	}
-	if os.Getenv("AWS_SHARED_CREDENTIALS_FILE") == "" {
-		h.CredentialsFile = filepath.Join(aws, "credentials")
-	}
+	h.ConfigFile = AWSFileFor("AWS_CONFIG_FILE", filepath.Join(aws, "config"), os.Getenv)
+	h.CredentialsFile = AWSFileFor("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(aws, "credentials"), os.Getenv)
 	return h
 }
 
@@ -204,6 +201,7 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	}
 
 	env := cfg.ExecProvider.Env
+	ExpandExecHomes(env)
 	// HOME for Unix, USERPROFILE because Windows' expanduser reads that.
 	env = addEnv(env, "HOME", dir)
 	env = addEnv(env, "USERPROFILE", dir)
