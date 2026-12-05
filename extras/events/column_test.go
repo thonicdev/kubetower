@@ -439,9 +439,10 @@ func TestAChangesGapCountsOnlyOnTheRowsThatDrawFromThatRead(t *testing.T) {
 		kind   string
 		want   map[string]bool
 	}{
-		// A StatefulSet's rollouts are its revisions, never ReplicaSets.
+		// A StatefulSet's or DaemonSet's rollouts are its revisions, never ReplicaSets.
 		{"ReplicaSets narrowed away from shop", "replicasets", "deployments", map[string]bool{"shop/web": true, "other/web": false}},
 		{"ReplicaSets narrowed away from shop, statefulsets", "replicasets", "statefulsets", map[string]bool{"shop/db": false}},
+		{"ReplicaSets narrowed away from shop, daemonsets", "replicasets", "daemonsets", map[string]bool{"shop/agent": false}},
 		{"ReplicaSets narrowed away from shop, jobs", "replicasets", "jobs", map[string]bool{"shop/batch": false}},
 		// A Job's template is read from no revision, so no ConfigMap joins it.
 		{"ConfigMaps narrowed away from shop", "configmaps", "deployments", map[string]bool{"shop/web": true}},
@@ -454,10 +455,11 @@ func TestAChangesGapCountsOnlyOnTheRowsThatDrawFromThatRead(t *testing.T) {
 			h := columnCluster(t)
 			h.add("pods", podDoc("shop", "batch-x7k2q", "", "node-a", jobPod))
 			at := testNow.Add(-5 * time.Minute)
-			// Events on the StatefulSet and the Job themselves, so their rows
+			// Events on the StatefulSet, the DaemonSet and the Job themselves, so their rows
 			// exist whatever the pods read says.
 			h.add("events",
 				oldEvent("shop", "StatefulSet", "db", "SuccessfulCreate", "create Pod db-0", "Normal", 1, at, at),
+				oldEvent("shop", "DaemonSet", "agent", "SuccessfulCreate", "create Pod agent-q2x8w", "Normal", 1, at, at),
 				oldEvent("shop", "Job", "batch", "SuccessfulCreate", "create Pod batch-x7k2q", "Normal", 1, at, at))
 			h.allowedFor = map[string][]string{c.narrow: {"other"}}
 			col := decode[Column](t, serve(t, newExt(), h, "/column?kind="+c.kind, ""))
