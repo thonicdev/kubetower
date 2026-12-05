@@ -298,6 +298,9 @@ type aggregate struct {
 	// list was cut.
 	dropped    map[droppedObject]struct{}
 	droppedAll bool
+	// transient is a namespace's probe that failed other than by a refusal:
+	// the build is then not held (settled).
+	transient bool
 }
 
 // aggregateFor is the cached aggregate for the person on r.

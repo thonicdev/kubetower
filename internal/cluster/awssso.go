@@ -259,6 +259,10 @@ func sweepAWSHomesAs(base string, uid int, now time.Time, self int, alive func(i
 	return removed, errors.Join(errs...)
 }
 
+// removeLiveMarker is os.Remove, a seam for the test that plants a link
+// between markLive's remove and its create.
+var removeLiveMarker = os.Remove
+
 // markLive writes this console's marker under base, which exists and was
 // checked. A marker already there under this pid, from this process or a dead
 // one whose pid was reused, is removed first (os.Remove takes a link, never
@@ -266,7 +270,7 @@ func sweepAWSHomesAs(base string, uid int, now time.Time, self int, alive func(i
 // never follows a link planted in its place.
 func markLive(base string, self int) error {
 	path := filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self))
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := removeLiveMarker(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return createNoFollow(path, 0o600)

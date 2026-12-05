@@ -88,9 +88,11 @@ export function FlowsBadge({
       {word === '' ? null : <span className={partial ? 'text-warn' : usable ? 'text-muted' : ''}>{word}</span>}
     </button>
     {/* Beside the button, not in it: inside, the notes would be read twice,
-        in its name and as its description. */}
+        in its name and as its description. Hidden, so a screen reader reading
+        in sequence does not meet them again after the button: a description
+        is read from a hidden element all the same. */}
     {notes.length > 0 ? (
-      <span id={described} className="sr-only">
+      <span id={described} hidden>
         {notes.join('. ')}
       </span>
     ) : null}
