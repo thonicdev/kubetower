@@ -554,7 +554,10 @@ func (JVM) nodeOpen(h extension.Host) http.Handler {
 // cdp is one DevTools session over a WebSocket.
 type cdp struct {
 	conn *websocket.Conn
-	next int
+	// person is whose share of nodeBudget the session's reads take from
+	// (extension.Person; empty for a request with no session).
+	person string
+	next   int
 	// held is what the answers read so far took from nodeBudget, given
 	// back on close.
 	held []*counted
@@ -727,6 +730,7 @@ func (JVM) nodeRead(h extension.Host) http.Handler {
 			return
 		}
 		defer session.close()
+		session.person, _ = extension.Person(r)
 		filename := n.name + "-" + n.container + "-" + time.Now().UTC().Format("20060102-150405")
 		switch what {
 		case "heapsnapshot":

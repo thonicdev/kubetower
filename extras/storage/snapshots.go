@@ -45,6 +45,10 @@ type SnapshotSection struct {
 	// in a namespace, and when it could not be read.
 	Contents int             `json:"contents"`
 	Classes  []SnapshotClass `json:"classes"`
+	// failed says the classes or the contents list failed this time, rather
+	// than being refused: only marked incomplete, the section is still read,
+	// and the reading is not held (reading.settled).
+	failed bool
 }
 
 // snapshots reads the snapshot kinds and puts each claim's last snapshot on
@@ -109,7 +113,9 @@ func snapshots(r *http.Request, h extension.Host, cluster, ns string, claims []C
 
 	if crd, err := lookup(ClassesKind); err == nil {
 		if page, err := h.List(r, cluster, extension.ListQuery{GVR: crd.GVR(), Limit: listLimit}); err != nil {
-			incomplete("Snapshot classes", sectionOf(err).Message)
+			sec := sectionOf(err)
+			incomplete("Snapshot classes", sec.Message)
+			s.failed = s.failed || sec.State == StateFailed
 		} else {
 			for i := range page.Items {
 				s.Classes = append(s.Classes, readSnapshotClass(&page.Items[i]))
@@ -122,7 +128,9 @@ func snapshots(r *http.Request, h extension.Host, cluster, ns string, claims []C
 	if ns == "" {
 		if crd, err := lookup(ContentsKind); err == nil {
 			if page, err := h.List(r, cluster, extension.ListQuery{GVR: crd.GVR(), Limit: listLimit, Columns: true}); err != nil {
-				incomplete("Snapshot contents", sectionOf(err).Message)
+				sec := sectionOf(err)
+				incomplete("Snapshot contents", sec.Message)
+				s.failed = s.failed || sec.State == StateFailed
 			} else {
 				s.Contents = len(page.Rows)
 			}

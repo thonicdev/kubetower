@@ -241,3 +241,45 @@ func TestAReadWithAFailedPartIsServedOnceAndNotHeld(t *testing.T) {
 		t.Errorf("a refused part: %d claim reads, want it held", n)
 	}
 }
+
+// A kubelet that did not answer, and a snapshot list that failed, are parts
+// that failed this time too: the read is served and not held. Refused, they
+// are held, as a refused section is.
+func TestAReadWithATransientFillOrSnapshotFailureIsNotHeld(t *testing.T) {
+	timeout := errors.New("dial tcp 10.0.0.1:10250: i/o timeout")
+	for _, c := range []struct {
+		name string
+		set  func(*fakeHost)
+		held bool
+	}{
+		{"one kubelet timed out", func(h *fakeHost) { h.silent["node-a"] = timeout }, false},
+		{"every kubelet timed out", func(h *fakeHost) { h.silent["node-a"], h.silent["node-b"] = timeout, timeout }, false},
+		{"the Usage read timed out", func(h *fakeHost) { h.usageErr = errors.New("context deadline exceeded") }, false},
+		{"the snapshot classes list failed", func(h *fakeHost) {
+			h.listErr["volumesnapshotclasses"] = errors.New("the server is currently unable to handle the request")
+		}, false},
+		{"the snapshot contents list failed", func(h *fakeHost) {
+			h.listErr["volumesnapshotcontents"] = errors.New("connection reset by peer")
+		}, false},
+		{"the nodes refused", func(h *fakeHost) { h.usageErr = fmt.Errorf("%w: list nodes", extension.ErrDenied) }, true},
+		{"the snapshot classes refused", func(h *fakeHost) {
+			h.listErr["volumesnapshotclasses"] = fmt.Errorf("%w: list volumesnapshotclasses", extension.ErrDenied)
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			at(t)
+			h := shop(t)
+			c.set(h)
+			s := New()
+			serveAs(t, s, h, page, "alice")
+			serveAs(t, s, h, page, "alice")
+			want := 2
+			if c.held {
+				want = 1
+			}
+			if n := h.listsOf("persistentvolumeclaims"); n != want {
+				t.Errorf("%d claim reads, want %d (held %v)", n, want, c.held)
+			}
+		})
+	}
+}
