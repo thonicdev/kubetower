@@ -519,13 +519,22 @@ function member(key: string, pods: string[], doors: ReturnType<typeof door>[], w
   };
 }
 
-function single(namespace: string, name: string, workload: string): RedisDeployment {
+function single(namespace: string, name: string, workload: string, engine = 'Redis', version = '7.4', ready = true): RedisDeployment {
+  const image = engine === 'Valkey' ? `docker.io/valkey/valkey:${version}.1-alpine` : `docker.io/library/redis:${version}.1-alpine`;
   return {
     key: `d:${namespace}/${name}`,
     name,
     evidence: ['workload', 'pods'],
     workloads: [workload],
     members: [member(`${namespace}/${name}`, [`${name}-0`], [door(namespace, name)], [workload])],
+    health: ready ? 'healthy' : 'down',
+    ready: ready ? 1 : 0,
+    total: 1,
+    engine,
+    engineFrom: 'image',
+    version,
+    image,
+    nodes: [{ name: `${name}-0`, state: ready ? 'ready' : 'notready' }],
   };
 }
 
@@ -544,6 +553,19 @@ const CART: RedisDeployment = {
       roleFrom: 'labels',
     },
   ],
+  health: 'degraded',
+  ready: 2,
+  total: 3,
+  engine: 'Redis',
+  engineFrom: 'image',
+  version: '7.4',
+  image: 'docker.io/bitnami/redis:7.4.1-debian-12-r2',
+  primary: 'cart-redis-master-0',
+  nodes: [
+    { name: 'cart-redis-master-0', role: 'primary', state: 'ready' },
+    { name: 'cart-redis-replicas-0', role: 'replica', state: 'ready' },
+    { name: 'cart-redis-replicas-1', role: 'replica', state: 'notready' },
+  ],
 };
 
 const REDIS_INVENTORY: Inventory = {
@@ -553,16 +575,16 @@ const REDIS_INVENTORY: Inventory = {
   members: 10,
   redises: 9,
   namespaces: [
-    { name: 'data', deployments: [single('data', 'feature-flags', 'Deployment/feature-flags'), single('data', 'queue-redis', 'StatefulSet/queue-redis')] },
-    { name: 'notifications', deployments: [single('notifications', 'pubsub', 'Deployment/pubsub')] },
+    { name: 'data', deployments: [single('data', 'feature-flags', 'Deployment/feature-flags', 'Valkey', '8.0'), single('data', 'queue-redis', 'StatefulSet/queue-redis')] },
+    { name: 'notifications', deployments: [single('notifications', 'pubsub', 'Deployment/pubsub', 'Redis', '7.4', false)] },
     {
       name: 'payments',
-      deployments: [single('payments', 'idempotency-keys', 'StatefulSet/idempotency-keys'), single('payments', 'rate-limiter', 'StatefulSet/rate-limiter')],
+      deployments: [single('payments', 'idempotency-keys', 'StatefulSet/idempotency-keys', 'Redis', '7.2'), single('payments', 'rate-limiter', 'StatefulSet/rate-limiter', 'Redis', '7.2')],
     },
-    { name: 'search', deployments: [single('search', 'query-cache', 'StatefulSet/query-cache')] },
+    { name: 'search', deployments: [single('search', 'query-cache', 'StatefulSet/query-cache', 'Valkey', '8.0')] },
     {
       name: 'shop',
-      deployments: [CART, single('shop', 'product-cache', 'StatefulSet/product-cache'), single('shop', 'sessions', 'StatefulSet/sessions')],
+      deployments: [CART, single('shop', 'product-cache', 'StatefulSet/product-cache'), single('shop', 'sessions', 'StatefulSet/sessions', 'Valkey', '8.0')],
     },
   ],
 };
@@ -582,6 +604,28 @@ function probeAnswer(d: (typeof REDIS_DOORS)[number]): InstanceAnswer {
     overview: { keys: d.probe.keys, usedMemory: d.probe.memory, keyspace: [{ index: 0, keys: d.probe.keys, expires: Math.round(d.probe.keys / 3) }] },
   };
 }
+
+/** cart-redis's primary, opened: what the server says, then one scan round. */
+const CART_PRIMARY: InstanceAnswer = {
+  ...probeAnswer(REDIS_DOORS[0]!),
+  overview: { keys: 18_342, usedMemory: '42.7 MiB', clients: 37, keyspace: [{ index: 0, keys: 18_342, expires: 6_114 }] },
+  scan: {
+    match: '',
+    cursor: '0',
+    done: true,
+    keys: [
+      { name: 'cart:1042', type: 'hash', ttl: '6d 23h', memory: 412 },
+      { name: 'cart:1043', type: 'hash', ttl: '6d 22h', memory: 388 },
+      { name: 'cart:index', type: 'zset', ttl: 'no expiry', memory: 18_204 },
+      { name: 'session:ab12', type: 'string', ttl: '29m', memory: 96 },
+    ],
+  },
+};
+
+export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
+  [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] },
+};
 
 export const REDIS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('redis')]: REDIS_INVENTORY,
@@ -1242,6 +1286,7 @@ export const EXTRA_SCENES = {
   'extra-dns-refused': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_REFUSED.status, DNS_REFUSED.body)) },
   'extra-dns-failed': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_FAILED.status, DNS_FAILED.body)) },
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },
+  'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
   // 120 namespaces: as this version's server sends them, and folded at 40 as before.

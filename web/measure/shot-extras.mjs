@@ -36,8 +36,7 @@ const CLOCK = new Date('2026-03-11T09:40:00Z');
 
 /**
  * What says each page is drawn, beyond "nothing is reading": the part of the
- * page that arrives last. Redis's tiles say their engine only once probed, and
- * probing is the person's gesture, so the script presses Probe all.
+ * page that arrives last.
  */
 const EXTRAS = {
   argocd: { ready: ['[data-argo-project] [data-app]', '[data-argo-catalogue]'] },
@@ -49,21 +48,7 @@ const EXTRAS = {
   events: { ready: ['[data-timeline] [data-strip]', '[data-cause]'] },
   certmanager: { ready: ['[data-strip]', 'table tbody tr'] },
   dns: { ready: ['[data-dns] [data-tile]', '[data-bar]'] },
-  redis: {
-    ready: ['[data-deployment]'],
-    async act(page) {
-      await page.click('[data-probe-each]');
-      await page.waitForSelector('[data-probe-each], [data-probe-stop]', { state: 'detached', timeout: 15_000 });
-      // The pointer is left where the button was, over whatever took its
-      // place: moved to the empty foot of the page, so no hover is drawn.
-      await page.mouse.move(VIEWPORT.width - 2, VIEWPORT.height - 2);
-      // The header is redrawn when Probe all goes, and a few of its pixels
-      // came out a shade apart from one run to the next: one resize repaints
-      // the whole page from scratch.
-      await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height + 1 });
-      await page.setViewportSize(VIEWPORT);
-    },
-  },
+  redis: { ready: ['[data-deployment] [data-ring]'] },
   cnpg: { ready: ['[data-cluster-card]'] },
   security: { ready: ['[data-workload-row]', '[data-namespaces] [data-ns]'] },
   storage: { ready: ['[data-level-strip]', 'table tbody tr'] },

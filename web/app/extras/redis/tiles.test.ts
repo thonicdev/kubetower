@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Deployment, Member, ProbeState } from './data';
-import { chartName, engineOfDeployment, mainMember, modeOf, parseFilters, filterParams, shapeOf } from './tiles';
+import { chartName, engineOfDeployment, mainMember, modeOf, shapeOf } from './tiles';
 
 const member = (key: string, pods: number, over: Partial<Member> = {}): Member => ({
   key,
@@ -20,6 +20,10 @@ const deployment = (members: Member[], over: Partial<Deployment> = {}): Deployme
   evidence: [],
   workloads: [],
   members,
+  health: 'healthy',
+  ready: 0,
+  total: 0,
+  nodes: [],
   ...over,
 });
 const none: Record<string, ProbeState> = {};
@@ -59,11 +63,5 @@ describe('what a tile reads', () => {
     };
     expect(shapeOf(d, probed, 'sentinel')).toBe('2 nodes');
     expect(shapeOf(d, probed, 'replication')).toBe('1 primary · 1 pod');
-  });
-
-  it('keeps one filter per axis in the address, the last one winning', () => {
-    const f = parseFilters(['engine.Redis', 'state.reachable', 'engine.Valkey', 'nonsense', 'mode.']);
-    expect(f).toEqual({ engine: 'Valkey', state: 'reachable' });
-    expect(filterParams(f)).toEqual(['engine.Valkey', 'state.reachable']);
   });
 });

@@ -405,6 +405,8 @@ func highestDatabase(fields map[string]string) int {
 type Overview struct {
 	Keys       int64
 	UsedMemory string
+	// Clients is INFO clients' `connected_clients`; nil when not said.
+	Clients *int64
 	// Keyspace is the databases that hold anything, in order.
 	Keyspace []DatabaseSummary
 }
@@ -429,6 +431,12 @@ func (c *Conn) Overview(ctx context.Context) (Overview, error) {
 	if raw, err := c.text(ctx, "INFO", "memory"); err == nil {
 		if n, err := strconv.ParseInt(parseInfo(raw)["used_memory"], 10, 64); err == nil {
 			out.UsedMemory = textutil.Bytes(n)
+		}
+	}
+
+	if raw, err := c.text(ctx, "INFO", "clients"); err == nil {
+		if n, err := strconv.ParseInt(parseInfo(raw)["connected_clients"], 10, 64); err == nil {
+			out.Clients = &n
 		}
 	}
 
