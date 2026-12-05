@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/update"
-	"github.com/thonicdev/kubetower/safego"
 	"github.com/thonicdev/kubetower/textutil"
 )
 
@@ -162,7 +161,7 @@ func (u *Updater) InstallOnQuit(ctx context.Context) bool {
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), QuitWait)
 	defer cancel()
 	done := make(chan error, 1)
-	safego.Go("update install on quit", func() error {
+	u.spawn("update install on quit", func() error {
 		staged, err := u.stage(plan)
 		if err != nil {
 			done <- err

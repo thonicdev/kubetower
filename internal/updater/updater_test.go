@@ -237,7 +237,12 @@ func (f *fake) updater(dir string, rec *recorder, over func(*Options)) *Updater 
 	if over != nil {
 		over(&o)
 	}
-	return New(o)
+	u := New(o)
+	// Registered after the test's folder and the package variables it swaps:
+	// cleanups run last first, so the updater's goroutines have ended before
+	// either is undone.
+	f.t.Cleanup(u.stopAndWait)
+	return u
 }
 
 func settle(t *testing.T, u *Updater) Status {
@@ -504,6 +509,7 @@ func TestAFailingInstallerSaysWhy(t *testing.T) {
 
 func TestTheRealHostsAreHTTPSOnGitHubOnly(t *testing.T) {
 	u := New(Options{Dir: t.TempDir()})
+	t.Cleanup(u.stopAndWait)
 	for raw, ok := range map[string]bool{
 		"https://github.com/thonicdev/kubetower/releases/download/0.1.3/x": true,
 		"https://objects.githubusercontent.com/x":                          true,
@@ -634,5 +640,35 @@ func TestInstalledNotRestartedIsLogged(t *testing.T) {
 			t.Fatalf("the install log does not say it: %s", raw)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A stopped updater ends its exit wait at once and acts on nothing: no
+// goroutine of it outlives the test that made it, however long ExitWait is.
+func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
+	f := newFake(t)
+	was := abandonHelper
+	t.Cleanup(func() { abandonHelper = was })
+	abandoned := make(chan struct{}, 1)
+	abandonHelper = func() error { abandoned <- struct{}{}; return nil }
+	u := f.updater(t.TempDir(), &recorder{}, func(o *Options) { o.ExitWait = time.Hour })
+	u.mu.Lock()
+	u.status.Phase = Installing
+	u.mu.Unlock()
+	u.awaitExit(filepath.Join(t.TempDir(), "install-1", "kubetower"))
+	stopped := make(chan struct{})
+	go func() { u.stopAndWait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopAndWait did not end the exit wait")
+	}
+	select {
+	case <-abandoned:
+		t.Fatal("the stopped wait stopped the helper")
+	default:
+	}
+	if s := u.Status(); s.Phase != Installing {
+		t.Fatalf("the stopped wait changed the phase: %+v", s)
 	}
 }

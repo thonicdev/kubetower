@@ -164,6 +164,7 @@ func TestAPackageWithoutPkexecIsNotSupported(t *testing.T) {
 			return "", exec.ErrNotFound
 		}
 		u := New(Options{GOOS: "linux", GOARCH: "amd64", Dir: t.TempDir(), Installation: Installation{Kind: LinuxDeb, Path: "/usr/bin/kubetower"}})
+		t.Cleanup(u.stopAndWait)
 		if got := u.Status().Supported; got != tc.want {
 			t.Errorf("%v: supported %v, want %v", tc.tools, got, tc.want)
 		}

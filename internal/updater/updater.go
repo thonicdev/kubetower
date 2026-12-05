@@ -288,12 +288,50 @@ type Updater struct {
 	// stands when the write runs, so a later setting is never overwritten by
 	// an earlier one landing after it.
 	saving sync.Mutex
+
+	// bg counts the goroutines the updater starts (download, install, the
+	// exit wait, the sweep); stop ends the exit wait early. Only tests stop
+	// an updater (stopAndWait): in the console it lives as long as the process.
+	bgMu    sync.Mutex
+	bg      sync.WaitGroup
+	stop    chan struct{}
+	stopped bool
+}
+
+// spawn runs f on its own goroutine through safego.Go, counted in u.bg until
+// done has run. After stopAndWait nothing new starts.
+func (u *Updater) spawn(what string, f func() error, done func(error)) {
+	u.bgMu.Lock()
+	defer u.bgMu.Unlock()
+	if u.stopped {
+		return
+	}
+	u.bg.Add(1)
+	safego.Go(what, f, func(err error) {
+		defer u.bg.Done()
+		if done != nil {
+			done(err)
+		}
+	})
+}
+
+// stopAndWait ends the exit wait at once, without acting, starts nothing
+// more, and waits for every goroutine the updater started. For tests: no
+// goroutine of an updater outlives the test that made it.
+func (u *Updater) stopAndWait() {
+	u.bgMu.Lock()
+	if !u.stopped {
+		u.stopped = true
+		close(u.stop)
+	}
+	u.bgMu.Unlock()
+	u.bg.Wait()
 }
 
 // New reads the "Install updates automatically" setting: on unless turned
 // off.
 func New(o Options) *Updater {
-	u := &Updater{o: o}
+	u := &Updater{o: o, stop: make(chan struct{})}
 	_, supported := AssetName("0.0.0", o.GOOS, o.GOARCH, o.Installation.Kind)
 	held := u.readSettings()
 	u.held = held
@@ -343,7 +381,7 @@ func New(o Options) *Updater {
 	}
 	if sweep := sweepers[o.Installation.Kind]; sweep != nil && o.Install == nil && o.Installation.Path != "" {
 		path := o.Installation.Path
-		safego.Go("update sweep", func() error { sweep(path); return nil }, nil)
+		u.spawn("update sweep", func() error { sweep(path); return nil }, nil)
 	}
 	return u
 }
@@ -432,9 +470,9 @@ func (u *Updater) start(thenRestart bool) (Status, error) {
 	if u.held.FailedOnQuit != "" || u.held.ManualVersion != "" {
 		u.held.FailedOnQuit, u.held.FailedReason = "", ""
 		u.held.ManualVersion, u.held.ManualFolder = "", ""
-		safego.Go("update settings", u.saveSettings, nil)
+		u.spawn("update settings", u.saveSettings, nil)
 	}
-	safego.Go("update download", func() error { u.download(); return nil }, func(err error) {
+	u.spawn("update download", func() error { u.download(); return nil }, func(err error) {
 		// Only a panic gets here: download reports its own failures.
 		if err != nil {
 			u.fail(textutil.FirstLine(err.Error()))
@@ -473,7 +511,7 @@ func (u *Updater) Install(ctx context.Context) (Status, error) {
 	u.step("staged %s", staged)
 	useLog(plan.Log)
 	install := u.installer()
-	safego.Go("update install", func() error {
+	u.spawn("update install", func() error {
 		return install(context.WithoutCancel(ctx), plan)
 	}, func(err error) {
 		switch {
@@ -512,8 +550,12 @@ func (u *Updater) awaitExit(staged string) {
 	if wait <= 0 {
 		wait = ExitWait
 	}
-	safego.Go("update exit wait", func() error {
-		time.Sleep(wait)
+	u.spawn("update exit wait", func() error {
+		select {
+		case <-time.After(wait):
+		case <-u.stop:
+			return nil
+		}
 		if u.Status().Phase != Installing {
 			return nil
 		}
