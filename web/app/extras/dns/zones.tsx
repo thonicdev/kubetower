@@ -35,8 +35,9 @@ export function Zones({ zones: sent, leftOut: notSent, failed = '' }: { zones: Z
   const drawn = open || folded <= 0 ? zones : zones.slice(0, SHOWN_ZONES);
   return (
     <section aria-label="Zones" data-zones="" className="min-w-0">
+      {/* A failed read counts nothing: a 0 beside Failed would read as no zones. */}
       <h2 className="mb-1 flex items-baseline gap-2 text-sm font-medium">
-        Zones <span className="text-xs font-normal text-muted">{zones.length + leftOut}</span>
+        Zones {failed === '' ? <span className="text-xs font-normal text-muted">{zones.length + leftOut}</span> : null}
         {leftOut > 0 ? (
           <span data-zones-partial="" title={zonesLeftOutTitle(zones.length, leftOut)} className="text-xs font-normal text-warn">
             Partial · {leftOut} omitted

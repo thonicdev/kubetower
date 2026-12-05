@@ -106,6 +106,8 @@ describe('the zone table', () => {
     expect(word?.className).toContain('text-warn');
     expect(screen.queryByText('No zones')).toBeNull();
     expect(document.querySelector('[data-zones] table')).toBeNull();
+    // No count beside Failed: a 0 there would read as no zones.
+    expect(document.querySelector('[data-zones] h2')?.textContent).not.toMatch(/[0-9]/);
   });
 
   it('says No zones for an empty list', () => {

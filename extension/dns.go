@@ -144,9 +144,9 @@ type DNS struct {
 	// ZonesLeftOut counts the others, which were not read.
 	Zones        []DNSZone
 	ZonesLeftOut int
-	// ZonesFailed is why the zones could not be read when only their query
-	// failed, empty otherwise: an empty Zones with a reason here is a failure,
-	// not a cluster with no zones.
+	// ZonesFailed is why the zones could not be read, whenever their query
+	// failed, whatever else did; empty otherwise: an empty Zones with a reason
+	// here is a failure, not a cluster with no zones.
 	ZonesFailed string
 	// Version is CoreDNS's version when every pod agrees, else empty.
 	Version string

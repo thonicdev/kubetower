@@ -173,8 +173,9 @@ func TestReadDNSHasFourStates(t *testing.T) {
 func TestReadDNSFigures(t *testing.T) {
 	prom := healthyDNS()
 	got := readDNS(t, prom, DNSSpan15m, dnsPods)
-	if n := len(prom.queries()); n != 15 {
-		t.Errorf("a read with the proxy family present asked %d queries, want 15", n)
+	// Fifteen, and the zones' answers and p99 asked of the zones ranked.
+	if n := len(prom.queries()); n != 16 {
+		t.Errorf("a read with the proxy family present asked %d queries, want 16", n)
 	}
 	if got.Version != "1.12.1" {
 		t.Errorf("version %q: the gone pod's 1.11.0 must not count", got.Version)
@@ -330,7 +331,7 @@ func TestAFailedQueryIsPartialNotEmpty(t *testing.T) {
 		return nil
 	}
 	got := readDNS(t, prom, DNSSpan15m, dnsPods)
-	if got.State != WindowRead || got.Now.HasCache || !strings.Contains(got.Partial, "1 of 15 queries could not be read: query timed out") {
+	if got.State != WindowRead || got.Now.HasCache || !strings.Contains(got.Partial, "1 of 16 queries could not be read: query timed out") {
 		t.Errorf("got %s, cache %v, partial %q", got.State, got.Now.HasCache, got.Partial)
 	}
 }

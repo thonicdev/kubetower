@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -79,37 +80,132 @@ func TestZonesAreCappedAtFiftyAndTheRestCounted(t *testing.T) {
 	}
 }
 
-func TestTheZoneQueryTakesTheTopInPrometheus(t *testing.T) {
+func TestTheZoneQueryTakesTheTopInPrometheusThenAsksThoseZonesOnly(t *testing.T) {
 	prom := healthyDNS()
 	readDNS(t, prom, DNSSpan15m, dnsPods)
-	var zq string
+	var rank, detail string
 	for _, q := range prom.queries() {
-		if strings.Contains(q, "label_replace(") {
-			if zq != "" {
-				t.Fatalf("two zone queries:\n%s\n%s", zq, q)
+		switch {
+		case strings.Contains(q, `"kt", "qps"`):
+			if rank != "" {
+				t.Fatalf("two ranking queries:\n%s\n%s", rank, q)
 			}
-			zq = q
+			rank = q
+		case strings.Contains(q, `"kt", "answers"`):
+			if detail != "" {
+				t.Fatalf("two detail queries:\n%s\n%s", detail, q)
+			}
+			detail = q
 		}
 	}
-	if zq == "" {
-		t.Fatal("no zone query was asked")
+	if rank == "" || detail == "" {
+		t.Fatalf("ranking %q, detail %q: both are asked", rank, detail)
 	}
+	// The ranking: the top once, taken in Prometheus, and the count.
 	top := fmt.Sprintf("topk(%d, sum by (zone) (rate(coredns_dns_requests_total{", DNSMaxZones)
-	if n := strings.Count(zq, top); n != 3 {
-		t.Errorf("the top is taken %d times, want 3 (queries, answers, p99):\n%s", n, zq)
+	if n := strings.Count(rank, "topk("); n != 1 || !strings.Contains(rank, top) {
+		t.Errorf("the ranking takes the top %d times, want once as %s:\n%s", n, top, rank)
 	}
-	if n := strings.Count(zq, "and on (zone) topk("); n != 2 {
-		t.Errorf("answers and p99 are narrowed to the top %d times, want 2:\n%s", n, zq)
-	}
-	for _, part := range []string{`"kt", "qps"`, `"kt", "answers"`, `"kt", "p99"`, `"kt", "zones"`,
-		`count(sum by (zone) (rate(coredns_dns_requests_total{`} {
-		if !strings.Contains(zq, part) {
-			t.Errorf("the zone query lacks %s:\n%s", part, zq)
+	for _, part := range []string{`"kt", "zones"`, `count(sum by (zone) (rate(coredns_dns_requests_total{`} {
+		if !strings.Contains(rank, part) {
+			t.Errorf("the ranking lacks %s:\n%s", part, rank)
 		}
 	}
-	// Every metric it reads carries the pods' selector: the top three times, answers, p99 and the count.
-	if n := strings.Count(zq, `{namespace="kube-system",instance=~`); n != 6 {
-		t.Errorf("the selector is carried %d times, want 6:\n%s", n, zq)
+	if strings.Contains(rank, `"kt", "answers"`) || strings.Contains(rank, `"kt", "p99"`) {
+		t.Errorf("the ranking asks the answers or the p99 itself:\n%s", rank)
+	}
+	// The detail: no top of its own, the ranked zones by name, escaped.
+	if strings.Contains(detail, "topk(") || !strings.Contains(detail, `"kt", "p99"`) {
+		t.Errorf("the detail is not the answers and p99 of named zones:\n%s", detail)
+	}
+	zones := `zone=~"cluster\\.local\\.|\\.|example\\.internal\\."`
+	if n := strings.Count(detail, zones); n != 2 {
+		t.Errorf("the detail names the ranked zones %d times, want 2 (answers, p99) as %s:\n%s", n, zones, detail)
+	}
+	// Every metric either reads carries the pods' selector: the top and the
+	// count, then the answers and the p99.
+	for name, q := range map[string]string{"ranking": rank, "detail": detail} {
+		if n := strings.Count(q, `{namespace="kube-system",instance=~`); n != 2 {
+			t.Errorf("the %s carries the selector %d times, want 2:\n%s", name, n, q)
+		}
+	}
+}
+
+// Sixty zones tied at 0 QPS, answered whole and in another order on each run,
+// as a Prometheus picking among ties may: the read keeps the same 50, the
+// name breaking the tie, asks the detail of exactly those, and draws each
+// with its SERVFAIL share and its p99.
+func TestTiedZonesAreKeptWholeAndTheSameOnEveryRun(t *testing.T) {
+	const tied = 60
+	var detailRows []string
+	for i := range tied {
+		zone := fmt.Sprintf(`"zone":"z%04d.example."`, i)
+		detailRows = append(detailRows,
+			vec(`"kt":"answers","rcode":"NOERROR",`+zone, "3"),
+			vec(`"kt":"answers","rcode":"SERVFAIL",`+zone, "1"),
+			vec(`"kt":"p99",`+zone, "0.004"))
+	}
+	var first []string
+	for run := range 3 {
+		order := rand.Perm(tied)
+		rankRows := []string{vec(`"kt":"zones"`, fmt.Sprint(tied))}
+		for _, i := range order {
+			rankRows = append(rankRows, vec(fmt.Sprintf(`"kt":"qps","zone":"z%04d.example."`, i), "0"))
+		}
+		prom := healthyDNS()
+		prom.rules = append([]dnsRule{
+			{`"kt", "qps"`, strings.Join(rankRows, ",")},
+			{`"kt", "answers"`, strings.Join(detailRows, ",")},
+		}, prom.rules...)
+		got := readDNS(t, prom, DNSSpan15m, dnsPods)
+		if len(got.Zones) != DNSMaxZones || got.ZonesLeftOut != tied-DNSMaxZones || got.ZonesFailed != "" {
+			t.Fatalf("run %d: %d zones, %d left out, failed %q", run, len(got.Zones), got.ZonesLeftOut, got.ZonesFailed)
+		}
+		var names []string
+		for _, z := range got.Zones {
+			if !z.HasShares || z.ServFail != 0.25 || !z.HasLatency || z.P99 != 0.004 {
+				t.Errorf("run %d: %s is not whole: %+v", run, z.Zone, z)
+			}
+			names = append(names, z.Zone)
+		}
+		if run == 0 {
+			first = names
+			if names[0] != "z0000.example." || names[DNSMaxZones-1] != "z0049.example." {
+				t.Errorf("kept %s .. %s, want z0000 .. z0049", names[0], names[DNSMaxZones-1])
+			}
+		} else if strings.Join(names, " ") != strings.Join(first, " ") {
+			t.Errorf("run %d kept other zones:\n%v\nthen\n%v", run, first, names)
+		}
+		for _, q := range prom.queries() {
+			if !strings.Contains(q, `"kt", "answers"`) {
+				continue
+			}
+			for i := range tied {
+				name := fmt.Sprintf(`z%04d\\.example\\.`, i)
+				if asked := strings.Contains(q, name); asked != (i < DNSMaxZones) {
+					t.Errorf("run %d: the detail asks z%04d: %v", run, i, asked)
+				}
+			}
+		}
+	}
+}
+
+// The detail failing is the zones' failure too: none is drawn without its
+// answers and p99, and the read says one query more could not be read.
+func TestAFailedZoneDetailIsAFailureNotHalfAZone(t *testing.T) {
+	prom := healthyDNS()
+	prom.err = func(q string) error {
+		if strings.Contains(q, `"kt", "answers"`) {
+			return errors.New("query timed out")
+		}
+		return nil
+	}
+	got := readDNS(t, prom, DNSSpan15m, dnsPods)
+	if got.State != WindowRead || len(got.Zones) != 0 || got.ZonesLeftOut != 0 || got.ZonesFailed != "query timed out" {
+		t.Fatalf("state %s, zones %+v, left out %d, failed %q", got.State, got.Zones, got.ZonesLeftOut, got.ZonesFailed)
+	}
+	if !strings.Contains(got.Partial, "1 of 16 queries could not be read") {
+		t.Errorf("partial %q", got.Partial)
 	}
 }
 
@@ -128,7 +224,12 @@ func TestLoadManyZonesStayWithinTheDoorsCeilings(t *testing.T) {
 	}
 	prom := healthyDNS()
 	prom.rules[0].rows = manyZones(zones, zones)
-	prom.rules = append([]dnsRule{{`sum by (instance) (rate(coredns_dns_requests_total`, strings.Join(perPod, ",")}}, prom.rules...)
+	// The detail names the 50 zones ranked: even a Prometheus that takes no
+	// top applies a label matcher, so it answers those 50.
+	prom.rules = append([]dnsRule{
+		{`sum by (instance) (rate(coredns_dns_requests_total`, strings.Join(perPod, ",")},
+		{`"kt", "answers"`, manyZones(DNSMaxZones, 0)},
+	}, prom.rules...)
 	if body := len(manyZones(zones, zones)); body > maxPromResponse {
 		t.Fatalf("the fixture's zone answer is %d bytes, over the %d the transport reads", body, maxPromResponse)
 	}
@@ -157,20 +258,22 @@ func TestLoadManyZonesStayWithinTheDoorsCeilings(t *testing.T) {
 	t.Logf("%d pods, %d zones: %d bytes counted, read in %v", pods, zones, size, time.Since(start))
 }
 
-// The zone query, whole: what it groups by is the point, so a change to any
-// grouping (p99 per pod rather than per zone, say) fails here.
-func TestTheZoneQueryIsExactly(t *testing.T) {
+// The zone queries, whole: what they group by is the point, so a change to
+// any grouping (p99 per pod rather than per zone, say) fails here.
+func TestTheZoneQueriesAreExactly(t *testing.T) {
 	sel := `{namespace="kube-system",instance=~"(10\\.244\\.0\\.7):[0-9]+"}`
 	req := `rate(coredns_dns_requests_total` + sel + `[3m])`
-	top := `topk(50, sum by (zone) (` + req + `))`
-	want := `label_replace(` + top + `, "kt", "qps", "zone", "(.*)")` +
-		` or label_replace(sum by (zone, rcode) (rate(coredns_dns_responses_total` + sel + `[3m])) and on (zone) ` + top +
-		`, "kt", "answers", "zone", "(.*)")` +
-		` or label_replace(histogram_quantile(0.99, sum by (le, zone) (rate(coredns_dns_request_duration_seconds_bucket` +
-		sel + `[3m]))) and on (zone) ` + top + `, "kt", "p99", "zone", "(.*)")` +
+	want := `label_replace(topk(50, sum by (zone) (` + req + `)), "kt", "qps", "zone", "(.*)")` +
 		` or label_replace(count(sum by (zone) (` + req + `)), "kt", "zones", "zone", "(.*)")`
 	if got := dnsZoneQuery(sel, "3m").ql; got != want {
 		t.Fatalf("zone query\n got %s\nwant %s", got, want)
+	}
+	named := `{namespace="kube-system",instance=~"(10\\.244\\.0\\.7):[0-9]+",zone=~"cluster\\.local\\.|\\."}`
+	want = `label_replace(sum by (zone, rcode) (rate(coredns_dns_responses_total` + named + `[3m])), "kt", "answers", "zone", "(.*)")` +
+		` or label_replace(histogram_quantile(0.99, sum by (le, zone) (rate(coredns_dns_request_duration_seconds_bucket` +
+		named + `[3m]))), "kt", "p99", "zone", "(.*)")`
+	if got := dnsZoneDetailQuery(sel, "3m", []DNSZone{{Zone: "cluster.local."}, {Zone: "."}}).ql; got != want {
+		t.Fatalf("detail query\n got %s\nwant %s", got, want)
 	}
 }
 

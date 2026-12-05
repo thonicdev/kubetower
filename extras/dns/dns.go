@@ -200,7 +200,8 @@ type View struct {
 	// first; ZonesLeftOut counts the others.
 	Zones        []Zone `json:"zones"`
 	ZonesLeftOut int    `json:"zonesLeftOut,omitempty"`
-	// ZonesFailed is why the zones could not be read, when only they failed.
+	// ZonesFailed is why the zones could not be read, whenever their query
+	// failed, whatever else did.
 	ZonesFailed string `json:"zonesFailed,omitempty"`
 }
 

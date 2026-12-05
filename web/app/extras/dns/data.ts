@@ -71,7 +71,7 @@ export interface Stats {
   /** The busiest zones, at most 50, busiest first; `zonesLeftOut` counts the others. */
   zones?: Zone[];
   zonesLeftOut?: number;
-  /** Why the zones could not be read, when only they failed. */
+  /** Why the zones could not be read, whenever their query failed, whatever else did. */
   zonesFailed?: string;
 }
 
