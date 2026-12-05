@@ -417,12 +417,14 @@ func (a *aggregate) editChanges(o *editReads) []Change {
 // has none), may miss an edit the answer does not carry to it: one that
 // concerns more workloads than it names and concerns this one without naming
 // it, or one MaxChanges dropped that concerns it. **Only a workload the edit
-// concerns, and only when the edit is newer than best**: a workload it never
-// concerned misses nothing, and one whose own last change is newer could not
-// have it as its last change anyway.
+// concerns, and only when the edit is not older than best**: a workload it
+// never concerned misses nothing, and one whose own last change is newer could
+// not have it as its last change anyway. At the same second the edit counts:
+// changes of one second are ordered by ID, and "edit/" sorts before the others,
+// so it would be the row's last change.
 func (a *aggregate) targetsLeftOut(ns, kind, name string, best *Change) bool {
 	key := workloadKey(ns, kind, name)
-	missed := func(r editReach) bool { return r.all[key] && (best == nil || best.Time.Before(r.at)) }
+	missed := func(r editReach) bool { return r.all[key] && (best == nil || !best.Time.After(r.at)) }
 	for _, id := range a.targetsCut[ns] {
 		named := false
 		for _, t := range a.editTargets[id] {

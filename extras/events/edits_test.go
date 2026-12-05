@@ -642,6 +642,25 @@ func TestACutEditLeavesAWorkloadWhoseOwnChangeIsNewerWhole(t *testing.T) {
 	}
 }
 
+func TestACutEditAtTheSameSecondAsAWorkloadsOwnChangeMarksItPartial(t *testing.T) {
+	editAt := testNow.Add(-20 * time.Minute)
+	h := batchCluster(t, editAt)
+	last := fmt.Sprintf("job-%02d", MaxTargets+9)
+	// The last batch pod's node joined in the edit's own second: a helm upgrade
+	// that applies a policy and rolls a workload at once. Changes of one second
+	// are ordered by ID, the edit first, so the edit is the row's last change.
+	for i := range h.objects["pods"] {
+		if p := &h.objects["pods"][i]; p.GetName() == last {
+			p.Object["spec"] = map[string]any{"nodeName": "node-new"}
+		}
+	}
+	h.add("nodes", nodeDoc("node-new", editAt))
+	col := decode[Column](t, serve(t, newExt(), h, "/column?kind=pods", ""))
+	if d := col.Objects["shop/"+last]; !d.ChangesPartial {
+		t.Errorf("shop/%s, whose node joined in the cut edit's second: %+v, last change %+v", last, d, d.LastChange)
+	}
+}
+
 func TestAnEditMaxChangesDroppedLeavesNoStaleCutAndMarksTheWorkloadsItNamed(t *testing.T) {
 	editAt := testNow.Add(-20 * time.Minute)
 	h := batchCluster(t, editAt)
