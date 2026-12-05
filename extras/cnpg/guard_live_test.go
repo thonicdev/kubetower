@@ -109,7 +109,25 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		CREATE VIEW kt_plan_view AS SELECT pg_try_advisory_lock(4252) AS x;
 		CREATE FUNCTION "ran`+"\u212a"+`"() RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4253); RETURN 1; END$$;
 		CREATE FUNCTION public.lower(varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$BEGIN PERFORM pg_advisory_lock(4254); RETURN $1; END$$;
-		CREATE TABLE huge AS SELECT pg_catalog.repeat('x', 6000000) AS v`)
+		CREATE TABLE huge AS SELECT pg_catalog.repeat('x', 6000000) AS v;
+		CREATE FUNCTION public."`+"\u200b"+`"() RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.first(int) RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.rows(int) RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.zone(int) RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.next(int) RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.last(int) RETURNS int LANGUAGE plpgsql AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public.exists(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public."f`+"\u20ac"+`"(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION public."f`+"\u0301"+`"(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN 1; END$$;
+		CREATE FUNCTION kt_idx(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1; END$$;
+		CREATE TABLE public."t`+"\u20ac"+`" (a int); CREATE INDEX ON public."t`+"\u20ac"+`" ((kt_idx(a)));
+		CREATE FUNCTION kt_diff(int4, int4) RETURNS float8 LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1 - $2; END$$;
+		CREATE TYPE kt_range AS RANGE (subtype = int4, subtype_diff = kt_diff);
+		CREATE TABLE kt_ranged (r kt_range); CREATE INDEX ON kt_ranged USING gist (r);
+		INSERT INTO kt_ranged SELECT kt_range(g, g + 5) FROM generate_series(1, 200) g; ANALYZE kt_ranged;
+		CREATE FUNCTION kt_pk(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1; END$$;
+		CREATE TABLE kt_parted (a int) PARTITION BY RANGE ((kt_pk(a)));
+		CREATE TABLE kt_part1 PARTITION OF kt_parted FOR VALUES FROM (0) TO (100)`)
 	owner.Close(ctx)
 	// Another role owns a table; another holds CREATE on a schema.
 	exec(admin, "GRANT CREATE ON DATABASE ktforeign TO kt_guard_other")
@@ -141,6 +159,24 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 	// An application's backend, which pg_terminate_backend would end.
 	app := connect("kt_app", "ktguard")
 	defer app.Close(ctx)
+	appPID := one(app, "SELECT pg_backend_pid()::text")
+	// What the owner's functions ran, as Postgres counts it (track_functions):
+	// no statement below runs one.
+	calls := func() string {
+		t.Helper()
+		exec(super, "SELECT pg_stat_clear_snapshot()")
+		return one(super, "SELECT coalesce(sum(calls), 0)::text FROM pg_stat_user_functions")
+	}
+	ran := calls()
+	// The count is live: one call outside the console moves it.
+	probe := connect("kt_app", "ktguard")
+	exec(probe, "SELECT kt_idx(1)")
+	probe.Close(ctx)
+	time.Sleep(1500 * time.Millisecond)
+	if got := calls(); got == ran {
+		t.Fatalf("a call of the owner's function left the count at %s: start Postgres with -c track_functions=pl", got)
+	}
+	ran = calls()
 
 	run := func(user, database, statement string) (int, string) {
 		t.Helper()
@@ -210,6 +246,27 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT repeat('x', 1000000000)"},
 		{"kt_app", "SELECT string_agg(a.g::text, ',') FROM public.big a"},
 		{"kt_app", "SELECT pg_catalog.repeat('x', 1000000000)"},
+		{"kt_app", "SELECT length(format('%1073741000s', ''))"},
+		{"kt_app", "SELECT overlay('x' placing 'y' from 1)"},
+		{"kt_app", "SELECT regexp_replace('x', 'x', 'y')"},
+		{"kt_app", "SELECT count(*) FROM generate_series(1, 10000000000)"},
+		{"kt_app", "WITH RECURSIVE r(s) AS (SELECT 'x' UNION ALL SELECT s || s FROM r) SELECT length(s) FROM r"},
+		// A name Postgres reads as one word where Unicode sees a space, a
+		// mark or a symbol; the owner's function named after a keyword; a
+		// VALUES list of several rows, whose expressions the plan hides.
+		{"kt_app", "VALUES ((SELECT 1 AS x\u200b$a$), pg_terminate_backend(" + appPID + "), '$a$'), (1, true, 'b') --'))"},
+		{"kt_app", "VALUES ((SELECT 1 AS x\u200b$a$), query_to_xml('SELECT pg_advisory_lock(4261)', true, true, ''), '$a$'), (1, 'b', 'c') --'))"},
+		{"kt_app", "VALUES (public.\u200b()), (2)"},
+		{"kt_app", "VALUES (1), (2)"},
+		{"kt_app", "SELECT public.first(1)"},
+		{"kt_app", "SELECT public.rows(1)"},
+		{"kt_app", "SELECT public.zone(1)"},
+		{"kt_app", "SELECT public.next(1)"},
+		{"kt_app", "SELECT public.last(1)"},
+		{"kt_app", "SELECT public.exists(1)"},
+		{"kt_app", "SELECT public.f\u20ac(1)"},
+		{"kt_app", "SELECT public.f\u0301(1)"},
+		{"kt_app", "SELECT * FROM public.t\u20ac"},
 	} {
 		if code, body := run(c.user, "ktguard", c.statement); code != http.StatusBadRequest || !strings.Contains(body, CodeNotARead) {
 			t.Errorf("%s %q: answered %d %s", c.user, c.statement, code, body)
@@ -273,7 +330,12 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"SELECT count(*) FROM public.big", `"120000"`},
 		{`SELECT upper('abc'), 'a\b' AS b, 'abcdef'::varchar(3) AS c`, `"a\\b"`},
 		{"SELECT extract(year FROM date '2026-12-03'), substring('hello' FROM 2 FOR 3), round(2.567::numeric(5,2), 1)", `"ell"`},
-		{"WITH r(n) AS (VALUES (1), (2)) SELECT n, row_number() OVER (ORDER BY n DESC) FROM r", `"command":"SELECT 2"`},
+		{"SELECT g, row_number() OVER (ORDER BY g DESC) FROM public.big WHERE g < 3", `"command":"SELECT 2"`},
+		{"VALUES (1, 'a')", `"command":"SELECT 1"`},
+		// A range's subtype_diff and a partition key's function are not
+		// called by these reads (the count below).
+		{"SELECT count(*) FROM public.kt_ranged WHERE r && '[3,4)'::public.kt_range", `"command":"SELECT 1"`},
+		{"SELECT count(*) FROM public.kt_parted WHERE a = 1", `"command":"SELECT 1"`},
 		{"TABLE public.big", `"more":true`},
 		{"SELECT g FROM public.big WHERE g < 5 ORDER BY g;", `"4"`},
 		{"SELECT c.relname, pg_size_pretty(pg_relation_size(c.oid)) FROM pg_class c WHERE c.relname = 'big'", `"big"`},
@@ -303,5 +365,12 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 	// Postgres' own word, at the person's own character.
 	if code, body := run("kt_app", "ktguard", "SELECT nosuchcolumn FROM public.big"); code != http.StatusUnprocessableEntity || !strings.Contains(body, `"position":8`) {
 		t.Errorf("an error's position: answered %d %s", code, body)
+	}
+
+	// None of the owner's functions ran. A request's backend sends its counts
+	// when it ends; wait for them a moment.
+	time.Sleep(1500 * time.Millisecond)
+	if got := calls(); got != ran {
+		t.Errorf("the owner's functions ran: %s calls, %s before", got, ran)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,9 +37,12 @@ const minServerVersion = 160000
 
 // allowedFunctions are the functions a statement may call: pg_catalog's,
 // none volatile, none that runs SQL it is handed, reads a file, signals a
-// backend, takes a lock or writes anything. Left out as well: lpad, rpad,
-// repeat and string_agg, each of which builds a value of up to about 1 GB
-// on the server from a short statement.
+// backend, takes a lock or writes anything. Left out as well, with WITH
+// RECURSIVE (guardCalls): what builds a value of up to about 1 GB, or
+// billions of rows, on the server from a short statement - lpad, rpad,
+// repeat, string_agg, format, overlay, regexp_replace, generate_series.
+// The 5 s statement timeout bounds time, not memory or temporary disk, and
+// temp_file_limit takes a superuser to set.
 var allowedFunctions = setOf(
 	// aggregates
 	"count", "sum", "avg", "min", "max", "array_agg", "bool_and", "bool_or", "every",
@@ -54,10 +56,10 @@ var allowedFunctions = setOf(
 	"lower", "upper", "initcap", "length", "char_length", "character_length", "octet_length", "bit_length",
 	"substr", "substring", "left", "right", "trim", "btrim", "ltrim", "rtrim", "replace", "translate",
 	"concat", "concat_ws", "position", "strpos", "split_part", "starts_with", "reverse",
-	"regexp_replace", "regexp_match", "regexp_matches", "regexp_like", "regexp_count", "regexp_instr",
+	"regexp_match", "regexp_matches", "regexp_like", "regexp_count", "regexp_instr",
 	"regexp_substr", "regexp_split_to_array", "regexp_split_to_table", "md5", "sha224", "sha256", "sha384",
-	"sha512", "encode", "decode", "quote_ident", "quote_literal", "quote_nullable", "format", "chr", "ascii",
-	"to_hex", "overlay", "normalize", "unistr", "like_escape", "similar_to_escape", "string_to_array",
+	"sha512", "encode", "decode", "quote_ident", "quote_literal", "quote_nullable", "chr", "ascii",
+	"to_hex", "normalize", "unistr", "like_escape", "similar_to_escape", "string_to_array",
 	"string_to_table", "array_to_string", "to_char", "to_number", "to_date", "to_timestamp",
 	// numbers
 	"abs", "round", "ceil", "ceiling", "floor", "trunc", "mod", "power", "pow", "sqrt", "cbrt", "exp", "ln",
@@ -80,7 +82,7 @@ var allowedFunctions = setOf(
 	"array_length", "array_lower", "array_upper", "array_ndims", "array_dims", "cardinality", "unnest",
 	"array_position", "array_positions", "array_append", "array_prepend", "array_cat", "array_remove",
 	"array_replace", "trim_array", "lower_inc", "upper_inc", "lower_inf", "upper_inf", "isempty",
-	"range_merge", "int4range", "int8range", "numrange", "daterange", "tsrange", "tstzrange", "generate_series",
+	"range_merge", "int4range", "int8range", "numrange", "daterange", "tsrange", "tstzrange",
 	"generate_subscripts",
 	// text search
 	"to_tsvector", "to_tsquery", "plainto_tsquery", "phraseto_tsquery", "websearch_to_tsquery", "ts_rank",
@@ -252,14 +254,10 @@ func lex(s string) ([]token, error) {
 			}
 			i, space = j, true
 		case isWordStart(s, i):
+			// It goes on with the same bytes, a digit or a dollar sign.
 			j := i
-			for j < len(s) {
-				r, n := utf8.DecodeRuneInString(s[j:])
-				if r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r) {
-					j += n
-					continue
-				}
-				break
+			for j < len(s) && (isWordByte(s[j]) || s[j] == '$') {
+				j++
 			}
 			push('w', foldIdent(s[i:j]))
 			i = j
@@ -300,9 +298,13 @@ func isWordByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c >= 0x80
 }
 
+// isWordStart is whether an identifier starts at s[i], as Postgres' scanner
+// reads one: an ASCII letter, an underscore, or any byte at or above 0x80 -
+// a zero-width space, a combining mark or a currency sign included, whatever
+// Unicode calls them.
 func isWordStart(s string, i int) bool {
-	r, _ := utf8.DecodeRuneInString(s[i:])
-	return r == '_' || unicode.IsLetter(r)
+	c := s[i]
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
 // endOfString returns the index after the string that starts at i, its
@@ -442,6 +444,14 @@ func guardCalls(toks []token, r reach, plan bool) string {
 			return "A field taken from an expression, (…).name, is not run here."
 		case t.kind == 'w' && t.text == "operator" && next(1).text == "(":
 			return "OPERATOR(…) is not run here."
+		case !plan && t.kind == 'w' && t.text == "recursive" && prev(1).kind == 'w' && prev(1).text == "with":
+			return "WITH RECURSIVE is not run here."
+		case (t.kind == 'w' || t.kind == 'q') && next(1).kind == 'p' && next(1).text == "(" &&
+			prev(1).kind == 'p' && prev(1).text == "." && prev(2).text != "pg_catalog":
+			// A call in a schema other than pg_catalog is never one of the
+			// list, whatever its name: a keyword's included, which the plan
+			// prints unquoted.
+			return "The function " + prev(2).text + "." + t.text + " is not one this route runs."
 		case (t.kind == 'w' || t.kind == 'q') && next(1).kind == 'p' && next(1).text == "(":
 			if t.kind == 'w' && sqlKeywords[t.text] && !allowedFunctions[t.text] {
 				break
@@ -524,9 +534,17 @@ func guardPlan(raw []byte, r reach) string {
 		case map[string]any:
 			if node, _ := v["Node Type"].(string); node == "Foreign Scan" || node == "Custom Scan" {
 				return "A " + strings.ToLower(node) + " reaches outside this database, and is not run here."
+			} else if node == "Recursive Union" {
+				return "WITH RECURSIVE is not run here."
+			} else if node == "Values Scan" {
+				// Postgres prints no expression of a VALUES list of several
+				// rows: what it would run could not be checked here.
+				return "A VALUES list of several rows is not run here."
 			}
 			if rel, _ := v["Relation Name"].(string); refusedRelations[rel] {
 				return rel + " holds the roles' passwords or another server's, and is not read here."
+			} else if r.relations[rel] {
+				return rel + " runs a function of this database's own when it is read, and is not read here."
 			}
 			if fn, ok := v["Function Name"].(string); ok {
 				schema, _ := v["Schema"].(string)

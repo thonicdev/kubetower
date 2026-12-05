@@ -22,11 +22,11 @@ func TestOnlyAReadIsRun(t *testing.T) {
 		"select x::numeric(5,2), y::character varying(3), z::timestamp(3) with time zone from t",
 		"select extract(year from at), substring(title from 2 for 3), trim(both 'x' from title) from orders",
 		"select row_number() over (partition by a order by b), sum(c) filter (where d) from t group by a, b, c, d",
-		"select * from generate_series(1, 3) as g(n) where n in (select 1) and exists (select 1)",
-		"with recursive r(n) as (values (1) union all select n + 1 from r where n < 3) select * from r",
+		"select * from unnest(array[1, 2, 3]) as g(n) where n in (select 1) and exists (select 1)",
+		"with r(n) as (select 1) select * from r",
 		"select 'pg_terminate_backend(1)', $$query_to_xml($q$)$$, e'\\'' || 'x', /* dblink( */ 1 -- set_config(",
 		"select cast(a as varchar(3)), pg_catalog.lower('A'), \"t\".\"x\" from t",
-		"select g from generate_series(1, 3) a(g)", "select * from t tablesample system (10) repeatable (1)",
+		"select g from unnest(array[1, 2, 3]) a(g)", "select * from t tablesample system (10) repeatable (1)",
 		"select * from t tablesample bernoulli (5)",
 	} {
 		if msg := checkStatement(ok); msg != "" {
@@ -243,7 +243,8 @@ func TestThePlanIsHeldToTheAllowList(t *testing.T) {
 		{`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "v", "Alias": "pg_sleep(", "Output": ["pg_terminate_backend(a.pid)"]}}]`, false},
 		{`[{"Plan": {"Node Type": "Seq Scan", "Filter": "(public.f(t.a) > 0)"}}]`, false},
 		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "evil", "Schema": "public", "Function Call": "x"}}]`, false},
-		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "generate_series", "Schema": "pg_catalog", "Function Call": "generate_series(1, 3)"}}]`, true},
+		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "unnest", "Schema": "pg_catalog", "Function Call": "unnest('{1,2,3}'::integer[])"}}]`, true},
+		{`[{"Plan": {"Node Type": "Function Scan", "Function Name": "generate_series", "Schema": "pg_catalog", "Function Call": "generate_series(1, 3)"}}]`, false},
 		{`[{"Plan": {"Node Type": "Foreign Scan", "Relation Name": "remote"}}]`, false},
 		{`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "pg_authid"}}]`, false},
 		{`[{"Plan": {"Node Type": "Limit", "Plans": [{"Node Type": "Seq Scan", "Output": ["dblink('x'::text, 'y'::text)"]}]}}]`, false},
@@ -393,6 +394,87 @@ func TestTheTextAloneRefusesAQuotedCallAndAUnicodeName(t *testing.T) {
 	} {
 		if got := checkStatement(c.statement); !strings.Contains(got, c.want) {
 			t.Errorf("%s: refused as %q, want %q", c.statement, got, c.want)
+		}
+	}
+}
+
+// Postgres reads every byte at or above 0x80 as part of a name: a
+// zero-width space, a combining mark, a currency sign. The lexer does too,
+// so `x​$a$` is a name, not a dollar quote hiding what follows, and
+// `f€(` is a call of `f€`.
+func TestANameTakesEveryByteAbove0x80AsPostgresDoes(t *testing.T) {
+	toks, err := lex("select x​$a$ from t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if toks[1].kind != 'w' || toks[1].text != "x​$a$" {
+		t.Errorf("tokens %+v", toks)
+	}
+	for _, c := range []struct{ statement, want string }{
+		{"values ((select 1 as x​$a$), pg_terminate_backend(42), '$a$'), (1, true, 'b') --'))", "pg_terminate_backend"},
+		{"select public.f€(1)", "public.f€"},
+		{"select public.f́(1)", "public.f́"},
+		{"select ​(1)", "​"},
+		{"select * from public.t€", "t€"},
+	} {
+		r := reach{functions: map[string]bool{}, relations: map[string]bool{"t€": true}}
+		toks, err := lex(c.statement)
+		if err != nil {
+			t.Fatalf("%q: %v", c.statement, err)
+		}
+		if got := guardCalls(toks, r, false); !strings.Contains(got, c.want) {
+			t.Errorf("%q: refused as %q, want %q named", c.statement, got, c.want)
+		}
+	}
+}
+
+// A call in a schema other than pg_catalog is refused whatever its name, a
+// keyword's included: the plan prints an unreserved keyword unquoted.
+func TestAQualifiedCallIsRefusedEvenUnderAKeywordsName(t *testing.T) {
+	for _, name := range []string{"first", "rows", "zone", "next", "last", "exists", "coalesce", "lower"} {
+		for _, plan := range []bool{false, true} {
+			toks, err := lex("select public." + name + "(1)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := guardCalls(toks, reach{}, plan); !strings.Contains(got, "public."+name) {
+				t.Errorf("public.%s (plan %v): refused as %q", name, plan, got)
+			}
+		}
+	}
+	if got := checkStatement("select pg_catalog.lower('A'), coalesce(null, 1), exists(select 1)"); got != "" {
+		t.Errorf("pg_catalog and keywords refused: %q", got)
+	}
+}
+
+// What the plan shows nothing of is refused from the plan: a VALUES list of
+// several rows, a recursive union; and a relation reaching the owner's code.
+func TestThePlanRefusesWhatItCannotShow(t *testing.T) {
+	for plan, want := range map[string]string{
+		`[{"Plan": {"Node Type": "Values Scan", "Output": ["\"*VALUES*\".column1"]}}]`:                   "VALUES list",
+		`[{"Plan": {"Node Type": "Recursive Union", "Plans": []}}]`:                                      "WITH RECURSIVE",
+		`[{"Plan": {"Node Type": "Seq Scan", "Relation Name": "t€", "Schema": "public", "Alias": "x"}}]`: "t€ runs a function",
+	} {
+		r := reach{relations: map[string]bool{"t€": true}}
+		if got := guardPlan([]byte(plan), r); !strings.Contains(got, want) {
+			t.Errorf("%s: refused as %q, want %q", plan, got, want)
+		}
+	}
+}
+
+// What builds a value of about 1 GB, or billions of rows, from a short
+// statement is refused: the timeout bounds time, not memory or disk.
+func TestAValueOrRowBuilderIsRefused(t *testing.T) {
+	for _, statement := range []string{
+		"select length(format('%1073741000s', ''))",
+		"select overlay('x' placing 'y' from 1)",
+		"select regexp_replace('x', 'x', 'y')",
+		"select count(*) from generate_series(1, 10000000000)",
+		"with recursive r(s) as (select 'x' union all select s || s from r) select length(s) from r",
+		"WITH\nRECURSIVE r(n) as (select 1) select * from r",
+	} {
+		if got := checkStatement(statement); got == "" {
+			t.Errorf("%q was not refused", statement)
 		}
 	}
 }
