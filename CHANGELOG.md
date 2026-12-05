@@ -25,11 +25,11 @@ dialog draws it first, as a New extra line.
   signed in, and elsewhere in a browser tab. The window is marked Beta: its
   tooltip asks what you think. Rows are read in a read-only transaction, as
   the database's owner, and the table list is read the same way. A superuser
-  credential is refused. So is a whole database, its rows and its table list,
-  where a role other than the owner or a superuser owns an object, may create
-  in the database or in one of its schemas, or is a member of the owner. On
-  PostgreSQL 13 and 14, whose default lets every role create in `public`,
-  that means until that grant is revoked (#317, #321).
+  credential is refused. So are a database's rows, though its table list is
+  still shown, where a role other than the owner or a superuser owns an
+  object, may create in the database or in one of its schemas, or is a member
+  of the owner. On PostgreSQL 13 and 14, whose default lets every role create
+  in `public`, that means until that grant is revoked (#317, #321).
 
 - **Settings › General lists the kubeconfig's contexts.** Every context of
   every file, in precedence order, with its file, cluster, server and state; the
