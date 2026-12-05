@@ -333,8 +333,12 @@ func hubbleFeed(rl relay) feed {
 			if window != liveWindow {
 				since = time.Now().Add(-window)
 			}
+			// Past whitelistCap Relay is asked for every namespace, so what
+			// getFlows says of a node is decided over the flows the person may
+			// see only.
+			sees := func(f *flow) bool { return seesEveryEnd(f, allowed) }
 			return func(ctx context.Context, addr string) ([]flow, flowRead, error) {
-				return getFlows(ctx, addr, flowCap, since, whitelist)
+				return getFlows(ctx, addr, flowCap, since, whitelist, sees)
 			}, "", ""
 		}}
 }
@@ -456,7 +460,7 @@ func (rd *read) aggregate(out *Flows, flows []flow, allowed map[string]bool, nam
 	starts := map[string]time.Time{}
 	for i := range flows {
 		f := &flows[i]
-		if (f.srcNS != "" && !allowed[f.srcNS]) || (f.dstNS != "" && !allowed[f.dstNS]) {
+		if !seesEveryEnd(f, allowed) {
 			out.Narrowed = true
 			continue
 		}
@@ -618,6 +622,12 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 	return "ns:" + ns
 }
 
+// seesEveryEnd says the person may see both ends of f: each is outside the
+// cluster or in a namespace they may list.
+func seesEveryEnd(f *flow, allowed map[string]bool) bool {
+	return (f.srcNS == "" || allowed[f.srcNS]) && (f.dstNS == "" || allowed[f.dstNS])
+}
+
 // --- the call -----------------------------------------------------------------
 
 // getFlows calls observer.Observer/GetFlows on addr (a plaintext HTTP/2
@@ -640,7 +650,14 @@ func (rd *read) flowNode(ns, pod, focus string) string {
 // read, which answered nothing or stopped answering; short, the nodes whose
 // answer stopped well inside the period. When the deadline cuts the read,
 // what was read is answered with errPartialRead.
-func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string) ([]flow, flowRead, error) {
+//
+// sees says the person may see both ends of a flow. Whether a node is short
+// is decided over those flows only: past whitelistCap Relay is asked for
+// every namespace, and a node's oldest flow, or its one older than since,
+// taken over all of them would say whether its buffer starts late from flows
+// of namespaces the person may not read. A node they see no flow of is never
+// said short; aggregate could not say from when anyway.
+func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string, sees func(*flow) bool) ([]flow, flowRead, error) {
 	var conns dialed
 	defer conns.close()
 	transport := &http2.Transport{
@@ -655,10 +672,10 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	}
 	type node struct {
 		read int
-		// reached says the node answered a flow older than since: its answer
-		// covers the period from its start.
+		// reached says the node answered a flow older than since that the
+		// person may see: its answer covers the period from its start.
 		reached bool
-		// oldest is the oldest flow it answered, of any namespace.
+		// oldest is the oldest flow it answered that the person may see.
 		oldest time.Time
 	}
 	nodes := map[string]*node{}
@@ -682,11 +699,12 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 				nodes[f.node] = n
 			}
 			n.read++
-			if n.oldest.IsZero() || f.time.Before(n.oldest) {
+			seen := sees(&f)
+			if seen && (n.oldest.IsZero() || f.time.Before(n.oldest)) {
 				n.oldest = f.time
 			}
 			if !since.IsZero() && f.time.Before(since) {
-				n.reached = true
+				n.reached = n.reached || seen
 				return true
 			}
 			switch {
@@ -726,12 +744,14 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 			continue
 		}
 		// Under the cap, a node answers all its buffer holds, back to the
-		// buffer's start: when its oldest flow is nearer the end of the
-		// period than its start, the buffer covers less than half of it, and
-		// the period is said covered from there on that node. A quiet node
-		// whose first flow of the period came late answers the same, and is
-		// said the same: nothing in its answer tells them apart.
-		if name != "" && n.oldest.Sub(since) > end.Sub(n.oldest) {
+		// buffer's start: when its oldest flow the person may see is nearer
+		// the end of the period than its start, the buffer covers less than
+		// half of it as far as they can tell, and the period is said covered
+		// from there on that node. A quiet node whose first flow of the
+		// period came late answers the same, and is said the same: nothing in
+		// its answer tells them apart. Nor does a node whose earlier flows are
+		// all of namespaces the person may not read, which is the point.
+		if name != "" && !n.oldest.IsZero() && n.oldest.Sub(since) > end.Sub(n.oldest) {
 			if read.short == nil {
 				read.short = map[string]bool{}
 			}

@@ -656,7 +656,7 @@ func TestLiveReadOnSeveralNodesKeepsTheNewestFlowsByTime(t *testing.T) {
 	}
 
 	// Straight from the read: the newest flowCap, oldest first.
-	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, nil)
+	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, nil, seesAll)
 	if err != nil || !rd.truncated || len(got) != flowCap {
 		t.Fatalf("read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
@@ -682,7 +682,7 @@ func TestLiveReadOnSeveralNodesKeepsTheNewestFlowsByTime(t *testing.T) {
 	// Less than flowCap in all: all of it, in order, nothing left out.
 	small := startRelay(t)
 	small.nodes = [][]testFlow{fr.nodes[2][:700], fr.nodes[0][:601]}
-	got, rd, err = getFlows(context.Background(), small.addr(), flowCap, time.Time{}, nil)
+	got, rd, err = getFlows(context.Background(), small.addr(), flowCap, time.Time{}, nil, seesAll)
 	if err != nil || rd.truncated || len(got) != 1_301 {
 		t.Fatalf("small: read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
@@ -692,7 +692,7 @@ func TestLiveReadOnSeveralNodesKeepsTheNewestFlowsByTime(t *testing.T) {
 	// Exactly flowCap: all of it, nothing left out.
 	exact := startRelay(t)
 	exact.nodes = [][]testFlow{fr.nodes[2][:1_000], fr.nodes[0][:1_000]}
-	if got, rd, err := getFlows(context.Background(), exact.addr(), flowCap, time.Time{}, nil); err != nil || rd.truncated || len(got) != flowCap {
+	if got, rd, err := getFlows(context.Background(), exact.addr(), flowCap, time.Time{}, nil, seesAll); err != nil || rd.truncated || len(got) != flowCap {
 		t.Errorf("exact: read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
 }
@@ -747,7 +747,7 @@ func TestAPeriodReadOverTheCapKeepsItsNewestFlows(t *testing.T) {
 	// 5 000 flows over the last 250 s, all inside 5 minutes.
 	fr.nodes = [][]testFlow{periodNode("web", 5_000, 50*time.Millisecond)}
 	node := fr.nodes[0]
-	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Now().Add(-5*time.Minute), nil)
+	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Now().Add(-5*time.Minute), nil, seesAll)
 	if err != nil || !rd.truncated || len(got) != flowCap {
 		t.Fatalf("read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
@@ -780,7 +780,7 @@ func TestAPeriodReadTheNodesCoverIsWholeAndBounded(t *testing.T) {
 	}
 	fr.nodes = [][]testFlow{busy, quiet}
 	since := time.Now().Add(-5 * time.Minute)
-	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil)
+	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil, seesAll)
 	if err != nil || rd.truncated {
 		t.Fatalf("read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
@@ -808,13 +808,13 @@ func TestAPeriodReadTheNodesCoverIsWholeAndBounded(t *testing.T) {
 	full := startRelay(t)
 	old := periodNode("cron", 2, 10*time.Minute)[:1] // ten minutes old
 	full.nodes = [][]testFlow{periodNode("web", flowCap, 100*time.Millisecond), old}
-	if got, rd, err := getFlows(context.Background(), full.addr(), flowCap, since, nil); err != nil || !rd.truncated || len(got) != flowCap {
+	if got, rd, err := getFlows(context.Background(), full.addr(), flowCap, since, nil, seesAll); err != nil || !rd.truncated || len(got) != flowCap {
 		t.Errorf("full node: read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
 	// One node less than the cap, all inside: whole.
 	few := startRelay(t)
 	few.nodes = [][]testFlow{periodNode("web", 1_999, 100*time.Millisecond)}
-	if got, rd, err := getFlows(context.Background(), few.addr(), flowCap, since, nil); err != nil || rd.truncated || len(got) != 1_999 {
+	if got, rd, err := getFlows(context.Background(), few.addr(), flowCap, since, nil, seesAll); err != nil || rd.truncated || len(got) != 1_999 {
 		t.Errorf("few: read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
 }
@@ -842,7 +842,7 @@ func TestThePeriodStartsAtSince(t *testing.T) {
 		{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: since.Add(-time.Millisecond)},
 		{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1, at: since},
 	}}
-	got, _, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil)
+	got, _, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil, seesAll)
 	if err != nil || len(got) != 1 || !got[0].time.Equal(since) {
 		t.Errorf("read %v, err %v; want the one flow at %s", got, err, since)
 	}
@@ -851,7 +851,7 @@ func TestThePeriodStartsAtSince(t *testing.T) {
 // A read of no flows is refused, not a panic.
 func TestAReadOfNoFlowsIsRefused(t *testing.T) {
 	fr := startRelay(t, testFlow{srcNS: "shop", srcPod: "web", dstNS: "shop", dstPod: "api", port: 80, verdict: 1})
-	if _, _, err := getFlows(context.Background(), fr.addr(), 0, time.Now().Add(-time.Minute), nil); err == nil {
+	if _, _, err := getFlows(context.Background(), fr.addr(), 0, time.Now().Add(-time.Minute), nil, seesAll); err == nil {
 		t.Error("a read of 0 flows was not refused")
 	}
 }
@@ -869,7 +869,7 @@ func TestWithoutNodeNamesTheCapReachedIsTruncated(t *testing.T) {
 	old[0].node = ""
 	fr := startRelay(t)
 	fr.nodes = [][]testFlow{busy, old}
-	if got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil); err != nil || !rd.truncated || len(got) != flowCap {
+	if got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil, seesAll); err != nil || !rd.truncated || len(got) != flowCap {
 		t.Errorf("read %d, truncated %v, err %v", len(got), rd.truncated, err)
 	}
 }
@@ -885,7 +885,7 @@ func TestACancelledReadLeavesNoConnection(t *testing.T) {
 	for i := range 200 {
 		ctx, cancel := context.WithCancel(context.Background())
 		stop := time.AfterFunc(time.Duration(i%20)*time.Millisecond, cancel)
-		if _, _, err := getFlows(ctx, fr.addr(), flowCap, time.Time{}, nil); err == nil {
+		if _, _, err := getFlows(ctx, fr.addr(), flowCap, time.Time{}, nil, seesAll); err == nil {
 			t.Error("a cancelled read answered no error")
 		}
 		stop.Stop()
@@ -922,6 +922,59 @@ func TestANodeRelayCannotReadMakesTheReadPartial(t *testing.T) {
 	}
 }
 
+// seesAll is a person who may see every flow, for the reads that are not
+// about who sees what.
+func seesAll(*flow) bool { return true }
+
+// Past whitelistCap namespaces Relay is asked for every one, so a node answers
+// flows of namespaces the person may not read. Its short mark is decided from
+// the flows they may see: a node whose only early flows are hidden is short of
+// the period from its first visible one, and one that reached past the start
+// only through hidden flows is not said to cover it.
+func TestAShortNodeIsDecidedFromTheFlowsThePersonMaySee(t *testing.T) {
+	h := teams(t, whitelistCap+1, false)
+	h.add(t, "services", &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "hubble-relay"},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "grpc", Port: 80}}},
+	})
+	// 50 flows of team-000 over the last minute, after hidden ones: two
+	// 50 minutes ago (inside the hour), for the late start, and one two hours
+	// ago, past it, for the reach.
+	late := periodNode("web", 50, time.Second)
+	for i := range late {
+		late[i].srcNS, late[i].dstNS = "team-000", "team-000"
+	}
+	hidden := func(at time.Time) testFlow {
+		return testFlow{srcNS: "secret", srcPod: "vault", dstNS: "team-000", dstPod: "api", port: 80, verdict: 1, at: at, node: "node-web"}
+	}
+	from := late[0].at.UTC().Format(time.RFC3339)
+	for name, early := range map[string][]testFlow{
+		"inside the period": {hidden(time.Now().Add(-50 * time.Minute)), hidden(time.Now().Add(-49 * time.Minute))},
+		"past its start":    {hidden(time.Now().Add(-2 * time.Hour))},
+	} {
+		fr := startRelay(t)
+		fr.nodes = [][]testFlow{append(append([]testFlow(nil), early...), late...)}
+		h.tunnelTo = fr.addr()
+		page := flowsOf(t, h, "?window=3600")
+		if len(page.Short) != 1 || page.Short[0] != (NodeStart{Node: "node-web", From: from}) || page.Oldest != from {
+			t.Errorf("%s: short %+v, oldest %q; want node-web from %s", name, page.Short, page.Oldest, from)
+		}
+		// The condition: Relay was asked for every namespace, not filtered.
+		fr.mu.Lock()
+		asked := fr.asked[len(fr.asked)-1][5:]
+		fr.mu.Unlock()
+		filters := 0
+		each(asked, func(num protowire.Number, _ protowire.Type, _ []byte, _ uint64) {
+			if num == 6 {
+				filters++
+			}
+		})
+		if filters != 0 {
+			t.Errorf("%s: Relay asked with %d filters past %d namespaces", name, filters, whitelistCap)
+		}
+	}
+}
+
 // A period read whose node answered under the cap without reaching back to
 // the start, its oldest flow late in the period, is short of the period on
 // that node: said with the time it covers from, its oldest flow the person
@@ -936,7 +989,7 @@ func TestAPeriodReadSaysTheNodeItCoversOnlyInPart(t *testing.T) {
 	long := periodNode("cron", 10, 10*time.Minute)
 	fr := startRelay(t)
 	fr.nodes = [][]testFlow{short, long}
-	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Now().Add(-time.Hour), nil)
+	got, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Now().Add(-time.Hour), nil, seesAll)
 	if err != nil || rd.truncated || len(rd.short) != 1 || !rd.short["node-web"] || len(got) != 500+6 {
 		t.Fatalf("read %d, truncated %v, short %v, err %v", len(got), rd.truncated, rd.short, err)
 	}
@@ -949,7 +1002,7 @@ func TestAPeriodReadSaysTheNodeItCoversOnlyInPart(t *testing.T) {
 	// The same 500 flows spread over 75 minutes reach past the start.
 	whole := startRelay(t)
 	whole.nodes = [][]testFlow{periodNode("web", 500, 9*time.Second), long}
-	if got, rd, err := getFlows(context.Background(), whole.addr(), flowCap, time.Now().Add(-time.Hour), nil); err != nil || rd.truncated || rd.short != nil || len(got) == 0 {
+	if got, rd, err := getFlows(context.Background(), whole.addr(), flowCap, time.Now().Add(-time.Hour), nil, seesAll); err != nil || rd.truncated || rd.short != nil || len(got) == 0 {
 		t.Errorf("whole: read %d, truncated %v, short %v, err %v", len(got), rd.truncated, rd.short, err)
 	}
 	if page := flowsOf(t, withRelay(t, whole), "?ns=shop&window=3600"); page.Short != nil || page.Truncated {
@@ -959,7 +1012,7 @@ func TestAPeriodReadSaysTheNodeItCoversOnlyInPart(t *testing.T) {
 	// most of the period: not said short.
 	most := startRelay(t)
 	most.nodes = [][]testFlow{periodNode("web", 500, 5*time.Second), long}
-	if got, rd, err := getFlows(context.Background(), most.addr(), flowCap, time.Now().Add(-time.Hour), nil); err != nil || rd.truncated || rd.short != nil || len(got) == 0 {
+	if got, rd, err := getFlows(context.Background(), most.addr(), flowCap, time.Now().Add(-time.Hour), nil, seesAll); err != nil || rd.truncated || rd.short != nil || len(got) == 0 {
 		t.Errorf("most: read %d, truncated %v, short %v, err %v", len(got), rd.truncated, rd.short, err)
 	}
 	// Live has no period to fall short of.
@@ -982,7 +1035,7 @@ func TestAFailureAsTheDeadlinePassesIsNotACut(t *testing.T) {
 	fr.nodes = [][]testFlow{periodNode("web", 300, 100*time.Millisecond)}
 	fr.status = "14"
 	for _, since := range []time.Time{{}, time.Now().Add(-5 * time.Minute)} {
-		got, _, err := getFlows(expired{context.Background()}, fr.addr(), flowCap, since, nil)
+		got, _, err := getFlows(expired{context.Background()}, fr.addr(), flowCap, since, nil, seesAll)
 		if err == nil || errors.Is(err, errPartialRead) || !strings.Contains(err.Error(), "status 14") || got != nil {
 			t.Errorf("since %v: read %d, err %v; want the status 14 failure", since, len(got), err)
 		}
