@@ -4,7 +4,8 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KeyboardStack } from '../../keyboard/KeyboardStack';
-import { resetKeyboardStack } from '../../keyboard/stack';
+import { KeyLayer } from '../../keyboard/layers';
+import { claimedLayers, resetKeyboardStack } from '../../keyboard/stack';
 import { createQueryClient } from '../../query/client';
 import { buildRoutes } from '../../router/routes';
 import { ShellProvider } from '../../shell/ShellContext';
@@ -90,6 +91,12 @@ async function openFromTopbar(router: AnyRouter): Promise<void> {
   });
   await waitFor(() => {
     expect(back()).not.toBeNull();
+  });
+  // Escape is Settings' only once its page layer claims the key, in an effect
+  // that can run after the Back control is drawn: a key pressed before it lands
+  // on no claimant, and nothing goes back.
+  await waitFor(() => {
+    expect(claimedLayers()).toContain(KeyLayer.Page);
   });
 }
 
