@@ -338,6 +338,11 @@ func TestAPageCodeLandsOnItsOwnPageOnly(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("a page code opened no session")
 	}
+	// A session cookie: the page windows' profile on disk keeps nothing past
+	// the window's process.
+	if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+		t.Errorf("a page window's cookie carries MaxAge %d, Expires %v; want a session cookie", cookie.MaxAge, cookie.Expires)
+	}
 	if who, reached := whoBehind(t, a, cookie); !reached || who.Window {
 		t.Errorf("a page window's session reads as %+v (reached %v); want an unmarked one", who, reached)
 	}
@@ -356,5 +361,33 @@ func TestAPageCodeIsMintedOnlyForAWindowPage(t *testing.T) {
 		if code, err := a.IssuePageCode(next); err == nil || code != "" {
 			t.Errorf("%q: minted a code", next)
 		}
+	}
+}
+
+// A browser window's launch keeps a lasting cookie: only a console page
+// window's is a session cookie.
+func TestALaunchCookieKeepsItsLifetime(t *testing.T) {
+	a := testAuth(t)
+	code, err := a.IssueLaunchCode(false)
+	if err != nil {
+		t.Fatalf("IssueLaunchCode: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, LaunchPath+"?"+LaunchCodeParam+"="+code, nil)
+	req.RemoteAddr = loopback
+	rec := httptest.NewRecorder()
+	a.LaunchSignIn(rec, req)
+	cookie := sessionCookieOf(a, rec)
+	if cookie == nil || cookie.MaxAge <= 0 {
+		t.Fatalf("a launch cookie %+v; want one with a MaxAge", cookie)
+	}
+}
+
+// A page of a cluster whose context holds a slash, escaped in its segment,
+// gets a code: the slash is inside one segment, never an empty one.
+func TestAPageCodeTakesAnEscapedSlashInItsCluster(t *testing.T) {
+	a := testAuth(t)
+	page := "/w/c/arn:aws:eks:eu-west-1:123456789012:cluster%2Fprod/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"
+	if code, err := a.IssuePageCode(page); err != nil || code == "" {
+		t.Fatalf("IssuePageCode(%q): %v", page, err)
 	}
 }

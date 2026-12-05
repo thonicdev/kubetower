@@ -307,3 +307,40 @@ func TestANewWindowFromAConsolePageNeverHandsOutItsOwnOrigin(t *testing.T) {
 		t.Error("a tool window's new-window request is no longer handed out")
 	}
 }
+
+// A cluster whose kubeconfig context holds a slash - an EKS ARN, an
+// OpenShift context - opens its page in a window, escaped in the canonical
+// path, and a navigation to that path keeps to it.
+func TestAClusterNameWithASlashOpensInAWindow(t *testing.T) {
+	const arn = "arn:aws:eks:eu-west-1:123456789012:cluster/prod"
+	const openshift = "shop/api-ocp-example-com:6443/alice"
+	known := func(c string) bool { return c == arn || c == openshift }
+	for _, cluster := range []string{arn, openshift} {
+		raw := "/w/c/" + url.PathEscape(cluster) + "/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"
+		page, err := consolePage(raw, known)
+		if err != nil {
+			t.Fatalf("%s: refused: %v", cluster, err)
+		}
+		if page.cluster != cluster || page.address() != raw || !strings.Contains(page.path, "%2F") {
+			t.Errorf("%s: read as %+v (%s)", cluster, page, page.address())
+		}
+		const origin = "http://127.0.0.1:8080"
+		if allow, _ := navigationOf(origin, &page, origin+raw); !allow {
+			t.Errorf("%s: the page's own address does not load in its window", cluster)
+		}
+	}
+	// A slash is kept only between two names: no empty piece and no dot
+	// piece once decoded, whatever the kubeconfig holds (nil knows every
+	// cluster).
+	for _, cluster := range []string{"arn//prod", "arn/../prod", "arn/./prod", "/prod", "prod/"} {
+		raw := "/w/c/" + url.PathEscape(cluster) + "/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c"
+		if _, err := consolePage(raw, nil); !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("%q: %v, want ErrInvalid", raw, err)
+		}
+	}
+	// Still a cluster of this kubeconfig.
+	if _, err := consolePage("/w/c/"+url.PathEscape("arn:aws:eks:eu-west-1:123456789012:cluster/other")+
+		"/x/cnpg/clusters/db/pg/table?db=a&schema=b&table=c", known); !errors.Is(err, api.ErrInvalid) {
+		t.Errorf("an unknown cluster with a slash: %v, want ErrInvalid", err)
+	}
+}

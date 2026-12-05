@@ -20,7 +20,8 @@ import (
 //
 //   - **An allow-list of pages**, one today: a CNPG table alone
 //     (`/w/c/<cluster>/x/cnpg/clusters/<namespace>/<name>/table?db=&schema=&table=`).
-//     Its cluster is in the kubeconfig, each name fits. Anything else is
+//     Its cluster is in the kubeconfig, each name fits; a cluster's name may
+//     hold an escaped slash (EKS ARNs, OpenShift contexts). Anything else is
 //     refused before a code or a window exists.
 //   - **Signed in by a one-time code bound to that page** (auth.IssuePageCode):
 //     the sign-in lands on the page kept with the code, never on one the
@@ -76,8 +77,23 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	var names [3]string
 	for i, at := range []int{3, 7, 8} {
 		n, err := url.PathUnescape(parts[at])
-		if err != nil || !pageName(n, 253) || strings.Contains(n, "/") || n == "." || n == ".." {
+		if err != nil || !pageName(n, 253) || n == "." || n == ".." {
 			return refused("not a page that opens in a window")
+		}
+		// A cluster is a kubeconfig context, and a context may hold a slash:
+		// an EKS ARN ("arn:aws:eks:…:cluster/prod"), an OpenShift context
+		// ("ns/api-host:6443/user"). It arrives escaped (%2F), stays inside
+		// its segment and is escaped again in the canonical path. Each piece
+		// between slashes is still a name, so nothing in it reads as a dot
+		// segment or an empty one once decoded. A namespace and a CNPG
+		// cluster's name never hold one.
+		if i > 0 && strings.Contains(n, "/") {
+			return refused("not a page that opens in a window")
+		}
+		for _, piece := range strings.Split(n, "/") {
+			if piece == "" || piece == "." || piece == ".." {
+				return refused("not a page that opens in a window")
+			}
 		}
 		names[i] = n
 	}

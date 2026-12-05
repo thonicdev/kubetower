@@ -71,6 +71,11 @@ const (
 	// code opened: the shared account, reached through the application.
 	launchMark = "launch"
 
+	// pageMark is the same field for a session a console page window's code
+	// opened (IssuePageCode): a launch session whose cookie is a session
+	// cookie (sessionCookie), so it ends with the window's process.
+	pageMark = "page"
+
 	// launchCodeBytes is the code's entropy: 256 bits, the size of every other
 	// secret this package draws.
 	launchCodeBytes = 32
@@ -225,8 +230,11 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 
 	now := a.now()
 	opened := byLaunch
-	if native {
+	switch {
+	case native:
 		opened = byWindow
+	case next != "":
+		opened = byPage
 	}
 	token, c := a.mint(now, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))
