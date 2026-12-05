@@ -70,8 +70,6 @@ export function engineOfDeployment(d: Deployment, probes: Readonly<Record<string
   return { value: UNKNOWN };
 }
 
-export const MODES = ['standalone', 'replication', 'sentinel', 'cluster'] as const;
-
 export function modeOf(d: Deployment, probes: Readonly<Record<string, ProbeState>>): Reading {
   if (answered(d, probes).some((a) => a.server.mode === 'cluster')) return { value: 'cluster', from: 'info' };
   if (chartName(d.chart).endsWith('-cluster')) return { value: 'cluster', from: 'chart' };

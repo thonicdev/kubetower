@@ -132,7 +132,7 @@ function Board({ cluster, data }: { cluster: string; data: Inventory }): ReactNo
         key={f}
         data-filter={f}
         data-count={String(n)}
-        count={`${n > 0 ? floor : ''}${String(n)}`}
+        count={`${floor}${String(n)}`}
         label={label}
         tone={n === 0 && f !== 'all' ? undefined : tone}
         pressed={filter === f}
@@ -150,8 +150,8 @@ function Board({ cluster, data }: { cluster: string; data: Inventory }): ReactNo
         {tile('degraded', 'Degraded', 'warn', HEALTH_HINT.degraded)}
         {tile('down', 'Down', 'bad', HEALTH_HINT.down)}
         {count('unknown') > 0 || filter === 'unknown' ? tile('unknown', 'Unknown', undefined, HEALTH_HINT.unknown) : null}
-        {tile('redis', 'Redis', undefined, 'Only Redis')}
-        {tile('valkey', 'Valkey', undefined, 'Only Valkey')}
+        {count('redis') > 0 || filter === 'redis' ? tile('redis', 'Redis', undefined, 'Only Redis') : null}
+        {count('valkey') > 0 || filter === 'valkey' ? tile('valkey', 'Valkey', undefined, 'Only Valkey') : null}
       </TileGrid>
       <Notes data={data} />
       {list.length === 0 ? (
@@ -266,7 +266,8 @@ export function DeploymentTile({
     >
       {d.total === 0 ? undefined : (
         <div className="flex items-center gap-3">
-          <ReadyRing ready={d.ready} expected={d.total} />
+          {/* A pod not read has no readiness: no ready count drawn, only its grey disc. */}
+          {d.health === 'unknown' || d.nodes.some((n) => n.state === 'unknown') ? null : <ReadyRing ready={d.ready} expected={d.total} />}
           <Topology instances={instancesOf(d)} describe={nodeWords(d)} />
         </div>
       )}

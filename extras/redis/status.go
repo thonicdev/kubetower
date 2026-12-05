@@ -132,12 +132,16 @@ func statusOf(group []*node, chart string) status {
 	sort.Strings(names)
 	var versions []string
 	for _, name := range names {
-		image, engine := serverImage(objects[name])
+		image, engine, module := serverImage(objects[name])
 		if image == "" {
 			continue
 		}
 		if out.Image == "" {
 			out.Image, out.Engine, out.EngineFrom = image, engine, "image"
+		}
+		if module {
+			// A module image's tag is the module's version, not the server's.
+			continue
 		}
 		if v := imageVersion(image); v != "" && !contains(versions, v) {
 			versions = append(versions, v)
@@ -157,22 +161,24 @@ func statusOf(group []*node, chart string) status {
 }
 
 // serverImage is the image of the pod's first container that runs a Redis or
-// a Valkey server, and the engine it names.
-func serverImage(pod *corev1.Pod) (string, string) {
+// a Valkey server, the engine it names, and whether it is one of Redis's
+// module images, whose tag is the module's version.
+func serverImage(pod *corev1.Pod) (string, string, bool) {
 	for _, c := range pod.Spec.Containers {
 		segment, ok := redisImage(c.Image)
 		if !ok {
 			continue
 		}
 		if strings.Contains(segment, "valkey") {
-			return c.Image, "Valkey"
+			return c.Image, "Valkey", false
 		}
-		return c.Image, "Redis"
+		return c.Image, "Redis", moduleImages[segment]
 	}
-	return "", ""
+	return "", "", false
 }
 
-var versionTag = regexp.MustCompile(`^v?(\d+)(?:\.(\d+))?(?:[^\d]|$)`)
+// The major is one or two digits: a date tag (`20240101`) is not a version.
+var versionTag = regexp.MustCompile(`^v?(\d{1,2})(?:\.(\d+))?(?:[^\d]|$)`)
 
 // imageVersion is an image tag's major.minor (`7.4.2-alpine` → `7.4`), its
 // major alone when that is all it says (`8-alpine` → `8`), or empty: no tag, a

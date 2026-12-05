@@ -189,9 +189,29 @@ func TestImageVersion(t *testing.T) {
 		"redis@sha256:0123456789abcdef":               "",
 		"redis:7.4.2@sha256:0123456789abcdef":         "7.4",
 		"redis":                                       "",
+		"redis:20240101":                              "",
+		"redis:2024.01":                               "",
+		"redis:123":                                   "",
 	} {
 		if got := imageVersion(image); got != want {
 			t.Errorf("imageVersion(%q) = %q, want %q", image, got, want)
+		}
+	}
+}
+
+func TestAModuleImageSaysRedisAndNoVersion(t *testing.T) {
+	for image, want := range map[string]string{
+		"redislabs/rejson:2.6.6":            "",
+		"redislabs/redistimeseries:1.10.11": "",
+		// Not a module image: redis-stack-server's tag is the server's.
+		"redis/redis-stack-server:7.4.0-v1": "7.4",
+	} {
+		h := newHost()
+		bitnamiRedis(t, h, "apps", "cache", "standalone")
+		h.runPods(t, "apps", image)
+		d := statusIn(t, h, "apps")[0]
+		if d.Engine != "Redis" || d.Version != want {
+			t.Errorf("%s: engine %q version %q, want Redis and %q: a module image's tag is the module's version", image, d.Engine, d.Version, want)
 		}
 	}
 }

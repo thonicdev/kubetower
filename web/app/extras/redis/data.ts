@@ -494,8 +494,7 @@ export type ProbeState =
   | { status: 'failed'; error: unknown };
 
 /** The state tiles, in the order they are drawn. */
-export const STATES = ['reachable', 'unreachable', 'password', 'unhandled', 'notserving', 'unprobed'] as const;
-export type StateTile = (typeof STATES)[number];
+export type StateTile = 'reachable' | 'unreachable' | 'password' | 'unhandled' | 'notserving' | 'unprobed';
 
 /**
  * Where one row puts it among the tiles.
@@ -527,11 +526,6 @@ export function engineOf(probe: ProbeState | undefined): string | undefined {
 }
 
 // --- the roles, and what the probes add to them ------------------------------
-
-/** The members a probe can reach: every member but a Sentinel's. */
-export function probeable(deployments: readonly Deployment[]): Member[] {
-  return deployments.flatMap((d) => d.members.filter((m) => m.sentinel !== true));
-}
 
 /** A role as drawn: what it is, what said so, and what the probe added. */
 export interface RoleSaid {

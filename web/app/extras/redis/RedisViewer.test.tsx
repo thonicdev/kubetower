@@ -257,6 +257,10 @@ describe('the inventory: one tile per deployment, read with no tunnel', () => {
     expect([...(tile?.querySelectorAll('[data-pill]') ?? [])].map((p) => p.textContent)).toContain('Redis');
     expect(count('down')).toBe('0');
     expect(count('unknown')).toBe('1');
+    // A failed read is not zero ready: no ring, and the discs say not read.
+    expect(tile?.querySelector('[data-ring]')).toBeNull();
+    expect(screen.queryByLabelText(/instances ready/)).toBeNull();
+    expect(screen.getByRole('img', { name: /^Topology: / }).getAttribute('aria-label')).toBe('Topology: primary, not read; replica, not read; replica, not read');
   });
 
   it('draws a deployment with nothing behind it as down, with no link and no ring', async () => {
@@ -314,6 +318,8 @@ describe('the inventory: one tile per deployment, read with no tunnel', () => {
     await waitFor(() => expect(tiles()).toHaveLength(2));
     expect(document.querySelector('[data-notes]')?.textContent).toContain('Incomplete list: the Services in payments could not be listed (forbidden)');
     expect(filter('all')?.textContent).toContain('≥ 2');
+    // A floor of nothing is still a floor.
+    expect(filter('degraded')?.textContent).toContain('≥ 0');
     cleanup();
 
     stub({ [INVENTORY]: { body: '', status: 404, contentType: 'text/plain' } });
@@ -393,6 +399,19 @@ describe('the filter tiles', () => {
     await waitFor(() => expect(tiles()).toHaveLength(3));
   });
 
+  it('draws an engine tile only for an engine present, unless it is the one picked', async () => {
+    stub({ [INVENTORY]: { body: body([replication]) } });
+    mount('x/redis');
+    await waitFor(() => expect(tiles()).toHaveLength(1));
+    expect(count('redis')).toBe('1');
+    expect(filter('valkey')).toBeNull();
+    cleanup();
+    stub({ [INVENTORY]: { body: body([replication]) } });
+    mount('x/redis?show=valkey');
+    expect(await screen.findByText('No match.')).toBeTruthy();
+    expect(pressed('valkey')).toBe('true');
+  });
+
   it('reads the filter from the address, says no match, and hides the external tiles under a filter', async () => {
     stub({ [INVENTORY]: { body: inventory({ external: [EXTERNAL_DOOR] }) } });
     mount('x/redis?show=down');
@@ -414,12 +433,12 @@ describe('what the inventory could not read', () => {
       [INVENTORY]: {
         body: {
           ...body([replication]),
-          podsNotes: ['the pods in apps could not be read (forbidden), so its Redises are grouped without their workloads and pod labels'],
+          podsNotes: ['pods in apps not read: forbidden'],
         },
       },
     });
     mount('x/redis');
     await waitFor(() => expect(tiles()).toEqual(['d:cache-redis']));
-    expect(document.querySelector('[data-notes]')?.textContent).toContain('The pods in apps could not be read');
+    expect(document.querySelector('[data-notes]')?.textContent).toBe('Pods in apps not read: forbidden');
   });
 });
