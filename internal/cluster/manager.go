@@ -632,6 +632,10 @@ func (m *Manager) Kubeconfig() Kubeconfig {
 	return slices.Clone(m.kubeconfig)
 }
 
+// errSurveyMismatch is each file's problem when the files the manager holds
+// do not line up with the paths it reads.
+const errSurveyMismatch = "not surveyed: the files held and the files read differ"
+
 // Survey is the survey of the kubeconfig the manager holds, file by file, with
 // each file that does not read now marked with its Problem.
 //
@@ -644,7 +648,13 @@ func (m *Manager) Survey() KubeconfigSurvey {
 	held := m.files
 	m.mu.RUnlock()
 	if len(held) != len(m.kubeconfig) {
-		return KubeconfigSurvey{}
+		// Never an empty kubeconfig: each file is one the list draws as not
+		// read, so a mismatch reads as the failure it is.
+		files := make([]KubeconfigFile, len(m.kubeconfig))
+		for i, path := range m.kubeconfig {
+			files[i] = KubeconfigFile{Path: path, Problem: errSurveyMismatch}
+		}
+		return KubeconfigSurvey{Files: files}
 	}
 	survey := m.kubeconfig.heldSurvey(held)
 	for i, path := range m.kubeconfig {
