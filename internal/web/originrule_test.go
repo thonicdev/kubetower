@@ -97,7 +97,11 @@ func TestEveryGuardAnswersAnOriginAlike(t *testing.T) {
 			t.Errorf("Origin %q is let through by every guard", origin.origin)
 		}
 		if origin.want == "served" && len(answers[false]) == 0 {
-			t.Errorf("the console's own Origin %q is refused by every guard", origin.origin)
+			if origin.origin == "" {
+				t.Errorf("a request sent with no Origin is refused by every guard")
+			} else {
+				t.Errorf("the console's own Origin %q is refused by every guard", origin.origin)
+			}
 		}
 	}
 }
