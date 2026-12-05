@@ -238,9 +238,9 @@ func (f *fake) updater(dir string, rec *recorder, over func(*Options)) *Updater 
 		over(&o)
 	}
 	u := New(o)
-	// Registered after the test's folder and the package variables it swaps:
-	// cleanups run last first, so the updater's goroutines have ended before
-	// either is undone.
+	// Cleanups run last first: the updater's goroutines have ended before
+	// any folder made, or package variable swapped, before this call is undone.
+	// A test makes its folders and swaps first.
 	f.t.Cleanup(u.stopAndWait)
 	return u
 }
@@ -651,11 +651,14 @@ func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
 	t.Cleanup(func() { abandonHelper = was })
 	abandoned := make(chan struct{}, 1)
 	abandonHelper = func() error { abandoned <- struct{}{}; return nil }
-	u := f.updater(t.TempDir(), &recorder{}, func(o *Options) { o.ExitWait = time.Hour })
+	staged := filepath.Join(t.TempDir(), "install-1", "kubetower")
+	// Longer than the wait below, short enough that a wait that ignores the
+	// stop fails with its message rather than the test binary's timeout.
+	u := f.updater(t.TempDir(), &recorder{}, func(o *Options) { o.ExitWait = 10 * time.Second })
 	u.mu.Lock()
 	u.status.Phase = Installing
 	u.mu.Unlock()
-	u.awaitExit(filepath.Join(t.TempDir(), "install-1", "kubetower"))
+	u.awaitExit(staged)
 	stopped := make(chan struct{})
 	go func() { u.stopAndWait(); close(stopped) }()
 	select {
