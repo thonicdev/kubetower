@@ -280,6 +280,8 @@ dialog draws it first, as a New extra line.
 
 ## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
 
+## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
+
 ### Fixed
 
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
