@@ -282,15 +282,16 @@ export function HelmList(): ReactNode {
                 )}
               </FilterBox>
               {shown === undefined ? null : (
-                <ColumnMenu columns={shown.columns} labelOf={(column) => column.label} onShow={onShow} />
+                <ColumnMenu
+                  columns={shown.columns}
+                  labelOf={(column) => column.label}
+                  onShow={onShow}
+                  onReset={onReset}
+                  arranged={shown.columnsCustomised === true}
+                />
               )}
             </div>
-            <TableMenu
-              compact={compact}
-              onDensity={onDensity}
-              onReset={onReset}
-              arranged={shown?.columnsCustomised === true}
-            />
+            <TableMenu compact={compact} onDensity={onDensity} />
           </div>
         </div>
         {/* The access review narrowed this list, as a resource list says it:

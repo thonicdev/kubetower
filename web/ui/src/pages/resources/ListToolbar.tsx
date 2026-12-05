@@ -235,6 +235,8 @@ export function ListToolbar({
                   const from = isExtraKey(column.key) ? contributedOf(column.key) : undefined;
                   return from === undefined ? undefined : { origin: from.origin ?? from.extension, icon: from.icon };
                 }}
+                onReset={onReset}
+                arranged={shown.columnsCustomised === true}
                 /*
                   **Whether anything is stored is the server's answer, not an
                   inference from the payload.** `ListPage.columnsCustomised` says
@@ -258,15 +260,10 @@ export function ListToolbar({
           {/*
             The density toggle, drawn whether or not the page has answered: the
             row height is a console preference, so there is something to set
-            even while a cluster is being asked. The `⋯` beside it holds Reset
-            alone, and is drawn only on a table that has been arranged.
+            even while a cluster is being asked. Reset is at the foot of
+            Columns, drawn only on a table that has been arranged.
           */}
-          <TableMenu
-            compact={compact}
-            onDensity={onDensity}
-            onReset={onReset}
-            arranged={shown?.columnsCustomised === true}
-          />
+          <TableMenu compact={compact} onDensity={onDensity} />
         </div>
       </div>
 

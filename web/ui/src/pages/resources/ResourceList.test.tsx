@@ -836,19 +836,20 @@ describe('the column declares what its cells cost', () => {
     */
     mount(withSecondary(false));
     await settled();
-    // Nothing to put back: no `⋯` at all.
-    expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
     // And the user is told it is a default rather than a decision of theirs.
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
     expect(screen.getByText('off by default')).toBeTruthy();
+    // Nothing to put back: no Reset at the foot of Columns.
+    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
 
     cleanup();
     vi.unstubAllGlobals();
 
     mount(withSecondary(true));
     await settled();
-    // Nothing to put back: no `⋯` at all.
-    expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    // Nothing to put back: no Reset at the foot of Columns.
+    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
 
     cleanup();
     vi.unstubAllGlobals();
@@ -858,7 +859,7 @@ describe('the column declares what its cells cost', () => {
       body: { state: 'ok', data: { ...page, columnsCustomised: true } },
     });
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
     expect(screen.getByRole('button', { name: 'Reset columns' })).toBeTruthy();
   });
 
@@ -1691,7 +1692,7 @@ describe('row height', () => {
 
   it('offers the toggle whether or not anything has been arranged', async () => {
     /*
-      Compact rows is always drawn, unlike Reset columns beside it, and the
+      Compact rows is always drawn, unlike Reset columns in the Columns menu, and the
       asymmetry is the point: the toggle is a preference and there is nothing to
       undo, and **a preference that only appears once you have already changed
       it is one nobody finds**.
@@ -1700,7 +1701,7 @@ describe('row height', () => {
     await settled();
     const toggle = screen.getByRole('button', { name: 'Compact rows' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    // Nothing is stored for this kind, so there is nothing to put back.
+    // No `⋯` beside it: Reset is at the foot of Columns.
     expect(screen.queryByRole('button', { name: 'More table options' })).toBeNull();
   });
 
@@ -3414,7 +3415,7 @@ describe('one layout for every cluster', () => {
       return stubbed(input, init);
     });
     await settled();
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
     expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Reset columns' }));
     await waitFor(() => {

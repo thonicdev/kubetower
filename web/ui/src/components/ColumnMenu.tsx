@@ -47,11 +47,20 @@ import { MenuScrim } from './MenuScrim';
  * extension's columns are a group of their own under **Extra**, each with the
  * extension it comes from. "Add column…" at the foot opens the field picker.
  *
- * ## What it does not do
+ * ## Reset, at the foot
  *
- * **Reset.** It is in `TableMenu`, behind the `⋯` at the far right, beside
- * Compact rows, because neither is a question about *which columns are shown*.
- * This menu answers that one question and has no second shape in it.
+ * Putting the columns back is a question about the columns, so it is the
+ * menu's last item, under a rule, and drawn only where there is something to
+ * go back from: `arranged` is the server's `ListPage.columnsCustomised`, never
+ * an inference from the payload. It forgets the widths, the order **and** which
+ * columns are hidden; the item's `title` says all three before the click.
+ *
+ * An arranged table carries a dot on Columns, with a sentence a screen reader
+ * gets as a description of the trigger and never as part of its name: a
+ * control whose name changes with its state is one a reader learns twice, and
+ * the name is what every test finds it by.
+ *
+ * ## What it does not do
  *
  * Reordering and resizing. Those are done on the headings themselves
  * (`DataGrid`).
@@ -77,6 +86,12 @@ export interface ColumnMenuProps<C extends Arrangeable> {
   /** Where an extension's column comes from; such a column is listed under
    *  Extra. */
   extraOf?: ((column: C) => { origin: string; icon?: IconName | undefined } | undefined) | undefined;
+  /** Forget this kind's widths, column order and hidden columns. Absent where
+   *  a list's columns cannot be put back. */
+  onReset?: (() => void) | undefined;
+  /** Whether the server says anything is stored for this kind: the only thing
+   *  that decides whether Reset, and the dot on Columns, are drawn. */
+  arranged?: boolean | undefined;
 }
 
 export function ColumnMenu<C extends Arrangeable>({
@@ -89,12 +104,16 @@ export function ColumnMenu<C extends Arrangeable>({
   pathOf,
   originalOf,
   extraOf,
+  onReset,
+  arranged = false,
 }: ColumnMenuProps<C>): ReactNode {
   const [open, setOpen] = useState(false);
   // The column whose name is being typed, if any.
   const [renaming, setRenaming] = useState<string | undefined>(undefined);
   const settled = useRef<string | undefined>(undefined);
   const panelId = useId();
+  const arrangedId = useId();
+  const resettable = arranged && onReset !== undefined;
 
   useEscape(
     KeyLayer.Menu,
@@ -263,12 +282,25 @@ export function ColumnMenu<C extends Arrangeable>({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
+        aria-describedby={resettable ? arrangedId : undefined}
         onClick={() => {
           setOpen((was) => !was);
         }}
-        className={`${toolbarControl} rounded-l-none text-muted ${focusRing}`}
+        className={`relative ${toolbarControl} rounded-l-none text-muted ${focusRing}`}
       >
         Columns
+        {resettable ? (
+          <>
+            <span
+              aria-hidden="true"
+              data-testid="table-arranged"
+              className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-accent"
+            />
+            <span id={arrangedId} hidden>
+              this table is arranged
+            </span>
+          </>
+        ) : null}
       </button>
 
       {open ? (
@@ -312,6 +344,26 @@ export function ColumnMenu<C extends Arrangeable>({
                 </button>
               </div>
             )}
+            {resettable ? (
+              <div className="mt-1 border-t border-line pt-1">
+                <button
+                  type="button"
+                  data-reset-columns=""
+                  title="Forget this table's column widths, its column order and which columns are hidden"
+                  className={`flex w-full items-center gap-2 rounded-sm px-1 py-1 text-left text-sm hover:bg-panel ${focusRing}`}
+                  onClick={() => {
+                    setRenaming(undefined);
+                    setOpen(false);
+                    onReset();
+                  }}
+                >
+                  <span aria-hidden="true" className="w-4 text-center">
+                    ↺
+                  </span>
+                  Reset columns
+                </button>
+              </div>
+            ) : null}
           </div>
         </>
       ) : null}

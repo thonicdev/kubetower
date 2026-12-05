@@ -170,3 +170,53 @@ describe('the Columns menu with custom and extension columns', () => {
     expect(document.querySelector('[data-extra-columns]')).toBeNull();
   });
 });
+
+describe('Reset at the foot of the Columns menu', () => {
+  it('says nothing about an arrangement on a table nobody has arranged', () => {
+    // The negative first: a marker drawn always is furniture on every table,
+    // for a remedy most of them never need.
+    mount({ onReset: vi.fn(), arranged: false });
+    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+    expect(screen.queryByTestId('table-arranged')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Columns' }).getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('offers nothing where a list cannot put its columns back', () => {
+    mount({ arranged: true });
+    expect(screen.queryByRole('button', { name: 'Reset columns' })).toBeNull();
+    expect(screen.queryByTestId('table-arranged')).toBeNull();
+  });
+
+  it('marks Columns on an arranged table, in a dot and in words, with the name unchanged', () => {
+    mount({ onReset: vi.fn(), arranged: true });
+    expect(screen.getByTestId('table-arranged')).toBeTruthy();
+    // Found by the same name in both states: the state is a description.
+    const trigger = screen.getByRole('button', { name: 'Columns' });
+    const describedBy = trigger.getAttribute('aria-describedby');
+    expect(document.getElementById(describedBy ?? '')?.textContent).toBe('this table is arranged');
+  });
+
+  it('is the last item, under a rule, and says what it forgets before the click', () => {
+    mount({ onReset: vi.fn(), arranged: true });
+    const menu = document.querySelector('[data-column-menu]');
+    const reset = screen.getByRole('button', { name: 'Reset columns' });
+    const items = menu?.querySelectorAll('button') ?? [];
+    expect(items[items.length - 1]).toBe(reset);
+    expect(reset.parentElement?.className).toContain('border-t');
+    // Below Add column…, which keeps its place.
+    const add = document.querySelector('[data-add-column]');
+    expect((add?.compareDocumentPosition(reset) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reset.getAttribute('title')).toBe(
+      "Forget this table's column widths, its column order and which columns are hidden",
+    );
+  });
+
+  it('resets once, with no argument, and closes the menu so the answer is read on the table', () => {
+    const onReset = vi.fn();
+    mount({ onReset, arranged: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset columns' }));
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledWith();
+    expect(document.querySelector('[data-column-menu]')).toBeNull();
+  });
+});
