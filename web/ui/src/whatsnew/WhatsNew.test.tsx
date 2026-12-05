@@ -34,11 +34,16 @@ afterEach(() => {
 
 interface Console {
   sent: { method: string; path: string; body: unknown }[];
+  /** Every write's answer, so a test can wait for all of them to have arrived. */
+  answers: Promise<Response>[];
 }
 
 /** A signed-in console on `release`, the desktop (`seen` kept by the server) or a server one. */
-function console(release: string | undefined, where: { desktop: boolean; seen?: string; refuse?: boolean; unread?: boolean }): Console {
-  const out: Console = { sent: [] };
+function console(
+  release: string | undefined,
+  where: { desktop: boolean; seen?: string; refuse?: boolean; unread?: boolean; refuseAfterMs?: number },
+): Console {
+  const out: Console = { sent: [], answers: [] };
   let seen = where.seen;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url).split('?')[0] ?? '';
@@ -49,7 +54,16 @@ function console(release: string | undefined, where: { desktop: boolean; seen?: 
       out.sent.push({ method: init?.method ?? '', path, body });
       if (path === '/api/preferences/seen-version') {
         if (where.refuse === true) {
-          return json(500, { status: 500, title: 'Internal Server Error', code: 'not_saved', detail: 'state directory not writable' });
+          const refused = new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(new Response(JSON.stringify({ status: 500, title: 'Internal Server Error', code: 'not_saved', detail: 'state directory not writable' }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' },
+              }));
+            }, where.refuseAfterMs ?? 0);
+          });
+          out.answers.push(refused);
+          return refused;
         }
         seen = (body as { version: string }).version;
       }
@@ -390,7 +404,9 @@ describe("What's new", () => {
 
   /** Mounted, closed once, and back over "Not saved". */
   async function notSaved(): Promise<{ c: ReturnType<typeof console>; first: ReturnType<typeof mountApp> }> {
-    const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true });
+    // Refused late: a dialog brought back by a refused write comes back well
+    // after any fixed pause would have looked.
+    const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true, refuseAfterMs: 150 });
     const first = mountApp('/');
     await shown('news');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -401,33 +417,36 @@ describe("What's new", () => {
     return { c, first };
   }
 
-  /** Gone, and still gone once any write it sent has had time to fail. */
-  async function staysGone(): Promise<void> {
+  /** Gone, and still gone once every write sent has been answered and handled. */
+  async function staysGone(c: Console): Promise<void> {
     await waitFor(() => {
       expect(content()).toBeNull();
     });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await act(async () => {
+      await Promise.allSettled(c.answers);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(content()).toBeNull();
   }
 
   it('closes for this session when closed again over Not saved, with no second write', async () => {
     const { c } = await notSaved();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await staysGone();
+    await staysGone(c);
     expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
   });
 
   it('closes for this session when Escape closes it again over Not saved', async () => {
     const { c } = await notSaved();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    await staysGone();
+    await staysGone(c);
     expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
   });
 
   it('stays closed when the console is mounted again in the same session', async () => {
-    const { first } = await notSaved();
+    const { c, first } = await notSaved();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await staysGone();
+    await staysGone(c);
     first.view.unmount();
     mountApp('/');
     await settled();
