@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,7 +237,9 @@ func TestTheManualPhaseIsShownAfterUpdaterJSONHoldsIt(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	time.Sleep(20 * time.Millisecond)
+	// The line is written in the same locked section that, before the fix,
+	// also showed Manual: Status, which takes that lock, now answers for after
+	// it, with no wait.
 	shown := u.Status()
 	u.saving.Unlock()
 	if shown.Phase == Manual {
@@ -251,7 +254,8 @@ func TestTheManualPhaseIsShownAfterUpdaterJSONHoldsIt(t *testing.T) {
 }
 
 // A person's download clears the kept manual phase in updater.json before it
-// fetches anything: the clearing write never outlives the download.
+// fetches anything: the clearing write never outlives the download. That write
+// is made to fail here, so its log line marks when it ran among the requests.
 func TestADownloadClearsTheKeptManualPhaseBeforeItFetches(t *testing.T) {
 	f := newFake(t)
 	dir := t.TempDir()
@@ -263,25 +267,44 @@ func TestADownloadClearsTheKeptManualPhaseBeforeItFetches(t *testing.T) {
 	if s := settle(t, first); s.Phase != Manual {
 		t.Fatalf("%+v", s)
 	}
-	next := f.updater(dir, &recorder{}, notWritable)
+	waitSaved(t, dir, `"manualVersion":"0.1.3"`)
+	next := f.updater(dir, &recorder{}, func(o *Options) {
+		notWritable(o)
+		o.Logf = func(format string, args ...any) {
+			f.mu.Lock()
+			f.hits = append(f.hits, "log: "+fmt.Sprintf(format, args...))
+			f.mu.Unlock()
+		}
+	})
+	// updater.json, read by New, becomes a folder no file can replace.
+	settings := filepath.Join(dir, settingsFile)
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(settings, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	f.mu.Lock()
 	asked := len(f.hits)
 	f.mu.Unlock()
-	next.saving.Lock()
 	if _, err := next.Download(); err != nil {
-		next.saving.Unlock()
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	settle(t, next)
 	f.mu.Lock()
-	during := len(f.hits)
+	events := append([]string(nil), f.hits[asked:]...)
 	f.mu.Unlock()
-	next.saving.Unlock()
-	if during != asked {
-		t.Fatalf("fetched before updater.json was cleared: %d then %d requests", asked, during)
+	cleared, fetched := -1, -1
+	for i, e := range events {
+		if cleared < 0 && strings.Contains(e, "updater.json could not be cleared") {
+			cleared = i
+		}
+		if fetched < 0 && !strings.HasPrefix(e, "log: ") {
+			fetched = i
+		}
 	}
-	if s := settle(t, next); s.Phase != Manual {
-		t.Fatalf("%+v", s)
+	if cleared < 0 || fetched < 0 || cleared > fetched {
+		t.Fatalf("the clearing write did not run before the first request: %q", events)
 	}
 }
 
