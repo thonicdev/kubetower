@@ -210,6 +210,81 @@ func TestANotWritableFolderIsTheManualPhaseBeforeAnyQuit(t *testing.T) {
 	}
 }
 
+// The manual phase is shown only once updater.json holds it: a caller that
+// sees Manual and goes on (a test removing its folder, a quit) leaves no write
+// of updater.json running behind it.
+func TestTheManualPhaseIsShownAfterUpdaterJSONHoldsIt(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	u := f.updater(dir, &recorder{}, func(o *Options) { o.Writable = func() bool { return false } })
+	u.saving.Lock()
+	if _, err := u.Download(); err != nil {
+		u.saving.Unlock()
+		t.Fatal(err)
+	}
+	// The install log says the folder was found not writable, before the
+	// write of updater.json, which waits here.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, installLog))
+		if strings.Contains(string(raw), "not writable") {
+			break
+		}
+		if time.Now().After(deadline) {
+			u.saving.Unlock()
+			t.Fatalf("the download never found the folder: %+v", u.Status())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	shown := u.Status()
+	u.saving.Unlock()
+	if shown.Phase == Manual {
+		t.Fatalf("manual shown before updater.json was written: %+v", shown)
+	}
+	if s := settle(t, u); s.Phase != Manual {
+		t.Fatalf("%+v", s)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, settingsFile)); !strings.Contains(string(raw), `"manualVersion":"0.1.3"`) {
+		t.Fatalf("manual shown, updater.json is %s", raw)
+	}
+}
+
+// A person's download clears the kept manual phase in updater.json before it
+// fetches anything: the clearing write never outlives the download.
+func TestADownloadClearsTheKeptManualPhaseBeforeItFetches(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	notWritable := func(o *Options) { o.Writable = func() bool { return false } }
+	first := f.updater(dir, &recorder{}, notWritable)
+	if _, err := first.Download(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, first); s.Phase != Manual {
+		t.Fatalf("%+v", s)
+	}
+	next := f.updater(dir, &recorder{}, notWritable)
+	f.mu.Lock()
+	asked := len(f.hits)
+	f.mu.Unlock()
+	next.saving.Lock()
+	if _, err := next.Download(); err != nil {
+		next.saving.Unlock()
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	f.mu.Lock()
+	during := len(f.hits)
+	f.mu.Unlock()
+	next.saving.Unlock()
+	if during != asked {
+		t.Fatalf("fetched before updater.json was cleared: %d then %d requests", asked, during)
+	}
+	if s := settle(t, next); s.Phase != Manual {
+		t.Fatalf("%+v", s)
+	}
+}
+
 // A failure at quit is kept: the next start says it, the automatic update
 // neither downloads that release again nor tries it, and a person's download
 // clears it.

@@ -429,12 +429,22 @@ func (u *Updater) start(thenRestart bool) (Status, error) {
 	u.status.Phase = Downloading
 	u.thenRestart = thenRestart
 	// InstalledOnQuit needs nothing here: New settles it at every start.
-	if u.held.FailedOnQuit != "" || u.held.ManualVersion != "" {
+	clear := u.held.FailedOnQuit != "" || u.held.ManualVersion != ""
+	if clear {
 		u.held.FailedOnQuit, u.held.FailedReason = "", ""
 		u.held.ManualVersion, u.held.ManualFolder = "", ""
-		safego.Go("update settings", u.saveSettings, nil)
 	}
-	safego.Go("update download", func() error { u.download(); return nil }, func(err error) {
+	safego.Go("update download", func() error {
+		// Written by the download itself, before it settles: no write of
+		// updater.json outlives the phase it leads to.
+		if clear {
+			if err := u.saveSettings(); err != nil {
+				u.logf("update: updater.json could not be cleared: %s", textutil.FirstLine(err.Error()))
+			}
+		}
+		u.download()
+		return nil
+	}, func(err error) {
 		// Only a panic gets here: download reports its own failures.
 		if err != nil {
 			u.fail(textutil.FirstLine(err.Error()))
@@ -652,21 +662,25 @@ func (u *Updater) manual(file string, err error) {
 		u.o.Logf("update: %s", textutil.FirstLine(err.Error()))
 	}
 	u.step("not writable: the verified file waits in %s", filepath.Dir(file))
-	u.status.Phase = Manual
-	u.status.Folder = filepath.Dir(file)
-	u.status.Reason = ""
-	keep := u.status.Version != "" && (u.held.ManualVersion != u.status.Version || u.held.ManualFolder != u.status.Folder)
+	folder := filepath.Dir(file)
+	keep := u.status.Version != "" && (u.held.ManualVersion != u.status.Version || u.held.ManualFolder != folder)
 	if keep {
-		u.held.ManualVersion, u.held.ManualFolder = u.status.Version, u.status.Folder
+		u.held.ManualVersion, u.held.ManualFolder = u.status.Version, folder
 	}
 	u.mu.Unlock()
-	// Written before manual returns, off the lock saveSettings takes: never a
-	// write left running past the update's own work.
+	// Written before the phase is shown, off the lock saveSettings takes:
+	// whoever sees Manual finds it in updater.json, and no write is left
+	// running past the update's own work.
 	if keep {
 		if err := u.saveSettings(); err != nil {
 			u.logf("update: the manual phase could not be kept: %s", textutil.FirstLine(err.Error()))
 		}
 	}
+	u.mu.Lock()
+	u.status.Phase = Manual
+	u.status.Folder = folder
+	u.status.Reason = ""
+	u.mu.Unlock()
 }
 
 // isDir says path is an existing folder.
