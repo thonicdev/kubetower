@@ -110,8 +110,10 @@ rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
 # The tree's one exception: a CI job's `name:` line in a workflow, where the
 # jobs are named after the rules they check. A job's keys sit at exactly four
 # spaces in these workflows; a step's, a `with:`'s or a script's lines sit
-# deeper. Only the value is passed over: a ` #` comment after it is scanned.
-job_name='^    name:([^ ]| +[^ #])*'
+# deeper. Only the value is passed over: a comment after it, behind a space or
+# a tab as YAML has it, is scanned.
+tab=$'\t'
+job_name="^    name:([^ $tab]|[ $tab]+[^ $tab#])*"
 # Who did the work, in comments only: an agent named as one - `the agent`,
 # `Thomas's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
 # `Agents` opening a sentence - not a product's agent (`the Datadog agent`),
@@ -264,6 +266,8 @@ tree() {
       continue
     fi
     case $f in
+      # GitHub reads only the files directly in .github/workflows/.
+      .github/workflows/*/*) match "$f" < "$f" ;;
       .github/workflows/*.yml|.github/workflows/*.yaml) strict="$strict jobs" match "$f" < "$f" ;;
       *) match "$f" < "$f" ;;
     esac
@@ -588,6 +592,8 @@ self_test() {
     ".github/workflows/g.yml:jobs:~  guard:~    steps:~      - run: |-~          name: ${R}1 - attribution"
     ".github/workflows/README.md:$job"
     ".github/workflows/g.yml:jobs:~  guard:~    name: guard # as ${R}6 says"
+    ".github/workflows/g.yml:jobs:~  guard:~    name: guard${tab}# as ${R}6 says"
+    ".github/workflows/sub/g.yml:jobs:~  guard:~$job"
     "ci/g.yml:$job" "main.go:// as ${R}6 says, the branch is reviewed")
   for planted in "${passes[@]/#/0:}" "${refused[@]/#/1:}"; do
     # want:file:lines, the lines joined by `~`.
