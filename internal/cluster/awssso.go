@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // What decides whether a private AWS home needs the SSO token cache, and the
@@ -21,6 +23,10 @@ import (
 
 // AnyProfileUsesSSO is ProfileUsesSSO of each profile, true when one is; with
 // the first such profile, or the first profile when none is.
+//
+// profiles is ekstoken.Profiles', which is never empty: an exec block naming
+// no profile answers the CLI's own `default` there, so there is no second
+// place to decide what no profile means.
 func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
 	for _, profile := range profiles {
 		if ProfileUsesSSO(configFile, profile) {
@@ -28,7 +34,7 @@ func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
 		}
 	}
 	if len(profiles) == 0 {
-		return ProfileUsesSSO(configFile, "default"), "default"
+		return false, ""
 	}
 	return false, profiles[0]
 }
@@ -49,12 +55,9 @@ func ProfileUsesSSO(configFile, profile string) bool {
 	}
 	// `~` as the CLI expands it, against the operator's own home: read as a
 	// literal path it would answer ENOENT, the unsafe answer.
-	if rest, ok := strings.CutPrefix(configFile, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return true
-		}
-		configFile = home + rest
+	configFile, ok := ExpandHome(configFile)
+	if !ok {
+		return true
 	}
 	f, err := os.Open(configFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,6 +88,59 @@ func ProfileUsesSSO(configFile, profile string) bool {
 		name = keys["source_profile"]
 	}
 	return false
+}
+
+// ExpandHome is path with a leading `~` (alone, or before a separator)
+// replaced by the operator's own home, as the AWS CLI expands it with its own
+// HOME. Any other path is returned as it is. ok is false when the path starts
+// with `~` and this process has no home to put there.
+//
+// It exists because a separated exec block runs with a private HOME: a `~` the
+// operator wrote meaning their own home would otherwise be expanded by the CLI
+// into the private one, where there is no config.
+func ExpandHome(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, "~")
+	if !ok || (rest != "" && rest[0] != '/' && rest[0] != '\\') {
+		return path, true
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path, false
+	}
+	return home + rest, true
+}
+
+// AWSFileFor is what a separated exec block is given for name,
+// AWS_CONFIG_FILE or AWS_SHARED_CREDENTIALS_FILE, which point the CLI back at
+// the operator's shared files: shared when this process's environment does not
+// set it; the value expanded (ExpandHome) when it starts with `~`, since the
+// plugin would expand it against its private HOME; and "" otherwise, the
+// plugin inheriting the value as it is.
+func AWSFileFor(name, shared string, getenv func(string) string) string {
+	v := getenv(name)
+	if v == "" {
+		return shared
+	}
+	if expanded, ok := ExpandHome(v); ok && expanded != v {
+		return expanded
+	}
+	return ""
+}
+
+// ExpandExecHomes expands a leading `~` (ExpandHome) in the exec block's own
+// AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE, in place. **Only the `~`**:
+// the value is the operator's, and any other is left exactly as written. The
+// operator meant their own home, which the private HOME given to the plugin
+// would otherwise replace. Idempotent: an expanded path has no `~` left.
+func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
+	for i := range env {
+		if env[i].Name != "AWS_CONFIG_FILE" && env[i].Name != "AWS_SHARED_CREDENTIALS_FILE" {
+			continue
+		}
+		if expanded, ok := ExpandHome(env[i].Value); ok {
+			env[i].Value = expanded
+		}
+	}
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`
@@ -269,11 +325,32 @@ var removeLiveMarker = os.Remove
 // what it points at), and the new one is created exclusively, so the write
 // never follows a link planted in its place.
 func markLive(base string, self int) error {
-	path := filepath.Join(base, liveMarkerPrefix+strconv.Itoa(self))
+	path := liveMarker(base, self)
 	if err := removeLiveMarker(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return createNoFollow(path, 0o600)
+}
+
+func liveMarker(base string, pid int) string {
+	return filepath.Join(base, liveMarkerPrefix+strconv.Itoa(pid))
+}
+
+// UnmarkAWSHomes removes this console's marker (liveMarkerPrefix), called once
+// as it shuts down. Without it the marker waits for a later sweep to find its
+// pid gone, and a pid reused in the meantime, frequent on Windows, keeps it
+// and skips every sweep while it lasts. A marker that is not there is no
+// error: a console that built no AWS home wrote none under a base that does
+// not exist.
+func UnmarkAWSHomes() error {
+	return unmarkLive(awsHomeBase(), os.Getpid())
+}
+
+func unmarkLive(base string, self int) error {
+	if err := os.Remove(liveMarker(base, self)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // processAlive is whether pid names a running process. In doubt, yes: a
