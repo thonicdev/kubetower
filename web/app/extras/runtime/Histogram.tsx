@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Failure, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
 
-import { InspectProblem, NO_JDK_TITLE, blocksJcmd, classHistogram, type ClassHistogram, type ClassRow } from './data';
+import { InspectProblem, NO_JDK_TITLE, blocksJcmd, classHistogram, type ClassHistogram, type ClassRow, asksSignal, type Reach } from './data';
+import { SignalConfirm } from './Signal';
+import { PausePill } from './Pause';
 
 /**
  * The class histogram of the JVM tab: `jcmd <pid> GC.class_histogram` in the
@@ -19,6 +21,7 @@ type Run =
   | { status: 'confirm' }
   | { status: 'running' }
   | { status: 'done'; answer: ClassHistogram }
+  | { status: 'signal'; message: string; pid: number | undefined }
   | { status: 'failed'; error: unknown };
 
 export function HistogramSection({
@@ -30,6 +33,7 @@ export function HistogramSection({
   noJdk,
   offTitle = NO_JDK_TITLE,
   onNoJcmd,
+  reach,
 }: {
   cluster: string;
   namespace: string;
@@ -39,13 +43,19 @@ export function HistogramSection({
   noJdk: boolean;
   offTitle?: string;
   onNoJcmd: (error?: unknown) => void;
+  /** How the actions reach the JVM: from a tool container, or with the signal confirmed. */
+  reach?: Reach | undefined;
 }): ReactNode {
   const [run, setRun] = useState<Run>({ status: 'idle' });
-  const go = async (pid?: number) => {
+  const go = async (pid?: number, signal = false) => {
     setRun({ status: 'running' });
     try {
-      setRun({ status: 'done', answer: await classHistogram(cluster, namespace, name, container, pid) });
+      setRun({ status: 'done', answer: await classHistogram(cluster, namespace, name, container, pid, { ...reach, signal }) });
     } catch (error) {
+      if (asksSignal(error)) {
+        setRun({ status: 'signal', message: error.message, pid });
+        return;
+      }
       if (blocksJcmd(error)) onNoJcmd(error);
       setRun({ status: 'failed', error });
     }
@@ -63,8 +73,9 @@ export function HistogramSection({
           title={noJdk ? offTitle : `Runs jcmd GC.class_histogram in container ${container} (pods/exec, recorded in the audit log)`}
           onClick={() => setRun({ status: 'confirm' })}
         >
-          {run.status === 'idle' || run.status === 'confirm' ? 'Class histogram' : busy ? 'Counting…' : 'Count again'}
+          {run.status === 'idle' || run.status === 'confirm' || run.status === 'signal' ? 'Class histogram' : busy ? 'Counting…' : 'Count again'}
         </button>
+        {run.status === 'done' ? <PausePill seconds={run.answer.pauseSeconds} /> : null}
         {run.status === 'confirm' ? (
           <span data-jvm-histogram-confirm="" className="flex flex-wrap items-center gap-2">
             <Pill tone="warn" title="The JVM runs a full garbage collection before it counts: the application pauses, longer the larger the heap">
@@ -80,6 +91,15 @@ export function HistogramSection({
         ) : null}
       </div>
       {busy ? <Pending what="the class histogram" /> : null}
+      {run.status === 'signal' ? (
+        <SignalConfirm
+          message={run.message}
+          onSend={() => void go(run.pid, true)}
+          onCancel={() => {
+            setRun({ status: 'idle' });
+          }}
+        />
+      ) : null}
       {run.status === 'failed' ? (
         run.error instanceof InspectProblem ? (
           <div data-jvm-failure={run.error.code} className="flex flex-col gap-1">

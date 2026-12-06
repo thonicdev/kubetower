@@ -22,6 +22,17 @@ dialog draws it first, as a New extra line.
   language, the Pod Security level each tool container purpose passes, the
   tool container's budget, and every code it refuses with, which a test holds
   against the package.
+- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
+  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
+  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
+  only where the new per-cluster setting **JVM attach signal** is on and the
+  person clicked **Send SIGQUIT**, one at a time, never to a JVM that does not
+  catch it, never to a process that is not a JVM, and never to an OpenJ9 JVM
+  whose attach API is closed.
+  Inspect reads the performance file instead of asking. A container with no
+  `jcmd` is reached through `jattach` from the tool container beside it. A
+  thread dump, a class histogram and a heap dump say the pause they took,
+  measured by the JVM's safepoint counter.
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
   against their limit, CPU time, its own TCP sockets, and the Go version and
