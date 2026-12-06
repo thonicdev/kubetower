@@ -135,21 +135,119 @@ func TestAFileThatCannotBeReadIsNamedAndNotQuoted(t *testing.T) {
 	}
 }
 
-func TestAContainerWithNoShellSaysSo(t *testing.T) {
+// A container with no sh: a tool container reads it where they are on, and
+// nothing is added by this route.
+func TestAContainerWithNoShellAsksForAToolContainer(t *testing.T) {
 	h := perfHost(t, "", nil)
 	h.execs[perfListArgv] = execAnswer{err: extension.ErrNoSuchCommand}
 	rec := post(t, h, perfPathPath, "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+CodeNeedsTools+`"`) ||
+		len(h.toolsAsked) != 0 {
+		t.Errorf("answered %d %s, asked %+v", rec.Code, rec.Body.String(), h.toolsAsked)
+	}
+	off := &toolboxHost{fakeHost: perfHost(t, "", nil), settings: map[string]string{SettingTools: toolsOff}}
+	off.execs[perfListArgv] = execAnswer{err: extension.ErrNoSuchCommand}
+	rec = post(t, off, perfPathPath, "")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeNoProcessReader) {
-		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+		t.Errorf("tools off answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// toolsPerfHost is a host whose container has no sh, beside a running tool
+// container of the jvm purpose.
+func toolsPerfHost(t *testing.T, listing string, files map[string][]byte) (*fakeHost, extension.ToolContainer) {
+	h := newHost(t, pod("shop", "billing-0", memory(corev1.Container{Name: "app", Image: "distroless/java21"}, "", "256Mi")))
+	tc := extension.ToolContainer{Name: "kt-tools-jvm-abcde", Reused: true, Planned: true, UserKnown: true, User: 1000,
+		Group: 1000, Budget: extension.ToolBudgets[extension.ToolsJVM], Stays: true}
+	h.tools = tc
+	list, _ := perfArgv("", &tc)
+	h.execs = map[string]execAnswer{strings.Join(list, " "): {res: extension.ExecResult{Stdout: []byte(listing)}}}
+	for path, b := range files {
+		argv, err := perfArgv(path, &tc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.execs[strings.Join(argv, " ")] = execAnswer{res: extension.ExecResult{Stdout: b}}
+	}
+	return h, tc
+}
+
+func TestAToolContainerReadsTheFileThroughTheProcessRoot(t *testing.T) {
+	path := "/proc/1/root/tmp/hsperfdata_app/1"
+	h, _ := toolsPerfHost(t, "perf 1 "+path+"\njava 1\n", map[string][]byte{path: perfFile(t, "jdk21-g1")})
+	rec := post(t, h, perfPathPath+"?via=tools", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"via":"tools"`) ||
+		strings.Contains(rec.Body.String(), "planted") {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	if len(h.toolsAsked) != 1 || !h.toolsAsked[0].Plan || h.toolsAsked[0].Purpose != extension.ToolsJVM ||
+		h.toolsAsked[0].Target != "app" {
+		t.Errorf("asked %+v", h.toolsAsked)
+	}
+	if len(h.ran) != 2 || h.containers[0] != "kt-tools-jvm-abcde" || h.containers[1] != "kt-tools-jvm-abcde" {
+		t.Fatalf("ran %q in %q", h.ran, h.containers)
+	}
+	for _, argv := range h.ran {
+		if !extension.IsToolCommand(extension.ToolsJVM, argv) {
+			t.Errorf("%q is not bounded", argv)
+		}
+	}
+	if last := h.ran[1]; last[len(last)-2] != "cat" || last[len(last)-1] != path {
+		t.Errorf("read with %q", last)
+	}
+}
+
+// The route never adds a tool container: with none running, it says so.
+func TestWithNoToolContainerRunningTheRouteAddsNone(t *testing.T) {
+	h, tc := toolsPerfHost(t, "", nil)
+	tc.Reused, tc.Name = false, ""
+	h.tools = tc
+	rec := post(t, h, perfPathPath+"?via=tools", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), CodeNeedsTools) || len(h.ran) != 0 {
+		t.Errorf("answered %d %s, ran %q", rec.Code, rec.Body.String(), h.ran)
+	}
+	for _, q := range h.toolsAsked {
+		if !q.Plan {
+			t.Errorf("asked to add %+v", q)
+		}
+	}
+	off := &toolboxHost{fakeHost: h, settings: map[string]string{SettingTools: toolsOff}}
+	if rec := post(t, off, perfPathPath+"?via=tools", ""); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), CodeToolsOff) {
+		t.Errorf("tools off answered %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(t, h, perfPathPath+"?via=elsewhere", ""); rec.Code != http.StatusBadRequest {
+		t.Errorf("an unknown via answered %d", rec.Code)
+	}
+}
+
+func TestAToolContainerListingNamesOnlyAProcesssOwnFile(t *testing.T) {
+	for listing, want := range map[string]int{
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/7\n":       1,
+		"perf 7 /proc/8/root/tmp/hsperfdata_app/7\n":       0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/8\n":       0,
+		"perf 7 /tmp/hsperfdata_app/7\n":                   0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/../../7\n": 0,
+		"perf 7 /proc/7/root/etc/hsperfdata_app/7\n":       0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/7 extra\n": 0,
+	} {
+		if got := len(parsePerfListing(listing, true).files); got != want {
+			t.Errorf("%q listed %d files", listing, got)
+		}
+	}
+	if len(parsePerfListing("perf 7 /proc/7/root/tmp/hsperfdata_app/7\n", false).files) != 0 {
+		t.Error("the container's own listing took a tool container's path")
 	}
 }
 
 // The script signals nothing and reads no command line: it lists files and
 // reads exe links and maps, nothing else.
 func TestTheListingScriptReadsNoCommandLineAndSendsNoSignal(t *testing.T) {
-	for _, word := range []string{"cmdline", "kill", "environ", "jcmd", "jattach", ".attach_pid"} {
-		if strings.Contains(perfListScript, word) {
-			t.Errorf("the script holds %q", word)
+	for _, script := range []string{perfListScript, perfToolsListScript} {
+		for _, word := range []string{"cmdline", "kill", "environ", "jcmd", "jattach", ".attach_pid"} {
+			if strings.Contains(script, word) {
+				t.Errorf("the script holds %q", word)
+			}
 		}
 	}
 }
@@ -157,11 +255,17 @@ func TestTheListingScriptReadsNoCommandLineAndSendsNoSignal(t *testing.T) {
 func TestPerfArgvCatsOnlyAPerformanceFile(t *testing.T) {
 	for _, bad := range []string{"/etc/passwd", "/tmp/hsperfdata_app/../x/1", "/tmp/hsperfdata_app/1;id", "/tmp/hsperfdata_/1",
 		"/proc/1/environ", "/tmp/hsperfdata_app/1 /etc/shadow"} {
-		if argv, err := perfArgv(bad); err == nil {
+		if argv, err := perfArgv(bad, nil); err == nil {
 			t.Errorf("%q gave %q", bad, argv)
 		}
 	}
-	if argv, err := perfArgv("/tmp/hsperfdata_app/1"); err != nil || strings.Join(argv, " ") != "cat /tmp/hsperfdata_app/1" {
+	if argv, err := perfArgv("/tmp/hsperfdata_app/1", nil); err != nil || strings.Join(argv, " ") != "cat /tmp/hsperfdata_app/1" {
 		t.Errorf("%q %v", argv, err)
+	}
+	tc := &extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsJVM]}
+	for _, bad := range []string{"/tmp/hsperfdata_app/1", "/proc/1/root/etc/shadow", "/proc/1/root/tmp/hsperfdata_app/1;id"} {
+		if argv, err := perfArgv(bad, tc); err == nil {
+			t.Errorf("%q gave %q in a tool container", bad, argv)
+		}
 	}
 }

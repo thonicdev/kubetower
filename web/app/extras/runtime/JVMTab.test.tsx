@@ -372,6 +372,71 @@ describe('the JVM tab', () => {
     expect(asked.filter((a) => a.method === 'POST').every((a) => a.marked)).toBe(true);
   });
 
+  it('offers a tool container where the image has no shell, adds it only on the click, then reads through it', async () => {
+    const plan = {
+      image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'ab'.repeat(32)}`,
+      target: 'app',
+      purpose: 'jvm',
+      reused: false,
+      planned: true,
+      user: 65532,
+      group: 65532,
+      capabilities: [],
+      until: '2026-12-06T12:05:00Z',
+      headroomMiB: 180,
+      budgetMiB: 32,
+      stays: true,
+    };
+    const TOOLBOX = `${POD}/app/toolbox`;
+    const asked = stub({
+      [`GET ${POD}`]: { body: pod(true) },
+      [`POST ${INSPECT}`]: { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image.' } },
+      [`POST ${PERF}`]: { status: 409, body: { code: 'needs_tools', message: 'No sh in this container: read it from a tool container.' } },
+      [`POST ${TOOLBOX}?purpose=jvm`]: { body: plan },
+      [`POST ${TOOLBOX}?purpose=jvm&confirm=confirm`]: { body: { ...plan, planned: false, name: 'kt-tools-jvm-abcde' } },
+      [`POST ${PERF}?via=tools`]: { body: { ...PERF_READING, via: 'tools' } },
+    });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
+    const card = await waitFor(() => {
+      const found = document.querySelector('[data-jvm-tools-plan]');
+      if (found === null) throw new Error('no plan yet');
+      return found;
+    });
+    expect(card.textContent).toContain('65532:65532');
+    expect(card.textContent).toContain('32 MiB · 180 MiB left');
+    expect(card.textContent).toContain('stays in the pod spec');
+    expect(asked.some((a) => a.url.includes('confirm='))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Add and read' }));
+    const result = await waitFor(() => {
+      const found = document.querySelector('[data-jvm-source="hsperfdata"]');
+      if (found === null) throw new Error('no result yet');
+      return found;
+    });
+    expect([...result.querySelectorAll('[data-pill]')].map((p) => p.textContent)).toEqual(['hsperfdata', 'tool container']);
+    expect(asked.filter((a) => a.url.includes('confirm=')).length).toBe(1);
+    // The next Inspect reads through the tool container at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect again' }));
+    await waitFor(() => expect(asked.filter((a) => a.url === `${PERF}?via=tools`).length).toBe(2));
+    expect(asked.filter((a) => a.url.includes('confirm=')).length).toBe(1);
+    expect(asked.filter((a) => a.method === 'POST').every((a) => a.marked)).toBe(true);
+  });
+
+  it('names why a tool container cannot be added, and adds nothing', async () => {
+    const TOOLBOX = `${POD}/app/toolbox`;
+    const asked = stub({
+      [`GET ${POD}`]: { body: pod(true) },
+      [`POST ${INSPECT}`]: { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image.' } },
+      [`POST ${PERF}`]: { status: 409, body: { code: 'needs_tools', message: 'No sh in this container.' } },
+      [`POST ${TOOLBOX}?purpose=jvm`]: { status: 409, body: { code: 'low_headroom', message: 'Too close to its memory limit.' } },
+    });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
+    const title = await screen.findByText('Too close to its memory limit');
+    expect(title.closest('[data-jvm-failure="low_headroom"]')).not.toBeNull();
+    expect(asked.some((a) => a.url.includes('confirm='))).toBe(false);
+  });
+
   it('names why a JVM has no performance file', async () => {
     stub({
       [`GET ${POD}`]: { body: pod(true) },

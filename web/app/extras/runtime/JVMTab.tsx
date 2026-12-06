@@ -5,7 +5,9 @@ import { Failure, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary,
 import {
   InspectProblem,
   READ_ONLY_TITLE,
+  addTools,
   inspect,
+  planTools,
   readPerf,
   blocksJcmd,
   podQuery,
@@ -18,6 +20,7 @@ import {
   type PerfReading,
   type PropertyRow,
   type Section,
+  type ToolboxPlan,
 } from './data';
 
 import { FlightRecordingSection } from './FlightRecording';
@@ -53,6 +56,7 @@ type Run =
   | { status: 'running' }
   | { status: 'done'; answer: Inspection }
   | { status: 'perf'; answer: PerfReading }
+  | { status: 'tools'; plan: ToolboxPlan; pid: number | undefined }
   | { status: 'failed'; error: unknown };
 
 function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namespace: string; name: string; readOnly: boolean }): ReactNode {
@@ -62,6 +66,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
   // Set once jcmd could not be used here: Inspect then reads the JVM's
   // performance file instead, with no attach and no signal.
   const [viaFile, setViaFile] = useState(false);
+  // Set once a tool container runs beside it: the file is read from there.
+  const [viaTools, setViaTools] = useState(false);
   // The container the tab shows, the same as below; empty until the pod is read.
   const shown = pod.data?.containers ?? [];
   const javaNow = shown.filter((c) => c.java);
@@ -83,12 +89,33 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
   const offered = java.length > 0 ? java : pod.data.containers;
   const container = picked ?? offered[0]?.name ?? '';
 
-  const perf = async (pid?: number) => {
+  const perf = async (pid?: number, tools = viaTools) => {
     try {
-      setRun({ status: 'perf', answer: await readPerf(cluster, namespace, name, container, pid) });
+      setRun({ status: 'perf', answer: await readPerf(cluster, namespace, name, container, pid, tools ? 'tools' : undefined) });
+    } catch (error) {
+      if (!(error instanceof InspectProblem && error.code === 'needs_tools')) {
+        setRun({ status: 'failed', error });
+        return;
+      }
+      // No shell here: the plan of a tool container, added only on a click.
+      setViaTools(false);
+      try {
+        setRun({ status: 'tools', plan: await planTools(cluster, namespace, name, container, 'jvm'), pid });
+      } catch (planError) {
+        setRun({ status: 'failed', error: planError });
+      }
+    }
+  };
+  const addAndRead = async (pid?: number) => {
+    setRun({ status: 'running' });
+    try {
+      await addTools(cluster, namespace, name, container, 'jvm');
     } catch (error) {
       setRun({ status: 'failed', error });
+      return;
     }
+    setViaTools(true);
+    await perf(pid, true);
   };
   const go = async (pid?: number) => {
     setRun({ status: 'running' });
@@ -122,6 +149,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
                 onChange={(e) => {
                   setPicked(e.target.value);
                   setViaFile(false);
+                  setViaTools(false);
                   setRun({ status: 'idle' });
                 }}
               >
@@ -178,6 +206,15 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
         <ChoosePid pids={run.answer.pids ?? []} onPick={(pid) => void go(pid)} />
       ) : null}
       {run.status === 'perf' && run.answer.state === 'read' ? <PerfResult answer={run.answer} /> : null}
+      {run.status === 'tools' ? (
+        <ToolsPlan
+          plan={run.plan}
+          onAdd={() => void addAndRead(run.pid)}
+          onCancel={() => {
+            setRun({ status: 'idle' });
+          }}
+        />
+      ) : null}
       {container === '' ? null : (
         <ThreadDumpSection
           key={container}
@@ -251,6 +288,17 @@ const FAILURE_TITLE: Record<string, string> = {
   not_hotspot: 'OpenJ9: no performance file',
   perf_unreadable: 'The performance file could not be read',
   no_process_reader: 'No shell in this image',
+  needs_tools: 'Needs a tool container',
+  tools_off: 'Tool containers are off on this cluster',
+  tools_image: 'No tools image pinned',
+  pod_security: 'Refused by Pod Security',
+  admission_denied: 'Refused by an admission webhook',
+  not_supported_here: 'This pod takes no ephemeral container',
+  uid_unknown: 'The container’s user is unknown',
+  low_headroom: 'Too close to its memory limit',
+  tools_not_started: 'The tool container did not start',
+  verb_denied: 'You may not add a tool container here',
+  unreviewed: 'Your access could not be checked',
   unknown_pod: 'Pod no longer exists',
 };
 
@@ -319,16 +367,78 @@ const count = (v: number | null | undefined) => (v === null || v === undefined ?
  * the JIT compiler's time. jcmd is not run, nothing attaches, no signal is
  * sent.
  */
+/**
+ * The plan of a tool container beside a container with no shell: what would
+ * run, as whom, until when, against which memory. Nothing is added before the
+ * click; a running one is reused.
+ */
+function ToolsPlan({ plan, onAdd, onCancel }: { plan: ToolboxPlan; onAdd: () => void; onCancel: () => void }): ReactNode {
+  const digest = plan.image.split('@')[1] ?? plan.image;
+  const until = new Date(plan.until);
+  return (
+    <div data-jvm-tools-plan="" className="flex flex-col gap-3 rounded border border-line bg-panel p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Tool container</span>
+        {plan.reused ? (
+          <Pill tone="info" title={plan.name}>
+            running
+          </Pill>
+        ) : null}
+        {plan.stays ? (
+          <Pill tone="warn" title="An ephemeral container stays in the pod's spec until the pod is recreated">
+            stays in the pod spec
+          </Pill>
+        ) : null}
+      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
+        <dt className="text-muted">Image</dt>
+        <dd className="truncate font-mono" title={plan.image}>
+          {plan.image.split('@')[0]}@{digest.slice(0, 19)}…
+        </dd>
+        <dt className="text-muted">Runs as</dt>
+        <dd>{plan.user === null || plan.group === null ? 'the container’s user' : `${String(plan.user)}:${String(plan.group)}`}</dd>
+        <dt className="text-muted">Capabilities</dt>
+        <dd>{plan.capabilities.length === 0 ? 'none' : plan.capabilities.join(', ')}</dd>
+        <dt className="text-muted">Until</dt>
+        <dd>{Number.isNaN(until.getTime()) ? plan.until : until.toLocaleTimeString()}</dd>
+        <dt className="text-muted">Memory</dt>
+        <dd>
+          {String(plan.budgetMiB)} MiB · {plan.headroomMiB === null ? 'headroom unknown' : `${String(plan.headroomMiB)} MiB left`}
+        </dd>
+      </dl>
+      <div className="flex justify-end gap-2">
+        <button type="button" className={btnSecondary} onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          data-jvm-tools-add=""
+          className={btnPrimary}
+          title="patch pods/ephemeralcontainers, then pods/exec in it (recorded in the audit log)"
+          onClick={onAdd}
+        >
+          {plan.reused ? 'Read' : 'Add and read'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PerfResult({ answer }: { answer: PerfReading }): ReactNode {
   const rt = answer.runtime;
   const max = answer.memory?.heapMax ?? null;
   const limit = answer.memory?.markers.find((m) => m.key === 'limit');
   return (
     <div data-jvm-result="" data-jvm-source={answer.source} className="flex flex-col gap-4">
-      <div className="flex">
+      <div className="flex gap-2">
         <Pill tone="info" title="Read from the JVM's performance file: no jcmd, no attach, no signal">
           hsperfdata
         </Pill>
+        {answer.via === 'tools' ? (
+          <Pill tone="info" title="Read from the tool container beside this container">
+            tool container
+          </Pill>
+        ) : null}
       </div>
       <ul data-jvm-cards="" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Card label="Uptime" value={uptime(rt?.uptime ?? null)} hint={`pid ${String(answer.pid ?? '')}`} />

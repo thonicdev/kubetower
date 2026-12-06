@@ -686,18 +686,33 @@ export interface PerfReading {
   pids?: number[];
   pid?: number;
   source: 'hsperfdata';
+  /** `tools`: read from a tool container beside the container. */
+  via?: 'tools';
   policy?: string;
   memory?: MemoryBar;
   gc?: GCWork;
   runtime?: PerfRuntime;
 }
 
-/** Reads the JVM's performance file: two commands, a listing and a cat. */
-export async function readPerf(cluster: string, namespace: string, name: string, container: string, pid?: number): Promise<PerfReading> {
+/**
+ * Reads the JVM's performance file: two commands, a listing and a cat, in the
+ * container or, `via` `tools`, in the tool container running beside it.
+ */
+export async function readPerf(
+  cluster: string,
+  namespace: string,
+  name: string,
+  container: string,
+  pid?: number,
+  via?: 'tools',
+): Promise<PerfReading> {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  if (via !== undefined) query.set('via', via);
   const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/perfdata`;
   let body: PerfReading;
   try {
-    body = await request<PerfReading>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+    body = await request<PerfReading>(query.size === 0 ? path : `${path}?${query.toString()}`, { method: 'POST' });
   } catch (error) {
     throw problemOf(error);
   }
@@ -1306,4 +1321,49 @@ export function pythonMetricsQuery(cluster: string, namespace: string, name: str
     },
     ...ONCE,
   });
+}
+
+// --- the tool container (`toolbox.go`) -----------------------------------------
+
+/** A tool container's plan, or the container once added or reused. */
+export interface ToolboxPlan {
+  name?: string;
+  image: string;
+  target: string;
+  purpose: string;
+  reused: boolean;
+  planned: boolean;
+  /** Null in a plan when the target's user is known only by running `id`. */
+  user: number | null;
+  group: number | null;
+  capabilities: string[];
+  until: string;
+  /** The pod's memory left under its limit; null when it has none or it is unknown. */
+  headroomMiB: number | null;
+  budgetMiB: number;
+  stays: boolean;
+}
+
+/** Asks what adding a tool container beside `container` would do: nothing is added. */
+export async function planTools(cluster: string, namespace: string, name: string, container: string, purpose: string): Promise<ToolboxPlan> {
+  return toolbox(cluster, namespace, name, container, new URLSearchParams({ purpose }));
+}
+
+/** Adds the tool container, or reuses a running one: on the person's confirmed click only. */
+export async function addTools(cluster: string, namespace: string, name: string, container: string, purpose: string): Promise<ToolboxPlan> {
+  return toolbox(cluster, namespace, name, container, new URLSearchParams({ purpose, confirm: CONFIRM_WORD }));
+}
+
+async function toolbox(cluster: string, namespace: string, name: string, container: string, query: URLSearchParams): Promise<ToolboxPlan> {
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/toolbox?${query.toString()}`;
+  let body: ToolboxPlan;
+  try {
+    body = await request<ToolboxPlan>(path, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (typeof body.image !== 'string' || typeof body.until !== 'string') {
+    throw new EnvelopeError('The Runtime Inspector answered without the tool container', body);
+  }
+  return body;
 }

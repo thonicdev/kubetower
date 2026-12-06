@@ -51,8 +51,10 @@ type fakeHost struct {
 	windowAsked []string
 	mu          sync.Mutex
 	// tools is what Tools answers, with toolsErr; toolsAsked is every query.
-	tools      extension.ToolContainer
-	toolsErr   error
+	tools    extension.ToolContainer
+	toolsErr error
+	// containers is the container of every Exec, beside ran.
+	containers []string
 	toolsAsked []extension.ToolQuery
 	// execs answers Exec by the argv joined with spaces; an argv it does not
 	// hold fails the test. Nil fails every Exec: the routes that read the
@@ -165,6 +167,7 @@ func (h *fakeHost) ContainerUsage(r *http.Request, _ string, namespace string) (
 func (h *fakeHost) Exec(r *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
 	h.ran = append(h.ran, q.Command)
 	h.timeouts = append(h.timeouts, q.Timeout)
+	h.containers = append(h.containers, q.Container)
 	if h.block[strings.Join(q.Command, " ")] {
 		close(h.blocked)
 		<-r.Context().Done()

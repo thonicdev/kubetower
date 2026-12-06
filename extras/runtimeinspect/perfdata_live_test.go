@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/thonicdev/kubetower/extension"
 )
 
 // Against real JVMs, when KT_TEST_PERF names them: the route's two argv run
@@ -34,7 +36,7 @@ func TestLivePerfData(t *testing.T) {
 		return string(name)
 	}
 	run := func(pod, path string) []byte {
-		argv, err := perfArgv(path)
+		argv, err := perfArgv(path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +52,7 @@ func TestLivePerfData(t *testing.T) {
 		if _, err := kubectl("exec", pod, "-c", "app", "--", "jcmd", "-l"); err == nil {
 			t.Fatal("jcmd ran in an image that should have none")
 		}
-		listed := parsePerfListing(string(run(pod, "")))
+		listed := parsePerfListing(string(run(pod, "")), false)
 		if len(listed.files) != 1 || !listed.java[1] {
 			t.Fatalf("listed %+v", listed)
 		}
@@ -79,8 +81,55 @@ func TestLivePerfData(t *testing.T) {
 		}
 	})
 
+	// KT_TEST_PERF_TOOLS names a running tool container (purpose jvm,
+	// busybox, the target's user) beside the pod labelled app=distro, a
+	// distroless JVM with no sh: the route's two wrapped argv run in it.
+	t.Run("tools", func(t *testing.T) {
+		tools := os.Getenv("KT_TEST_PERF_TOOLS")
+		if tools == "" {
+			t.Skip("KT_TEST_PERF_TOOLS names no tool container")
+		}
+		pod := podOf("distro")
+		if _, err := kubectl("exec", pod, "-c", "app", "--", "sh", "-c", "true"); err == nil {
+			t.Fatal("sh ran in an image that should have none")
+		}
+		tc := &extension.ToolContainer{Name: tools, Budget: extension.ToolBudgets[extension.ToolsJVM]}
+		in := func(path string) []byte {
+			argv, err := perfArgv(path, tc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !extension.IsToolCommand(extension.ToolsJVM, argv) {
+				t.Fatalf("%q is not bounded", argv)
+			}
+			out, err := kubectl(append([]string{"exec", pod, "-c", tools, "--"}, argv...)...)
+			if err != nil {
+				t.Fatalf("%s: %v", argv[len(argv)-2], err)
+			}
+			return out
+		}
+		listed := parsePerfListing(string(in("")), true)
+		if len(listed.files) != 1 || !listed.java[1] {
+			t.Fatalf("listed %+v", listed)
+		}
+		c, err := parsePerfData(in(listed.files[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		heap, rt := c.heap(), c.runtime()
+		if !heap.Recognised || rt.ThreadsLive == nil || rt.Uptime == nil {
+			t.Errorf("heap %+v, runtime %+v", heap, rt)
+		}
+		t.Logf("%s through %s: %s, heap %d/%d B, %d threads", listed.files[1], tools, c.strings[perfPolicy],
+			heap.Used, heap.Max, *rt.ThreadsLive)
+		restarts, err := kubectl("get", "pod", pod, "-o", "jsonpath={.status.containerStatuses[0].restartCount}")
+		if err != nil || string(restarts) != "0" {
+			t.Errorf("restarts %q, %v", restarts, err)
+		}
+	})
+
 	t.Run("noperf", func(t *testing.T) {
-		listed := parsePerfListing(string(run(podOf("noperf"), "")))
+		listed := parsePerfListing(string(run(podOf("noperf"), "")), false)
 		if len(listed.files) != 0 || !listed.java[1] {
 			t.Errorf("listed %+v: want no file and a java", listed)
 		}

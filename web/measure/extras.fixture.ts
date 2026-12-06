@@ -1200,6 +1200,42 @@ export const JVM_JRE_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${JVM_POD_PATH}/app/perfdata`]: JVM_PERF,
 };
 
+const JVM_TOOLS_PLAN = {
+  image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'3f'.repeat(32)}`,
+  target: 'app',
+  purpose: 'jvm',
+  reused: false,
+  planned: true,
+  user: 65532,
+  group: 65532,
+  capabilities: [],
+  until: '2026-12-06T12:05:00Z',
+  headroomMiB: 244,
+  budgetMiB: 32,
+  stays: true,
+};
+
+/** A distroless JVM, with no shell: its performance file read from a tool container. */
+export const JVM_DISTROLESS_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(409, {
+    code: 'needs_tools',
+    message: 'No sh in this container: read it from a tool container.',
+  }),
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm`]: JVM_TOOLS_PLAN,
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm&confirm=confirm`]: { ...JVM_TOOLS_PLAN, planned: false, name: 'kt-tools-jvm-q7m2x' },
+  [`${JVM_POD_PATH}/app/perfdata?via=tools`]: { ...JVM_PERF, via: 'tools' },
+};
+
+/** The same pod as the JVM tab answered it before tool containers: no shell, nothing read. */
+export const JVM_DISTROLESS_BEFORE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(422, {
+    code: 'no_process_reader',
+    message: 'This container has no sh to list its JVMs with.',
+  }),
+};
+
 const PY_POD_PATH = `/x/${EXTRA_CLUSTER}/runtime/pod/shop/catalog-5d8f6b-q7zt`;
 
 /** A Python pod: gunicorn serving the application, prometheus_client on :8000. */
@@ -1462,6 +1498,18 @@ export const EXTRA_SCENES = {
   'extra-runtime-jre': {
     key: 'runtime',
     answers: JVM_JRE_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same tab on a distroless image: no shell, read from a tool container.
+  'extra-runtime-distroless': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same, as the tab answered it before tool containers.
+  'extra-runtime-distroless-before': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_BEFORE_ANSWERS,
     tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
   },
   // The same tab, for its thread dump: the deadlock of the Go tests' JDK 21 dump.
