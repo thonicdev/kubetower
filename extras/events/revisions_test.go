@@ -19,9 +19,10 @@ func revisionDoc(ns, kind, owner string, number int, created, written time.Time,
 	name := fmt.Sprintf("%s-%dabc", owner, number)
 	return map[string]any{"apiVersion": "apps/v1", "kind": "ControllerRevision",
 		"metadata": map[string]any{"namespace": ns, "name": name, "uid": "uid-" + name, "creationTimestamp": rfc(created),
-			"ownerReferences": []any{map[string]any{"kind": kind, "name": owner, "controller": true}},
+			"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": kind, "name": owner,
+				"uid": "uid-" + owner, "controller": true}},
 			"managedFields": []any{map[string]any{"manager": "kube-controller-manager", "operation": "Update",
-				"time": rfc(written)}}},
+				"time": rfc(written), "fieldsV1": map[string]any{"f:data": map[string]any{}, "f:revision": map[string]any{}}}}},
 		"revision": int64(number),
 		"data": map[string]any{"spec": map[string]any{"template": map[string]any{"$patch": "replace",
 			"spec": map[string]any{"containers": []any{map[string]any{"name": "app", "image": image}}, "volumes": vols}}}}}
@@ -301,5 +302,153 @@ func TestAGonePodWhoseSuffixNoOwnerExplainsStaysAPod(t *testing.T) {
 	r := page(t, newExt(), h, "/")
 	if g := causeOf(r, "BackOff").Groups[0]; g.WorkloadKind != "Pod" {
 		t.Errorf("a StatefulSet never names a pod db-x7k2p: placed on %s/%s", g.WorkloadKind, g.WorkloadName)
+	}
+}
+
+// ownedBy rewrites a revision's owner reference.
+func ownedBy(doc map[string]any, apiVersion, uid string) map[string]any {
+	ref := doc["metadata"].(map[string]any)["ownerReferences"].([]any)[0].(map[string]any)
+	ref["apiVersion"], ref["uid"] = apiVersion, uid
+	return doc
+}
+
+// A template the workload comes back to is renumbered, not created: the
+// rollout onto it is dated when the controller renumbered it, rollback or not,
+// and also when the revision before it was not read.
+func TestARenumberedRevisionIsDatedWhenItBecameCurrent(t *testing.T) {
+	renumberedAt := testNow.Add(-12 * time.Minute)
+	for _, k := range revisionKinds {
+		t.Run(k.kind+"/back to revision 1 after revision 2", func(t *testing.T) {
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-72*time.Hour), renumberedAt, "db:1"),
+				revisionDoc("shop", k.kind, "db", 2, testNow.Add(-2*time.Hour), testNow.Add(-2*time.Hour), "db:2"))
+			r := page(t, newExt(), h, "/")
+			ch := changeOf(r, "rollback/shop/"+k.kind+"/db/3")
+			if ch == nil || !ch.Time.Equal(renumberedAt) {
+				t.Fatalf("rollback = %+v; changes %+v", ch, r.Changes)
+			}
+		})
+		t.Run(k.kind+"/no predecessor read", func(t *testing.T) {
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-72*time.Hour), renumberedAt, "db:1"))
+			r := page(t, newExt(), h, "/")
+			ch := changeOf(r, "rollout/shop/"+k.kind+"/db/3")
+			if ch == nil || !ch.Time.Equal(renumberedAt) {
+				t.Fatalf("rollout onto the renumbered revision = %+v; changes %+v", ch, r.Changes)
+			}
+		})
+		t.Run(k.kind+"/forward again onto a template it had left", func(t *testing.T) {
+			// 1 (db:1) became 3 on a rollback two hours ago; 2 (db:2) became 4
+			// when it rolled forward again, twelve minutes ago.
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-72*time.Hour), testNow.Add(-2*time.Hour), "db:1"),
+				revisionDoc("shop", k.kind, "db", 4, testNow.Add(-5*time.Hour), renumberedAt, "db:2"))
+			r := page(t, newExt(), h, "/")
+			ch := changeOf(r, "rollout/shop/"+k.kind+"/db/4")
+			if ch == nil || !ch.Time.Equal(renumberedAt) || ch.ImagesBefore[0] != "db:1" {
+				t.Fatalf("roll forward = %+v; changes %+v", ch, r.Changes)
+			}
+		})
+	}
+}
+
+// OpenKruise's Advanced StatefulSet has the same kind name in another group:
+// its revisions are not an apps/v1 StatefulSet's.
+func TestARevisionOfAnotherAPIGroupIsNoRollout(t *testing.T) {
+	at := testNow.Add(-10 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions",
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 2, at, at, "db:2"), "apps.kruise.io/v1beta1", "uid-kruise"),
+		ownedBy(revisionDoc("shop", "StatefulSet", "web", 2, at, at, "web:2"), "apps/v1", "uid-web"))
+	r := page(t, newExt(), h, "/")
+	if ch := changeOf(r, "rollout/shop/StatefulSet/db/2"); ch != nil {
+		t.Errorf("an apps.kruise.io StatefulSet read as an apps one: %+v", ch)
+	}
+	if changeOf(r, "rollout/shop/StatefulSet/web/2") == nil {
+		t.Errorf("the apps/v1 one is missing: %+v", r.Changes)
+	}
+}
+
+// A StatefulSet deleted and recreated under its name: the old owner's
+// revisions are not walked with the new one's.
+func TestARecreatedOwnersRevisionsAreKeptApart(t *testing.T) {
+	h := newHost(t)
+	oldAt, newAt := testNow.Add(-50*time.Minute), testNow.Add(-15*time.Minute)
+	h.add("controllerrevisions",
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 1, oldAt.Add(-time.Hour), oldAt.Add(-time.Hour), "db:old-1"), "apps/v1", "uid-old"),
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 2, oldAt, oldAt, "db:old-2"), "apps/v1", "uid-old"),
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 1, newAt, newAt, "db:new-1"), "apps/v1", "uid-new"))
+	r := page(t, newExt(), h, "/?window=3h")
+	if ch := changeOf(r, "rollout/shop/StatefulSet/db/2"); ch != nil {
+		t.Errorf("the deleted owner's revision 2 is a change of the new one: %+v", ch)
+	}
+	ch := changeOf(r, "rollout/shop/StatefulSet/db/1")
+	if ch == nil || !ch.Time.Equal(newAt) || ch.ImagesAfter[0] != "db:new-1" || len(ch.ImagesBefore) != 0 {
+		t.Errorf("the new owner's first rollout = %+v; changes %+v", ch, r.Changes)
+	}
+}
+
+// writtenBy adds a managedFields entry of another manager, which owns fields
+// but not the revision number: a kubectl label, an annotation.
+func writtenBy(doc map[string]any, manager string, at time.Time) map[string]any {
+	meta := doc["metadata"].(map[string]any)
+	meta["managedFields"] = append(meta["managedFields"].([]any), map[string]any{"manager": manager,
+		"operation": "Update", "time": rfc(at),
+		"fieldsV1": map[string]any{"f:metadata": map[string]any{"f:labels": map[string]any{"f:team": map[string]any{}}}}})
+	return doc
+}
+
+// A StatefulSet deleted with --cascade=orphan and recreated adopts its
+// revisions: the controller rewrites every owner reference, moving the time
+// of its own entry on each. None of them is a rollout then.
+func TestAnAdoptionOfTheRevisionsIsNoRollout(t *testing.T) {
+	adopted := testNow.Add(-5 * time.Minute)
+	for _, k := range revisionKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 1, testNow.Add(-72*time.Hour), adopted, "db:1"),
+				revisionDoc("shop", k.kind, "db", 2, testNow.Add(-48*time.Hour), adopted.Add(time.Second), "db:2"),
+				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-24*time.Hour), adopted.Add(2*time.Second), "db:3"))
+			r := page(t, newExt(), h, "/")
+			for _, ch := range r.Changes {
+				if ch.ObjectKind == k.kind && ch.Name == "db" {
+					t.Errorf("an adoption read as a change: %+v", ch)
+				}
+			}
+		})
+	}
+}
+
+// A label written on a revision by hand is another manager's write: the
+// revision keeps its own date.
+func TestALabelOnARevisionIsNoRollout(t *testing.T) {
+	labelled := testNow.Add(-5 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions",
+		revisionDoc("shop", "StatefulSet", "db", 1, testNow.Add(-72*time.Hour), testNow.Add(-72*time.Hour), "db:1"),
+		writtenBy(revisionDoc("shop", "StatefulSet", "db", 2, testNow.Add(-48*time.Hour), testNow.Add(-48*time.Hour), "db:2"),
+			"kubectl-label", labelled))
+	r := page(t, newExt(), h, "/")
+	for _, ch := range r.Changes {
+		if ch.Name == "db" {
+			t.Errorf("a label read as a change: %+v", ch)
+		}
+	}
+}
+
+// An owner reference that kept an older apps version since a cluster upgrade
+// is still the apps workload's.
+func TestAnOlderAppsVersionStillOwnsARevision(t *testing.T) {
+	at := testNow.Add(-10 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions",
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 2, at, at, "db:2"), "apps/v1beta2", "uid-db"))
+	r := page(t, newExt(), h, "/")
+	if changeOf(r, "rollout/shop/StatefulSet/db/2") == nil {
+		t.Errorf("an apps/v1beta2 owner was dropped: %+v", r.Changes)
 	}
 }
