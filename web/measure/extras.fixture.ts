@@ -855,6 +855,28 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   },
 };
 
+/** One statement's answer. */
+const SQL_ANSWER = {
+  database: 'app',
+  role: 'app',
+  verified: true,
+  command: 'SELECT 5',
+  more: false,
+  columns: [
+    { name: 'status', type: 'text' },
+    { name: 'orders', type: 'bigint' },
+    { name: 'revenue', type: 'numeric' },
+    { name: 'last_order', type: 'timestamp with time zone' },
+  ],
+  rows: [
+    ['paid', '18204', '1824710.55', '2026-11-11 18:52:00+00'],
+    ['shipped', '9431', '1011204.10', '2026-11-11 18:47:00+00'],
+    ['pending', '1207', '96330.80', '2026-11-11 18:55:00+00'],
+    ['refunded', '388', '30114.25', '2026-11-10 21:03:00+00'],
+    ['cancelled', '142', null, '2026-11-09 08:12:00+00'],
+  ].map((r) => r.map((v) => (v === null ? { null: true } : { text: v }))),
+};
+
 /* -------------------------------------------------------------------------- */
 /* The Runtime Inspector                                                       */
 /* -------------------------------------------------------------------------- */
@@ -1447,6 +1469,39 @@ export const EXTRA_SCENES = {
   'extra-cnpg-table-page': {
     key: 'cnpg',
     answers: CNPG_ANSWERS,
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The table page's SQL tab: one statement and its result.
+  'extra-cnpg-sql': {
+    key: 'cnpg',
+    answers: { ...CNPG_ANSWERS, [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true }, [`${base('cnpg')}clusters/shop/orders/statement`]: SQL_ANSWER },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The same, and Postgres refused the statement where it placed the error.
+  'extra-cnpg-sql-error': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true },
+      [`${base('cnpg')}clusters/shop/orders/statement`]: new ExtraProblem(422, {
+        code: 'statement_failed',
+        message: 'column "totl" does not exist',
+        detail: 'SQLSTATE 42703 · Perhaps you meant to reference the column "orders.total".',
+        position: 22,
+      }),
+    },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // A server too old for statements: SQL off, the rows still read.
+  'extra-cnpg-sql-off': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: new ExtraProblem(409, {
+        code: 'sql_unavailable',
+        message: 'SQL needs PostgreSQL 16 or later.',
+      }),
+    },
     at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
   },
   // A database whose tables all belong to another role: none readable as the one signed in.
