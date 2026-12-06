@@ -59,9 +59,24 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 	if act == api.ActDisconnect {
 		return c.entry(ctx, name)
 	}
+	// A Remove from another tab sends its own Disconnect after its mark. Landed
+	// between the Disconnect above and the Connect below, it would be undone:
+	// the cluster connected again while hidden and marked removed, until the
+	// next start. So a mark written since stamp keeps the cluster disconnected,
+	// checked before the Connect and again after it, for a Remove that lands
+	// during the Connect itself.
+	if c.removedSince(name, stamp) {
+		return c.keptRemoved(ctx, name)
+	}
 	if err := s.clusters.Connect(name); err != nil {
 		// Connected all the same, from the kubeconfig in use.
 		log.Printf("[kubetower] %s: %v", name, err)
+	}
+	if c.removedSince(name, stamp) {
+		if err := s.clusters.Disconnect(name); err != nil {
+			log.Printf("[kubetower] %s: %v", name, err)
+		}
+		return c.keptRemoved(ctx, name)
 	}
 	log.Printf("[kubetower] %s connected from scratch", name)
 	// Connected again is no longer removed: the next start asks it too. A mark
@@ -74,6 +89,18 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 	// Probed now, as Refresh does: the person who pressed Connect is waiting
 	// to see whether it answers.
 	return c.Probe(ctx, name)
+}
+
+// removedSince reports whether a Remove marked name after stamp.
+func (c apiClusters) removedSince(name string, stamp uint64) bool {
+	return c.s.bars != nil && c.s.bars.RemovedSince(name, stamp)
+}
+
+// keptRemoved is the answer to a connect a Remove overtook: the cluster stays
+// disconnected and its entry says so.
+func (c apiClusters) keptRemoved(ctx context.Context, name string) (api.Cluster, *api.Failure) {
+	log.Printf("[kubetower] %s was removed while it connected: left disconnected", name)
+	return c.entry(ctx, name)
 }
 
 // entry is one cluster's entry as List draws it.

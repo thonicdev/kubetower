@@ -225,3 +225,7 @@ func TestSuggest(t *testing.T) {
 		t.Error("a refusal is an error, not a suggestion")
 	}
 }
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

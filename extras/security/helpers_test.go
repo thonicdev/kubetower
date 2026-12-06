@@ -566,3 +566,7 @@ func problemOf(t *testing.T, rec *httptest.ResponseRecorder, status int, code st
 	}
 	return p
 }
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

@@ -382,3 +382,7 @@ func at(t testing.TB) {
 }
 
 const gi = int64(1) << 30
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

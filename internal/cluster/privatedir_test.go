@@ -95,6 +95,31 @@ func privateTempDir(t *testing.T) string {
 	return dir
 }
 
+// cacheTempDir is privateTempDir where a cache directory can be: one no other
+// account can change, above it included (trustedCacheDir). A temporary root
+// under a directory open to the group, as a umask of 002 makes, is none, and
+// the test that needs one is skipped rather than failed.
+//
+// Read here on its own rather than through trustedCacheDir, so a mutation of
+// the check skips nothing.
+func cacheTempDir(t *testing.T) string {
+	t.Helper()
+	dir := privateTempDir(t)
+	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
+			t.Skipf("the temporary directory is under %s, mode %#o: no cache directory can be here", p, info.Mode().Perm())
+		}
+		if filepath.Dir(p) == p {
+			break
+		}
+	}
+	return dir
+}
+
 func entries(t *testing.T, dir string) []string {
 	t.Helper()
 	list, err := os.ReadDir(dir)
@@ -188,18 +213,76 @@ func TestCheckPrivateDir(t *testing.T) {
 	}
 }
 
-func TestTheAWSBaseIsPerUser(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows keeps its per-account temp directory")
+// pointCacheDir points os.UserCacheDir at dir on whichever system this runs:
+// $XDG_CACHE_HOME on Linux and the BSDs, $HOME/Library/Caches on macOS,
+// %LocalAppData% on Windows. It answers what os.UserCacheDir now says.
+func pointCacheDir(t *testing.T, dir string) string {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("LocalAppData", dir)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		t.Setenv("HOME", dir)
+		if err := os.MkdirAll(filepath.Join(dir, "Library", "Caches"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
+	got, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// The homes and the markers live in the cache directory, out of reach of the
+// temp cleaners, on every system.
+func TestTheAWSBaseIsInTheUserCacheDirectory(t *testing.T) {
+	cache := pointCacheDir(t, cacheTempDir(t))
+	if got, want := awsHomeBase(), filepath.Join(cache, "kubetower", "aws"); got != want {
+		t.Errorf("the base is %q, want %q under the cache directory", got, want)
+	}
+}
+
+// With no cache directory to use, the per-user temporary base, as before.
+func TestTheAWSBaseIsPerUserWithNoCacheDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "none"))
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	if got, want := awsHomeBase(), filepath.Join(os.TempDir(), fmt.Sprintf("kubetower-aws-%d", os.Getuid())); got != want {
-		t.Errorf("with no runtime directory the base is %q, want %q", got, want)
+		t.Errorf("with no cache or runtime directory the base is %q, want %q", got, want)
 	}
 	dir := privateTempDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	if got, want := awsHomeBase(), filepath.Join(dir, "kubetower", "aws"); got != want {
 		t.Errorf("the base is %q, want %q under $XDG_RUNTIME_DIR", got, want)
+	}
+	// A relative XDG_CACHE_HOME is no cache directory either.
+	t.Setenv("XDG_CACHE_HOME", "relative")
+	if got := awsHomeBase(); got != filepath.Join(dir, "kubetower", "aws") {
+		t.Errorf("a relative cache directory was used: %q", got)
+	}
+}
+
+// A base in the cache directory that another account could reach into is
+// refused as one in the temporary directory is: not swept, not marked.
+func TestABaseInTheCacheDirectoryThatIsOpenIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the mode check is Unix-only")
+	}
+	cache := pointCacheDir(t, cacheTempDir(t))
+	base := filepath.Join(cache, "kubetower", "aws")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SweepAWSHomes(); err == nil {
+		t.Error("a base of mode 0755 in the cache directory was swept")
+	}
+	if got := entries(t, base); len(got) != 0 {
+		t.Errorf("the refused base was marked: %v", got)
 	}
 }
 
@@ -279,5 +362,211 @@ func TestMarkLiveRefusesALinkPlantedAfterItsRemove(t *testing.T) {
 	}
 	if got, err := os.ReadFile(target); err != nil || string(got) != "precious" {
 		t.Errorf("the link's target reads %q, %v; want it untouched", got, err)
+	}
+}
+
+// With no cache directory the homes fall back to the per-user temporary base,
+// and that base gets the same control as the cache one: made 0700, read back
+// before a home is put in it, refused once another account could reach in.
+func TestWithNoCacheDirectoryTheFallbackBaseIsStillChecked(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only, and the mode check is Unix-only")
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "none"))
+	run := privateTempDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	base := awsHomeBase()
+	if want := filepath.Join(run, "kubetower", "aws"); base != want {
+		t.Fatalf("with no cache directory the base is %q, want the per-user %q", base, want)
+	}
+
+	h := awsHome{Base: base, Getenv: func(string) string { return "" }}
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("the fallback base was not used: changed=%v err=%v", changed, err)
+	}
+	info, err := os.Lstat(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Errorf("the fallback base is mode %#o, want 0700", perm)
+	}
+	if err := checkPrivateDir(base, os.Getuid()); err != nil {
+		t.Errorf("the fallback base fails its own check: %v", err)
+	}
+
+	// Opened to the group and others: refused for a new home, and not swept.
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg = &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-2"); err == nil || changed {
+		t.Errorf("a fallback base of mode 0755 was used: changed=%v err=%v", changed, err)
+	}
+	if _, err := SweepAWSHomes(); err == nil {
+		t.Error("a fallback base of mode 0755 was swept")
+	}
+}
+
+// A cache directory another account could change is no cache directory: the
+// base falls back to the per-user temporary one. Open to others, a link, or
+// under a directory others may write to without the sticky bit.
+func TestACacheDirectoryOthersCanChangeIsNotUsed(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
+	}
+	cacheTempDir(t) // a fallback here must come from the case, not from the host
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("kubetower-aws-%d", os.Getuid()))
+	cases := map[string]func(t *testing.T) string{
+		"open to others": func(t *testing.T) string {
+			dir := privateTempDir(t)
+			if err := os.Chmod(dir, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		},
+		"a symbolic link": func(t *testing.T) string {
+			link := filepath.Join(privateTempDir(t), "cache")
+			if err := os.Symlink(privateTempDir(t), link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		},
+		"under a directory others may write to": func(t *testing.T) string {
+			open := privateTempDir(t)
+			if err := os.Chmod(open, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(open, "cache")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		},
+	}
+	cases["through a link into a directory others may write to"] = func(t *testing.T) string {
+		// Every directory on the path as written passes: the link's target
+		// is private. The one above that target is open to all.
+		open := privateTempDir(t)
+		if err := os.Chmod(open, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(open, "home")
+		if err := os.Mkdir(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(target, "cache"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(privateTempDir(t), "home")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(link, "cache")
+	}
+	cases["open to the group"] = func(t *testing.T) string {
+		dir := privateTempDir(t)
+		if err := os.Chmod(dir, 0o775); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	if os.Getuid() != 0 {
+		// Root's own directories are trusted above a cache directory, never as
+		// one: /usr belongs to root, not to this account.
+		cases["owned by root"] = func(*testing.T) string { return "/usr" }
+	}
+	for name, dirFor := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_CACHE_HOME", dirFor(t))
+			if got := awsHomeBase(); got != fallback {
+				t.Errorf("the base is %q, want the per-user temporary %q", got, fallback)
+			}
+		})
+	}
+}
+
+// The usual cache directories pass: 0755 (readable, not writable, by others),
+// and one under a sticky directory others may write to, as /tmp is.
+func TestACacheDirectoryOnlyThisAccountCanChangeIsUsed(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
+	}
+	dir := cacheTempDir(t)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", dir)
+	if got, want := awsHomeBase(), filepath.Join(dir, "kubetower", "aws"); got != want {
+		t.Errorf("a 0755 cache directory gave %q, want %q", got, want)
+	}
+	sticky := cacheTempDir(t)
+	if err := os.Chmod(sticky, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	under := filepath.Join(sticky, "cache")
+	if err := os.Mkdir(under, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", under)
+	if got, want := awsHomeBase(), filepath.Join(under, "kubetower", "aws"); got != want {
+		t.Errorf("a cache directory under a sticky one gave %q, want %q", got, want)
+	}
+}
+
+// The kubetower directory between the cache one and aws is read back when it
+// is there: a link, or one open to others, sends the base to the fallback.
+func TestALooseKubetowerDirectoryInTheCacheIsNotUsed(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("kubetower-aws-%d", os.Getuid()))
+	t.Run("open to others", func(t *testing.T) {
+		cache := cacheTempDir(t)
+		t.Setenv("XDG_CACHE_HOME", cache)
+		if err := os.Mkdir(filepath.Join(cache, "kubetower"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(cache, "kubetower"), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if got := awsHomeBase(); got != fallback {
+			t.Errorf("the base is %q, want %q", got, fallback)
+		}
+	})
+	t.Run("a symbolic link", func(t *testing.T) {
+		cache := cacheTempDir(t)
+		t.Setenv("XDG_CACHE_HOME", cache)
+		if err := os.Symlink(privateTempDir(t), filepath.Join(cache, "kubetower")); err != nil {
+			t.Fatal(err)
+		}
+		if got := awsHomeBase(); got != fallback {
+			t.Errorf("the base is %q, want %q", got, fallback)
+		}
+	})
+	t.Run("private", func(t *testing.T) {
+		cache := cacheTempDir(t)
+		t.Setenv("XDG_CACHE_HOME", cache)
+		if err := os.Mkdir(filepath.Join(cache, "kubetower"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := awsHomeBase(), filepath.Join(cache, "kubetower", "aws"); got != want {
+			t.Errorf("the base is %q, want %q", got, want)
+		}
+	})
+}
+
+// %LocalAppData% is taken as written by os.UserCacheDir, so a relative one is
+// refused here rather than resolved against the working directory.
+func TestARelativeLocalAppDataIsNoCacheDirectory(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("os.UserCacheDir refuses a relative directory itself elsewhere")
+	}
+	t.Setenv("LocalAppData", "relative")
+	if got := PerUserCacheDir(); got != "" {
+		t.Errorf("a relative %%LocalAppData%% gave %q", got)
 	}
 }

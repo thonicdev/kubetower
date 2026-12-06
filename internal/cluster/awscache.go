@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,17 +49,39 @@ import (
 // The cost is one AssumeRole per context per token lifetime, where a shared
 // cache makes one per profile.
 
-// awsHomeBase is the directory the per-context homes are created under: a
-// private directory of this account's (PerUserDir), $XDG_RUNTIME_DIR/kubetower/aws
-// when that is usable, otherwise kubetower-aws-<uid> in os.TempDir. It is read
-// back before every use (SecurePrivateDir): a base another account made, or
-// could reach into, would let it swap a home or read the role cache the AWS
-// CLI keeps there.
+// awsHomeBase is the directory the per-context homes and the consoles' live
+// markers are created under: kubetower/aws in this account's cache directory
+// (PerUserCacheDir: ~/.cache, ~/Library/Caches, %LocalAppData%), the same on
+// every system, when no other account can change that directory or the
+// kubetower/ in it. Otherwise, a private directory of this account's
+// (PerUserDir): $XDG_RUNTIME_DIR/kubetower/aws when that is usable, otherwise
+// kubetower-aws-<uid> in os.TempDir. Either is read back before every use
+// (SecurePrivateDir): a base another account made, or could reach into, would
+// let it swap a home or read the role cache the AWS CLI keeps there.
 //
-// Temporary rather than the state directory: these are live STS credentials,
-// which should go away with the process, and a cache that starts empty cannot
-// start corrupt. A restart costs one AssumeRole per context in use.
+// **Not the temporary directory where it can be helped**: temp cleaners
+// (macOS removes what sits untouched in $TMPDIR for 3 days, systemd-tmpfiles
+// ages /tmp after 10) would delete a running console's marker, so another
+// console's sweep would remove homes still in use, and would age a home a
+// long-lived client still holds. Nothing cleans the cache directory behind
+// the console's back; its own start-up sweep (SweepAWSHomes) removes a home a
+// week untouched.
+//
+// Not the state directory: a cache that starts empty cannot start corrupt,
+// and these are live STS credentials no other installation should inherit. A
+// restart costs one AssumeRole per context in use.
 func awsHomeBase() string {
+	if dir := PerUserCacheDir(); dir != "" {
+		// kubetower/ in between is read back too when it is there: one that is
+		// a link, another account's, or open to one could have aws/ renamed
+		// or swapped under it. When it is not there, SecurePrivateDir makes it
+		// 0700, and nobody else can make it first in a cache directory only
+		// this account can write to.
+		app := filepath.Join(dir, "kubetower")
+		if err := checkPrivateDir(app, os.Getuid()); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(app, "aws")
+		}
+	}
 	return PerUserDir(filepath.Join("kubetower", "aws"), "kubetower-aws")
 }
 
@@ -86,8 +109,9 @@ type awsHome struct {
 	// exists yet (linkSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials. Set only when the process environment does not already
-	// name them, since the exec plugin inherits it.
+	// ~/.aws/credentials, or the process environment's own value with its `~`
+	// expanded (AWSFileFor). Empty when the process environment names them
+	// otherwise, since the exec plugin inherits it.
 	ConfigFile      string
 	CredentialsFile string
 	// NoLink is why this host cannot link the SSO token cache into a home at
@@ -134,12 +158,8 @@ func defaultAWSHome() awsHome {
 			}
 		}
 	}
-	if os.Getenv("AWS_CONFIG_FILE") == "" {
-		h.ConfigFile = filepath.Join(aws, "config")
-	}
-	if os.Getenv("AWS_SHARED_CREDENTIALS_FILE") == "" {
-		h.CredentialsFile = filepath.Join(aws, "credentials")
-	}
+	h.ConfigFile = AWSFileFor("AWS_CONFIG_FILE", filepath.Join(aws, "config"), os.Getenv)
+	h.CredentialsFile = AWSFileFor("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(aws, "credentials"), os.Getenv)
 	return h
 }
 
@@ -204,6 +224,7 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	}
 
 	env := cfg.ExecProvider.Env
+	ExpandExecHomes(env)
 	// HOME for Unix, USERPROFILE because Windows' expanduser reads that.
 	env = addEnv(env, "HOME", dir)
 	env = addEnv(env, "USERPROFILE", dir)
