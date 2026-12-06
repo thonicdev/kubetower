@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Failure, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
 
+import { GoProcessSection } from './GoProcess';
 import { PPROF_SECONDS, READ_ONLY_TITLE, goroutines, pprofDownload, pprofQuery, type GoroutineGroup, type Goroutines, type PprofDownload } from './data';
 
 /**
@@ -76,7 +77,7 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           <Pill tone="ok">reachable</Pill>
         ) : (
           <span data-pprof-unreachable="">
-            <Pill tone="warn" title={detail === undefined ? undefined : `${detail}. Serve net/http/pprof on this port.`}>
+            <Pill tone="warn" title={`${detail === undefined ? '' : `${detail}. `}Goroutines and the Go heap need a pprof endpoint.`}>
               unreachable
             </Pill>
           </span>
@@ -85,6 +86,10 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           Check again
         </button>
       </div>
+      {reachable ? null : (
+        <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} auto />
+      )}
+      {reachable ? (
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-pprof-goroutines="" className={btnPrimary} disabled={off} onClick={() => void readGoroutines()}>
           {busy && run.what === 'goroutines' ? 'Reading…' : 'Goroutines'}
@@ -105,8 +110,10 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           <Seconds label="Trace seconds" options={PPROF_SECONDS.trace} value={trace} onChange={setTrace} disabled={off} />
         </span>
       </div>
+      ) : null}
       {run.status === 'failed' ? <Failure error={run.error} onRetry={() => setRun({ status: 'idle' })} /> : null}
       {dump === undefined ? null : <GoroutineView dump={dump} filename={`${name}-${container}-goroutines.txt`} />}
+      {reachable ? <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} /> : null}
     </section>
   );
 }

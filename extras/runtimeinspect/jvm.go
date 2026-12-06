@@ -131,6 +131,7 @@ func (x JVM) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/pprof", Handler: x.pprofState(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/pprof/goroutines", Handler: x.pprofGoroutines(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/pprof/{profile}", Handler: x.pprofDownload(h)},
+		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/goproc", Handler: x.goProcess(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/node", Handler: x.nodeState(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/node/inspector", Handler: x.nodeOpen(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/node/{read}", Handler: x.nodeRead(h)},

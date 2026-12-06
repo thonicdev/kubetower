@@ -1,0 +1,39 @@
+exe /app/noprof
+comm noprof
+st PPid: 1
+st VmSize: 1227872
+st VmHWM: 2812
+st VmRSS: 2812
+st Threads: 6
+st voluntary_ctxt_switches: 3
+st nonvoluntary_ctxt_switches: 0
+stat S 0 0 7811144
+sched 2147699 0 3
+task S
+task S
+task S
+task S
+task S
+task S
+sm Rss: 2812
+sm Pss: 2804
+sm Pss_Anon: 816
+sm Pss_File: 1988
+sm Shared_Clean: 8
+sm Shared_Dirty: 0
+sm Private_Clean: 1988
+sm Private_Dirty: 816
+sm Anonymous: 816
+sm Swap: 0
+sock 12195597
+fd file
+fd file
+sock 12193641
+fd anon
+fd anon
+lim Max open files            524288               524288               files
+lim Max address space         unlimited            unlimited            bytes
+net tcp 0100007F:9A05 00000000:0000 0A 12193641
+net tcp 0102000A:1F90 0202000A:C350 01 99999901
+net tcp6 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 99999902
+btime 1796500601
