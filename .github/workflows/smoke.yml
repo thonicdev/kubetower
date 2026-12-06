@@ -92,6 +92,7 @@ on:
       - 'internal/kubeletstats/**'
       - 'internal/launch/**'
       - 'internal/logs/**'
+      - 'internal/mcp/**'
       - 'internal/metrics/**'
       - 'internal/nameplates/**'
       - 'internal/nodeshell/**'
