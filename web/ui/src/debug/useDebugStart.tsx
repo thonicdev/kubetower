@@ -30,16 +30,19 @@ export interface DebugOn {
  * **One plan at a time**: while a preview is asked, `pending` is true and a
  * second Start is ignored, so a double press mints one plan.
  */
-export function useDebugStart(onOpened?: (opened: boolean) => void): {
+// `replaces`: the tab the opened one takes the place of (`ShellRequest.replaces`).
+export function useDebugStart(onOpened?: (opened: boolean) => void, replaces?: string): {
   start: (on: DebugOn, choice: DebugChoice) => void;
   pending: boolean;
   dialog: ReactNode;
   failure: string | null;
 } {
   const dock = useDockIfPresent();
-  const [held, setHeld] = useState<{ on: DebugOn; choice: DebugChoice; plan: ConfirmationPlan } | undefined>(
-    undefined,
-  );
+  // `arrived` is when the plan reached this browser, by its clock: with the
+  // plan's `expiresIn`, the moment it is surely spent (`Tab.planLapses`).
+  const [held, setHeld] = useState<
+    { on: DebugOn; choice: DebugChoice; plan: ConfirmationPlan; arrived: number } | undefined
+  >(undefined);
   const [failure, setFailure] = useState<string | null>(null);
   // Set at the press itself, not at the next render: two presses in one
   // frame would both read a mutation not yet pending.
@@ -54,7 +57,7 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
         ...(asked.choice.target === undefined || asked.choice.target === '' ? {} : { target: asked.choice.target }),
       }),
     onSuccess: (plan, asked) => {
-      setHeld({ ...asked, plan });
+      setHeld({ ...asked, plan, arrived: Date.now() });
       setFailure(null);
     },
     onError: (error: Error) => setFailure(error.message),
@@ -73,7 +76,9 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
   const apply = (): void => {
     if (held === undefined) return;
     setHeld(undefined);
-    const opened = dock?.openShell(debugRequest(held.on, held.choice, held.plan.token)) ?? false;
+    const lapses = held.plan.expiresIn === undefined ? undefined : held.arrived + held.plan.expiresIn * 1000;
+    const request = debugRequest(held.on, held.choice, held.plan.token, lapses);
+    const opened = dock?.openShell(replaces === undefined ? request : { ...request, replaces }) ?? false;
     onOpened?.(opened);
   };
 
