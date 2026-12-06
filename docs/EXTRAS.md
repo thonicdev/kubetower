@@ -283,6 +283,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `inspector_refused` | 422 | The process was signalled and its inspector did not answer. |
 | `inspector_failed` | 502 | The inspector could not be opened. |
 | `inspector_busy` | 503 | The console holds as much from inspectors as it allows. |
+| `inspector_share` | 503 | This session holds its share of what the console takes from inspectors. |
 | `inspector_too_large` | 502 | An inspector message beyond what the console holds. |
 | `bad_inspector_query` | 400 | Not a pid, or not a read the tab makes. |
 | **Python** | | |
