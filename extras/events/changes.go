@@ -44,7 +44,20 @@ type step struct {
 	name    string
 	number  int64
 	created time.Time
+	// current is when the revision became the current template, where that
+	// is known and later than its creation: a ControllerRevision the
+	// controller renumbered when its template came back. Zero otherwise.
+	current time.Time
 	images  []string
+}
+
+// at is when a rollout onto s happened: when it became current, or its
+// creation.
+func (s step) at() time.Time {
+	if s.current.After(s.created) {
+		return s.current
+	}
+	return s.created
 }
 
 // sortSteps orders one workload's revisions by number, then creation: the last
@@ -59,11 +72,16 @@ func sortSteps(list []step) {
 }
 
 // rollouts are one workload's rollouts and rollbacks, from its revisions in
-// number order (sortSteps). Each is a rollout dated by its creation, except a
-// revision created before the one under it: an older template took the next
-// number, a rollback. It keeps its creation date, so backAt dates it; a
-// rollback with no known time is left off. back names the rolled-back-to
-// revisions.
+// number order (sortSteps). Each is a rollout dated by when it became current
+// (step.at: its creation, unless it was renumbered later), except a revision
+// created before the one under it: an older template took the next number, a
+// rollback. It keeps its creation date, so backAt dates it; a rollback with no
+// known time is left off. back names the rolled-back-to revisions.
+//
+// A renumbered revision with no predecessor read (the one it replaced was
+// pruned, or the workload rolled forward again onto a template it had left)
+// cannot be told from a rollout, and is one, dated at the renumbering rather
+// than at a creation that may be days old.
 func rollouts(kind, ns, owner string, list []step, cutoff time.Time, backAt func(step) time.Time) (out []Change, back []string) {
 	for i, s := range list {
 		var prev *step
@@ -79,11 +97,11 @@ func rollouts(kind, ns, owner string, list []step, cutoff time.Time, backAt func
 			}
 			continue
 		}
-		if s.created.Before(cutoff) {
+		if s.at().Before(cutoff) {
 			continue
 		}
 		c := Change{ID: workloadChangeID(ChangeRollout, ns, kind, owner, s.number), Kind: ChangeRollout,
-			ObjectKind: kind, Namespace: ns, Name: owner, Time: s.created, Revision: s.number, ImagesAfter: s.images}
+			ObjectKind: kind, Namespace: ns, Name: owner, Time: s.at(), Revision: s.number, ImagesAfter: s.images}
 		if prev != nil {
 			c.ImagesBefore = prev.images
 		}
@@ -144,15 +162,18 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		}
 	}
 
-	// A StatefulSet's or DaemonSet's revisions: the same walk. A rollback is
-	// dated by the controller's last write of the revision, which gave it the
-	// next number.
+	// A StatefulSet's or DaemonSet's revisions: the same walk. A rollback, and
+	// a rollout onto a renumbered revision, is dated by the controller's last
+	// write of the revision, which gave it the next number.
 	byOwner := map[string][]*controllerRevision{}
 	for _, cr := range revs {
 		if cr.kind != "" {
 			k := workloadKey(cr.namespace, cr.kind, cr.owner)
 			byOwner[k] = append(byOwner[k], cr)
 		}
+	}
+	for k, list := range byOwner {
+		byOwner[k] = latestOwner(list)
 	}
 	keys = keys[:0]
 	a.revisionOwners = map[string]bool{}
@@ -167,7 +188,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		steps := make([]step, len(list))
 		for i, cr := range list {
 			byName[cr.name] = cr
-			steps[i] = step{name: cr.name, number: cr.revision, created: cr.created, images: cr.images}
+			steps[i] = step{name: cr.name, number: cr.revision, created: cr.created, current: cr.renumbered, images: cr.images}
 		}
 		sortSteps(steps)
 		first := list[0]
@@ -297,6 +318,41 @@ func (a *aggregate) followTruncation(out []Change) {
 	}
 }
 
+// latestOwner keeps, of one name's revisions, those of the owner UID whose
+// newest revision is the latest. A StatefulSet deleted and recreated under its
+// name leaves the old one's revisions until garbage collection takes them;
+// walked with the new one's, they would number and date its rollouts against
+// a template it never ran. The newest is the live one: the old owner writes
+// nothing more.
+func latestOwner(list []*controllerRevision) []*controllerRevision {
+	newest := map[string]time.Time{}
+	for _, cr := range list {
+		at := cr.created
+		if cr.renumbered.After(at) {
+			at = cr.renumbered
+		}
+		if at.After(newest[cr.ownerUID]) {
+			newest[cr.ownerUID] = at
+		}
+	}
+	if len(newest) < 2 {
+		return list
+	}
+	keep, best := "", time.Time{}
+	for uid, at := range newest {
+		if at.After(best) || (at.Equal(best) && uid > keep) {
+			keep, best = uid, at
+		}
+	}
+	out := list[:0:0]
+	for _, cr := range list {
+		if cr.ownerUID == keep {
+			out = append(out, cr)
+		}
+	}
+	return out
+}
+
 // rsWorkload is the workload a ReplicaSet belongs to: its Deployment, or
 // itself when it has none (or is not known).
 func (a *aggregate) rsWorkload(ns, rs string) (kind, name string) {
@@ -337,7 +393,14 @@ func (a *aggregate) podOwner(ns, name string) (rs, wk, wn, node string) {
 // had this name suffix, or empty. A StatefulSet names its pods
 // `<name>-<ordinal>`, a DaemonSet `<name>-<random suffix>`: an ordinal is a
 // StatefulSet's when one of that name was read, and anything else a
-// DaemonSet's, never the other way round.
+// DaemonSet's.
+//
+// **One case goes the wrong way**: with a StatefulSet and a DaemonSet of one
+// name in one namespace, a gone DaemonSet pod whose random suffix happens to
+// be all digits (`agent-24567`) is placed on the StatefulSet. It is misplaced,
+// never dropped, and rare: the suffix is five characters of an alphabet of 27,
+// 7 of them digits, so about (7/27)^5, some 0.1 % of such pods. A pod still
+// there is placed by its owner reference, never by its name.
 func (a *aggregate) revisionOwnerOf(ns, owner, suffix string) string {
 	if ordinal(suffix) && a.revisionOwners[workloadKey(ns, "StatefulSet", owner)] {
 		return "StatefulSet"
