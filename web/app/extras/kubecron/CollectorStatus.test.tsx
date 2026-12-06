@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CollectorStatus from './CollectorStatus';
+import type { CollectorState } from './data';
+import { CollectorSentence, sourceTokens } from './InstallCollector';
 import { kubecron } from './index';
 
 afterEach(() => {
@@ -110,6 +112,25 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(from?.getAttribute('title')).toBe('The collector at ops/cron, set for this cluster in Settings, read with the token from Secret ops/cron-api.');
   });
 
+  it('names several labelled collectors as the KubeCron page does', async () => {
+    const several: CollectorState = {
+      state: 'unusable',
+      detail: '2 Services are labeled kubecron.io/collector=true (a/kubecron, b/kubecron), and none is chosen',
+      candidates: ['a/kubecron', 'b/kubecron'],
+      checks: [{ step: 'collector', state: 'several', detail: '2 Services are labeled kubecron.io/collector=true', source: 'default' }],
+    };
+    stub([{ collector: several }]);
+    mount();
+    await waitFor(() => {
+      expect(document.querySelector('[data-collector-headline]')).not.toBeNull();
+    });
+    const tile = document.querySelector('[data-collector-headline]')?.firstChild?.textContent;
+    render(<CollectorSentence state={several} />);
+    const page = document.querySelector('[data-collector-line]')?.firstChild?.textContent;
+    expect(tile).toBe('Collector: several · a/kubecron, b/kubecron');
+    expect(page).toBe(tile);
+  });
+
   it('rechecks on request', async () => {
     const asked = stub([{ collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster' } }]);
     mount();
@@ -117,5 +138,42 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     await waitFor(() => {
       expect(asked).toHaveLength(2);
     });
+  });
+});
+
+describe("the collector's source tokens", () => {
+  const collector = { step: 'collector', state: 'ok', detail: 'the collector at ops/cron', value: 'ops/cron' } as const;
+
+  it('reads an empty where as missing and falls back to the collector check', () => {
+    expect(sourceTokens({ state: 'ok', via: 'label', where: '', checks: [collector] })).toBe('by label · ops/cron');
+  });
+
+  it('draws no token for a Secret whose value is empty, and no trailing space', () => {
+    const tokens = sourceTokens({
+      state: 'ok',
+      via: 'configuration',
+      where: 'ops/cron',
+      checks: [collector, { step: 'secret', state: 'ok', detail: "the token's Secret", value: '' }],
+    });
+    expect(tokens).toBe('configured · ops/cron');
+  });
+
+  it('is empty, never a placeholder word, where the route named nothing', () => {
+    expect(sourceTokens({ state: 'unusable', where: '', checks: [] })).toBe('');
+  });
+
+  it('reads an empty where on a working collector as read', async () => {
+    stub([{ collector: { state: 'ok', detail: 'the collector answers', where: '', checks: [] } }]);
+    mount();
+    expect(await screen.findByText('Collector: read')).toBeDefined();
+  });
+
+  it('draws no source line where there is no token', async () => {
+    stub([{ collector: { state: 'unusable', detail: 'not read', source: 'the default', checks: [] } }]);
+    mount();
+    await waitFor(() => {
+      expect(document.querySelector('[data-collector-status="unusable"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-collector-source]')).toBeNull();
   });
 });

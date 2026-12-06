@@ -120,6 +120,7 @@ func TestEveryDoorOnTheHostIsReachedFromOutside(t *testing.T) {
 		{"/window", "UsageWindow", "state=no-prometheus: this installation has no Prometheus configured"},
 		{"/dns", "DNSWindow", "state=no-prometheus: no Prometheus"},
 		{"/volume-fill", "VolumeFill", "default/data-db-0 used=8589934592 capacity=10737418240 engine=victoriametrics complete=true"},
+		{"/tools", "Tools", `planned=true stays=true user=1000 argv=timeout 10 nice -n 19 sh -c ulimit -v 65536 && exec "$@" sh ls /proc`},
 		{"/forward", "Forward", "addr=127.0.0.1:0 pod=a-service-0"},
 		{"/setting", "Setting", `setting="a-value"`},
 		{"/console-forward", "ForwardAsConsole", "addr=127.0.0.1:1 known=true"},

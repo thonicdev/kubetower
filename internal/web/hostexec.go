@@ -88,6 +88,17 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 // execQueryProblems refuses a query before anything is counted or reviewed,
 // and answers its deadline.
 func execQueryProblems(q extension.ExecQuery, longest time.Duration) (time.Duration, error) {
+	// A tool container runs only what ToolContainer.Command wrapped for its
+	// purpose: bounded in time, priority and address space, whoever asks.
+	if rest, ok := strings.CutPrefix(q.Container, terminal.ToolsContainerPrefix); ok {
+		purpose := rest
+		if i := strings.LastIndex(rest, "-"); i >= 0 {
+			purpose = rest[:i]
+		}
+		if !extension.IsToolCommand(extension.ToolPurpose(purpose), q.Command) {
+			return 0, fmt.Errorf("%w: %s", extension.ErrToolsCommand, q.Container)
+		}
+	}
 	for _, part := range []struct{ what, value string }{
 		{"namespace", q.Namespace}, {"pod", q.Pod}, {"container", q.Container},
 	} {

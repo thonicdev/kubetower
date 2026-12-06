@@ -398,7 +398,10 @@ describe('the rail tile menu', () => {
     };
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     const ask = await screen.findByRole('dialog', { name: 'Remove staging?' });
-    fireEvent.click(within(ask).getByRole('button', { name: 'Remove' }));
+    // A press moves the focus to the button pressed; a synthetic click does not.
+    const remove = within(ask).getByRole('button', { name: 'Remove' });
+    remove.focus();
+    fireEvent.click(remove);
     await waitFor(() => {
       expect(posted).toEqual(['/api/preferences/rail/hide', '/api/c/staging/disconnect']);
     });
@@ -410,10 +413,50 @@ describe('the rail tile menu', () => {
     });
     // The tile is already hidden: no Remove to press again, only Close.
     expect(within(ask).queryByRole('button', { name: 'Remove' })).toBeNull();
+    // Remove held the focus and is gone: Close takes it, not <body>.
+    expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Close' }));
     fireEvent.click(within(ask).getByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('keeps Remove offered when the hide itself is refused, and disconnects nothing', async () => {
+    const { posted, routes } = mounted();
+    await tilesDrawn();
+    await waitFor(async () => {
+      expect(await menuOf('staging')).toContain('Disconnect');
+    });
+    // Nothing was hidden: the tile is still on the rail, so Remove is still
+    // the answer to offer, not Close.
+    routes['/api/preferences/rail/hide'] = {
+      status: 500,
+      contentType: 'application/problem+json',
+      body: { status: 500, title: 'Internal Server Error', code: 'internal', detail: 'the preferences could not be written' },
+    };
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const ask = await screen.findByRole('dialog', { name: 'Remove staging?' });
+    const remove = within(ask).getByRole('button', { name: 'Remove' });
+    remove.focus();
+    fireEvent.click(remove);
+    // Close takes the focus only on the turn to the hidden state, not on the
+    // render that starts the request.
+    expect(document.activeElement).toBe(remove);
+    // A browser drops the focus of a button that turns disabled; jsdom keeps
+    // it there, so the drop is made by hand, onto the rail behind.
+    tile('staging').focus();
+    expect(document.activeElement).toBe(tile('staging'));
+    await waitFor(() => {
+      expect(said()).toContain('the preferences could not be written');
+    });
+    expect(posted).toEqual(['/api/preferences/rail/hide']);
+    const again = within(ask).getByRole('button', { name: 'Remove' });
+    expect((again as HTMLButtonElement).disabled).toBe(false);
+    // Offered again, Remove holds the focus: Close does not take it outside
+    // the turn to the hidden state.
+    expect(document.activeElement).toBe(again);
+    expect(within(ask).getByRole('button', { name: 'Cancel' })).toBeDefined();
+    expect(tile('staging')).toBeDefined();
   });
 
   it('draws a disconnected tile apart from a cluster that is down', async () => {

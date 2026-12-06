@@ -642,6 +642,23 @@ describe('a reveal says whether its connect answered', () => {
     });
   });
 
+  it('says a plain-text refusal on one line', async () => {
+    const calls = await reveal({
+      status: 502,
+      contentType: 'text/plain',
+      body: 'upstream connect error\r\n  reset before\theaders\nretry   later\n',
+    } as never);
+    await waitFor(() => {
+      expect(said()).toContain(
+        'staging is back on the rail, not connected: upstream connect error reset before headers retry later',
+      );
+    });
+    expect(said()).not.toMatch(/[\r\n\t]| {2}/);
+    await waitFor(() => {
+      expect(readAgain(calls)).toBe(true);
+    });
+  });
+
   it('says a connect a proxy answered with a page in a fixed phrase', async () => {
     const calls = await reveal({
       status: 502,

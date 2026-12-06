@@ -13,6 +13,23 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
+  beside Rows, in the table window and the table page, runs one statement as
+  the database's owner, in a read-only transaction with a 5 s timeout,
+  prefilled with the table's `SELECT`; **Ctrl+Enter** or **Cmd+Enter** runs
+  it. Up to 1,000 rows and 4 MiB are drawn in the same grid as the rows; a
+  Postgres error names its line and column. Only reads are run: names resolve
+  in `pg_catalog` alone, so a table is written with its schema, and only the
+  functions of an allow-list are called. A statement is one flat query: no
+  subquery in `FROM` and no `WITH`, at most 8 levels of parentheses, brackets
+  and `CASE`; a subquery in `WHERE` or the column list runs. The left side of
+  an `IN` list or a `BETWEEN` is a column, a value or a cast of one, and
+  `BETWEEN SYMMETRIC` is not run. SQL is off, the rows still read, on a server
+  older than PostgreSQL 16 or a database with its own casts, domains or
+  operators.
+
 ### Changed
 
 - **The Redis viewer shows each deployment's health and version on arrival.**

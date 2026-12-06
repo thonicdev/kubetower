@@ -89,7 +89,11 @@ export function ListToolbar({
   // it: before, it has no name to show.
   const contributedOf = (key: string): ContributedColumn | undefined => contributed.find((one) => one.id === key);
   const menuColumns = (shown?.columns ?? []).filter((column) => !isExtraKey(column.key) || contributedOf(column.key) !== undefined);
-  const unread = unreadRows(page);
+  // Counted on the columns the table draws. Under the server profile `shown`
+  // is the page's columns rearranged from this browser's column memory, and a
+  // custom field hidden here is still read and sent visible: counted on the
+  // raw page, its unread cells would say partial with no hourglass on screen.
+  const unread = unreadRows(page, shown?.columns ?? page?.columns);
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">

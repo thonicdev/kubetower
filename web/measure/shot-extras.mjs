@@ -270,6 +270,42 @@ const MORE = {
         await page.mouse.move(2, 2);
       },
     },
+    // The table page's SQL tab: a statement run, then one Postgres refused, then SQL off.
+    {
+      scene: 'extra-cnpg-sql',
+      file: 'sql.png',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        await page.fill('[data-statement]', 'SELECT status, count(*) AS orders, sum(total) AS revenue, max(created_at) AS last_order\nFROM public.orders\nGROUP BY status\nORDER BY orders DESC');
+        await page.click('[data-run]');
+        await page.waitForSelector('[data-sql-result]', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
+    {
+      scene: 'extra-cnpg-sql-error',
+      file: 'sql-error.png',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        // "totl" at character 22, where the fixture's error places it.
+        await page.fill('[data-statement]', 'SELECT status,\n  sum(totl) AS revenue\nFROM public.orders\nGROUP BY status');
+        await page.click('[data-run]');
+        await page.waitForSelector('[data-sql-error] [data-sql-position]', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
+    {
+      scene: 'extra-cnpg-sql-off',
+      file: 'sql-off.png',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        await page.waitForSelector('[data-sql-off]', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
   ],
   // The workload's page; then a Deployment's tab and tile, each alone, and
   // the console's own Pods list with the extra's column.
