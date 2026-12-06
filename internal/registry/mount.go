@@ -206,3 +206,7 @@ func (unmountedHost) RefreshApplication(*http.Request, string, string, string) e
 func (unmountedHost) Setting(*http.Request, string, string) string { return "" }
 
 func (unmountedHost) MayReadLogs(*http.Request, string, string) error { return errUnmounted }
+
+func (unmountedHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errUnmounted
+}

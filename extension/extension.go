@@ -507,6 +507,42 @@ type Host interface {
 	// tunnel is counted, reviewed or dug, and only the refusal is recorded.
 	Forward(ctx context.Context, cluster, namespace, service string, port int) (Tunnel, error)
 
+	// Tools adds a tool container next to one container of a pod, or reuses
+	// one already running there, and answers its name for Exec.
+	//
+	// The Runtime Inspector reads processes whose image carries none of the
+	// tools it needs: a JVM with no jcmd, a Go binary with no pprof, a Python
+	// interpreter. A tool container is an ephemeral container from a pinned
+	// image (ToolQuery.Image), sharing the target's process namespace
+	// (`targetContainerName`), so the tools see the target's processes and the
+	// workload is neither restarted nor changed:
+	//
+	//   - **one change, which cannot be undone**: an ephemeral container is
+	//     never removed, only stopped, and stays in the pod's spec until the
+	//     pod is recreated (ToolContainer.Stays). A page asks with Plan first,
+	//     shows the plan, and asks again only behind ConfirmToken;
+	//   - **bounded**: it runs `sleep` for ToolQuery.Life and stops by itself;
+	//     it is reused while it has MinToolReuse left, so one session adds at
+	//     most one; and since it cannot carry resources, it is refused
+	//     (ErrLowHeadroom) when the pod has less memory left than the
+	//     purpose's budget and ToolMargin;
+	//   - **the least it needs**: the target's own user and group, every
+	//     capability dropped but the purpose's (ToolBudgets), no privilege
+	//     escalation, the runtime's default seccomp profile, so ToolsProc and
+	//     ToolsJVM pass the restricted Pod Security level on a non-root target;
+	//   - **reviewed for the person** as `patch pods/ephemeralcontainers` and
+	//     `create pods/exec` on the pod, both before anything is changed: a
+	//     container nobody may exec into is a change made for nothing;
+	//     recorded with the image, the target and the container; refused on a
+	//     cluster marked read-only (ErrReadOnly) before anything is asked.
+	//
+	// Refusals are classifiable with errors.Is: ErrDenied, ErrUnreviewable,
+	// ErrReadOnly, ErrPodSecurity, ErrAdmissionDenied, ErrToolsNotSupported,
+	// ErrUserUnknown, ErrLowHeadroom, ErrToolsImage, ErrNoSuchTarget,
+	// ErrToolsNotStarted and ErrUnknownCluster. Anything else is a cluster
+	// that did not answer.
+	Tools(r *http.Request, cluster string, q ToolQuery) (ToolContainer, error)
+
 	// Setting is the value of one of this extension's text settings
 	// (Configurable, Setting.Text) on cluster, as it is kept now: empty where
 	// nothing is set, or where the key names no text setting it declares.

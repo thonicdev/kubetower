@@ -901,3 +901,7 @@ func differences(at string, a, b any, allowed []string) []string {
 }
 
 var indexes = regexp.MustCompile(`\[[0-9]+\]`)
+
+func (h *clusterHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

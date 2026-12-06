@@ -750,3 +750,7 @@ func (h *fakeHost) ConfiguredSecret(*http.Request, string, string, string, strin
 func (h *fakeHost) ConfiguredService(*http.Request, string, string, string) (corev1.Service, error) {
 	return corev1.Service{}, extension.ErrNotConfigured
 }
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

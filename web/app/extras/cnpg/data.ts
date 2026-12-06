@@ -225,22 +225,25 @@ export interface PodAnswer {
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
 const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'not_instance', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'bad_filter', 'superuser_refused', 'not_owner', 'foreign_code', 'invisible_name']);
-const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'bad_filter', 'superuser_refused', 'not_owner', 'foreign_code', 'invisible_name', 'not_a_read']);
+const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database', 'sql_unavailable']);
 
 export class CnpgProblem extends Error {
   readonly status: number;
   readonly code: string;
   readonly kind: ProblemKind;
   readonly detail: string | undefined;
+  /** Where in a statement Postgres placed its error: a character, from 1. */
+  readonly position: number | undefined;
 
-  constructor(status: number, code: string, message: string, detail?: string) {
+  constructor(status: number, code: string, message: string, detail?: string, position?: number) {
     super(message);
     this.name = 'CnpgProblem';
     this.status = status;
     this.code = code;
     this.kind = ABSENT.has(code) || ABSENT_SQL.has(code) ? 'absent' : REFUSED.has(code) ? 'refusal' : 'failure';
     this.detail = detail;
+    this.position = position;
   }
 }
 
@@ -255,6 +258,7 @@ interface ProblemBody {
   code?: unknown;
   message?: unknown;
   detail?: unknown;
+  position?: unknown;
 }
 
 /** An error as the pages draw it: the route's problem when there is one. */
@@ -265,7 +269,8 @@ export function said(error: unknown): unknown {
   if (!(error instanceof ApiError) || error instanceof NotJsonError || error instanceof EnvelopeError) return error;
   const body = error.body as ProblemBody | undefined;
   if (typeof body?.code !== 'string' || typeof body.message !== 'string') return error;
-  return new CnpgProblem(error.status, body.code, body.message, typeof body.detail === 'string' && body.detail !== '' ? body.detail : undefined);
+  const position = typeof body.position === 'number' && Number.isInteger(body.position) && body.position > 0 ? body.position : undefined;
+  return new CnpgProblem(error.status, body.code, body.message, typeof body.detail === 'string' && body.detail !== '' ? body.detail : undefined, position);
 }
 
 const base = (cluster: string) => `/x/${encodeURIComponent(cluster)}/${KEY}/`;
@@ -469,6 +474,44 @@ export function getRows(
     ...(page.sort === undefined ? {} : { sort: page.sort }),
   };
   return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', body);
+}
+
+// --- one read-only statement (`extras/cnpg/statement.go`) --------------------------
+
+/** What one statement answered: at most 1,000 rows, cut shorter to stay
+ *  under 4 MiB; `more` when the statement had rows past the cap. */
+export interface StatementAnswer {
+  database: string;
+  /** The role the statement ran as: the database's owner, never a superuser. */
+  role: string;
+  verified: boolean;
+  /** Postgres' command tag, with its row count: `SELECT 5` for a read. */
+  command: string;
+  columns: Column[];
+  rows: Cell[][];
+  more: boolean;
+  /** Cut short of 1,000 rows by the 4 MiB cap. */
+  clipped?: boolean;
+}
+
+/** The statement route's own answer that SQL is off for this database (a
+ *  server older than 16, or one with its own casts, domains or operators),
+ *  the rows still readable. A refusal the rows route also gives is off too.
+ *  A statement the guard refuses is `not_a_read`; Postgres' own error is
+ *  `statement_failed`, with a `position` when Postgres placed it. */
+export const SQL_OFF: ReadonlySet<string> = new Set(['sql_unavailable']);
+
+const statementPath = (cluster: string, namespace: string, name: string) => `${sqlBase(cluster, namespace, name)}/statement`;
+
+/** Whether this database takes a statement: `{ available: true }`, or the
+ *  refusal a statement would get, before one is written. */
+export function checkStatement(cluster: string, namespace: string, name: string, database: string, signal?: AbortSignal): Promise<{ available: boolean }> {
+  const query = database === '' ? '' : `?db=${encodeURIComponent(database)}`;
+  return read<{ available: boolean }>(`${statementPath(cluster, namespace, name)}${query}`, signal, (b) => b.available === true, 'a statement check');
+}
+
+export function runStatement(cluster: string, namespace: string, name: string, database: string, statement: string, signal?: AbortSignal): Promise<StatementAnswer> {
+  return read<StatementAnswer>(statementPath(cluster, namespace, name), signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a statement', { database, statement });
 }
 
 // --- replication lag (`extras/cnpg/lag.go`) -----------------------------------------

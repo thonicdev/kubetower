@@ -374,14 +374,33 @@ type sqlProblem struct {
 
 func (p *sqlProblem) Error() string { return p.message }
 
+// failedBody is a statement's failure as the route answers it: the problem
+// and where in the statement Postgres placed it.
+type failedBody struct {
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	Detail   string `json:"detail,omitempty"`
+	Position int    `json:"position,omitempty"`
+}
+
+// askKey carries an ask a route already read, its body being spent.
+type askKey struct{}
+
+func withAsk(r *http.Request, ask sqlAsk) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), askKey{}, ask))
+}
+
 // sqlRoute opens the door, runs read, closes the door, and answers.
 func (x CNPG) sqlRoute(h extension.Host, read func(context.Context, *sqlSession, sqlAsk) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster, namespace, name := r.PathValue("cluster"), r.PathValue("namespace"), r.PathValue("name")
-		ask, err := readAsk(r)
-		if err != nil {
-			writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
-			return
+		ask, carried := r.Context().Value(askKey{}).(sqlAsk)
+		if !carried {
+			var err error
+			if ask, err = readAsk(r); err != nil {
+				writeProblem(w, http.StatusBadRequest, CodeBadRequest, err.Error(), nil)
+				return
+			}
 		}
 		ask.schema, ask.table = r.PathValue("schema"), r.PathValue("table")
 		s, ok := x.openSQL(w, r, h, cluster, namespace, name, ask.database)
@@ -393,10 +412,13 @@ func (x CNPG) sqlRoute(h extension.Host, read func(context.Context, *sqlSession,
 		defer cancel()
 		out, err := read(ctx, s, ask)
 		var p *sqlProblem
+		var failure *statementFailure
 		var pgErr *pgconn.PgError
 		switch {
 		case errors.As(err, &p):
 			writeProblem(w, p.status, p.code, p.message, nil)
+		case errors.As(err, &failure):
+			writeJSON(w, http.StatusUnprocessableEntity, failedBody{Code: CodeStatementFailed, Message: failure.message, Detail: failure.detail, Position: failure.position})
 		case err != nil && r.Context().Err() != nil:
 			// The page went away: nobody reads an answer.
 			return

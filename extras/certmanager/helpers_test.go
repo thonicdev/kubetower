@@ -273,3 +273,7 @@ func ingress(t testing.TB, ns, name string, secrets ...string) unstructured.Unst
 		"spec":     map[string]any{"tls": tls},
 	})
 }
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}
