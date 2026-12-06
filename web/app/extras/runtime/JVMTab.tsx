@@ -5,7 +5,10 @@ import { Failure, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary,
 import {
   InspectProblem,
   READ_ONLY_TITLE,
+  addTools,
   inspect,
+  planTools,
+  readPerf,
   blocksJcmd,
   podQuery,
   reveal,
@@ -14,8 +17,10 @@ import {
   type GCWork,
   type Inspection,
   type MemoryBar,
+  type PerfReading,
   type PropertyRow,
   type Section,
+  type ToolboxPlan,
 } from './data';
 
 import { FlightRecordingSection } from './FlightRecording';
@@ -50,12 +55,19 @@ type Run =
   | { status: 'idle' }
   | { status: 'running' }
   | { status: 'done'; answer: Inspection }
+  | { status: 'perf'; answer: PerfReading }
+  | { status: 'tools'; plan: ToolboxPlan; pid: number | undefined }
   | { status: 'failed'; error: unknown };
 
 function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namespace: string; name: string; readOnly: boolean }): ReactNode {
   const pod = useQuery(podQuery(cluster, namespace, name));
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [run, setRun] = useState<Run>({ status: 'idle' });
+  // Set once jcmd could not be used here: Inspect then reads the JVM's
+  // performance file instead, with no attach and no signal.
+  const [viaFile, setViaFile] = useState(false);
+  // Set once a tool container runs beside it: the file is read from there.
+  const [viaTools, setViaTools] = useState(false);
   // The container the tab shows, the same as below; empty until the pod is read.
   const shown = pod.data?.containers ?? [];
   const javaNow = shown.filter((c) => c.java);
@@ -72,16 +84,54 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
   // the JDK's tools: disabled, the reason in its tooltip, nothing sent.
   const off = readOnly || noJdk;
   const offWhy = readOnly ? READ_ONLY_TITLE : offTitle;
+  const fromFile = noJdk || viaFile;
   const java = pod.data.containers.filter((c) => c.java);
   const offered = java.length > 0 ? java : pod.data.containers;
   const container = picked ?? offered[0]?.name ?? '';
 
+  const perf = async (pid?: number, tools = viaTools) => {
+    try {
+      setRun({ status: 'perf', answer: await readPerf(cluster, namespace, name, container, pid, tools ? 'tools' : undefined) });
+    } catch (error) {
+      if (!(error instanceof InspectProblem && error.code === 'needs_tools')) {
+        setRun({ status: 'failed', error });
+        return;
+      }
+      // No shell here: the plan of a tool container, added only on a click.
+      setViaTools(false);
+      try {
+        setRun({ status: 'tools', plan: await planTools(cluster, namespace, name, container, 'jvm'), pid });
+      } catch (planError) {
+        setRun({ status: 'failed', error: planError });
+      }
+    }
+  };
+  const addAndRead = async (pid?: number) => {
+    setRun({ status: 'running' });
+    try {
+      await addTools(cluster, namespace, name, container, 'jvm');
+    } catch (error) {
+      setRun({ status: 'failed', error });
+      return;
+    }
+    setViaTools(true);
+    await perf(pid, true);
+  };
   const go = async (pid?: number) => {
     setRun({ status: 'running' });
+    if (fromFile) {
+      await perf(pid);
+      return;
+    }
     try {
       setRun({ status: 'done', answer: await inspect(cluster, namespace, name, container, pid) });
     } catch (error) {
       if (blocksJcmd(error)) markNoJdk(error);
+      if (blocksJcmd(error) || (error instanceof InspectProblem && error.code === 'attach_refused')) {
+        setViaFile(true);
+        await perf();
+        return;
+      }
       setRun({ status: 'failed', error });
     }
   };
@@ -98,6 +148,8 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
                 value={container}
                 onChange={(e) => {
                   setPicked(e.target.value);
+                  setViaFile(false);
+                  setViaTools(false);
                   setRun({ status: 'idle' });
                 }}
               >
@@ -113,8 +165,14 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
             type="button"
             data-jvm-inspect=""
             className={btnPrimary}
-            disabled={run.status === 'running' || container === '' || off}
-            title={off ? offWhy : `Runs jcmd in container ${container} (pods/exec, recorded in the audit log)`}
+            disabled={run.status === 'running' || container === '' || readOnly}
+            title={
+              readOnly
+                ? READ_ONLY_TITLE
+                : fromFile
+                  ? `Reads the JVM's performance file in container ${container}: no attach, no signal (pods/exec, recorded in the audit log)`
+                  : `Runs jcmd in container ${container} (pods/exec, recorded in the audit log)`
+            }
             onClick={() => void go()}
           >
             {run.status === 'running' ? 'Inspecting…' : run.status === 'idle' ? 'Inspect' : 'Inspect again'}
@@ -144,6 +202,19 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
         <Choose answer={run.answer} onPick={(pid) => void go(pid)} />
       ) : null}
       {run.status === 'done' && run.answer.state === 'inspected' ? <Result answer={run.answer} /> : null}
+      {run.status === 'perf' && run.answer.state === 'choose' ? (
+        <ChoosePid pids={run.answer.pids ?? []} onPick={(pid) => void go(pid)} />
+      ) : null}
+      {run.status === 'perf' && run.answer.state === 'read' ? <PerfResult answer={run.answer} /> : null}
+      {run.status === 'tools' ? (
+        <ToolsPlan
+          plan={run.plan}
+          onAdd={() => void addAndRead(run.pid)}
+          onCancel={() => {
+            setRun({ status: 'idle' });
+          }}
+        />
+      ) : null}
       {container === '' ? null : (
         <ThreadDumpSection
           key={container}
@@ -213,6 +284,21 @@ const FAILURE_TITLE: Record<string, string> = {
   exec_busy: 'Too many commands running',
   exec_timed_out: 'jcmd timed out',
   not_running: 'The pod is not running',
+  no_perfdata: 'No performance file',
+  not_hotspot: 'OpenJ9: no performance file',
+  perf_unreadable: 'The performance file could not be read',
+  no_process_reader: 'No shell in this image',
+  needs_tools: 'Needs a tool container',
+  tools_off: 'Tool containers are off on this cluster',
+  tools_image: 'No tools image pinned',
+  pod_security: 'Refused by Pod Security',
+  admission_denied: 'Refused by an admission webhook',
+  not_supported_here: 'This pod takes no ephemeral container',
+  uid_unknown: 'The container’s user is unknown',
+  low_headroom: 'Too close to its memory limit',
+  tools_not_started: 'The tool container did not start',
+  verb_denied: 'You may not add a tool container here',
+  unreviewed: 'Your access could not be checked',
   unknown_pod: 'Pod no longer exists',
 };
 
@@ -242,6 +328,163 @@ function Choose({ answer, onPick }: { answer: Inspection; onPick: (pid: number) 
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function ChoosePid({ pids, onPick }: { pids: number[]; onPick: (pid: number) => void }): ReactNode {
+  return (
+    <ul data-jvm-choose="" className="flex flex-wrap gap-2">
+      {pids.map((pid) => (
+        <li key={pid}>
+          <button type="button" className={btnSecondary} onClick={() => onPick(pid)}>
+            pid {pid}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Seconds as days, hours and minutes: `3 d 4 h`, `2 h 5 min`, `42 s`. */
+function uptime(seconds: number | null): string {
+  if (seconds === null) return 'unknown';
+  const s = Math.floor(seconds);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${String(d)} d ${String(h)} h`;
+  if (h > 0) return `${String(h)} h ${String(m)} min`;
+  if (m > 0) return `${String(m)} min`;
+  return `${String(s)} s`;
+}
+
+const count = (v: number | null | undefined) => (v === null || v === undefined ? '?' : v.toLocaleString('en-US'));
+
+/**
+ * The JVM read from its performance file (`/tmp/hsperfdata_<user>/<pid>`):
+ * the heap and metaspace, the collectors, threads, classes, safepoints and
+ * the JIT compiler's time. jcmd is not run, nothing attaches, no signal is
+ * sent.
+ */
+/**
+ * The plan of a tool container beside a container with no shell: what would
+ * run, as whom, until when, against which memory. Nothing is added before the
+ * click; a running one is reused.
+ */
+function ToolsPlan({ plan, onAdd, onCancel }: { plan: ToolboxPlan; onAdd: () => void; onCancel: () => void }): ReactNode {
+  const digest = plan.image.split('@')[1] ?? plan.image;
+  const until = new Date(plan.until);
+  return (
+    <div data-jvm-tools-plan="" className="flex flex-col gap-3 rounded border border-line bg-panel p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Tool container</span>
+        {plan.reused ? (
+          <Pill tone="info" title={plan.name}>
+            running
+          </Pill>
+        ) : null}
+        {plan.stays ? (
+          <Pill tone="warn" title="An ephemeral container stays in the pod's spec until the pod is recreated">
+            stays in the pod spec
+          </Pill>
+        ) : null}
+      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
+        <dt className="text-muted">Image</dt>
+        <dd className="truncate font-mono" title={plan.image}>
+          {plan.image.split('@')[0]}@{digest.slice(0, 19)}…
+        </dd>
+        <dt className="text-muted">Runs as</dt>
+        <dd>{plan.user === null || plan.group === null ? 'the container’s user' : `${String(plan.user)}:${String(plan.group)}`}</dd>
+        <dt className="text-muted">Capabilities</dt>
+        <dd>{plan.capabilities.length === 0 ? 'none' : plan.capabilities.join(', ')}</dd>
+        <dt className="text-muted">Until</dt>
+        <dd>{Number.isNaN(until.getTime()) ? plan.until : until.toLocaleTimeString()}</dd>
+        <dt className="text-muted">Memory</dt>
+        <dd>
+          {String(plan.budgetMiB)} MiB · {plan.headroomMiB === null ? 'headroom unknown' : `${String(plan.headroomMiB)} MiB left`}
+        </dd>
+      </dl>
+      <div className="flex justify-end gap-2">
+        <button type="button" className={btnSecondary} onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          data-jvm-tools-add=""
+          className={btnPrimary}
+          title="patch pods/ephemeralcontainers, then pods/exec in it (recorded in the audit log)"
+          onClick={onAdd}
+        >
+          {plan.reused ? 'Read' : 'Add and read'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PerfResult({ answer }: { answer: PerfReading }): ReactNode {
+  const rt = answer.runtime;
+  const max = answer.memory?.heapMax ?? null;
+  const limit = answer.memory?.markers.find((m) => m.key === 'limit');
+  return (
+    <div data-jvm-result="" data-jvm-source={answer.source} className="flex flex-col gap-4">
+      <div className="flex flex-wrap gap-2">
+        <Pill tone="info" title="Read from the JVM's performance file: no jcmd, no attach, no signal">
+          hsperfdata
+        </Pill>
+        {answer.via === 'tools' ? (
+          <Pill tone="info" title="Read from the tool container beside this container">
+            tool container
+          </Pill>
+        ) : null}
+        {answer.sharedProcesses === true ? (
+          <Pill tone="warn" title="The pod's containers share their processes: this JVM may be another container's">
+            shared processes
+          </Pill>
+        ) : null}
+        {answer.noFile !== undefined && answer.noFile.length > 0 ? (
+          <Pill tone="warn" title={`pid ${answer.noFile.join(', ')}`}>
+            {`${String(answer.noFile.length)} JVM without a file`}
+          </Pill>
+        ) : null}
+      </div>
+      <ul data-jvm-cards="" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Card
+          label="Uptime"
+          value={rt?.uptimeEstimated === true && rt.uptime !== null ? `≈ ${uptime(rt.uptime)}` : uptime(rt?.uptime ?? null)}
+          hint={`pid ${String(answer.pid ?? '')}`}
+        />
+        <Card
+          label="Threads"
+          value={count(rt?.threadsLive)}
+          hint={`peak ${count(rt?.threadsPeak)} · daemon ${count(rt?.threadsDaemon)}`}
+        />
+        <Card label="Classes" value={count(rt?.classesLoaded)} hint={`${count(rt?.classesUnloaded)} unloaded`} />
+        <Card label="Max heap" value={max === null ? 'unknown' : max.text} hint={limit === undefined ? 'no memory limit' : `limit ${limit.text}`} />
+      </ul>
+      {answer.memory === undefined ? null : (
+        <div className="flex flex-wrap items-start gap-6">
+          {answer.memory.heapGauge === null ? null : <HeapRing bar={answer.memory} />}
+          <div className="min-w-64 flex-1">
+            <Memory bar={answer.memory} />
+          </div>
+        </div>
+      )}
+      {answer.gc === undefined ? null : <GCGauge gc={answer.gc} from="the performance file" />}
+      <dl data-jvm-perf="" className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
+        {answer.policy === undefined || answer.policy === '' ? null : <FlagRow name="GC policy" value={answer.policy} />}
+        {(rt?.generations ?? []).map((g, i) => (
+          <FlagRow key={`${String(i)}:${g.name}`} name={`Generation ${g.name}`} value={`${g.used.text} used · ${g.committed.text} committed · ${g.max.text} max`} />
+        ))}
+        {rt?.safepoints === null || rt?.safepoints === undefined ? null : (
+          <FlagRow name="Safepoints" value={`${count(rt.safepoints)} · ${String(rt.safepointSeconds ?? '?')} s`} />
+        )}
+        {rt?.compileSeconds === null || rt?.compileSeconds === undefined ? null : (
+          <FlagRow name="JIT compilation" value={`${String(rt.compileSeconds)} s`} />
+        )}
+      </dl>
     </div>
   );
 }
@@ -339,7 +582,7 @@ function HeapRing({ bar }: { bar: MemoryBar }): ReactNode {
  * counters: the share of the uptime spent in each collector, on a scale of
  * 10 % (100 % once the share is above it), and how many collections each ran.
  */
-function GCGauge({ gc }: { gc: GCWork }): ReactNode {
+function GCGauge({ gc, from = 'PerfCounter.print' }: { gc: GCWork; from?: string }): ReactNode {
   const scale = gc.share > 10 ? 100 : 10;
   const laid = spans(gc.collectors.map((c) => (c.share / scale) * 100));
   const parts = gc.collectors.map((c, i) => {
@@ -349,7 +592,7 @@ function GCGauge({ gc }: { gc: GCWork }): ReactNode {
   const fill = (young: boolean) => (young ? 'bg-plate-green' : 'bg-plate-amber');
   return (
     <section data-jvm-gc="" className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold" title="From PerfCounter.print: pause time as a share of the uptime">
+      <h3 className="text-xs font-semibold" title={`From ${from}: pause time as a share of the uptime`}>
         GC{' '}
         <span className="font-normal text-muted">
           {gc.share} % of uptime · scale {scale} %
@@ -447,7 +690,7 @@ function Memory({ bar }: { bar: MemoryBar }): ReactNode {
       <h3 className="text-xs font-semibold" title={[bar.workingSetNote ?? '', ...bar.notes].filter((n) => n !== '').join('\n')}>
         Memory{' '}
         <span className="font-normal text-muted">
-          {bar.source === 'nmt' ? 'NMT' : 'heap · metaspace · code cache'} · scale{' '}
+          {bar.source === 'nmt' ? 'NMT' : bar.source === 'hsperfdata' ? 'heap · metaspace' : 'heap · metaspace · code cache'} · scale{' '}
           {bar.track.text}
         </span>
       </h3>

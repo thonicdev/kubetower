@@ -26,8 +26,8 @@ func TestTheExtensionIsTheRuntimeInspector(t *testing.T) {
 		t.Error("the catalog entry is empty")
 	}
 	routes := x.Routes(newHost(t))
-	if len(routes) != 20 {
-		t.Fatalf("%d routes, want the inventory, the column, one pod, inspect, reveal, threads, history, histogram, the heap dump, the recording, the jcmd probe, the three pprof routes, the three Node.js routes, the two Python routes and the tool container", len(routes))
+	if len(routes) != 21 {
+		t.Fatalf("%d routes, want the inventory, the column, one pod, inspect, reveal, threads, history, histogram, the heap dump, the recording, the jcmd probe, the three pprof routes, the three Node.js routes, the two Python routes, the performance file and the tool container", len(routes))
 	}
 	// The reads of the spec and of metrics are GETs. Every route under a
 	// container runs jcmd, opens a tunnel or both: a POST, so the console's
@@ -231,8 +231,8 @@ func TestACrossSiteGetOpensNothing(t *testing.T) {
 			t.Errorf("GET %s answered %d, want 405", path, rec.Code)
 		}
 	}
-	if n != 16 {
-		t.Errorf("%d routes under a container, want 16", n)
+	if n != 17 {
+		t.Errorf("%d routes under a container, want 17", n)
 	}
 	if len(h.opened) != 0 || len(h.ran) != 0 || len(*asked) != 0 {
 		t.Errorf("a GET opened %v, ran %v, asked pprof %v", h.opened, h.ran, *asked)
