@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,7 +198,9 @@ func TestARemoveDuringAReconnectLeavesItDisconnected(t *testing.T) {
 			}
 
 			var once sync.Once
+			var disconnects atomic.Int32
 			server.clusters.OnDisconnect(func(string) {
+				disconnects.Add(1)
 				once.Do(func() {
 					removed := make(chan error, 1)
 					go func() { removed <- prefs.SetRailHidden("prod", true, true) }()
@@ -215,6 +218,13 @@ func TestARemoveDuringAReconnectLeavesItDisconnected(t *testing.T) {
 				t.Fatalf("a cluster removed during the %s is connected", act)
 			}
 			disconnectedEntry(t, entry)
+			// In a Reconnect the Remove lands at its Disconnect, so its mark is
+			// there before the Connect is due, and stops it: nothing is
+			// connected only to be disconnected again. In a Connect it lands
+			// during the Connect, and the check after it disconnects.
+			if got := disconnects.Load(); act == api.ActReconnect && got != 1 {
+				t.Errorf("%d disconnects during the reconnect, want 1: the cluster was connected after the Remove", got)
+			}
 		})
 	}
 }

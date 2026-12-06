@@ -470,9 +470,10 @@ async function connectFailure(name: string): Promise<string | undefined> {
   } catch (error) {
     // A body that is not JSON - a proxy's HTML page - has no reason to give.
     // A plain-text one is a sentence, read out on one line: the live region
-    // would otherwise carry its line breaks into the announcement.
+    // would otherwise carry its line breaks and runs of blanks into the
+    // announcement.
     if (error instanceof NotJsonError) {
-      const excerpt = error.excerpt?.replace(/\s*[\r\n]+\s*/g, ' ');
+      const excerpt = error.excerpt?.replace(/\s+/g, ' ').trim();
       return excerpt ?? `no answer from the console (${error.status})`;
     }
     return error instanceof Error && error.message !== '' ? error.message : 'failed';

@@ -646,14 +646,14 @@ describe('a reveal says whether its connect answered', () => {
     const calls = await reveal({
       status: 502,
       contentType: 'text/plain',
-      body: 'upstream connect error\r\n  reset before headers\nretry later\n',
+      body: 'upstream connect error\r\n  reset before\theaders\nretry   later\n',
     } as never);
     await waitFor(() => {
       expect(said()).toContain(
         'staging is back on the rail, not connected: upstream connect error reset before headers retry later',
       );
     });
-    expect(said()).not.toMatch(/[\r\n]/);
+    expect(said()).not.toMatch(/[\r\n\t]| {2}/);
     await waitFor(() => {
       expect(readAgain(calls)).toBe(true);
     });
