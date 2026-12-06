@@ -174,6 +174,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 	}
 	for k, list := range byOwner {
 		byOwner[k] = latestOwner(list)
+		forgetAdoptions(byOwner[k])
 	}
 	keys = keys[:0]
 	a.revisionOwners = map[string]bool{}
@@ -351,6 +352,40 @@ func latestOwner(list []*controllerRevision) []*controllerRevision {
 		}
 	}
 	return out
+}
+
+// adoptionSpread is how close two revisions' last writes must be to read as
+// one adoption: the controller patches them one after another, within a
+// second or two, where two renumberings are a rollout apart.
+const adoptionSpread = 5 * time.Second
+
+// forgetAdoptions drops the write time of the revisions one owner wrote
+// together, so they are dated at their creation again. A StatefulSet deleted
+// with --cascade=orphan and recreated adopts every revision it finds by
+// rewriting its owner reference, which moves the time of the very entry a
+// renumbering moves (the controller's, which owns the number); the controller
+// renumbers one revision per rollout. A single revision adopted alone (a
+// history limit of 0 or 1) cannot be told from a renumbering and stays dated
+// at that write.
+func forgetAdoptions(list []*controllerRevision) {
+	var together []*controllerRevision
+	for i, a := range list {
+		if !a.renumbered.After(a.created) {
+			continue
+		}
+		for j, b := range list {
+			if i == j || !b.renumbered.After(b.created) {
+				continue
+			}
+			if d := a.renumbered.Sub(b.renumbered); d < adoptionSpread && d > -adoptionSpread {
+				together = append(together, a)
+				break
+			}
+		}
+	}
+	for _, cr := range together {
+		cr.renumbered = time.Time{}
+	}
 }
 
 // rsWorkload is the workload a ReplicaSet belongs to: its Deployment, or

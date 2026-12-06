@@ -22,7 +22,7 @@ func revisionDoc(ns, kind, owner string, number int, created, written time.Time,
 			"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": kind, "name": owner,
 				"uid": "uid-" + owner, "controller": true}},
 			"managedFields": []any{map[string]any{"manager": "kube-controller-manager", "operation": "Update",
-				"time": rfc(written)}}},
+				"time": rfc(written), "fieldsV1": map[string]any{"f:data": map[string]any{}, "f:revision": map[string]any{}}}}},
 		"revision": int64(number),
 		"data": map[string]any{"spec": map[string]any{"template": map[string]any{"$patch": "replace",
 			"spec": map[string]any{"containers": []any{map[string]any{"name": "app", "image": image}}, "volumes": vols}}}}}
@@ -388,5 +388,67 @@ func TestARecreatedOwnersRevisionsAreKeptApart(t *testing.T) {
 	ch := changeOf(r, "rollout/shop/StatefulSet/db/1")
 	if ch == nil || !ch.Time.Equal(newAt) || ch.ImagesAfter[0] != "db:new-1" || len(ch.ImagesBefore) != 0 {
 		t.Errorf("the new owner's first rollout = %+v; changes %+v", ch, r.Changes)
+	}
+}
+
+// writtenBy adds a managedFields entry of another manager, which owns fields
+// but not the revision number: a kubectl label, an annotation.
+func writtenBy(doc map[string]any, manager string, at time.Time) map[string]any {
+	meta := doc["metadata"].(map[string]any)
+	meta["managedFields"] = append(meta["managedFields"].([]any), map[string]any{"manager": manager,
+		"operation": "Update", "time": rfc(at),
+		"fieldsV1": map[string]any{"f:metadata": map[string]any{"f:labels": map[string]any{"f:team": map[string]any{}}}}})
+	return doc
+}
+
+// A StatefulSet deleted with --cascade=orphan and recreated adopts its
+// revisions: the controller rewrites every owner reference, moving the time
+// of its own entry on each. None of them is a rollout then.
+func TestAnAdoptionOfTheRevisionsIsNoRollout(t *testing.T) {
+	adopted := testNow.Add(-5 * time.Minute)
+	for _, k := range revisionKinds {
+		t.Run(k.kind, func(t *testing.T) {
+			h := newHost(t)
+			h.add("controllerrevisions",
+				revisionDoc("shop", k.kind, "db", 1, testNow.Add(-72*time.Hour), adopted, "db:1"),
+				revisionDoc("shop", k.kind, "db", 2, testNow.Add(-48*time.Hour), adopted.Add(time.Second), "db:2"),
+				revisionDoc("shop", k.kind, "db", 3, testNow.Add(-24*time.Hour), adopted.Add(2*time.Second), "db:3"))
+			r := page(t, newExt(), h, "/")
+			for _, ch := range r.Changes {
+				if ch.ObjectKind == k.kind && ch.Name == "db" {
+					t.Errorf("an adoption read as a change: %+v", ch)
+				}
+			}
+		})
+	}
+}
+
+// A label written on a revision by hand is another manager's write: the
+// revision keeps its own date.
+func TestALabelOnARevisionIsNoRollout(t *testing.T) {
+	labelled := testNow.Add(-5 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions",
+		revisionDoc("shop", "StatefulSet", "db", 1, testNow.Add(-72*time.Hour), testNow.Add(-72*time.Hour), "db:1"),
+		writtenBy(revisionDoc("shop", "StatefulSet", "db", 2, testNow.Add(-48*time.Hour), testNow.Add(-48*time.Hour), "db:2"),
+			"kubectl-label", labelled))
+	r := page(t, newExt(), h, "/")
+	for _, ch := range r.Changes {
+		if ch.Name == "db" {
+			t.Errorf("a label read as a change: %+v", ch)
+		}
+	}
+}
+
+// An owner reference that kept an older apps version since a cluster upgrade
+// is still the apps workload's.
+func TestAnOlderAppsVersionStillOwnsARevision(t *testing.T) {
+	at := testNow.Add(-10 * time.Minute)
+	h := newHost(t)
+	h.add("controllerrevisions",
+		ownedBy(revisionDoc("shop", "StatefulSet", "db", 2, at, at, "db:2"), "apps/v1beta2", "uid-db"))
+	r := page(t, newExt(), h, "/")
+	if changeOf(r, "rollout/shop/StatefulSet/db/2") == nil {
+		t.Errorf("an apps/v1beta2 owner was dropped: %+v", r.Changes)
 	}
 }
