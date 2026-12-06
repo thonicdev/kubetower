@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { createQueryClient } from '../../query/client';
 import { stubFetch, type StubRoutes } from '../../testing/harness';
 import { Containers, ENV_FOLD_AFTER } from './Containers';
 import { resetEnvFolds } from './envFolds';
+import { KEPT_TITLE as KEPT } from '../../debug/debug';
 import { ObjectDetail } from './ObjectDetail';
 
 /**
@@ -1638,7 +1639,30 @@ describe('ephemeral containers', () => {
     const free = tiles[2]?.querySelector('[data-ephemeral-badges] [data-tone="info"]');
     expect(free?.textContent).toBe('debug');
 
-    expect(container.querySelector('[data-ephemeral-count]')?.textContent).toBe('2 debug');
+    expect(container.querySelector('[data-ephemeral-count]')?.textContent).toBe('2 ephemeral');
+    expect(container.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-debug-9q4mz · busybox:1.36 · running\nkt-debug-x1y2z · nicolaka/netshoot:v0.13 · running\n' + KEPT,
+    );
+  });
+
+  it('counts one running, and two terminated with their reason', () => {
+    const one = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-tools-jvm-ab12c', image: 'ghcr.io/thonicdev/kubetower-tools@sha256:' + 'a'.repeat(64), init: false, ephemeral: true, target: 'api', status: running },
+    ]);
+    expect(one.querySelector('[data-ephemeral-count]')?.textContent).toBe('1 ephemeral');
+    cleanup();
+
+    const done = { state: 'terminated', ready: false, reason: 'Completed', exitCode: 0 } as NonNullable<PodContainer['status']>;
+    const two = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-debug-a', image: 'busybox:1.36', init: false, ephemeral: true, status: done },
+      { name: 'kt-debug-b', image: 'busybox:1.36', init: false, ephemeral: true, status: { ...done, reason: 'Error', exitCode: 1 } },
+    ]);
+    expect(two.querySelector('[data-ephemeral-count]')?.textContent).toBe('2 ephemeral');
+    expect(two.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-debug-a · busybox:1.36 · terminated (Completed)\nkt-debug-b · busybox:1.36 · terminated (Error)\n' + KEPT,
+    );
   });
 
   it('says nothing at the heading of a pod that has none', () => {

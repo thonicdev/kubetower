@@ -132,9 +132,27 @@ Kubernetes gates above decide who may connect, not which tables they see.
 |---|---|---|
 | Pods | for the person | to the namespaces where they may `list pods` |
 | Live CPU and memory (metrics-server) | for the person | the same namespaces |
-| `jcmd` in a container | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Memory history (Prometheus) | the console's, through fixed queries | to the namespaces where they may `list pods`, the pod read first by name |
+| JVM: `jcmd`, the performance file | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Go: pprof's goroutines and heap | for the person | `create pods/portforward` on that pod, by name |
+| Go: the process from `/proc` | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Python and Node.js: the process | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| A tool container beside a container with no shell or no JDK | for the person | `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod, by name, both recorded; added only on a confirmed click |
 
-Nothing is read with the console's rights.
+A tool container runs the kubetower-tools image, pinned by digest, as the
+target container's user and group, with every capability dropped but its
+purpose's, no privilege escalation and the runtime's default seccomp profile.
+It stays in the pod until the pod is deleted: Kubernetes cannot remove an
+ephemeral container. The namespace's Pod Security level decides which purpose
+it admits:
+
+| Purpose | Used by | Added | Pod Security level it passes |
+|---|---|---|---|
+| `proc` | Go, a container with no shell | nothing | `restricted` on a non-root target; `baseline` on a root one |
+| `jvm` | JVM, an image with no JDK | nothing | `restricted` on a non-root target; `baseline` on a root one |
+| `python` | Python (py-spy) | `CAP_SYS_PTRACE` | `privileged` only |
+
+A level that refuses it is answered `pod_security`, and nothing is added.
 
 ### KubeAdjust (`kubeadjust`)
 

@@ -194,6 +194,122 @@ What each tab runs, and when:
 | Node.js | one tunnel to the inspector | the inspector actions below |
 | Python | nothing (the pod's spec only) | **Read**: a fixed `/proc` script in the container (`create pods/exec`, recorded); **Check**: `/metrics` through a tunnel (`create pods/portforward`, recorded) |
 
+### The tool container
+
+A container with no shell, no JDK or no reader of its own is read from beside
+it: an ephemeral container from the kubetower-tools image (busybox, jattach,
+py-spy), pinned by digest, added to the pod only on a confirmed click after the
+plan is drawn (`patch pods/ephemeralcontainers` and `create pods/exec` on the
+pod, both reviewed for the person and recorded). Kubernetes cannot remove it:
+it stays in the pod's spec until the pod is deleted, and the pod's Details
+count it (`1 ephemeral`).
+
+| | |
+|---|---|
+| Image | Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE`; only a digest (`@sha256:`) is taken |
+| On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
+| Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
+| User | the target container's user and group; every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |
+| Each command | `timeout`, `nice -n 19`, and `ulimit -v` at its purpose's ceiling |
+
+| Purpose | Tab | Memory the pod must have left | `ulimit -v` | Capability |
+|---|---|---|---|---|
+| `proc` | Go | 16 MiB + 32 MiB | 64 MiB | none |
+| `jvm` | JVM | 32 MiB + 32 MiB | 128 MiB | none |
+| `python` | Python (py-spy) | 64 MiB + 32 MiB | 512 MiB | `SYS_PTRACE` |
+
+An ephemeral container carries no resources and runs in the pod's cgroup, so
+what it takes comes out of the workload's own limit: a pod with less memory
+left than the purpose's line is refused (`low_headroom`). The other refusals,
+before anything is added: `tools_off`, `tools_image`, `uid_unknown` (the
+target's user could not be read), `not_supported_here` (a static pod's mirror),
+`verb_denied`, `unreviewed`, `pod_security` (the namespace's level, see
+[the access table](EXTRAS-IN-A-CLUSTER.md#runtime-inspector-runtime-formerly-jvm)),
+`admission_denied` (a webhook), `bad_purpose`; and after it, `tools_not_started`.
+
+### Every answer the Runtime Inspector refuses with
+
+| Code | HTTP | Means |
+|---|---|---|
+| **Any tab** | | |
+| `unknown_cluster` | 404 | The cluster is not one the console reaches. |
+| `unknown_pod` | 404 | No such pod in the namespace: deleted or replaced. |
+| `unknown_container` | 404 | The pod has no such container. |
+| `unreadable_pod` | 502 | The pod was returned and its spec could not be read. |
+| `list_failed` | 502 | The pods could not be read. |
+| `bad_request` | 400 | A request no page of the console makes. |
+| `not_running` | 409 | The pod is not running. |
+| `read_only` | 403 | The cluster is in `KT_READONLY_CLUSTERS`: no command, tunnel or dump. |
+| `exec_forbidden` | 403 | The person may not `create pods/exec` on this pod. |
+| `exec_unreviewed` | 503 | Whether the person may exec could not be asked. |
+| `exec_busy` | 429 | Too many extension commands are already running. |
+| `exec_failed` | 502 | The command could not be run in the container. |
+| `exec_timed_out` | 504 | The command did not finish within its deadline and was stopped. |
+| `no_stream` | 501 | This console cannot stream a file out of a container. |
+| `no_tunnel` | 501 | This console cannot open a tunnel to a pod. |
+| `tunnel_forbidden` | 403 | The person may not `create pods/portforward` on this pod. |
+| `tunnel_unreviewed` | 503 | Whether the person may port-forward could not be asked. |
+| `tunnel_failed` | 502 | The tunnel to the pod could not be opened. |
+| `history_failed` | 502 | The memory history could not be read from Prometheus. |
+| **Tool container** | | |
+| `needs_tools` | 409 | No shell in the container: read it from a tool container. |
+| `tools_off` | 409 | Tool containers are off on this cluster. |
+| `tools_image` | 409 | No tools image pinned by digest. |
+| `bad_purpose` | 400 | Not a tool container purpose. |
+| `uid_unknown` | 409 | The target container's user could not be read. |
+| `not_supported_here` | 409 | The pod cannot take an ephemeral container (a static pod's mirror). |
+| `low_headroom` | 409 | The pod has less memory left than the purpose's line. |
+| `verb_denied` | 403 | Needs `get pods`, `patch pods/ephemeralcontainers` and `create pods/exec` on the pod. |
+| `unreviewed` | 503 | The person's access could not be checked. |
+| `pod_security` | 403 | The namespace's Pod Security level refuses the purpose. |
+| `admission_denied` | 403 | An admission webhook refused the container. |
+| `tools_not_started` | 502 | The tool container did not start. |
+| **Go** | | |
+| `not_go` | 422 | Nothing in the spec says the container runs Go; `kubetower.io/runtime` can. |
+| `pprof_unreachable` | 502 | pprof did not answer on its port. |
+| `pprof_failed` | 502 | The goroutine dump could not be read. |
+| `bad_profile` | 400 | Not a profile or a length the tab downloads. |
+| `process_unreadable` | 422 | Every process runs as another user than the reader. |
+| `process_gone` | 404 | The process chosen is no longer there. |
+| **Node.js** | | |
+| `not_node` | 422 | Nothing in the spec says the container runs Node.js. |
+| `no_node` | 422 | No `node` program in the container to open the inspector with. |
+| `no_node_process` | 422 | No Node.js process found, or the one asked exited. |
+| `choose_process` | 409 | Several Node.js processes: one is picked. |
+| `inspector_closed` | 422 | The inspector does not answer: open it first. |
+| `inspector_exposed` | 422 | An option names a host beyond loopback: the inspector is not opened. |
+| `inspector_unread` | 422 | `--env-file` or a config file may set options that are not read. |
+| `sigusr1_disabled` | 422 | The process runs with `--disable-sigusr1`: its inspector cannot be opened. |
+| `inspector_refused` | 422 | The process was signalled and its inspector did not answer. |
+| `inspector_failed` | 502 | The inspector could not be opened. |
+| `inspector_busy` | 503 | The console holds as much from inspectors as it allows. |
+| `inspector_too_large` | 502 | An inspector message beyond what the console holds. |
+| `bad_inspector_query` | 400 | Not a pid, or not a read the tab makes. |
+| **Python** | | |
+| `not_python` | 422 | Nothing in the spec says the container runs Python. |
+| `no_process_reader` | 422 | Neither `sh` nor `python3` in the container to read the processes with. |
+| `process_read_failed` | 502 | The processes could not be read. |
+| **JVM** | | |
+| `no_jvm` | 422 | No JVM runs in the container. |
+| `no_jcmd` | 422 | The image has no `jcmd`. |
+| `jcmd_failed` | 502 | `jcmd -l` failed. |
+| `choose_jvm` | 409 | Several JVMs: one is picked. |
+| `attach_disabled` | 422 | The JVM runs with `-XX:+DisableAttachMechanism`. |
+| `attach_refused` | 422 | jcmd could not attach: another user, or the attach mechanism is off. |
+| `no_such_value` | 404 | The JVM no longer has the value asked: restarted. |
+| `no_perfdata` | 422 | No performance file for this JVM. |
+| `not_hotspot` | 422 | OpenJ9 writes no performance file. |
+| `perf_unreadable` | 502 | The performance file could not be read. |
+| `not_confirmed` | 400 | A heap dump is taken only once confirmed. |
+| `no_space` | 507 | No room in `/tmp` for the dump. |
+| `heap_too_large` | 413 | The dump is larger than the console streams. |
+| `heap_dump_failed` | 502 | The heap dump failed. |
+| `no_read_back` | 422 | No program in the image to read the file back with. |
+| `bad_seconds` | 400 | Not a recording length the tab offers. |
+| `recording_busy` | 409 | A recording of this JVM is already running. |
+| `jfr_unavailable` | 422 | This JVM has no Flight Recorder. |
+| `jfr_failed` | 502 | The recording failed. |
+
 ## The Runtime Inspector’s Go tab
 
 A Go container's tab reads `net/http/pprof` where the application serves it,

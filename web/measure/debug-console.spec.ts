@@ -88,7 +88,7 @@ for (const width of [1280, 390]) {
     await expect(tile).toHaveCount(1);
     const kept = tile.locator('[data-kept]');
     await expect(kept).toBeVisible();
-    await expect(page.locator('[data-ephemeral-count]')).toHaveText('1 debug');
+    await expect(page.locator('[data-ephemeral-count]')).toHaveText('1 ephemeral');
 
     const fits = await tile.evaluate((article) => {
       const box = article.getBoundingClientRect();
