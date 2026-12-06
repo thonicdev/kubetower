@@ -297,6 +297,7 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT groups BETWEEN SYMMETRIC 2 AND 1 FROM unnest(ARRAY[1]) AS groups"},
 		{"kt_app", "SELECT CASE WHEN groups > 0 THEN 1 END + groups BETWEEN 1 AND 2 FROM unnest(ARRAY[1]) AS groups"},
 		{"kt_app", "SELECT " + strings.Repeat("CASE WHEN true THEN ", 9) + "1" + strings.Repeat(" END", 9)},
+		{"kt_app", "SELECT " + strings.Repeat("v.end, ", 9) + strings.Repeat("ROW(", 9) + "1" + strings.Repeat(")::text", 9) + ` FROM unnest(ARRAY[1]) AS v("end")`},
 		// What multiplies a value by a factor its arguments choose.
 		{"kt_app", "SELECT replace('a', 'a', 'aa')"},
 		{"kt_app", "SELECT array_to_string(ARRAY['a', 'b'], 'xx')"},

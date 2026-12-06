@@ -643,6 +643,15 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		{"select sum(x) over (order by a operator(pg_catalog.+) rows between 1 and 2) from public.t", "BETWEEN takes"},
 		{"select " + strings.Repeat("case when true then ", 9) + "1" + strings.Repeat(" end", 9), "more than 8 levels"},
 		{"select (" + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8) + ")", "more than 8 levels"},
+		// A column named end closes no CASE, and a stray ) opens no room.
+		{"select " + strings.Repeat("v.end, ", 9) + strings.Repeat("row(", 9) + "1" + strings.Repeat(")::text", 9) + " from unnest(array[1]) as v(\"end\")", "more than 8 levels"},
+		{"select " + strings.Repeat("1 as end, ", 9) + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
+		{"select " + strings.Repeat("1 end, ", 9) + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
+		{"select " + strings.Repeat("case when v.end then ", 9) + "1" + strings.Repeat(" end", 9) + " from unnest(array[true]) as v(\"end\")", "more than 8 levels"},
+		{"select 1)))))))))" + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
+		{"select x operator(pg_catalog.||) rows between 1 preceding and 2 from unnest(array['a']) as rows", "BETWEEN takes"},
+		{"select (x) rows between - preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		{"select (x) rows between x || preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
 	} {
 		toks, err := lex(c.statement)
 		if err != nil {
@@ -688,6 +697,9 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		"select sum(x) over w from public.t window w as (order by x rows between 1 preceding and 1 following)",
 		"select rows between 1 and 2 from unnest(array[1]) as rows",
 		"select " + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8),
+		"select " + strings.Repeat("case when v.end then ", 8) + "1" + strings.Repeat(" end", 8) + " as end from unnest(array[true]) as v(\"end\")",
+		"select " + strings.Repeat("(case when true then 1 end) + ", 20) + "1",
+		"select sum(x) over (order by x rows between (1) preceding and current row) from public.t",
 	} {
 		toks, err := lex(s)
 		if err != nil {

@@ -520,7 +520,8 @@ func guardCalls(toks []token, r reach, plan bool) string {
 	return ""
 }
 
-// maxNesting is how deep parentheses and brackets may nest in a statement.
+// maxNesting is how deep parentheses, brackets and CASE may nest in a
+// statement.
 const maxNesting = 8
 
 // guardShape holds the person's statement to a flat query. Postgres pulls a
@@ -537,7 +538,12 @@ const maxNesting = 8
 // bounds as well, is not run.
 // A view's query is the owner's own, and is not held to this.
 func guardShape(toks []token) string {
-	type level struct{ from bool }
+	// cases counts the CASEs open at a level: only an END that closes one
+	// gives its level back, so a column named end counts nothing.
+	type level struct {
+		from  bool
+		cases int
+	}
 	stack := []level{{}}
 	depth := 0
 	for i, t := range toks {
@@ -566,8 +572,8 @@ func guardShape(toks []token) string {
 			}
 			stack = append(stack, level{from: item})
 		case t.kind == 'p' && (t.text == ")" || t.text == "]"):
-			depth--
 			if len(stack) > 1 {
+				depth--
 				stack = stack[:len(stack)-1]
 			}
 		case t.kind == 'w' && t.text == "with":
@@ -577,10 +583,16 @@ func guardShape(toks []token) string {
 			return "WITH is not run here: write the query without it."
 		case t.kind == 'w' && t.text == "case":
 			depth++
+			top.cases++
 			if depth > maxNesting {
 				return fmt.Sprintf("The statement nests more than %d levels of parentheses.", maxNesting)
 			}
 		case t.kind == 'w' && t.text == "end":
+			// `v.end` names a column; END closes a CASE only.
+			if prev.kind == 'p' && prev.text == "." || top.cases == 0 {
+				break
+			}
+			top.cases--
 			depth--
 		case t.kind == 'w' && t.text == "between":
 			if n := i + 1; n < len(toks) && toks[n].kind == 'w' && toks[n].text == "symmetric" {
@@ -626,7 +638,23 @@ func frameStart(toks []token, r int) bool {
 	case 'q':
 		return true
 	case 'p':
-		return t.text == ")" || t.text == "]"
+		if t.text == "]" {
+			return true
+		}
+		if t.text != ")" {
+			return false
+		}
+		// The parenthesis of OPERATOR(…) closes an operator, not an operand.
+		for k, d := r-2, 1; k >= 0; k-- {
+			if u := toks[k]; u.kind == 'p' && u.text == ")" {
+				d++
+			} else if u.kind == 'p' && u.text == "(" {
+				if d--; d == 0 {
+					return k == 0 || toks[k-1].kind != 'w' || toks[k-1].text != "operator"
+				}
+			}
+		}
+		return false
 	case 'w':
 		return !leftEnds[t.text] && !takesOperand[t.text]
 	}
@@ -639,9 +667,10 @@ var takesOperand = setOf("is", "like", "ilike", "similar", "to", "escape", "coll
 	"using", "operator", "partition", "order", "as", "row", "rows", "range", "groups")
 
 // frameBound reports whether the tokens from i up to the AND at their own
-// level are a window frame's bound: CURRENT ROW, or something followed by
-// PRECEDING or FOLLOWING. Postgres reads no expression that ends so, so a
-// column named rows before a BETWEEN that is not a frame is still checked.
+// level are a window frame's bound: CURRENT ROW, or an operand followed by
+// PRECEDING or FOLLOWING. An expression ends so only with an operator before
+// a column of that name (`- preceding`), so a column named rows before a
+// BETWEEN that is not a frame is still checked.
 func frameBound(toks []token, i int) bool {
 	depth, j := 0, i
 	for ; j < len(toks); j++ {
@@ -661,7 +690,7 @@ func frameBound(toks []token, i int) bool {
 	if j-i == 2 && toks[i].kind == 'w' && toks[i].text == "current" && last.kind == 'w' && last.text == "row" {
 		return true
 	}
-	return last.kind == 'w' && (last.text == "preceding" || last.text == "following") && (j-i >= 2 || last.lit)
+	return last.kind == 'w' && (last.text == "preceding" || last.text == "following") && frameStart(toks, j-1)
 }
 
 // plainLeft reports whether what stands left of the IN or BETWEEN at i
