@@ -234,6 +234,12 @@ const staleAWSHomeAge = 7 * 24 * time.Hour
 // nothing has touched for a week (an idle context, a static-key profile), and
 // removing it would fail its next token until it restarts. A marker whose
 // process is gone is removed.
+//
+// **One host's**: a pid means something only on the host that wrote it. A
+// cache directory on a network home shared by several hosts would let one
+// host's sweep read another's live console as gone, drop its marker and
+// remove homes it still holds; the separation assumes the cache directory is
+// not shared that way, as the temporary directory before it never was.
 const liveMarkerPrefix = ".live-"
 
 // staleProbeAge is how long a symlink probe's directory may stay: the probe

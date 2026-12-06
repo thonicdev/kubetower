@@ -29,6 +29,11 @@ func TestMain(m *testing.M) {
 	}
 	// workRoot prefers $XDG_RUNTIME_DIR, which would be the developer's own.
 	_ = os.Unsetenv("XDG_RUNTIME_DIR")
+	// The AWS homes' base is in the cache directory (cluster.PerUserCacheDir),
+	// which every cluster.NewManager here would otherwise name as the
+	// developer's own.
+	_ = os.Setenv("XDG_CACHE_HOME", root)
+	_ = os.Setenv("LocalAppData", root)
 	code := m.Run()
 	_ = os.RemoveAll(root)
 	os.Exit(code)
