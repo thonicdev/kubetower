@@ -49,7 +49,7 @@ func TestAStoreWithNoDirectoryStillAnswersAndForgets(t *testing.T) {
 	if store.Path() != "" {
 		t.Errorf("Path() = %q, want empty: there is nowhere to persist to", store.Path())
 	}
-	if err := store.SetOn("alpha", Alfa, true); err != nil {
+	if err := store.Set(Alfa, true); err != nil {
 		t.Fatalf("Set on a store with no directory: %v", err)
 	}
 	if !store.Enabled(Alfa) {
@@ -62,7 +62,7 @@ func TestAChoiceSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 
 	first := New(dir, testClusters, nil)
-	if err := first.SetOn("alpha", Delta, true); err != nil {
+	if err := first.Set(Delta, true); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
 
@@ -83,20 +83,20 @@ func TestTurningOneOffIsRememberedAsADecision(t *testing.T) {
 	dir := t.TempDir()
 
 	first := New(dir, testClusters, nil)
-	if err := first.SetOn("alpha", Alfa, true); err != nil {
+	if err := first.Set(Alfa, true); err != nil {
 		t.Fatalf("SetOn on: %v", err)
 	}
-	if err := first.SetOn("alpha", Alfa, false); err != nil {
+	if err := first.Set(Alfa, false); err != nil {
 		t.Fatalf("SetOn off: %v", err)
 	}
 
 	second := New(dir, testClusters, nil)
-	if second.EnabledOn("alpha", Alfa) {
+	if second.Enabled(Alfa) {
 		t.Error("a page turned off came back after a restart")
 	}
 	// And it did not leak to the other cluster on the way through, which is the
 	// property the per-cluster model exists for.
-	if second.EnabledOn("beta", Alfa) {
+	if second.Enabled(Alfa) {
 		t.Error("turning a page on for one cluster turned it on for another")
 	}
 }
@@ -196,10 +196,10 @@ func TestComposeWinsOverTheStoredChoice(t *testing.T) {
 	// Store the opposite of what the environment will say, both ways round.
 	t.Setenv(EnvExtras, "")
 	seed := New(dir, testClusters, nil)
-	if err := seed.SetOn("alpha", Alfa, false); err != nil {
+	if err := seed.Set(Alfa, false); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	if err := seed.SetOn("alpha", Bravo, true); err != nil {
+	if err := seed.Set(Bravo, true); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
 
@@ -224,7 +224,7 @@ func TestAPinnedExtraCannotBeChangedFromThePage(t *testing.T) {
 	t.Setenv(EnvExtras, "alfa=on")
 	store := New(t.TempDir(), testClusters, nil)
 
-	err := store.SetOn("alpha", Alfa, false)
+	err := store.Set(Alfa, false)
 	if err == nil {
 		t.Fatal("Set on a pinned extra was accepted; the page could then contradict the deployment")
 	}
@@ -249,7 +249,7 @@ func TestSetRefusesAKeyThatIsNotAnExtra(t *testing.T) {
 
 	// Not a plausible page name: a placeholder chosen from the plausible
 	// neighborhood of the real thing is one the real thing eventually reaches.
-	err := store.SetOn("alpha", "kafka", true)
+	err := store.Set("kafka", true)
 	if err == nil {
 		t.Fatal("Set stored a key that is not an extra")
 	}
@@ -390,19 +390,16 @@ func TestEverySentenceNamesTheDeploymentsEnvironmentAndNothingThatIsGone(t *test
 	}
 }
 
-// The per-cluster write is named exactly where it is registered: on one
-// console, desktop or server, with the cluster and the key spelled to be typed;
-// never on one of several replicas, where internal/api does not register it.
-// The server form names who may press it (the verb `use`) and that the chart's
-// values must name the extra. With no key the sentence is about every
-// extra, and says so with a placeholder rather than an empty path segment.
-func TestHowToTurnOnNamesThePerClusterWriteOnlyWhereItExists(t *testing.T) {
-	for _, profile := range []Profile{Desktop, Server} {
-		got := HowToTurnOn("prod%20one", Alfa, profile)
-		for _, want := range []string{"PUT /api/c/prod%20one/extensions/" + Alfa, "Settings > Extra"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("profile %d: %q does not name %q", profile, got, want)
-			}
+// The write is named on the desktop only, with the cluster and the key spelled
+// to be typed, and says it reaches every cluster. Under the server profile,
+// whatever the replicas, the chart's values are the only switch, and no write
+// is named. With no key the sentence is about every extra, and says so with a
+// placeholder rather than an empty path segment.
+func TestHowToTurnOnNamesTheWriteOnlyWhereItTurnsSomethingOn(t *testing.T) {
+	got := HowToTurnOn("prod%20one", Alfa, Desktop)
+	for _, want := range []string{"PUT /api/c/prod%20one/extensions/" + Alfa, "Settings > Extra", "every cluster"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("desktop: %q does not name %q", got, want)
 		}
 	}
 	if got, want := HowToTurnOn("prod", Alfa, Desktop), EnvExtras+"="+Alfa+" "+WhereSet; !strings.Contains(got, want) {
@@ -411,25 +408,16 @@ func TestHowToTurnOnNamesThePerClusterWriteOnlyWhereItExists(t *testing.T) {
 	if got := HowToTurnOn("prod", Alfa, Desktop); !strings.Contains(got, "restart") {
 		t.Errorf("desktop: %q names KT_EXTRAS and not the restart it needs", got)
 	}
-	server := HowToTurnOn("prod", Alfa, Server)
-	for _, want := range []string{"use on extras.kubetower.dev/" + Alfa, "chart's values", EnvExtras} {
-		if !strings.Contains(server, want) {
-			t.Errorf("server: %q does not say %q", server, want)
+	for _, profile := range []Profile{Server, Replicated, Unkept} {
+		server := HowToTurnOn("prod", Alfa, profile)
+		for _, want := range []string{"chart's values", EnvExtras + "=" + Alfa, "redeploy"} {
+			if !strings.Contains(server, want) {
+				t.Errorf("profile %d: %q does not say %q", profile, server, want)
+			}
 		}
-	}
-	if strings.Contains(server, EnvExtras+"="+Alfa) {
-		t.Errorf("server: %q offers KT_EXTRAS as a pin, which it is not there", server)
-	}
-	replicated := HowToTurnOn("prod", Alfa, Replicated)
-	if strings.Contains(replicated, "PUT") {
-		t.Errorf("several replicas: %q names a write that is not registered there", replicated)
-	}
-	if !strings.Contains(replicated, "one replica") {
-		t.Errorf("several replicas: %q does not say one replica is what it takes", replicated)
-	}
-	unkept := HowToTurnOn("prod", Alfa, Unkept)
-	if strings.Contains(unkept, "PUT") || strings.Contains(unkept, "replicas") || !strings.Contains(unkept, "state volume") {
-		t.Errorf("no state volume: %q names a write or replicas, or not the state volume", unkept)
+		if strings.Contains(server, "PUT") || strings.Contains(server, "Settings > Extra") {
+			t.Errorf("profile %d: %q names a switch that turns nothing on there", profile, server)
+		}
 	}
 	every := HowToTurnOn("<cluster>", "", Desktop)
 	for _, want := range []string{"an extra", "/extensions/<extra>", EnvExtras + "=<extra>"} {
@@ -440,10 +428,9 @@ func TestHowToTurnOnNamesThePerClusterWriteOnlyWhereItExists(t *testing.T) {
 }
 
 // The two start-up sentences that are not refusals: a KT_EXTRAS value that is
-// neither on nor off, and a file in the previous format with no cluster list to
-// convert it with. The second
-// is pinned to HowToTurnOn itself, the first to the deployment's switch, which
-// is the one that exists before anything knows how many replicas there are.
+// neither on nor off, pinned to the deployment's switch, which is the one that
+// exists before anything knows how many replicas there are; and the
+// conversion of a file in a per-cluster format, which says what it did.
 func TestTheStartupComplaintsNameOnlySwitchesThatExist(t *testing.T) {
 	_, complaints := ParseEnv(Alfa + "=maybe")
 	if len(complaints) != 1 {
@@ -460,8 +447,8 @@ func TestTheStartupComplaintsNameOnlySwitchesThatExist(t *testing.T) {
 	var said []string
 	New(dir, nil, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
 	migrated := strings.Join(said, "\n")
-	if want := HowToTurnOn("<cluster>", "", Desktop); !strings.Contains(migrated, want) {
-		t.Errorf("the previous-format message does not end in HowToTurnOn's words %q: %q", want, migrated)
+	if want := "converted to one switch per extension, for every cluster (1 on)"; !strings.Contains(migrated, want) {
+		t.Errorf("the conversion message does not say %q: %q", want, migrated)
 	}
 
 	for name, s := range map[string]string{"the KT_EXTRAS complaint": complaints[0], "the migration message": migrated} {

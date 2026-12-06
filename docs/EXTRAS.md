@@ -10,7 +10,7 @@ this repository and under the same license as every other page.
 | Key | In the menu | What it adds | What the cluster must run for it to say much |
 |---|---|---|---|
 | `argocd` | Delivery Center | Argo CD Applications and Flux CD Kustomizations and HelmReleases: sync, health, history, and what is being deleted | Argo CD or Flux CD |
-| `kubecron` | KubeCron | Whether each CronJob runs when it should, and what its past runs did | Nothing for the verdicts; a KubeCron collector for run history, found by itself (the Service labeled `kubecron.io/collector=true`, its token in `kubecron-api` beside it) or set per cluster in Settings › Extra |
+| `kubecron` | KubeCron | Whether each CronJob runs when it should, and what its past runs did | Nothing for the verdicts; a KubeCron collector for run history, found by itself (the Service labeled `kubecron.io/collector=true`, its token in `kubecron-api` beside it) or set for each cluster in Settings › Extra |
 | `kubeadjust` | KubeAdjust | Whether each workload's requests and limits are the right size, and the `kubectl set resources` commands that would fix them | metrics-server; a Prometheus for a seven-day window; the `nodes/proxy` permission for disk figures |
 | `redis` | Redis viewer | The keys, values and memory of the Redis and Valkey instances the cluster runs, found from their Services. **It never writes**: every command it can send is a read on a fixed list, refused before it leaves otherwise. Each look opens one port-forward, reviewed for you, and closes it. An instance with a password is opened with the one its own pod is started with, read through the console's reveal - so you need `get` on that Secret - and never shown, stored or put in an address | A Redis or Valkey Service |
 | `runtime` (formerly `jvm`, still accepted) | — (Runtime Inspector, from the panel) | Which pods probably run Java, Go, Node.js or Python ([how](#how-the-runtime-inspector-reads-a-runtime)); for Java, recognized from its spec alone - the image (a Java runtime image, a `-jre` or `-jdk` tag, a known Java product such as Kafka or Keycloak), a command line that starts `java` or carries JVM options, or `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `JAVA_HOME` in the environment - and, for each Java container, its estimated maximum heap and how close that comes to its memory limit: a warning above 75 % of the limit, an error when an explicit `-Xmx` reaches it. The 75 % line is a heuristic, not a JDK rule. The page counts the Java pods by risk in tiles that filter, draws each container's heap, the room outside it, its limit and the 75 % line on one bar, with the working set from metrics-server as a mark where it is measured, and groups by namespace or by workload; a "Runtime" column on the Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets and Jobs lists carries the worst grade. It reads the spec only: an image whose entrypoint starts Java with nothing in the spec is not recognized. On a Java pod, a tile on its Details and a **JVM tab** ask the JVM itself, on a click: see [below](#the-runtime-inspectors-jvm-tab). A Go container's tab reads pprof ([Go tab](#the-runtime-inspectors-go-tab)), a Node.js container's opens its inspector ([Node.js tab](#the-runtime-inspectors-nodejs-tab)), a Python container's reads its processes and `/metrics` on a click ([Python tab](#the-runtime-inspectors-python-tab)) | Pods running a JVM, Go, Node.js or Python |
@@ -38,10 +38,15 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
 
 - **Every extra is off until it is turned on**, on the desktop, in a container
   and in a cluster. **Settings → Extra** lists every extra this build carries,
-  one card each: its icon, its state for the cluster the page is opened on, a
-  switch to turn it on (and off again), **Edit** for the extra's own settings
-  (Argo CD's column in the lists, for one) and **About** for what it does,
-  reads and needs; the choice is kept per cluster in the state directory.
+  one card each: its icon, its state, one switch that turns it on (and off
+  again) for every cluster, **Edit** for the extra's own settings (Argo CD's
+  column in the lists, for one) and **About** for what it does, reads and
+  needs; the choice is kept in the state directory.
+- **An extra that cannot run on the picked cluster** - what it reads is not
+  served there, or the person may not `use` it - carries an **Unavailable**
+  badge naming what is missing; it is left out of that cluster's menu and its
+  page says it is unavailable there. Nothing is stored for that: it is asked
+  of the cluster.
 - **When the cluster runs what an extra reads** - a Redis Service, for the Redis
   viewer - the console may suggest turning it on, in a one-line banner with
   *Turn on* and *Not now*.
@@ -83,8 +88,10 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
   **Columns** menu under *Extra*, with the extra's name: shown or hidden,
   dragged to its place, sized and renamed like any other column, and kept
   under the key `x.<extra>.<column>` with the kind's other column choices.
-- **An extra's own settings** (Argo CD's column in the lists, off by default)
-  are kept per cluster. `KT_EXTRA_SETTINGS`, a comma-separated list of
+- **An extra's own settings** are kept for every cluster (Argo CD's column in
+  the lists, the Runtime Inspector's tools image) or, where they name something
+  of one cluster (a URL, a collector, a Secret, a relay), for that cluster: the
+  Edit window puts the latter under the cluster's name. `KT_EXTRA_SETTINGS`, a comma-separated list of
   `<extra>.<setting>=on|off` read at start-up, pins one for every cluster on any
   profile, and the tile then draws it as pinned
   (`KT_EXTRA_SETTINGS=argocd.list-column=on` shows the column).

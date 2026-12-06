@@ -16,6 +16,7 @@ import (
 	"github.com/thonicdev/kubetower/extension"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // Key is the extension's key, `argocd`. It is the page's URL segment, the
@@ -39,6 +40,17 @@ func (Delivery) Label() string { return "Delivery Center" }
 
 func (Delivery) Summary() string {
 	return "Argo CD Applications and Flux CD Kustomizations and HelmReleases: sync, health, history, and what is being deleted."
+}
+
+// Requires is Argo CD's applications or Flux's kustomizations or helm
+// releases: one of them served, or the Delivery Center has nothing to read on
+// that cluster (extension.Requirer).
+func (Delivery) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{
+		{Group: "argoproj.io", Resource: "applications"},
+		{Group: "kustomize.toolkit.fluxcd.io", Resource: "kustomizations"},
+		{Group: "helm.toolkit.fluxcd.io", Resource: "helmreleases"},
+	}}}
 }
 
 // Needs is drawn beside the switch. It names the CRDs rather than the product,

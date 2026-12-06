@@ -97,9 +97,10 @@ func (s *Server) gateExtension(key string, handler http.Handler) http.HandlerFun
 		if s.refuseExtraOff(w, r, key) {
 			return
 		}
-		// Then the person: under the server profile, the verb use on the extra. The menu
-		// leaves out what this refuses.
-		if s.refuseExtraUnused(w, r, key) {
+		// Then the cluster: what the extension requires is served there, and
+		// under the server profile the person may use it. The menu leaves out
+		// what this refuses.
+		if s.refuseExtraUnavailable(w, r, key) {
 			return
 		}
 		handler.ServeHTTP(w, s.forExtension(r))

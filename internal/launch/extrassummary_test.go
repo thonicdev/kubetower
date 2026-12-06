@@ -20,11 +20,10 @@ func TestTheStartupLineSaysHowToTurnOnInTheHelpersWords(t *testing.T) {
 	t.Cleanup(extras.Reset)
 	t.Setenv(extras.EnvExtras, "")
 
-	contexts := []string{"alpha", "beta"}
-	store := extras.New(t.TempDir(), contexts, nil)
+	store := extras.New(t.TempDir(), []string{"alpha", "beta"}, nil)
 
 	for _, profile := range []extras.Profile{extras.Desktop, extras.Server, extras.Replicated, extras.Unkept} {
-		got := extrasSummary(store, contexts, profile)
+		got := extrasSummary(store, profile)
 		want := "none. " + extras.HowToTurnOn("<cluster>", "", profile)
 		if got != want {
 			t.Errorf("profile %d: the start-up line is\n  %q\nwant\n  %q", profile, got, want)
@@ -67,11 +66,10 @@ func TestTheStartupLineSaysTheSentenceOfThatProfile(t *testing.T) {
 	t.Cleanup(extras.Reset)
 	t.Setenv(extras.EnvExtras, "")
 
-	contexts := []string{"alpha"}
-	store := extras.New(t.TempDir(), contexts, nil)
+	store := extras.New(t.TempDir(), []string{"alpha"}, nil)
 
 	for _, c := range startupCombinations {
-		got := extrasStartupLine(store, contexts, c.inCluster, c.several, readStatePersistent(c.env.get))
+		got := extrasStartupLine(store, c.inCluster, c.several, readStatePersistent(c.env.get))
 		want := "none. " + extras.HowToTurnOn("<cluster>", "", c.want)
 		if got != want {
 			t.Errorf("extrasStartupLine(inCluster=%v, several=%v, %s) is\n  %q\nwant\n  %q",
@@ -114,11 +112,10 @@ var startupCombinations = []struct {
 	{true, false, "", extras.Server},
 }
 
-// **A fresh context has every extra off on every profile**, asserted on the
-// store each profile actually gets - one
-// assertion per extra registered - and under the server profile KT_EXTRAS
-// names what may be turned on rather than pinning it on: an extra the values
-// name is still off until somebody turns it on.
+// **Nothing chosen is every extra off, on every profile**, asserted on the
+// store each profile actually gets - one assertion per extra registered. Under
+// the server profile the chart's values are the switch: an extra they do not
+// name is off, read-only; one they name is on, read-only.
 func TestEveryProfileOpensTheStoreWithEveryExtraOff(t *testing.T) {
 	keys := []string{"alfa", "bravo", "charlie"}
 	for _, key := range keys {
@@ -129,23 +126,27 @@ func TestEveryProfileOpensTheStoreWithEveryExtraOff(t *testing.T) {
 
 	for name, inCluster := range map[string]bool{"desktop and container": false, "server": true} {
 		t.Run(name, func(t *testing.T) {
-			if inCluster {
-				// The chart's values name every extra: allowed is not on.
-				t.Setenv(extras.EnvExtras, strings.Join(keys, ","))
-			} else {
-				t.Setenv(extras.EnvExtras, "")
-			}
+			t.Setenv(extras.EnvExtras, "")
 			store := extras.New(t.TempDir(), contexts, nil, extrasOptions(inCluster)...)
 			if store.IsInCluster() != inCluster {
 				t.Errorf("IsInCluster = %v, want %v", store.IsInCluster(), inCluster)
 			}
 			for _, key := range keys {
-				if store.EnabledOn("alpha", key) {
-					t.Errorf("%s is on on a cluster nobody chose anything on", key)
+				if store.Enabled(key) {
+					t.Errorf("%s is on with nothing chosen", key)
 				}
-				if store.Pinned(key) {
-					t.Errorf("%s is pinned", key)
+				if store.Pinned(key) != inCluster {
+					t.Errorf("%s pinned = %v under inCluster=%v", key, store.Pinned(key), inCluster)
 				}
+			}
+			if !inCluster {
+				return
+			}
+			t.Setenv(extras.EnvExtras, strings.Join(keys[:1], ","))
+			named := extras.New(t.TempDir(), contexts, nil, extrasOptions(true)...)
+			if !named.Enabled(keys[0]) || named.Enabled(keys[1]) {
+				t.Errorf("the chart's values are not the switch: %s %v, %s %v",
+					keys[0], named.Enabled(keys[0]), keys[1], named.Enabled(keys[1]))
 			}
 		})
 	}

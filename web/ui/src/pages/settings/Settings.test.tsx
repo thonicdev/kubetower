@@ -927,7 +927,8 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
     },
   });
   const notInValues = "Not enabled in this installation's chart values.";
-  const noUse = 'You may not turn Charlie Center on or off on this cluster: it needs the verb use on extras.kubetower.dev/charlie, granted by a ClusterRole.';
+  const noUse = 'You may not use Charlie Center on this cluster: it needs the verb use on extras.kubetower.dev/charlie, granted by a ClusterRole.';
+  const inValues = "Turned on by this installation's chart values (KT_EXTRAS).";
   const carried: StubRoutes = {
     [`/api/c/${inCluster}/extensions`]: {
       body: {
@@ -939,8 +940,8 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
             locked: 'values', reason: notInValues,
           },
           {
-            key: 'charlie', label: 'Charlie Center', enabled: false, pinned: false, writable: false,
-            locked: 'use', reason: noUse,
+            key: 'charlie', label: 'Charlie Center', enabled: true, pinned: true, writable: false,
+            locked: 'pinned', reason: inValues, unavailable: { code: 'permission', reason: noUse },
           },
         ],
       },
@@ -960,9 +961,10 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
       expect(tile('alfa')).not.toBeNull();
     });
     expect(tabs()).toContain('Extra');
-    for (const key of ['alfa', 'bravo', 'charlie']) {
+    for (const key of ['alfa', 'bravo']) {
       expect(tile(key)?.getAttribute('data-on')).toBe('false');
     }
+    expect(tile('charlie')?.getAttribute('data-on')).toBe('true');
     // Writable: the button, enabled.
     const alfa = tile('alfa')?.querySelector<HTMLButtonElement>('[role="switch"]');
     expect(alfa?.disabled).toBe(false);
@@ -975,11 +977,17 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
     const reason = tile('bravo')?.querySelector('[data-extra-reason="values"]');
     expect(reason?.textContent).toBe(notInValues);
     expect(bravo?.getAttribute('aria-describedby')).toBe(reason?.id);
-    // No `use`: the button is not offered, and the reason says why.
-    // (Edit and About are still drawn: About offers no switch either.)
-    // The star writes a person's favourite, not the cluster (#111): it stays.
-    expect(tile('charlie')?.querySelector('[role="switch"], button:not([data-extra-about]):not([data-extra-edit]):not([data-extra-favourite])')).toBeNull();
-    expect(tile('charlie')?.querySelector('[data-extra-reason="use"]')?.textContent).toBe(noUse);
+    // Turned on by the values: the switch, disabled, and the reason. No `use`
+    // on this cluster: Unavailable, the permission in its tooltip.
+    expect(tile('charlie')?.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+    expect(tile('charlie')?.querySelector('[data-extra-reason]')).toBeNull();
+    const pin = tile('charlie')?.querySelector('[data-extra-pinned]');
+    expect(pin?.querySelector('[title]')?.getAttribute('title')).toBe(inValues);
+    expect(tile('charlie')?.querySelector('[role="switch"]')?.getAttribute('aria-describedby')).toBe(pin?.id);
+    const unavailable = tile('charlie')?.querySelector('[data-extra-unavailable="permission"]');
+    expect(unavailable?.textContent).toBe('Unavailable');
+    expect(unavailable?.querySelector('[title]')?.getAttribute('title')).toBe(`${inCluster}: ${noUse}`);
+    expect(tile('alfa')?.querySelector('[data-extra-unavailable]')).toBeNull();
     // Nothing says "per cluster", and no tile carries a hover.
     expect(page().querySelector('[data-extras]')?.textContent).not.toMatch(/per cluster/i);
     expect(page().querySelector('[data-extras] [data-tile-detail] [title]')).toBeNull();
@@ -1116,7 +1124,7 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
             items: [
               {
                 key: 'alfa', label: 'Alfa Center', enabled: true, pinned: false, writable: false,
-                locked: 'use', reason: 'You may not turn Alfa Center on or off on this cluster.',
+                locked: 'pinned', reason: "Turned on by this installation's chart values (KT_EXTRAS).",
                 settings: [{ key: 'list-column', label: 'Show the Alfa column', value: true, default: true }],
               },
             ],
@@ -1243,13 +1251,13 @@ describe('on the desktop, Extra has a tile per extension with a switch and its s
     // Off on a cluster nobody chose, with its switch.
     const toggle = alfa.querySelector('[role="switch"]');
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
-    expect(toggle?.getAttribute('aria-label')).toBe('Alfa Center, cluster prod');
+    expect(toggle?.getAttribute('aria-label')).toBe('Alfa Center');
     // Pinned: the switch, disabled at the pinned state, the badge, and the reason.
     const pinnedSwitch = tile('bravo').querySelector<HTMLButtonElement>('[role="switch"]');
     expect(pinnedSwitch?.disabled).toBe(true);
     expect(pinnedSwitch?.getAttribute('aria-checked')).toBe('true');
     expect(tile('bravo').querySelector('[data-extra-pinned]')?.textContent).toBe('pinned');
-    expect(tile('bravo').querySelector('[data-extra-reason="pinned"]')?.textContent).toContain('KT_EXTRAS');
+    expect(tile('bravo').querySelector('[data-extra-pinned] [title]')?.getAttribute('title')).toContain('KT_EXTRAS');
     expect(alfa.querySelector('[data-extra-pinned]')).toBeNull();
     // The cluster the tiles are about: written, and chosen by the rail's icons.
     expect(page().querySelector('[data-extras-cluster="prod"]')?.textContent).toBe('prod');
@@ -1688,7 +1696,6 @@ describe("Extra: a card opens the extra's About window, which only informs", () 
     },
   };
   const notInValues = "Not enabled in this installation's chart values.";
-  const noUse = 'You may not turn Charlie Center on or off on this cluster.';
 
   /** What the console keeps: the writes change it, and the listing is read
    *  from it - so the window is seen to draw what was kept. */
@@ -1715,7 +1722,7 @@ describe("Extra: a card opens the extra's About window, which only informs", () 
         },
         {
           key: 'charlie', label: 'Charlie Center', enabled: false, pinned: false, writable: false,
-          locked: 'use', reason: noUse, settings: [],
+          locked: 'values', reason: notInValues, settings: [],
         },
       ],
     };
