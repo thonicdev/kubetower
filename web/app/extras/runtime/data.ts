@@ -756,6 +756,102 @@ export async function readPerf(
   return body;
 }
 
+// --- A Go process read from /proc (`goproc.go`) ------------------------------------
+
+/** A limit: null is unlimited. */
+export interface GoProcLimit {
+  soft: number | null;
+  hard: number | null;
+}
+
+/** `POST …/goproc`: one process read from /proc, with its binary's build. */
+export interface GoProcess {
+  pid: number;
+  ppid: number;
+  comm: string;
+  exe: string;
+  state?: string;
+  threads: number;
+  threadStates: Record<string, number>;
+  threadsTruncated?: boolean;
+  memory: {
+    rss: number | null;
+    hwm: number | null;
+    virtual: number | null;
+    pss: number | null;
+    pssAnon: number | null;
+    pssFile: number | null;
+    anonymous: number | null;
+    privateDirty: number | null;
+    privateClean: number | null;
+    sharedDirty: number | null;
+    sharedClean: number | null;
+    swap: number | null;
+  };
+  fds: { total: number; files: number; sockets: number; pipes: number; anon: number; truncated?: boolean };
+  sockets: { proto: string; local: string; remote: string; state: string }[];
+  socketsTruncated?: boolean;
+  limits: { openFiles: GoProcLimit | null; addressSpace: GoProcLimit | null };
+  cpu: {
+    userSeconds: number | null;
+    systemSeconds: number | null;
+    runSeconds: number | null;
+    waitSeconds: number | null;
+    voluntary: number | null;
+    involuntary: number | null;
+  };
+  startedAt?: string;
+}
+
+export interface GoModule {
+  path: string;
+  version: string;
+}
+
+/** What the binary says it was built with: `unknown` with a reason where it could not be read. */
+export interface GoBuild {
+  state: 'read' | 'unknown';
+  reason?: string;
+  version?: string;
+  path?: string;
+  main?: GoModule;
+  deps: GoModule[];
+  depsTruncated?: boolean;
+}
+
+export interface GoProcReading {
+  state: 'read' | 'choose';
+  via?: string;
+  processes: { pid: number; comm: string; exe: string }[];
+  process?: GoProcess;
+  build?: GoBuild;
+  sharedProcesses?: boolean;
+}
+
+export async function readGoProcess(
+  cluster: string,
+  namespace: string,
+  name: string,
+  container: string,
+  pid?: number,
+  via?: 'tools',
+): Promise<GoProcReading> {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  if (via !== undefined) query.set('via', via);
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/goproc`;
+  let body: GoProcReading;
+  try {
+    body = await request<GoProcReading>(query.size === 0 ? path : `${path}?${query.toString()}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if ((body.state !== 'read' && body.state !== 'choose') || !Array.isArray(body.processes)) {
+    throw new EnvelopeError('The Runtime Inspector answered without saying what it read', body);
+  }
+  return body;
+}
+
 /** Reads one masked value again: a property by its key, an option by its name. */
 export async function reveal(
   cluster: string,

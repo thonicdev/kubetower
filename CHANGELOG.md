@@ -22,6 +22,15 @@ dialog draws it first, as a New extra line.
   person clicked **Send SIGQUIT**, and never to a JVM that does not catch it.
   Inspect reads the performance file instead of asking. A container with no
   `jcmd` is reached through `jattach` from the tool container beside it.
+- **The Runtime Inspector's Go tab reads the process without pprof.** A
+  **Process** view shows a Go container's threads, memory, file descriptors
+  against their limit, CPU time, its own TCP sockets, and the Go version and
+  modules its binary was built with, from `/proc` and the binary's build
+  information. Where pprof does not answer it replaces the greyed actions and
+  is read on arrival; where pprof answers it sits below them, read on a
+  click. A container with no shell is read from a tool container. Nothing is
+  restarted, no signal is sent and the process's memory is never read.
+
 - **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
   beside Rows, in the table window and the table page, runs one statement as
   the database's owner, in a read-only transaction with a 5 s timeout,
