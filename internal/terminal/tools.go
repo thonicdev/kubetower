@@ -74,20 +74,27 @@ func ToolsSecurity(user, group int64, caps []string) *corev1.SecurityContext {
 // name so the pod's other ephemeral containers stay. Its process is `sleep`
 // for life, so it stops by itself; no stdin, no terminal.
 func ToolsPatch(name, image, target string, life time.Duration, sc *corev1.SecurityContext) ([]byte, error) {
-	container := corev1.EphemeralContainer{
+	return json.Marshal(map[string]any{
+		"spec": map[string]any{"ephemeralContainers": []corev1.EphemeralContainer{ToolsContainer(name, image, target, life, sc)}},
+	})
+}
+
+// ToolsContainer is the tool container ToolsPatch adds, every field the API
+// server would otherwise default written out, so the pod's spec carries it
+// back exactly: a running one is reused only when it is equal to this.
+func ToolsContainer(name, image, target string, life time.Duration, sc *corev1.SecurityContext) corev1.EphemeralContainer {
+	return corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{
 			Name:                     name,
 			Image:                    image,
 			Command:                  []string{"sleep", strconv.FormatInt(int64(life/time.Second), 10)},
 			ImagePullPolicy:          corev1.PullIfNotPresent,
+			TerminationMessagePath:   corev1.TerminationMessagePathDefault,
 			TerminationMessagePolicy: corev1.TerminationMessageReadFile,
 			SecurityContext:          sc,
 		},
 		TargetContainerName: target,
 	}
-	return json.Marshal(map[string]any{
-		"spec": map[string]any{"ephemeralContainers": []corev1.EphemeralContainer{container}},
-	})
 }
 
 // PatchEphemeral sends the patch on the pod's `ephemeralcontainers`

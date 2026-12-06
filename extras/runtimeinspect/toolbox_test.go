@@ -32,7 +32,7 @@ func newToolboxHost(t *testing.T) *toolboxHost {
 	h := &toolboxHost{fakeHost: newHost(t, pod("shop", "billing-0", corev1.Container{Name: "app"})),
 		settings: map[string]string{SettingToolsImage: pinnedTools}}
 	h.tools = extension.ToolContainer{Name: "kt-tools-jvm-abcde", Image: pinnedTools, Target: "app",
-		User: 1000, Group: 1000, Until: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC),
+		User: 1000, Group: 1000, UserKnown: true, Until: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC),
 		Budget: extension.ToolBudgets[extension.ToolsJVM], Headroom: 400 << 20, HeadroomKnown: true, Stays: true}
 	return h
 }
@@ -57,6 +57,23 @@ func TestWithoutTheConfirmationWordTheRouteAsksOnlyForAPlan(t *testing.T) {
 	if !got.Planned || !got.Stays || got.BudgetMiB != 32 || got.HeadroomMiB == nil || *got.HeadroomMiB != 400 ||
 		got.Until != "2026-12-05T12:00:00Z" || got.Purpose != "jvm" {
 		t.Errorf("the plan reads %+v", got)
+	}
+}
+
+// A plan that could not know the user without running id says null, never
+// a uid of 0 that reads as root.
+func TestAPlanWithAnUnknownUserSaysNull(t *testing.T) {
+	h := newToolboxHost(t)
+	rec := post(t, h, toolboxPath+"?purpose=jvm", "")
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"user":1000`) ||
+		!strings.Contains(body, `"group":1000`) {
+		t.Errorf("a known user answered %d %s", rec.Code, body)
+	}
+	h.tools.Planned, h.tools.Name, h.tools.UserKnown, h.tools.User, h.tools.Group = true, "", false, 0, 0
+	rec = post(t, h, toolboxPath+"?purpose=jvm", "")
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, `"user":null`) ||
+		!strings.Contains(body, `"group":null`) {
+		t.Errorf("an unknown user answered %d %s", rec.Code, body)
 	}
 }
 

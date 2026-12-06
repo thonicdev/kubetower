@@ -276,26 +276,24 @@ func parseID(res extension.ExecResult) (int64, bool) {
 	return v, res.ExitCode == 0 && err == nil && v >= 0
 }
 
-// reusableTools is a tool container already running in the pod for the same
-// purpose, image and target, with exactly the security context this one would
-// have (the same user and group, the same capabilities, nothing privileged),
-// a life within MaxToolLife, and at least MinToolReuse of it left, and when
-// it stops; "" when there is none. A container of that name made by anyone
-// else, wider or longer, is never reused.
+// reusableTools is a tool container already running in the pod that is, to
+// the last field, the one this console would add for the query (its name and
+// its life aside), with a life within MaxToolLife and at least MinToolReuse
+// of it left, and when it stops; "" when there is none. Any difference - an
+// environment variable, a mount, a working directory, a context a webhook
+// changed - and it is not reused: another is added, under another name.
 func reusableTools(pod *corev1.Pod, q extension.ToolQuery, want *corev1.SecurityContext, now time.Time) (string, time.Time) {
 	prefix := terminal.ToolsContainerPrefix + string(q.Purpose) + "-"
 	for _, c := range pod.Spec.EphemeralContainers {
-		if !strings.HasPrefix(c.Name, prefix) || c.Image != q.Image || c.TargetContainerName != q.Target {
-			continue
-		}
-		if !sameToolsSecurity(c.SecurityContext, want) {
-			continue
-		}
-		if len(c.Command) != 2 || c.Command[0] != "sleep" || len(c.Args) != 0 || c.Stdin || c.TTY {
+		if !strings.HasPrefix(c.Name, prefix) || len(c.Command) != 2 {
 			continue
 		}
 		seconds, err := strconv.ParseInt(c.Command[1], 10, 64)
 		if err != nil || seconds < 1 || seconds > int64(extension.MaxToolLife/time.Second) {
+			continue
+		}
+		own := terminal.ToolsContainer(c.Name, q.Image, q.Target, time.Duration(seconds)*time.Second, want)
+		if !apiequality.Semantic.DeepEqual(c, own) {
 			continue
 		}
 		status := terminal.EphemeralStatus(pod, c.Name)
@@ -339,20 +337,4 @@ func (h host) podHeadroom(ctx context.Context, cluster string, pod *corev1.Pod) 
 		used += u.MemoryBytes
 	}
 	return limit - used, true
-}
-
-// sameToolsSecurity is whether a container's security context is exactly the
-// one a tool container is added with: semantically equal, a procMount left at
-// its default either way.
-func sameToolsSecurity(got, want *corev1.SecurityContext) bool {
-	if got == nil || want == nil {
-		return got == want
-	}
-	g, w := got.DeepCopy(), want.DeepCopy()
-	for _, sc := range []*corev1.SecurityContext{g, w} {
-		if sc.ProcMount != nil && *sc.ProcMount == corev1.DefaultProcMount {
-			sc.ProcMount = nil
-		}
-	}
-	return apiequality.Semantic.DeepEqual(g, w)
 }

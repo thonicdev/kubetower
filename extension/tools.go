@@ -103,7 +103,9 @@ type ToolContainer struct {
 	// Planned is an answer to ToolQuery.Plan: nothing was changed.
 	Planned bool
 	// User and Group are what it runs as: the target's own. UserKnown is
-	// false only in a plan, when they are not known without running `id`.
+	// false only in a plan, when they are not known without running `id`;
+	// such a plan does not look for a container to reuse, and announces a
+	// new one where the change might reuse one.
 	User      int64
 	Group     int64
 	UserKnown bool
@@ -135,25 +137,30 @@ func (c ToolContainer) Command(timeout time.Duration, argv ...string) []string {
 	out := []string{
 		"timeout", strconv.FormatInt(seconds, 10),
 		"nice", "-n", "19",
-		"sh", "-c", fmt.Sprintf(`ulimit -v %d && exec "$@"`, c.Budget.VirtualKiB), "sh",
+		"sh", "-c", fmt.Sprintf(toolScriptFormat, c.Budget.VirtualKiB), "sh",
 	}
 	return append(out, argv...)
 }
 
-// toolScript is the shell text Command passes, the only one Host.Exec runs in
-// a tool container.
-var toolScript = regexp.MustCompile(`^ulimit -v [0-9]+ && exec "\$@"$`)
+// toolScriptFormat is the shell text Command passes, the only one Host.Exec
+// runs in a tool container.
+const toolScriptFormat = `ulimit -v %d && exec "$@"`
 
-// IsToolCommand is whether argv is one Command made: Host.Exec runs nothing
-// else in a tool container, so a command there is always bounded.
-func IsToolCommand(argv []string) bool {
-	if len(argv) < 10 {
+// IsToolCommand is whether argv is one Command made for a container of that
+// purpose, its address space held to the purpose's budget: Host.Exec and
+// Host.ExecStream run nothing else in a tool container, so a command there is
+// always bounded. It binds the doors an extension is handed, not the
+// console's own terminal, where a person with pods/exec opens what their
+// role lets them.
+func IsToolCommand(purpose ToolPurpose, argv []string) bool {
+	budget, ok := ToolBudgets[purpose]
+	if !ok || len(argv) < 10 {
 		return false
 	}
 	seconds, err := strconv.ParseInt(argv[1], 10, 64)
-	return argv[0] == "timeout" && err == nil && seconds >= 1 && seconds <= int64(MaxExecTimeout/time.Second) &&
+	return argv[0] == "timeout" && err == nil && seconds >= 1 && seconds <= int64(MaxExecStreamTimeout/time.Second) &&
 		argv[2] == "nice" && argv[3] == "-n" && argv[4] == "19" && argv[5] == "sh" && argv[6] == "-c" &&
-		toolScript.MatchString(argv[7]) && argv[8] == "sh"
+		argv[7] == fmt.Sprintf(toolScriptFormat, budget.VirtualKiB) && argv[8] == "sh"
 }
 
 var digestPinned = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)

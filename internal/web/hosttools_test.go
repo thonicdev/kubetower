@@ -278,10 +278,8 @@ func TestARunningToolContainerIsReusedRatherThanAnotherAdded(t *testing.T) {
 // started ago, as change leaves it from what this console would add.
 func podWithTools(ago time.Duration, change func(*corev1.EphemeralContainer)) corev1.Pod {
 	pod := toolsPod()
-	c := corev1.EphemeralContainer{
-		EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "kt-tools-proc-old00", Image: toolsImage,
-			Command: []string{"sleep", "300"}, SecurityContext: terminal.ToolsSecurity(1000, 3000, nil)},
-		TargetContainerName: "app"}
+	c := terminal.ToolsContainer("kt-tools-proc-old00", toolsImage, "app", 300*time.Second,
+		terminal.ToolsSecurity(1000, 3000, nil))
 	if change != nil {
 		change(&c)
 	}
@@ -297,6 +295,28 @@ func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
 	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
 	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" {
 		t.Errorf("a container with 30 s left answered %+v, %v", got, err)
+	}
+}
+
+// The pod's spec as the API server hands it back, for a container this
+// console added: equal to what it would add, so it is reused.
+func TestTheAPIServersCopyOfAToolContainerIsReused(t *testing.T) {
+	stored := `{"command":["sleep","300"],"image":"` + toolsImage + `","imagePullPolicy":"IfNotPresent",
+		"name":"kt-tools-proc-old00","resources":{},"securityContext":{"allowPrivilegeEscalation":false,
+		"capabilities":{"drop":["ALL"]},"runAsGroup":3000,"runAsNonRoot":true,"runAsUser":1000,
+		"seccompProfile":{"type":"RuntimeDefault"}},"targetContainerName":"app",
+		"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File"}`
+	pod := podWithTools(10*time.Second, func(c *corev1.EphemeralContainer) {
+		*c = corev1.EphemeralContainer{}
+		if err := json.Unmarshal([]byte(stored), c); err != nil {
+			t.Fatal(err)
+		}
+	})
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if err != nil || !got.Reused || len(api.patched()) != 0 {
+		t.Errorf("answered %+v, %v after %d patches", got, err, len(api.patched()))
 	}
 }
 
@@ -331,6 +351,31 @@ func TestAToolContainerOtherThanThisConsolesIsNeverReused(t *testing.T) {
 		"sleeps 16 minutes": func(c *corev1.EphemeralContainer) { c.Command = []string{"sleep", "960"} },
 		"runs a shell":      func(c *corev1.EphemeralContainer) { c.Command = []string{"sh", "-c", "sleep 300"} },
 		"has a terminal":    func(c *corev1.EphemeralContainer) { c.Stdin, c.TTY = true, true },
+		"sleeps 0300":       func(c *corev1.EphemeralContainer) { c.Command = []string{"sleep", "0300"} },
+		"has args":          func(c *corev1.EphemeralContainer) { c.Args = []string{"x"} },
+		"an env entry":      func(c *corev1.EphemeralContainer) { c.Env = []corev1.EnvVar{{Name: "PATH", Value: "/w"}} },
+		"an LD_PRELOAD":     func(c *corev1.EphemeralContainer) { c.Env = []corev1.EnvVar{{Name: "LD_PRELOAD", Value: "/w/x.so"}} },
+		"an envFrom": func(c *corev1.EphemeralContainer) {
+			c.EnvFrom = []corev1.EnvFromSource{{ConfigMapRef: &corev1.ConfigMapEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "w"}}}}
+		},
+		"a volume mount": func(c *corev1.EphemeralContainer) {
+			c.VolumeMounts = []corev1.VolumeMount{{Name: "w", MountPath: "/w"}}
+		},
+		"a device": func(c *corev1.EphemeralContainer) {
+			c.VolumeDevices = []corev1.VolumeDevice{{Name: "w", DevicePath: "/dev/w"}}
+		},
+		"a working directory": func(c *corev1.EphemeralContainer) { c.WorkingDir = "/w" },
+		"another pull policy": func(c *corev1.EphemeralContainer) { c.ImagePullPolicy = corev1.PullAlways },
+		"a lifecycle hook": func(c *corev1.EphemeralContainer) {
+			c.Lifecycle = &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{Exec: &corev1.ExecAction{Command: []string{"x"}}}}
+		},
+		"another termination path": func(c *corev1.EphemeralContainer) { c.TerminationMessagePath = "/w/log" },
+		"stdin once":               func(c *corev1.EphemeralContainer) { c.StdinOnce = true },
+		"privileged false":         func(c *corev1.EphemeralContainer) { no := false; c.SecurityContext.Privileged = &no },
+		"read-only root": func(c *corev1.EphemeralContainer) {
+			c.SecurityContext.ReadOnlyRootFilesystem = &yes
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := &toolsAPI{pod: podWithTools(10*time.Second, change)}
@@ -444,6 +489,7 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 		wrapped(func(a []string) { a[1] = "99999" }),
 		wrapped(func(a []string) { a[4] = "0" }),
 		wrapped(func(a []string) { a[8] = "id" }),
+		wrapped(func(a []string) { a[7] = "ulimit -v 99999999 && exec \"$@\"" }),
 	} {
 		q.Command = argv
 		if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
@@ -454,6 +500,23 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
 		t.Errorf("a wrapped command answered %v", err)
 	}
+	// Another purpose's budget is not this container's.
+	jvm := extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsJVM]}
+	if q.Command = jvm.Command(10*time.Second, "ls"); jvm.Budget.VirtualKiB != c.Budget.VirtualKiB {
+		if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+			t.Errorf("the jvm budget in a proc container answered %v", err)
+		}
+	}
+	// A stream may run as long as ExecStream allows.
+	q.Command = c.Command(10*time.Minute, "ls")
+	if _, err := execQueryProblems(q, extension.MaxExecStreamTimeout); err != nil {
+		t.Errorf("a ten-minute stream answered %v", err)
+	}
+	q.Container = "kt-tools-nosuch-abcde"
+	if _, err := execQueryProblems(q, extension.MaxExecStreamTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+		t.Errorf("an unknown purpose answered %v", err)
+	}
+	q.Container = "kt-tools-proc-abcde"
 	q.Container, q.Command = "app", []string{"ls", "/proc"}
 	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
 		t.Errorf("the target answered %v", err)
