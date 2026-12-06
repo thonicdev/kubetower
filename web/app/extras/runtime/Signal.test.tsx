@@ -82,6 +82,8 @@ describe('the attach signal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Thread dump' }));
     const send = await screen.findByRole('button', { name: 'Send SIGQUIT' });
     expect(send.getAttribute('title')).toBe(SAID);
+    // Nothing was dumped yet.
+    expect(screen.queryByRole('button', { name: 'Dump again' })).toBeNull();
     expect(asked).toEqual([THREADS]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

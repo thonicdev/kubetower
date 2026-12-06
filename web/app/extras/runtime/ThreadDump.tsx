@@ -115,7 +115,7 @@ export function ThreadDumpSection({
             }
             onClick={() => void go()}
           >
-            {run.status === 'running' ? 'Dumping…' : run.status === 'idle' ? 'Thread dump' : 'Dump again'}
+            {run.status === 'running' ? 'Dumping…' : run.status === 'done' ? 'Dump again' : 'Thread dump'}
           </button>
         </div>
       </div>

@@ -72,7 +72,7 @@ export function HistogramSection({
           title={noJdk ? offTitle : `Runs jcmd GC.class_histogram in container ${container} (pods/exec, recorded in the audit log)`}
           onClick={() => setRun({ status: 'confirm' })}
         >
-          {run.status === 'idle' || run.status === 'confirm' ? 'Class histogram' : busy ? 'Counting…' : 'Count again'}
+          {run.status === 'idle' || run.status === 'confirm' || run.status === 'signal' ? 'Class histogram' : busy ? 'Counting…' : 'Count again'}
         </button>
         {run.status === 'confirm' ? (
           <span data-jvm-histogram-confirm="" className="flex flex-wrap items-center gap-2">
