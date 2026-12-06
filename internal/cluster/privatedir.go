@@ -45,23 +45,94 @@ func PerUserDir(runtimeName, tempName string) string {
 
 // PerUserCacheDir is this account's cache directory (os.UserCacheDir:
 // $XDG_CACHE_HOME or ~/.cache, ~/Library/Caches, %LocalAppData%) when it is an
-// absolute path to a directory that already exists, and "" otherwise.
+// absolute path to a directory that already exists and that no other account
+// can change (trustedCacheDir), and "" otherwise.
 //
 // **Only one that exists**: this names a place, it creates nothing. A
 // container whose HOME is not writable has none, and its caller then keeps
 // its temporary directory rather than failing on a path it cannot make. What
 // is created under it is a private directory of its own, read back like any
-// other (SecurePrivateDir); the cache directory itself is the account's,
-// as its home is.
+// other (SecurePrivateDir).
 func PerUserCacheDir() string {
 	dir, err := os.UserCacheDir()
+	// os.UserCacheDir refuses a relative $XDG_CACHE_HOME, but takes
+	// %LocalAppData% as it is written.
 	if err != nil || !filepath.IsAbs(dir) {
 		return ""
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	if trustedCacheDir(dir, os.Getuid()) != nil {
 		return ""
 	}
 	return dir
+}
+
+// trustedCacheDir checks that dir is a directory only uid can change, and that
+// no other account can move it: it is not a symbolic link, uid owns it, and
+// neither group nor others may write to it. Each directory above it, as written
+// and once links are resolved, belongs to uid or to root, and one that others
+// may write to carries the sticky bit, so only its owner (uid or root) can
+// rename what is in it.
+//
+// **Writing, not reading**: a cache directory is often 0755, and refusing it
+// would send most accounts back to the temporary directory. What is put under
+// it is a 0700 directory of its own, read back (checkPrivateDir), so nothing
+// in it can be read by another account.
+//
+// Windows checks only that it is a directory and not a link: %LocalAppData% is
+// per-account, and there is no owner or mode to read (checkPrivateDir).
+func trustedCacheDir(dir string, uid int) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s is a symbolic link", dir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	if err := ownedAndClosed(dir, info, uid, false); err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	for _, start := range []string{filepath.Clean(dir), resolved} {
+		for p := filepath.Dir(start); ; p = filepath.Dir(p) {
+			up, err := os.Stat(p)
+			if err != nil {
+				return err
+			}
+			if err := ownedAndClosed(p, up, uid, true); err != nil {
+				return err
+			}
+			if parent := filepath.Dir(p); parent == p {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// ownedAndClosed is trustedCacheDir's check of one directory: owned by uid, or
+// by root when above is set (a directory above the cache one), and writable by
+// group or others only when above is set and it carries the sticky bit.
+func ownedAndClosed(path string, info os.FileInfo, uid int, above bool) error {
+	owner, ok := fileOwner(info)
+	if !ok {
+		return fmt.Errorf("%s: its owner could not be read", path)
+	}
+	if owner != uid && (!above || owner != 0) {
+		return fmt.Errorf("%s is owned by user id %d, not by this account (%d)", path, owner, uid)
+	}
+	if info.Mode().Perm()&0o022 != 0 && (!above || info.Mode()&os.ModeSticky == 0) {
+		return fmt.Errorf("%s is mode %#o, so another account can rename what is in it", path, info.Mode().Perm())
+	}
+	return nil
 }
 
 // runtimeDir returns $XDG_RUNTIME_DIR when it can hold a private directory: an

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,8 @@ import (
 // awsHomeBase is the directory the per-context homes and the consoles' live
 // markers are created under: kubetower/aws in this account's cache directory
 // (PerUserCacheDir: ~/.cache, ~/Library/Caches, %LocalAppData%), the same on
-// every system. Where there is none, a private directory of this account's
+// every system, when no other account can change that directory or the
+// kubetower/ in it. Otherwise, a private directory of this account's
 // (PerUserDir): $XDG_RUNTIME_DIR/kubetower/aws when that is usable, otherwise
 // kubetower-aws-<uid> in os.TempDir. Either is read back before every use
 // (SecurePrivateDir): a base another account made, or could reach into, would
@@ -70,7 +72,15 @@ import (
 // restart costs one AssumeRole per context in use.
 func awsHomeBase() string {
 	if dir := PerUserCacheDir(); dir != "" {
-		return filepath.Join(dir, "kubetower", "aws")
+		// kubetower/ in between is read back too when it is there: one that is
+		// a link, another account's, or open to one could have aws/ renamed
+		// or swapped under it. When it is not there, SecurePrivateDir makes it
+		// 0700, and nobody else can make it first in a cache directory only
+		// this account can write to.
+		app := filepath.Join(dir, "kubetower")
+		if err := checkPrivateDir(app, os.Getuid()); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(app, "aws")
+		}
 	}
 	return PerUserDir(filepath.Join("kubetower", "aws"), "kubetower-aws")
 }
