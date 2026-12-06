@@ -543,15 +543,21 @@ describe('what is drawn for odd states', () => {
 });
 
 /**
- * Clicks what find returns once it is drawn. Read once, a target a slow render
- * has not drawn yet - or has just drawn again - is null, and fireEvent.click
- * refuses it ("please provide a DOM element"), which a loaded machine turns
- * into a test that fails now and then.
+ * Clicks what find returns once it is drawn and enabled. The banner's Restart
+ * now is drawn only once the settings, read again when the phase settles, say
+ * the install is by hand: a commit after the control the test waited on. Read
+ * once, it is still null there, and fireEvent.click refuses it ("please
+ * provide a DOM element"), which a loaded machine turns into a test that fails
+ * now and then.
  */
 async function clickWhenDrawn(find: () => Element | null | undefined): Promise<void> {
   const target = await waitFor(() => {
     const found = find();
     if (found === null || found === undefined) throw new Error('not drawn yet');
+    // A switch with a write in flight is aria-disabled and ignores the click.
+    const disabled =
+      (found instanceof HTMLButtonElement && found.disabled) || found.getAttribute('aria-disabled') === 'true';
+    if (disabled) throw new Error('not enabled yet');
     return found;
   });
   fireEvent.click(target);
@@ -653,8 +659,10 @@ describe('the install timeout, once the console answers', () => {
         expect(box()?.getAttribute('aria-checked')).toBe('true');
       });
       await clickWhenDrawn(box);
+      // Not the control's ready, which the first write already drew: the
+      // second write has landed, or a click during it would be ignored.
       await waitFor(() => {
-        expect(control()?.getAttribute('data-update-control')).toBe('ready');
+        expect(box()?.getAttribute('aria-checked')).toBe('false');
       });
       await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
