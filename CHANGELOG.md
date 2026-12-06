@@ -15,6 +15,13 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **A pod says how many ephemeral containers it holds.** The Containers
+  heading of a pod's Details reads `2 ephemeral` where its spec keeps any, and
+  its tooltip lists each one's name, image and state; Kubernetes cannot remove
+  them. The Runtime Inspector's documentation now lists every verb it asks per
+  language, the Pod Security level each tool container purpose passes, the
+  tool container's budget, and every code it refuses with, which a test holds
+  against the package.
 - **The JVM tab reaches a JVM with no JDK in its image, and never signals it
   unasked.** Before each attach, the JVM is read from `/proc`: an open attach
   socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent

@@ -51,11 +51,9 @@ var metricsPortNames = []string{"metrics", "http-metrics", "prometheus"}
 
 // The codes these routes add.
 const (
-	CodeNotPython          = "not_python"
-	CodeNoProcessReader    = "no_process_reader"
-	CodeProcessReadFailed  = "process_read_failed"
-	CodeMetricsUnreachable = "metrics_unreachable"
-	CodeMetricsFailed      = "metrics_failed"
+	CodeNotPython         = "not_python"
+	CodeNoProcessReader   = "no_process_reader"
+	CodeProcessReadFailed = "process_read_failed"
 )
 
 // Bounds, variables so that the tests can reach them.
