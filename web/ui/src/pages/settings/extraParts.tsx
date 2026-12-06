@@ -29,14 +29,13 @@ export function isText(setting: ExtensionInfo['settings'][number]): boolean {
 
 /**
  * Whether an extension's switch is drawn disabled, and the sentence under it.
- * Locked for a reason other than the person's own rights: the button is
- * drawn, disabled. Without `use` it is not offered at all. A row the person
- * may change carries no reason, nor does one whose reason is empty.
+ * A locked switch is drawn, disabled. A row the person may change carries no
+ * reason, nor does one whose reason is empty.
  */
 export function lockState(item: ExtensionInfo): { shownDisabled: boolean; reason: string | undefined } {
   const writable = item.writable;
   return {
-    shownDisabled: !writable && item.locked !== undefined && item.locked !== 'use',
+    shownDisabled: !writable && item.locked !== undefined,
     reason: writable || item.reason === undefined || item.reason === '' ? undefined : item.reason,
   };
 }
@@ -195,19 +194,32 @@ export function ExtraSwitch({
   );
 }
 
-/** On or Off for the picked cluster, as a badge. */
-export function StateBadge({ on, cluster }: { on: boolean; cluster: string }): ReactNode {
+/** On or Off, for every cluster, as a badge. */
+export function StateBadge({ on }: { on: boolean }): ReactNode {
   return (
     <span data-extra-state={on ? 'on' : 'off'}>
       {on ? (
-        <Pill tone="ok" title={`On for cluster ${cluster}`}>
+        <Pill tone="ok" title="On for every cluster">
           On
         </Pill>
       ) : (
-        <Pill neutral="muted" title={`Off for cluster ${cluster}`}>
+        <Pill neutral="muted" title="Off for every cluster">
           Off
         </Pill>
       )}
+    </span>
+  );
+}
+
+/** Unavailable on the picked cluster, its tooltip naming what is missing. */
+export function UnavailableBadge({ item, cluster }: { item: ExtensionInfo; cluster: string }): ReactNode {
+  const why = item.unavailable;
+  if (why === undefined) return null;
+  return (
+    <span data-extra-unavailable={why.code}>
+      <Pill tone="warn" title={`${cluster}: ${why.reason}`}>
+        Unavailable
+      </Pill>
     </span>
   );
 }

@@ -68,7 +68,7 @@ func TestAConsoleWideWriteNamesWhoMadeIt(t *testing.T) {
 		t.Fatalf("the switch answered %d: %s", rec.Code, rec.Body.String())
 	}
 	line := buf.String()
-	if !strings.Contains(line, `console write: extension "argocd" on "prod" set enabled=false`) ||
+	if !strings.Contains(line, `console write: extension "argocd" set enabled=false for every cluster (via "prod")`) ||
 		!strings.Contains(line, `who="alice@example.com" via=sso`) {
 		t.Errorf("the switch left no line naming who made it: %q", line)
 	}

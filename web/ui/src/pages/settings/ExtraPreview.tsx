@@ -6,7 +6,7 @@ import { Dialog } from '../../components/Dialog';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
 import { KeyLayer } from '../../keyboard/layers';
-import { AboutBadges, badgesOf, ExtraGlyph, StateBadge } from './extraParts';
+import { AboutBadges, badgesOf, ExtraGlyph, StateBadge, UnavailableBadge } from './extraParts';
 
 /**
  * About one extra, opened from its card in Settings → Extra: what it does,
@@ -43,7 +43,8 @@ export function ExtraPreview({
             <ExtraGlyph name={own?.icon} on={item.enabled} size="title" />
           </span>
           <span data-extra-preview-state="">
-            <StateBadge on={item.enabled} cluster={cluster} />
+            <StateBadge on={item.enabled} />
+            <UnavailableBadge item={item} cluster={cluster} />
           </span>
           <Pill neutral="muted" title={`Cluster ${cluster}`}>
             {cluster}

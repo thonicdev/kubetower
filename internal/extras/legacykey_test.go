@@ -41,14 +41,14 @@ func TestAStoredScheduledTickStillEnablesKubeCron(t *testing.T) {
 
 	s := New(dir, []string{"kubernetes-admin@kubernetes"}, nil)
 
-	if !s.EnabledOn("kubernetes-admin@kubernetes", Delta) {
+	if !s.Enabled(Delta) {
 		t.Error("a file holding the old \"golf\" key left Delta off. " +
 			"Every installation that had the page on would lose it at this upgrade, " +
 			"silently — see the legacy map in extras.go")
 	}
 	// The neighboring tick must be unaffected: an alias that folds one key must
 	// not disturb the others in the same file.
-	if !s.EnabledOn("kubernetes-admin@kubernetes", Alfa) {
+	if !s.Enabled(Alfa) {
 		t.Error("reading the old file lost the Alfa page tick beside it")
 	}
 }
@@ -66,7 +66,7 @@ func TestTheOldKeyIsNotWrittenBack(t *testing.T) {
 	s := New(dir, []string{alpha}, nil)
 	// Any save at all. Ticking something else is the cheapest one that does not
 	// change the fact under test.
-	if err := s.SetOn(alpha, Alfa, true); err != nil {
+	if err := s.Set(Alfa, true); err != nil {
 		t.Fatalf("SetOn: %v", err)
 	}
 
@@ -84,13 +84,13 @@ func TestTheOldKeyIsNotWrittenBack(t *testing.T) {
 
 	// And it still reads as on, which is the point of the whole exercise.
 	var doc struct {
-		On map[string]map[string]bool `json:"on"`
+		Extensions map[string]bool `json:"extensions"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("the file it wrote is not readable: %v", err)
 	}
-	if !doc.On[alpha][Delta] {
-		t.Errorf("Delta is not ticked in the written file: %v", doc.On[alpha])
+	if !doc.Extensions[Delta] {
+		t.Errorf("Delta is not on in the written file: %v", doc.Extensions)
 	}
 }
 
@@ -159,16 +159,16 @@ func TestAStoredRightsizingTickStillEnablesKubeAdjust(t *testing.T) {
 
 	s := New(dir, []string{"kubernetes-admin@kubernetes"}, nil)
 
-	if !s.EnabledOn("kubernetes-admin@kubernetes", Charlie) {
+	if !s.Enabled(Charlie) {
 		t.Error("a file holding the old \"hotel\" key left Charlie off. " +
 			"Every installation that had the page on would lose it at this upgrade, " +
 			"silently — see the legacy map in extras.go")
 	}
-	if !s.EnabledOn("kubernetes-admin@kubernetes", Delta) {
+	if !s.Enabled(Delta) {
 		t.Error("folding \"hotel\" lost the Delta tick beside it, so one alias " +
 			"is eating another")
 	}
-	if !s.EnabledOn("kubernetes-admin@kubernetes", Alfa) {
+	if !s.Enabled(Alfa) {
 		t.Error("reading the old file lost the Alfa page tick beside it")
 	}
 }
@@ -182,7 +182,7 @@ func TestTheOldRightsizingKeyIsNotWrittenBack(t *testing.T) {
 	}
 
 	s := New(dir, []string{alpha}, nil)
-	if err := s.SetOn(alpha, Alfa, true); err != nil {
+	if err := s.Set(Alfa, true); err != nil {
 		t.Fatalf("SetOn: %v", err)
 	}
 
@@ -196,13 +196,13 @@ func TestTheOldRightsizingKeyIsNotWrittenBack(t *testing.T) {
 	}
 
 	var doc struct {
-		On map[string]map[string]bool `json:"on"`
+		Extensions map[string]bool `json:"extensions"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("the file it wrote is not readable: %v", err)
 	}
-	if !doc.On[alpha][Charlie] {
-		t.Errorf("Charlie is not ticked in the written file: %v", doc.On[alpha])
+	if !doc.Extensions[Charlie] {
+		t.Errorf("Charlie is not on in the written file: %v", doc.Extensions)
 	}
 }
 

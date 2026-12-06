@@ -9,6 +9,7 @@ package argocd
 import (
 	"encoding/json"
 	"errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"net/http"
 	"regexp"
 	"strings"
@@ -43,6 +44,17 @@ func (Delivery) Summary() string {
 
 // Needs is drawn beside the switch. It names the CRDs rather than the product,
 // because they are what the page asks the cluster for.
+// Requires is Argo CD's applications or Flux's kustomizations or helm
+// releases: one of them served, or the Delivery Center has nothing to read on
+// that cluster (extension.Requirer).
+func (Delivery) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{
+		{Group: "argoproj.io", Resource: "applications"},
+		{Group: "kustomize.toolkit.fluxcd.io", Resource: "kustomizations"},
+		{Group: "helm.toolkit.fluxcd.io", Resource: "helmreleases"},
+	}}}
+}
+
 func (Delivery) Needs() string {
 	return "Argo CD, serving " + ApplicationKind + ", or Flux CD, serving " + KustomizationKind + " or " + HelmReleaseKind
 }

@@ -32,6 +32,18 @@ dialog draws it first, as a New extra line.
 
 ### Changed
 
+- **One switch per extra, for every cluster.** Settings › Extra turns an extra
+  on or off for every cluster at once, and a cluster added later sees it as it
+  is. An extra that cannot run on the picked cluster - what it reads is not
+  served there, or the person may not `use` it - carries an **Unavailable**
+  badge whose tooltip names what is missing; it is left out of that cluster's
+  menu and its page says so. Settings that name something of one cluster (a
+  URL, a collector, a Secret, a relay) stay per cluster, under the cluster's
+  name in the Edit window; the others are kept for every cluster. A state file
+  written per cluster is converted once at start-up: an extra on for any
+  cluster is on. In a cluster the chart's `extras` value is the switch, and
+  Settings draws it read-only.
+
 - **The Redis viewer shows each deployment's health and version on arrival.**
   Drawn as the Postgres (CNPG) page: a row of filter tiles (Degraded, Down,
   Redis, Valkey), then one tile per Redis or Valkey deployment with its health

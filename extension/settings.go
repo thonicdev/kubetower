@@ -1,8 +1,9 @@
 package extension
 
 // Configurable is an Extension that offers settings of its own: a few choices
-// the Settings page draws in the extension's tile, beside its on/off switch, and
-// the console keeps per cluster exactly as it keeps the switch.
+// the Settings page draws in the extension's tile, beside its on/off switch.
+// The console keeps each one either once for every cluster, as it keeps the
+// switch, or per cluster where Setting.PerCluster says so.
 //
 // **Optional, and that is why it is an interface of its own** rather than a
 // seventh method on Extension: an extension that offers nothing compiles
@@ -37,9 +38,8 @@ type Choice struct {
 // Setting is one choice an extension offers: a checkbox, or with Text a line of
 // text.
 type Setting struct {
-	// Key is stable within the extension and is stored per cluster under it, so
-	// it is not free to change: renaming one returns every saved choice to its
-	// default. Lower-case and hyphenated, as an extension key is, because it is
+	// Key is stable within the extension and is stored under it, so it is not
+	// free to change: renaming one returns every saved choice to its default. Lower-case and hyphenated, as an extension key is, because it is
 	// the last segment of the setting's write.
 	Key string
 	// Label is the checkbox's own words.
@@ -47,7 +47,7 @@ type Setting struct {
 	// Summary is one sentence saying what turning it off changes, drawn under
 	// the label. Optional.
 	Summary string
-	// Default is the value on a cluster where nobody has chosen. A checkbox's
+	// Default is the value where nobody has chosen. A checkbox's
 	// only: a text setting's default is empty, which the extension reads as
 	// "not set" and answers with its own (Placeholder says which).
 	Default bool
@@ -74,4 +74,10 @@ type Setting struct {
 	// why, before it is stored. Text settings only, optional; nil accepts any
 	// value of one line.
 	Check func(value string) error
+	// PerCluster keeps a value per cluster, edited under the tile's cluster
+	// picker: a setting that writes to the cluster or acts on its workloads,
+	// or an address or object that differs from one cluster to the next.
+	// Otherwise there is one value for every cluster, as there is one switch:
+	// an interface preference.
+	PerCluster bool
 }

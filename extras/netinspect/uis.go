@@ -33,6 +33,7 @@ const (
 func (NetInspect) Settings() []extension.Setting {
 	return []extension.Setting{{
 		Key:         SettingHubbleURL,
+		PerCluster:  true,
 		Label:       "Hubble UI URL",
 		Summary:     "Where Hubble UI is exposed. Set, the Hubble UI button opens this address instead of a tunnel.",
 		Text:        true,
@@ -40,6 +41,7 @@ func (NetInspect) Settings() []extension.Setting {
 		Check:       checkURL,
 	}, {
 		Key:         SettingWhiskerURL,
+		PerCluster:  true,
 		Label:       "Whisker URL",
 		Summary:     "Where Whisker is exposed. Set, the Whisker button opens this address instead of a tunnel.",
 		Text:        true,

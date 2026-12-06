@@ -108,6 +108,11 @@ func (CNPG) Summary() string {
 }
 
 // Needs names the operator and what the person must be able to read.
+// Requires is CloudNativePG's Cluster kind (extension.Requirer).
+func (CNPG) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{{Group: group, Resource: "clusters"}}}}
+}
+
 func (CNPG) Needs() string {
 	return "the CloudNativePG operator; the right to list its resources (postgresql.cnpg.io), which Kubernetes' view role does not grant"
 }

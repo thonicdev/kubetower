@@ -72,6 +72,13 @@ func (Consumer) Settings() []extension.Setting {
 
 var _ extension.Configurable = Consumer{}
 
+// Requires makes the consumer an extension.Requirer, from outside the core
+// module. It requires nothing, so it is available on every cluster it is on:
+// the contract is held to compiling from here.
+func (Consumer) Requires() []extension.Requirement { return nil }
+
+var _ extension.Requirer = Consumer{}
+
 // Suggest makes the consumer an extension.Suggester, from outside the core
 // module. It suggests nothing: the contract is held to compiling from here.
 func (Consumer) Suggest(*http.Request, extension.Host, string) (string, error) { return "", nil }

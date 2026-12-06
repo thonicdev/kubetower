@@ -40,8 +40,8 @@ your clusters, tell your colleagues. That is what it is for.
 ## One product, one license
 
 Some of the console's pages are **extras**: features many clusters have no use
-for, because each reads something only some clusters run. A new cluster starts
-with every extra switched off, and each one is switched on per cluster. That
+for, because each reads something only some clusters run. A new console starts
+with every extra switched off, and each one is switched on in Settings. That
 switch is a setting, not a license boundary. An extra is built from this
 repository like every other page, and it is under the same license.
 
