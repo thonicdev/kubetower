@@ -293,6 +293,10 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT ((g > 1 IN (g > 2, g > 3)) IN (g > 2, g > 3)) FROM public.big LIMIT 1"},
 		{"kt_app", "SELECT (g BETWEEN 1 AND 2) BETWEEN false AND true FROM public.big LIMIT 1"},
 		{"kt_app", "SELECT g FROM public.big WHERE g BETWEEN SYMMETRIC 2 AND 1"},
+		// A column named groups is no window frame; CASE counts as nesting.
+		{"kt_app", "SELECT groups BETWEEN SYMMETRIC 2 AND 1 FROM unnest(ARRAY[1]) AS groups"},
+		{"kt_app", "SELECT CASE WHEN groups > 0 THEN 1 END + groups BETWEEN 1 AND 2 FROM unnest(ARRAY[1]) AS groups"},
+		{"kt_app", "SELECT " + strings.Repeat("CASE WHEN true THEN ", 9) + "1" + strings.Repeat(" END", 9)},
 		// What multiplies a value by a factor its arguments choose.
 		{"kt_app", "SELECT replace('a', 'a', 'aa')"},
 		{"kt_app", "SELECT array_to_string(ARRAY['a', 'b'], 'xx')"},
@@ -376,6 +380,8 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"SELECT count(*) FROM public.v_open", `"2"`},
 		{"SELECT " + strings.Repeat("abs(", 7) + "1" + strings.Repeat(")", 7), `"command":"SELECT 1"`},
 		// An IN list and a BETWEEN on a column or a value.
+		{"SELECT count(g) OVER (ORDER BY g ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM public.big WHERE g < 3", `"command":"SELECT 2"`},
+		{"SELECT groups BETWEEN 1 AND 2 FROM unnest(ARRAY[1]) AS groups", `"command":"SELECT 1"`},
 		{"SELECT g FROM public.big WHERE g IN (1, 2, g - 100000) AND g::text NOT IN ('1') AND 3 IN (g, 3) AND g BETWEEN 1 AND 5", `"2"`},
 	} {
 		if code, body := run("kt_app", "ktguard", c.statement); code != http.StatusOK || !strings.Contains(body, c.want) {

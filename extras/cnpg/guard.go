@@ -575,9 +575,19 @@ func guardShape(toks []token) string {
 				break
 			}
 			return "WITH is not run here: write the query without it."
-		case t.kind == 'w' && t.text == "between" && !(prev.kind == 'w' && frameUnits[prev.text]):
+		case t.kind == 'w' && t.text == "case":
+			depth++
+			if depth > maxNesting {
+				return fmt.Sprintf("The statement nests more than %d levels of parentheses.", maxNesting)
+			}
+		case t.kind == 'w' && t.text == "end":
+			depth--
+		case t.kind == 'w' && t.text == "between":
 			if n := i + 1; n < len(toks) && toks[n].kind == 'w' && toks[n].text == "symmetric" {
 				return "BETWEEN SYMMETRIC is not run here: write the two bounds in order."
+			}
+			if prev.kind == 'w' && frameUnits[prev.text] && frameStart(toks, i-1) && frameBound(toks, i+1) {
+				break
 			}
 			if !plainLeft(toks, i) {
 				return "BETWEEN takes a column or a value on its left here."
@@ -600,6 +610,59 @@ func guardShape(toks []token) string {
 
 // frameUnits start a window frame, whose BETWEEN copies nothing.
 var frameUnits = setOf("rows", "range", "groups")
+
+// frameStart reports whether the ROWS, RANGE or GROUPS at r follows the end
+// of an operand, so Postgres can only read it as a frame's first word and
+// not as a column that ends a BETWEEN's left side.
+func frameStart(toks []token, r int) bool {
+	if toks[r].lit {
+		return true
+	}
+	if r == 0 {
+		return false
+	}
+	t := toks[r-1]
+	switch t.kind {
+	case 'q':
+		return true
+	case 'p':
+		return t.text == ")" || t.text == "]"
+	case 'w':
+		return !leftEnds[t.text] && !takesOperand[t.text]
+	}
+	return false
+}
+
+// takesOperand are words an operand may follow, besides leftEnds.
+var takesOperand = setOf("is", "like", "ilike", "similar", "to", "escape", "collate", "zone", "from",
+	"in", "between", "symmetric", "asymmetric", "array", "any", "some", "exists", "interval", "overlaps",
+	"using", "operator", "partition", "order", "as", "row", "rows", "range", "groups")
+
+// frameBound reports whether the tokens from i up to the AND at their own
+// level are a window frame's bound: CURRENT ROW, or something followed by
+// PRECEDING or FOLLOWING. Postgres reads no expression that ends so, so a
+// column named rows before a BETWEEN that is not a frame is still checked.
+func frameBound(toks []token, i int) bool {
+	depth, j := 0, i
+	for ; j < len(toks); j++ {
+		t := toks[j]
+		if t.kind == 'p' && (t.text == "(" || t.text == "[") {
+			depth++
+		} else if t.kind == 'p' && (t.text == ")" || t.text == "]") {
+			depth--
+		} else if depth == 0 && t.kind == 'w' && t.text == "and" {
+			break
+		}
+	}
+	if j >= len(toks) || j == i {
+		return false
+	}
+	last := toks[j-1]
+	if j-i == 2 && toks[i].kind == 'w' && toks[i].text == "current" && last.kind == 'w' && last.text == "row" {
+		return true
+	}
+	return last.kind == 'w' && (last.text == "preceding" || last.text == "following") && (j-i >= 2 || last.lit)
+}
 
 // plainLeft reports whether what stands left of the IN or BETWEEN at i
 // (after an optional NOT) is a column, a value, or a cast of one to a named

@@ -30,10 +30,10 @@ import (
 //     SET TRANSACTION) included.
 //   - **A flat query** (guard.go guardShape): no subquery in FROM and no
 //     WITH, which Postgres would copy into the query around them while
-//     planning, and at most 8 levels of nesting. A scalar, IN or EXISTS
-//     subquery runs. The left side of an IN list or a BETWEEN, which
-//     Postgres copies per item, is a column, a value or a cast of one; no
-//     BETWEEN SYMMETRIC.
+//     planning, and at most 8 levels of parentheses, brackets and CASE. A
+//     scalar, IN or EXISTS subquery runs. The left side of an IN list or a
+//     BETWEEN, which Postgres copies per item, is a column, a value or a
+//     cast of one, except in a window frame; no BETWEEN SYMMETRIC.
 //   - **Only the functions an allow-list holds** (guard.go), checked on the
 //     statement as Postgres reads it and on the plan Postgres makes of it,
 //     before it runs. PostgreSQL 16 or later.

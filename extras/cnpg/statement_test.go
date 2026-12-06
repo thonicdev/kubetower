@@ -508,6 +508,15 @@ func TestANameLongerThan63BytesIsCutAsPostgresCutsIt(t *testing.T) {
 }
 
 func TestAViewWhoseQueryTheTextCheckRefusesTaintsItAndTheViewsOnIt(t *testing.T) {
+	// Map order changes from run to run: repeat so that a single pass over
+	// the views, which taints v_far only when it comes after v_over, fails.
+	for range 64 {
+		taintViewsOnce(t)
+	}
+}
+
+func taintViewsOnce(t *testing.T) {
+	t.Helper()
 	r := reach{functions: map[string]bool{}, relations: map[string]bool{}}
 	taintViews(map[string]string{
 		"v_kill":  " SELECT t.a FROM public.t LIMIT ((pg_terminate_backend(42))::integer);",
@@ -519,11 +528,11 @@ func TestAViewWhoseQueryTheTextCheckRefusesTaintsItAndTheViewsOnIt(t *testing.T)
 	}, r)
 	for _, name := range []string{"v_kill", "v_frame", "v_over", "v_far", "v_bad"} {
 		if !r.relations[name] {
-			t.Errorf("%s: not tainted", name)
+			t.Fatalf("%s: not tainted", name)
 		}
 	}
 	if r.relations["v_open"] {
-		t.Error("v_open: tainted, its query is a plain read")
+		t.Fatal("v_open: tainted, its query is a plain read")
 	}
 }
 
@@ -621,6 +630,19 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		{"select x from public.t where f(x) not between 1 and 2", "BETWEEN takes"},
 		{"select x from public.t where x between symmetric 1 and 2", "BETWEEN SYMMETRIC"},
 		{"select x from public.t where x not between symmetric 1 and 2", "BETWEEN SYMMETRIC"},
+		// A column named rows, range or groups is no window frame.
+		{"select rows between symmetric 1 and 2 from unnest(array[1]) as rows", "BETWEEN SYMMETRIC"},
+		{"select x || rows between 1 and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		{"select case when x then 1 end || rows between 1 and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		{"select sum(x) over (order by a || rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
+		{"select x || rows between x || preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		{"select x from public.t where (x between a and b) || range between 1 and 2", "BETWEEN takes"},
+		{"select x from public.t where (x between a and b) at time zone rows between x || preceding and 2", "BETWEEN takes"},
+		{"select x from public.t where (x between a and b) collate rows between 1 preceding and 2", "BETWEEN takes"},
+		{"select x operator(pg_catalog.||) rows between 1 and 2 from unnest(array['a']) as rows", "BETWEEN takes"},
+		{"select sum(x) over (order by a operator(pg_catalog.+) rows between 1 and 2) from public.t", "BETWEEN takes"},
+		{"select " + strings.Repeat("case when true then ", 9) + "1" + strings.Repeat(" end", 9), "more than 8 levels"},
+		{"select (" + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8) + ")", "more than 8 levels"},
 	} {
 		toks, err := lex(c.statement)
 		if err != nil {
@@ -658,6 +680,14 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		"select x from public.t where x between asymmetric 1 and 2",
 		"select sum(x) over (order by x rows between 1 preceding and current row) from public.t",
 		"select sum(x) over (order by x range between unbounded preceding and current row) from public.t",
+		"select sum(x) over (partition by y order by x desc rows between current row and 2 following) from public.t",
+		"select sum(x) over (order by x nulls last groups between 1 preceding and current row) from public.t",
+		"select sum(x) over (order by x range between interval '1 day' preceding and current row) from public.t",
+		"select sum(x) over (order by f(x) rows between 1 preceding and current row) from public.t",
+		"select sum(x) over (order by \"x\" rows between unbounded preceding and unbounded following) from public.t",
+		"select sum(x) over w from public.t window w as (order by x rows between 1 preceding and 1 following)",
+		"select rows between 1 and 2 from unnest(array[1]) as rows",
+		"select " + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8),
 	} {
 		toks, err := lex(s)
 		if err != nil {
