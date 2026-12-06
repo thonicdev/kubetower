@@ -601,6 +601,74 @@ func TestOnlyAFlatQueryIsRun(t *testing.T) {
 	}
 }
 
+func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
+	for _, c := range []struct {
+		statement, want string
+	}{
+		{"select ((true in (a, b)) in (a, b)) from public.t", "IN (…) takes"},
+		{"select (x in (a, b)) in (a, b) from public.t", "IN (…) takes"},
+		{"select x from public.t where f(x) in (a, b)", "IN (…) takes"},
+		{"select x from public.t where x || y in (a, b)", "IN (…) takes"},
+		{"select x from public.t where x + 1 not in (a, b)", "IN (…) takes"},
+		{"select x from public.t where (x)::text in (a, b)", "IN (…) takes"},
+		{"select x from public.t where (x, y) in ((1, 2), (3, 4))", "IN (…) takes"},
+		{"select x from public.t where a[1] in (a, b)", "IN (…) takes"},
+		{"select x from public.t where - x in (a, b)", "IN (…) takes"},
+		{"select x from public.t where 'a' || x in (a, b)", "IN (…) takes"},
+		{"select x from public.t where f(y) 'a' in (a, b)", "IN (…) takes"},
+		{"select x from public.t where 'a' x in (a, b)", "IN (…) takes"},
+		{"select x from public.t where (x between a and b) between a and b", "BETWEEN takes"},
+		{"select x from public.t where f(x) not between 1 and 2", "BETWEEN takes"},
+		{"select x from public.t where x between symmetric 1 and 2", "BETWEEN SYMMETRIC"},
+		{"select x from public.t where x not between symmetric 1 and 2", "BETWEEN SYMMETRIC"},
+	} {
+		toks, err := lex(c.statement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg := guardShape(toks); !strings.Contains(msg, c.want) {
+			t.Errorf("%q: refused as %q, want %q", c.statement, msg, c.want)
+		}
+		if msg := checkStatement(c.statement); msg == "" {
+			t.Errorf("%q: checkStatement let it through", c.statement)
+		}
+	}
+	for _, s := range []string{
+		"select x from public.t where x in (1, 2, y)",
+		"select x from public.t where t.x not in (a, b) and y = 1",
+		"select x from public.t where public.t.x in (a, b)",
+		"select x from public.t where \"X\" in (a, b)",
+		"select x from public.t where 'a' in (x, y)",
+		"select x from public.t where 3 in (x, y) or 4.5e1 in (x, y)",
+		"select x from public.t where $1 in (x, y)",
+		"select x from public.t where date '2026-01-01' in (x, y)",
+		"select x from public.t where x::text in ('a', 'b')",
+		"select x from public.t where x::pg_catalog.int8 in (1, 2)",
+		"select x from public.t where '1'::int in (x, y)",
+		"select x = y in (a, b) from public.t",
+		"select x, y in (a, b), z from public.t",
+		"select case when x in (1, 2) then 1 else 0 end from public.t",
+		"select f(x in (1, 2)) from public.t",
+		"select position('a' in x) from public.t",
+		"select position(f(x) in y) from public.t",
+		"select x from public.t where x in (select y from public.u)",
+		"select x from public.t where (x + 1) in (select y from public.u)",
+		"select x from public.t where x between 1 and y + 2",
+		"select x from public.t where x not between f(y) and 2",
+		"select x from public.t where x between asymmetric 1 and 2",
+		"select sum(x) over (order by x rows between 1 preceding and current row) from public.t",
+		"select sum(x) over (order by x range between unbounded preceding and current row) from public.t",
+	} {
+		toks, err := lex(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg := guardShape(toks); msg != "" {
+			t.Errorf("%q: refused as %q", s, msg)
+		}
+	}
+}
+
 func TestAFunctionThatMultipliesAValueIsRefused(t *testing.T) {
 	for _, fn := range []string{"replace", "array_replace", "array_to_string", "concat_ws", "encode", "quote_ident",
 		"quote_literal", "quote_nullable", "to_json", "to_jsonb", "json_build_object", "jsonb_build_object",

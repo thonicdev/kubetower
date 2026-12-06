@@ -145,6 +145,7 @@ type token struct {
 	kind  byte // 'w' word, 'q' quoted name, 'o' operator, 'p' punctuation
 	text  string
 	space bool // whitespace or a comment came before it
+	lit   bool // a string, a number or a parameter came right before it
 }
 
 // lex reads s as Postgres' scanner does, enough to find every name and
@@ -152,10 +153,10 @@ type token struct {
 // unterminated string, quoted name or comment.
 func lex(s string) ([]token, error) {
 	var out []token
-	space := false
+	space, lit := false, false
 	push := func(kind byte, text string) {
-		out = append(out, token{kind: kind, text: text, space: space})
-		space = false
+		out = append(out, token{kind: kind, text: text, space: space, lit: lit})
+		space, lit = false, false
 	}
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -192,21 +193,21 @@ func lex(s string) ([]token, error) {
 				return nil, err
 			}
 			i = j
-			space = true
+			space, lit = true, true
 		case (c == 'e' || c == 'E') && i+1 < len(s) && s[i+1] == '\'':
 			j, err := endOfString(s, i+2, true)
 			if err != nil {
 				return nil, err
 			}
 			i = j
-			space = true
+			space, lit = true, true
 		case (c == 'b' || c == 'B' || c == 'x' || c == 'X' || c == 'n' || c == 'N') && i+1 < len(s) && s[i+1] == '\'':
 			j, err := endOfString(s, i+2, false)
 			if err != nil {
 				return nil, err
 			}
 			i = j
-			space = true
+			space, lit = true, true
 		case (c == 'u' || c == 'U') && i+1 < len(s) && s[i+1] == '&':
 			return nil, fmt.Errorf("a U& string or name is not run here")
 		case c == '"':
@@ -236,7 +237,7 @@ func lex(s string) ([]token, error) {
 				j++
 			}
 			if j > i+1 {
-				i, space = j, true
+				i, space, lit = j, true, true
 				break
 			}
 			for j < len(s) && isWordByte(s[j]) {
@@ -250,14 +251,14 @@ func lex(s string) ([]token, error) {
 			if end < 0 {
 				return nil, fmt.Errorf("a dollar-quoted string is not closed")
 			}
-			i, space = j+1+end+len(tag), true
+			i, space, lit = j+1+end+len(tag), true, true
 		case c >= '0' && c <= '9' || c == '.' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
 			j := i
 			for j < len(s) && (isWordByte(s[j]) || s[j] == '.' ||
 				(s[j] == '+' || s[j] == '-') && j > i && (s[j-1] == 'e' || s[j-1] == 'E')) {
 				j++
 			}
-			i, space = j, true
+			i, space, lit = j, true, true
 		case isWordStart(s, i):
 			// It goes on with the same bytes, a digit or a dollar sign.
 			j := i
@@ -529,6 +530,11 @@ const maxNesting = 8
 // scalar, IN or EXISTS subquery, which Postgres runs apart, is. Nesting is
 // held to 8 levels, so an expression that doubles a value at each level, a
 // row or an array written out as text, stays within 2^8 of the statement.
+// Postgres also copies the left side of an IN list once per item, and of a
+// BETWEEN twice, while it reads the statement: nested, k items on n levels
+// are k^n copies. So that left side is a column, a value or a cast of one,
+// which holds no IN or BETWEEN, and BETWEEN SYMMETRIC, which copies its
+// bounds as well, is not run.
 // A view's query is the owner's own, and is not held to this.
 func guardShape(toks []token) string {
 	type level struct{ from bool }
@@ -569,6 +575,20 @@ func guardShape(toks []token) string {
 				break
 			}
 			return "WITH is not run here: write the query without it."
+		case t.kind == 'w' && t.text == "between" && !(prev.kind == 'w' && frameUnits[prev.text]):
+			if n := i + 1; n < len(toks) && toks[n].kind == 'w' && toks[n].text == "symmetric" {
+				return "BETWEEN SYMMETRIC is not run here: write the two bounds in order."
+			}
+			if !plainLeft(toks, i) {
+				return "BETWEEN takes a column or a value on its left here."
+			}
+		case t.kind == 'w' && t.text == "in" && i+1 < len(toks) && toks[i+1].kind == 'p' && toks[i+1].text == "(":
+			if n := i + 2; n < len(toks) && toks[n].kind == 'w' && (toks[n].text == "select" || toks[n].text == "values" || toks[n].text == "table") {
+				break
+			}
+			if !plainLeft(toks, i) {
+				return "IN (…) takes a column or a value on its left here."
+			}
 		case t.kind == 'w' && t.text == "from":
 			top.from = true
 		case t.kind == 'w' && fromEnds[t.text]:
@@ -577,6 +597,76 @@ func guardShape(toks []token) string {
 	}
 	return ""
 }
+
+// frameUnits start a window frame, whose BETWEEN copies nothing.
+var frameUnits = setOf("rows", "range", "groups")
+
+// plainLeft reports whether what stands left of the IN or BETWEEN at i
+// (after an optional NOT) is a column, a value, or a cast of one to a named
+// type, preceded by a token that ends nothing it could belong to: so the
+// left side Postgres copies holds no parenthesis, call or operator.
+func plainLeft(toks []token, i int) bool {
+	isName := func(k int) bool { return k >= 0 && (toks[k].kind == 'w' || toks[k].kind == 'q') }
+	isP := func(k int, text string) bool { return k >= 0 && toks[k].kind == 'p' && toks[k].text == text }
+	j := i // toks[j] is the token right after the left side
+	if j > 0 && !toks[j].lit && toks[j-1].kind == 'w' && toks[j-1].text == "not" {
+		j--
+	}
+	// Casts: `::type` or `::schema.type`, any number of them.
+	for !toks[j].lit {
+		k := j - 1
+		if !isName(k) || toks[k].lit {
+			break
+		}
+		if isP(k-1, ".") && !toks[k-1].lit && isName(k-2) && !toks[k-2].lit {
+			k -= 2
+		}
+		if !isP(k-1, "::") {
+			break
+		}
+		j = k - 1
+	}
+	if toks[j].lit {
+		// A value; a single word before it is its type (`date '…'`).
+		b := j - 1
+		if b >= 0 && toks[b].kind == 'w' && !toks[b].lit && !leftEnds[toks[b].text] {
+			b--
+		}
+		return endsLeft(toks, b)
+	}
+	k := j - 1
+	if !isName(k) {
+		return false
+	}
+	for !toks[k].lit && isP(k-1, ".") && !toks[k-1].lit && isName(k-2) {
+		k -= 2
+	}
+	return !toks[k].lit && endsLeft(toks, k-1)
+}
+
+// endsLeft reports whether the token at b, before a left side, leaves that
+// side alone: the start, an opening, a comma, a comparison (which binds
+// looser than IN and BETWEEN) or a keyword that starts an expression.
+func endsLeft(toks []token, b int) bool {
+	if b < 0 {
+		return true
+	}
+	t := toks[b]
+	switch t.kind {
+	case 'p':
+		return t.text == "(" || t.text == "," || t.text == "["
+	case 'o':
+		return comparisonOps[t.text]
+	case 'w':
+		return leftEnds[t.text]
+	}
+	return false
+}
+
+var comparisonOps = setOf("=", "<", ">", "<=", ">=", "<>", "!=")
+
+var leftEnds = setOf("select", "where", "and", "or", "not", "when", "then", "else", "on",
+	"having", "case", "distinct", "all", "by")
 
 // fromEnds are the words that end a FROM list at their own level.
 var fromEnds = setOf("where", "group", "having", "window", "order", "limit", "offset", "fetch",

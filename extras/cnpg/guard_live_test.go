@@ -288,6 +288,11 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT * FROM public.big a, LATERAL (SELECT a.g) s"},
 		{"kt_app", "WITH a AS (SELECT 1) SELECT * FROM a"},
 		{"kt_app", "SELECT " + strings.Repeat("abs(", 9) + "1" + strings.Repeat(")", 9)},
+		// The left side of an IN list or a BETWEEN is copied per item: k^n
+		// when nested. Small, and refused before Postgres reads it.
+		{"kt_app", "SELECT ((g > 1 IN (g > 2, g > 3)) IN (g > 2, g > 3)) FROM public.big LIMIT 1"},
+		{"kt_app", "SELECT (g BETWEEN 1 AND 2) BETWEEN false AND true FROM public.big LIMIT 1"},
+		{"kt_app", "SELECT g FROM public.big WHERE g BETWEEN SYMMETRIC 2 AND 1"},
 		// What multiplies a value by a factor its arguments choose.
 		{"kt_app", "SELECT replace('a', 'a', 'aa')"},
 		{"kt_app", "SELECT array_to_string(ARRAY['a', 'b'], 'xx')"},
@@ -370,6 +375,8 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"SELECT (SELECT count(*) FROM public.big) AS n UNION ALL SELECT g FROM public.big WHERE g IN (SELECT 1) AND EXISTS (SELECT 1 FROM public.big b WHERE b.g = 2)", `"command":"SELECT 2"`},
 		{"SELECT count(*) FROM public.v_open", `"2"`},
 		{"SELECT " + strings.Repeat("abs(", 7) + "1" + strings.Repeat(")", 7), `"command":"SELECT 1"`},
+		// An IN list and a BETWEEN on a column or a value.
+		{"SELECT g FROM public.big WHERE g IN (1, 2, g - 100000) AND g::text NOT IN ('1') AND 3 IN (g, 3) AND g BETWEEN 1 AND 5", `"2"`},
 	} {
 		if code, body := run("kt_app", "ktguard", c.statement); code != http.StatusOK || !strings.Contains(body, c.want) {
 			t.Errorf("%q: answered %d %.300s", c.statement, code, body)
