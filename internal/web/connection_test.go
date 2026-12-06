@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,6 +175,55 @@ func TestARemoveDuringAReconnectKeepsItsMark(t *testing.T) {
 			}
 			if !server.bars.Arrangement(server.clusters.Contexts()).IsHidden("prod") {
 				t.Fatal("the removed cluster is on the rail")
+			}
+		})
+	}
+}
+
+// A Remove from another tab that lands while a Reconnect or a Connect runs
+// leaves the cluster disconnected: the act does not connect again a cluster
+// that is now hidden and marked removed. The Remove is its mark, written where
+// TestARemoveDuringAReconnectKeepsItsMark writes it; its own Disconnect would
+// find the cluster already disconnected.
+func TestARemoveDuringAReconnectLeavesItDisconnected(t *testing.T) {
+	for _, act := range []api.ConnectionAct{api.ActReconnect, api.ActConnect} {
+		t.Run(string(act), func(t *testing.T) {
+			server := navFixture(t, "prod")
+			server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+			prefs := apiPrefs{server}
+			if act == api.ActConnect {
+				if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActDisconnect); fail != nil {
+					t.Fatalf("disconnect failed: %+v", fail.Reason)
+				}
+			}
+
+			var once sync.Once
+			var disconnects atomic.Int32
+			server.clusters.OnDisconnect(func(string) {
+				disconnects.Add(1)
+				once.Do(func() {
+					removed := make(chan error, 1)
+					go func() { removed <- prefs.SetRailHidden("prod", true, true) }()
+					if err := <-removed; err != nil {
+						t.Error(err)
+					}
+				})
+			})
+
+			entry, fail := (apiClusters{server}).Connection(context.Background(), "prod", act)
+			if fail != nil {
+				t.Fatalf("%s failed: %+v", act, fail.Reason)
+			}
+			if !server.clusters.Disconnected("prod") {
+				t.Fatalf("a cluster removed during the %s is connected", act)
+			}
+			disconnectedEntry(t, entry)
+			// In a Reconnect the Remove lands at its Disconnect, so its mark is
+			// there before the Connect is due, and stops it: nothing is
+			// connected only to be disconnected again. In a Connect it lands
+			// during the Connect, and the check after it disconnects.
+			if got := disconnects.Load(); act == api.ActReconnect && got != 1 {
+				t.Errorf("%d disconnects during the reconnect, want 1: the cluster was connected after the Remove", got)
 			}
 		})
 	}

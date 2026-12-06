@@ -168,6 +168,11 @@ type toolWindowEntry struct {
 	// closeTunnel is the page saying the forward was opened for this window:
 	// closing the window then closes it, unless another window shows it.
 	closeTunnel bool
+	// opening is a console page's slot between being taken and its window
+	// being asked for, while its sign-in code is minted. sweep leaves it be:
+	// forgotten there, the window the platform draws next would be one
+	// nothing tracks (OpenConsolePage).
+	opening bool
 }
 
 // toolWindows is the desktop's tool windows: web.ToolWindows for the API, and
@@ -339,6 +344,9 @@ func (t *toolWindows) sweep() int {
 	var gone []int
 	var tunnels []string
 	for n, entry := range t.open {
+		if entry.opening {
+			continue
+		}
 		if (entry.forward == "" || live[entry.forward]) && (t.known == nil || t.known(entry.cluster)) {
 			continue
 		}
@@ -370,6 +378,20 @@ func (t *toolWindows) watch(done <-chan struct{}, every time.Duration) {
 			t.sweep()
 		}
 	}
+}
+
+// newWindowHandOut decides a page's request for a new window, which never
+// draws one: whether its address goes to the browser. A tool's goes, under
+// the hand-out budget. A console page window's goes only where a navigation
+// would be handed out, another origin's http or https address: the console's
+// own origin is refused, as it is for a navigation, since the browser is not
+// where a console page opens from its window.
+func newWindowHandOut(origin string, page *consolePageAt, target string) bool {
+	if page == nil {
+		return true
+	}
+	_, handOut := consolePageNavigation(origin, page, target)
+	return handOut
 }
 
 // nativeToolWindows reports whether this platform's native window can draw a

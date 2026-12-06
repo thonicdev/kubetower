@@ -201,6 +201,29 @@ func TestAFieldIsCutAtItsBound(t *testing.T) {
 	}
 }
 
+// A cut that falls inside a multi-byte rune steps back to the rune's start, so
+// the record holds valid UTF-8 rather than a stray lead byte. The bound is
+// placed in the middle of a 3-byte rune ("€" over bytes 252 to 254, the name's
+// bound being 253), and the bytes written are read before any decoding:
+// encoding/json writes a broken byte as U+FFFD, so a decoded value is valid
+// UTF-8 whether the cut was rune-safe or not.
+func TestACutInsideARuneStepsBackToItsStart(t *testing.T) {
+	var out bytes.Buffer
+	r := deletion(alice())
+	r.Name = strings.Repeat("a", 252) + "€" + strings.Repeat("b", 10)
+	_, _ = audit.New(&out).Begin(r)
+
+	raw := out.Bytes()
+	if !utf8.Valid(raw) || bytes.ContainsRune(raw, utf8.RuneError) || bytes.Contains(raw, []byte(`\ufffd`)) {
+		t.Fatalf("the record holds a broken rune: %s", raw)
+	}
+	got := lines(t, out.String())
+	// 13 bytes dropped: the whole "€" and the ten after it.
+	if want := strings.Repeat("a", 252) + "…[+13 bytes]"; got[0]["name"] != want {
+		t.Errorf("name = %q, want %q", got[0]["name"], want)
+	}
+}
+
 // The fields an extension or a person names beyond the resource - a refused
 // tunnel's Service (Target), a debug container's name and image, a change -
 // are cut at their bounds too.
