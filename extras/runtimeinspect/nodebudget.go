@@ -24,9 +24,18 @@ import (
 //     its session closes, an event until it is handled, and the profile's
 //     bytes while they wait between the socket and the response. It counts
 //     wire bytes, not memory: a held answer is also decoded, and written out.
+//   - One session holds at most nodePersonShare of it: an answer stays
+//     counted while it is written, so a few slow-reading downloads of one
+//     session would otherwise take the whole budget and refuse everybody
+//     else. The share is half the budget, and no less than cdpReadLimit, so
+//     one message held whole always fits in it. The session is told apart as
+//     for the extras' held reads (extension.Person, the hash of the session
+//     cookie), so one person signed in twice holds two shares; requests with
+//     no session share one share.
 //
 // A message over its cap is refused as too large, one that would take the
-// process past its budget as busy, each with its own code.
+// process past its budget as busy, and one that would take its session past
+// its share as over share, each with its own code.
 
 var (
 	// cdpReadLimit bounds one message held whole. A variable for the tests,
@@ -36,41 +45,63 @@ var (
 	nodeProfileLimit int64 = 256 << 20
 	// nodeBudget bounds the wire bytes of the inspector messages the process
 	// holds at once; the memory they take decoded is a multiple of it.
-	nodeBudget = &byteBudget{free: 128 << 20}
+	nodeBudget = &byteBudget{free: 128 << 20, share: nodePersonShare}
 )
+
+// nodePersonShare is what one person may hold of nodeBudget: half of it, and
+// at least cdpReadLimit.
+const nodePersonShare int64 = 64 << 20
 
 // The codes of a message the console would not hold.
 const (
 	CodeInspectorTooLarge = "inspector_too_large"
 	CodeInspectorBusy     = "inspector_busy"
+	CodeInspectorShare    = "inspector_share"
 )
 
-// errNodeBudget is a read that would take the process past nodeBudget.
-var errNodeBudget = errors.New("the console already holds as much from Node.js inspectors as it allows")
+// errNodeBudget is a read that would take the process past nodeBudget;
+// errNodeShare, its session past its share of it.
+var (
+	errNodeBudget = errors.New("the console already holds as much from Node.js inspectors as it allows")
+	errNodeShare  = errors.New("this session already holds its share of what the console takes from Node.js inspectors")
+)
 
-// byteBudget is a count of bytes shared by every session. Safe for
-// concurrent use.
+// byteBudget is a count of bytes shared by every session, of which one person
+// holds at most share (none when 0). Safe for concurrent use.
 type byteBudget struct {
-	mu   sync.Mutex
-	free int64
+	mu    sync.Mutex
+	free  int64
+	share int64
+	held  map[string]int64 // by person, only while they hold some
 }
 
-func (b *byteBudget) take(n int64) bool {
+// take counts n bytes for person, or says which bound refused them.
+func (b *byteBudget) take(person string, n int64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.share > 0 && b.held[person]+n > b.share {
+		return errNodeShare
+	}
 	if n > b.free {
-		return false
+		return errNodeBudget
 	}
 	b.free -= n
-	return true
+	if b.held == nil {
+		b.held = map[string]int64{}
+	}
+	b.held[person] += n
+	return nil
 }
 
-func (b *byteBudget) give(n int64) {
+func (b *byteBudget) give(person string, n int64) {
 	if n <= 0 {
 		return
 	}
 	b.mu.Lock()
 	b.free += n
+	if b.held[person] -= n; b.held[person] <= 0 {
+		delete(b.held, person)
+	}
 	b.mu.Unlock()
 }
 
@@ -83,18 +114,19 @@ func (b *byteBudget) available() int64 {
 
 // counted reads r, taking from budget every byte it hands on; taken is how
 // many it holds. A read that the budget cannot cover fails with
-// errNodeBudget.
+// errNodeBudget or errNodeShare.
 type counted struct {
 	r      io.Reader
 	budget *byteBudget
+	person string
 	taken  int64
 }
 
 func (c *counted) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	if n > 0 {
-		if !c.budget.take(int64(n)) {
-			return 0, errNodeBudget
+		if err := c.budget.take(c.person, int64(n)); err != nil {
+			return 0, err
 		}
 		c.taken += int64(n)
 	}
@@ -103,7 +135,7 @@ func (c *counted) Read(p []byte) (int, error) {
 
 // release gives back everything taken.
 func (c *counted) release() {
-	c.budget.give(c.taken)
+	c.budget.give(c.person, c.taken)
 	c.taken = 0
 }
 
@@ -115,7 +147,7 @@ func (c *cdp) readHeld(m *cdpMessage) (*counted, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := &counted{r: r, budget: nodeBudget}
+	in := &counted{r: r, budget: nodeBudget, person: c.person}
 	if err := json.NewDecoder(in).Decode(m); err != nil {
 		in.release()
 		return nil, err
@@ -124,7 +156,8 @@ func (c *cdp) readHeld(m *cdpMessage) (*counted, error) {
 }
 
 // messageRefused answers a message the console would not hold - over limit,
-// or past the process's budget - and says whether err was one of the two.
+// past the process's budget, or past its session's share - and says whether
+// err was one of those.
 func messageRefused(w http.ResponseWriter, what string, limit int64, err error) bool {
 	switch {
 	case errors.Is(err, websocket.ErrReadLimit):
@@ -134,6 +167,10 @@ func messageRefused(w http.ResponseWriter, what string, limit int64, err error) 
 	case errors.Is(err, errNodeBudget):
 		writeProblem(w, http.StatusServiceUnavailable, CodeInspectorBusy,
 			"The console already holds as much from Node.js inspectors as it allows; try again once a read ends.", err)
+		return true
+	case errors.Is(err, errNodeShare):
+		writeProblem(w, http.StatusServiceUnavailable, CodeInspectorShare,
+			"This session already holds its share of what the console takes from Node.js inspectors; try again once one of its reads ends.", err)
 		return true
 	}
 	return false
@@ -155,6 +192,7 @@ func sizeText(n int64) string {
 type sliding struct {
 	r        io.Reader
 	budget   *byteBudget
+	person   string
 	read     int64
 	released int64
 }
@@ -162,8 +200,8 @@ type sliding struct {
 func (s *sliding) Read(p []byte) (int, error) {
 	n, err := s.r.Read(p)
 	if n > 0 {
-		if !s.budget.take(int64(n)) {
-			return 0, errNodeBudget
+		if err := s.budget.take(s.person, int64(n)); err != nil {
+			return 0, err
 		}
 		s.read += int64(n)
 	}
@@ -175,13 +213,13 @@ func (s *sliding) settle(offset int64) {
 	if offset > s.read {
 		offset = s.read
 	}
-	s.budget.give(offset - s.released)
+	s.budget.give(s.person, offset-s.released)
 	if offset > s.released {
 		s.released = offset
 	}
 }
 
-func (s *sliding) close() { s.budget.give(s.read - s.released); s.released = s.read }
+func (s *sliding) close() { s.budget.give(s.person, s.read-s.released); s.released = s.read }
 
 // errNotItsAnswer is a streamed field that came under another id.
 var errNotItsAnswer = errors.New("the inspector answered another command")
@@ -199,7 +237,7 @@ func streamed(field string, open func() io.Writer, written *int64) answerReader 
 			if err != nil {
 				return nil, err
 			}
-			in := &sliding{r: r, budget: nodeBudget}
+			in := &sliding{r: r, budget: nodeBudget, person: c.person}
 			got, answered, err := streamMessage(in, id, field, open)
 			in.close()
 			*written += got

@@ -45,6 +45,10 @@ type SnapshotSection struct {
 	// in a namespace, and when it could not be read.
 	Contents int             `json:"contents"`
 	Classes  []SnapshotClass `json:"classes"`
+	// failed says the classes or the contents list failed this time, rather
+	// than being refused: only marked incomplete, the section is still read,
+	// and the reading is not held (reading.settled).
+	failed bool
 }
 
 // snapshots reads the snapshot kinds and puts each claim's last snapshot on
@@ -107,9 +111,22 @@ func snapshots(r *http.Request, h extension.Host, cluster, ns string, claims []C
 		}
 	}
 
-	if crd, err := lookup(ClassesKind); err == nil {
+	// A kind looked up and not found is an answer; one whose lookup failed is
+	// not, and is not held either.
+	lookupFailed := func(what string, err error) {
+		sec := sectionOf(err)
+		incomplete(what, sec.Message)
+		s.failed = s.failed || sec.State == StateFailed
+	}
+	if crd, err := lookup(ClassesKind); err != nil {
+		if !absent(err) {
+			lookupFailed("Snapshot classes", err)
+		}
+	} else {
 		if page, err := h.List(r, cluster, extension.ListQuery{GVR: crd.GVR(), Limit: listLimit}); err != nil {
-			incomplete("Snapshot classes", sectionOf(err).Message)
+			sec := sectionOf(err)
+			incomplete("Snapshot classes", sec.Message)
+			s.failed = s.failed || sec.State == StateFailed
 		} else {
 			for i := range page.Items {
 				s.Classes = append(s.Classes, readSnapshotClass(&page.Items[i]))
@@ -120,9 +137,15 @@ func snapshots(r *http.Request, h extension.Host, cluster, ns string, claims []C
 	// Contents are cluster-scoped and name the snapshot they hold: counted
 	// for the whole cluster only.
 	if ns == "" {
-		if crd, err := lookup(ContentsKind); err == nil {
+		if crd, err := lookup(ContentsKind); err != nil {
+			if !absent(err) {
+				lookupFailed("Snapshot contents", err)
+			}
+		} else {
 			if page, err := h.List(r, cluster, extension.ListQuery{GVR: crd.GVR(), Limit: listLimit, Columns: true}); err != nil {
-				incomplete("Snapshot contents", sectionOf(err).Message)
+				sec := sectionOf(err)
+				incomplete("Snapshot contents", sec.Message)
+				s.failed = s.failed || sec.State == StateFailed
 			} else {
 				s.Contents = len(page.Rows)
 			}

@@ -819,8 +819,12 @@ Event Intelligence and the Storage Inspector hold what one read came to
 (`extension.ReadCache`): 45 s and 60 s, keyed by cluster, **person** and scope,
 the person being the hash of the session cookie. A read was reviewed for the
 person who made it and is never served to another; a request with no session is
-read on its own and never held, and so is a Storage read one of whose parts failed or
-whose request left. The hold adds to §5.4's delay: a removed
+read on its own and never held, and so is a Storage read whose request left, or one of
+whose parts failed this time: a section, the StatefulSets, a kubelet asked for the fill
+(timed out, or only some answered), or the snapshot classes or contents list. A part cut
+by a cap, a kind the cluster does not serve and a part refused are still held: the next
+read would answer the same. An expired answer is dropped the next time the cache is
+looked up, whichever key is asked. The hold adds to §5.4's delay: a removed
 `RoleBinding` can go on showing those two pages' answers for up to their time to
 live after the gate's own entry expires.
 

@@ -706,6 +706,57 @@ func TestTheInspectorsShareOneByteBudget(t *testing.T) {
 	}
 }
 
+// One person holds at most their share of the budget: alice, whose slow
+// downloads hold all of hers, is refused as busy, and bob's small read still
+// goes through. Without the share, alice's downloads would have taken the
+// whole budget.
+func TestOnePersonHoldsAtMostTheirShareOfTheBudget(t *testing.T) {
+	if nodePersonShare != 64<<20 || nodePersonShare < cdpReadLimit || nodeBudget.share != nodePersonShare {
+		t.Errorf("share %d of %d (set %d), want 64 MiB, at least the %d of one message", nodePersonShare, nodeBudget.free, nodeBudget.share, cdpReadLimit)
+	}
+	in := newInspector(t, true)
+	h := newNodeHost(t, in, nodeContainer())
+	setFor(t, &nodeBudget, &byteBudget{free: 1 << 20, share: 512 << 10})
+	postAs := func(person string) *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		for _, r := range New().Routes(h) {
+			mux.Handle(r.Method+" /x/{cluster}/"+Key+r.Pattern, r.Handler)
+		}
+		req := httptest.NewRequest(http.MethodPost, nodeBase+"/report", strings.NewReader(""))
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: person})
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	who := func(person string) string {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: person})
+		key, _ := extension.Person(req)
+		return key
+	}
+	alice := who("alice")
+	// Alice's slow readers: what they hold stays taken while they read.
+	if nodeBudget.take(alice, 1<<20) == nil {
+		t.Fatal("alice took the whole budget, past her share")
+	}
+	if nodeBudget.take(alice, 512<<10) != nil {
+		t.Fatal("alice could not take her share")
+	}
+	if rec := postAs("bob"); rec.Code != http.StatusOK {
+		t.Errorf("bob's report while alice holds her share: %d %s", rec.Code, rec.Body)
+	}
+	if rec := postAs("alice"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), CodeInspectorShare) {
+		t.Errorf("alice's report past her share: %d %s", rec.Code, rec.Body)
+	}
+	nodeBudget.give(alice, 512<<10)
+	if free := nodeBudget.available(); free != 1<<20 || len(nodeBudget.held) != 0 {
+		t.Errorf("after every read: %d free, held %v; want all of it back", free, nodeBudget.held)
+	}
+	if rec := postAs("alice"); rec.Code != http.StatusOK {
+		t.Errorf("alice's report once her readers ended: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // The opening script reads where the inspector would listen, from the chosen
 // process's command line and then NODE_OPTIONS in its environment (an image's
 // ENV included), and signals nothing unless it is loopback.
