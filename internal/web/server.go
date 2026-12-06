@@ -63,6 +63,9 @@ type Options struct {
 	// MetricsSources is each cluster's metrics source in Settings › General.
 	// Nil leaves its routes unregistered.
 	MetricsSources api.MetricsSources
+	// MCP is the Settings switch of `kubetower mcp`. Nil leaves its routes
+	// unregistered.
+	MCP api.MCPSwitch
 	// Tunnels opens a local address onto a Service inside a cluster. Nil is
 	// valid and means `extension.Host.Forward` answers with a sentence rather
 	// than an address — a page that reaches a workload on a build with no
@@ -373,6 +376,8 @@ type Server struct {
 	series Series
 	// metricsSources is Options.MetricsSources.
 	metricsSources api.MetricsSources
+	// mcp is Options.MCP.
+	mcp api.MCPSwitch
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -600,6 +605,7 @@ func New(opts Options) (*Server, error) {
 
 		series:         opts.Series,
 		metricsSources: opts.MetricsSources,
+		mcp:            opts.MCP,
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),
 		claude:         opts.Terminal,

@@ -34,7 +34,10 @@ package auth
 //  3. The client checks that MAC in constant time and **stops if it is wrong**:
 //     whatever answered does not hold the secret, and it has been sent nothing
 //     it can use. Only then does the client send **prove**:
-//     `HMAC(secret, "client" | address | both nonces | native)`.
+//     `HMAC(secret, "client" | address | both nonces | kind)`, the kind of
+//     code asked for: `0` a browser window, `1` a native one, `mcp` the
+//     session of `kubetower mcp`, which the instance mints only while its
+//     Settings switch is on.
 //  4. The instance spends the server nonce, checks the MAC, mints a code and
 //     answers it **sealed**: AES-256-GCM under a key derived from the secret,
 //     the address and both nonces. The client opens it, which also
@@ -208,11 +211,22 @@ func handoffAEAD(secret, addr, client, server, native string) (cipher.AEAD, erro
 	return cipher.NewGCM(block)
 }
 
+// The kinds of code a handoff asks for, as the MAC'd field spells them. The
+// first two keep the spelling they had when the field said only whether the
+// window was native, so a launch of this build and an instance of the one
+// before still agree on them.
+const (
+	kindBrowser = "0"
+	kindNative  = "1"
+	kindMCP     = "mcp"
+)
+
+// nativeField is the kind of a window's code.
 func nativeField(native bool) string {
 	if native {
-		return "1"
+		return kindNative
 	}
-	return "0"
+	return kindBrowser
 }
 
 func newHandoffNonce() (string, error) {
@@ -302,7 +316,14 @@ type handoffAnswer struct {
 	Challenge string `json:"challenge,omitempty"`
 	Proof     string `json:"proof,omitempty"`
 	Sealed    string `json:"sealed,omitempty"`
+	// Refused is a 403's word after a valid prove: `mcp_off`, an MCP code
+	// asked for while the switch is off.
+	Refused string `json:"refused,omitempty"`
 }
+
+// refusedMCPOff is handoffAnswer.Refused for an MCP code asked for while the
+// switch is off.
+const refusedMCPOff = "mcp_off"
 
 // Handoff is `POST /auth/handoff`, both steps of the exchange above. Anything
 // that is not a well-formed step from loopback is a 403 with no body worth
@@ -354,34 +375,70 @@ func (a *Auth) Handoff(w http.ResponseWriter, r *http.Request) {
 		})
 	case parts[1] == "prove" && len(parts) == 5 && isHandoffNonce(parts[2]) && isHandoffNonce(parts[3]):
 		client, server, mac := parts[2], parts[3], parts[4]
-		native := r.URL.Query().Get("native") == "1"
+		kind, known := handoffKind(r)
 		// Spent before the MAC is looked at, so a wrong guess costs the nonce.
-		if !a.challenges.spend(client, server, now) {
+		if !a.challenges.spend(client, server, now) || !known {
 			refuse()
 			return
 		}
-		want := handoffMAC(secret, "client", a.launcherAddr, client, server, nativeField(native))
+		want := handoffMAC(secret, "client", a.launcherAddr, client, server, kind)
 		if !hmac.Equal([]byte(mac), []byte(want)) {
 			refuse()
 			return
 		}
-		code, err := a.IssueLaunchCode(native)
+		var code string
+		var err error
+		if kind == kindMCP {
+			code, err = a.IssueMCPCode()
+		} else {
+			code, err = a.IssueLaunchCode(kind == kindNative)
+		}
+		if errors.Is(err, ErrMCPOff) {
+			// Said only to a client that proved it holds the secret.
+			a.refusals.say(now, "handoff-mcp", "[auth] kubetower mcp asked for a session while the MCP server "+
+				"is off in Settings; none was handed")
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(handoffAnswer{Refused: refusedMCPOff})
+			return
+		}
 		if err != nil {
 			log.Printf("[auth] a handoff could not mint a code: %v", err)
 			http.Error(w, "no code could be minted", http.StatusServiceUnavailable)
 			return
 		}
-		sealed, err := sealCode(secret, a.launcherAddr, client, server, nativeField(native), code)
+		sealed, err := sealCode(secret, a.launcherAddr, client, server, kind, code)
 		if err != nil {
 			log.Printf("[auth] a handoff could not seal its code: %v", err)
 			http.Error(w, "no code could be sealed", http.StatusServiceUnavailable)
 			return
 		}
-		log.Printf("[auth] a second launch was handed a one-time code for a %s window", windowKind(native))
+		if kind == kindMCP {
+			log.Printf("[auth] kubetower mcp was handed a one-time code")
+		} else {
+			log.Printf("[auth] a second launch was handed a one-time code for a %s window", windowKind(kind == kindNative))
+		}
 		writeHandoff(w, handoffAnswer{Sealed: sealed})
 	default:
 		refuse()
 	}
+}
+
+// handoffKind is the kind of code a prove asks for, from its query: `native=1`
+// a native window, `kind=mcp` the MCP session, neither a browser window. Both
+// at once is no kind.
+func handoffKind(r *http.Request) (string, bool) {
+	q := r.URL.Query()
+	native, mcp := q.Get("native") == "1", q.Get("kind") == kindMCP
+	switch {
+	case native && mcp:
+		return "", false
+	case mcp:
+		return kindMCP, true
+	case native:
+		return kindNative, true
+	}
+	return kindBrowser, true
 }
 
 func writeHandoff(w http.ResponseWriter, answer handoffAnswer) {
@@ -406,6 +463,17 @@ const handoffAnswerLimit = 4096
 // which case nothing reusable was sent to it. Its client never follows a
 // redirect, which would carry the exchange somewhere else.
 func RequestHandoff(ctx context.Context, secret, addr string, native bool, timeout time.Duration) (string, error) {
+	return requestHandoff(ctx, secret, addr, nativeField(native), timeout)
+}
+
+// RequestMCPHandoff is RequestHandoff for `kubetower mcp`: the code it returns
+// opens a session marked identity.Who.MCP. It returns ErrMCPOff when the
+// instance, having proved itself, says the switch is off.
+func RequestMCPHandoff(ctx context.Context, secret, addr string, timeout time.Duration) (string, error) {
+	return requestHandoff(ctx, secret, addr, kindMCP, timeout)
+}
+
+func requestHandoff(ctx context.Context, secret, addr, kind string, timeout time.Duration) (string, error) {
 	client := &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -413,7 +481,7 @@ func RequestHandoff(ctx context.Context, secret, addr string, native bool, timeo
 	var err error
 	for attempt := 0; attempt < handoffAttempts; attempt++ {
 		var code string
-		code, err = exchange(ctx, client, secret, addr, native)
+		code, err = exchange(ctx, client, secret, addr, kind)
 		if !errors.Is(err, ErrInstanceBusy) {
 			return code, err
 		}
@@ -422,7 +490,7 @@ func RequestHandoff(ctx context.Context, secret, addr string, native bool, timeo
 }
 
 // exchange is one run of the two steps.
-func exchange(ctx context.Context, client *http.Client, secret, addr string, native bool) (string, error) {
+func exchange(ctx context.Context, client *http.Client, secret, addr, kind string) (string, error) {
 	target := "http://" + addr + HandoffPath
 
 	clientNonce, err := newHandoffNonce()
@@ -430,6 +498,10 @@ func exchange(ctx context.Context, client *http.Client, secret, addr string, nat
 		return "", err
 	}
 	hello, err := postHandoff(ctx, client, target, handoffVersion+".hello."+clientNonce)
+	if errors.Is(err, ErrMCPOff) {
+		// Only an instance that proved itself may say so, and nothing has yet.
+		return "", fmt.Errorf("%w: it refused a hello", ErrNotTheInstance)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -441,11 +513,14 @@ func exchange(ctx context.Context, client *http.Client, secret, addr string, nat
 		return "", fmt.Errorf("%w: its proof did not match", ErrNotTheInstance)
 	}
 
-	n := nativeField(native)
+	n := kind
 	proof := handoffMAC(secret, "client", addr, clientNonce, hello.Challenge, n)
 	query := ""
-	if native {
+	switch kind {
+	case kindNative:
 		query = "?native=1"
+	case kindMCP:
+		query = "?kind=" + kindMCP
 	}
 	got, err := postHandoff(ctx, client, target+query,
 		handoffVersion+".prove."+clientNonce+"."+hello.Challenge+"."+proof)
@@ -481,6 +556,12 @@ func postHandoff(ctx context.Context, client *http.Client, target, header string
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, handoffAnswerLimit))
 	if resp.StatusCode == http.StatusServiceUnavailable {
 		return handoffAnswer{}, ErrInstanceBusy
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		var refusal handoffAnswer
+		if json.Unmarshal(body, &refusal) == nil && refusal.Refused == refusedMCPOff {
+			return handoffAnswer{}, ErrMCPOff
+		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return handoffAnswer{}, fmt.Errorf("%w: it answered %d", ErrNotTheInstance, resp.StatusCode)

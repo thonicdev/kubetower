@@ -55,6 +55,12 @@ type Who struct {
 	// Launch. It names a door, not a person, so Key, Shared and the log line
 	// ignore it. It is for a check that wants a factor the password does not give.
 	Window bool
+	// MCP is whether the session was opened for `kubetower mcp`, the person's
+	// own assistant reading through the console, rather than for a window;
+	// always with Launch. Like Window it names a door, not a person, so Key,
+	// Shared and the log line ignore it. Every layer reads it to hold that
+	// session to reads (internal/mcp/mcpgate).
+	MCP bool
 }
 
 // Key is who this is as a counter or a registry keys a person: the method and

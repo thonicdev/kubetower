@@ -1095,6 +1095,51 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
 
+  /api/settings/mcp:
+    get:
+      operationId: getMCPSettings
+      tags: [session]
+      summary: The switch of `kubetower mcp`, the read-only MCP server.
+      description: >-
+        `kubetower mcp` is started by a person's own assistant and reads through
+        this console's API with a session the console hands it, only while this
+        switch is on. Off until it is turned on. `available` is false under the
+        `shared` profile, where no switch is drawn and the console hands no such
+        session. Not enveloped: the console's own state.
+      responses:
+        '200':
+          description: The switch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MCPSettings' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    put:
+      operationId: setMCPSettings
+      tags: [session]
+      summary: Turn `kubetower mcp` on or off.
+      description: >-
+        Off ends every MCP session at once: each later request of one is refused
+        403 `mcp_off`, and no new one is handed. Refused 403
+        `not_available_in_this_profile` where `available` is false. A request of
+        an MCP session is refused 403 `mcp_read_only`, as every write of one is.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MCPSettingsWrite' }
+      responses:
+        '200':
+          description: Written. The switch as it now stands.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MCPSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
   /api/settings/clear:
     post:
       operationId: clearState
@@ -3931,6 +3976,13 @@ components:
             # A request on a cluster the operator disconnected from the rail:
             # a 409, nothing was sent, and Connect is the remedy.
             - cluster_disconnected
+            # A request of `kubetower mcp` while its switch in Settings is
+            # off: a 403, and the switch ends every MCP session at once.
+            - mcp_off
+            # A request of `kubetower mcp` that is not a read it may make
+            # (any method but GET and HEAD, an upgrade, a reveal, an
+            # extension's route other than the one it reads): a 403.
+            - mcp_read_only
         scope: { $ref: '#/components/schemas/Scope' }
         plan:
           $ref: '#/components/schemas/ConfirmationPlan'
@@ -5090,6 +5142,23 @@ components:
           maximum: 3650
           description: One of `Settings.retentionChoices`. See there for why it is a choice.
 
+    MCPSettings:
+      type: object
+      additionalProperties: false
+      required: [available, enabled]
+      properties:
+        available:
+          type: boolean
+          description: >-
+            The loopback desktop, where `kubetower mcp` is handed its session.
+            False under the `shared` profile: no switch is drawn.
+        enabled: { type: boolean }
+    MCPSettingsWrite:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
     NodeShellSettings:
       type: object
       additionalProperties: false

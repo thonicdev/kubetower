@@ -134,6 +134,10 @@ type Deps struct {
 	// Nil where there is no metrics layer, and the routes are then not
 	// registered; its PUT only where the settings writes are.
 	MetricsSources MetricsSources
+	// MCP is the Settings switch of `kubetower mcp`. Nil leaves its routes
+	// unregistered; under the server profile it answers that the switch is
+	// not available, and refuses its write.
+	MCP MCPSwitch
 
 	// Now is the clock, held here so the plan store's expiry can be tested at
 	// its boundaries rather than by waiting.

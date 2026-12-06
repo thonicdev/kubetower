@@ -234,3 +234,21 @@ export function useMetricsSource(cluster: string): UseQueryResult<MetricsSource>
 export function saveMetricsSource(cluster: string, source: string): Promise<MetricsSource> {
   return request<MetricsSource>(metricsSourcePath(cluster), { method: 'PUT', body: { source } });
 }
+
+export type MCPSettings = Schemas['MCPSettings'];
+
+export const mcpSettingsKey = ['settings', 'mcp'] as const;
+
+/** The `kubetower mcp` switch: whether this console has one, and its state. */
+export function useMCPSettings(): UseQueryResult<MCPSettings> {
+  return useQuery({
+    queryKey: mcpSettingsKey,
+    queryFn: ({ signal }) => request<MCPSettings>(path('/api/settings/mcp'), { signal }),
+    staleTime: 60_000,
+  });
+}
+
+/** Turns `kubetower mcp` on or off. */
+export function saveMCPEnabled(enabled: boolean): Promise<MCPSettings> {
+  return request<MCPSettings>(path('/api/settings/mcp'), { method: 'PUT', body: { enabled } });
+}

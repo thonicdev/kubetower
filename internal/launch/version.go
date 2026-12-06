@@ -92,6 +92,9 @@ func usage() string {
   kubetower --app             serve, and open it in a window of its own
   kubetower open              a signed-in window: on the KubeTower already running here
                               if there is one, otherwise as --app
+  kubetower mcp               a read-only MCP server on stdin and stdout, for your own
+                              assistant, reading through the KubeTower running here
+                              (off until turned on in Settings)
   kubetower --no-window       serve and open nothing, whatever the launch looks like
   kubetower --unattended      nobody is watching: never open the first-run box
   kubetower --install         put this binary where your applications live (macOS, Linux)

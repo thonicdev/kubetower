@@ -1626,3 +1626,13 @@ func (f fakeMetricsSources) SaveMetricsSource(ctx context.Context, cluster, sour
 	out.Persisted, out.Note = &saved, "saved"
 	return out, nil
 }
+
+// fakeMCP is the switch of `kubetower mcp` on a desktop.
+type fakeMCP struct{ on bool }
+
+func (f *fakeMCP) MCPSettings() MCPSettings { return MCPSettings{Available: true, Enabled: f.on} }
+
+func (f *fakeMCP) SetMCPEnabled(on bool) (MCPSettings, error) {
+	f.on = on
+	return f.MCPSettings(), nil
+}

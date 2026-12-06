@@ -63,6 +63,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/kindprefs"
 	"github.com/thonicdev/kubetower/internal/logs"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 	"github.com/thonicdev/kubetower/internal/metrics"
 	"github.com/thonicdev/kubetower/internal/nameplates"
 	"github.com/thonicdev/kubetower/internal/recorder"
@@ -150,6 +151,12 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	o, answered, err := readRunOptions(args, bundle)
 	if answered {
 		return err
+	}
+	// `kubetower mcp` serves the person's assistant on standard input and
+	// output and reads through the console already running; it starts nothing
+	// of its own, and writes no log file. See mcp.go.
+	if o.mcp {
+		return runMCP(ctx, os.Stdin, os.Stdout)
 	}
 	inCluster := o.inCluster
 
@@ -489,6 +496,9 @@ type runOptions struct {
 	// routes are all there — asserted rather than assumed, in
 	// internal/launch/profileroutes_test.go.
 	inCluster bool
+	// mcp is `kubetower mcp`: the MCP server on standard input and output,
+	// reading through the console already running (mcp.go).
+	mcp bool
 }
 
 // readRunOptions reads the command line into runOptions. answered is true when
@@ -509,6 +519,11 @@ func readRunOptions(args []string, bundle fs.FS) (o runOptions, answered bool, e
 			return o, true, printNotices(os.Stdout, bundle)
 		case "--app", "-app", "app":
 			o.window = true
+		case "mcp":
+			// `kubetower mcp`: the read-only MCP server a person's own
+			// assistant starts. Nothing else on the line applies to it.
+			o.mcp = true
+			return o, false, nil
 		case "open", "--open", "-open":
 			// `kubetower open`: a signed-in window, on
 			// the instance already running when there is one - see handOff -
@@ -1436,6 +1451,10 @@ func wireEntryGate(ctx context.Context, front *auth.Auth, shared sharedstate.Sto
 			}
 		}
 	}
+	// **The switch of `kubetower mcp`**, which reaches this console through the
+	// same handoff: available exactly where the handoff is, off until the
+	// person turns it on. See mcp.go.
+	opts.MCP = wireMCP(front)
 	// The sealed store, when there is one, is the plan store's too: a preview
 	// and its confirmation are two requests, and two replicas may answer them.
 	opts.Shared = shared
@@ -1568,7 +1587,12 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 	// Inside the guard, Standing gives every request a way to ask later whether
 	// its sign-in still stands, which an open pod exec or log follow does while
 	// it runs: those are authenticated once, at the upgrade.
-	mountOuter(outer, front.Middleware(front.Standing(mux)), ui.NoticesHandler(), inCluster)
+	//
+	// **And inside both, the gate that holds a session of `kubetower mcp` to
+	// reads** (internal/mcp/mcpgate), in front of every route, so nothing
+	// registered later escapes it.
+	gate := mcpgate.New(mcpOn(opts.MCP), mcpAuditLog(inCluster), logf)
+	mountOuter(outer, front.Middleware(front.Standing(gate.Wrap(mux))), ui.NoticesHandler(), inCluster)
 	return ui, outer, nil
 }
 

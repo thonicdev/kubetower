@@ -76,6 +76,7 @@ func (s *Server) mountAPI(mux *http.ServeMux) {
 		Channels:       apiChannels{s},
 		Probe:          s.probe,
 		MetricsSources: s.metricsSources,
+		MCP:            s.mcp,
 	}).Mount(mux)
 }
 

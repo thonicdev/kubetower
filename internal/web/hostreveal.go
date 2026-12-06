@@ -74,6 +74,9 @@ func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (stri
 		return "", fmt.Errorf("a reveal names one key of one Secret in one namespace; asked for key %q of %q in %q",
 			key, secret, namespace)
 	}
+	if mcpSession(r.Context()) {
+		return "", errMCPReveal
+	}
 	client, err := h.client(r, name)
 	if err != nil {
 		return "", err

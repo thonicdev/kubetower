@@ -80,6 +80,16 @@
 //
 // The Linux binaries and the container carry neither.
 //
+// **`github.com/modelcontextprotocol/go-sdk` is `kubetower mcp`'s protocol**
+// (`internal/mcpserver`): the official Go SDK of the Model Context Protocol,
+// Apache-2.0 for new contributions and MIT for its older parts, both of which
+// combine into an AGPL-3.0 work. It brings `google/jsonschema-go` (MIT),
+// `yosida95/uritemplate` (BSD-3-Clause), `segmentio/encoding` and `segmentio/asm`
+// (MIT) and `golang.org/x/sync` (BSD-3-Clause), and is imported from that one
+// package and `internal/launch`, which starts it:
+//
+//	go list -deps ./cmd/kubetower | grep -E 'modelcontextprotocol|jsonschema-go|segmentio|uritemplate'
+//
 // No web framework: net/http's ServeMux has had method and pattern routing
 // since 1.22, and this is an application with about thirty routes.
 module github.com/thonicdev/kubetower
@@ -108,6 +118,7 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/valkey-io/valkey-go v1.0.80
 	go.uber.org/goleak v1.3.0
@@ -154,6 +165,7 @@ require (
 	github.com/go-openapi/swag/typeutils v0.27.1 // indirect
 	github.com/go-openapi/swag/yamlutils v0.27.1 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
+	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
@@ -163,10 +175,14 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
+	github.com/segmentio/asm v1.1.3 // indirect
+	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
+	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect

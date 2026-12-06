@@ -159,6 +159,7 @@ var order = []string{
 	"setExtensionSetting",
 	"getSettings", "listKubeconfigContexts", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
+	"getMCPSettings", "setMCPSettings",
 	"listNamespaces",
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
 	"listHelmReleases", "getHelmRelease", "revealHelmValues", "revealHelmNotes",
@@ -227,6 +228,8 @@ func exercises() map[string]exercise {
 		"getMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source")},
 		"saveMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source"),
 			body: sends(`{"source":"vm/vmselect-main:8481/select/0/prometheus"}`)},
+		"getMCPSettings": {status: 200, path: at("/api/settings/mcp")},
+		"setMCPSettings": {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
 
 		"listNamespaces":           {status: 200, path: at("/api/c/prod/namespaces")},
 		"listResources":            {status: 200, path: at("/api/c/prod/r/pods?namespace=default")},
@@ -458,7 +461,7 @@ func walkContract(t *testing.T, spec map[string]any,
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{},
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{},
 		// Every channel on offer: this exercises every operation the contract
 		// declares, and two of them - the node-shell preview and its setting -
 		// exist only where the node-shell channel does. A build offering no
@@ -940,7 +943,7 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{},
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{},
 	}).Mount(mux)
 
 	planned := exercises()
