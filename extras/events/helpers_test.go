@@ -53,6 +53,9 @@ type fakeHost struct {
 	// inFlight / maxInFlight count how many were held at once.
 	probeDelay            time.Duration
 	inFlight, maxInFlight int
+	// probeErr fails a one-object read of a resource in one namespace, as a
+	// probe that timed out or that the API server answered 500 would.
+	probeErr map[string]error
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -126,6 +129,9 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 	}
 	if h.denied[q.GVR.Resource] {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s", extension.ErrDenied, q.GVR.Resource)
+	}
+	if err := h.probeErr[q.GVR.Resource]; err != nil && q.Limit == 1 && q.Namespace != "" {
+		return extension.Page{}, err
 	}
 	if h.unreviewable[q.GVR.Resource] {
 		return extension.Page{}, errors.Join(extension.ErrUnreviewable, errors.New("no review"))

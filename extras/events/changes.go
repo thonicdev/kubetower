@@ -248,6 +248,53 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*cont
 		}
 		a.changes = append(a.changes, c)
 	}
+	a.followTruncation(out)
+}
+
+// followTruncation keeps targetsCut to the edits changes still carries, and
+// files every edit of out the caps dropped in droppedEdits with each workload
+// it concerns: a workload the dropped edit named would otherwise lose it
+// without reading partial, and one it did not name would read partial for a
+// change no longer in the answer. A workload with a kept change newer than
+// the dropped edit misses nothing (targetsLeftOut).
+func (a *aggregate) followTruncation(out []Change) {
+	if !a.truncated || len(a.editTargets) == 0 {
+		return
+	}
+	kept := make(map[string]bool, len(a.changes))
+	for i := range a.changes {
+		kept[a.changes[i].ID] = true
+	}
+	for ns, ids := range a.targetsCut {
+		left := ids[:0]
+		for _, id := range ids {
+			if kept[id] {
+				left = append(left, id)
+			}
+		}
+		a.targetsCut[ns] = left
+	}
+	a.droppedEdits = map[string][]editReach{}
+	for i := range out {
+		c := &out[i]
+		if c.Kind != ChangeEdit || kept[c.ID] {
+			continue
+		}
+		r, cut := a.cutReach[c.ID]
+		if cut {
+			delete(a.cutReach, c.ID)
+		} else {
+			named := a.editTargets[c.ID]
+			if len(named) == 0 {
+				continue
+			}
+			r = editReach{at: c.Time, all: make(map[string]bool, len(named))}
+			for _, t := range named {
+				r.all[t] = true
+			}
+		}
+		a.droppedEdits[c.Namespace] = append(a.droppedEdits[c.Namespace], r)
+	}
 }
 
 // rsWorkload is the workload a ReplicaSet belongs to: its Deployment, or

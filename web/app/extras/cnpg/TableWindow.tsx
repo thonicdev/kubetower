@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, openPageWindow, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, openPageWindow, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
-import { getRows, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort } from './data';
+import { CnpgProblem, SQL_OFF, checkStatement, getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort, type StatementAnswer } from './data';
 import { Problem } from './states';
 
 interface At {
@@ -79,17 +79,191 @@ export function TablePage(): ReactNode {
   );
 }
 
-/** The rows, and how they were read. */
+type View = 'rows' | 'sql';
+const VIEWS: readonly { key: View; label: string }[] = [
+  { key: 'rows', label: 'Rows' },
+  { key: 'sql', label: 'SQL' },
+];
+
+/** The rows or one statement, and how they were read. */
 function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
   const { cluster, namespace, name, database, schema, table } = at;
+  const [view, setView] = useState<View>('rows');
+  // Each tab stays mounted once opened, hidden when the other shows: a
+  // typed statement and its answer, and the rows' filters, sort and page,
+  // are where they were left. SQL mounts on its first opening only.
+  const [sqlOpened, setSqlOpened] = useState(false);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <Pill tone="info">read-only</Pill>
-          <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
-          {extra}
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Table views" className="flex gap-1">
+          {VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              data-table-view={v.key}
+              onClick={() => {
+                setView(v.key);
+                if (v.key === 'sql') setSqlOpened(true);
+              }}
+              className={`-mb-px border-b-2 px-2.5 py-1 text-sm ${view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'} ${focusRing}`}
+            >
+              {v.label}
+            </button>
+          ))}
         </div>
+        <Pill tone="info">read-only</Pill>
+        <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
+        {extra}
+      </div>
+      <div role="tabpanel" data-table-panel="rows" className={view === 'rows' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
+      </div>
+      {sqlOpened ? (
+        <div role="tabpanel" data-table-panel="sql" className={view === 'sql' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Postgres' reserved and type or function name keywords, which a bare
+ *  name may not be, and the words the statement route reads for the shape
+ *  of a statement (WITH, CASE, END, BETWEEN, a window frame's). */
+const KEYWORDS: ReadonlySet<string> = new Set(
+  (
+    'all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create ' +
+    'current_catalog current_date current_role current_time current_timestamp current_user default deferrable desc ' +
+    'distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral ' +
+    'leading limit localtime localtimestamp not null offset on only or order placing primary references returning ' +
+    'select session_user some symmetric system_user table then to trailing true union unique user using variadic when ' +
+    'where window with ' +
+    'authorization binary collation concurrently cross current_schema freeze full ilike inner is isnull join left like ' +
+    'natural notnull outer overlaps right similar tablesample verbose ' +
+    'between exists row rows range groups values interval preceding following current escape zone operator'
+  ).split(' '),
+);
+
+/** A name as SQL reads it: bare when Postgres would fold it to itself and it
+ *  is no keyword, quoted otherwise. */
+export function ident(name: string): string {
+  return /^[a-z_][a-z0-9_]*$/.test(name) && !KEYWORDS.has(name) ? name : `"${name.replaceAll('"', '""')}"`;
+}
+
+/** One read-only statement against the database, as its owner, and its result. */
+function SqlView({ cluster, namespace, name, database, schema, table }: At): ReactNode {
+  const [text, setText] = useState(() => `SELECT * FROM ${ident(schema)}.${ident(table)}`);
+  const [ran, setRan] = useState<{ statement: string; answer?: StatementAnswer; error?: unknown; ms?: number; running: boolean } | undefined>(undefined);
+  const [cell, setCell] = useState<{ row: number; column: number } | undefined>(undefined);
+  const abort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => abort.current?.abort(), []);
+  const check = useQuery({
+    queryKey: ['cnpg', 'statement-check', cluster, namespace, name, database],
+    queryFn: ({ signal }) => checkStatement(cluster, namespace, name, database, signal),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+  const run = (): void => {
+    const statement = text.trim();
+    if (statement === '' || ran?.running === true) return;
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    setCell(undefined);
+    setRan({ statement, running: true });
+    const started = performance.now();
+    runStatement(cluster, namespace, name, database, statement, controller.signal).then(
+      (answer) => setRan({ statement, answer, ms: Math.round(performance.now() - started), running: false }),
+      (error: unknown) => {
+        if (!controller.signal.aborted) setRan({ statement, error, running: false });
+      },
+    );
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      run();
+    }
+  };
+
+  if (check.isError) {
+    const e = check.error;
+    const off = e instanceof CnpgProblem && (SQL_OFF.has(e.code) || e.kind === 'refusal');
+    return off ? (
+      <p className="text-sm text-warn" data-sql-off={e.code} title={e.detail}>
+        {e.message}
+      </p>
+    ) : (
+      <Problem error={e} onRetry={() => void check.refetch()} />
+    );
+  }
+  if (check.data === undefined) return <Pending what="whether this database takes SQL" />;
+
+  const a = ran?.answer;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2" data-window-sql="">
+      <div className="flex items-start gap-2 max-sm:flex-col">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          rows={4}
+          spellCheck={false}
+          aria-label="Statement"
+          data-statement=""
+          className={`min-h-16 w-full flex-1 resize-y rounded-md border border-line bg-bg p-2 font-mono text-xs ${focusRing}`}
+        />
+        <button type="button" className={`${btnPrimary} max-sm:self-end`} onClick={run} disabled={ran?.running === true || text.trim() === ''} title="Ctrl+Enter" data-run="">
+          {ran?.running === true ? 'Running…' : 'Run'}
+        </button>
+      </div>
+      {ran === undefined ? null : ran.running ? (
+        <Pending what="the statement" />
+      ) : ran.error !== undefined ? (
+        <StatementError statement={ran.statement} error={ran.error} />
+      ) : a === undefined ? null : (
+        <>
+          <Grid columns={a.columns} rows={a.rows} cell={cell} onCell={setCell} />
+          {cell === undefined ? null : <CellDetail column={a.columns[cell.column]} value={a.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
+          <div className="flex flex-wrap items-center gap-2" data-sql-result="">
+            <Pill neutral="muted">{a.more ? `${a.rows.length.toLocaleString('en-US')}+ rows` : `${String(a.rows.length)} rows`}</Pill>
+            {a.clipped === true ? <Pill tone="warn" title="Cut short to stay under 4 MiB">4 MiB</Pill> : null}
+            <Pill neutral="muted">{`${String(ran.ms ?? 0)} ms`}</Pill>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Postgres' error, with the statement's line under it marked where Postgres placed it. */
+function StatementError({ statement, error }: { statement: string; error: unknown }): ReactNode {
+  if (!(error instanceof CnpgProblem)) return <Problem error={error} />;
+  const at = error.position;
+  let line: { text: string; column: number; number: number } | undefined;
+  if (at !== undefined && at <= statement.length + 1) {
+    const before = statement.slice(0, at - 1);
+    const start = before.lastIndexOf('\n') + 1;
+    const end = statement.indexOf('\n', start);
+    line = { text: statement.slice(start, end < 0 ? undefined : end), column: at - 1 - start, number: before.split('\n').length };
+  }
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-bad/45 bg-bad/10 px-3 py-2" data-sql-error={error.code} role="alert">
+      <p className="text-sm" title={error.detail}>
+        {error.message}
+      </p>
+      {line === undefined ? null : (
+        <pre className="overflow-x-auto font-mono text-xs" data-sql-position={String(at)} title={`Line ${String(line.number)}, column ${String(line.column + 1)}`}>
+          {line.text}
+          {'\n'}
+          <span className="text-bad">{`${line.text.slice(0, line.column).replace(/[^\t]/g, ' ')}^`}</span>
+        </pre>
+      )}
     </div>
   );
 }

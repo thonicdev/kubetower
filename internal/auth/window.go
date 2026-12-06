@@ -71,6 +71,11 @@ const (
 	// code opened: the shared account, reached through the application.
 	launchMark = "launch"
 
+	// pageMark is the same field for a session a console page window's code
+	// opened (IssuePageCode): a launch session whose cookie is a session
+	// cookie (sessionCookie), so it ends with the window's process.
+	pageMark = "page"
+
 	// launchCodeBytes is the code's entropy: 256 bits, the size of every other
 	// secret this package draws.
 	launchCodeBytes = 32
@@ -105,19 +110,33 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 // lands on next, an absolute path under /w/, and nowhere else. Its session is
 // not the native window's.
 func (a *Auth) IssuePageCode(next string) (string, error) {
-	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || dotSegment(next) {
+	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || uncleanSegment(next) {
 		return "", errors.New("auth: a page code lands only on a window page of this console")
 	}
 	return a.issueLaunchCode(launchCode{next: next})
 }
 
-// dotSegment reports whether next's path holds a `.` or `..` segment, escaped
-// or not: the redirect would clean it into another page than the one checked.
-func dotSegment(next string) bool {
+// uncleanSegment reports whether next's path holds a segment that path
+// cleaning would rewrite: `.` or `..`, escaped or not, or an empty one (`//`,
+// a trailing `/`). The redirect would clean it into another page than the one
+// checked. A segment holding an escaped slash holds only names between them:
+// no empty piece, no `.` or `..`.
+func uncleanSegment(next string) bool {
 	path, _, _ := strings.Cut(next, "?")
-	for _, part := range strings.Split(path, "/") {
-		if n, err := url.PathUnescape(part); err != nil || n == "." || n == ".." {
+	for i, part := range strings.Split(path, "/") {
+		if i == 0 {
+			continue // before the leading slash
+		}
+		n, err := url.PathUnescape(part)
+		if err != nil {
 			return true
+		}
+		// An escaped slash stays inside its segment (a cluster's context
+		// name), and each piece between them is a name too.
+		for _, piece := range strings.Split(n, "/") {
+			if piece == "" || piece == "." || piece == ".." {
+				return true
+			}
 		}
 	}
 	return false
@@ -220,8 +239,11 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 
 	now := a.now()
 	opened := byLaunch
-	if native {
+	switch {
+	case native:
 		opened = byWindow
+	case next != "":
+		opened = byPage
 	}
 	token, c := a.mint(now, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))

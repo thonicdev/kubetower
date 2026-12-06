@@ -451,13 +451,20 @@ func comBool(getter edge.ComProc, this unsafe.Pointer) bool {
 }
 
 // onToolNewWindowRequested: no second window from a tool's page; an http or
-// https address goes to the default browser.
-func onToolNewWindowRequested(_ *windowEvent, _ uintptr, args *newWindowRequestedArgs) uintptr {
+// https address goes to the default browser, except a console page window's
+// request for the console's own origin, which is refused (newWindowHandOut).
+func onToolNewWindowRequested(_ *windowEvent, sender uintptr, args *newWindowRequestedArgs) uintptr {
 	if r, _, _ := args.vtbl.putHandled.Call(uintptr(unsafe.Pointer(args)), 1); failed(r) {
 		log.Printf("[kubetower] a tool window's request for a new window could not be refused (%s)", hresult(r))
 	}
-	if target, err := comString(args.vtbl.getURI, unsafe.Pointer(args)); err == nil {
-		handOutOfToolWindow(target, comBool(args.vtbl.getIsUserInitiated, unsafe.Pointer(args)))
+	target, err := comString(args.vtbl.getURI, unsafe.Pointer(args))
+	if err != nil {
+		return 0
 	}
+	if w, known := toolWindowWebs[sender]; known && !newWindowHandOut(w.origin, w.page, target) {
+		log.Printf("[kubetower] a console page window's request for a new window on %s was refused", loggableURL(target))
+		return 0
+	}
+	handOutOfToolWindow(target, comBool(args.vtbl.getIsUserInitiated, unsafe.Pointer(args)))
 	return 0
 }

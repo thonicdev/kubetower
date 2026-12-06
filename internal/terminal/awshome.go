@@ -76,8 +76,9 @@ type sessionAWSHome struct {
 	// (cluster.ShareSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials, set only when this process's environment does not
-	// already name them: the plugin inherits this environment, and a value already
+	// ~/.aws/credentials, or this process's own value with its `~` expanded
+	// (cluster.AWSFileFor): the plugin inherits this environment and runs with
+	// a private HOME. Empty when the value is any other: a value already
 	// supplied must not be second-guessed.
 	ConfigFile      string
 	CredentialsFile string
@@ -106,12 +107,8 @@ func newSessionAWSHome(workdir string) sessionAWSHome {
 	// `aws sso login` is where that login is typed, and its kubectl has to see
 	// the session it writes (cluster.ShareSSO).
 	h := sessionAWSHome{Dir: filepath.Join(workdir, sessionAWSHomeDir), SSODir: filepath.Join(aws, "sso")}
-	if os.Getenv("AWS_CONFIG_FILE") == "" {
-		h.ConfigFile = filepath.Join(aws, "config")
-	}
-	if os.Getenv("AWS_SHARED_CREDENTIALS_FILE") == "" {
-		h.CredentialsFile = filepath.Join(aws, "credentials")
-	}
+	h.ConfigFile = cluster.AWSFileFor("AWS_CONFIG_FILE", filepath.Join(aws, "config"), os.Getenv)
+	h.CredentialsFile = cluster.AWSFileFor("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(aws, "credentials"), os.Getenv)
 	return h
 }
 
@@ -170,6 +167,7 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 	}
 
 	for _, exec := range targets {
+		cluster.ExpandExecHomes(exec.Env)
 		env := exec.Env
 		// HOME for everything else, USERPROFILE for Windows, where ntpath.expanduser
 		// reads it. Both, so the result does not depend on the platform.

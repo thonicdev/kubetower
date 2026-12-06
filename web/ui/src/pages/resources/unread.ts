@@ -13,9 +13,16 @@ export function isUnread(cell: Cell | undefined): boolean {
  * How many of the page's rows hold an unread cell in a column drawn, and the
  * server's reason. A hidden column is still read, and its unread cells would
  * make the list say partial with no hourglass on screen.
+ *
+ * `columns` is the arrangement the table draws, the page's own where none is
+ * given: under the server profile this browser's column memory hides columns
+ * the server still sends visible.
  */
-export function unreadRows(page: ListPage | undefined): { count: number; why: string } {
-  const shown = (page?.columns ?? []).filter((column) => column.visible).map((column) => column.key);
+export function unreadRows(
+  page: ListPage | undefined,
+  columns: readonly ListPage['columns'][number][] | undefined = page?.columns,
+): { count: number; why: string } {
+  const shown = (columns ?? []).filter((column) => column.visible).map((column) => column.key);
   let count = 0;
   let why = '';
   for (const row of page?.rows ?? []) {
