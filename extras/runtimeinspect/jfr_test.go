@@ -43,6 +43,9 @@ func (h *jfrHost) RefreshApplication(*http.Request, string, string, string) erro
 func (h *jfrHost) ConfirmToken(*http.Request) string { return "confirm" }
 
 func (h *jfrHost) Exec(_ *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
+	if isGuard(q.Command) {
+		return openSocket, nil
+	}
 	h.ran = append(h.ran, q.Command)
 	cmd := strings.Join(q.Command, " ")
 	switch {

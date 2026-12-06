@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Failure, Pending, btnSecondary } from '@kubetower/ui';
 
-import { InspectProblem, NO_JDK_TITLE, blocksJcmd, threadDump, type Deadlock, type JavaThread, type ThreadDump as Dump, type ThreadState } from './data';
+import { InspectProblem, NO_JDK_TITLE, blocksJcmd, threadDump, type Deadlock, type JavaThread, type ThreadDump as Dump, type ThreadState, asksSignal, type Reach } from './data';
+import { SignalConfirm } from './Signal';
 
 /**
  * The thread dump of the JVM tab: `jcmd <pid> Thread.print -l` in the
@@ -57,6 +58,7 @@ type Run =
   | { status: 'idle' }
   | { status: 'running' }
   | { status: 'done'; answer: Dump }
+  | { status: 'signal'; message: string; pid: number | undefined }
   | { status: 'failed'; error: unknown };
 
 /** The thread dump's button, its sentence, and what it answered. */
@@ -69,6 +71,7 @@ export function ThreadDumpSection({
   noJdk,
   offTitle = NO_JDK_TITLE,
   onNoJcmd,
+  reach,
 }: {
   cluster: string;
   namespace: string;
@@ -78,13 +81,19 @@ export function ThreadDumpSection({
   noJdk: boolean;
   offTitle?: string;
   onNoJcmd: (error?: unknown) => void;
+  /** How the actions reach the JVM: from a tool container, or with the signal confirmed. */
+  reach?: Reach | undefined;
 }): ReactNode {
   const [run, setRun] = useState<Run>({ status: 'idle' });
-  const go = async (pid?: number) => {
+  const go = async (pid?: number, signal = false) => {
     setRun({ status: 'running' });
     try {
-      setRun({ status: 'done', answer: await threadDump(cluster, namespace, name, container, pid) });
+      setRun({ status: 'done', answer: await threadDump(cluster, namespace, name, container, pid, { ...reach, signal }) });
     } catch (error) {
+      if (asksSignal(error)) {
+        setRun({ status: 'signal', message: error.message, pid });
+        return;
+      }
       if (blocksJcmd(error)) onNoJcmd(error);
       setRun({ status: 'failed', error });
     }
@@ -111,6 +120,15 @@ export function ThreadDumpSection({
         </div>
       </div>
       {run.status === 'running' ? <Pending what="the thread dump" /> : null}
+      {run.status === 'signal' ? (
+        <SignalConfirm
+          message={run.message}
+          onSend={() => void go(run.pid, true)}
+          onCancel={() => {
+            setRun({ status: 'idle' });
+          }}
+        />
+      ) : null}
       {run.status === 'failed' ? (
         run.error instanceof InspectProblem ? (
           <div data-jvm-failure={run.error.code} className="flex flex-col gap-1">

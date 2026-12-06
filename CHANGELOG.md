@@ -15,6 +15,13 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
+  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
+  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
+  only where the new per-cluster setting **JVM attach signal** is on and the
+  person clicked **Send SIGQUIT**, and never to a JVM that does not catch it.
+  Inspect reads the performance file instead of asking. A container with no
+  `jcmd` is reached through `jattach` from the tool container beside it.
 - **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
   beside Rows, in the table window and the table page, runs one statement as
   the database's owner, in a read-only transaction with a 5 s timeout,

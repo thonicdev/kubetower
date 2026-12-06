@@ -82,7 +82,11 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
   }
   // On a read-only cluster every action that runs jcmd is off, as one without
   // the JDK's tools: disabled, the reason in its tooltip, nothing sent.
-  const off = readOnly || noJdk;
+  // With no JDK here and a tool container running beside it, the actions go
+  // through jattach there; never past an attach the JVM disabled.
+  const viaJattach = noJdk && viaTools && attachOff === undefined;
+  const reach = viaJattach ? ({ via: 'tools' } as const) : undefined;
+  const off = readOnly || (noJdk && !viaJattach);
   const offWhy = readOnly ? READ_ONLY_TITLE : offTitle;
   const fromFile = noJdk || viaFile;
   const java = pod.data.containers.filter((c) => c.java);
@@ -127,7 +131,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
       setRun({ status: 'done', answer: await inspect(cluster, namespace, name, container, pid) });
     } catch (error) {
       if (blocksJcmd(error)) markNoJdk(error);
-      if (blocksJcmd(error) || (error instanceof InspectProblem && error.code === 'attach_refused')) {
+      if (blocksJcmd(error) || (error instanceof InspectProblem && NO_SIGNAL_FALLBACK.has(error.code))) {
         setViaFile(true);
         await perf();
         return;
@@ -226,6 +230,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           noJdk={off}
           offTitle={offWhy}
           onNoJcmd={markNoJdk}
+          reach={reach}
         />
       )}
       {container === '' ? null : (
@@ -239,6 +244,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           noJdk={off}
           offTitle={offWhy}
           onNoJcmd={markNoJdk}
+          reach={reach}
         />
       )}
       {container === '' ? null : (
@@ -252,6 +258,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           noJdk={off}
           offTitle={offWhy}
           onNoJcmd={markNoJdk}
+          reach={reach}
         />
       )}
       {container === '' ? null : (
@@ -265,6 +272,7 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
           noJdk={off}
           offTitle={offWhy}
           onNoJcmd={markNoJdk}
+          reach={reach}
         />
       )}
       {container === '' ? null : <HistorySection cluster={cluster} namespace={namespace} name={name} />}
@@ -272,8 +280,16 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
   );
 }
 
+/** Inspect reads the performance file instead where the attach is refused or would send a signal. */
+const NO_SIGNAL_FALLBACK = new Set(['attach_refused', 'confirm_signal', 'attach_needs_signal', 'reduced_signals', 'tmp_not_writable', 'uid_mismatch']);
+
 /** The headings of the failures the route names; the sentence is the route's. */
 const FAILURE_TITLE: Record<string, string> = {
+  attach_needs_signal: 'Attach signal off on this cluster',
+  reduced_signals: 'SIGQUIT would end this JVM',
+  tmp_not_writable: 'No room for the attach file',
+  uid_mismatch: 'Another user than the JVM’s',
+  no_jattach: 'No jattach in the tools image',
   no_jcmd: 'No jcmd: use a JDK image',
   attach_refused: 'The JVM refused the attach',
   attach_disabled: 'Attach disabled',

@@ -33,6 +33,9 @@ func (h *heapHost) RefreshApplication(*http.Request, string, string, string) err
 func (h *heapHost) ConfirmToken(*http.Request) string { return "confirm" }
 
 func (h *heapHost) Exec(_ *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
+	if isGuard(q.Command) {
+		return openSocket, nil
+	}
 	h.ran = append(h.ran, q.Command)
 	switch {
 	case q.Command[0] == "rm" && h.noRm:

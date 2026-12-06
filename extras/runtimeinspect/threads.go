@@ -480,6 +480,9 @@ func (JVM) threads(h extension.Host) http.Handler {
 		if !ok {
 			return
 		}
+		if t, ok = withTools(w, r, h, t); !ok {
+			return
+		}
 		run := t.runner(h, r)
 		out := threadsAnswer{Cluster: t.cluster, Namespace: t.namespace, Pod: t.name, Container: t.container,
 			State: "dumped", Notes: []string{}}

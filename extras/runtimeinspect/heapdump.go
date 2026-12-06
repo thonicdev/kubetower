@@ -168,6 +168,9 @@ func (JVM) heapDump(h extension.Host) http.Handler {
 		if !ok {
 			return
 		}
+		if t, ok = withTools(w, r, h, t); !ok {
+			return
+		}
 		run := t.runner(h, r)
 		pid, _, jvms, ok := pick(w, run, t.cluster, chosen)
 		if !ok {
@@ -177,12 +180,13 @@ func (JVM) heapDump(h extension.Host) http.Handler {
 			writeJSON(w, http.StatusConflict, heapDumpChoice{State: CodeChooseJVM, JVMs: jvms})
 			return
 		}
+		t = t.at(pid)
 		file, err := heapDumpPath()
 		if err != nil {
 			writeProblem(w, http.StatusInternalServerError, CodeHeapDumpFailed, "No file name could be drawn.", err)
 			return
 		}
-		if !readBackPossible(w, run, t.cluster, file) {
+		if !readBackPossible(w, run, t, file) {
 			return
 		}
 		// From here a file may exist: it is removed whatever happens, even when
@@ -225,11 +229,12 @@ func (JVM) heapDump(h extension.Host) http.Handler {
 
 // readBackPossible asks for cat and rm before the JVM is paused. On a failure
 // it has answered w.
-func readBackPossible(w http.ResponseWriter, run *runner, cluster, file string) bool {
+func readBackPossible(w http.ResponseWriter, run *runner, t target, file string) bool {
+	cluster := t.cluster
 	for _, program := range []string{"cat", "rm"} {
 		argv := []string{"cat", "/dev/null"}
 		if program == "rm" {
-			argv, _ = fileArgv("rm", file)
+			argv, _ = t.fileArgv("rm", file)
 		}
 		res, err := run.exec(argv, heapRmTimeout)
 		switch {
@@ -251,7 +256,7 @@ func readBackPossible(w http.ResponseWriter, run *runner, cluster, file string) 
 
 // removeDump removes the file, on a context the page leaving does not end.
 func removeDump(h extension.Host, r *http.Request, t target, file string) {
-	argv, err := fileArgv("rm", file)
+	argv, err := t.fileArgv("rm", file)
 	if err != nil {
 		return
 	}
@@ -270,7 +275,12 @@ func removeDump(h extension.Host, r *http.Request, t target, file string) {
 // first byte is answered as a problem; past it the download is broken, which
 // the browser shows as failed when the length does not match.
 func streamFile(w http.ResponseWriter, r *http.Request, streamer extension.ExecStreamer, t target, file, ext string, size, limit int64) {
-	cat, _ := fileArgv("cat", file)
+	cat, _ := t.fileArgv("cat", file)
+	q := extension.ExecQuery{Namespace: t.namespace, Pod: t.name, Container: t.container, Command: cat, Timeout: heapReadTimeout}
+	if t.tools != nil {
+		inner, outer := toolsDeadlines(heapReadTimeout, extension.MaxExecStreamTimeout)
+		q.Container, q.Command, q.Timeout = t.tools.Name, t.tools.Command(inner, cat...), outer
+	}
 	hd := w.Header()
 	hd.Set("Content-Type", "application/octet-stream")
 	hd.Set("Content-Disposition", `attachment; filename="`+t.name+"-"+t.container+"-"+time.Now().UTC().Format("20060102-150405")+ext+`"`)
@@ -280,9 +290,7 @@ func streamFile(w http.ResponseWriter, r *http.Request, streamer extension.ExecS
 		hd.Set("Content-Length", strconv.FormatInt(size, 10))
 		limit = size
 	}
-	got, err := streamer.ExecStream(r, t.cluster, extension.ExecQuery{
-		Namespace: t.namespace, Pod: t.name, Container: t.container, Command: cat, Timeout: heapReadTimeout,
-	}, w, limit)
+	got, err := streamer.ExecStream(r, t.cluster, q, w, limit)
 	if got.Written == 0 && (err != nil || got.ExitCode != 0) {
 		// Nothing was sent yet: the answer can still be a problem.
 		for _, k := range []string{"Content-Type", "Content-Disposition", "Content-Length"} {

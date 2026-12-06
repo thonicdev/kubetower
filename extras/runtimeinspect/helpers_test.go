@@ -25,8 +25,16 @@ import (
 // failing the test when called: this extra reads pods through the reviewed
 // list and nothing else.
 type fakeHost struct {
-	t    *testing.T
-	pods []unstructured.Unstructured
+	t *testing.T
+	// guard answers the attach guard (attach.go); nil answers an open
+	// socket. guards is every guard run, apart from ran.
+	guard  *execAnswer
+	guards [][]string
+	// settings is what Setting answers, by key; token is the confirmation
+	// word, "" failing a test that asks for it.
+	settings map[string]string
+	token    string
+	pods     []unstructured.Unstructured
 	// listErr fails every List.
 	listErr error
 	// narrowed answers every list with Complete false and a Note.
@@ -168,6 +176,16 @@ func (h *fakeHost) Exec(r *http.Request, _ string, q extension.ExecQuery) (exten
 	h.ran = append(h.ran, q.Command)
 	h.timeouts = append(h.timeouts, q.Timeout)
 	h.containers = append(h.containers, q.Container)
+	if isGuard(q.Command) {
+		h.ran = h.ran[:len(h.ran)-1]
+		h.timeouts = h.timeouts[:len(h.timeouts)-1]
+		h.containers = h.containers[:len(h.containers)-1]
+		h.guards = append(h.guards, q.Command)
+		if h.guard != nil {
+			return h.guard.res, h.guard.err
+		}
+		return openSocket, nil
+	}
 	if h.block[strings.Join(q.Command, " ")] {
 		close(h.blocked)
 		<-r.Context().Done()
@@ -221,15 +239,17 @@ func (h *fakeHost) Forward(context.Context, string, string, string, int) (extens
 	return extension.Tunnel{}, errors.New("not used")
 }
 
-func (h *fakeHost) Setting(*http.Request, string, string) string { return "" }
+func (h *fakeHost) Setting(_ *http.Request, _ string, key string) string { return h.settings[key] }
 
 func (h *fakeHost) RefreshApplication(*http.Request, string, string, string) error {
 	return errors.New("RefreshApplication is not used here")
 }
 
 func (h *fakeHost) ConfirmToken(*http.Request) string {
-	h.t.Error("Host.ConfirmToken was called: nothing here writes")
-	return ""
+	if h.token == "" {
+		h.t.Error("Host.ConfirmToken was called: nothing here writes")
+	}
+	return h.token
 }
 
 // pod is a running pod with containers.
@@ -309,3 +329,19 @@ func (h *fakeHost) Tools(_ *http.Request, _ string, q extension.ToolQuery) (exte
 	h.toolsAsked = append(h.toolsAsked, q)
 	return h.tools, h.toolsErr
 }
+
+// isGuard is whether an argv is the attach guard (attach.go), run in the
+// container or wrapped by a tool container's Command.
+func isGuard(cmd []string) bool {
+	for _, word := range cmd {
+		if strings.Contains(word, attachGuardScript) {
+			return true
+		}
+	}
+	return false
+}
+
+// openSocket is the guard's answer for a JVM whose attach socket is open,
+// under the attacher's own user: the way every test before the guard
+// attached, and the default of the fakes.
+var openSocket = extension.ExecResult{Stdout: []byte("nspid 7\nuid 1000\nme 1000\nsigcgt 0000000000000004\nsocket\ntmpw\nflags\n")}

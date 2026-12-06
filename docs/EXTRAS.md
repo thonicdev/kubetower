@@ -393,6 +393,40 @@ deadline and 60 second budget sit under the exec's two minutes.
   missing. A group draws its threads only when opened, 200 at a time, so a dump
   of thousands of threads does not freeze the page. The dump is never logged.
 
+### The attach, and its one signal
+
+`jcmd` reaches a JVM through its attach socket, `/tmp/.java_pid<pid>` in the
+JVM's own namespaces. A JVM opens it on its first attach, or at start-up with
+`-XX:+StartAttachListener`; where it is not open, the attacher writes a trigger
+file and sends the JVM one `SIGQUIT`, which the JVM absorbs by opening the
+socket. Before any attach, the extra reads from `/proc`, with a fixed script
+that never prints the command line, what decides it:
+
+| The JVM | The attach |
+|---|---|
+| socket open | sent, no signal |
+| OpenJ9 | sent through jattach, no signal |
+| `-XX:+DisableAttachMechanism` | refused: `attach_disabled` |
+| another user than the attacher's, and the attacher not root | refused: `uid_mismatch` |
+| no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it |
+| no socket, the cluster's **JVM attach signal** off (the default) | refused: `attach_needs_signal` |
+| no socket, the setting on, not confirmed | `409 confirm_signal`; the page offers **Send SIGQUIT** |
+| no socket, the setting on, confirmed (`?signal=` with the confirmation word) | sent, with one `SIGQUIT` |
+| no socket, `/tmp` not writable | refused: `tmp_not_writable` |
+
+**Inspect** never asks for the signal: where the attach is refused or would
+send one, it reads the JVM's performance file instead. **Thread dump**,
+**Heap dump**, **Class histogram** and **Flight recorder** ask, on a cluster
+whose setting is on.
+
+A container whose image has no JDK is reached from a **tool container**
+(purpose `jvm`) beside it, once one runs: the JVMs are found in `/proc`, the
+commands are the same ones, sent by `jattach` (`?via=tools`), and the files a
+heap dump or a recording writes are read and removed under
+`/proc/<pid>/root`. On the way in, the script checks the socket again, and
+stops rather than let `jattach` send the signal if it closed in between. A
+tools image with no `jattach` answers `no_jattach`.
+
 ---
 
 ## The Redis viewer's password lookup

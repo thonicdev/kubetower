@@ -630,6 +630,33 @@ function inspectPath(cluster: string, namespace: string, name: string, container
   return `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/inspect`;
 }
 
+/**
+ * How an action reaches the JVM: `via` `tools`, from the tool container beside
+ * it, through jattach; `signal`, the person confirmed the attach signal.
+ */
+export interface Reach {
+  via?: 'tools';
+  signal?: boolean;
+}
+
+/** The problem an attach answers when it would send SIGQUIT and the person has not confirmed it. */
+export function asksSignal(error: unknown): error is InspectProblem {
+  return error instanceof InspectProblem && error.code === 'confirm_signal';
+}
+
+function reached(path: string, query: URLSearchParams, reach: Reach | undefined): string {
+  if (reach?.via !== undefined) query.set('via', reach.via);
+  if (reach?.signal === true) query.set('signal', CONFIRM_WORD);
+  const q = query.toString();
+  return q === '' ? path : `${path}?${q}`;
+}
+
+function pidQuery(pid: number | undefined): URLSearchParams {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  return query;
+}
+
 /** Runs the inspection: jcmd in `container`, on the person's click only. */
 export async function inspect(
   cluster: string,
@@ -637,11 +664,12 @@ export async function inspect(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<Inspection> {
-  const path = inspectPath(cluster, namespace, name, container);
+  const path = reached(inspectPath(cluster, namespace, name, container), pidQuery(pid), reach);
   let body: Inspection;
   try {
-    body = await request<Inspection>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+    body = await request<Inspection>(path, { method: 'POST' });
   } catch (error) {
     throw problemOf(error);
   }
@@ -836,11 +864,12 @@ export async function threadDump(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<ThreadDump> {
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/threads`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/threads`, pidQuery(pid), reach);
   let body: ThreadDump;
   try {
-    body = await request<ThreadDump>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+    body = await request<ThreadDump>(path, { method: 'POST' });
   } catch (error) {
     throw problemOf(error);
   }
@@ -865,10 +894,11 @@ export async function heapDump(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<HeapDumpAnswer> {
   const query = new URLSearchParams({ confirm: CONFIRM_WORD });
   if (pid !== undefined) query.set('pid', String(pid));
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/heapdump?${query.toString()}`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/heapdump`, query, reach);
   try {
     return { state: 'file', file: await download(path, `${name}-${container}.hprof`) };
   } catch (error) {
@@ -897,10 +927,11 @@ export async function flightRecording(
   seconds: RecordingSeconds,
   pid?: number,
   signal?: AbortSignal,
+  reach?: Reach,
 ): Promise<HeapDumpAnswer> {
   const query = new URLSearchParams({ confirm: CONFIRM_WORD, seconds: String(seconds) });
   if (pid !== undefined) query.set('pid', String(pid));
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/recording?${query.toString()}`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/recording`, query, reach);
   try {
     return { state: 'file', file: await download(path, `${name}-${container}.jfr`, signal === undefined ? {} : { signal }) };
   } catch (error) {
@@ -1020,11 +1051,12 @@ export async function classHistogram(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<ClassHistogram> {
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/histogram`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/histogram`, pidQuery(pid), reach);
   let body: ClassHistogram;
   try {
-    body = await request<ClassHistogram>(pid === undefined ? path : `${path}?pid=${String(pid)}`, {
+    body = await request<ClassHistogram>(path, {
       method: 'POST',
       body: { confirmed: true },
     });
