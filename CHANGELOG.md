@@ -21,7 +21,8 @@ dialog draws it first, as a New extra line.
   `SELECT`; **Ctrl+Enter** runs it. Up to 1,000 rows and 4 MiB are drawn in
   the same grid as the rows; a Postgres error names its line and column. Only
   reads are run: names resolve in `pg_catalog` alone, so a table is written
-  with its schema. SQL is off, the rows still read, on a server older than
+  with its schema. A statement is one flat query: no subquery in `FROM` and
+  no `WITH`; a subquery in `WHERE` or the column list runs. SQL is off, the rows still read, on a server older than
   PostgreSQL 16 or a database with its own casts, domains or operators.
 
 ### Changed
