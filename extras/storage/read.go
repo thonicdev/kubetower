@@ -79,6 +79,10 @@ type FillSource struct {
 	// cluster's metrics backend (#91), then ViaKubelet for the claims it did
 	// not cover. Empty when nothing gave one.
 	Via []string `json:"via,omitempty"`
+	// failed says a kubelet failed to answer this time - it timed out, its
+	// node is down - rather than being refused: the next read may answer, so
+	// the reading is not held (reading.settled).
+	failed bool
 }
 
 // ViaKubelet: figures read from the kubelets, through nodes/proxy.
@@ -162,8 +166,9 @@ type reading struct {
 	// only when the pod owns it.
 	mounts  map[string][]string
 	history map[string][]Snapshot
-	// failed is whether a part was unreadable this time (a section, or the
-	// StatefulSets), rather than refused or absent: the next read may answer.
+	// failed is whether a part was unreadable this time (a section, the
+	// StatefulSets, the kubelets' fill or a snapshot list), rather than
+	// refused, absent or cut by a cap: the next read may answer.
 	failed bool
 }
 
@@ -399,7 +404,7 @@ func read(r *http.Request, h extension.Host, cluster, ns string, at time.Time) (
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
-	out.failed = setsFailed
+	out.failed = setsFailed || a.Fill.failed || a.Snapshots.failed
 	for _, state := range []string{a.VolumesRead.State, a.ClassesRead.State, a.MountsRead.State, a.Snapshots.State} {
 		if state == StateFailed {
 			out.failed = true

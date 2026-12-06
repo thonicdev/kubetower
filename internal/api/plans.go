@@ -369,6 +369,7 @@ func (a *API) planFrom(ctx context.Context, p *plan) (ConfirmationPlan, error) {
 	out := ConfirmationPlan{
 		Token:     token,
 		ExpiresAt: p.expiresAt,
+		ExpiresIn: int(planLife / time.Second),
 		Facts:     p.facts,
 		Sentence:  strPtr(sentenceFor(p.facts)),
 	}

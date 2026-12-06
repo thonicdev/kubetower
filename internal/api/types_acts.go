@@ -248,6 +248,10 @@ type PlanRecap struct {
 type ConfirmationPlan struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// ExpiresIn is the plan's life in seconds, planLife: what the client
+	// counts down from, on its own clock, from when it asked. `expiresAt` is
+	// the server's clock, which a browser's may disagree with by minutes.
+	ExpiresIn int       `json:"expiresIn"`
 	Sentence  *string   `json:"sentence,omitempty"`
 	Facts     PlanFacts `json:"facts"`
 	// Channel is where the act happens when it is not an operation in this

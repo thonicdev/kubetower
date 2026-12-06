@@ -462,8 +462,11 @@ type threadsAnswer struct {
 	OutputCut bool `json:"outputCut,omitempty"`
 	// Raw is what Thread.print printed, after jcmd's `<pid>:` line, for the
 	// download. Never logged.
-	Raw   string   `json:"raw,omitempty"`
-	Notes []string `json:"notes"`
+	Raw string `json:"raw,omitempty"`
+	// PauseSeconds is the safepoint time the dump took (pause.go), absent
+	// where the JVM's performance file could not be read.
+	PauseSeconds *float64 `json:"pauseSeconds,omitempty"`
+	Notes        []string `json:"notes"`
 }
 
 func (JVM) threads(h extension.Host) http.Handler {
@@ -478,6 +481,9 @@ func (JVM) threads(h extension.Host) http.Handler {
 		r = r.WithContext(ctx)
 		t, ok := resolve(w, r, h)
 		if !ok {
+			return
+		}
+		if t, ok = withTools(w, r, h, t); !ok {
 			return
 		}
 		run := t.runner(h, r)
@@ -497,10 +503,12 @@ func (JVM) threads(h extension.Host) http.Handler {
 			return
 		}
 		out.PID, out.PIDFrom = pid, from
+		before := run.safepoint(pid)
 		res, err := run.dcmdWithin(pid, dcmdThreads, threadsTimeout)
 		if !answered(w, run, t.cluster, pid, from, dcmdThreads, res, err) {
 			return
 		}
+		out.PauseSeconds = pauseSeconds(before, run.safepoint(pid))
 		if r.Context().Err() != nil {
 			return
 		}

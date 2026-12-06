@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,15 @@ func (h *jfrHost) RefreshApplication(*http.Request, string, string, string) erro
 func (h *jfrHost) ConfirmToken(*http.Request) string { return "confirm" }
 
 func (h *jfrHost) Exec(_ *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
+	if slices.Contains(q.Command, pauseScript) {
+		return extension.ExecResult{ExitCode: 3}, nil
+	}
+	if len(q.Command) > 5 && q.Command[0] == "sh" && q.Command[2] == jcmdRecheckScript {
+		q.Command = q.Command[5:] // J1: the socket checked again, then jcmd
+	}
+	if isGuard(q.Command) {
+		return openSocket, nil
+	}
 	h.ran = append(h.ran, q.Command)
 	cmd := strings.Join(q.Command, " ")
 	switch {

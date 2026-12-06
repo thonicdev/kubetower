@@ -165,6 +165,11 @@ type target struct {
 	spec                                corev1.Container
 	// sharedPIDs is a pod whose containers share one process namespace.
 	sharedPIDs bool
+	// tools is the tool container (purpose jvm) the JVM is reached from,
+	// through jattach, where the image has no JDK (`?via=tools`); root is
+	// the JVM's root as it sees it, /proc/<pid>/root, once the JVM is known.
+	tools *extension.ToolContainer
+	root  string
 }
 
 // resolve reads the pod the route names, through the list reviewed for the
@@ -221,7 +226,60 @@ func resolve(w http.ResponseWriter, r *http.Request, h extension.Host) (target, 
 }
 
 func (t target) runner(h extension.Host, r *http.Request) *runner {
-	return &runner{h: h, r: r, cluster: t.cluster, namespace: t.namespace, pod: t.name, container: t.container}
+	return &runner{h: h, r: r, cluster: t.cluster, namespace: t.namespace, pod: t.name, container: t.container,
+		tools: t.tools}
+}
+
+// withTools is t reached through a tool container where the request says
+// `?via=tools`: only one that already runs, found by a plan, which adds
+// nothing; the toolbox route adds it, once confirmed. On a failure it has
+// answered w.
+func withTools(w http.ResponseWriter, r *http.Request, h extension.Host, t target) (target, bool) {
+	switch via := r.URL.Query().Get("via"); via {
+	case "":
+		return t, true
+	case "tools":
+	default:
+		writeProblem(w, http.StatusBadRequest, CodeBadRequest, quote(via)+" is not a way to reach the JVM.", nil)
+		return t, false
+	}
+	tc, err := toolContainer(h, r, t, extension.ToolsJVM, true)
+	if err != nil {
+		writeToolsFailure(w, t.cluster, err)
+		return t, false
+	}
+	if !tc.Reused || tc.Name == "" {
+		writeProblem(w, http.StatusConflict, CodeNeedsTools, "No tool container runs beside this container.", nil)
+		return t, false
+	}
+	t.tools = &tc
+	return t, true
+}
+
+// at is t once the JVM is known: from a tool container, its files are under
+// /proc/<pid>/root.
+func (t target) at(pid int) target {
+	if t.tools != nil {
+		t.root = "/proc/" + strconv.Itoa(pid) + "/root"
+	}
+	return t
+}
+
+// fileArgv is fileArgv on file as t reaches it: the JVM's own path, under its
+// root from a tool container.
+func (t target) fileArgv(program, file string) ([]string, error) {
+	argv, err := fileArgv(program, file)
+	if err != nil || t.root == "" {
+		return argv, err
+	}
+	if program == "cat" {
+		// From a tool container an absolute link under the target's /tmp
+		// would resolve in the tool container's root: read only a regular
+		// file that is no link, as perfReadScript does.
+		return []string{"sh", "-c", perfReadScript, "sh", t.root + file}, nil
+	}
+	argv[len(argv)-1] = t.root + file
+	return argv, nil
 }
 
 // The sentences of the failures a person can act on.
@@ -241,6 +299,10 @@ const (
 
 // writeExecFailure answers an exec that gave no result.
 func writeExecFailure(w http.ResponseWriter, cluster string, err error) {
+	if p := asAttachProblem(err); p != nil {
+		writeAttachProblem(w, p)
+		return
+	}
 	switch {
 	case errors.Is(err, extension.ErrUnknownCluster):
 		writeProblem(w, http.StatusNotFound, CodeUnknownCluster, extension.UnknownClusterText(cluster), err)
@@ -312,6 +374,9 @@ func (JVM) inspect(h extension.Host) http.Handler {
 		if !ok {
 			return
 		}
+		if t, ok = withTools(w, r, h, t); !ok {
+			return
+		}
 		run := t.runner(h, r)
 		out := inspectAnswer{Cluster: t.cluster, Namespace: t.namespace, Pod: t.name, Container: t.container,
 			State: "inspected", Notes: []string{}}
@@ -381,6 +446,22 @@ func (JVM) inspect(h extension.Host) http.Handler {
 func pick(w http.ResponseWriter, run *runner, cluster string, chosen int) (pid int, from string, jvms []listedJVM, ok bool) {
 	if chosen != 0 {
 		return chosen, "chosen", nil, true
+	}
+	if run.tools != nil {
+		// No jcmd beside a container with no JDK: the JVMs are the java
+		// processes the tool container sees, read from /proc.
+		listed, err := run.toolsJVMs()
+		switch {
+		case err != nil:
+			writeExecFailure(w, cluster, err)
+			return 0, "", nil, false
+		case len(listed) == 0:
+			writeProblem(w, http.StatusUnprocessableEntity, CodeNoJVM, "No java process runs beside the tool container.", nil)
+			return 0, "", nil, false
+		case len(listed) == 1:
+			return listed[0].PID, "listed", nil, true
+		}
+		return 0, "", listed, true
 	}
 	res, err := run.list()
 	switch {
@@ -544,6 +625,9 @@ func (JVM) reveal(h extension.Host) http.Handler {
 		name := dcmdProperties
 		if q.Kind == "option" {
 			name = dcmdCommandLine
+		}
+		if t, ok = withTools(w, r, h, t); !ok {
+			return
 		}
 		run := t.runner(h, r)
 		res, err := run.dcmd(q.PID, name)

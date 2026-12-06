@@ -205,6 +205,38 @@ function refuse(on: FakeSocket, code: string, message: string): void {
 }
 
 describe('a debug session in the dock', () => {
+  it('takes the place of the tab it replaces, even at the cluster\'s limit', async () => {
+    mount();
+    for (let i = 0; i < 8; i++) openDebug();
+    await waitFor(() => {
+      expect(probe.api?.state.tabs).toHaveLength(8);
+    });
+    const old = probe.api?.state.tabs[0]?.id;
+    if (old === undefined) throw new Error('no first tab');
+    const request = {
+      kind: 'debug' as const,
+      cluster: 'prod',
+      label: 'debug · api-0 · busybox',
+      namespace: 'pay',
+      name: 'api-0',
+      image: 'busybox:1.36',
+      token: 'plan-debug-2',
+    };
+    let opened: boolean | undefined;
+    act(() => {
+      opened = probe.api?.openShell(request);
+    });
+    expect(opened).toBe(false);
+    act(() => {
+      opened = probe.api?.openShell({ ...request, replaces: old });
+    });
+    expect(opened).toBe(true);
+    const tabs = probe.api?.state.tabs ?? [];
+    expect(tabs).toHaveLength(8);
+    expect(tabs.some((tab) => tab.id === old)).toBe(false);
+    expect(tabs.at(-1)?.token).toBe('plan-debug-2');
+  });
+
   it('opens on the debug channel with the plan alone', async () => {
     mount();
     openDebug('web');

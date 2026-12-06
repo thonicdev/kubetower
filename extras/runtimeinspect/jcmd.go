@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -154,6 +156,19 @@ type runner struct {
 	// plain is set once env was found missing: every later command runs jcmd
 	// without it, and inherits the container's Java options.
 	plain bool
+
+	// tools is the tool container (purpose jvm) the commands run in, through
+	// jattach, for a container with no JDK; nil runs jcmd in the container.
+	tools *extension.ToolContainer
+	// decided is the way to each JVM, read once per request.
+	decided map[int]decision
+}
+
+// decision is a JVM's way in, or why there is none.
+type decision struct {
+	way   way
+	nspid int
+	err   error
 }
 
 // run runs a jcmd argv. With env missing from the image, it runs the same jcmd
@@ -163,6 +178,29 @@ func (x *runner) run(argv func(plain bool) ([]string, error), timeout time.Durat
 	if err != nil {
 		return extension.ExecResult{}, err
 	}
+	// An attach is decided before it is sent: never a signal the cluster
+	// and the person did not allow.
+	if pid := attachPID(cmd); pid > 0 {
+		d := x.decide(pid)
+		if d.err != nil {
+			return extension.ExecResult{}, d.err
+		}
+		if d.way == wayJ2 {
+			// One signal at a time per JVM: a second, sent while the first
+			// is answered, would print a thread dump to its stdout.
+			release, ok := holdSignal(x.cluster + "/" + x.namespace + "/" + x.pod + "/" + strconv.Itoa(d.nspidOr(pid)))
+			if !ok {
+				return extension.ExecResult{}, &attachProblem{CodeAttachBusy, busyText}
+			}
+			defer release()
+		}
+		if x.tools != nil {
+			return x.jattach(cmd, d, timeout)
+		}
+		if d.way == wayJ1 {
+			return x.jcmdOnSocket(argv, cmd, d, timeout)
+		}
+	}
 	res, err := x.exec(cmd, timeout)
 	if err != nil && !x.plain && errors.Is(err, extension.ErrNoSuchCommand) {
 		x.plain = true
@@ -171,12 +209,190 @@ func (x *runner) run(argv func(plain bool) ([]string, error), timeout time.Durat
 	return res, err
 }
 
+// jcmdOnSocket runs a jcmd argv on J1 behind jcmdRecheckScript. The script
+// starts the argv itself, so an image with no env answers 127 rather than
+// ErrNoSuchCommand: read the same way, once.
+func (x *runner) jcmdOnSocket(argv func(plain bool) ([]string, error), cmd []string, d decision, timeout time.Duration) (extension.ExecResult, error) {
+	wrapped := append([]string{"sh", "-c", jcmdRecheckScript, "sh", strconv.Itoa(d.nspidOr(attachPID(cmd)))}, cmd...)
+	res, err := x.exec(wrapped, timeout)
+	switch {
+	case err != nil:
+		return res, err
+	case res.ExitCode == exitSocketGone:
+		return extension.ExecResult{}, x.socketGone()
+	case res.ExitCode == 127 && !x.plain:
+		x.plain = true
+		next, err := argv(true)
+		if err != nil {
+			return extension.ExecResult{}, err
+		}
+		return x.jcmdOnSocket(argv, next, d, timeout)
+	}
+	return res, nil
+}
+
+// socketGone is the answer when the socket closed between the guard and the
+// attach: decided again without it, which is never J1.
+func (x *runner) socketGone() error {
+	_, why := decideWay(guard{sigKnown: false, flags: true, hotspot: true, maps: true}, x.signalAllowed(), false)
+	return why
+}
+
+// nspidOr is the JVM's own pid, or pid where the guard did not read it.
+func (d decision) nspidOr(pid int) int {
+	if d.nspid > 0 {
+		return d.nspid
+	}
+	return pid
+}
+
+// signalsSent holds the JVMs a signal is on its way to, by cluster,
+// namespace, pod and the JVM's own pid.
+var signalsSent sync.Map
+
+// holdSignal takes key for one signal; ok is false while another holds it.
+func holdSignal(key string) (release func(), ok bool) {
+	if _, taken := signalsSent.LoadOrStore(key, struct{}{}); taken {
+		return nil, false
+	}
+	return func() { signalsSent.Delete(key) }, true
+}
+
 // exec is the one call to Host.Exec. A heap dump's cat and rm (heapdump.go)
-// come through it too, with the argv fileArgv builds, and no env.
+// come through it too, with the argv fileArgv builds, and no env. With a tool
+// container, the command runs there, wrapped by its Command.
 func (x *runner) exec(cmd []string, timeout time.Duration) (extension.ExecResult, error) {
-	return x.h.Exec(x.r, x.cluster, extension.ExecQuery{
-		Namespace: x.namespace, Pod: x.pod, Container: x.container, Command: cmd, Timeout: timeout,
-	})
+	q := extension.ExecQuery{Namespace: x.namespace, Pod: x.pod, Container: x.container, Command: cmd, Timeout: timeout}
+	if x.tools != nil {
+		inner, outer := toolsDeadlines(timeout, extension.MaxExecTimeout)
+		q.Container, q.Command, q.Timeout = x.tools.Name, x.tools.Command(inner, cmd...), outer
+	}
+	res, err := x.h.Exec(x.r, x.cluster, q)
+	if err == nil && x.tools != nil && res.ExitCode == exitToolsTimeout {
+		// The tool container's own timeout fired, 5 seconds before the
+		// exec's: a deadline passed, as the exec's would have said.
+		return res, extension.ErrExecTimedOut
+	}
+	return res, err
+}
+
+// exitToolsTimeout is timeout(1)'s exit, around every tool container command.
+const exitToolsTimeout = 124
+
+// toolsDeadlines are a command's deadline in a tool container, and the exec's
+// around it, 5 seconds longer: both under ceiling, the exec's own.
+func toolsDeadlines(timeout, ceiling time.Duration) (inner, outer time.Duration) {
+	inner = min(timeout, ceiling-5*time.Second)
+	return inner, inner + 5*time.Second
+}
+
+// signalAllowed is the cluster's attach-signal setting (attach.go).
+func (x *runner) signalAllowed() bool { return signalOn(x.h, x.r, x.cluster) }
+
+// confirmed is whether the request carries the person's word for the signal,
+// `?signal=` with the confirmation word: asked only where a signal would go.
+func (x *runner) confirmed() bool {
+	word := x.r.URL.Query().Get("signal")
+	return word != "" && word == x.h.ConfirmToken(x.r)
+}
+
+// decide reads, once per JVM, how it may be attached to (attach.go).
+func (x *runner) decide(pid int) decision {
+	if d, ok := x.decided[pid]; ok {
+		return d
+	}
+	root := ""
+	if x.tools != nil {
+		root = "/proc/" + strconv.Itoa(pid) + "/root"
+	}
+	res, err := x.exec([]string{"sh", "-c", attachGuardScript, "sh", strconv.Itoa(pid), root}, listTimeout)
+	var d decision
+	noShell := errors.Is(err, extension.ErrNoSuchCommand) || (err == nil && (res.ExitCode == 127 || res.ExitCode == 126))
+	switch {
+	case err != nil && !errors.Is(err, extension.ErrNoSuchCommand):
+		d.err = err
+	case err == nil && res.ExitCode == 4:
+		d.err = &attachProblem{CodeNoJVM, "There is no process " + strconv.Itoa(pid) + " to attach to."}
+	case noShell && x.tools == nil:
+		// No sh reads nothing, so nothing is attached from here: a tool
+		// container can read it.
+		d.err = &attachProblem{CodeNeedsTools, unreadText}
+	default:
+		// A script that failed reads nothing: no socket is known, so no
+		// attach goes unless the signal is allowed - and whether the JVM
+		// catches it is not known either, so it is not sent.
+		var g guard
+		if err == nil && res.ExitCode == 0 {
+			g = parseGuard(res.Stdout)
+		}
+		d.nspid = g.nspid
+		d.way, d.err = decideWay(g, x.signalAllowed(), x.confirmed())
+		if p := asAttachProblem(d.err); p != nil && p.code == CodeNeedsTools && x.tools != nil {
+			d.err = &attachProblem{CodeAttachUnread, "What decides the attach could not be read."}
+		}
+	}
+	if x.decided == nil {
+		x.decided = map[int]decision{}
+	}
+	x.decided[pid] = d
+	return d
+}
+
+// jattach sends cmd to the JVM through jattach in the tool container.
+func (x *runner) jattach(cmd []string, d decision, timeout time.Duration) (extension.ExecResult, error) {
+	argv, err := jattachArgv(cmd, d.nspid, d.way)
+	if err != nil {
+		return extension.ExecResult{}, err
+	}
+	res, err := x.exec(argv, timeout)
+	switch {
+	case err != nil:
+		return res, err
+	case res.ExitCode == exitSocketGone && d.way == wayJ1:
+		return extension.ExecResult{}, x.socketGone()
+	case res.ExitCode == exitSocketGone && d.way == wayJ9:
+		return extension.ExecResult{}, &attachProblem{CodeAttachDisabled, j9ClosedText}
+	case res.ExitCode == 127:
+		return extension.ExecResult{}, &attachProblem{CodeNoJattach, noJattachText}
+	}
+	return fromJattach(res), nil
+}
+
+// toolsJVMs is the java processes a tool container sees, OpenJ9 ones named
+// so: perfdata.go's listing, which reads /proc and the performance files'
+// names, never a command line.
+func (x *runner) toolsJVMs() ([]listedJVM, error) {
+	// The same listing, and the same bound, as perfdata.go's.
+	res, err := x.exec([]string{"sh", "-c", perfToolsListScript}, perfToolsTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("the listing exited %d", res.ExitCode)
+	}
+	l := parsePerfListing(string(res.Stdout), true)
+	pids := make([]int, 0, len(l.java)+len(l.j9))
+	for pid := range l.java {
+		pids = append(pids, pid)
+	}
+	for pid := range l.j9 {
+		if !l.java[pid] {
+			pids = append(pids, pid)
+		}
+	}
+	sort.Ints(pids)
+	out := make([]listedJVM, 0, len(pids))
+	for _, pid := range pids {
+		main := "java"
+		if l.j9[pid] {
+			main = "java (OpenJ9)"
+		}
+		out = append(out, listedJVM{PID: pid, MainClass: main})
+		if len(out) == maxListedJVMs {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (x *runner) list() (extension.ExecResult, error) {

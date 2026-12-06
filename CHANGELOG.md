@@ -18,11 +18,22 @@ dialog draws it first, as a New extra line.
 - **The kubetower-tools image is built in the repository.** `tools/Dockerfile`
   makes the image the Runtime Inspector's tool container runs: busybox
   (twelve applets), jattach 2.2 and py-spy 0.4.4, static, for amd64 and arm64,
-  each file checked against a sha256, run as 65532, with the three licences
-  and the busybox source offer in `/licenses`. A workflow builds, runs and
+  each file checked against a sha256, run as 65532, with the licences and
+  busybox's corresponding source in `/licenses`, and nothing else. A workflow builds, runs and
   scans both platforms on each change, and, by hand, pushes by digest, signs
   with cosign and attests the provenance. The console pins it by digest once
   it is published.
+- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
+  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
+  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
+  only where the new per-cluster setting **JVM attach signal** is on and the
+  person clicked **Send SIGQUIT**, one at a time, never to a JVM that does not
+  catch it, never to a process that is not a JVM, and never to an OpenJ9 JVM
+  whose attach API is closed.
+  Inspect reads the performance file instead of asking. A container with no
+  `jcmd` is reached through `jattach` from the tool container beside it. A
+  thread dump, a class histogram and a heap dump say the pause they took,
+  measured by the JVM's safepoint counter.
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
   against their limit, CPU time, its own TCP sockets, and the Go version and

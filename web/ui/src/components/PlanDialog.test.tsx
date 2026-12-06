@@ -7,9 +7,10 @@ import { focusRingTight } from '../focus';
 import { KeyboardStack } from '../keyboard/KeyboardStack';
 import { KeyLayer } from '../keyboard/layers';
 import { claimKey, resetKeyboardStack } from '../keyboard/stack';
-import { PIN_CHANGED_HOLD_MS, PLAN_LIFE_MS, PlanDialog } from './PlanDialog';
+import { PIN_CHANGED_HOLD_MS, PLAN_MARGIN_MS, PlanDialog, planLifeMs } from './PlanDialog';
 
 afterEach(() => {
+  vi.useRealTimers();
   resetKeyboardStack();
 });
 
@@ -1197,10 +1198,14 @@ describe('a plan that expires while the dialog is open', () => {
     vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
     try {
       const renew = vi.fn();
-      const { box, apply } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z' }, renew);
+      // The server's life, one minute here, less the margin: not a figure of
+      // the dialog's own.
+      const plan = { ...podRestart(), expiresAt: '2026-12-02T10:01:00Z', expiresIn: 60 };
+      expect(planLifeMs(plan)).toBe(60_000 - PLAN_MARGIN_MS);
+      const { box, apply } = drawRenewable(plan, renew);
       expect(commit(box).textContent).toBe('Delete this pod');
       act(() => {
-        vi.advanceTimersByTime(PLAN_LIFE_MS - 1);
+        vi.advanceTimersByTime(60_000 - PLAN_MARGIN_MS - 1);
       });
       expect(commit(box).textContent).toBe('Delete this pod');
       act(() => {
@@ -1216,11 +1221,64 @@ describe('a plan that expires while the dialog is open', () => {
     }
   });
 
+  it('leaves no timer behind once the dialog is gone', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
+    try {
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      drawRenewable({ ...podRestart(), expiresIn: 120 }, vi.fn());
+      // The plan's own timer: armed for its life here, and cleared with it.
+      const armed = set.mock.calls.findIndex((call) => call[1] === 120_000 - PLAN_MARGIN_MS);
+      expect(armed).toBeGreaterThanOrEqual(0);
+      const timer = set.mock.results[armed]?.value as unknown;
+      expect(clear).not.toHaveBeenCalledWith(timer);
+      cleanup();
+      expect(clear).toHaveBeenCalledWith(timer);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  it('asks again, and applies nothing, when the plan\'s life passed while no timer ran', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
+    try {
+      const renew = vi.fn();
+      const { box, apply } = drawRenewable({ ...podRestart(), expiresIn: 120 }, renew);
+      // A laptop asleep: the clock moved, the timer did not fire.
+      vi.setSystemTime(Date.parse('2026-12-02T10:05:00Z'));
+      expect(commit(box).textContent).toBe('Delete this pod');
+      fireEvent.click(commit(box));
+      expect(apply).not.toHaveBeenCalled();
+      expect(commit(box).textContent).toBe('Ask again');
+      fireEvent.click(commit(box));
+      expect(renew).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
+  it('counts nothing down for a plan that says no life', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
+    try {
+      const { box } = drawRenewable(podRestart(), vi.fn());
+      act(() => {
+        vi.advanceTimersByTime(10 * 60_000);
+      });
+      expect(commit(box).textContent).toBe('Delete this pod');
+    } finally {
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
   it('reads the plan as live on a browser whose clock runs ahead of the server', () => {
     vi.useFakeTimers({ now: Date.parse('2026-12-02T10:30:00Z') });
     try {
       // The server's expiry is already past by this browser's clock.
-      const { box } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z' }, vi.fn());
+      const { box } = drawRenewable({ ...podRestart(), expiresAt: '2026-12-02T10:02:00Z', expiresIn: 120 }, vi.fn());
       act(() => {
         vi.advanceTimersByTime(1000);
       });

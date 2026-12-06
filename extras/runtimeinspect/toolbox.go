@@ -49,9 +49,16 @@ const (
 	CodeBadPurpose        = "bad_purpose"
 )
 
-// Settings are the tool containers' two.
+// Settings are the tool containers' two, and the JVM attach signal.
 func (JVM) Settings() []extension.Setting {
 	return []extension.Setting{{
+		Key:        SettingAttachSignal,
+		PerCluster: true,
+		Label:      "JVM attach signal",
+		Text:       true,
+		// Off first: the choice answered where nobody chose.
+		Choices: []extension.Choice{{Value: toolsOff, Label: "Off"}, {Value: toolsOn, Label: "On"}},
+	}, {
 		Key:        SettingTools,
 		PerCluster: true,
 		Label:      "Tool containers",

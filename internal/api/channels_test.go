@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeChannels records what was served, and refuses the channels it is told to.
@@ -355,6 +356,22 @@ func TestThePreviewHandsBackAnAddressThisRouterServes(t *testing.T) {
 	if recorder.Code != http.StatusSwitchingProtocols {
 		t.Fatalf("the address the preview handed back, %q, answered %d: %s",
 			plan.Channel, recorder.Code, recorder.Body.String())
+	}
+}
+
+// A plan says how long it lives, in seconds, and that is planLife: the
+// dialog counts down from it and holds no copy of its own, so changing the
+// server's life changes the client's with it.
+func TestAPlanCarriesItsLife(t *testing.T) {
+	mux := routerWith(allChannels())
+	want := int(planLife / time.Second)
+	for name, plan := range map[string]ConfirmationPlan{
+		"debug":      previewDebugPlan(t, mux, "prod", `{"namespace":"shop","pod":"api-1","image":"busybox:1.36"}`),
+		"node shell": previewNodeShellPlan(t, mux, "prod", "node-3"),
+	} {
+		if plan.ExpiresIn != want {
+			t.Errorf("a %s plan says it lives %ds, want planLife, %ds", name, plan.ExpiresIn, want)
+		}
 	}
 }
 

@@ -8932,6 +8932,14 @@ components:
             succeeds.
           maxLength: 512
         expiresAt: { type: string, format: date-time }
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: >-
+            The plan's life in seconds, from when it was minted. A client counts
+            down from it on its own clock, from when it asked for the plan,
+            rather than reading `expiresAt` against a clock that may disagree
+            with the server's by minutes. This server always sends it.
         sentence:
           type: [string, "null"]
           description: >-
