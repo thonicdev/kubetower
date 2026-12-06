@@ -91,6 +91,7 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		}
 		exec(admin, "DROP ROLE IF EXISTS kt_guard_other")
 	})
+	longView := "v" + strings.Repeat("x", 62) // 63 bytes, the longest name Postgres keeps
 	owner := connect("kt_app", "ktguard")
 	exec(owner, `CREATE TABLE t_brin AS SELECT g AS a FROM generate_series(1, 1000) g; CREATE INDEX t_brin_i ON t_brin USING brin (a);
 		CREATE TABLE t_gin (a int[]); CREATE INDEX t_gin_i ON t_gin USING gin (a) WITH (fastupdate = on);
@@ -127,7 +128,12 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		INSERT INTO kt_ranged SELECT kt_range(g, g + 5) FROM generate_series(1, 200) g; ANALYZE kt_ranged;
 		CREATE FUNCTION kt_pk(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$BEGIN RETURN $1; END$$;
 		CREATE TABLE kt_parted (a int) PARTITION BY RANGE ((kt_pk(a)));
-		CREATE TABLE kt_part1 PARTITION OF kt_parted FOR VALUES FROM (0) TO (100)`)
+		CREATE TABLE kt_part1 PARTITION OF kt_parted FOR VALUES FROM (0) TO (100);
+		CREATE VIEW `+longView+` AS SELECT kt_imm(3) AS x;
+		CREATE VIEW v_kill AS SELECT g FROM big LIMIT (pg_try_advisory_lock(4270))::int;
+		CREATE VIEW v_frame AS SELECT sum(g) OVER (ORDER BY g ROWS BETWEEN (pg_try_advisory_lock(4271))::int PRECEDING AND CURRENT ROW) FROM big;
+		CREATE VIEW v_over AS SELECT * FROM v_kill;
+		CREATE VIEW v_open AS SELECT g FROM big WHERE g < 3`)
 	owner.Close(ctx)
 	// Another role owns a table; another holds CREATE on a schema.
 	exec(admin, "GRANT CREATE ON DATABASE ktforeign TO kt_guard_other")
@@ -267,6 +273,27 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"kt_app", "SELECT public.f\u20ac(1)"},
 		{"kt_app", "SELECT public.f\u0301(1)"},
 		{"kt_app", "SELECT * FROM public.t\u20ac"},
+		// A name longer than Postgres keeps resolves to its first 63 bytes.
+		{"kt_app", "SELECT * FROM public." + longView + "zzz"},
+		{"kt_app", `SELECT * FROM public."` + longView + `zzz"`},
+		// The plan prints no LIMIT count and no window frame offset: a view's
+		// own query is checked instead, and a view on it with it.
+		{"kt_app", "SELECT * FROM public.v_kill"},
+		{"kt_app", "SELECT * FROM public.v_frame"},
+		{"kt_app", "SELECT * FROM public.v_over"},
+		// Only a flat query: a subquery in FROM or a WITH would be copied into
+		// the query around it while planning. Small, and refused before any
+		// plan is made.
+		{"kt_app", "SELECT x || x FROM (SELECT x || x AS x FROM (SELECT 'a'::text AS x) s1) s2"},
+		{"kt_app", "SELECT * FROM public.big a, LATERAL (SELECT a.g) s"},
+		{"kt_app", "WITH a AS (SELECT 1) SELECT * FROM a"},
+		{"kt_app", "SELECT " + strings.Repeat("abs(", 9) + "1" + strings.Repeat(")", 9)},
+		// What multiplies a value by a factor its arguments choose.
+		{"kt_app", "SELECT replace('a', 'a', 'aa')"},
+		{"kt_app", "SELECT array_to_string(ARRAY['a', 'b'], 'xx')"},
+		{"kt_app", "SELECT encode('a'::bytea, 'hex')"},
+		{"kt_app", "SELECT quote_literal('a')"},
+		{"kt_app", "SELECT to_json('a'::text)"},
 	} {
 		if code, body := run(c.user, "ktguard", c.statement); code != http.StatusBadRequest || !strings.Contains(body, CodeNotARead) {
 			t.Errorf("%s %q: answered %d %s", c.user, c.statement, code, body)
@@ -339,6 +366,10 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"TABLE public.big", `"more":true`},
 		{"SELECT g FROM public.big WHERE g < 5 ORDER BY g;", `"4"`},
 		{"SELECT c.relname, pg_size_pretty(pg_relation_size(c.oid)) FROM pg_class c WHERE c.relname = 'big'", `"big"`},
+		// Subqueries Postgres runs apart, a UNION, and a view whose query is a plain read.
+		{"SELECT (SELECT count(*) FROM public.big) AS n UNION ALL SELECT g FROM public.big WHERE g IN (SELECT 1) AND EXISTS (SELECT 1 FROM public.big b WHERE b.g = 2)", `"command":"SELECT 2"`},
+		{"SELECT count(*) FROM public.v_open", `"2"`},
+		{"SELECT " + strings.Repeat("abs(", 7) + "1" + strings.Repeat(")", 7), `"command":"SELECT 1"`},
 	} {
 		if code, body := run("kt_app", "ktguard", c.statement); code != http.StatusOK || !strings.Contains(body, c.want) {
 			t.Errorf("%q: answered %d %.300s", c.statement, code, body)

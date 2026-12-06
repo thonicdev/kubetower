@@ -17,13 +17,13 @@ import (
 
 func TestOnlyAReadIsRun(t *testing.T) {
 	for _, ok := range []string{
-		"select 1", " -- a note\n SELECT 1", "-- a note\rSELECT 1", "/* a /* nested */ note */ with x as (select 1) select * from x",
+		"select 1", " -- a note\n SELECT 1", "-- a note\rSELECT 1", "/* a /* nested */ note */ select x from orders",
 		"(select 1)", "TABLE orders", "VALUES (1)", "select 'pg_' || 'x'", "select count(*), lower(title) from orders;",
 		"select x::numeric(5,2), y::character varying(3), z::timestamp(3) with time zone from t",
 		"select extract(year from at), substring(title from 2 for 3), trim(both 'x' from title) from orders",
 		"select row_number() over (partition by a order by b), sum(c) filter (where d) from t group by a, b, c, d",
 		"select * from unnest(array[1, 2, 3]) as g(n) where n in (select 1) and exists (select 1)",
-		"with r(n) as (select 1) select * from r",
+		"select * from orders where id in (select 1) union all select * from orders where exists (select 1)",
 		"select 'pg_terminate_backend(1)', $$query_to_xml($q$)$$, e'\\'' || 'x', /* dblink( */ 1 -- set_config(",
 		"select cast(a as varchar(3)), pg_catalog.lower('A'), \"t\".\"x\" from t",
 		"select g from unnest(array[1, 2, 3]) a(g)", "select * from t tablesample system (10) repeatable (1)",
@@ -99,7 +99,7 @@ func TestAStatementRunsAfterASnapshotAndIsCheckedReadOnly(t *testing.T) {
 		got.Columns[1].Type != "text" || got.Role != "app" || got.Database != "notes" {
 		t.Fatalf("result %+v", got)
 	}
-	order := []string{sqlTrust, sqlForeign, sqlSnapshot, sqlReach, sqlExplain + wrapped("select id, title from orders"),
+	order := []string{sqlTrust, sqlForeign, sqlSnapshot, sqlReach, sqlViews, sqlExplain + wrapped("select id, title from orders"),
 		"RUN " + wrapped("select id, title from orders"), sqlReadOnly, sqlTypeName}
 	at := 0
 	for _, q := range db.asked {
@@ -127,7 +127,7 @@ func TestAStatementThatLeftItsTransactionWritableIsNotShown(t *testing.T) {
 func TestPostgresRefusalIsItsOwnWord(t *testing.T) {
 	db := statementDB()
 	db.result = &fakeResult{err: &pgconn.PgError{Code: "25006", Message: "cannot execute INSERT in a read-only transaction", Position: int32(wrapOffset) + 3}}
-	code, body := runSQL(t, sqlHost(), db, "with x as (insert into t values (1) returning 1) select * from x")
+	code, body := runSQL(t, sqlHost(), db, "select title from orders where id = 1")
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, CodeStatementFailed) || !strings.Contains(body, `"message":"cannot execute INSERT in a read-only transaction"`) ||
 		!strings.Contains(body, `"position":3`) || !strings.Contains(body, `"detail":"SQLSTATE 25006"`) {
 		t.Fatalf("answered %d %s", code, body)
@@ -331,7 +331,7 @@ func TestAnotherRolesObjectRefusesTheStatementAndTheCheck(t *testing.T) {
 			t.Errorf("%s: answered %d %s", c.path, rec.Code, rec.Body.String())
 		}
 		for _, q := range db.asked {
-			if strings.HasPrefix(q, sqlReach) || strings.HasPrefix(q, sqlSnapshot) || strings.HasPrefix(q, "RUN ") {
+			if strings.HasPrefix(q, sqlReach) || strings.HasPrefix(q, sqlViews) || strings.HasPrefix(q, sqlSnapshot) || strings.HasPrefix(q, "RUN ") {
 				t.Errorf("%s: asked %q after the refusal", c.path, q)
 			}
 		}
@@ -475,6 +475,145 @@ func TestAValueOrRowBuilderIsRefused(t *testing.T) {
 	} {
 		if got := checkStatement(statement); got == "" {
 			t.Errorf("%q was not refused", statement)
+		}
+	}
+}
+
+func TestANameLongerThan63BytesIsCutAsPostgresCutsIt(t *testing.T) {
+	long := "v" + strings.Repeat("x", 62)
+	if got := truncName(long + "zzz"); got != long {
+		t.Fatalf("truncName cut to %q, want %q", got, long)
+	}
+	// A character of two bytes across byte 63 is dropped whole.
+	if got := truncName(strings.Repeat("x", 62) + "é" + "z"); got != strings.Repeat("x", 62) {
+		t.Fatalf("truncName split a character: %q", got)
+	}
+	if got := truncName("short"); got != "short" {
+		t.Fatalf("truncName changed a short name: %q", got)
+	}
+	r := reach{functions: map[string]bool{}, relations: map[string]bool{long: true}}
+	for _, s := range []string{
+		"SELECT * FROM public." + long + "zzz",
+		`SELECT * FROM public."` + long + `zzz"`,
+		"SELECT * FROM public." + strings.ToUpper(long) + "ZZZ",
+	} {
+		toks, err := lex(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg := guardCalls(toks, r, false); !strings.Contains(msg, long) {
+			t.Errorf("%q: refused as %q, want the relation named", s, msg)
+		}
+	}
+}
+
+func TestAViewWhoseQueryTheTextCheckRefusesTaintsItAndTheViewsOnIt(t *testing.T) {
+	r := reach{functions: map[string]bool{}, relations: map[string]bool{}}
+	taintViews(map[string]string{
+		"v_kill":  " SELECT t.a FROM public.t LIMIT ((pg_terminate_backend(42))::integer);",
+		"v_frame": " SELECT sum(t.a) OVER (ORDER BY t.a ROWS BETWEEN (pg_terminate_backend(42))::integer PRECEDING AND CURRENT ROW) AS sum FROM public.t;",
+		"v_over":  " SELECT v_kill.a FROM public.v_kill;",
+		"v_far":   " SELECT v_over.a FROM public.v_over;",
+		"v_open":  " SELECT t.a FROM public.t;",
+		"v_bad":   " SELECT 'a",
+	}, r)
+	for _, name := range []string{"v_kill", "v_frame", "v_over", "v_far", "v_bad"} {
+		if !r.relations[name] {
+			t.Errorf("%s: not tainted", name)
+		}
+	}
+	if r.relations["v_open"] {
+		t.Error("v_open: tainted, its query is a plain read")
+	}
+}
+
+func TestAViewThatLimitsByACallIsRefusedBeforeThePlan(t *testing.T) {
+	db := statementDB()
+	db.answers[sqlReach] = rowsOf([]string{"v", "170004"})
+	db.answers[sqlViews] = rowsOf([]string{"v_kill", " SELECT t.a FROM public.t LIMIT ((pg_terminate_backend(42))::integer);"})
+	code, body := runSQL(t, sqlHost(), db, "select * from public.v_kill")
+	if code != http.StatusBadRequest || !strings.Contains(body, CodeNotARead) || !strings.Contains(body, "v_kill") {
+		t.Fatalf("answered %d %s", code, body)
+	}
+	for _, q := range db.asked {
+		if strings.HasPrefix(q, sqlExplain) || strings.HasPrefix(q, "RUN") {
+			t.Errorf("%q was sent", q)
+		}
+	}
+}
+
+func TestOnlyAFlatQueryIsRun(t *testing.T) {
+	deep := "select " + strings.Repeat("abs(", 9) + "1" + strings.Repeat(")", 9)
+	eight := "select " + strings.Repeat("abs(", 7) + "1" + strings.Repeat(")", 7) + ", array[1]"
+	for _, c := range []struct {
+		statement, want string
+	}{
+		{"select x from (select 1 as x) s", "subquery in FROM"},
+		{"select x from ((select 1 as x)) s", "subquery in FROM"},
+		{"select * from public.t, (select 1) s", "subquery in FROM"},
+		{"select * from public.t a join (select 1 as x) s on true", "subquery in FROM"},
+		{"select * from public.t a cross join lateral (select a.x) s", "subquery in FROM"},
+		{"select * from public.t a, lateral (select a.x) s", "subquery in FROM"},
+		{"select * from (values (1)) v(x)", "subquery in FROM"},
+		{"select * from (table public.t) s", "subquery in FROM"},
+		{"select * from (public.t join (select 1 as x) s on true)", "subquery in FROM"},
+		{"select * from public.t a join public.u b on a.x = b.x, (select 1) s", "subquery in FROM"},
+		{"select * from public.t where x in (select y from (select 1 as y) s)", "subquery in FROM"},
+		{"with a as (select 1) select * from a", "WITH is not run"},
+		{"with recursive a(x) as (select 1) select * from a", "WITH is not run"},
+		{"select * from public.t where exists (with a as (select 1) select * from a)", "WITH is not run"},
+		{deep, "more than 8 levels"},
+		{"select " + strings.Repeat("array[", 9) + "1" + strings.Repeat("]", 9), "more than 8 levels"},
+	} {
+		toks, err := lex(c.statement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg := guardShape(toks); !strings.Contains(msg, c.want) {
+			t.Errorf("%q: refused as %q, want %q", c.statement, msg, c.want)
+		}
+		if msg := checkStatement(c.statement); msg == "" {
+			t.Errorf("%q: checkStatement let it through", c.statement)
+		}
+	}
+	for _, s := range []string{
+		"select * from public.t where x in (select y from public.u)",
+		"select (select count(*) from public.u), x from public.t",
+		"select * from public.t where exists (select 1 from public.u where u.x = t.x)",
+		"select x from public.t union all select y from public.u",
+		"(select x from public.t) union (select y from public.u)",
+		"select * from public.t a join public.u b on a.x in (select 1)",
+		"select * from (public.t a join public.u b on a.x = b.x)",
+		"select * from unnest(array[1, 2]) with ordinality as u(x, n)",
+		"select now()::timestamp with time zone",
+		"select x from public.t order by x fetch first 1 rows with ties",
+		"select percentile_cont(0.5) within group (order by x) from public.t",
+		"select * from public.t as a(x, y), public.u",
+		eight,
+	} {
+		toks, err := lex(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg := guardShape(toks); msg != "" {
+			t.Errorf("%q: refused as %q", s, msg)
+		}
+	}
+}
+
+func TestAFunctionThatMultipliesAValueIsRefused(t *testing.T) {
+	for _, fn := range []string{"replace", "array_replace", "array_to_string", "concat_ws", "encode", "quote_ident",
+		"quote_literal", "quote_nullable", "to_json", "to_jsonb", "json_build_object", "jsonb_build_object",
+		"json_build_array", "jsonb_build_array", "json_object", "jsonb_object", "row_to_json", "array_to_json"} {
+		if allowedFunctions[fn] {
+			t.Errorf("%s is on the list", fn)
+		}
+		if msg := checkStatement("select " + fn + "('a', 'b', 'c')"); !strings.Contains(msg, fn) {
+			t.Errorf("%s: refused as %q", fn, msg)
+		}
+		plan := `[{"Plan": {"Node Type": "Result", "Output": ["` + fn + `('a'::text)"]}}]`
+		if msg := guardPlan([]byte(plan), reach{}); !strings.Contains(msg, fn) {
+			t.Errorf("%s in the plan: refused as %q", fn, msg)
 		}
 	}
 }

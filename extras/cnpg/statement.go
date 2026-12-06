@@ -25,9 +25,13 @@ import (
 //
 //   - **One statement.** It goes through the extended protocol, which takes
 //     one: `a; b` is refused by Postgres itself.
-//   - **A read's first word**: SELECT, WITH, TABLE or VALUES. Anything else
+//   - **A read's first word**: SELECT, TABLE or VALUES. Anything else
 //     is refused before it is sent: a transaction's own commands (COMMIT,
 //     SET TRANSACTION) included.
+//   - **A flat query** (guard.go guardShape): no subquery in FROM and no
+//     WITH, which Postgres would copy into the query around them while
+//     planning, and at most 8 levels of nesting. A scalar, IN or EXISTS
+//     subquery runs.
 //   - **Only the functions an allow-list holds** (guard.go), checked on the
 //     statement as Postgres reads it and on the plan Postgres makes of it,
 //     before it runs. PostgreSQL 16 or later.
@@ -113,11 +117,14 @@ func checkStatement(statement string) string {
 	case strings.TrimSpace(body) == "":
 		return "There is no statement to run."
 	case !readWords[word]:
-		return "Only a read runs here: a statement that starts with SELECT, WITH, TABLE or VALUES."
+		return "Only a read runs here: a statement that starts with SELECT, TABLE or VALUES."
 	}
 	toks, err := lex(statement)
 	if err != nil {
 		return "The statement could not be read: " + err.Error() + "."
+	}
+	if msg := guardShape(toks); msg != "" {
+		return msg
 	}
 	return guardCalls(toks, reach{}, false)
 }
@@ -138,7 +145,44 @@ func readReach(ctx context.Context, s *sqlSession) (reach, error) {
 		}
 		return nil
 	})
-	return r, err
+	if err != nil {
+		return r, err
+	}
+	views := map[string]string{}
+	err = s.q.query(ctx, sqlViews, nil, func(_ []column, row [][]byte) error {
+		views[text(row, 0)] = text(row, 1)
+		return nil
+	})
+	if err != nil {
+		return r, err
+	}
+	taintViews(views, r)
+	return r, nil
+}
+
+// sqlViews reads the query of every view of the database's own. Postgres'
+// plan of a statement shows neither a LIMIT's count or offset nor a window
+// frame's offsets, and a view's query is not in the statement's text: so
+// each view's query is held to the statement's own text check instead.
+const sqlViews = `SELECT c.relname, pg_get_viewdef(c.oid) FROM pg_class c
+WHERE c.relkind = 'v' AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)`
+
+// taintViews adds to r's relations every view whose query the text check
+// refuses, until no other view names one of them.
+func taintViews(views map[string]string, r reach) {
+	for changed := true; changed; {
+		changed = false
+		for name, query := range views {
+			if r.relations[name] {
+				continue
+			}
+			toks, err := lex(query)
+			if err != nil || guardCalls(toks, r, false) != "" {
+				r.relations[name] = true
+				changed = true
+			}
+		}
+	}
 }
 
 // sqlUnavailable is the refusal of a database where no statement runs: the

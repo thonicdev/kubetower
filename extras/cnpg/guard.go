@@ -40,7 +40,12 @@ const minServerVersion = 160000
 // backend, takes a lock or writes anything. Left out as well, with WITH
 // RECURSIVE (guardCalls): what builds a value of up to about 1 GB, or
 // billions of rows, on the server from a short statement - lpad, rpad,
-// repeat, string_agg, format, overlay, regexp_replace, generate_series.
+// repeat, string_agg, format, overlay, regexp_replace, generate_series -
+// and what multiplies a value by a factor its arguments choose, so that a
+// few nested calls reach it: replace, array_replace, array_to_string,
+// concat_ws, encode, the quote_ functions, and the JSON builders that escape
+// a text's quotes (to_json, to_jsonb, json(b)_build_object and _array,
+// json(b)_object, row_to_json, array_to_json).
 // The 5 s statement timeout bounds time, not memory or temporary disk, and
 // temp_file_limit takes a superuser to set.
 var allowedFunctions = setOf(
@@ -54,13 +59,13 @@ var allowedFunctions = setOf(
 	"first_value", "last_value", "nth_value", "grouping",
 	// text
 	"lower", "upper", "initcap", "length", "char_length", "character_length", "octet_length", "bit_length",
-	"substr", "substring", "left", "right", "trim", "btrim", "ltrim", "rtrim", "replace", "translate",
-	"concat", "concat_ws", "position", "strpos", "split_part", "starts_with", "reverse",
+	"substr", "substring", "left", "right", "trim", "btrim", "ltrim", "rtrim", "translate",
+	"concat", "position", "strpos", "split_part", "starts_with", "reverse",
 	"regexp_match", "regexp_matches", "regexp_like", "regexp_count", "regexp_instr",
 	"regexp_substr", "regexp_split_to_array", "regexp_split_to_table", "md5", "sha224", "sha256", "sha384",
-	"sha512", "encode", "decode", "quote_ident", "quote_literal", "quote_nullable", "chr", "ascii",
+	"sha512", "decode", "chr", "ascii",
 	"to_hex", "normalize", "unistr", "like_escape", "similar_to_escape", "string_to_array",
-	"string_to_table", "array_to_string", "to_char", "to_number", "to_date", "to_timestamp",
+	"string_to_table", "to_char", "to_number", "to_date", "to_timestamp",
 	// numbers
 	"abs", "round", "ceil", "ceiling", "floor", "trunc", "mod", "power", "pow", "sqrt", "cbrt", "exp", "ln",
 	"log", "log10", "sign", "div", "gcd", "lcm", "width_bucket", "scale", "min_scale", "trim_scale", "pi",
@@ -70,18 +75,18 @@ var allowedFunctions = setOf(
 	"make_timestamp", "make_timestamptz", "make_interval", "justify_days", "justify_hours", "justify_interval",
 	"isfinite", "timezone", "transaction_timestamp", "statement_timestamp", "date_add", "date_subtract",
 	// json
-	"to_json", "to_jsonb", "json_build_object", "jsonb_build_object", "json_build_array", "jsonb_build_array",
-	"json_object", "jsonb_object", "json_array_length", "jsonb_array_length", "json_typeof", "jsonb_typeof",
+
+	"json_array_length", "jsonb_array_length", "json_typeof", "jsonb_typeof",
 	"json_extract_path", "jsonb_extract_path", "json_extract_path_text", "jsonb_extract_path_text",
 	"json_each", "jsonb_each", "json_each_text", "jsonb_each_text", "json_array_elements",
 	"jsonb_array_elements", "json_array_elements_text", "jsonb_array_elements_text", "json_object_keys",
 	"jsonb_object_keys", "jsonb_pretty", "jsonb_strip_nulls", "json_strip_nulls", "jsonb_set", "jsonb_insert",
 	"jsonb_path_exists", "jsonb_path_match", "jsonb_path_query", "jsonb_path_query_array",
-	"jsonb_path_query_first", "row_to_json", "array_to_json",
+	"jsonb_path_query_first",
 	// arrays and ranges
 	"array_length", "array_lower", "array_upper", "array_ndims", "array_dims", "cardinality", "unnest",
 	"array_position", "array_positions", "array_append", "array_prepend", "array_cat", "array_remove",
-	"array_replace", "trim_array", "lower_inc", "upper_inc", "lower_inf", "upper_inf", "isempty",
+	"trim_array", "lower_inc", "upper_inc", "lower_inf", "upper_inf", "isempty",
 	"range_merge", "int4range", "int8range", "numrange", "daterange", "tsrange", "tstzrange",
 	"generate_subscripts",
 	// text search
@@ -222,7 +227,7 @@ func lex(s string) ([]token, error) {
 				name.WriteByte(s[j])
 				j++
 			}
-			push('q', name.String())
+			push('q', truncName(name.String()))
 			i = j + 1
 		case c == '$':
 			// A parameter `$1`, or a dollar-quoted string `$tag$...$tag$`.
@@ -259,7 +264,7 @@ func lex(s string) ([]token, error) {
 			for j < len(s) && (isWordByte(s[j]) || s[j] == '$') {
 				j++
 			}
-			push('w', foldIdent(s[i:j]))
+			push('w', truncName(foldIdent(s[i:j])))
 			i = j
 		case strings.ContainsRune("+-*/<>=~!@#%^&|`?", rune(c)):
 			j := i
@@ -292,6 +297,23 @@ func foldIdent(s string) string {
 		}
 	}
 	return string(b)
+}
+
+// maxName is the longest name Postgres keeps, in bytes (NAMEDATALEN - 1).
+const maxName = 63
+
+// truncName cuts a name as Postgres' scanner does: to its first 63 bytes,
+// without splitting a character. A longer name then resolves to the same
+// object as its first 63 bytes, so it is compared as such.
+func truncName(s string) string {
+	if len(s) <= maxName {
+		return s
+	}
+	n := maxName
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func isWordByte(c byte) bool {
@@ -496,6 +518,69 @@ func guardCalls(toks []token, r reach, plan bool) string {
 	}
 	return ""
 }
+
+// maxNesting is how deep parentheses and brackets may nest in a statement.
+const maxNesting = 8
+
+// guardShape holds the person's statement to a flat query. Postgres pulls a
+// subquery in FROM, and a WITH query, up into the query around it by copying
+// its expressions: a column used k times on each of n levels becomes k^n
+// copies while planning, a size no timeout bounds. So neither is run; a
+// scalar, IN or EXISTS subquery, which Postgres runs apart, is. Nesting is
+// held to 8 levels, so an expression that doubles a value at each level, a
+// row or an array written out as text, stays within 2^8 of the statement.
+// A view's query is the owner's own, and is not held to this.
+func guardShape(toks []token) string {
+	type level struct{ from bool }
+	stack := []level{{}}
+	depth := 0
+	for i, t := range toks {
+		top := &stack[len(stack)-1]
+		prev := token{}
+		if i > 0 {
+			prev = toks[i-1]
+		}
+		switch {
+		case t.kind == 'p' && (t.text == "(" || t.text == "["):
+			depth++
+			if depth > maxNesting {
+				return fmt.Sprintf("The statement nests more than %d levels of parentheses.", maxNesting)
+			}
+			// Where a FROM item may start, a query opens a subquery in FROM.
+			item := top.from && (prev.kind == 'w' && (prev.text == "from" || prev.text == "join" || prev.text == "lateral") ||
+				prev.kind == 'p' && (prev.text == "," || prev.text == "("))
+			if item {
+				j := i
+				for j < len(toks) && toks[j].kind == 'p' && toks[j].text == "(" {
+					j++
+				}
+				if j < len(toks) && toks[j].kind == 'w' && (toks[j].text == "select" || toks[j].text == "values" || toks[j].text == "table" || toks[j].text == "with") {
+					return "A subquery in FROM is not run here: name the tables in FROM and put a subquery in WHERE or the column list."
+				}
+			}
+			stack = append(stack, level{from: item})
+		case t.kind == 'p' && (t.text == ")" || t.text == "]"):
+			depth--
+			if len(stack) > 1 {
+				stack = stack[:len(stack)-1]
+			}
+		case t.kind == 'w' && t.text == "with":
+			if n := i + 1; n < len(toks) && toks[n].kind == 'w' && (toks[n].text == "time" || toks[n].text == "ordinality" || toks[n].text == "ties") {
+				break
+			}
+			return "WITH is not run here: write the query without it."
+		case t.kind == 'w' && t.text == "from":
+			top.from = true
+		case t.kind == 'w' && fromEnds[t.text]:
+			top.from = false
+		}
+	}
+	return ""
+}
+
+// fromEnds are the words that end a FROM list at their own level.
+var fromEnds = setOf("where", "group", "having", "window", "order", "limit", "offset", "fetch",
+	"union", "intersect", "except", "for", "select")
 
 // skipParens returns the index after the parenthesis that closes the one at i.
 func skipParens(toks []token, i int) int {
