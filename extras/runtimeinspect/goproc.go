@@ -20,11 +20,13 @@ package runtimeinspect
 
 import (
 	"bytes"
+	"context"
 	"debug/buildinfo"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"sort"
@@ -37,6 +39,9 @@ import (
 
 // CodeProcessGone: the process chosen is no longer there.
 const CodeProcessGone = "process_gone"
+
+// CodeProcessUnreadable: processes run, and none could be read.
+const CodeProcessUnreadable = "process_unreadable"
 
 // Bounds, variables so that the tests can reach them.
 var (
@@ -57,8 +62,12 @@ var (
 	elfMaxReads = 12
 )
 
-// goProcToolsTimeout bounds each command in the tool container.
-const goProcToolsTimeout = 20 * time.Second
+// goProcToolsTimeout bounds each command in the tool container, and
+// goProcBudget the whole view: the list, the read and the binary's blocks.
+const (
+	goProcToolsTimeout = 20 * time.Second
+	goProcBudget       = 60 * time.Second
+)
 
 // goProcListScript prints `P <pid> <exe>` and `comm <comm>` for each process
 // but the script's own shell and any process of the same executable (a shell
@@ -67,7 +76,9 @@ const goProcToolsTimeout = 20 * time.Second
 // this script - which share its mount namespace, while busybox's applets,
 // each a link of its own, do not share its executable's path. Every command
 // is a shell builtin or readlink.
-const goProcListScript = `me=$(readlink "/proc/$$/exe" 2>/dev/null)
+const goProcListScript = `nl='
+'
+me=$(readlink "/proc/$$/exe" 2>/dev/null)
 ns=; [ "$1" = tools ] && ns=$(readlink "/proc/$$/ns/mnt" 2>/dev/null)
 for d in /proc/[0-9]*; do
   p=${d#/proc/}
@@ -76,6 +87,7 @@ for d in /proc/[0-9]*; do
   [ -n "$me" ] && [ "$e" = "$me" ] && continue
   [ -n "$ns" ] && [ "$(readlink "$d/ns/mnt" 2>/dev/null)" = "$ns" ] && continue
   c=; { read -r c < "$d/comm"; } 2>/dev/null
+  e=${e%%"$nl"*}
   echo "P $p $e"; echo "comm $c"
 done
 exit 0
@@ -86,7 +98,9 @@ exit 0
 const goProcReadScript = `d=/proc/$1
 [ -d "$d" ] || exit 4
 e=$(readlink "$d/exe" 2>/dev/null) || exit 4
-echo "exe $e"
+nl='
+'
+echo "exe ${e%%"$nl"*}"
 c=; { read -r c < "$d/comm"; } 2>/dev/null; echo "comm $c"
 { while read -r k v _; do
   case "$k" in PPid:|VmRSS:|VmHWM:|VmSize:|Threads:|voluntary_ctxt_switches:|nonvoluntary_ctxt_switches:) echo "st $k $v";; esac
@@ -119,10 +133,10 @@ done
 { while read -r l; do
   case "$l" in "Max open files"*|"Max address space"*) echo "lim $l";; esac
 done < "$d/limits"; } 2>/dev/null
-n=0
 for k in tcp tcp6; do
+  n=0
   { while read -r sl loc rem st q1 q2 q3 uid to ino _; do
-    n=$((n+1)); [ $n -gt NET ] && { echo "netmore"; break; }
+    n=$((n+1)); [ $n -gt NET ] && { echo "netmore $k"; break; }
     echo "net $k $loc $rem $st $ino"
   done < "$d/net/$k"; } 2>/dev/null
 done
@@ -442,6 +456,8 @@ func parseGoProc(pid int, out string) GoProcess {
 			default:
 				p.FDs.Files++
 			}
+		case "netmore":
+			p.SocketsTruncated = true
 		case "fdmore":
 			p.FDs.Truncated = true
 		case "lim":
@@ -534,8 +550,8 @@ type blockReader struct {
 }
 
 func (b *blockReader) ReadAt(p []byte, off int64) (int, error) {
-	if off < 0 {
-		return 0, errBinaryRead
+	if off < 0 || off > math.MaxInt64-int64(len(p)) {
+		return 0, fmt.Errorf("%w: an offset past the end", errBinaryRead)
 	}
 	first, last := off/elfBlock, (off+int64(len(p))-1)/elfBlock
 	if len(p) == 0 {
@@ -637,6 +653,9 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 			writeProblem(w, http.StatusBadRequest, CodeBadRequest, quote(via)+" is not a way to read the process.", nil)
 			return
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), goProcBudget)
+		defer cancel()
+		r = r.WithContext(ctx)
 		g, ok := resolveGo(w, r, h)
 		if !ok {
 			return
@@ -685,7 +704,7 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 			return
 		}
 		out := goProcAnswer{Cluster: t.cluster, Namespace: t.namespace, Pod: t.name, Container: t.container, Via: via,
-			State: "read", Processes: parseGoProcList(string(res.Stdout)), SharedProcesses: tools != nil && t.sharedPIDs}
+			State: "read", Processes: parseGoProcList(string(res.Stdout)), SharedProcesses: t.sharedPIDs}
 		pid := chosen
 		switch {
 		case chosen > 0:
@@ -698,7 +717,10 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 				return
 			}
 		case len(out.Processes) == 0:
-			writeProblem(w, http.StatusNotFound, CodeProcessGone, "No process of this container could be read.", nil)
+			// Every executable unreadable: a process of another user, or one
+			// with more privileges than the reader. Not gone.
+			writeProblem(w, http.StatusUnprocessableEntity, CodeProcessUnreadable,
+				"No process here could be read: they run as another user than the reader.", nil)
 			return
 		case len(out.Processes) > 1:
 			out.State = "choose"

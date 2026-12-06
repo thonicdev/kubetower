@@ -225,10 +225,11 @@ information. Goroutines and the Go heap still need pprof.
 It runs a fixed shell script in the container (`create pods/exec`, recorded):
 shell builtins and `readlink` over `/proc/<pid>`, never its memory, its
 environment or its command line. The build information is read with
-`debug/buildinfo` over 4 KiB blocks of `/proc/<pid>/exe` fetched by `dd`, at
-most 12 blocks, so a view costs a few recorded execs; a binary that is not Go,
-or a container with no `dd`, says *Go version unknown* and why. Several Go
-processes in the container are offered to pick from. A container with no
+`debug/buildinfo` over 4 KiB blocks of `/proc/<pid>/exe` fetched by `dd`, in
+at most 12 reads and 512 KiB, so a view costs a few recorded execs; a binary that is not Go,
+or a container with no `dd`, says *Go version unknown* and why. Where several
+processes run in the container, they are offered to pick from; a pod whose
+containers share their processes, or that runs on the host's, says so. A container with no
 shell is read from a tool container of purpose `proc` (no capability, added
 only on the person's click), which sees the target's processes.
 

@@ -3,8 +3,10 @@ package runtimeinspect
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,6 +86,9 @@ func TestTheBinaryIsReadWithinItsBounds(t *testing.T) {
 		t.Fatal("a read past the byte bound was sent")
 		return nil, nil
 	}}
+	if n, err := big.ReadAt(make([]byte, 8), math.MaxInt64-4); n != 0 || !errors.Is(err, errBinaryRead) {
+		t.Errorf("an offset that overflows read %d, %v", n, err)
+	}
 	if _, err := big.ReadAt(make([]byte, elfMaxBytes+1), 0); !errors.Is(err, errBinaryRead) {
 		t.Errorf("a read past the byte bound answered %v", err)
 	}
@@ -199,6 +204,62 @@ func TestBoundedReadsSayTheyWereCut(t *testing.T) {
 	if p := parseGoProc(1, strings.Join(lines, "\n")); len(p.Sockets) != goProcSockets || !p.SocketsTruncated {
 		t.Errorf("%d sockets, cut %v", len(p.Sockets), p.SocketsTruncated)
 	}
+	// The table of tcp cut: tcp6 is still read, and the socket list says it
+	// was cut, though every socket matched fits.
+	p = parseGoProc(1, "sock 5\nsock 6\nnetmore tcp\nnet tcp6 00000000000000000000000000000000:1F90 00000000000000000000000000000000:0000 0A 6\n")
+	if !p.SocketsTruncated || len(p.Sockets) != 1 || p.Sockets[0].Local != "[::]:8080" {
+		t.Errorf("after netmore: %+v, cut %v", p.Sockets, p.SocketsTruncated)
+	}
+}
+
+// Each protocol has its own line limit: a long tcp table leaves tcp6 read.
+func TestEachProtocolHasItsOwnLineLimit(t *testing.T) {
+	script := goProcScript(goProcReadScript)
+	at := strings.Index(script, "for k in tcp tcp6; do")
+	if at < 0 || !strings.HasPrefix(script[at:], "for k in tcp tcp6; do\n  n=0\n") ||
+		!strings.Contains(script, `echo "netmore $k"`) {
+		t.Errorf("the net loop does not count per protocol:\n%s", script[max(at, 0):])
+	}
+}
+
+// A path with a line end in it stays one line: the exe is cut there, so it
+// cannot print a line of the protocol.
+func TestAnExecutableNameCannotWriteALineOfTheProtocol(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	for _, script := range []string{goProcListScript, goProcReadScript} {
+		at := strings.Index(script, "nl='")
+		if at < 0 {
+			t.Fatal("a script does not define nl")
+		}
+	}
+	out, err := exec.Command(sh, "-c", "nl='\n'\ne='/app/x\nnet tcp 0100007F:1F90 00000000:0000 0A 5'\necho \"P 1 ${e%%\"$nl\"*}\"").Output()
+	if err != nil || string(out) != "P 1 /app/x\n" {
+		t.Errorf("the cut printed %q, %v", out, err)
+	}
+}
+
+// The scripts run as they are written, in a real sh, against this test's own
+// process: every line they print is one the parser knows.
+func TestTheScriptsRunInARealShell(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	out, err := exec.Command(sh, "-c", goProcScript(goProcReadScript), "sh", strconv.Itoa(os.Getpid())).Output()
+	if err != nil {
+		t.Fatalf("the read script: %v", err)
+	}
+	p := parseGoProc(os.Getpid(), string(out))
+	if p.Exe == "" || p.Threads == 0 || p.Memory.RSS == nil || p.FDs.Total == 0 {
+		t.Errorf("read %+v", p)
+	}
+	list, err := exec.Command(sh, "-c", goProcListScript, "sh", "").Output()
+	if err != nil || !strings.Contains(string(list), "P "+strconv.Itoa(os.Getpid())+" ") {
+		t.Errorf("the list script did not list this process: %v", err)
+	}
 }
 
 func TestTheScriptsReadNoMemoryAndSendNoSignal(t *testing.T) {
@@ -284,6 +345,35 @@ func TestSeveralProcessesAreListedForAChoice(t *testing.T) {
 	}
 	if rec := post(t, h, goProcPath+"?pid=12", ""); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), CodeProcessGone) {
 		t.Errorf("an unlisted pid answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Processes that run and cannot be read are not gone.
+func TestNoReadableProcessIsNotAGoneOne(t *testing.T) {
+	h := goProcHost(t, "")
+	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeProcessUnreadable) {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Shared processes are said in the container's own read too, and for a pod
+// on the host's processes.
+func TestSharedProcessesAreSaidWhateverTheWayIn(t *testing.T) {
+	for name, set := range map[string]func(*corev1.Pod){
+		"shareProcessNamespace": func(p *corev1.Pod) { yes := true; p.Spec.ShareProcessNamespace = &yes },
+		"hostPID":               func(p *corev1.Pod) { p.Spec.HostPID = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := goPod(nil, goContainer())
+			set(p)
+			h := newHost(t, p)
+			h.execs = map[string]execAnswer{"sh -c " + goProcListScript + " sh ": {res: extension.ExecResult{
+				Stdout: []byte("P 7 /app/a\ncomm a\nP 9 /app/b\ncomm b\n")}}}
+			rec := post(t, h, goProcPath, "")
+			if got := decodeGoProc(t, rec.Body.Bytes()); rec.Code != http.StatusOK || !got.SharedProcesses {
+				t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

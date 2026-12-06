@@ -195,7 +195,7 @@ describe('the Go tab with and without pprof', () => {
     const asked = stub({ [`POST ${POD}/pprof`]: { body: { port: 6060, source: 'default', reachable: true } }, [READ]: { body: read } });
     mount(tab);
     await screen.findByRole('button', { name: 'Goroutines' });
-    expect(document.querySelector('[data-pprof-needed]')).toBeNull();
+    expect(document.querySelector('[data-pprof-unreachable]')).toBeNull();
     expect(document.querySelector('[data-goproc]')).not.toBeNull();
     expect(asked).toEqual([`POST ${POD}/pprof`]);
   });
@@ -208,7 +208,9 @@ describe('the Go tab with and without pprof', () => {
     mount(tab);
     await waitFor(() => expect(document.querySelector('[data-goproc-pid="1"]')).not.toBeNull());
     expect(screen.queryByRole('button', { name: 'Goroutines' })).toBeNull();
-    expect(document.querySelector('[data-pprof-needed]')?.textContent).toBe('Goroutines and the Go heap need a pprof endpoint.');
+    expect(document.querySelector('[data-pprof-unreachable] [title]')?.getAttribute('title')).toBe(
+      'connection refused. Goroutines and the Go heap need a pprof endpoint.',
+    );
     expect(asked.filter((a) => a === READ)).toHaveLength(1);
   });
 });

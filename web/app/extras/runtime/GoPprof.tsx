@@ -77,7 +77,7 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           <Pill tone="ok">reachable</Pill>
         ) : (
           <span data-pprof-unreachable="">
-            <Pill tone="warn" title={detail === undefined ? undefined : `${detail}. Serve net/http/pprof on this port.`}>
+            <Pill tone="warn" title={`${detail === undefined ? '' : `${detail}. `}Goroutines and the Go heap need a pprof endpoint.`}>
               unreachable
             </Pill>
           </span>
@@ -87,12 +87,7 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
         </button>
       </div>
       {reachable ? null : (
-        <>
-          <p data-pprof-needed="" className="text-xs text-muted">
-            Goroutines and the Go heap need a pprof endpoint.
-          </p>
-          <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} auto />
-        </>
+        <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} auto />
       )}
       {reachable ? (
       <div className="flex flex-wrap items-center gap-2">
