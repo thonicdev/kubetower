@@ -206,3 +206,38 @@ func TestAFileThatIsNotOneIsRefusedWithoutItsBytes(t *testing.T) {
 		}
 	}
 }
+
+// A JVM still starting has not set its prologue's accessible byte: the file
+// is refused rather than read half written.
+func TestAFileItsJVMHasNotFinishedIsNotRead(t *testing.T) {
+	raw := append([]byte(nil), perfFile(t, "jdk21-serial")...)
+	raw[7] = 0
+	if _, err := parsePerfData(raw); !errors.Is(err, errPerfNotReady) {
+		t.Errorf("an inaccessible file read %v", err)
+	}
+}
+
+// A kept long whose eight bytes would run past its entry is refused, never
+// read past the entry's end.
+func TestALongRunningPastItsEntryIsRefused(t *testing.T) {
+	raw := append([]byte(nil), perfFile(t, "jdk21-serial")...)
+	le := binary.LittleEndian
+	at := int(le.Uint32(raw[24:]))
+	for range int(le.Uint32(raw[28:])) {
+		length := int(le.Uint32(raw[at:]))
+		nameAt := at + int(le.Uint32(raw[at+4:]))
+		end := nameAt
+		for raw[end] != 0 {
+			end++
+		}
+		if perfKeep(string(raw[nameAt:end])) && raw[at+12] == 'J' && le.Uint32(raw[at+8:]) == 0 {
+			le.PutUint32(raw[at+16:], uint32(length-4))
+			if _, err := parsePerfData(raw); !errors.Is(err, errPerfMalformed) {
+				t.Errorf("a long past its entry read %v", err)
+			}
+			return
+		}
+		at += length
+	}
+	t.Fatal("no kept long in the file")
+}

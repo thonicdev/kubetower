@@ -437,6 +437,33 @@ describe('the JVM tab', () => {
     expect(asked.some((a) => a.url.includes('confirm='))).toBe(false);
   });
 
+  it('badges a shared process namespace and the JVMs with no file, and marks an estimated uptime', async () => {
+    stub({
+      [`GET ${POD}`]: { body: pod(true) },
+      [`POST ${INSPECT}`]: { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image.' } },
+      [`POST ${PERF}`]: {
+        body: {
+          ...PERF_READING,
+          sharedProcesses: true,
+          noFile: [4, 6],
+          runtime: { ...PERF_READING.runtime, uptimeEstimated: true },
+        },
+      },
+    });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
+    const result = await waitFor(() => {
+      const found = document.querySelector('[data-jvm-source="hsperfdata"]');
+      if (found === null) throw new Error('no result yet');
+      return found;
+    });
+    const pills = [...result.querySelectorAll('[data-pill]')];
+    expect(pills.map((p) => p.textContent)).toEqual(['hsperfdata', 'shared processes', '2 JVM without a file']);
+    expect(pills[2]?.getAttribute('title')).toBe('pid 4, 6');
+    const cards = [...result.querySelectorAll('[data-jvm-cards] li')].map((li) => li.textContent);
+    expect(cards).toContain('Uptime≈ 2 h 5 minpid 1');
+  });
+
   it('names why a JVM has no performance file', async () => {
     stub({
       [`GET ${POD}`]: { body: pod(true) },
@@ -445,7 +472,7 @@ describe('the JVM tab', () => {
     });
     mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
-    const title = await screen.findByText('No performance file: -XX:-UsePerfData');
+    const title = await screen.findByText('No performance file');
     expect(title.closest('[data-jvm-failure="no_perfdata"]')).not.toBeNull();
   });
 

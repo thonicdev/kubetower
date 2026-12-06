@@ -671,6 +671,8 @@ export interface PerfRuntime {
   safepoints: number | null;
   safepointSeconds: number | null;
   uptime: number | null;
+  /** The uptime is the application and safepoint times added (JDK 25), a little short. */
+  uptimeEstimated?: boolean;
   generations: PerfGeneration[];
 }
 
@@ -688,6 +690,10 @@ export interface PerfReading {
   source: 'hsperfdata';
   /** `tools`: read from a tool container beside the container. */
   via?: 'tools';
+  /** Read from a tool container in a pod sharing its processes: the JVM may be another container's. */
+  sharedProcesses?: boolean;
+  /** The other JVMs found with no performance file. */
+  noFile?: number[];
   policy?: string;
   memory?: MemoryBar;
   gc?: GCWork;

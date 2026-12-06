@@ -47,6 +47,9 @@ var (
 	errPerfTooLarge  = errors.New("the performance file is larger than 1 MiB")
 	errPerfVersion   = errors.New("a performance file version this page does not read")
 	errPerfMalformed = errors.New("the performance file's entries run past its end")
+	// errPerfNotReady is a file whose JVM has not finished writing it: its
+	// prologue's accessible byte is still 0.
+	errPerfNotReady = errors.New("the performance file is not ready: its JVM is still starting")
 )
 
 const perfMagic = 0xcafec0c0
@@ -99,13 +102,16 @@ const (
 // uptimeTicks is the ticks since the JVM started: sun.os.hrt.ticks, which
 // JDK 25 no longer writes, else the application's time and the safepoints'
 // added, which tile the JVM's life to within a few percent.
-func (c perfCounters) uptimeTicks() (int64, bool) {
-	if v, ok := c.longs[perfTicks]; ok {
-		return v, true
+// uptimeTicks is the JVM's clock since it started. Where the file has no
+// sun.os.hrt.ticks (JDK 25), it is the application time plus the safepoint
+// time, which leaves out the time before the first and is said estimated.
+func (c perfCounters) uptimeTicks() (ticks int64, ok, estimated bool) {
+	if v, found := c.longs[perfTicks]; found {
+		return v, true, false
 	}
 	app, ok1 := c.longs[perfApplicationTime]
 	sp, ok2 := c.longs[perfSafepointTime]
-	return app + sp, ok1 && ok2
+	return app + sp, ok1 && ok2, true
 }
 
 // The most generations and spaces read; HotSpot has two generations, and
@@ -146,6 +152,9 @@ func parsePerfData(b []byte) (perfCounters, error) {
 	}
 	if b[5] != 2 {
 		return perfCounters{}, fmt.Errorf("%w: %d.%d", errPerfVersion, b[5], b[6])
+	}
+	if b[7] == 0 {
+		return perfCounters{}, errPerfNotReady
 	}
 	entryOffset := int64(int32(order.Uint32(b[24:28])))
 	count := int64(int32(order.Uint32(b[28:32])))
@@ -277,7 +286,7 @@ func (c perfCounters) gc() (gcWork, bool) {
 			lines = append(lines, k+"="+strconv.FormatInt(v, 10))
 		}
 	}
-	if ticks, ok := c.uptimeTicks(); ok {
+	if ticks, ok, _ := c.uptimeTicks(); ok {
 		lines = append(lines, perfTicks+"="+strconv.FormatInt(ticks, 10))
 	}
 	for k, v := range c.strings {
@@ -299,8 +308,11 @@ type perfRuntime struct {
 	CompileSeconds   *float64 `json:"compileSeconds"`
 	Safepoints       *int64   `json:"safepoints"`
 	SafepointSeconds *float64 `json:"safepointSeconds"`
-	// Uptime is the seconds since the JVM started, by its own clock.
-	Uptime *float64 `json:"uptime"`
+	// Uptime is the seconds since the JVM started, by its own clock;
+	// UptimeEstimated when it is the application and safepoint times added,
+	// a little short of it.
+	Uptime          *float64 `json:"uptime"`
+	UptimeEstimated bool     `json:"uptimeEstimated,omitempty"`
 	// Generations is the heap's generations, in the file's order.
 	Generations []perfGeneration `json:"generations"`
 }
@@ -324,12 +336,12 @@ func (c perfCounters) runtime() perfRuntime {
 		v, ok := c.longs[k]
 		return ticks(v, ok, places)
 	}
-	up, upOK := c.uptimeTicks()
+	up, upOK, estimated := c.uptimeTicks()
 	return perfRuntime{
 		ThreadsLive: long("java.threads.live"), ThreadsPeak: long("java.threads.livePeak"),
 		ThreadsDaemon: long("java.threads.daemon"), ClassesLoaded: long("java.cls.loadedClasses"),
 		ClassesUnloaded: long("java.cls.unloadedClasses"), CompileSeconds: seconds(perfCompileTime, 3),
 		Safepoints: long("sun.rt.safepoints"), SafepointSeconds: seconds(perfSafepointTime, 3),
-		Uptime: ticks(up, upOK, 1), Generations: c.heap().Generations,
+		Uptime: ticks(up, upOK, 1), UptimeEstimated: upOK && estimated, Generations: c.heap().Generations,
 	}
 }

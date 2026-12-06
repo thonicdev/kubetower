@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -18,11 +19,14 @@ const perfPathPath = "/x/kind/runtime/pod/shop/billing-0/app/perfdata"
 
 var perfListArgv = "sh -c " + perfListScript
 
+// readArgv is the argv that reads path in the container.
+func readArgv(path string) string { return "sh -c " + perfReadScript + " sh " + path }
+
 func perfHost(t *testing.T, listing string, files map[string][]byte) *fakeHost {
 	h := newHost(t, pod("shop", "billing-0", memory(corev1.Container{Name: "app", Image: "eclipse-temurin:21-jre"}, "", "256Mi")))
 	h.execs = map[string]execAnswer{perfListArgv: {res: extension.ExecResult{Stdout: []byte(listing)}}}
 	for path, b := range files {
-		h.execs["cat "+path] = execAnswer{res: extension.ExecResult{Stdout: b}}
+		h.execs[readArgv(path)] = execAnswer{res: extension.ExecResult{Stdout: b}}
 	}
 	return h
 }
@@ -34,7 +38,7 @@ func TestOneJVMIsReadFromItsPerformanceFileAlone(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
 	}
-	if len(h.ran) != 2 || strings.Join(h.ran[0], " ") != perfListArgv || strings.Join(h.ran[1], " ") != "cat /tmp/hsperfdata_app/1" {
+	if len(h.ran) != 2 || strings.Join(h.ran[0], " ") != perfListArgv || strings.Join(h.ran[1], " ") != readArgv("/tmp/hsperfdata_app/1") {
 		t.Errorf("ran %q", h.ran)
 	}
 	var got perfAnswer
@@ -63,7 +67,7 @@ func TestOneJVMIsReadFromItsPerformanceFileAlone(t *testing.T) {
 // answer: the planted properties, the command line, the arguments.
 func TestNoValueOfTheFileOutsideTheNamedCountersLeavesTheRoute(t *testing.T) {
 	for _, name := range perfFiles {
-		h := perfHost(t, "perf 7 /tmp/hsperfdata_root/7\n", map[string][]byte{"/tmp/hsperfdata_root/7": perfFile(t, name)})
+		h := perfHost(t, "perf 7 /tmp/hsperfdata_root/7\njava 7\n", map[string][]byte{"/tmp/hsperfdata_root/7": perfFile(t, name)})
 		rec := post(t, h, perfPathPath, "")
 		body := rec.Body.String()
 		if rec.Code != http.StatusOK {
@@ -125,8 +129,8 @@ func TestAFileThatCannotBeReadIsNamedAndNotQuoted(t *testing.T) {
 		"garbage":   {res: extension.ExecResult{Stdout: []byte("planted-secret-value and more text than a prologue holds")}},
 		"truncated": {res: extension.ExecResult{Stdout: perfFile(t, "jdk11-serial"), Truncated: true}},
 	} {
-		h := perfHost(t, "perf 1 /tmp/hsperfdata_app/1\n", nil)
-		h.execs["cat /tmp/hsperfdata_app/1"] = answer
+		h := perfHost(t, "perf 1 /tmp/hsperfdata_app/1\njava 1\n", nil)
+		h.execs[readArgv("/tmp/hsperfdata_app/1")] = answer
 		rec := post(t, h, perfPathPath, "")
 		if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodePerfUnreadable) ||
 			strings.Contains(rec.Body.String(), "planted") {
@@ -192,7 +196,7 @@ func TestAToolContainerReadsTheFileThroughTheProcessRoot(t *testing.T) {
 			t.Errorf("%q is not bounded", argv)
 		}
 	}
-	if last := h.ran[1]; last[len(last)-2] != "cat" || last[len(last)-1] != path {
+	if last := h.ran[1]; last[len(last)-3] != perfReadScript || last[len(last)-1] != path {
 		t.Errorf("read with %q", last)
 	}
 }
@@ -223,19 +227,19 @@ func TestWithNoToolContainerRunningTheRouteAddsNone(t *testing.T) {
 
 func TestAToolContainerListingNamesOnlyAProcesssOwnFile(t *testing.T) {
 	for listing, want := range map[string]int{
-		"perf 7 /proc/7/root/tmp/hsperfdata_app/7\n":       1,
-		"perf 7 /proc/8/root/tmp/hsperfdata_app/7\n":       0,
-		"perf 7 /proc/7/root/tmp/hsperfdata_app/8\n":       0,
-		"perf 7 /tmp/hsperfdata_app/7\n":                   0,
-		"perf 7 /proc/7/root/tmp/hsperfdata_app/../../7\n": 0,
-		"perf 7 /proc/7/root/etc/hsperfdata_app/7\n":       0,
-		"perf 7 /proc/7/root/tmp/hsperfdata_app/7 extra\n": 0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/7\njava 7\n":       1,
+		"perf 7 /proc/8/root/tmp/hsperfdata_app/7\njava 7\n":       0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/8\njava 7\n":       0,
+		"perf 7 /tmp/hsperfdata_app/7\njava 7\n":                   0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/../../7\njava 7\n": 0,
+		"perf 7 /proc/7/root/etc/hsperfdata_app/7\njava 7\n":       0,
+		"perf 7 /proc/7/root/tmp/hsperfdata_app/7 extra\njava 7\n": 0,
 	} {
 		if got := len(parsePerfListing(listing, true).files); got != want {
 			t.Errorf("%q listed %d files", listing, got)
 		}
 	}
-	if len(parsePerfListing("perf 7 /proc/7/root/tmp/hsperfdata_app/7\n", false).files) != 0 {
+	if len(parsePerfListing("perf 7 /proc/7/root/tmp/hsperfdata_app/7\njava 7\n", false).files) != 0 {
 		t.Error("the container's own listing took a tool container's path")
 	}
 }
@@ -259,7 +263,7 @@ func TestPerfArgvCatsOnlyAPerformanceFile(t *testing.T) {
 			t.Errorf("%q gave %q", bad, argv)
 		}
 	}
-	if argv, err := perfArgv("/tmp/hsperfdata_app/1", nil); err != nil || strings.Join(argv, " ") != "cat /tmp/hsperfdata_app/1" {
+	if argv, err := perfArgv("/tmp/hsperfdata_app/1", nil); err != nil || strings.Join(argv, " ") != readArgv("/tmp/hsperfdata_app/1") {
 		t.Errorf("%q %v", argv, err)
 	}
 	tc := &extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsJVM]}
@@ -267,5 +271,51 @@ func TestPerfArgvCatsOnlyAPerformanceFile(t *testing.T) {
 		if argv, err := perfArgv(bad, tc); err == nil {
 			t.Errorf("%q gave %q in a tool container", bad, argv)
 		}
+	}
+}
+
+// A file whose pid is no java now - a stale file, its pid reused - is not
+// read; a JVM with no file beside the one read is named.
+func TestOnlyAJavaProcesssFileIsReadAndTheOthersAreNamed(t *testing.T) {
+	listing := "perf 1 /tmp/hsperfdata_app/1\nperf 9 /tmp/hsperfdata_app/9\njava 1\njava 4\nj9 6\n"
+	h := perfHost(t, listing, map[string][]byte{"/tmp/hsperfdata_app/1": perfFile(t, "jdk21-g1")})
+	rec := post(t, h, perfPathPath, "")
+	var got perfAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	if got.State != "read" || got.PID != 1 || len(got.NoFile) != 2 || got.NoFile[0] != 4 || got.NoFile[1] != 6 ||
+		got.SharedProcesses {
+		t.Errorf("answered %+v", got)
+	}
+	if l := parsePerfListing("perf 9 /tmp/hsperfdata_app/9\n", false); len(l.files) != 0 {
+		t.Errorf("a file with no java kept %+v", l.files)
+	}
+}
+
+// Read from a tool container in a pod whose containers share their
+// processes, the JVM may be another container's, and the answer says so.
+func TestAToolContainerInASharedPodSaysTheJVMMayBeAnothers(t *testing.T) {
+	path := "/proc/1/root/tmp/hsperfdata_app/1"
+	h, _ := toolsPerfHost(t, "perf 1 "+path+"\njava 1\n", map[string][]byte{path: perfFile(t, "jdk21-g1")})
+	if err := unstructured.SetNestedField(h.pods[0].Object, true, "spec", "shareProcessNamespace"); err != nil {
+		t.Fatal(err)
+	}
+	rec := post(t, h, perfPathPath+"?via=tools", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sharedProcesses":true`) {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Both listings skip a link and anything not a regular file, and the read
+// checks again as it opens: a link swapped in is not followed.
+func TestNoScriptFollowsALink(t *testing.T) {
+	for name, script := range map[string]string{"listing": perfListScript, "tools listing": perfToolsListScript} {
+		if !strings.Contains(script, `[ -f "$f" ] && [ ! -L "$f" ] || continue`) {
+			t.Errorf("the %s takes what is not a regular file", name)
+		}
+	}
+	if !strings.HasPrefix(perfReadScript, `[ -f "$1" ] && [ ! -L "$1" ] || exit 3`) {
+		t.Errorf("the read takes what is not a regular file: %q", perfReadScript)
 	}
 }

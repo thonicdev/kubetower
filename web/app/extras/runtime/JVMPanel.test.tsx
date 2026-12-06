@@ -145,7 +145,7 @@ describe('the pod panel', () => {
       if (f === null) throw new Error('no failure');
       return f;
     });
-    expect(failure.textContent).toBe('No performance file: -XX:-UsePerfData');
+    expect(failure.textContent).toBe('No performance file');
     expect(failure.querySelector('p')?.getAttribute('title')).toMatch(/UsePerfData/);
     expect(asked.filter((a) => a.startsWith('POST ')).map((a) => a.replace(/^.*\//, ''))).toEqual(['inspect', 'perfdata']);
   });

@@ -30,8 +30,9 @@ import (
 
 // The problems only this route answers.
 const (
-	// CodeNoPerfData: a HotSpot JVM runs and has no performance file: it was
-	// started with -XX:-UsePerfData, or its /tmp is not this container's.
+	// CodeNoPerfData: a HotSpot JVM runs and has no performance file it can
+	// be read from: -XX:-UsePerfData, -XX:+PerfDisableSharedMem, or a /tmp
+	// that is not this container's. The state is named, not the cause.
 	CodeNoPerfData = "no_perfdata"
 	// CodeNotHotSpot: the JVM is OpenJ9, which writes no performance file.
 	CodeNotHotSpot = "not_hotspot"
@@ -50,7 +51,7 @@ const perfToolsTimeout = 20 * time.Second
 // process is alive, then `j9 <pid>` or `java <pid>` for each process whose
 // executable is a java. Every command is a shell builtin or readlink.
 const perfListScript = `for f in /tmp/hsperfdata_*/[0-9]*; do
-  [ -f "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
   p=${f##*/}
   [ -d "/proc/$p" ] && echo "perf $p $f"
 done
@@ -72,7 +73,7 @@ exit 0
 // shares the target's processes: each process's /tmp is reached through its
 // /proc/<pid>/root.
 const perfToolsListScript = `for f in /proc/[0-9]*/root/tmp/hsperfdata_*/[0-9]*; do
-  [ -f "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
   p=${f#/proc/}
   p=${p%%/*}
   [ "${f##*/}" = "$p" ] && echo "perf $p $f"
@@ -90,6 +91,11 @@ for d in /proc/[0-9]*; do
 done
 exit 0
 `
+
+// perfReadScript reads the one file chosen, checking again, as it opens it,
+// that it is a regular file and not a link.
+const perfReadScript = `[ -f "$1" ] && [ ! -L "$1" ] || exit 3
+exec cat "$1"`
 
 // perfPath is a performance file's path as the script prints it: the user
 // directory under /tmp, and the process id.
@@ -122,7 +128,7 @@ func perfArgv(path string, tools *extension.ToolContainer) ([]string, error) {
 		if !valid.MatchString(path) {
 			return nil, errors.New("not a performance file's path")
 		}
-		argv = []string{"cat", path}
+		argv = []string{"sh", "-c", perfReadScript, "sh", path}
 	}
 	if tools != nil {
 		return tools.Command(perfToolsTimeout, argv...), nil
@@ -157,6 +163,13 @@ func parsePerfListing(out string, tools bool) perfListing {
 			l.j9[pid] = true
 		}
 	}
+	// A file is read only for a process that is a java now: a stale file
+	// whose pid another process took is left.
+	for pid := range l.files {
+		if !l.java[pid] {
+			delete(l.files, pid)
+		}
+	}
 	return l
 }
 
@@ -174,6 +187,11 @@ type perfAnswer struct {
 	Source string `json:"source"`
 	// Via is "tools" when the file was read from a tool container.
 	Via string `json:"via,omitempty"`
+	// SharedProcesses: read from a tool container in a pod whose containers
+	// share their processes, so the JVM may be another container's.
+	SharedProcesses bool `json:"sharedProcesses,omitempty"`
+	// NoFile is the other JVMs found with no performance file.
+	NoFile []int `json:"noFile,omitempty"`
 	// Policy is the collector policy the JVM names (sun.gc.policy.name).
 	Policy  string       `json:"policy,omitempty"`
 	Memory  *memoryBar   `json:"memory,omitempty"`
@@ -271,6 +289,16 @@ func (JVM) perfData(h extension.Host) http.Handler {
 			}
 		}
 		out.PID = pid
+		out.SharedProcesses = tools != nil && t.sharedPIDs
+		for p := range listed.java {
+			if _, ok := listed.files[p]; !ok {
+				out.NoFile = append(out.NoFile, p)
+			}
+		}
+		for p := range listed.j9 {
+			out.NoFile = append(out.NoFile, p)
+		}
+		sort.Ints(out.NoFile)
 
 		res, err = run(listed.files[pid])
 		if err != nil {
@@ -323,7 +351,7 @@ func writeNoPerfFile(w http.ResponseWriter, l perfListing, pid int) {
 		writeProblem(w, http.StatusUnprocessableEntity, CodeNotHotSpot, "OpenJ9 writes no performance file.", nil)
 	case len(l.java) > 0 && (pid == 0 || l.java[pid]):
 		writeProblem(w, http.StatusUnprocessableEntity, CodeNoPerfData,
-			"No performance file: the JVM runs with -XX:-UsePerfData.", nil)
+			"No performance file for this JVM.", nil)
 	default:
 		writeProblem(w, http.StatusNotFound, CodeNoJVM, "No JVM runs in this container.", nil)
 	}

@@ -163,6 +163,8 @@ type revealQuery struct {
 type target struct {
 	cluster, namespace, name, container string
 	spec                                corev1.Container
+	// sharedPIDs is a pod whose containers share one process namespace.
+	sharedPIDs bool
 }
 
 // resolve reads the pod the route names, through the list reviewed for the
@@ -200,6 +202,7 @@ func resolve(w http.ResponseWriter, r *http.Request, h extension.Host) (target, 
 		for _, c := range p.Spec.Containers {
 			if c.Name == t.container {
 				t.spec = c
+				t.sharedPIDs = p.Spec.ShareProcessNamespace != nil && *p.Spec.ShareProcessNamespace
 				if p.Status.Phase != corev1.PodRunning {
 					writeProblem(w, http.StatusConflict, CodeNotRunning, "The pod is "+strings.ToLower(string(p.Status.Phase))+
 						", not running: there is no JVM to ask.", nil)

@@ -284,7 +284,7 @@ const FAILURE_TITLE: Record<string, string> = {
   exec_busy: 'Too many commands running',
   exec_timed_out: 'jcmd timed out',
   not_running: 'The pod is not running',
-  no_perfdata: 'No performance file: -XX:-UsePerfData',
+  no_perfdata: 'No performance file',
   not_hotspot: 'OpenJ9: no performance file',
   perf_unreadable: 'The performance file could not be read',
   no_process_reader: 'No shell in this image',
@@ -430,7 +430,7 @@ function PerfResult({ answer }: { answer: PerfReading }): ReactNode {
   const limit = answer.memory?.markers.find((m) => m.key === 'limit');
   return (
     <div data-jvm-result="" data-jvm-source={answer.source} className="flex flex-col gap-4">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Pill tone="info" title="Read from the JVM's performance file: no jcmd, no attach, no signal">
           hsperfdata
         </Pill>
@@ -439,9 +439,23 @@ function PerfResult({ answer }: { answer: PerfReading }): ReactNode {
             tool container
           </Pill>
         ) : null}
+        {answer.sharedProcesses === true ? (
+          <Pill tone="warn" title="The pod's containers share their processes: this JVM may be another container's">
+            shared processes
+          </Pill>
+        ) : null}
+        {answer.noFile !== undefined && answer.noFile.length > 0 ? (
+          <Pill tone="warn" title={`pid ${answer.noFile.join(', ')}`}>
+            {`${String(answer.noFile.length)} JVM without a file`}
+          </Pill>
+        ) : null}
       </div>
       <ul data-jvm-cards="" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Card label="Uptime" value={uptime(rt?.uptime ?? null)} hint={`pid ${String(answer.pid ?? '')}`} />
+        <Card
+          label="Uptime"
+          value={rt?.uptimeEstimated === true && rt.uptime !== null ? `≈ ${uptime(rt.uptime)}` : uptime(rt?.uptime ?? null)}
+          hint={`pid ${String(answer.pid ?? '')}`}
+        />
         <Card
           label="Threads"
           value={count(rt?.threadsLive)}
@@ -461,8 +475,8 @@ function PerfResult({ answer }: { answer: PerfReading }): ReactNode {
       {answer.gc === undefined ? null : <GCGauge gc={answer.gc} from="the performance file" />}
       <dl data-jvm-perf="" className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
         {answer.policy === undefined || answer.policy === '' ? null : <FlagRow name="GC policy" value={answer.policy} />}
-        {(rt?.generations ?? []).map((g) => (
-          <FlagRow key={g.name} name={`Generation ${g.name}`} value={`${g.used.text} used · ${g.committed.text} committed · ${g.max.text} max`} />
+        {(rt?.generations ?? []).map((g, i) => (
+          <FlagRow key={`${String(i)}:${g.name}`} name={`Generation ${g.name}`} value={`${g.used.text} used · ${g.committed.text} committed · ${g.max.text} max`} />
         ))}
         {rt?.safepoints === null || rt?.safepoints === undefined ? null : (
           <FlagRow name="Safepoints" value={`${count(rt.safepoints)} · ${String(rt.safepointSeconds ?? '?')} s`} />
