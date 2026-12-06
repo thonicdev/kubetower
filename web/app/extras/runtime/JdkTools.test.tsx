@@ -102,12 +102,16 @@ describe('a container with no JDK tools', () => {
     }
   });
 
-  it('greys every jcmd button with a tooltip and adds no sentence once an action answers no_jcmd', async () => {
+  it('greys every jcmd button with a tooltip and adds no sentence once an action answers no_jcmd; Inspect reads the performance file', async () => {
     const asked = stub(() => json(422, noJcmd));
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
-    await waitFor(() => expect(jcmdButtons().every((b) => b?.disabled === true)).toBe(true));
-    for (const b of jcmdButtons()) expect(b?.getAttribute('title')).toBe(TITLE);
+    const greyed = () => jcmdButtons().slice(1);
+    await waitFor(() => expect(greyed().every((b) => b?.disabled === true)).toBe(true));
+    for (const b of greyed()) expect(b?.getAttribute('title')).toBe(TITLE);
+    const inspectButton = jcmdButtons()[0];
+    await waitFor(() => expect(inspectButton?.disabled).toBe(false));
+    expect(inspectButton?.getAttribute('title')).toMatch(/performance file.*no attach, no signal/);
     expect(document.body.textContent).not.toMatch(/No JDK tools/);
     expect(asked.filter((a) => a.endsWith('/tools'))).toEqual([]);
     // The memory history reads Prometheus, not jcmd: it is not drawn disabled.

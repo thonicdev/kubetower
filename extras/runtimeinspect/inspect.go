@@ -728,7 +728,15 @@ func breakdown(r *http.Request, h extension.Host, t target, results map[string]e
 	if res, ok := results[dcmdNMT]; ok {
 		native = parseNMT(body(res.Stdout))
 	}
+	return drawBar(r, h, t, m, heap, code, native,
+		"; each jcmd this inspection ran is a small JVM in the same container, and may be counted in it.")
+}
 
+// drawBar lays the parts the JVM reported end to end on a track scaled to
+// the container's limit, with the working set's unattributed rest and the
+// markers. wsCaveat ends the working set's note.
+func drawBar(r *http.Request, h extension.Host, t target, m *memoryBar, heap heapInfo, code codeCache, native nmt,
+	wsCaveat string) *memoryBar {
 	// The parts, end to end.
 	type part struct {
 		key, label string
@@ -794,8 +802,7 @@ func breakdown(r *http.Request, h extension.Host, t target, results map[string]e
 	ws, wsNote := workingSet(r, h, t)
 	if ws != nil {
 		m.WorkingSet = figure(*ws)
-		m.Notes = append(m.Notes, "The working set is metrics-server's last sample, up to a minute old; each jcmd "+
-			"this inspection ran is a small JVM in the same container, and may be counted in it.")
+		m.Notes = append(m.Notes, "The working set is metrics-server's last sample, up to a minute old"+wsCaveat)
 		if len(parts) > 0 {
 			if outside := *ws - committed; outside > 0 {
 				parts = append(parts, part{key: "outside", label: "Outside the JVM or not tracked", bytes: outside})

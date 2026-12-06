@@ -1111,6 +1111,73 @@ export const JVM_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${JVM_POD_PATH}/history`]: jvmMemoryHistory(EXTRA_CLUSTER),
 };
 
+/**
+ * The same pod on a JRE image: no jcmd, so Inspect reads the JVM's
+ * performance file instead. The same JVM as JVM_INSPECTION, as its counters
+ * give it: no code cache, no flags, the generations apart.
+ */
+const JVM_PERF = {
+  cluster: EXTRA_CLUSTER,
+  namespace: 'shop',
+  pod: 'billing-7c9f4d-x2kq',
+  container: 'app',
+  state: 'read',
+  pid: 1,
+  source: 'hsperfdata',
+  policy: 'GarbageFirst',
+  memory: {
+    source: 'hsperfdata',
+    track: fig(1024),
+    segments: [
+      { key: 'heap', label: 'Java heap', ...fig(512), start: 0, width: 50, used: { ...fig(310), width: 30.3 } },
+      { key: 'metaspace', label: 'Metaspace', ...fig(96), start: 50, width: 9.4 },
+      { key: 'outside', label: 'Outside the JVM or not tracked', ...fig(172), start: 59.4, width: 16.8, unattributed: true },
+    ],
+    markers: [
+      { key: 'request', label: 'Request', ...fig(768), at: 75 },
+      { key: 'limit', label: 'Limit', ...fig(1024), at: 100 },
+      { key: 'workingSet', label: 'Working set', ...fig(780), at: 76.2 },
+      { key: 'heapMax', label: 'Max heap', ...fig(640), at: 62.5 },
+    ],
+    committed: fig(608),
+    workingSet: fig(780),
+    heapUsed: fig(310),
+    heapCommitted: fig(512),
+    heapMax: fig(640),
+    metaspaceUsed: fig(91),
+    metaspaceCommitted: fig(96),
+    codeCacheUsed: null,
+    codeCacheSize: null,
+    heapGauge: { usedPct: 48.4, committedPct: 80 },
+    notes: [],
+  },
+  gc: JVM_INSPECTION.gc,
+  runtime: {
+    threadsLive: 46,
+    threadsPeak: 58,
+    threadsDaemon: 31,
+    classesLoaded: 21874,
+    classesUnloaded: 112,
+    compileSeconds: 212.4,
+    safepoints: 28419,
+    safepointSeconds: 1541.7,
+    uptime: 273600,
+    generations: [
+      { name: 'young', used: fig(140), committed: fig(256), max: fig(640) },
+      { name: 'old', used: fig(170), committed: fig(256), max: fig(640) },
+    ],
+  },
+};
+
+export const JVM_JRE_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/inspect`]: new ExtraProblem(422, {
+    code: 'no_jcmd',
+    message: 'There is no jcmd in this image: a JRE or a distroless image carries none, so the JVM cannot be asked from inside its container.',
+  }),
+  [`${JVM_POD_PATH}/app/perfdata`]: JVM_PERF,
+};
+
 const PY_POD_PATH = `/x/${EXTRA_CLUSTER}/runtime/pod/shop/catalog-5d8f6b-q7zt`;
 
 /** A Python pod: gunicorn serving the application, prometheus_client on :8000. */
@@ -1367,6 +1434,12 @@ export const EXTRA_SCENES = {
         detail: 'com.sun.tools.attach.AttachNotSupportedException: The VM does not support the attach mechanism',
       }),
     },
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same tab on a JRE image: no jcmd, the JVM read from its performance file.
+  'extra-runtime-jre': {
+    key: 'runtime',
+    answers: JVM_JRE_TAB_ANSWERS,
     tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
   },
   // The same tab, for its thread dump: the deadlock of the Go tests' JDK 21 dump.

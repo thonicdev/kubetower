@@ -4,7 +4,7 @@ import { Suspense, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Container, Inspection, PodAnswer } from './data';
+import type { Container, Inspection, PerfReading, PodAnswer } from './data';
 import { READ_ONLY_TITLE, podQuery } from './data';
 import { runtimeInspector as jvm } from './index';
 import JVMTab from './JVMTab';
@@ -73,6 +73,8 @@ const app: Container = {
 
 const POD = '/x/kind/runtime/pod/shop/billing-0';
 const INSPECT = `${POD}/app/inspect`;
+const PERF = `${POD}/app/perfdata`;
+
 
 const pod = (java: boolean): PodAnswer => ({
   cluster: 'kind',
@@ -84,6 +86,62 @@ const pod = (java: boolean): PodAnswer => ({
 });
 
 const fig = (bytes: number, text: string) => ({ bytes, text });
+
+const PERF_READING: PerfReading = {
+  cluster: 'kind',
+  namespace: 'shop',
+  pod: 'billing-0',
+  container: 'app',
+  state: 'read',
+  pid: 1,
+  source: 'hsperfdata',
+  policy: 'GarbageFirst',
+  memory: {
+    source: 'hsperfdata',
+    track: fig(536870912, '512.0 MiB'),
+    segments: [
+      { key: 'heap', label: 'Java heap', bytes: 201326592, text: '192.0 MiB', start: 0, width: 37.5, used: { bytes: 83886080, text: '80.0 MiB', width: 15.6 } },
+      { key: 'metaspace', label: 'Metaspace', bytes: 62914560, text: '60.0 MiB', start: 37.5, width: 11.7 },
+    ],
+    markers: [{ key: 'limit', label: 'Limit', bytes: 536870912, text: '512.0 MiB', at: 100 }],
+    committed: fig(264241152, '252.0 MiB'),
+    workingSet: null,
+    heapUsed: fig(83886080, '80.0 MiB'),
+    heapCommitted: fig(201326592, '192.0 MiB'),
+    heapMax: fig(268435456, '256.0 MiB'),
+    metaspaceUsed: fig(58720256, '56.0 MiB'),
+    metaspaceCommitted: fig(62914560, '60.0 MiB'),
+    codeCacheUsed: null,
+    codeCacheSize: null,
+    heapGauge: { usedPct: 31.3, committedPct: 75 },
+    notes: [],
+  },
+  gc: {
+    collectors: [
+      { name: 'G1 young collection pauses', young: true, invocations: 412, seconds: 3.2, share: 0.04 },
+      { name: 'G1 full collection pauses', young: false, invocations: 0, seconds: 0, share: 0 },
+      { name: 'G1 concurrent cycle pauses', young: false, invocations: 6, seconds: 0.1, share: 0 },
+    ],
+    policy: 'GarbageFirst',
+    uptime: 7512.4,
+    share: 0.1,
+  },
+  runtime: {
+    threadsLive: 23,
+    threadsPeak: 31,
+    threadsDaemon: 18,
+    classesLoaded: 14211,
+    classesUnloaded: 3,
+    compileSeconds: 41.2,
+    safepoints: 1204,
+    safepointSeconds: 0.912,
+    uptime: 7512.4,
+    generations: [
+      { name: 'young', used: fig(1, '24.0 MiB'), committed: fig(1, '96.0 MiB'), max: fig(1, '256.0 MiB') },
+      { name: 'old', used: fig(1, '56.0 MiB'), committed: fig(1, '96.0 MiB'), max: fig(1, '256.0 MiB') },
+    ],
+  },
+};
 
 const inspection: Inspection = {
   cluster: 'kind',
@@ -273,16 +331,57 @@ describe('the JVM tab', () => {
     stub({
       [`GET ${POD}`]: { body: pod(true) },
       [`POST ${INSPECT}`]: {
-        status: 422,
-        body: { code: 'no_jcmd', message: 'There is no jcmd in this image: a JRE or a distroless image carries none.' },
+        status: 403,
+        body: { code: 'exec_forbidden', message: 'The cluster says you may not run commands in this pod (create pods/exec).' },
       },
     });
     mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
-    await screen.findByText('No jcmd: use a JDK image');
-    const failure = document.querySelector('[data-jvm-failure="no_jcmd"]');
-    expect(failure?.textContent).toBe('No jcmd: use a JDK image');
-    expect(failure?.querySelector('[title]')?.getAttribute('title')).toContain('a JRE or a distroless image');
+    await screen.findByText('You may not run commands in this pod');
+    const failure = document.querySelector('[data-jvm-failure="exec_forbidden"]');
+    expect(failure?.textContent).toBe('You may not run commands in this pod');
+    expect(failure?.querySelector('[title]')?.getAttribute('title')).toContain('create pods/exec');
+  });
+
+  it('reads a JVM with no jcmd from its performance file, badged hsperfdata', async () => {
+    const asked = stub({
+      [`GET ${POD}`]: { body: pod(true) },
+      [`POST ${INSPECT}`]: { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image.' } },
+      [`POST ${PERF}`]: { body: PERF_READING },
+    });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
+    const result = await waitFor(() => {
+      const found = document.querySelector('[data-jvm-source="hsperfdata"]');
+      if (found === null) throw new Error('no result yet');
+      return found;
+    });
+    expect(result.querySelector('[data-pill]')?.textContent).toBe('hsperfdata');
+    expect(result.querySelector('[data-jvm-memory="hsperfdata"]')).not.toBeNull();
+    expect(result.querySelector('[data-jvm-heap-ring]')).not.toBeNull();
+    expect(result.querySelectorAll('[data-gc-part]').length).toBe(3);
+    const cards = [...result.querySelectorAll('[data-jvm-cards] li')].map((li) => li.textContent);
+    expect(cards).toContain('Threads23peak 31 · daemon 18');
+    expect(cards).toContain('Uptime2 h 5 minpid 1');
+    expect(result.querySelector('[data-jvm-perf]')?.textContent).toContain('Safepoints1,204 · 0.912 s');
+    expect(document.querySelector('[data-jvm-failure]')).toBeNull();
+    // The next Inspect reads the file at once: jcmd is not run again.
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect again' }));
+    await waitFor(() => expect(asked.filter((a) => a.url === PERF).length).toBe(2));
+    expect(asked.filter((a) => a.url === INSPECT).length).toBe(1);
+    expect(asked.filter((a) => a.method === 'POST').every((a) => a.marked)).toBe(true);
+  });
+
+  it('names why a JVM has no performance file', async () => {
+    stub({
+      [`GET ${POD}`]: { body: pod(true) },
+      [`POST ${INSPECT}`]: { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image.' } },
+      [`POST ${PERF}`]: { status: 422, body: { code: 'no_perfdata', message: 'No performance file: the JVM runs with -XX:-UsePerfData.' } },
+    });
+    mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
+    const title = await screen.findByText('No performance file: -XX:-UsePerfData');
+    expect(title.closest('[data-jvm-failure="no_perfdata"]')).not.toBeNull();
   });
 
   it('titles a read-only cluster\'s refusal, the line in its tooltip', async () => {
@@ -298,20 +397,22 @@ describe('the JVM tab', () => {
     expect(title.getAttribute('title')).toBe(line);
   });
 
-  it('draws an Attach disabled badge with the cause in its tooltip and greys the actions', async () => {
+  it('draws an Attach disabled badge with the cause in its tooltip, greys the jcmd actions and reads the performance file', async () => {
     const cause = 'The JVM does not support the attach mechanism.';
     stub({
       [`GET ${POD}`]: { body: pod(true) },
       [`POST ${INSPECT}`]: { status: 422, body: { code: 'attach_disabled', message: cause } },
+      [`POST ${PERF}`]: { body: PERF_READING },
     });
     mount(<JVMTab cluster="kind" kind="pods" namespace="shop" name="billing-0" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }));
     const badge = await screen.findByText('Attach disabled');
     expect(badge.getAttribute('title')).toBe(cause);
     expect(document.querySelector('[data-jvm-failure="attach_disabled"]')).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-jvm-source="hsperfdata"]')).not.toBeNull());
     const inspect = screen.getByRole('button', { name: 'Inspect again' });
-    expect(inspect).toHaveProperty('disabled', true);
-    expect(inspect.getAttribute('title')).toBe(cause);
+    expect(inspect).toHaveProperty('disabled', false);
+    expect(inspect.getAttribute('title')).toMatch(/performance file/);
     expect(screen.getByRole('button', { name: 'Thread dump' })).toHaveProperty('disabled', true);
   });
 

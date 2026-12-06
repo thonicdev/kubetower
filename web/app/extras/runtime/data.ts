@@ -462,7 +462,7 @@ export interface Marker {
 }
 
 export interface MemoryBar {
-  source: 'nmt' | 'jvm';
+  source: 'nmt' | 'jvm' | 'hsperfdata';
   track: Figure;
   segments: Segment[];
   markers: Marker[];
@@ -647,6 +647,62 @@ export async function inspect(
   }
   if (body.state !== 'inspected' && body.state !== 'choose') {
     throw new EnvelopeError('The Runtime Inspector answered without saying what it ran', body);
+  }
+  return body;
+}
+
+/** One generation of the heap, from the performance file. */
+export interface PerfGeneration {
+  name: string;
+  used: Figure;
+  committed: Figure;
+  max: Figure;
+}
+
+/** The counters of the performance file other than the heap's and the GC's;
+ *  null where the file did not have one. */
+export interface PerfRuntime {
+  threadsLive: number | null;
+  threadsPeak: number | null;
+  threadsDaemon: number | null;
+  classesLoaded: number | null;
+  classesUnloaded: number | null;
+  compileSeconds: number | null;
+  safepoints: number | null;
+  safepointSeconds: number | null;
+  uptime: number | null;
+  generations: PerfGeneration[];
+}
+
+/** `POST /pod/{namespace}/{name}/{container}/perfdata`: the JVM read from its
+ *  performance file, with no jcmd and no signal (`perfdata.go`). */
+export interface PerfReading {
+  cluster: string;
+  namespace: string;
+  pod: string;
+  container: string;
+  /** `choose`: several JVMs have a file, listed in `pids`. */
+  state: 'read' | 'choose';
+  pids?: number[];
+  pid?: number;
+  source: 'hsperfdata';
+  policy?: string;
+  memory?: MemoryBar;
+  gc?: GCWork;
+  runtime?: PerfRuntime;
+}
+
+/** Reads the JVM's performance file: two commands, a listing and a cat. */
+export async function readPerf(cluster: string, namespace: string, name: string, container: string, pid?: number): Promise<PerfReading> {
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/perfdata`;
+  let body: PerfReading;
+  try {
+    body = await request<PerfReading>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (body.state !== 'read' && body.state !== 'choose') {
+    throw new EnvelopeError('The Runtime Inspector answered without saying what it read', body);
   }
   return body;
 }

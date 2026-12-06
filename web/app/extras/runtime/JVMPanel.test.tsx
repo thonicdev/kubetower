@@ -51,7 +51,10 @@ const inspection = (sections: NonNullable<Inspection['sections']>): Inspection =
   notes: [],
 });
 
-function stub(inspect: { status: number; body: unknown } = { status: 200, body: inspection([]) }): string[] {
+function stub(
+  inspect: { status: number; body: unknown } = { status: 200, body: inspection([]) },
+  perf?: { status: number; body: unknown },
+): string[] {
   const asked: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -61,6 +64,7 @@ function stub(inspect: { status: number; body: unknown } = { status: 200, body: 
       let reply: { status: number; body: unknown } = { status: 599, body: `no stub for ${url}` };
       if (url === inventoryPath('kind', '')) reply = { status: 200, body: inventory };
       else if (url.endsWith('/inspect')) reply = inspect;
+      else if (url.endsWith('/perfdata') && perf !== undefined) reply = perf;
       else {
         const m = /\/runtime\/pod\/shop\/([^/]+)$/.exec(url);
         if (m?.[1] !== undefined) reply = { status: 200, body: podAnswer(m[1]) };
@@ -123,8 +127,11 @@ describe('the pod panel', () => {
     expect(asked.slice(after).every((u) => u.includes('api-1') || u === 'GET /api/clusters')).toBe(true);
   });
 
-  it('says in a short line to add a JDK image when there is no jcmd', async () => {
-    stub({ status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image: a JRE or a distroless image carries none.' } });
+  it('reads the performance file when there is no jcmd, and names why it has none', async () => {
+    const asked = stub(
+      { status: 422, body: { code: 'no_jcmd', message: 'There is no jcmd in this image: a JRE or a distroless image carries none.' } },
+      { status: 422, body: { code: 'no_perfdata', message: 'No performance file: the JVM runs with -XX:-UsePerfData.' } },
+    );
     mount();
     await screen.findByText('api-1');
     fireEvent.click(row('api-1'));
@@ -134,12 +141,13 @@ describe('the pod panel', () => {
       return b;
     }));
     const failure = await waitFor(() => {
-      const f = document.querySelector('[data-jvm-failure="no_jcmd"]');
+      const f = document.querySelector('[data-jvm-failure="no_perfdata"]');
       if (f === null) throw new Error('no failure');
       return f;
     });
-    expect(failure.textContent).toBe('No jcmd: use a JDK image');
-    expect(failure.querySelector('p')?.getAttribute('title')).toMatch(/JRE or a distroless/);
+    expect(failure.textContent).toBe('No performance file: -XX:-UsePerfData');
+    expect(failure.querySelector('p')?.getAttribute('title')).toMatch(/UsePerfData/);
+    expect(asked.filter((a) => a.startsWith('POST ')).map((a) => a.replace(/^.*\//, ''))).toEqual(['inspect', 'perfdata']);
   });
 
   it('says in a short line to add the NMT flag when it is off', async () => {
