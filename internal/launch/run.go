@@ -188,6 +188,17 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		return nil
 	}
 
+	// This console's live marker under the AWS homes, written by the sweep in
+	// openClusters (cluster.SweepAWSHomes) or by the first home it hands out,
+	// is taken back out on the way out, whichever way Run returns. Left for a
+	// later sweep, a marker whose pid the system has reused would skip every
+	// sweep while that process runs.
+	defer func() {
+		if err := cluster.UnmarkAWSHomes(); err != nil {
+			log.Printf("[kubetower] removing this console's AWS homes marker: %v", err)
+		}
+	}()
+
 	// The profile: the state directory's version note, the update checker, the
 	// clusters and the one gate in front of them, the stores, and whether this
 	// process is one of several replicas. See openProfile.

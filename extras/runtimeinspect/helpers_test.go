@@ -50,6 +50,12 @@ type fakeHost struct {
 	windowHangs bool
 	windowAsked []string
 	mu          sync.Mutex
+	// tools is what Tools answers, with toolsErr; toolsAsked is every query.
+	tools    extension.ToolContainer
+	toolsErr error
+	// containers is the container of every Exec, beside ran.
+	containers []string
+	toolsAsked []extension.ToolQuery
 	// execs answers Exec by the argv joined with spaces; an argv it does not
 	// hold fails the test. Nil fails every Exec: the routes that read the
 	// spec run nothing.
@@ -161,6 +167,7 @@ func (h *fakeHost) ContainerUsage(r *http.Request, _ string, namespace string) (
 func (h *fakeHost) Exec(r *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
 	h.ran = append(h.ran, q.Command)
 	h.timeouts = append(h.timeouts, q.Timeout)
+	h.containers = append(h.containers, q.Container)
 	if h.block[strings.Join(q.Command, " ")] {
 		close(h.blocked)
 		<-r.Context().Done()
@@ -294,4 +301,11 @@ func (h *fakeHost) ConfiguredSecret(*http.Request, string, string, string, strin
 func (h *fakeHost) ConfiguredService(*http.Request, string, string, string) (corev1.Service, error) {
 	h.t.Error("Host.ConfiguredService was called: this extra reads no configured Service")
 	return corev1.Service{}, extension.ErrNotConfigured
+}
+
+func (h *fakeHost) Tools(_ *http.Request, _ string, q extension.ToolQuery) (extension.ToolContainer, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.toolsAsked = append(h.toolsAsked, q)
+	return h.tools, h.toolsErr
 }

@@ -447,6 +447,30 @@ describe('an unread custom cell on Deployments', () => {
     expect(document.querySelector('[data-note="unread"]')).toBeNull();
   });
 
+  it('says nothing partial when the only unread column is hidden in this browser, under the server profile', async () => {
+    // The console keeps no arrangement: the field and its hiding are in this
+    // browser's memory, so the server still reads it and sends it visible.
+    const console = new Console(false);
+    console.unread.add('storefront-web');
+    console.serve();
+    mount();
+    await waitFor(() => {
+      expect(headings()).toContain('Image');
+    });
+    await addThroughThePicker(`${CONTAINERS}[*].env`, 'Env');
+    await waitFor(() => {
+      expect(document.querySelector('[data-note="unread"]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Env' }));
+    await waitFor(() => {
+      expect(headings()).not.toContain('Env');
+    });
+    expect(console.reads.at(-1)).toEqual([ENV]);
+    expect(document.querySelector('[data-unread]')).toBeNull();
+    expect(document.querySelector('[data-note="unread"]')).toBeNull();
+  });
+
   it('says nothing partial over a list read whole', async () => {
     const console = new Console(true);
     console.fields = [ENV];

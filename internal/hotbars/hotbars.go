@@ -342,6 +342,15 @@ func (s *Store) Unremove(context string, stamp uint64) error {
 	return s.save()
 }
 
+// RemovedSince reports whether context carries a removed mark written after
+// stamp: a Remove that came while a connect ran, which the connect must not
+// undo by leaving the cluster connected.
+func (s *Store) RemovedSince(context string, stamp uint64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return statefile.Contains(s.removed, context) && s.markedAt[context] > stamp
+}
+
 // Removed is the contexts marked removed that are still in the kubeconfig.
 func (s *Store) Removed(contexts []string) []string {
 	s.mu.RLock()

@@ -855,6 +855,28 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   },
 };
 
+/** One statement's answer. */
+const SQL_ANSWER = {
+  database: 'app',
+  role: 'app',
+  verified: true,
+  command: 'SELECT 5',
+  more: false,
+  columns: [
+    { name: 'status', type: 'text' },
+    { name: 'orders', type: 'bigint' },
+    { name: 'revenue', type: 'numeric' },
+    { name: 'last_order', type: 'timestamp with time zone' },
+  ],
+  rows: [
+    ['paid', '18204', '1824710.55', '2026-11-11 18:52:00+00'],
+    ['shipped', '9431', '1011204.10', '2026-11-11 18:47:00+00'],
+    ['pending', '1207', '96330.80', '2026-11-11 18:55:00+00'],
+    ['refunded', '388', '30114.25', '2026-11-10 21:03:00+00'],
+    ['cancelled', '142', null, '2026-11-09 08:12:00+00'],
+  ].map((r) => r.map((v) => (v === null ? { null: true } : { text: v }))),
+};
+
 /* -------------------------------------------------------------------------- */
 /* The Runtime Inspector                                                       */
 /* -------------------------------------------------------------------------- */
@@ -1109,6 +1131,109 @@ export const JVM_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${JVM_POD_PATH}/app/threads`]: jvmThreadDump(EXTRA_CLUSTER),
   [`${JVM_POD_PATH}/app/histogram`]: jvmClassHistogram(EXTRA_CLUSTER),
   [`${JVM_POD_PATH}/history`]: jvmMemoryHistory(EXTRA_CLUSTER),
+};
+
+/**
+ * The same pod on a JRE image: no jcmd, so Inspect reads the JVM's
+ * performance file instead. The same JVM as JVM_INSPECTION, as its counters
+ * give it: no code cache, no flags, the generations apart.
+ */
+const JVM_PERF = {
+  cluster: EXTRA_CLUSTER,
+  namespace: 'shop',
+  pod: 'billing-7c9f4d-x2kq',
+  container: 'app',
+  state: 'read',
+  pid: 1,
+  source: 'hsperfdata',
+  policy: 'GarbageFirst',
+  memory: {
+    source: 'hsperfdata',
+    track: fig(1024),
+    segments: [
+      { key: 'heap', label: 'Java heap', ...fig(512), start: 0, width: 50, used: { ...fig(310), width: 30.3 } },
+      { key: 'metaspace', label: 'Metaspace', ...fig(96), start: 50, width: 9.4 },
+      { key: 'outside', label: 'Outside the JVM or not tracked', ...fig(172), start: 59.4, width: 16.8, unattributed: true },
+    ],
+    markers: [
+      { key: 'request', label: 'Request', ...fig(768), at: 75 },
+      { key: 'limit', label: 'Limit', ...fig(1024), at: 100 },
+      { key: 'workingSet', label: 'Working set', ...fig(780), at: 76.2 },
+      { key: 'heapMax', label: 'Max heap', ...fig(640), at: 62.5 },
+    ],
+    committed: fig(608),
+    workingSet: fig(780),
+    heapUsed: fig(310),
+    heapCommitted: fig(512),
+    heapMax: fig(640),
+    metaspaceUsed: fig(91),
+    metaspaceCommitted: fig(96),
+    codeCacheUsed: null,
+    codeCacheSize: null,
+    heapGauge: { usedPct: 48.4, committedPct: 80 },
+    notes: [],
+  },
+  gc: JVM_INSPECTION.gc,
+  runtime: {
+    threadsLive: 46,
+    threadsPeak: 58,
+    threadsDaemon: 31,
+    classesLoaded: 21874,
+    classesUnloaded: 112,
+    compileSeconds: 212.4,
+    safepoints: 28419,
+    safepointSeconds: 1541.7,
+    uptime: 273600,
+    generations: [
+      { name: 'young', used: fig(140), committed: fig(256), max: fig(640) },
+      { name: 'old', used: fig(170), committed: fig(256), max: fig(640) },
+    ],
+  },
+};
+
+export const JVM_JRE_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/inspect`]: new ExtraProblem(422, {
+    code: 'no_jcmd',
+    message: 'There is no jcmd in this image: a JRE or a distroless image carries none, so the JVM cannot be asked from inside its container.',
+  }),
+  [`${JVM_POD_PATH}/app/perfdata`]: JVM_PERF,
+};
+
+const JVM_TOOLS_PLAN = {
+  image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'3f'.repeat(32)}`,
+  target: 'app',
+  purpose: 'jvm',
+  reused: false,
+  planned: true,
+  user: 65532,
+  group: 65532,
+  capabilities: [],
+  until: '2026-12-06T12:05:00Z',
+  headroomMiB: 244,
+  budgetMiB: 32,
+  stays: true,
+};
+
+/** A distroless JVM, with no shell: its performance file read from a tool container. */
+export const JVM_DISTROLESS_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(409, {
+    code: 'needs_tools',
+    message: 'No sh in this container: read it from a tool container.',
+  }),
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm`]: JVM_TOOLS_PLAN,
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm&confirm=confirm`]: { ...JVM_TOOLS_PLAN, planned: false, name: 'kt-tools-jvm-q7m2x' },
+  [`${JVM_POD_PATH}/app/perfdata?via=tools`]: { ...JVM_PERF, via: 'tools' },
+};
+
+/** The same pod as the JVM tab answered it before tool containers: no shell, nothing read. */
+export const JVM_DISTROLESS_BEFORE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(422, {
+    code: 'no_process_reader',
+    message: 'This container has no sh to list its JVMs with.',
+  }),
 };
 
 const PY_POD_PATH = `/x/${EXTRA_CLUSTER}/runtime/pod/shop/catalog-5d8f6b-q7zt`;
@@ -1369,6 +1494,24 @@ export const EXTRA_SCENES = {
     },
     tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
   },
+  // The same tab on a JRE image: no jcmd, the JVM read from its performance file.
+  'extra-runtime-jre': {
+    key: 'runtime',
+    answers: JVM_JRE_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same tab on a distroless image: no shell, read from a tool container.
+  'extra-runtime-distroless': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same, as the tab answered it before tool containers.
+  'extra-runtime-distroless-before': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_BEFORE_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
   // The same tab, for its thread dump: the deadlock of the Go tests' JDK 21 dump.
   // A Python pod's tab: its processes out of /proc and prometheus_client's series.
   'extra-runtime-python': {
@@ -1447,6 +1590,39 @@ export const EXTRA_SCENES = {
   'extra-cnpg-table-page': {
     key: 'cnpg',
     answers: CNPG_ANSWERS,
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The table page's SQL tab: one statement and its result.
+  'extra-cnpg-sql': {
+    key: 'cnpg',
+    answers: { ...CNPG_ANSWERS, [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true }, [`${base('cnpg')}clusters/shop/orders/statement`]: SQL_ANSWER },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The same, and Postgres refused the statement where it placed the error.
+  'extra-cnpg-sql-error': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true },
+      [`${base('cnpg')}clusters/shop/orders/statement`]: new ExtraProblem(422, {
+        code: 'statement_failed',
+        message: 'column "totl" does not exist',
+        detail: 'SQLSTATE 42703 · Perhaps you meant to reference the column "orders.total".',
+        position: 22,
+      }),
+    },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // A server too old for statements: SQL off, the rows still read.
+  'extra-cnpg-sql-off': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: new ExtraProblem(409, {
+        code: 'sql_unavailable',
+        message: 'SQL needs PostgreSQL 16 or later.',
+      }),
+    },
     at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
   },
   // A database whose tables all belong to another role: none readable as the one signed in.

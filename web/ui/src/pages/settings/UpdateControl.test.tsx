@@ -542,6 +542,27 @@ describe('what is drawn for odd states', () => {
   });
 });
 
+/**
+ * Clicks what find returns once it is drawn and enabled. The banner's Restart
+ * now is drawn only once the settings, read again when the phase settles, say
+ * the install is by hand: a commit after the control the test waited on. Read
+ * once, it is still null there, and fireEvent.click refuses it ("please
+ * provide a DOM element"), which a loaded machine turns into a test that fails
+ * now and then.
+ */
+async function clickWhenDrawn(find: () => Element | null | undefined): Promise<void> {
+  const target = await waitFor(() => {
+    const found = find();
+    if (found === null || found === undefined) throw new Error('not drawn yet');
+    // A switch with a write in flight is aria-disabled and ignores the click.
+    const disabled =
+      (found instanceof HTMLButtonElement && found.disabled) || found.getAttribute('aria-disabled') === 'true';
+    if (disabled) throw new Error('not enabled yet');
+    return found;
+  });
+  fireEvent.click(target);
+}
+
 describe('the install timeout', () => {
   const installing: UpdateInstall = { ...idle, phase: 'installing', version: '0.1.3' };
   const ready: UpdateInstall = { ...idle, phase: 'ready', version: '0.1.3' };
@@ -592,11 +613,11 @@ describe('the install timeout', () => {
         expect(control()?.querySelector('[data-update-wait]')).not.toBeNull();
       });
       c.now.install = ready;
-      fireEvent.click(control()?.querySelector('[data-update-wait]') as Element);
+      await clickWhenDrawn(() => control()?.querySelector('[data-update-wait]'));
       await waitFor(() => {
         expect(control()?.getAttribute('data-update-control')).toBe('ready');
       });
-      fireEvent.click(banner()?.querySelector('[data-update-restart]') as Element);
+      await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });
@@ -633,15 +654,17 @@ describe('the install timeout, once the console answers', () => {
       });
       // On, then off again: by hand, Restart now is in the banner.
       const box = switchOf;
-      fireEvent.click(box() as Element);
+      await clickWhenDrawn(box);
       await waitFor(() => {
         expect(box()?.getAttribute('aria-checked')).toBe('true');
       });
-      fireEvent.click(box() as Element);
+      await clickWhenDrawn(box);
+      // Not the control's ready, which the first write already drew: the
+      // second write has landed, or a click during it would be ignored.
       await waitFor(() => {
-        expect(control()?.getAttribute('data-update-control')).toBe('ready');
+        expect(box()?.getAttribute('aria-checked')).toBe('false');
       });
-      fireEvent.click(banner()?.querySelector('[data-update-restart]') as Element);
+      await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });

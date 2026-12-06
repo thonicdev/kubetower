@@ -269,9 +269,13 @@ type aggregate struct {
 	// edits kept, which findGaps asks about too, and ingressNamespaces those
 	// of an Ingress that sends to Services.
 	editTargets map[string][]string
-	// targetsCut is, by namespace, the edits that concern more workloads
-	// than editTargets keeps.
+	// targetsCut is, by namespace, the edits kept in changes that concern
+	// more workloads than editTargets keeps; cutReach, by change ID, every
+	// workload each of those concerns. droppedEdits is, by namespace, the
+	// edits MaxChanges dropped, with every workload each concerns.
 	targetsCut                        map[string][]string
+	cutReach                          map[string]editReach
+	droppedEdits                      map[string][]editReach
 	editNamespaces, ingressNamespaces map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.
@@ -294,6 +298,9 @@ type aggregate struct {
 	// list was cut.
 	dropped    map[droppedObject]struct{}
 	droppedAll bool
+	// transient is a namespace's probe that failed other than by a refusal:
+	// the build is then not held (settled).
+	transient bool
 }
 
 // aggregateFor is the cached aggregate for the person on r.
