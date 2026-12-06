@@ -848,3 +848,23 @@ func TestTheSessionAWSHomeExpandsATildeInTheInheritedConfigPaths(t *testing.T) {
 		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/y")
 	}
 }
+
+// A `~` in the exec block's own AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE
+// is the operator's home, not the private one the plugin is given.
+func TestTheSessionAWSHomeExpandsATildeTheExecBlockWrites(t *testing.T) {
+	requireSymlinks(t)
+	operator, _ := fakeOperatorHome(t)
+	cfg := eksConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "~/own/config"},
+		clientcmdapi.ExecEnvVar{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: "~/own/credentials"},
+	)
+	if _, err := newSessionAWSHome(t.TempDir()).separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); got != operator+"/own/config" {
+		t.Errorf("AWS_CONFIG_FILE = %q, want %q", got, operator+"/own/config")
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_SHARED_CREDENTIALS_FILE"); got != operator+"/own/credentials" {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/own/credentials")
+	}
+}

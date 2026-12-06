@@ -524,3 +524,33 @@ func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 		t.Errorf("child %d, exited and reaped, reads as alive", pid)
 	}
 }
+
+// ExpandHome expands only the operator's own `~`: alone, or followed by a
+// separator. `~user`, and a `~` anywhere but first, are left as written.
+func TestExpandHomeExpandsOnlyTheOperatorsOwnTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for path, want := range map[string]string{
+		"~":        home,
+		"~/x":      home + "/x",
+		`~\x`:      home + `\x`,
+		"~user/x":  "~user/x",
+		"~user":    "~user",
+		"a/~/b":    "a/~/b",
+		"/etc/aws": "/etc/aws",
+		"":         "",
+	} {
+		got, ok := ExpandHome(path)
+		if !ok || got != want {
+			t.Errorf("ExpandHome(%q) = %q, %v; want %q", path, got, ok, want)
+		}
+	}
+}
+
+// An empty profile list names no profile, and does not panic.
+func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
+	if sso, profile := AnyProfileUsesSSO("", nil); sso || profile != "" {
+		t.Errorf("AnyProfileUsesSSO with no profile = %v, %q; want false and none", sso, profile)
+	}
+}

@@ -33,6 +33,9 @@ func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
 			return true, profile
 		}
 	}
+	if len(profiles) == 0 {
+		return false, ""
+	}
 	return false, profiles[0]
 }
 
