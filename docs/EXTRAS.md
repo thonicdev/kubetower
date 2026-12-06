@@ -190,7 +190,7 @@ What each tab runs, and when:
 | Tab | When it opens | On a click |
 |---|---|---|
 | JVM | nothing (the pod's spec only) | `jcmd` in the container (`create pods/exec`, recorded) |
-| Go | one tunnel to `/debug/pprof/` | the pprof actions below |
+| Go | one tunnel to `/debug/pprof/`; where it does not answer, **Process** reads once (below) | the pprof actions below; **Process**: a fixed `/proc` script in the container or a tool container (`create pods/exec`, recorded) |
 | Node.js | one tunnel to the inspector | the inspector actions below |
 | Python | nothing (the pod's spec only) | **Read**: a fixed `/proc` script in the container (`create pods/exec`, recorded); **Check**: `/metrics` through a tunnel (`create pods/portforward`, recorded) |
 
@@ -200,7 +200,8 @@ A Go container's tab reads `net/http/pprof` where the application serves it,
 through a tunnel to the pod (`create pods/portforward`, recorded). The port is
 the pod's `kubetower.io/pprof-port` annotation (`6060`, or `app=6060,worker=6061`),
 else a container port named `pprof`, else 6060. The tab asks `/debug/pprof/`
-when it opens and greys every action when it does not answer.
+when it opens; where it does not answer, the pprof actions are left out and
+the **Process** view below is read once, on arrival.
 
 | Action | Asks | Gives |
 |---|---|---|
@@ -211,6 +212,26 @@ when it opens and greys every action when it does not answer.
 
 No other pprof endpoint is asked, no signal is sent (`SIGQUIT` ends a Go
 program) and no debugger attaches.
+
+### Process, with or without pprof
+
+**Process** reads the Go process from `/proc`, with or without pprof:
+threads by state, resident and proportional memory and swap, file
+descriptors against their limit, the address-space limit, CPU time and
+context switches, the process's own TCP sockets (listeners first, at most 64),
+and the Go version, main module and module list from its binary's build
+information. Goroutines and the Go heap still need pprof.
+
+It runs a fixed shell script in the container (`create pods/exec`, recorded):
+shell builtins and `readlink` over `/proc/<pid>`, never its memory, its
+environment or its command line. The build information is read with
+`debug/buildinfo` over 4 KiB blocks of `/proc/<pid>/exe` fetched by `dd`, in
+at most 12 reads and 512 KiB, so a view costs a few recorded execs; a binary that is not Go,
+or a container with no `dd`, says *Go version unknown* and why. Where several
+processes run in the container, they are offered to pick from; a pod whose
+containers share their processes, or that runs on the host's, says so. A container with no
+shell is read from a tool container of purpose `proc` (no capability, added
+only on the person's click), which sees the target's processes.
 
 ## The Runtime Inspector’s Node.js tab
 
