@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.10
+# syntax=docker/dockerfile:1.10@sha256:865e5dd094beca432e8c0a1d5e1c465db5f998dca4e439981029b3b81fb39ed5
 #
 # kubetower-tools: what the Runtime Inspector's tool container runs beside a
 # container whose image has no shell or no JDK. Three static binaries and

@@ -1474,12 +1474,16 @@ func ciImageFileProblems(file string, raw []byte) []string {
 // release.yml's image job built and pushed, under a name no other run shares.
 // TOOLS_IMAGE and TOOLS_CONTAINER are tools-image.yml's check job's (run id,
 // attempt and matrix index, in the job's env).
+// BUILDER is tools-image.yml's publish job's buildx builder, the name
+// setup-buildx-action drew for it (builder-<uuid>), removed with the job's
+// own config.
 // A new one is added here, under its job, with its reason.
 var ownNames = map[string]map[string]bool{
-	"ci.yml image":          {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
-	"ci.yml go":             {`"$KT_CI_VALKEY_NAME"`: true},
-	"release.yml image":     {`"$REF"`: true},
-	"tools-image.yml check": {`"$TOOLS_IMAGE"`: true, `"$TOOLS_CONTAINER"`: true},
+	"ci.yml image":            {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
+	"ci.yml go":               {`"$KT_CI_VALKEY_NAME"`: true},
+	"release.yml image":       {`"$REF"`: true},
+	"tools-image.yml check":   {`"$TOOLS_IMAGE"`: true, `"$TOOLS_CONTAINER"`: true},
+	"tools-image.yml publish": {`"$BUILDER"`: true},
 }
 
 var (
@@ -2671,4 +2675,49 @@ func TestTheKeyLeakChecksSeeEveryWay(t *testing.T) {
 			t.Errorf("%q is refused: %v", run, got)
 		}
 	}
+}
+
+// TestTheToolsImageCheckNamesAreTheRunsOwn: ownNames lets tools-image.yml's
+// check job remove "$TOOLS_IMAGE" and "$TOOLS_CONTAINER" because no other run
+// shares them; this holds that, in the job's env, each carries the run id, the
+// attempt and the matrix index, so a later fixed value is refused.
+func TestTheToolsImageCheckNamesAreTheRunsOwn(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "tools-image.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := toolsCheckNameProblems(raw); len(problems) > 0 {
+		t.Error(strings.Join(problems, "\n"))
+	}
+	for _, mutated := range []string{
+		strings.Replace(string(raw), "TOOLS_IMAGE: kubetower-tools:check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}", "TOOLS_IMAGE: kubetower-tools:check", 1),
+		strings.Replace(string(raw), "TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}", "TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}", 1),
+	} {
+		if mutated == string(raw) {
+			t.Fatal("the mutation was not applied")
+		}
+		if len(toolsCheckNameProblems([]byte(mutated))) == 0 {
+			t.Error("a name no longer the run's own was not refused")
+		}
+	}
+}
+
+func toolsCheckNameProblems(raw []byte) []string {
+	var doc struct {
+		Jobs map[string]map[string]any `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return []string{err.Error()}
+	}
+	env, _ := doc.Jobs["check"]["env"].(map[string]any)
+	var out []string
+	for _, name := range []string{"TOOLS_IMAGE", "TOOLS_CONTAINER"} {
+		v, _ := env[name].(string)
+		for _, part := range []string{"${{ github.run_id }}", "${{ github.run_attempt }}", "${{ strategy.job-index }}"} {
+			if !strings.Contains(v, part) {
+				out = append(out, fmt.Sprintf("tools-image.yml check: %s = %q does not carry %s", name, v, part))
+			}
+		}
+	}
+	return out
 }
