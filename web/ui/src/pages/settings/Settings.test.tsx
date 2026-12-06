@@ -980,7 +980,10 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
     // Turned on by the values: the switch, disabled, and the reason. No `use`
     // on this cluster: Unavailable, the permission in its tooltip.
     expect(tile('charlie')?.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
-    expect(tile('charlie')?.querySelector('[data-extra-reason="pinned"]')?.textContent).toBe(inValues);
+    expect(tile('charlie')?.querySelector('[data-extra-reason]')).toBeNull();
+    const pin = tile('charlie')?.querySelector('[data-extra-pinned]');
+    expect(pin?.querySelector('[title]')?.getAttribute('title')).toBe(inValues);
+    expect(tile('charlie')?.querySelector('[role="switch"]')?.getAttribute('aria-describedby')).toBe(pin?.id);
     const unavailable = tile('charlie')?.querySelector('[data-extra-unavailable="permission"]');
     expect(unavailable?.textContent).toBe('Unavailable');
     expect(unavailable?.querySelector('[title]')?.getAttribute('title')).toBe(`${inCluster}: ${noUse}`);
@@ -1254,7 +1257,7 @@ describe('on the desktop, Extra has a tile per extension with a switch and its s
     expect(pinnedSwitch?.disabled).toBe(true);
     expect(pinnedSwitch?.getAttribute('aria-checked')).toBe('true');
     expect(tile('bravo').querySelector('[data-extra-pinned]')?.textContent).toBe('pinned');
-    expect(tile('bravo').querySelector('[data-extra-reason="pinned"]')?.textContent).toContain('KT_EXTRAS');
+    expect(tile('bravo').querySelector('[data-extra-pinned] [title]')?.getAttribute('title')).toContain('KT_EXTRAS');
     expect(alfa.querySelector('[data-extra-pinned]')).toBeNull();
     // The cluster the tiles are about: written, and chosen by the rail's icons.
     expect(page().querySelector('[data-extras-cluster="prod"]')?.textContent).toBe('prod');

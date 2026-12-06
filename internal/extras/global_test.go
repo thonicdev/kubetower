@@ -239,3 +239,73 @@ func TestUnderTheServerProfileTheChartsValuesAreTheSwitch(t *testing.T) {
 		}
 	}
 }
+
+// A conversion keeps the file as it was, once, so going back to a build that
+// reads only the per-cluster format has something to put back.
+func TestAConversionKeepsTheOriginalBesideIt(t *testing.T) {
+	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
+	dir := stateDir(t, original)
+	New(dir, threeClusters(), nil)
+	kept, err := os.ReadFile(filepath.Join(dir, BeforeGlobalName))
+	if err != nil || string(kept) != original {
+		t.Fatalf("the original kept as %q, %v", kept, err)
+	}
+	// A second conversion (here, the same file written back by hand) does not
+	// replace the first copy.
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"format":2,"on":{"beta":{"bravo":true}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	New(dir, threeClusters(), nil)
+	if again, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(again) != original {
+		t.Errorf("the copy was replaced with %q", again)
+	}
+}
+
+// A file this build cannot read is never written over at start-up; the first
+// switch pressed keeps it beside the new one.
+func TestAnUnreadableOrNewerFileIsKeptBeforeItIsReplaced(t *testing.T) {
+	for name, body := range map[string]string{
+		"unparsable": `{"format":3,"extensions":{"alfa":tru`,
+		"newer":      `{"format":9,"extensions":{"alfa":true},"future":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t, body)
+			var said []string
+			s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, f) })
+			if s.Enabled(Alfa) {
+				t.Error("a file this build cannot read turned something on")
+			}
+			if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != body {
+				t.Fatalf("the file was rewritten at start-up: %q", now)
+			}
+			if _, err := os.Stat(filepath.Join(dir, UnreadableName)); !os.IsNotExist(err) {
+				t.Fatalf("a copy was made before anything was pressed: %v", err)
+			}
+			if !strings.Contains(strings.Join(said, "\n"), "kept as") {
+				t.Errorf("nothing said where it will be kept: %q", said)
+			}
+			if err := s.Set(Bravo, true); err != nil {
+				t.Fatal(err)
+			}
+			if kept, _ := os.ReadFile(filepath.Join(dir, UnreadableName)); string(kept) != body {
+				t.Errorf("kept as %q", kept)
+			}
+			if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] {
+				t.Errorf("rewritten as %+v", doc)
+			}
+		})
+	}
+}
+
+// The oldest format's per-cluster off, on every cluster, is off.
+func TestTheOldestFormatsSwitchOffOnEveryClusterStaysOff(t *testing.T) {
+	dir := stateDir(t, `{"enabled":{"alfa":true,"bravo":true},
+	  "off":{"alpha":{"alfa":true,"bravo":true},"beta":{"alfa":true},"gamma":{"alfa":true}}}`)
+	s := New(dir, threeClusters(), nil)
+	if s.Enabled(Alfa) || !s.Enabled(Bravo) {
+		t.Errorf("alfa %v (off on all three), bravo %v (off on one)", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	if offEverywhere(map[string]map[string]bool{"x": {Alfa: true}}, Alfa, nil) {
+		t.Error("with no kubeconfig, every cluster is not known, and the switch was turned off")
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/clustertest"
 	"github.com/thonicdev/kubetower/internal/extras"
 )
 
@@ -78,5 +80,66 @@ func TestAnExtensionThatIsOnRunsOnAClusterThatServesWhatItRequires(t *testing.T)
 	}
 	if row := listed(t, s, alice)[fixtureRequiringKey]; row.Unavailable != nil {
 		t.Errorf("the listing row says unavailable on a cluster serving %s: %+v", fixtureRequired, row.Unavailable)
+	}
+}
+
+// **Two clusters behind one console**: one switch, and each cluster's own
+// answer, asked of that cluster - prod serves no Gateway API, staging does -
+// in either order, so nothing one cluster answered is taken for the other's.
+func TestOneSwitchIsAvailableWhereEachClusterServesWhatItRequires(t *testing.T) {
+	t.Setenv("KT_IN_CONTAINER", "0")
+	t.Setenv(extras.EnvExtras, "")
+	prod := clustertest.Serve(t, "prod", apiServer{gatewayAPI: false})
+	staging := clustertest.Serve(t, "staging", apiServer{gatewayAPI: true})
+	manager, err := cluster.NewManager(prod.Kubeconfig, staging.Kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, order := range [][]string{{"prod", "staging"}, {"staging", "prod"}} {
+		s, err := New(Options{Clusters: manager})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.extras = extras.New(t.TempDir(), []string{"prod", "staging"}, nil)
+		if err := s.extras.Set(fixtureRequiringKey, true); err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		s.mountExtensions(mux)
+		for _, name := range order {
+			rows, failure := apiClusters{s}.Extensions(as(alice), name)
+			if failure != nil {
+				t.Fatalf("%s: %+v", name, failure)
+			}
+			var row api.Extension
+			for _, each := range rows {
+				if each.Key == fixtureRequiringKey {
+					row = each
+				}
+			}
+			served := name == "staging"
+			if !row.Enabled || (row.Unavailable == nil) != served {
+				t.Errorf("%v, %s: enabled %v, unavailable %+v", order, name, row.Enabled, row.Unavailable)
+			}
+			rec := reach(mux, alice, "/x/"+name+"/"+fixtureRequiringKey+"/")
+			if want := map[bool]int{true: http.StatusOK, false: http.StatusNotFound}[served]; rec.Code != want {
+				t.Errorf("%v, %s: the page answered %d, want %d", order, name, rec.Code, want)
+			}
+		}
+	}
+}
+
+// **Discovery that fails is not "not served"**: the cluster's answer could
+// not be read, and the extension is left available - its own page then says
+// what it can read - rather than hidden on a cluster that may serve it.
+func TestAnExtensionIsLeftAvailableWhereDiscoveryFails(t *testing.T) {
+	t.Setenv(extras.EnvExtras, "")
+	s := projectServer(t, apiServer{refuse: true})
+	s.extras = extras.New(t.TempDir(), []string{"prod"}, nil)
+	if err := s.extras.Set(fixtureRequiringKey, true); err != nil {
+		t.Fatal(err)
+	}
+	if row := listed(t, s, alice)[fixtureRequiringKey]; row.Unavailable != nil {
+		t.Errorf("a failed discovery hid the extension: %+v", row.Unavailable)
 	}
 }

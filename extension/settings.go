@@ -39,8 +39,9 @@ type Choice struct {
 // text.
 type Setting struct {
 	// Key is stable within the extension and is stored under it, so it is not
-	// free to change: renaming one returns every saved choice to its default. Lower-case and hyphenated, as an extension key is, because it is
-	// the last segment of the setting's write.
+	// free to change: renaming one returns every saved choice to its default.
+	// Lower-case and hyphenated, as an extension key is, because it is the
+	// last segment of the setting's write.
 	Key string
 	// Label is the checkbox's own words.
 	Label string

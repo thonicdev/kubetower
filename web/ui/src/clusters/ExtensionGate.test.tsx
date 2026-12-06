@@ -1,7 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 import { queryKeys, type ExtensionInfo } from '../api';
 import { ShellProvider } from '../shell/ShellContext';
@@ -48,6 +52,34 @@ describe('an extension page on a cluster where it cannot run', () => {
     expect(screen.getByText('the page')).toBeTruthy();
     draw('/c/prod/pods', [row({ unavailable: { code: 'not_served', reason: 'x' } })]);
     expect(screen.getByText('pods')).toBeTruthy();
+  });
+
+  it('waits for the listing before drawing an extension page, and lets the page answer when it fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let fail: (reason: unknown) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise<never>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <ShellProvider extensions={[{ key: 'argocd', nav: { label: 'Delivery', path: 'x/argocd' }, routes: [] }]}>
+          <MemoryRouter initialEntries={['/c/prod/x/argocd']}>
+            <Routes>
+              <Route path="/c/:cluster" element={<ExtensionGate cluster="prod" />}>
+                <Route path="x/argocd" element={<p>the page</p>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ShellProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText('the page')).toBeNull();
+    fail(new Error('the listing failed'));
+    expect(await screen.findByText('the page')).toBeTruthy();
   });
 
   it('reads the key from the address', () => {

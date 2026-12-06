@@ -41,7 +41,11 @@ dialog draws it first, as a New extra line.
   URL, a collector, a Secret, a relay) stay per cluster, under the cluster's
   name in the Edit window; the others are kept for every cluster. A state file
   written per cluster is converted once at start-up: an extra on for any
-  cluster is on. In a cluster the chart's `extras` value is the switch, and
+  cluster is on, and the original is kept beside it as
+  `extras.per-cluster.json`. An earlier version reads the converted file as
+  nothing turned on: to go back, put that copy back as `extras.json`. A state
+  file that cannot be read is no longer replaced unseen: the first switch
+  pressed keeps it as `extras.unreadable.json`. In a cluster the chart's `extras` value is the switch, and
   Settings draws it read-only.
 
 - **The Redis viewer shows each deployment's health and version on arrival.**

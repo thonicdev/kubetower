@@ -18,8 +18,9 @@ package certmanager
 
 import (
 	"fmt"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"net/http"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -44,12 +45,12 @@ func (CertManager) Summary() string {
 		"and which issuers are broken, from cert-manager's own resources."
 }
 
-// Needs is what the cluster must run.
 // Requires is cert-manager's Certificate kind (extension.Requirer).
 func (CertManager) Requires() []extension.Requirement {
 	return []extension.Requirement{{Any: []schema.GroupResource{{Group: "cert-manager.io", Resource: "certificates"}}}}
 }
 
+// Needs is what the cluster must run.
 func (CertManager) Needs() string {
 	return "cert-manager, and the right to list its Certificates, Issuers, ClusterIssuers, Orders and Challenges, " +
 		"and Ingresses for their column"

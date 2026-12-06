@@ -268,6 +268,8 @@ function ExtensionCard({
   const writable = item.writable;
   const { shownDisabled, reason } = lockState(item);
   const reasonId = useId();
+  // A pin's reason is the pinned badge's tooltip, not a line under every tile.
+  const pinReason = item.pinned && item.locked === 'pinned' ? reason : undefined;
   const failed = toggle.error;
   const summary = item.summary === undefined || item.summary === '' ? undefined : item.summary;
   const tools = badgesOf(own);
@@ -297,8 +299,8 @@ function ExtensionCard({
             <StateBadge on={item.enabled} />
             <UnavailableBadge item={item} cluster={cluster} />
             {item.pinned ? (
-              <span data-extra-pinned="">
-                <Pill neutral="muted" title="Set by the deployment (KT_EXTRAS)">
+              <span data-extra-pinned="" id={pinReason === undefined ? undefined : reasonId}>
+                <Pill neutral="muted" title={pinReason ?? 'Set by the deployment (KT_EXTRAS)'}>
                   pinned
                 </Pill>
               </span>
@@ -351,7 +353,7 @@ function ExtensionCard({
         ) : null}
       </div>
 
-      {reason === undefined ? null : (
+      {reason === undefined || pinReason !== undefined ? null : (
         <p id={reasonId} className="flex min-w-0 items-center gap-1.5 text-xs text-muted" data-extra-reason={item.locked ?? ''}>
           <Icon name="lock" />
           <span className="truncate" title={reason}>

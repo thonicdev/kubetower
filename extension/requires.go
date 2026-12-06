@@ -1,6 +1,8 @@
 package extension
 
-import "k8s.io/apimachinery/pkg/runtime/schema"
+import (
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
 
 // Requirer is an Extension that says what a cluster must serve for it to run
 // there. The console checks it per cluster through discovery, cached as

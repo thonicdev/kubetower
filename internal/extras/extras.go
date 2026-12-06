@@ -163,7 +163,7 @@ type Extra struct {
 }
 
 // Requirement is one thing an extension needs of a cluster: at least one of
-// Any served and listable (extension.Requirement).
+// Any served (extension.Requirement).
 type Requirement struct {
 	Any []GroupResource
 }
@@ -467,6 +467,11 @@ type Store struct {
 	keptSettings    map[string]map[string]map[string]bool
 	keptTexts       map[string]map[string]map[string]string
 
+	// aside is a file this build could not read - unparsable, or written by
+	// a newer build - which the first write keeps beside it as UnreadableName
+	// before it replaces it. Nil once kept, or when there was none.
+	aside []byte
+
 	// clusters is what the kubeconfig held when this store was opened, in its
 	// order: a file in a per-cluster format gives each setting kept once the
 	// value of the first of them that set one (migrate).
@@ -570,16 +575,34 @@ func (s *Store) load() {
 	}
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		s.say.Log("%s is unreadable, no extra is enabled: %v", s.path, err)
+		s.aside = raw
+		s.say.Log("%s is unreadable, no extra is enabled; it is left as it is until a switch is pressed, "+
+			"and then kept as %s: %v", s.path, UnreadableName, err)
 		return
 	}
-	if doc.Format >= formatGlobal {
+	switch {
+	case doc.Format > formatGlobal:
+		s.aside = raw
+		s.say.Log("%s was written by a newer build (format %d), no extra is enabled; it is left as it is "+
+			"until a switch is pressed, and then kept as %s", s.path, doc.Format, UnreadableName)
+	case doc.Format == formatGlobal:
 		// The current format wins outright, and is left alone.
 		s.adopt(doc)
-		return
+	default:
+		s.migrate(doc, raw)
 	}
-	s.migrate(doc)
 }
+
+// UnreadableName is where a state file this build could not read is kept,
+// in the same directory, when it is first replaced. Not `extras.json.*`:
+// statefile sweeps those as a crashed write's leftovers.
+const UnreadableName = "extras.unreadable.json"
+
+// BeforeGlobalName is where a file in a per-cluster format is kept, in the
+// same directory, when it is converted: a build that predates the conversion
+// reads the converted file as nothing turned on, and this copy is what to put
+// back after going back to one.
+const BeforeGlobalName = "extras.per-cluster.json"
 
 // adopt takes the choices from a file in the current format.
 func (s *Store) adopt(doc stored) {
@@ -693,7 +716,7 @@ func (s *Store) usableText(key, name, value, where string) (Setting, bool) {
 // The file is then written in the current format and read back, and the
 // conversion said once in the log. The next start finds the current format
 // and leaves it alone.
-func (s *Store) migrate(doc stored) {
+func (s *Store) migrate(doc stored, original []byte) {
 	for _, row := range doc.On {
 		for key, on := range row {
 			key = Canonical(key)
@@ -709,7 +732,7 @@ func (s *Store) migrate(doc stored) {
 	}
 	for key, on := range doc.Enabled {
 		key = Canonical(key)
-		if !on {
+		if !on || offEverywhere(doc.Off, key, s.clusters) {
 			continue
 		}
 		if !Known(key) {
@@ -770,7 +793,17 @@ func (s *Store) migrate(doc stored) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := s.document()
+	// The file as it was, first, and only once: a second conversion after a
+	// failed rewrite must not replace the copy with a half-converted file.
+	before := filepath.Join(filepath.Dir(s.path), BeforeGlobalName)
+	var err error
+	if _, statErr := os.Stat(before); os.IsNotExist(statErr) {
+		err = statefile.Write(before, original)
+	}
+	var raw []byte
+	if err == nil {
+		raw, err = s.document()
+	}
 	if err == nil {
 		err = statefile.Write(s.path, raw)
 	}
@@ -783,8 +816,23 @@ func (s *Store) migrate(doc stored) {
 		return
 	}
 	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
-		"(%d on), and rewritten. A setting kept for every cluster took the first cluster's value, in the "+
-		"kubeconfig's order", s.path, on)
+		"(%d on), and rewritten, the original kept as %s. A setting kept for every cluster took the first "+
+		"cluster's value, in the kubeconfig's order", s.path, on, BeforeGlobalName)
+}
+
+// offEverywhere is the oldest format's per-cluster `off` turning key off on
+// every cluster of the kubeconfig. With no kubeconfig known, every cluster is
+// not known either, and the switch stays on.
+func offEverywhere(off map[string]map[string]bool, key string, clusters []string) bool {
+	if len(off) == 0 || len(clusters) == 0 {
+		return false
+	}
+	for _, cluster := range clusters {
+		if !off[cluster][key] {
+			return false
+		}
+	}
+	return true
 }
 
 // order is the clusters a per-cluster file names, the kubeconfig's first in
@@ -1181,7 +1229,18 @@ func (s *Store) persistLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	raw, err := s.document()
+	var err error
+	if s.aside != nil {
+		// Kept before it is replaced, and the write refused if it cannot be.
+		err = statefile.Write(filepath.Join(filepath.Dir(s.path), UnreadableName), s.aside)
+		if err == nil {
+			s.aside = nil
+		}
+	}
+	var raw []byte
+	if err == nil {
+		raw, err = s.document()
+	}
 	if err == nil {
 		err = statefile.Write(s.path, raw)
 	}

@@ -986,12 +986,10 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// off (or, under the server profile, does not name it), and nobody having
 	// turned it on — and the log line plus the settings page are what separate
 	// them.
-	// The cluster list is passed for one reason: converting a state file in the
-	// older format, where a page was on globally and clusters were subtracted
-	// from it. "On everywhere" is only nameable from the kubeconfig, so without
-	// this list an existing file would read as nothing ticked — which is six
-	// pages taken away from an operator at a restart they did not connect to it.
-	// See extras.Store.migrate.
+	// The cluster list is passed for converting a state file in a per-cluster
+	// format (extras.Store.migrate): its order decides which cluster's value a
+	// setting kept for every cluster takes, and the oldest format's per-cluster
+	// "off" turns an extension off only where it covers every cluster.
 	xtra := extras.New(extras.Dir(), clusters.Contexts(), logf, extrasOptions(inCluster)...)
 	if xtra.Path() != "" {
 		log.Printf("[kubetower] extras remembered in %s", xtra.Path())

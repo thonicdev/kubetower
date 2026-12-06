@@ -67,6 +67,12 @@ describe('Settings > Extra: one switch for every cluster, the picked cluster for
     expect(block.querySelector('[data-extra-setting="argo-url"]')).not.toBeNull();
     expect(block.querySelector('[data-extra-setting="tool"]')).not.toBeNull();
     expect(block.querySelector('[data-extra-setting="list-column"]')).toBeNull();
+    // Each per-cluster setting is drawn once, and only in the block.
+    for (const key of ['argo-url', 'tool']) {
+      const drawn = dialog.querySelectorAll(`[data-extra-setting="${key}"]`);
+      expect(drawn).toHaveLength(1);
+      expect(block.contains(drawn[0] ?? null)).toBe(true);
+    }
     const global = dialog.querySelector('[data-extra-setting="list-column"]');
     expect(global).not.toBeNull();
     expect(block.contains(global)).toBe(false);
