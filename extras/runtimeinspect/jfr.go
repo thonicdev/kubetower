@@ -204,6 +204,9 @@ func (JVM) flightRecording(h extension.Host) http.Handler {
 		if !ok {
 			return
 		}
+		if t, ok = withTools(w, r, h, t); !ok {
+			return
+		}
 		run := t.runner(h, r)
 		pid, from, jvms, ok := pick(w, run, t.cluster, chosen)
 		if !ok {
@@ -213,13 +216,14 @@ func (JVM) flightRecording(h extension.Host) http.Handler {
 			writeJSON(w, http.StatusConflict, heapDumpChoice{State: CodeChooseJVM, JVMs: jvms})
 			return
 		}
+		t = t.at(pid)
 		id, err := randomHex()
 		if err != nil {
 			writeProblem(w, http.StatusInternalServerError, CodeJFRFailed, "No name could be drawn.", err)
 			return
 		}
 		name, file := jfrNamePrefix+id, "/tmp/kubetower-jfr-"+id+".jfr"
-		if !readBackPossible(w, run, t.cluster, file) {
+		if !readBackPossible(w, run, t, file) {
 			return
 		}
 
@@ -302,7 +306,7 @@ func (JVM) flightRecording(h extension.Host) http.Handler {
 		if r.Context().Err() != nil {
 			return
 		}
-		size, known, err := fileSize(run, file)
+		size, known, err := fileSize(run, t, file)
 		switch {
 		case err != nil:
 			writeExecFailure(w, t.cluster, err)
@@ -332,8 +336,8 @@ func endRecording(h extension.Host, r *http.Request, t target, pid int, name str
 // Content-Length and a cut one fail in the browser. known is false when the
 // size could not be read (no wc in the image, or an answer that is not a
 // number): the file is then streamed without a length.
-func fileSize(run *runner, file string) (size int64, known bool, err error) {
-	argv, err := fileArgv("wc", file)
+func fileSize(run *runner, t target, file string) (size int64, known bool, err error) {
+	argv, err := t.fileArgv("wc", file)
 	if err != nil {
 		return 0, false, err
 	}

@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Dialog, Failure, KeyLayer, Pending, btnPrimary, btnSecondary } from '@kubetower/ui';
 
-import { InspectProblem, NO_JDK_TITLE, blocksJcmd, heapDump, type HeapDumpAnswer } from './data';
+import { InspectProblem, NO_JDK_TITLE, blocksJcmd, heapDump, type HeapDumpAnswer, asksSignal, type Reach } from './data';
+import { SignalConfirm } from './Signal';
+import { PausePill } from './Pause';
 
 /**
  * The heap dump: a button, a confirmation that says in words what the file
@@ -13,8 +15,9 @@ type Run =
   | { status: 'idle' }
   | { status: 'confirming'; pid?: number }
   | { status: 'running' }
-  | { status: 'done'; size: number; filename: string }
+  | { status: 'done'; size: number; filename: string; pauseSeconds: number | undefined }
   | { status: 'choose'; jvms: { pid: number; mainClass: string }[] }
+  | { status: 'signal'; message: string; pid: number | undefined }
   | { status: 'failed'; error: unknown };
 
 /** The headings of the failures only this route answers. */
@@ -52,6 +55,7 @@ export function HeapDumpSection({
   noJdk,
   offTitle = NO_JDK_TITLE,
   onNoJcmd,
+  reach,
 }: {
   cluster: string;
   namespace: string;
@@ -61,19 +65,25 @@ export function HeapDumpSection({
   noJdk: boolean;
   offTitle?: string;
   onNoJcmd: (error?: unknown) => void;
+  /** How the actions reach the JVM: from a tool container, or with the signal confirmed. */
+  reach?: Reach | undefined;
 }): ReactNode {
   const [run, setRun] = useState<Run>({ status: 'idle' });
-  const go = async (pid?: number) => {
+  const go = async (pid?: number, signal = false) => {
     setRun({ status: 'running' });
     try {
-      const answer = await heapDump(cluster, namespace, name, container, pid);
+      const answer = await heapDump(cluster, namespace, name, container, pid, { ...reach, signal });
       if (answer.state === 'choose') {
         setRun({ status: 'choose', jvms: answer.jvms });
         return;
       }
       save(answer);
-      setRun({ status: 'done', size: answer.file.blob.size, filename: answer.file.filename });
+      setRun({ status: 'done', size: answer.file.blob.size, filename: answer.file.filename, pauseSeconds: answer.pauseSeconds });
     } catch (error) {
+      if (asksSignal(error)) {
+        setRun({ status: 'signal', message: error.message, pid });
+        return;
+      }
       if (blocksJcmd(error)) onNoJcmd(error);
       setRun({ status: 'failed', error });
     }
@@ -100,6 +110,7 @@ export function HeapDumpSection({
             ✓ {megabytes(run.size)}
           </span>
         ) : null}
+        {run.status === 'done' ? <PausePill seconds={run.pauseSeconds} /> : null}
       </div>
       {run.status === 'confirming' ? (
         <Dialog
@@ -138,6 +149,15 @@ export function HeapDumpSection({
         </Dialog>
       ) : null}
       {run.status === 'running' ? <Pending what="the heap dump" /> : null}
+      {run.status === 'signal' ? (
+        <SignalConfirm
+          message={run.message}
+          onSend={() => void go(run.pid, true)}
+          onCancel={() => {
+            setRun({ status: 'idle' });
+          }}
+        />
+      ) : null}
       {run.status === 'failed' ? (
         run.error instanceof InspectProblem ? (
           <p data-jvm-failure={run.error.code} className="font-medium text-warn" title={run.error.message}>
