@@ -20,7 +20,8 @@ import (
 //
 //   - **An allow-list of pages**, one today: a CNPG table alone
 //     (`/w/c/<cluster>/x/cnpg/clusters/<namespace>/<name>/table?db=&schema=&table=`).
-//     Its cluster is in the kubeconfig, each name fits. Anything else is
+//     Its cluster is in the kubeconfig, each name fits; a cluster's name may
+//     hold an escaped slash (EKS ARNs, OpenShift contexts). Anything else is
 //     refused before a code or a window exists.
 //   - **Signed in by a one-time code bound to that page** (auth.IssuePageCode):
 //     the sign-in lands on the page kept with the code, never on one the
@@ -76,8 +77,23 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	var names [3]string
 	for i, at := range []int{3, 7, 8} {
 		n, err := url.PathUnescape(parts[at])
-		if err != nil || !pageName(n, 253) || strings.Contains(n, "/") || n == "." || n == ".." {
+		if err != nil || !pageName(n, 253) || n == "." || n == ".." {
 			return refused("not a page that opens in a window")
+		}
+		// A cluster is a kubeconfig context, and a context may hold a slash:
+		// an EKS ARN ("arn:aws:eks:…:cluster/prod"), an OpenShift context
+		// ("ns/api-host:6443/user"). It arrives escaped (%2F), stays inside
+		// its segment and is escaped again in the canonical path. Each piece
+		// between slashes is still a name, so nothing in it reads as a dot
+		// segment or an empty one once decoded. A namespace and a CNPG
+		// cluster's name never hold one.
+		if i > 0 && strings.Contains(n, "/") {
+			return refused("not a page that opens in a window")
+		}
+		for _, piece := range strings.Split(n, "/") {
+			if piece == "" || piece == "." || piece == ".." {
+				return refused("not a page that opens in a window")
+			}
 		}
 		names[i] = n
 	}
@@ -210,7 +226,10 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	}
 	t.next++
 	n := t.next
-	t.open[n] = toolWindowEntry{cluster: page.cluster}
+	// Opening until the window is asked for: a sweep while the code is minted
+	// leaves the slot alone rather than forget it and close a window not yet
+	// drawn, which the platform would then draw untracked.
+	t.open[n] = toolWindowEntry{cluster: page.cluster, opening: true}
 	host = t.host
 	t.mu.Unlock()
 
@@ -218,6 +237,21 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 	if err != nil {
 		t.refused(n)
 		return fmt.Errorf("%w: the window could not be signed in (%v)", api.ErrConflict, err)
+	}
+	// The cluster may have left the kubeconfig during the mint, the gap sweep
+	// was kept out of: nothing is drawn for it. The code minted lapses unspent.
+	if t.known != nil && !t.known(page.cluster) {
+		t.refused(n)
+		return fmt.Errorf("%w: no cluster %s in the kubeconfig", api.ErrConflict, page.cluster)
+	}
+	// The console's window may have closed during the mint too: attach(nil)
+	// forgets every slot, this one included, so a slot gone means the host it
+	// was taken on is gone, whatever was attached since. Nothing is drawn.
+	t.mu.Lock()
+	_, slotHeld := t.open[n]
+	t.mu.Unlock()
+	if !slotHeld {
+		return errNoToolWindow
 	}
 	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
 	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
@@ -227,5 +261,16 @@ func (t *toolWindows) OpenConsolePage(path string) error {
 		t.refused(n)
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	}
+	// Asked for, and tracked: from here a sweep closes it like any other, so a
+	// cluster that leaves between the checks above and now closes it at the
+	// next sweep. The host is not held across openToolWindow, whose platform
+	// side calls back into t; a console window that closes in that last gap
+	// takes its tool windows with it, and the slot it forgot stays gone.
+	t.mu.Lock()
+	if entry, ok := t.open[n]; ok {
+		entry.opening = false
+		t.open[n] = entry
+	}
+	t.mu.Unlock()
 	return nil
 }
