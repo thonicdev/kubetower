@@ -200,6 +200,9 @@ type histogramAnswer struct {
 	// OutputCut is set when jcmd's output reached Host.Exec's limit: the
 	// classes after it are not counted, so the totals are short.
 	OutputCut bool `json:"outputCut,omitempty"`
+	// PauseSeconds is the safepoint time the count took, its full GC
+	// included (pause.go); absent where it could not be read.
+	PauseSeconds *float64 `json:"pauseSeconds,omitempty"`
 }
 
 // histogramRequest is the body: the person confirmed the full GC.
@@ -245,10 +248,12 @@ func (JVM) histogram(h extension.Host) http.Handler {
 			return
 		}
 		out.PID, out.PIDFrom = pid, from
+		before := run.safepoint(pid)
 		res, err := run.dcmdWithin(pid, dcmdHistogram, histogramTimeout)
 		if !answered(w, run, t.cluster, pid, from, dcmdHistogram, res, err) {
 			return
 		}
+		out.PauseSeconds = pauseSeconds(before, run.safepoint(pid))
 		if r.Context().Err() != nil {
 			return
 		}

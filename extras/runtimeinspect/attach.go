@@ -25,11 +25,15 @@ import (
 //     confirmation word, Host.ConfirmToken).
 //
 // Before any attach, attachGuardScript reads the target from /proc and says,
-// in a few words, what decides it: the socket, the JVM's user against this
-// shell's, whether the JVM catches SIGQUIT at all (a JVM started with -Xrs or
+// in a few words, what decides it: whether it is a JVM at all (libjvm or
+// libj9vm mapped), the socket, the JVM's user against this shell's, whether
+// the JVM catches SIGQUIT at all (a JVM started with -Xrs or
 // -XX:+ReduceSignalUsage does not, and SIGQUIT would end it), whether its /tmp
-// can take the trigger file, -XX:+DisableAttachMechanism, and OpenJ9, whose
-// attach (through jattach) sends no signal. The guard holds on both ways in:
+// can take the trigger file, -XX:+DisableAttachMechanism (on the command line
+// or in JAVA_TOOL_OPTIONS), and OpenJ9's attach API. jattach reaches OpenJ9
+// without a signal only through /tmp/.com_ibm_tools_attach/<pid>/attachInfo;
+// where that file is missing it takes HotSpot's way and signals, so an OpenJ9
+// JVM without it is refused, never sent J2. The guard holds on both ways in:
 // jcmd in the container, and jattach in a tool container (purpose jvm) beside
 // a container with no JDK.
 
@@ -51,6 +55,11 @@ const (
 	CodeUIDMismatch = "uid_mismatch"
 	// CodeNoJattach: the tools image carries no jattach.
 	CodeNoJattach = "no_jattach"
+	// CodeAttachBusy: a signal to this JVM is already on its way.
+	CodeAttachBusy = "attach_busy"
+	// CodeAttachUnread: what decides the attach could not be read, even from
+	// a tool container.
+	CodeAttachUnread = "attach_unread"
 )
 
 // SettingAttachSignal lets the attach send its one SIGQUIT on a cluster: off
@@ -66,8 +75,10 @@ func signalOn(h extension.Host, r *http.Request, cluster string) bool {
 // ("" in the JVM's own container, /proc/$1/root from a tool container). It
 // prints `nspid`, `uid` and `me` (the JVM's user and this shell's), `sigcgt`
 // (the signals the JVM catches), and the words `socket`, `tmpw`, `disabled`,
-// `flags` (the command line could be searched) and `j9` where they hold.
-// Builtins, and grep -q for one flag: the command line is never printed.
+// `flags` (the command line and the environment could be searched), `maps`
+// (the mappings could be read), `hotspot` or `j9` (libjvm, libj9vm), and
+// `j9attach` (OpenJ9's attachInfo) where they hold. Builtins, and grep -q for
+// one flag: the command line and the environment are never printed.
 const attachGuardScript = `p=$1; r=$2
 [ -d "/proc/$p" ] || exit 4
 ns=; uid=; sig=; me=
@@ -82,25 +93,44 @@ done < "/proc/$p/status"; } 2>/dev/null
 echo "nspid $ns"; echo "uid $uid"; echo "me $me"; echo "sigcgt $sig"
 [ -n "$ns" ] && [ -S "$r/tmp/.java_pid$ns" ] && echo socket
 [ -d "$r/tmp" ] && [ -w "$r/tmp" ] && echo tmpw
-if command -v grep >/dev/null 2>&1; then
-  grep -qa -e -XX:+DisableAttachMechanism "/proc/$p/cmdline" 2>/dev/null && echo disabled
+if command -v grep >/dev/null 2>&1 && [ -r "/proc/$p/environ" ]; then
+  grep -qa -e -XX:+DisableAttachMechanism "/proc/$p/cmdline" "/proc/$p/environ" 2>/dev/null && echo disabled
   echo flags
 fi
-{ while read -r a b c d e f _; do
-  case "$f" in *libj9vm*) echo j9; break;; esac
-done < "/proc/$p/maps"; } 2>/dev/null
+hs=; j9=
+if [ -r "/proc/$p/maps" ]; then
+  echo maps
+  { while read -r a b c d e f _; do
+    case "$f" in *libj9vm*) j9=1;; */libjvm.so) hs=1;; esac
+  done < "/proc/$p/maps"; } 2>/dev/null
+fi
+if [ -n "$j9" ]; then echo j9; elif [ -n "$hs" ]; then echo hotspot; fi
+[ -n "$ns" ] && [ -f "$r/tmp/.com_ibm_tools_attach/$ns/attachInfo" ] && echo j9attach
 exit 0
 `
 
 // jattachScript sends one diagnostic command to $1 through jattach, $2 being
-// the JVM's own pid and $3 the way decided (j1, j2 or j9). On j1 it checks the
-// socket again as it attaches, and exits 9 where it closed: jattach would
-// then send the signal.
+// the JVM's own pid and $3 the way decided (j1, j2 or j9). On j1 and j9 it
+// checks again, just before jattach starts, that what made the way
+// signal-free is still there - the socket, OpenJ9's attachInfo - and exits 9
+// where it is gone. That narrows the window to the moment between this test
+// and jattach's own; it does not close it: a socket removed in between is
+// signalled by jattach, as by jcmd.
 const jattachScript = `p=$1; ns=$2; m=$3; shift 3
-if [ "$m" = j1 ]; then [ -S "/proc/$p/root/tmp/.java_pid$ns" ] || exit 9; fi
+case "$m" in
+  j1) [ -S "/proc/$p/root/tmp/.java_pid$ns" ] || exit 9;;
+  j9) [ -f "/proc/$p/root/tmp/.com_ibm_tools_attach/$ns/attachInfo" ] || exit 9;;
+esac
 exec jattach "$p" jcmd "$*"`
 
-// exitSocketGone is jattachScript's exit where the socket closed.
+// jcmdRecheckScript runs a jcmd argv ($2…) in the JVM's own container once the
+// socket of pid $1 is checked again, exiting 9 where it is gone: the same
+// narrowing as jattachScript's, on J1.
+const jcmdRecheckScript = `ns=$1; shift
+[ -S "/tmp/.java_pid$ns" ] || exit 9
+exec "$@"`
+
+// exitSocketGone is the scripts' exit where the socket or attachInfo went.
 const exitSocketGone = 9
 
 // way is how an attach reaches a JVM.
@@ -122,7 +152,10 @@ type guard struct {
 	tmpW     bool
 	disabled bool
 	flags    bool
+	maps     bool
+	hotspot  bool
 	j9       bool
+	j9attach bool
 }
 
 func parseGuard(out []byte) guard {
@@ -159,8 +192,14 @@ func parseGuard(out []byte) guard {
 			g.disabled = true
 		case "flags":
 			g.flags = true
+		case "maps":
+			g.maps = true
+		case "hotspot":
+			g.hotspot = true
 		case "j9":
 			g.j9 = true
+		case "j9attach":
+			g.j9attach = true
 		}
 	}
 	return g
@@ -182,20 +221,34 @@ const (
 	tmpText           = "The JVM's /tmp cannot take the attach's trigger file."
 	uidText           = "The attach runs as another user than the JVM's, and HotSpot refuses it."
 	noJattachText     = "The tools image has no jattach."
+	notJVMText        = "This process is not a JVM: nothing is attached to it."
+	j9ClosedText      = "This OpenJ9 JVM has no attach API open (-Dcom.ibm.tools.attach.enable=no, or not started yet): " +
+		"attaching would signal it."
+	unreadText = "What decides the attach could not be read in this container: read it from a tool container."
+	busyText   = "A signal to this JVM is already on its way."
 )
 
 // decideWay is the way to attach, or the refusal, from what the guard read.
 // signalAllowed is the cluster's setting; confirmed, the person's word.
+//
+// OpenJ9 is reached without a signal only through its attachInfo; one without
+// it is refused, whatever the setting. A process neither mapping a JVM nor
+// holding an attach socket is refused, so a Go program, which SIGQUIT ends,
+// is never signalled. The signal goes only once the flags could be searched.
 func decideWay(g guard, signalAllowed, confirmed bool) (way, error) {
 	switch {
 	case g.disabled:
 		return "", &attachProblem{CodeAttachDisabled, attachDisabledText}
 	case g.uid != "" && g.me != "" && g.uid != g.me && g.me != "0":
 		return "", &attachProblem{CodeUIDMismatch, uidText}
-	case g.j9:
+	case g.j9 && g.j9attach:
 		return wayJ9, nil
+	case g.j9:
+		return "", &attachProblem{CodeAttachDisabled, j9ClosedText}
 	case g.socket:
 		return wayJ1, nil
+	case g.maps && !g.hotspot:
+		return "", &attachProblem{CodeNoJVM, notJVMText}
 	case g.sigKnown && !g.sigQuit:
 		return "", &attachProblem{CodeReducedSignals, reducedText}
 	case !signalAllowed:
@@ -205,6 +258,10 @@ func decideWay(g guard, signalAllowed, confirmed bool) (way, error) {
 	case !g.sigKnown:
 		// Whether it catches SIGQUIT could not be read: not sent.
 		return "", &attachProblem{CodeReducedSignals, "Whether the JVM catches SIGQUIT could not be read, so the attach signal is not sent."}
+	case !g.flags || !g.hotspot:
+		// -XX:+DisableAttachMechanism, or what the process is, could not be
+		// read: a tool container can.
+		return "", &attachProblem{CodeNeedsTools, unreadText}
 	case !g.tmpW:
 		return "", &attachProblem{CodeTmpNotWritable, tmpText}
 	}
@@ -214,7 +271,8 @@ func decideWay(g guard, signalAllowed, confirmed bool) (way, error) {
 // writeAttachProblem answers an attach refused before anything was sent.
 func writeAttachProblem(w http.ResponseWriter, p *attachProblem) {
 	status := http.StatusUnprocessableEntity
-	if p.code == CodeConfirmSignal {
+	switch p.code {
+	case CodeConfirmSignal, CodeAttachBusy, CodeNeedsTools:
 		status = http.StatusConflict
 	}
 	writeProblem(w, status, p.code, p.text, nil)

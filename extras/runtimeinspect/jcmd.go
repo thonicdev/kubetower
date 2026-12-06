@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -184,8 +185,20 @@ func (x *runner) run(argv func(plain bool) ([]string, error), timeout time.Durat
 		if d.err != nil {
 			return extension.ExecResult{}, d.err
 		}
+		if d.way == wayJ2 {
+			// One signal at a time per JVM: a second, sent while the first
+			// is answered, would print a thread dump to its stdout.
+			release, ok := holdSignal(x.cluster + "/" + x.namespace + "/" + x.pod + "/" + strconv.Itoa(d.nspidOr(pid)))
+			if !ok {
+				return extension.ExecResult{}, &attachProblem{CodeAttachBusy, busyText}
+			}
+			defer release()
+		}
 		if x.tools != nil {
 			return x.jattach(cmd, d, timeout)
+		}
+		if d.way == wayJ1 {
+			return x.jcmdOnSocket(argv, cmd, d, timeout)
 		}
 	}
 	res, err := x.exec(cmd, timeout)
@@ -194,6 +207,55 @@ func (x *runner) run(argv func(plain bool) ([]string, error), timeout time.Durat
 		return x.run(argv, timeout)
 	}
 	return res, err
+}
+
+// jcmdOnSocket runs a jcmd argv on J1 behind jcmdRecheckScript. The script
+// starts the argv itself, so an image with no env answers 127 rather than
+// ErrNoSuchCommand: read the same way, once.
+func (x *runner) jcmdOnSocket(argv func(plain bool) ([]string, error), cmd []string, d decision, timeout time.Duration) (extension.ExecResult, error) {
+	wrapped := append([]string{"sh", "-c", jcmdRecheckScript, "sh", strconv.Itoa(d.nspidOr(attachPID(cmd)))}, cmd...)
+	res, err := x.exec(wrapped, timeout)
+	switch {
+	case err != nil:
+		return res, err
+	case res.ExitCode == exitSocketGone:
+		return extension.ExecResult{}, x.socketGone()
+	case res.ExitCode == 127 && !x.plain:
+		x.plain = true
+		next, err := argv(true)
+		if err != nil {
+			return extension.ExecResult{}, err
+		}
+		return x.jcmdOnSocket(argv, next, d, timeout)
+	}
+	return res, nil
+}
+
+// socketGone is the answer when the socket closed between the guard and the
+// attach: decided again without it, which is never J1.
+func (x *runner) socketGone() error {
+	_, why := decideWay(guard{sigKnown: false, flags: true, hotspot: true, maps: true}, x.signalAllowed(), false)
+	return why
+}
+
+// nspidOr is the JVM's own pid, or pid where the guard did not read it.
+func (d decision) nspidOr(pid int) int {
+	if d.nspid > 0 {
+		return d.nspid
+	}
+	return pid
+}
+
+// signalsSent holds the JVMs a signal is on its way to, by cluster,
+// namespace, pod and the JVM's own pid.
+var signalsSent sync.Map
+
+// holdSignal takes key for one signal; ok is false while another holds it.
+func holdSignal(key string) (release func(), ok bool) {
+	if _, taken := signalsSent.LoadOrStore(key, struct{}{}); taken {
+		return nil, false
+	}
+	return func() { signalsSent.Delete(key) }, true
 }
 
 // exec is the one call to Host.Exec. A heap dump's cat and rm (heapdump.go)
@@ -205,8 +267,17 @@ func (x *runner) exec(cmd []string, timeout time.Duration) (extension.ExecResult
 		inner, outer := toolsDeadlines(timeout, extension.MaxExecTimeout)
 		q.Container, q.Command, q.Timeout = x.tools.Name, x.tools.Command(inner, cmd...), outer
 	}
-	return x.h.Exec(x.r, x.cluster, q)
+	res, err := x.h.Exec(x.r, x.cluster, q)
+	if err == nil && x.tools != nil && res.ExitCode == exitToolsTimeout {
+		// The tool container's own timeout fired, 5 seconds before the
+		// exec's: a deadline passed, as the exec's would have said.
+		return res, extension.ErrExecTimedOut
+	}
+	return res, err
 }
+
+// exitToolsTimeout is timeout(1)'s exit, around every tool container command.
+const exitToolsTimeout = 124
 
 // toolsDeadlines are a command's deadline in a tool container, and the exec's
 // around it, 5 seconds longer: both under ceiling, the exec's own.
@@ -236,21 +307,29 @@ func (x *runner) decide(pid int) decision {
 	}
 	res, err := x.exec([]string{"sh", "-c", attachGuardScript, "sh", strconv.Itoa(pid), root}, listTimeout)
 	var d decision
+	noShell := errors.Is(err, extension.ErrNoSuchCommand) || (err == nil && (res.ExitCode == 127 || res.ExitCode == 126))
 	switch {
 	case err != nil && !errors.Is(err, extension.ErrNoSuchCommand):
 		d.err = err
 	case err == nil && res.ExitCode == 4:
 		d.err = &attachProblem{CodeNoJVM, "There is no process " + strconv.Itoa(pid) + " to attach to."}
+	case noShell && x.tools == nil:
+		// No sh reads nothing, so nothing is attached from here: a tool
+		// container can read it.
+		d.err = &attachProblem{CodeNeedsTools, unreadText}
 	default:
-		// No sh, or a script that failed, reads nothing: no socket is known,
-		// so no attach goes unless the signal is allowed - and whether the
-		// JVM catches it is not known either, so it is not sent.
+		// A script that failed reads nothing: no socket is known, so no
+		// attach goes unless the signal is allowed - and whether the JVM
+		// catches it is not known either, so it is not sent.
 		var g guard
 		if err == nil && res.ExitCode == 0 {
 			g = parseGuard(res.Stdout)
 		}
 		d.nspid = g.nspid
 		d.way, d.err = decideWay(g, x.signalAllowed(), x.confirmed())
+		if p := asAttachProblem(d.err); p != nil && p.code == CodeNeedsTools && x.tools != nil {
+			d.err = &attachProblem{CodeAttachUnread, "What decides the attach could not be read."}
+		}
 	}
 	if x.decided == nil {
 		x.decided = map[int]decision{}
@@ -270,10 +349,9 @@ func (x *runner) jattach(cmd []string, d decision, timeout time.Duration) (exten
 	case err != nil:
 		return res, err
 	case res.ExitCode == exitSocketGone && d.way == wayJ1:
-		// The socket closed between the guard and the attach: decided again
-		// without it, which is never J1.
-		_, why := decideWay(guard{sigKnown: false}, x.signalAllowed(), false)
-		return extension.ExecResult{}, why
+		return extension.ExecResult{}, x.socketGone()
+	case res.ExitCode == exitSocketGone && d.way == wayJ9:
+		return extension.ExecResult{}, &attachProblem{CodeAttachDisabled, j9ClosedText}
 	case res.ExitCode == 127:
 		return extension.ExecResult{}, &attachProblem{CodeNoJattach, noJattachText}
 	}

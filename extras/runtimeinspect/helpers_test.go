@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +31,15 @@ type fakeHost struct {
 	// socket. guards is every guard run, apart from ran.
 	guard  *execAnswer
 	guards [][]string
+	// pauses answers the performance-file reads of pause.go in turn, none
+	// left answering exit 3 (no file); pauseReads is every one, apart from
+	// ran.
+	pauses     []execAnswer
+	pauseReads [][]string
+	// rechecks counts the J1 socket checks before a jcmd; socketGone
+	// answers them as a socket that closed.
+	rechecks   int
+	socketGone bool
 	// settings is what Setting answers, by key; token is the confirmation
 	// word, "" failing a test that asks for it.
 	settings map[string]string
@@ -173,6 +183,24 @@ func (h *fakeHost) ContainerUsage(r *http.Request, _ string, namespace string) (
 }
 
 func (h *fakeHost) Exec(r *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
+	if slices.Contains(q.Command, pauseScript) {
+		h.pauseReads = append(h.pauseReads, q.Command)
+		if len(h.pauses) == 0 {
+			return extension.ExecResult{ExitCode: 3}, nil
+		}
+		a := h.pauses[0]
+		h.pauses = h.pauses[1:]
+		return a.res, a.err
+	}
+	if len(q.Command) > 5 && q.Command[0] == "sh" && q.Command[2] == jcmdRecheckScript {
+		// J1 in the JVM's container: the socket checked again, then the
+		// jcmd argv itself, recorded as it is.
+		h.rechecks++
+		if h.socketGone {
+			return extension.ExecResult{ExitCode: exitSocketGone}, nil
+		}
+		q.Command = q.Command[5:]
+	}
 	h.ran = append(h.ran, q.Command)
 	h.timeouts = append(h.timeouts, q.Timeout)
 	h.containers = append(h.containers, q.Container)
@@ -344,4 +372,4 @@ func isGuard(cmd []string) bool {
 // openSocket is the guard's answer for a JVM whose attach socket is open,
 // under the attacher's own user: the way every test before the guard
 // attached, and the default of the fakes.
-var openSocket = extension.ExecResult{Stdout: []byte("nspid 7\nuid 1000\nme 1000\nsigcgt 0000000000000004\nsocket\ntmpw\nflags\n")}
+var openSocket = extension.ExecResult{Stdout: []byte("nspid 7\nuid 1000\nme 1000\nsigcgt 0000000000000004\nsocket\ntmpw\nflags\nmaps\nhotspot\n")}

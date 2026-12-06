@@ -282,7 +282,16 @@ function OnPod({ cluster, namespace, name, readOnly }: { cluster: string; namesp
 }
 
 /** Inspect reads the performance file instead where the attach is refused or would send a signal. */
-const NO_SIGNAL_FALLBACK = new Set(['attach_refused', 'confirm_signal', 'attach_needs_signal', 'reduced_signals', 'tmp_not_writable', 'uid_mismatch']);
+const NO_SIGNAL_FALLBACK = new Set([
+  'attach_refused',
+  'confirm_signal',
+  'attach_needs_signal',
+  'reduced_signals',
+  'tmp_not_writable',
+  'uid_mismatch',
+  'attach_busy',
+  'attach_unread',
+]);
 
 /** The headings of the failures the route names; the sentence is the route's. */
 const FAILURE_TITLE: Record<string, string> = {
@@ -291,6 +300,8 @@ const FAILURE_TITLE: Record<string, string> = {
   tmp_not_writable: 'No room for the attach file',
   uid_mismatch: 'Another user than the JVM’s',
   no_jattach: 'No jattach in the tools image',
+  attach_busy: 'A signal is already on its way',
+  attach_unread: 'The attach could not be checked',
   no_jcmd: 'No jcmd: use a JDK image',
   attach_refused: 'The JVM refused the attach',
   attach_disabled: 'Attach disabled',

@@ -3,6 +3,7 @@ import { Failure, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui'
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, classHistogram, type ClassHistogram, type ClassRow, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
+import { PausePill } from './Pause';
 
 /**
  * The class histogram of the JVM tab: `jcmd <pid> GC.class_histogram` in the
@@ -74,6 +75,7 @@ export function HistogramSection({
         >
           {run.status === 'idle' || run.status === 'confirm' || run.status === 'signal' ? 'Class histogram' : busy ? 'Counting…' : 'Count again'}
         </button>
+        {run.status === 'done' ? <PausePill seconds={run.answer.pauseSeconds} /> : null}
         {run.status === 'confirm' ? (
           <span data-jvm-histogram-confirm="" className="flex flex-wrap items-center gap-2">
             <Pill tone="warn" title="The JVM runs a full garbage collection before it counts: the application pauses, longer the larger the heap">

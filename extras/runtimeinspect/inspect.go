@@ -272,6 +272,12 @@ func (t target) fileArgv(program, file string) ([]string, error) {
 	if err != nil || t.root == "" {
 		return argv, err
 	}
+	if program == "cat" {
+		// From a tool container an absolute link under the target's /tmp
+		// would resolve in the tool container's root: read only a regular
+		// file that is no link, as perfReadScript does.
+		return []string{"sh", "-c", perfReadScript, "sh", t.root + file}, nil
+	}
 	argv[len(argv)-1] = t.root + file
 	return argv, nil
 }

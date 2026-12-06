@@ -950,6 +950,8 @@ export interface ThreadDump {
   outputCut?: boolean;
   /** What Thread.print printed, for the download. */
   raw?: string;
+  /** The safepoint time the dump took; absent where it could not be read. */
+  pauseSeconds?: number;
   notes: string[];
 }
 
@@ -981,7 +983,20 @@ export async function threadDump(
 export const CONFIRM_WORD = 'confirm';
 
 /** What a heap dump answered: the file, or the JVMs to choose from. */
-export type HeapDumpAnswer = { state: 'file'; file: Downloaded } | { state: 'choose'; jvms: { pid: number; mainClass: string }[] };
+export type HeapDumpAnswer =
+  | { state: 'file'; file: Downloaded; pauseSeconds?: number | undefined }
+  | { state: 'choose'; jvms: { pid: number; mainClass: string }[] };
+
+/** The header a heap dump's pause rides in (`pause.go`). */
+export const PAUSE_HEADER = 'X-Pause-Seconds';
+
+/** The pause a download's header says, or undefined. */
+export function pauseOf(file: Downloaded): number | undefined {
+  const raw = file.headers?.get(PAUSE_HEADER);
+  if (raw === null || raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
 
 /** Takes a heap dump of the JVM in `container` and downloads it, once confirmed. */
 export async function heapDump(
@@ -996,7 +1011,8 @@ export async function heapDump(
   if (pid !== undefined) query.set('pid', String(pid));
   const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/heapdump`, query, reach);
   try {
-    return { state: 'file', file: await download(path, `${name}-${container}.hprof`) };
+    const file = await download(path, `${name}-${container}.hprof`);
+    return { state: 'file', file, pauseSeconds: pauseOf(file) };
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       const body = error.body as { state?: unknown; jvms?: unknown } | undefined;
@@ -1134,6 +1150,8 @@ export interface ClassHistogram {
   cut?: boolean;
   /** jcmd's output reached the exec's limit: the totals are short. */
   outputCut?: boolean;
+  /** The safepoint time the count took, its full GC included. */
+  pauseSeconds?: number;
 }
 
 /**

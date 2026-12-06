@@ -421,32 +421,54 @@ JVM's own namespaces. A JVM opens it on its first attach, or at start-up with
 `-XX:+StartAttachListener`; where it is not open, the attacher writes a trigger
 file and sends the JVM one `SIGQUIT`, which the JVM absorbs by opening the
 socket. Before any attach, the extra reads from `/proc`, with a fixed script
-that never prints the command line, what decides it:
+that never prints the command line or the environment, what decides it, in
+this order:
 
-| The JVM | The attach |
+| The process | The attach |
 |---|---|
-| socket open | sent, no signal |
-| OpenJ9 | sent through jattach, no signal |
-| `-XX:+DisableAttachMechanism` | refused: `attach_disabled` |
+| `-XX:+DisableAttachMechanism`, on the command line or in `JAVA_TOOL_OPTIONS` | refused: `attach_disabled` |
 | another user than the attacher's, and the attacher not root | refused: `uid_mismatch` |
+| OpenJ9 with its attach API open (`/tmp/.com_ibm_tools_attach/<pid>/attachInfo`) | sent through jattach, no signal |
+| OpenJ9 without it (`-Dcom.ibm.tools.attach.enable=no`, or not started yet) | refused: `attach_disabled`; jattach would take HotSpot's way and signal it |
+| socket open | sent, no signal |
+| maps no JVM (`libjvm.so`, `libj9vm`) | refused: `no_jvm`; nothing is signalled |
 | no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it |
 | no socket, the cluster's **JVM attach signal** off (the default) | refused: `attach_needs_signal` |
 | no socket, the setting on, not confirmed | `409 confirm_signal`; the page offers **Send SIGQUIT** |
-| no socket, the setting on, confirmed (`?signal=` with the confirmation word) | sent, with one `SIGQUIT` |
+| no socket, the flags or the mappings unreadable (no `grep`) | `409 needs_tools` in the container, `attach_unread` from a tool container |
 | no socket, `/tmp` not writable | refused: `tmp_not_writable` |
+| no socket, the setting on, confirmed (`?signal=` with the confirmation word) | sent, with one `SIGQUIT`; a second request while it is answered gets `409 attach_busy` |
+
+A container with no `sh` answers `needs_tools`: nothing is attached from where
+nothing can be checked.
 
 **Inspect** never asks for the signal: where the attach is refused or would
 send one, it reads the JVM's performance file instead. **Thread dump**,
 **Heap dump**, **Class histogram** and **Flight recorder** ask, on a cluster
 whose setting is on.
 
+Just before `jcmd` or `jattach` starts, a fixed script checks again that the
+socket, or OpenJ9's `attachInfo`, is still there, and stops (the setting's
+answer, never the signal) where it went. That narrows the window to the moment
+between that check and the attacher's own; it does not close it.
+
 A container whose image has no JDK is reached from a **tool container**
 (purpose `jvm`) beside it, once one runs: the JVMs are found in `/proc`, the
 commands are the same ones, sent by `jattach` (`?via=tools`), and the files a
-heap dump or a recording writes are read and removed under
-`/proc/<pid>/root`. On the way in, the script checks the socket again, and
-stops rather than let `jattach` send the signal if it closed in between. A
-tools image with no `jattach` answers `no_jattach`.
+heap dump or a recording writes are read, a regular file and no link, and
+removed under `/proc/<pid>/root`. A tools image with no `jattach` answers
+`no_jattach`; a command past its deadline there answers `exec_timed_out`.
+
+### The pause
+
+A thread dump, a class histogram and a heap dump stop the JVM at a safepoint:
+the thread dump's tooltip, the histogram's confirmation and the heap dump's say
+so before the click. After it, the pause the JVM actually took sits beside the
+result (`paused 12 ms`): the growth of `sun.rt.safepointTime` across the
+command, read from the JVM's performance file just before and just after it -
+two reads of a file, no attach. A heap dump carries it in its download's
+`X-Pause-Seconds` header. Where the JVM writes no performance file
+(`-XX:-UsePerfData`, OpenJ9) no pause is said.
 
 ---
 

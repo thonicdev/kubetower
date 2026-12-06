@@ -193,6 +193,7 @@ func (JVM) heapDump(h extension.Host) http.Handler {
 		// the page has gone, on a context of its own.
 		defer removeDump(h, r, t, file)
 
+		before := run.safepoint(pid)
 		res, err := run.run(func(plain bool) ([]string, error) { return heapDumpArgv(plain, pid, file) }, heapDumpTimeout)
 		size, created := dumped(res)
 		switch {
@@ -219,6 +220,10 @@ func (JVM) heapDump(h extension.Host) http.Handler {
 		}
 		if r.Context().Err() != nil {
 			return
+		}
+		if pause := pauseSeconds(before, run.safepoint(pid)); pause != nil {
+			// The download is the answer: the pause rides in a header.
+			w.Header().Set(HeaderPauseSeconds, strconv.FormatFloat(*pause, 'f', 6, 64))
 		}
 
 		streamFile(w, r, streamer, t, file, ".hprof", size, heapDumpLimit)
@@ -295,6 +300,9 @@ func streamFile(w http.ResponseWriter, r *http.Request, streamer extension.ExecS
 		// Nothing was sent yet: the answer can still be a problem.
 		for _, k := range []string{"Content-Type", "Content-Disposition", "Content-Length"} {
 			hd.Del(k)
+		}
+		if err == nil && t.tools != nil && got.ExitCode == exitToolsTimeout {
+			err = extension.ErrExecTimedOut
 		}
 		if err != nil {
 			writeExecFailure(w, t.cluster, err)

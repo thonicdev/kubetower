@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,8 @@ type heapHost struct {
 	ran      [][]string
 	streamed [][]string
 	readErr  error
+	// pauses answers pause.go's reads in turn; none left, no file.
+	pauses []extension.ExecResult
 }
 
 func (h *heapHost) RefreshApplication(*http.Request, string, string, string) error {
@@ -35,6 +38,14 @@ func (h *heapHost) ConfirmToken(*http.Request) string { return "confirm" }
 func (h *heapHost) Exec(_ *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {
 	if isGuard(q.Command) {
 		return openSocket, nil
+	}
+	if slices.Contains(q.Command, pauseScript) {
+		if len(h.pauses) == 0 {
+			return extension.ExecResult{ExitCode: 3}, nil
+		}
+		next := h.pauses[0]
+		h.pauses = h.pauses[1:]
+		return next, nil
 	}
 	h.ran = append(h.ran, q.Command)
 	switch {

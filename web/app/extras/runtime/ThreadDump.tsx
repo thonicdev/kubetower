@@ -3,6 +3,7 @@ import { Failure, Pending, btnSecondary } from '@kubetower/ui';
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, threadDump, type Deadlock, type JavaThread, type ThreadDump as Dump, type ThreadState, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
+import { PausePill } from './Pause';
 
 /**
  * The thread dump of the JVM tab: `jcmd <pid> Thread.print -l` in the
@@ -117,6 +118,7 @@ export function ThreadDumpSection({
           >
             {run.status === 'running' ? 'Dumping…' : run.status === 'done' ? 'Dump again' : 'Thread dump'}
           </button>
+          {run.status === 'done' ? <PausePill seconds={run.answer.pauseSeconds} /> : null}
         </div>
       </div>
       {run.status === 'running' ? <Pending what="the thread dump" /> : null}
