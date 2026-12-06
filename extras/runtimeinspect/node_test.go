@@ -736,16 +736,16 @@ func TestOnePersonHoldsAtMostTheirShareOfTheBudget(t *testing.T) {
 	}
 	alice := who("alice")
 	// Alice's slow readers: what they hold stays taken while they read.
-	if nodeBudget.take(alice, 1<<20) {
+	if nodeBudget.take(alice, 1<<20) == nil {
 		t.Fatal("alice took the whole budget, past her share")
 	}
-	if !nodeBudget.take(alice, 512<<10) {
+	if nodeBudget.take(alice, 512<<10) != nil {
 		t.Fatal("alice could not take her share")
 	}
 	if rec := postAs("bob"); rec.Code != http.StatusOK {
 		t.Errorf("bob's report while alice holds her share: %d %s", rec.Code, rec.Body)
 	}
-	if rec := postAs("alice"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), CodeInspectorBusy) {
+	if rec := postAs("alice"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), CodeInspectorShare) {
 		t.Errorf("alice's report past her share: %d %s", rec.Code, rec.Body)
 	}
 	nodeBudget.give(alice, 512<<10)

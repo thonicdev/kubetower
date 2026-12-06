@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/thonicdev/kubetower/extension"
 )
 
@@ -261,7 +264,17 @@ func TestAReadWithATransientFillOrSnapshotFailureIsNotHeld(t *testing.T) {
 		{"the snapshot contents list failed", func(h *fakeHost) {
 			h.listErr["volumesnapshotcontents"] = errors.New("connection reset by peer")
 		}, false},
+		{"the snapshot classes kind lookup failed", func(h *fakeHost) {
+			h.registry.failed = map[string]error{ClassesKind: errors.New("the server is currently unable to handle the request")}
+		}, false},
+		{"the snapshot contents kind lookup failed", func(h *fakeHost) {
+			h.registry.failed = map[string]error{ContentsKind: errors.New("connection reset by peer")}
+		}, false},
 		{"the nodes refused", func(h *fakeHost) { h.usageErr = fmt.Errorf("%w: list nodes", extension.ErrDenied) }, true},
+		{"every kubelet's proxy refused", func(h *fakeHost) {
+			forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "nodes/proxy"}, "node-a", errors.New("no"))
+			h.silent["node-a"], h.silent["node-b"] = forbidden, forbidden
+		}, true},
 		{"the snapshot classes refused", func(h *fakeHost) {
 			h.listErr["volumesnapshotclasses"] = fmt.Errorf("%w: list volumesnapshotclasses", extension.ErrDenied)
 		}, true},
