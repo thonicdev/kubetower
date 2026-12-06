@@ -2683,6 +2683,9 @@ func TestTheKeyLeakChecksSeeEveryWay(t *testing.T) {
 // attempt and the matrix index, so a later fixed value is refused.
 func TestTheToolsImageCheckNamesAreTheRunsOwn(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "tools-image.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("tools-image.yml is not in this tree (the image's build context excludes .github), so it is UNCHECKED here: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

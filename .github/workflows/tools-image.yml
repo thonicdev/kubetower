@@ -90,10 +90,13 @@ jobs:
         run: |
           set -eu
           run() { docker run --rm --pull never --platform "$PLATFORM" --memory=256m "$TOOLS_IMAGE" -c "$1"; }
-          run 'jattach' | grep -q '^jattach 2\.'
-          run 'py-spy --version' | grep -q '^py-spy 0\.'
-          run 'id -u' | grep -qx 65532
-          run 'sleep 0 && timeout 5 nice -n 19 cat /licenses/THIRD_PARTY_NOTICES.txt' | grep -q 'GPL-2.0-only'
+          # Each answer captured whole, then matched: under pipefail a grep -q
+          # that stops reading early, or jattach's usage exit, would fail it.
+          usage=$(run 'jattach || true')
+          grep -q '^jattach 2\.' <<<"$usage"
+          grep -q '^py-spy 0\.' <<<"$(run 'py-spy --version')"
+          grep -qx 65532 <<<"$(run 'id -u')"
+          grep -q 'GPL-2.0-only' <<<"$(run 'sleep 0 && timeout 5 nice -n 19 cat /licenses/THIRD_PARTY_NOTICES.txt')"
           echo "ok   jattach, py-spy, uid 65532, the busybox applets and the notices on $PLATFORM"
       - name: Read each binary's ELF machine, and its sha256
         env:
@@ -134,7 +137,7 @@ jobs:
             echo "::error::a file outside bin, licenses and tmp"; exit 1
           fi
           # Nothing setuid or setgid.
-          if for l in blobs/sha256/*; do tar -tvf "$l" 2>/dev/null; done | grep -E '^-..[sS]|^-.....[sS]'; then
+          if { for l in blobs/sha256/*; do tar -tvf "$l" 2>/dev/null || true; done; } | grep -E '^-..[sS]|^-.....[sS]'; then
             echo "::error::a setuid or setgid file is in the image"; exit 1
           fi
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
