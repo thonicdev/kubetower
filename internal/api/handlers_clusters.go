@@ -176,12 +176,12 @@ func (a *API) setExtensionEnabled(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrNotSaved) {
 			// It took effect, so who made it is owed the same line as a write
 			// that was also kept; only the file is missing.
-			consoleWrite(r, "extension %q on %q set enabled=%t, not saved", key, name, *body.Enabled)
+			consoleWrite(r, "extension %q set enabled=%t for every cluster (via %q), not saved", key, *body.Enabled, name)
 		}
 		fail(w, err)
 		return
 	}
-	consoleWrite(r, "extension %q on %q set enabled=%t", key, name, *body.Enabled)
+	consoleWrite(r, "extension %q set enabled=%t for every cluster (via %q)", key, *body.Enabled, name)
 	writeNoContent(w)
 }
 

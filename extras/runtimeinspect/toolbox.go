@@ -57,10 +57,11 @@ const (
 // Settings are the tool containers' two.
 func (JVM) Settings() []extension.Setting {
 	return []extension.Setting{{
-		Key:     SettingTools,
-		Label:   "Tool containers",
-		Text:    true,
-		Choices: []extension.Choice{{Value: toolsOn, Label: "On"}, {Value: toolsOff, Label: "Off"}},
+		Key:        SettingTools,
+		PerCluster: true,
+		Label:      "Tool containers",
+		Text:       true,
+		Choices:    []extension.Choice{{Value: toolsOn, Label: "On"}, {Value: toolsOff, Label: "Off"}},
 	}, {
 		Key:         SettingToolsImage,
 		Label:       "Tools image",

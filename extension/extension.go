@@ -23,7 +23,7 @@
 //     person on its way out, and a page reaching past that review would, in
 //     server mode, read another user's objects.
 //   - **No gate query.** The core mounts an extension's routes itself, behind
-//     the per-cluster gate, so an extension cannot forget to check it — and
+//     the gate (on, and available on the cluster), so an extension cannot forget to check it — and
 //     therefore never needs to ask. A page that could ask is a page that can get
 //     the answer wrong and contradict the gate that mounted it.
 //   - **No template or rendering surface.** An extension renders its own
@@ -49,7 +49,7 @@ import (
 // what the page *does*, which is what keeps them removable one at a time.
 type Extension interface {
 	// Key is stable and is three things at once: the last segment of the page's
-	// URL, the key its per-cluster switch is persisted under, and the name
+	// URL, the key its switch is persisted under, and the name
 	// KT_EXTRAS uses. A bookmark and a stored state file both carry it, so it is
 	// not free to change — see Legacy for what to do when it changes anyway.
 	Key() string
@@ -72,7 +72,7 @@ type Extension interface {
 	// and that reads as the feature having been removed.
 	Legacy() []string
 	// Routes is what to mount. The console mounts them itself, behind the
-	// per-cluster gate, so a route that is off answers 404 whether or not the
+	// gate, so a route that is off or unavailable answers 404 whether or not the
 	// extension remembered to ask.
 	//
 	// **Routes must be pure: it lists, and does nothing else.** It may be

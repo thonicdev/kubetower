@@ -404,8 +404,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Which extensions are enabled on this cluster.
-         * @description Enablement is per cluster. **Every extension is off until it is turned on** on that cluster, on every profile, and the choice is kept. Every extension the build carries is listed - nothing it does not carry - each with whether the person asking may turn it on or off here (`writable`) and, where not, why (`locked`, `reason`). On the desktop and in a container the deployment's `KT_EXTRAS` pins an extension on or off for every cluster (`pinned`). **Under the `shared` profile `KT_EXTRAS` is the chart's values**: it names the extensions this installation may turn on and pins nothing; one it does not name is listed, off, `locked: values`, and every write about it is refused; one it names is turned on or off by a person holding the verb `use` on `extras.kubetower.dev/<key>`, reviewed for that person. **The same `use` is what reaches an extension that is on** under the `shared` profile: its routes answer a person without it 403 `rbac_denied`, naming the permission, and 503 `access_unreviewable` where the review could not be made, and the menu leaves it out for them. On the desktop and in a container nothing is reviewed. Each row carries the extension's own words and its settings, which is what the Settings page's Extra tab draws. The front end shows only what is listed here as enabled; **the server-side gate is the enforcement**. A route that is not enabled answers 404 - not 401, which would blame the session, and not 403, which would confirm that the feature exists and is merely withheld.
+         * Every extension, its one switch, and whether it can run on this cluster.
+         * @description **One switch per extension, for every cluster.** Every extension is off until it is turned on, on every profile, and the choice is kept. Every extension the build carries is listed - nothing it does not carry - each with whether the person asking may turn it on or off (`writable`) and, where not, why (`locked`, `reason`). On the desktop and in a container the deployment's `KT_EXTRAS` pins an extension on or off (`pinned`). **Under the `shared` profile `KT_EXTRAS` is the switch**: the chart's values turn the extensions they name on, every switch is `pinned`, and one they do not name is listed, off, `locked: values`. **Whether an extension can run on this cluster is the cluster's answer** (`unavailable`): what it requires is served there, and under the `shared` profile the person holds the verb `use` on `extras.kubetower.dev/<key>` there. Where it cannot, the menu leaves it out and its routes answer 404 `not_found` (not served), 403 `rbac_denied` (no `use`) or 503 `access_unreviewable`. Each row carries the extension's own words and its settings - each for every cluster, or this cluster's where `perCluster` says so - which is what the Settings page's Extra tab draws. **The server-side gate is the enforcement**. A route of an extension that is off answers 404 - not 401, which would blame the session, and not 403, which would confirm that the feature exists and is merely withheld.
          */
         get: operations["listExtensions"];
         put?: never;
@@ -425,7 +425,7 @@ export interface paths {
         };
         /**
          * Which extensions that are off here this cluster gives a reason to turn on.
-         * @description The banner's question. An extension that implements `extension.Suggester` is asked, for the person signed in, whether this cluster runs what it reads - and only where the answer can be acted on: it is off on this cluster and the person may turn it on there - the listing's `writable`: nothing pins it, the chart's values allow it under the `shared` profile, and the person holds `use` on it there. Any extension that implements the interface is asked. What it reads to answer is reviewed for the person, so somebody who may not list what it looks for is suggested nothing. An extension whose answer failed is left out rather than reported: a suggestion that could not be computed is not a suggestion. Registered exactly where `setExtensionEnabled` is.
+         * @description The banner's question. An extension that implements `extension.Suggester` is asked, for the person signed in, whether this cluster runs what it reads - and only where the answer can be acted on: it is off and the person may turn it on - the listing's `writable`: the write is registered and nothing pins it. Any extension that implements the interface is asked. What it reads to answer is reviewed for the person, so somebody who may not list what it looks for is suggested nothing. An extension whose answer failed is left out rather than reported: a suggestion that could not be computed is not a suggestion. Registered exactly where `setExtensionEnabled` is.
          */
         get: operations["listExtensionSuggestions"];
         put?: never;
@@ -445,8 +445,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Enable or disable one extension on one cluster.
-         * @description **One extension, one cluster, one request.** The same argument as the column preferences below: a body carrying the whole map lets a client with a stale map re-assert every other extension as a side effect of ticking one. Registered on every profile with one replica; not where several replicas share one address, nor under the `shared` profile where the state directory does not survive a restart (`KT_STATE_PERSISTENT=false`). **Under the `shared` profile it is reviewed** as the verb `use` on `extras.kubetower.dev/<key>` for the person signed in - refused (403 `rbac_denied`) without it, 503 where the review could not be made or the audit record not written - and recorded in the audit log: who, which extension, which cluster, on or off. An extension the chart's values (`KT_EXTRAS`) do not name is refused (403 `not_available_in_this_profile`), as is, on the desktop or in a container, one the deployment pins (400).
+         * Turn one extension on or off, for every cluster.
+         * @description **One extension, one request, for every cluster**: the cluster in the path is the one the page is on, and names nothing more. The same argument as the column preferences below: a body carrying the whole map lets a client with a stale map re-assert every other extension as a side effect of ticking one. Registered on every profile with one replica; not where several replicas share one address, nor under the `shared` profile where the state directory does not survive a restart (`KT_STATE_PERSISTENT=false`). Refused (400) on the desktop or in a container for an extension `KT_EXTRAS` pins. **Under the `shared` profile every write is refused 403 `not_available_in_this_profile`**: the chart's values are the switch there, whether they name the extension or not.
          */
         put: operations["setExtensionEnabled"];
         post?: never;
@@ -465,8 +465,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Write one setting of one extension on one cluster.
-         * @description One of the settings an extension offers (`Extension.settings`), on one cluster, one request - for the reason `setExtensionEnabled` gives. Kept per cluster beside the switch. Registered exactly where that write is, and **on its terms**: whoever may turn an extension on may configure it so under the `shared` profile it is reviewed as `use` on the extension and recorded, and refused for an extension the chart's values do not name. Accepted for an extension that is off or pinned: a pin decides whether the page is there, a setting how it is drawn. Refused (400) for a setting the deployment's `KT_EXTRA_SETTINGS` pins (`ExtensionSetting.pinned`), with a sentence naming it.
+         * Write one setting of one extension, for every cluster or on this one.
+         * @description One of the settings an extension offers (`Extension.settings`), one request - for the reason `setExtensionEnabled` gives. Kept for every cluster, or on the cluster in the path where the setting is `perCluster`. Registered exactly where that write is. **Under the `shared` profile** a setting kept for every cluster is refused 403 `not_available_in_this_profile` before anything is reviewed, since `KT_EXTRA_SETTINGS` decides it there: one person's `use` on one cluster does not reach every person and cluster such a value changes. A setting kept per cluster is reviewed as `use` on the extension and recorded, and refused for an extension the chart's values do not name. Accepted for an extension that is off or pinned: a pin decides whether the page is there, a setting how it is drawn. Refused (400) for a setting the deployment's `KT_EXTRA_SETTINGS` pins (`ExtensionSetting.pinned`), with a sentence naming it.
          *     A checkbox (`kind: bool`) is written with `value`, a line of text (`kind: text`) with `text`: exactly one of them, and the other kind is refused (400). An empty `text` returns the setting to not set. A text the extension's own check refuses, and one whose environment variable (`ExtensionSetting.env`) is set, are refused (400) with a sentence. A text setting is written on the `local` profile only: under the `shared` profile it is refused (403, `not_available_in_this_profile`), the chart's values deciding it.
          */
         put: operations["setExtensionSetting"];
@@ -2513,29 +2513,30 @@ export interface components {
             data?: components["schemas"]["NavOccupancy"];
         };
         Extension: {
-            /** @description Stable, and the same string on both sides of the extension contract. It is persisted per cluster, so changing one silently un-enables a page. */
+            /** @description Stable, and the same string on both sides of the extension contract. It is persisted, so changing one silently un-enables a page. */
             key: string;
             label: string;
             /** @description One sentence saying what turning it on adds - the extension's own, drawn on its tile. Absent where the extension says nothing. */
             summary?: string;
             /** @description What the cluster must run for the page to say anything, drawn on the tile before the switch is pressed. Absent where the extension says nothing. */
             needs?: string;
+            /** @description The one switch, for every cluster. */
             enabled: boolean;
             /**
-             * @description The deployment decided `enabled` - `KT_EXTRAS` names this extension, on or off - so nothing on this console can change it. On the desktop and in a container only: under the `shared` profile `KT_EXTRAS` names what may be turned on and pins nothing. Always sent; absent reads as false, for a server older than this member.
+             * @description The deployment decided `enabled`, so nothing on this console can change it: `KT_EXTRAS` names this extension, on or off, on the desktop and in a container; and under the `shared` profile every extension, whose switch is the chart's values. Always sent; absent reads as false, for a server older than this member.
              * @default false
              */
             pinned: boolean;
             /**
-             * @description Whether the person asking may turn this extension on or off on this cluster, and change its settings: the write is registered here, nothing pins it, the chart's values allow it, and under the `shared` profile the person holds `use` on it. A hint for the page; the writes refuse on their own. Always sent; absent reads as false, for a server older than this member.
+             * @description Whether the person asking may turn this extension on or off and change its settings: the write is registered here and nothing pins it. A hint for the page; the writes refuse on their own. Always sent; absent reads as false, for a server older than this member.
              * @default false
              */
             writable: boolean;
             /**
-             * @description Why `writable` is false, absent where it is true: `pinned` - `KT_EXTRAS` pins it; `values` - the chart's values do not name it; `unregistered` - no per-cluster switch here: several replicas, or the `shared` profile with no state volume. For those three the page draws the button, disabled, with `reason`. `use` - the person does not hold `use` on it, or that could not be reviewed: no button.
+             * @description Why `writable` is false, absent where it is true: `pinned` - the deployment decided (`KT_EXTRAS`, or the chart's values under the `shared` profile); `values` - the chart's values do not name it; `unregistered` - no write here: several replicas, or the `shared` profile with no state volume. The page draws the button, disabled, with `reason`.
              * @enum {string}
              */
-            locked?: "pinned" | "values" | "use" | "unregistered";
+            locked?: "pinned" | "values" | "unregistered";
             /** @description The sentence the page draws beside the switch when `writable` is false - for `values`, "Not enabled in this installation's chart values.". Absent where it is writable. */
             reason?: string;
             /**
@@ -2544,17 +2545,28 @@ export interface components {
              */
             settings: components["schemas"]["ExtensionSetting"][];
             nav?: components["schemas"]["Ref"];
+            unavailable?: components["schemas"]["ExtensionUnavailable"];
         };
-        /** @description One setting of one extension, on one cluster: a checkbox, or a line of text (`kind`). Written with `setExtensionSetting`, where that is registered. */
+        /** @description Why the extension cannot run on this cluster for the person asking, on or off; absent from `Extension` where it can. Its menu entry is absent there and its routes answer this state. */
+        ExtensionUnavailable: {
+            /**
+             * @description `not_served` - none of a requirement's resources is served by the cluster; `permission` - under the `shared` profile the person may not `use` it on this cluster; `unreviewable` - whether they may could not be reviewed.
+             * @enum {string}
+             */
+            code: "not_served" | "permission" | "unreviewable";
+            /** @description What is missing - the resource, or the permission. */
+            reason: string;
+        };
+        /** @description One setting of one extension: a checkbox, or a line of text (`kind`), kept for every cluster or, where `perCluster` says so, on the cluster asked about. Written with `setExtensionSetting`, where that is registered. */
         ExtensionSetting: {
-            /** @description Stable within the extension, and stored per cluster under it, so renaming one returns every saved choice to its default. */
+            /** @description Stable within the extension, and stored under it, so renaming one returns every saved choice to its default. */
             key: string;
             label: string;
             /** @description What turning it off changes. Absent where the extension says nothing. */
             summary?: string;
-            /** @description What was chosen on this cluster, or `default` where nothing was. */
+            /** @description What was chosen, or `default` where nothing was. */
             value: boolean;
-            /** @description The value on a cluster where nobody has chosen. */
+            /** @description The value where nobody has chosen. */
             default: boolean;
             /** @description True where the deployment's `KT_EXTRA_SETTINGS` decides this setting for every cluster: `value` is what it says, `setExtensionSetting` refuses it, and the Settings page draws it with no control. Absent where it does not. For a line of text: its `env` is set. */
             pinned?: boolean;
@@ -2563,7 +2575,7 @@ export interface components {
              * @enum {string}
              */
             kind: "bool" | "text" | "choice";
-            /** @description A text setting's value on this cluster. Absent where nothing is set: the extension then uses its own default, which `placeholder` says. */
+            /** @description A text setting's value. Absent where nothing is set: the extension then uses its own default, which `placeholder` says. */
             text?: string;
             /** @description What a text setting's extension uses when nothing is set. Absent where it does not say. */
             placeholder?: string;
@@ -2574,6 +2586,8 @@ export interface components {
                 value: string;
                 label: string;
             }[];
+            /** @description The value is this cluster's, edited under the Settings page's cluster picker: a setting that writes to the cluster or acts on its workloads, or an address that differs from one cluster to the next. Otherwise one value for every cluster. */
+            perCluster: boolean;
         };
         ExtensionListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["Extension"][];
@@ -5902,7 +5916,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The extensions this build carries, each with its state on this cluster. */
+            /** @description The extensions this build carries, each with its switch and its state on this cluster. */
             200: {
                 headers: {
                     [name: string]: unknown;

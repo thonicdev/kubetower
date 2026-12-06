@@ -95,6 +95,7 @@ func (KubeCron) Legacy() []string { return []string{legacyKey} }
 func (KubeCron) Settings() []extension.Setting {
 	return []extension.Setting{{
 		Key:         SettingCollector,
+		PerCluster:  true,
 		Label:       "Collector",
 		Summary:     "The collector's Service, as namespace/service. Empty: the one Service labeled " + collectorLabel + ".",
 		Text:        true,
@@ -103,6 +104,7 @@ func (KubeCron) Settings() []extension.Setting {
 		Check:       checkCollector,
 	}, {
 		Key:         SettingTokenSecret,
+		PerCluster:  true,
 		Label:       "Token Secret",
 		Summary:     "The Secret holding the collector's token (key " + TokenKey + "), always read in the collector's own namespace.",
 		Text:        true,

@@ -899,7 +899,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	// After the replicas, because one of several has no per-cluster switch to
 	// name. Through extrasStartupLine, whose test holds the profile's polarity;
 	// openprofile_test.go holds this call.
-	log.Printf("[kubetower] extras enabled: %s", extrasStartupLine(xtra, clusters.Contexts(),
+	log.Printf("[kubetower] extras enabled: %s", extrasStartupLine(xtra,
 		inCluster, replicas.Several, statePersistent))
 	if pinned := xtra.PinnedSettings(); len(pinned) > 0 {
 		// Said once at start-up, beside the extras: KT_EXTRA_SETTINGS decides
@@ -986,12 +986,10 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// off (or, under the server profile, does not name it), and nobody having
 	// turned it on — and the log line plus the settings page are what separate
 	// them.
-	// The cluster list is passed for one reason: converting a state file in the
-	// older format, where a page was on globally and clusters were subtracted
-	// from it. "On everywhere" is only nameable from the kubeconfig, so without
-	// this list an existing file would read as nothing ticked — which is six
-	// pages taken away from an operator at a restart they did not connect to it.
-	// See extras.Store.migrate.
+	// The cluster list is passed for converting a state file in a per-cluster
+	// format (extras.Store.migrate): its order decides which cluster's value a
+	// setting kept for every cluster takes, and the oldest format's per-cluster
+	// "off" turns an extension off only where it covers every cluster.
 	xtra := extras.New(extras.Dir(), clusters.Contexts(), logf, extrasOptions(inCluster)...)
 	if xtra.Path() != "" {
 		log.Printf("[kubetower] extras remembered in %s", xtra.Path())
@@ -2465,8 +2463,8 @@ func extrasOptions(inCluster bool) []extras.Option {
 // (readStatePersistent's answer, as openProfile read it). openProfile logs it
 // and passes nothing a test does not control, so the test of this function
 // holds the line as the console prints it.
-func extrasStartupLine(store *extras.Store, contexts []string, inCluster, several, statePersistent bool) string {
-	return extrasSummary(store, contexts, extrasStartupProfile(inCluster, several, statePersistent))
+func extrasStartupLine(store *extras.Store, inCluster, several, statePersistent bool) string {
+	return extrasSummary(store, extrasStartupProfile(inCluster, several, statePersistent))
 }
 
 // extrasStartupProfile is the profile the start-up line names. It takes
@@ -2478,34 +2476,25 @@ func extrasStartupProfile(inCluster, several, statePersistent bool) extras.Profi
 	return extras.ProfileOf(inCluster, several, !statePersistent)
 }
 
-// extrasSummary is the startup line naming which extra pages are on, and where.
-//
-// **It counts clusters**: a page is ticked per cluster, so a page's name alone
-// is not an answer — on which of fourteen? — and the honest summary is the page
-// with the number of contexts behind it.
+// extrasSummary is the startup line naming which extra pages are on, for
+// every cluster, and which the deployment decided.
 //
 // It still says how to change the answer when it is "none", because "none" with
 // nothing after it reads like a fault rather than the default this deliberately
 // is - in extras.HowToTurnOn's words, the same the refusal in internal/web ends
 // with.
-func extrasSummary(store *extras.Store, contexts []string, profile extras.Profile) string {
+func extrasSummary(store *extras.Store, profile extras.Profile) string {
 	var on []string
 	for _, e := range extras.Catalogue() {
-		count := 0
-		for _, context := range contexts {
-			if store.EnabledOn(context, e.Key) {
-				count++
-			}
-		}
-		if count == 0 {
+		if !store.Enabled(e.Key) {
 			continue
 		}
-		label := fmt.Sprintf("%s (%d/%d)", e.Label, count, len(contexts))
+		label := e.Label
 		if store.Pinned(e.Key) {
-			// Which of the two sources decided matters more here than anywhere
-			// else: an operator looking at a page they cannot turn off needs to
-			// be sent to the deployment's KT_EXTRAS, not to a per-cluster switch.
-			label = e.Label + " (" + extras.EnvExtras + ")"
+			// Which source decided matters more here than anywhere else: an
+			// operator looking at a page they cannot turn off needs to be sent
+			// to the deployment's KT_EXTRAS, not to a switch.
+			label += " (" + extras.EnvExtras + ")"
 		}
 		on = append(on, label)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,17 +49,39 @@ import (
 // The cost is one AssumeRole per context per token lifetime, where a shared
 // cache makes one per profile.
 
-// awsHomeBase is the directory the per-context homes are created under: a
-// private directory of this account's (PerUserDir), $XDG_RUNTIME_DIR/kubetower/aws
-// when that is usable, otherwise kubetower-aws-<uid> in os.TempDir. It is read
-// back before every use (SecurePrivateDir): a base another account made, or
-// could reach into, would let it swap a home or read the role cache the AWS
-// CLI keeps there.
+// awsHomeBase is the directory the per-context homes and the consoles' live
+// markers are created under: kubetower/aws in this account's cache directory
+// (PerUserCacheDir: ~/.cache, ~/Library/Caches, %LocalAppData%), the same on
+// every system, when no other account can change that directory or the
+// kubetower/ in it. Otherwise, a private directory of this account's
+// (PerUserDir): $XDG_RUNTIME_DIR/kubetower/aws when that is usable, otherwise
+// kubetower-aws-<uid> in os.TempDir. Either is read back before every use
+// (SecurePrivateDir): a base another account made, or could reach into, would
+// let it swap a home or read the role cache the AWS CLI keeps there.
 //
-// Temporary rather than the state directory: these are live STS credentials,
-// which should go away with the process, and a cache that starts empty cannot
-// start corrupt. A restart costs one AssumeRole per context in use.
+// **Not the temporary directory where it can be helped**: temp cleaners
+// (macOS removes what sits untouched in $TMPDIR for 3 days, systemd-tmpfiles
+// ages /tmp after 10) would delete a running console's marker, so another
+// console's sweep would remove homes still in use, and would age a home a
+// long-lived client still holds. Nothing cleans the cache directory behind
+// the console's back; its own start-up sweep (SweepAWSHomes) removes a home a
+// week untouched.
+//
+// Not the state directory: a cache that starts empty cannot start corrupt,
+// and these are live STS credentials no other installation should inherit. A
+// restart costs one AssumeRole per context in use.
 func awsHomeBase() string {
+	if dir := PerUserCacheDir(); dir != "" {
+		// kubetower/ in between is read back too when it is there: one that is
+		// a link, another account's, or open to one could have aws/ renamed
+		// or swapped under it. When it is not there, SecurePrivateDir makes it
+		// 0700, and nobody else can make it first in a cache directory only
+		// this account can write to.
+		app := filepath.Join(dir, "kubetower")
+		if err := checkPrivateDir(app, os.Getuid()); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(app, "aws")
+		}
+	}
 	return PerUserDir(filepath.Join("kubetower", "aws"), "kubetower-aws")
 }
 

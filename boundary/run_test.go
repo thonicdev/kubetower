@@ -97,15 +97,12 @@ contexts:
   context: {cluster: fake, user: nobody}
 current-context: %s
 `, fake.URL, on, off, writes, on))
-	// On on one cluster and turned off on the other, in the file the Settings
-	// page writes, so the gate has both answers to give - and on on the fake, so
-	// the write probe is served rather than refused by the gate. In the current
-	// format, with the off written as a choice: on the desktop a cluster nobody
-	// chose anything on has every extension on, so a file
-	// that only ticked would leave off-cluster on.
+	// On, in the file the Settings page writes: one switch for every cluster,
+	// so the write probe on the fake is served rather than refused by the gate.
+	// The test turns it off through the console's own route at the end, which
+	// gives the gate its other answer.
 	writeFile(t, filepath.Join(state, "extras.json"),
-		fmt.Sprintf(`{"format":2,"on":{%q:{%q:true},%q:{%q:false},%q:{%q:true}}}`,
-			on, boundary.Key, off, boundary.Key, writes, boundary.Key))
+		fmt.Sprintf(`{"format":3,"extensions":{%q:true}}`, boundary.Key))
 
 	const password = "the-seam-is-open"
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
@@ -214,17 +211,9 @@ current-context: %s
 		t.Errorf("on %s, where it is ticked: %d %q, want 200 and the consumer's own answer", on, code, body)
 	}
 
-	// Not ticked here: the gate refuses, and the handler is never reached. The
-	// refusal names the page by the label the consumer declared, which is what
-	// tells the gate's 404 apart from an address nothing is mounted at.
-	code, body = get(t, client, base+"/x/"+off+"/"+boundary.Key+"/socket")
-	label := boundary.Consumer{}.Label()
-	if code != http.StatusNotFound || strings.HasPrefix(body, "token=") || !strings.Contains(body, label) {
-		t.Errorf("on %s, where it is not ticked: %d %q, want the gate's 404 naming %q", off, code, body, label)
-	}
-
 	// The setting the consumer declared, from outside the core, is listed with
-	// its default and written through the console's own route, per cluster.
+	// its default and written through the console's own route, for every
+	// cluster: it does not say it is kept per cluster.
 	if code, body := get(t, client, base+"/api/c/"+off+"/extensions"); code != http.StatusOK ||
 		!strings.Contains(body, `"key":"`+boundary.SettingKey+`"`) || !strings.Contains(body, `"value":true`) {
 		t.Errorf("the listing on %s answered %d %q, want the consumer's setting at its default", off, code, body)
@@ -249,8 +238,8 @@ current-context: %s
 		!strings.Contains(body, `"value":false`) {
 		t.Errorf("after the write the listing on %s answered %d %q, want the setting false", off, code, body)
 	}
-	if _, body := get(t, client, base+"/api/c/"+on+"/extensions"); !strings.Contains(body, `"value":true`) {
-		t.Errorf("a setting written on %s changed %s: %q", off, on, body)
+	if _, body := get(t, client, base+"/api/c/"+on+"/extensions"); !strings.Contains(body, `"value":false`) {
+		t.Errorf("a setting for every cluster written on %s is not read on %s: %q", off, on, body)
 	}
 
 	// A write through Host.Client, from the consumer, on the cluster that
@@ -371,6 +360,33 @@ current-context: %s
 	code, body = get(t, client, base+"/assets/shell-AAAABBBB.js")
 	if code != http.StatusOK || body != shellJS {
 		t.Errorf("/assets/shell-AAAABBBB.js: %d %q, want the caller's asset", code, body)
+	}
+
+	// Turned off through the console's own route, on one cluster's address:
+	// the gate refuses on every cluster, and the handler is never reached. The
+	// refusal names the page by the label the consumer declared, which is what
+	// tells the gate's 404 apart from an address nothing is mounted at.
+	turnOff, err := http.NewRequest(http.MethodPut, base+"/api/c/"+on+"/extensions/"+boundary.Key,
+		strings.NewReader(`{"enabled":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	turnOff.Header.Set("Content-Type", "application/json")
+	turnOff.Header.Set("X-KubeTower-Request", "1")
+	if resp, err := client.Do(turnOff); err != nil {
+		t.Fatal(err)
+	} else {
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Errorf("turning the consumer off answered %d, want 204", resp.StatusCode)
+		}
+	}
+	label := boundary.Consumer{}.Label()
+	for _, cluster := range []string{on, off} {
+		code, body = get(t, client, base+"/x/"+cluster+"/"+boundary.Key+"/socket")
+		if code != http.StatusNotFound || strings.HasPrefix(body, "token=") || !strings.Contains(body, label) {
+			t.Errorf("on %s, once turned off: %d %q, want the gate's 404 naming %q", cluster, code, body, label)
+		}
 	}
 
 	stop()

@@ -474,6 +474,11 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 		out.Sources["controllerrevisions"] = sectionOf(page.Complete, page.Note, err)
 		if err == nil && len(page.Items) > 0 {
 			cr := readControllerRevision(&page.Items[0])
+			// Dated at its creation, as a rollout, even where the changes list
+			// dates it at a renumbering: one revision read cannot tell its
+			// controller's renumbering from an adoption (forgetAdoptions), nor
+			// a rollout from a rollback, and a pod line that moved with every
+			// adoption would point at a change that never happened.
 			if cr.kind != "" && !cr.created.Before(since.Add(-correlationWindow)) {
 				out.LastChange = &Change{ID: workloadChangeID(ChangeRollout, ns, cr.kind, cr.owner, cr.revision),
 					Kind: ChangeRollout, ObjectKind: cr.kind, Namespace: ns, Name: cr.owner,

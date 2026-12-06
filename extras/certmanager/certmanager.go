@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/thonicdev/kubetower/extension"
 )
 
@@ -41,6 +43,11 @@ func (CertManager) Label() string { return "Cert Manager" }
 func (CertManager) Summary() string {
 	return "See which certificates expire in the next 30 days, which ACME orders and challenges are failing " +
 		"and which issuers are broken, from cert-manager's own resources."
+}
+
+// Requires is cert-manager's Certificate kind (extension.Requirer).
+func (CertManager) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{{Group: "cert-manager.io", Resource: "certificates"}}}}
 }
 
 // Needs is what the cluster must run.

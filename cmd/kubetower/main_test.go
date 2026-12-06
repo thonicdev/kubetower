@@ -422,7 +422,7 @@ func TestTheRuntimeInspectorStillAnswersToJvm(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "extras.json"), []byte(`{"on":{"prod":{"jvm":true}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !kextras.New(dir, []string{"prod"}, nil).EnabledOn("prod", "runtime") {
+	if !kextras.New(dir, []string{"prod"}, nil).Enabled("runtime") {
 		t.Error("a state file holding jvm left the Runtime Inspector off")
 	}
 }

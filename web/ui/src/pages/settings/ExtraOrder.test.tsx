@@ -22,7 +22,7 @@ const items: ExtensionInfo[] = [
   row('b', 'beta'),
   row('kubecron', 'KubeCron', {
     enabled: true,
-    settings: [{ key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool' }],
+    settings: [{ key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool', perCluster: false }],
   }),
   row('c', 'Alpha'),
 ];

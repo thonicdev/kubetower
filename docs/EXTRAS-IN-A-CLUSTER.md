@@ -37,9 +37,10 @@ desktop.
    `use` opens the page, and a Role in a namespace decides what the page can
    reach there.
 
-Turning an extra on per cluster needs one replica and its state volume
-(`replicaCount: 1` and persistence): the choice is kept in the state directory.
-With several replicas the switch is withheld and only the values decide.
+In a cluster the chart's values are the switch: an extra is on when `extras`
+names it, for every cluster the console reaches, and Settings › Extra draws
+each switch read-only. Whether a person sees it on a cluster is still that
+cluster's answer: `use`, and what the extra reads being served there.
 
 ---
 
@@ -210,8 +211,9 @@ Nothing is read with the console's rights.
 
 ### What Settings › Extra holds
 
-Per extra, on each cluster: whether it is on, who may turn it on (`use`,
-with the reason when the person may not), and its settings. Two extras have
+Per extra: whether the chart's values turn it on, whether it is unavailable
+on the picked cluster (no `use`, or what it reads not served, with the reason),
+and its settings. Two extras have
 settings: Argo CD's list column, and KubeCron's collector and token Secret.
 Argo CD's token Secret, argocd-server's Service and its certificate name are
 read from the environment only, and are not listed there. No extra has a
@@ -254,9 +256,6 @@ rbac:
   # It reads an instance's password from the Secret its pod is started with.
   readSecrets: true
 
-# Turning the Redis viewer on per cluster keeps the choice in the state
-# directory: one replica, with persistence.
-replicaCount: 1
 ```
 
 `rbac.exec` and `rbac.readSecrets` widen what the console's ServiceAccount may

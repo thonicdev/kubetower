@@ -205,10 +205,15 @@ func (fakeClusters) Extensions(context.Context, string) ([]Extension, *Failure) 
 	// contract with its settings in it rather than as an empty list.
 	return []Extension{{
 		Key: "sample-extra", Label: "Sample", Summary: "A sample extension.", Needs: "nothing",
-		Enabled: true, Settings: []ExtensionSetting{{Key: "list-column", Label: "Show its column",
+		Enabled: true, Pinned: true, Locked: "pinned", Reason: "Pinned by KT_EXTRAS.",
+		Nav:         &Ref{Text: "Sample", Href: "/c/prod/x/sample-extra"},
+		Unavailable: &ExtensionUnavailable{Code: UnavailableNotServed, Reason: "samples.example.com is not served on this cluster."},
+		Settings: []ExtensionSetting{{Key: "list-column", Label: "Show its column",
 			Summary: "Off, the column is not drawn.", Kind: "bool", Value: true, Default: true}, {
 			Key: "collector", Label: "Collector", Summary: "Where it reads from.", Kind: "text",
-			Text: "ops/cron", Placeholder: "found by its label", Env: "KT_SAMPLE_COLLECTOR", Pinned: true}},
+			Text: "ops/cron", Placeholder: "found by its label", Env: "KT_SAMPLE_COLLECTOR", Pinned: true, PerCluster: true}, {
+			Key: "tool", Label: "Tool", Kind: "choice", Text: "auto", PerCluster: true,
+			Options: []ExtensionOption{{Value: "auto", Label: "Auto-detect"}}}},
 	}}, nil
 }
 

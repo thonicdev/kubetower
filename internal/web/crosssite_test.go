@@ -31,7 +31,7 @@ func TestAnExtensionRouteStartedByAnotherSiteIsRefusedBeforeItsHandler(t *testin
 	const here = "prod"
 	server := navFixture(t, here)
 	server.extras = extras.New(t.TempDir(), []string{here}, nil)
-	if err := server.extras.SetOn(here, fixtureKey, true); err != nil {
+	if err := server.extras.Set(fixtureKey, true); err != nil {
 		t.Fatal(err)
 	}
 
