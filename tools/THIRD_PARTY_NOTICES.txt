@@ -1,0 +1,17 @@
+kubetower-tools holds three programs, each under its own licence. Their texts
+are in /licenses.
+
+busybox 1.37.0 - GPL-2.0-only - /licenses/busybox.txt
+  The binary of the docker.io/library/busybox:1.37.0-musl image, statically
+  linked with musl libc (MIT).
+  Corresponding source: https://busybox.net/downloads/busybox-1.37.0.tar.bz2
+  sha256 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
+  The image's build: https://github.com/docker-library/busybox
+
+jattach 2.2 - Apache-2.0 - /licenses/jattach.txt
+  https://github.com/jattach/jattach/releases/tag/v2.2
+
+py-spy 0.4.4 - MIT - /licenses/py-spy.txt
+  https://github.com/benfred/py-spy/releases/tag/v0.4.4
+  Statically linked with the Rust crates its Cargo.lock names at that tag,
+  each under its own licence.

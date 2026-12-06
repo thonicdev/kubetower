@@ -15,6 +15,14 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **The kubetower-tools image is built in the repository.** `tools/Dockerfile`
+  makes the image the Runtime Inspector's tool container runs: busybox
+  (twelve applets), jattach 2.2 and py-spy 0.4.4, static, for amd64 and arm64,
+  each file checked against a sha256, run as 65532, with the three licences
+  and the busybox source offer in `/licenses`. A workflow builds, runs and
+  scans both platforms on each change, and, by hand, pushes by digest, signs
+  with cosign and attests the provenance. The console pins it by digest once
+  it is published.
 - **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
   beside Rows, in the table window and the table page, runs one statement as
   the database's owner, in a read-only transaction with a 5 s timeout,

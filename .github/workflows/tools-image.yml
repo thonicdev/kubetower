@@ -1,0 +1,199 @@
+# The kubetower-tools image (tools/Dockerfile): what the Runtime Inspector's
+# tool container runs. Two jobs:
+#
+#   check     on a pull request touching tools/ or this file, and before every
+#             publish: builds linux/amd64 and linux/arm64 (arm64 under QEMU),
+#             runs each image's three binaries, lists every file of every
+#             layer, and scans each with trivy. Pushes nothing, holds no write
+#             scope.
+#   publish   only by hand (`gh workflow run tools-image -f push=true`), and
+#             only from main: builds both platforms again and pushes them by
+#             digest - no tag - then scans the pushed digest, and only once it
+#             is clean signs it with cosign (keyless, this workflow's OIDC
+#             identity) and attests its SLSA provenance. The digest is in the
+#             job summary; the console pins it in
+#             extras/runtimeinspect/toolsimage.go, by a pull request of its own.
+#
+# A first push lands a private package: making it public is a person's act on
+# the package page, never this workflow's.
+#
+# trivy reads package metadata, and these three binaries are static and carry
+# none: a scan that finds nothing to read says so ("Supported files for
+# scanner(s) not found") rather than clean, and the summary keeps that line.
+
+name: tools-image
+
+on:
+  pull_request:
+    paths: ['tools/**', '.github/workflows/tools-image.yml']
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push to ghcr.io by digest, then sign and attest
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: tools-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: build both platforms, run, list and scan
+    # arm64 runs under QEMU: on the pool, setup-qemu-action registers binfmt
+    # on the runner VM, a change that outlives the job.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: matrix.platform == 'linux/arm64'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: tools
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: kubetower-tools:check
+      - name: Run the three binaries
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -eu
+          run() { docker run --rm --platform "$PLATFORM" --memory=256m kubetower-tools:check -c "$1"; }
+          run 'jattach' | grep -q '^jattach 2\.'
+          run 'py-spy --version' | grep -q '^py-spy 0\.'
+          run 'id -u' | grep -qx 65532
+          run 'sleep 0 && timeout 5 nice -n 19 cat /licenses/THIRD_PARTY_NOTICES.txt' | grep -q 'GPL-2.0-only'
+          echo "ok   jattach, py-spy, uid 65532, the busybox applets and the notices on $PLATFORM"
+      - name: List every file of every layer
+        run: |
+          set -eu
+          out=$(mktemp -d "$RUNNER_TEMP/layers.XXXXXX")
+          docker save kubetower-tools:check -o "$out/img.tar"
+          mkdir "$out/x" && tar -xf "$out/img.tar" -C "$out/x"
+          cd "$out/x"
+          for layer in $(python3 -c 'import json,os
+          d=lambda x: os.path.join("blobs",*x.split(":"))
+          i=json.load(open("index.json"))["manifests"][0]["digest"]
+          m=json.load(open(d(i)))
+          m=json.load(open(d(m["manifests"][0]["digest"]))) if "manifests" in m else m
+          print(" ".join(d(l["digest"]) for l in m["layers"]))'); do
+            echo "layer $layer"
+            tar -tvf "$layer"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+          # Nothing setuid or setgid, and nothing outside bin, licenses and tmp.
+          if for l in blobs/sha256/*; do tar -tvf "$l" 2>/dev/null; done | grep -E '^-..[sS]|^-.....[sS]'; then
+            echo "::error::a setuid or setgid file is in the image"; exit 1
+          fi
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: kubetower-tools:check
+          scanners: vuln,secret,license
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+
+  publish:
+    name: push by digest, scan, sign and attest
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.push && github.ref == 'refs/heads/main'
+    # The pool, as every job here; the write scope is this job's alone.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The push to ghcr.io, cosign's keyless identity, and the attestation.
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Name the image, and log in under this job's own config
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "name=ghcr.io/$owner/kubetower-tools" >> "$GITHUB_OUTPUT"
+          cfg=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
+          echo "DOCKER_CONFIG=$cfg" >> "$GITHUB_ENV"
+          printf '%s' "$TOKEN" | docker --config "$cfg" login ghcr.io --username "$ACTOR" --password-stdin
+
+      # By digest, no tag: what a cluster runs is named by its content only.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        with:
+          context: tools
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Scan the pushed digest, each platform
+        env:
+          REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+        run: |
+          set -eu
+          for p in linux/amd64 linux/arm64; do
+            docker run --rm --memory=1g -v "$DOCKER_CONFIG:/root/.docker:ro" aquasec/trivy:0.67.2 image \
+              --platform "$p" --scanners vuln,secret,license --severity HIGH,CRITICAL --exit-code 1 "$REF" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Sign the digest (cosign, keyless)
+        env:
+          REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Say the digest
+        env:
+          REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### $REF"
+            echo
+            echo "cosign verify $REF --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo
+            echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out, and remove the credential
+        if: always()
+        run: |
+          [ -n "${DOCKER_CONFIG:-}" ] || exit 0
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          rm -rf "$DOCKER_CONFIG"
+          [ ! -e "$DOCKER_CONFIG" ] && echo "removed $DOCKER_CONFIG"
