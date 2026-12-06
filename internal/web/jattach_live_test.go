@@ -29,7 +29,8 @@ import (
 // attach signal is off, asked to confirm once it is on, and sent once
 // confirmed - after which the JVM's log holds no thread dump, the signal
 // having been absorbed by the attach. A third JVM, started with -Xrs, is
-// refused before any signal, setting on and word given, and still answers.
+// dumped on the socket HotSpot opens at its start; with that socket removed it
+// is refused before any signal, setting on and word given, and still answers.
 // Each thread dump says its pause, read from the performance file. Skipped
 // otherwise.
 //
@@ -149,16 +150,30 @@ func TestLiveJattach(t *testing.T) {
 	}
 	t.Logf("%s: log %d bytes, no thread dump", closed, len(logs))
 
-	// -Xrs: SIGQUIT would end it, so it is refused before anything is sent,
-	// setting on and word given; the JVM still answers after.
+	// -Xrs: HotSpot opens the socket at start-up when it reduces its signals,
+	// so the attach takes it and sends nothing. With that socket gone (a
+	// cleaned /tmp), SIGQUIT would end it, so it is refused before anything is
+	// sent, setting on and word given; the JVM still answers after.
 	withTools(xrs)
+	if code, body := post(base(xrs) + "/threads?via=tools"); code != http.StatusOK {
+		t.Fatalf("-Xrs with its start-up socket answered %d %v", code, body)
+	}
+	if out, err := exec.Command("kubectl", "--context", context, "-n", namespace, "exec", xrs, "-c", container, "--",
+		"sh", "-c", "rm /tmp/.java_pid1 && ! [ -e /tmp/.java_pid1 ]").CombinedOutput(); err != nil {
+		t.Fatalf("removing %s's socket: %v %s", xrs, err, out)
+	}
 	if code, body := post(base(xrs) + "/threads?via=tools&signal=confirm"); code != http.StatusUnprocessableEntity || body["code"] != "reduced_signals" {
 		t.Fatalf("-Xrs answered %d %v", code, body)
 	}
 	if code, body := post(base(xrs) + "/perfdata?via=tools"); code != http.StatusOK {
 		t.Fatalf("-Xrs: the JVM no longer answers its performance file: %d %v", code, body)
 	}
-	t.Logf("%s: refused reduced_signals, the JVM still running", xrs)
+	restarts, err := exec.Command("kubectl", "--context", context, "-n", namespace, "get", "pod", xrs,
+		"-o", "jsonpath={.status.containerStatuses[0].restartCount}").CombinedOutput()
+	if err != nil || string(restarts) != "0" {
+		t.Fatalf("%s restarts: %q %v", xrs, restarts, err)
+	}
+	t.Logf("%s: dumped on its start-up socket; without it refused reduced_signals, 0 restarts", xrs)
 	// The socket is open now: the next attach needs no signal.
 	if err := s.extras.SetText(context, runtimeinspect.Key, runtimeinspect.SettingAttachSignal, ""); err != nil {
 		t.Fatal(err)

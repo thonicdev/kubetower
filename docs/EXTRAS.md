@@ -432,7 +432,7 @@ this order:
 | OpenJ9 without it (`-Dcom.ibm.tools.attach.enable=no`, or not started yet) | refused: `attach_disabled`; jattach would take HotSpot's way and signal it |
 | socket open | sent, no signal |
 | maps no JVM (`libjvm.so`, `libj9vm`) | refused: `no_jvm`; nothing is signalled |
-| no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it |
+| no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it. HotSpot opens the socket at start-up under these flags, so this is a JVM whose `/tmp` was cleaned since |
 | no socket, the cluster's **JVM attach signal** off (the default) | refused: `attach_needs_signal` |
 | no socket, the setting on, not confirmed | `409 confirm_signal`; the page offers **Send SIGQUIT** |
 | no socket, the flags or the mappings unreadable (no `grep`) | `409 needs_tools` in the container, `attach_unread` from a tool container |
