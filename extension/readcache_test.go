@@ -92,6 +92,27 @@ func TestAReadIsServedForItsTimeToLive(t *testing.T) {
 	}
 }
 
+// An expired answer goes the next time the cache is looked up, for any key:
+// with room for eight, nothing is evicted, and still alice's expired reading
+// is not kept once bob reads.
+func TestAnExpiredAnswerIsDroppedAtTheNextLookup(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := NewReadCache[string](8, time.Minute, func() time.Time { return now })
+	var reads counter
+	c.Read(as("alice"), "kind", "", reads.read("x"))
+	c.Read(as("alice"), "kind", "ns", reads.read("y"))
+	now = now.Add(30 * time.Second)
+	c.Read(as("bob"), "kind", "", reads.read("z"))
+	if n := c.Len(); n != 3 {
+		t.Fatalf("at 30 s: %d held, want 3", n)
+	}
+	now = now.Add(31 * time.Second)
+	c.Read(as("carol"), "kind", "", reads.read("w"))
+	if n := c.Len(); n != 2 {
+		t.Errorf("at 61 s, after another key's read: %d held, want bob's and carol's", n)
+	}
+}
+
 func TestAFailedReadIsNeverHeld(t *testing.T) {
 	c := NewReadCache[string](8, time.Minute, nil)
 	if _, err := c.Read(as("alice"), "kind", "", func() (string, error) { return "", errors.New("refused") }); err == nil {

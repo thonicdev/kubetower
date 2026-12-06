@@ -128,6 +128,7 @@ func kubeletFill(r *http.Request, h extension.Host, cluster string, claims []Cla
 			src.Message = notAsked
 		default:
 			src.Message = unreadableLine(err)
+			src.failed = !refusedByAPI(err)
 		}
 		return src
 	}
@@ -172,14 +173,27 @@ func kubeletFill(r *http.Request, h extension.Host, cluster string, claims []Cla
 			src.Detail = shortError(usage.FirstErr)
 		}
 	}
+	// A kubelet that did not answer is a failure the next read may not
+	// repeat, unless the proxy refused it, which only a grant changes. With
+	// no error to tell, it counts as a failure: a reading not held is read
+	// again, one held wrongly is drawn wrong for a minute.
+	if src.State != SourceRead {
+		src.failed = !refusedByAPI(usage.FirstErr)
+	}
 	return src
+}
+
+// refusedByAPI says err is the API refusing the read - forbidden, or the
+// console not granted - rather than a kubelet failing to answer.
+func refusedByAPI(err error) bool {
+	return err != nil && (apierrors.IsForbidden(err) || errors.Is(err, extension.ErrConsoleNotGranted))
 }
 
 // unreadableLine tells a refusal - the proxy forbidden, which a grant fixes -
 // from a failure - a kubelet that timed out or a node that is down, which no
 // grant fixes. Two answers, never one.
 func unreadableLine(err error) string {
-	if err != nil && (apierrors.IsForbidden(err) || errors.Is(err, extension.ErrConsoleNotGranted)) {
+	if refusedByAPI(err) {
 		return needsNodeProxy
 	}
 	return kubeletsFailed

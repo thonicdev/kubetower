@@ -54,6 +54,10 @@ func Person(r *http.Request) (key string, ok bool) {
 //     to the request that read it and to those that waited on it, and the
 //     next request reads again.
 //   - At most entries answers are held, the least recently used going first.
+//   - An expired answer is dropped the next time the cache is looked up,
+//     whatever key is asked: an extension whose people stopped asking does not
+//     keep their last readings - a Storage reading carries up to 5000 objects
+//     a kind - until enough others push them out.
 //
 // What it serves is shared by every request that hits it: never changed after
 // the read returns it. Safe for concurrent use; the zero value is not usable.
@@ -115,15 +119,11 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 	key := readKey{cluster: cluster, person: person, scope: scope}
 	for {
 		c.mu.Lock()
+		c.sweep()
 		if el, ok := c.by[key]; ok {
-			e := el.Value.(*readEntry[V])
-			if c.now().Sub(e.at) < c.ttl {
-				c.lru.MoveToFront(el)
-				c.mu.Unlock()
-				return e.value, nil
-			}
-			c.lru.Remove(el)
-			delete(c.by, key)
+			c.lru.MoveToFront(el)
+			c.mu.Unlock()
+			return el.Value.(*readEntry[V]).value, nil
 		}
 		if f, ok := c.flights[key]; ok {
 			c.mu.Unlock()
@@ -183,6 +183,20 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 	c.mu.Unlock()
 	close(f.done)
 	return f.value, f.err
+}
+
+// sweep drops every expired answer. The list is ordered by use, not by age,
+// so it is walked whole: entries is a few dozen. Called with c.mu held.
+func (c *ReadCache[V]) sweep() {
+	now := c.now()
+	for el := c.lru.Front(); el != nil; {
+		next := el.Next()
+		if e := el.Value.(*readEntry[V]); now.Sub(e.at) >= c.ttl {
+			c.lru.Remove(el)
+			delete(c.by, e.key)
+		}
+		el = next
+	}
 }
 
 // Len is how many answers are held.
