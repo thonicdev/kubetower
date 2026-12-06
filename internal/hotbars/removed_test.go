@@ -189,3 +189,32 @@ func TestARevealDuringARemoveLeavesNoVisibleMarkedTile(t *testing.T) {
 	default:
 	}
 }
+
+// RemovedSince tells a mark written after a stamp from one written before it,
+// and answers no for a context with no mark at all.
+func TestRemovedSinceTellsAMarkWrittenDuringAConnect(t *testing.T) {
+	s := New("", nil)
+	all := []string{"a", "b", "c"}
+	if _, err := s.Remove("a", all); err != nil {
+		t.Fatal(err)
+	}
+	stamp := s.Stamp()
+	if s.RemovedSince("a", stamp) {
+		t.Error("a mark written before the stamp reads as written since")
+	}
+	if _, err := s.Remove("b", all); err != nil {
+		t.Fatal(err)
+	}
+	if !s.RemovedSince("b", stamp) {
+		t.Error("a mark written after the stamp reads as older")
+	}
+	if s.RemovedSince("c", stamp) {
+		t.Error("a context never removed reads as removed")
+	}
+	if _, err := s.Reveal("b", all); err != nil {
+		t.Fatal(err)
+	}
+	if s.RemovedSince("b", stamp) {
+		t.Error("a revealed context still reads as removed")
+	}
+}

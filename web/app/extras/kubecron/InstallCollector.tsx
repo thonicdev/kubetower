@@ -184,49 +184,70 @@ function Short({ label, why, tone, data }: { label: string; why: string; tone: s
   );
 }
 
-/** Why a collector is not read, as a short label: read-only, several, not
- *  read or invalid settings. The route's words, and `after`, are its tooltip.
- *  Nothing for `ok` and `absent`, which the history line and the install panel
- *  say. */
+/**
+ * Why a collector is not read, as a short label: invalid settings, read-only,
+ * several (naming each labelled Service) or not read.
+ *
+ * One function for the KubeCron page's line and the Settings tile's headline:
+ * each once had its own chain, and the tile's lacked `several`, so the same
+ * cluster read "several · a/…, b/…" on one screen and "not read" on the other.
+ */
+export function notReadLabel(state: CollectorState): string {
+  if (state.state === 'misconfigured') return 'Collector: invalid settings';
+  if (readOnlyCheck(state)) return 'Collector: read-only cluster';
+  if (state.candidates !== undefined && state.candidates.length > 0) {
+    return `Collector: several · ${state.candidates.join(', ')}`;
+  }
+  return 'Collector: not read';
+}
+
+/** Why a collector is not read, as a short label (`notReadLabel`). The route's
+ *  words, and `after`, are its tooltip. Nothing for `ok` and `absent`, which
+ *  the history line and the install panel say. */
 export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
   if (state.state !== 'unusable' && state.state !== 'misconfigured') return null;
   const lead = state.state === 'misconfigured' ? "KubeTower's KubeCron configuration is invalid" : 'The KubeCron collector could not be read';
   const why = [`${lead}: ${state.detail ?? ''}`, after].filter(Boolean).join('. ');
-  const several = state.candidates !== undefined && state.candidates.length > 0;
-  const label =
-    state.state === 'misconfigured'
-      ? 'Collector: invalid settings'
-      : readOnlyCheck(state)
-        ? 'Collector: read-only cluster'
-        : several
-          ? `Collector: several · ${(state.candidates ?? []).join(', ')}`
-          : 'Collector: not read';
+  const label = notReadLabel(state);
   const data: Record<string, string> = { 'data-collector-line': state.state };
   if (readOnlyCheck(state)) data['data-collector-read-only'] = '';
   return <Short label={label} why={why} tone="text-warn" data={data} />;
 }
 
-/** How the collector was reached, in short tokens: how it was found, the
- *  Service, and the token. */
+/** A value the route sent, or undefined where it sent none or an empty one. */
+export function given(value: string | undefined): string | undefined {
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/**
+ * How the collector was reached, in short tokens: how it was found, the
+ * Service, and the token. Empty where the route said none of them.
+ *
+ * **An empty string is no value**, at every token: a `where` of `""` falls back
+ * to the collector check's value (`??` alone keeps the `""`), and a Secret
+ * whose value is `""` is no token rather than "token " with nothing after it.
+ */
 export function sourceTokens(state: CollectorState): string {
   const step = (name: CollectorCheck['step']) => state.checks?.find((one) => one.step === name);
-  const where = state.where ?? step('collector')?.value;
+  const where = given(state.where) ?? given(step('collector')?.value);
   const secret = step('secret');
-  const token =
-    secret === undefined ? undefined : secret.state === 'skipped' ? 'no token' : secret.value === undefined ? undefined : `token ${secret.value}`;
+  const value = given(secret?.value);
+  const token = secret?.state === 'skipped' ? 'no token' : value === undefined ? undefined : `token ${value}`;
   const via = state.via === 'label' ? 'by label' : state.via === 'configuration' ? 'configured' : undefined;
-  const tokens = [via, where, token].filter((t): t is string => t !== undefined && t !== '');
-  return tokens.length === 0 ? 'source' : tokens.join(' · ');
+  return [via, where, token].filter((t): t is string => t !== undefined).join(' · ');
 }
 
 /** How the collector was reached, when the route says: short tokens on screen,
- *  the route's sentence as their tooltip. */
+ *  the route's sentence as their tooltip. Nothing where there is no token to
+ *  draw: a placeholder word on its own says nothing. */
 export function CollectorSource({ state, className }: { state: CollectorState; className?: string }): ReactNode {
   if (state.source === undefined || state.state === 'absent') return null;
+  const tokens = sourceTokens(state);
+  if (tokens === '') return null;
   const why = sentence(state.source);
   return (
-    <p data-collector-source={state.via} className={className ?? 'text-xs text-muted'} title={why}>
-      {sourceTokens(state)}
+    <p data-collector-source={state.via ?? ''} className={className ?? 'text-xs text-muted'} title={why}>
+      {tokens}
       <span className="sr-only">: {why}</span>
     </p>
   );

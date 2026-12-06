@@ -446,6 +446,10 @@ const (
 	// byWindow is a one-time code minted for a native window: the session
 	// identity.Who.Window marks.
 	byWindow
+	// byPage is a one-time code minted for a window showing one console page
+	// (IssuePageCode). A launch session in every other respect; its cookie is
+	// a session cookie (sessionCookie).
+	byPage
 )
 
 // window is whether the session is a native window's (identity.Who.Window).
@@ -516,6 +520,8 @@ func (a *Auth) mint(issued, now time.Time, sid string, opened openedBy) (string,
 		payload += ":" + windowMark
 	case opened == byLaunch:
 		payload += ":" + launchMark
+	case opened == byPage:
+		payload += ":" + pageMark
 	}
 	return payload + "|" + a.signToken(payload, sid), c
 }
@@ -583,6 +589,8 @@ func (a *Auth) parseToken(token string) (claims, bool) {
 		opened, sid = byWindow, ""
 	case sid == launchMark:
 		opened, sid = byLaunch, ""
+	case sid == pageMark:
+		opened, sid = byPage, ""
 	case sid != "" && !isSessionID(sid):
 		return claims{}, false
 	}
@@ -715,7 +723,7 @@ func (a *Auth) refreshDue(c claims, now time.Time) bool {
 // HttpOnly or relaxed SameSite would silently downgrade a credential that
 // lives for weeks.
 func (a *Auth) sessionCookie(token string, c claims, now time.Time) *http.Cookie {
-	return &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     a.cfg.CookieName,
 		Value:    token,
 		Path:     "/",
@@ -731,6 +739,15 @@ func (a *Auth) sessionCookie(token string, c claims, now time.Time) *http.Cookie
 		// secureCookies.
 		Secure: a.secureCookies(),
 	}
+	// A console page window's session cookie carries no lifetime, so it is a
+	// session cookie: on Windows the page windows' web view profile is a
+	// directory on disk, where a MaxAge would keep the session past the
+	// window's process. The token still carries its deadline and the server
+	// refuses it past that, whatever the browser keeps.
+	if c.opened == byPage {
+		cookie.MaxAge = 0
+	}
+	return cookie
 }
 
 // secureCookies is whether the session's cookies carry Secure: where the
