@@ -10,7 +10,12 @@
 
 ARG BUSYBOX=docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
 
-FROM ${BUSYBOX} AS fetch
+# busybox for the target platform: copied, never run, so no emulation.
+FROM ${BUSYBOX} AS busybox
+
+# Everything that runs, runs on the build platform: buildx then assembles any
+# target platform without emulation.
+FROM --platform=$BUILDPLATFORM ${BUSYBOX} AS fetch
 ARG TARGETARCH
 ADD --checksum=sha256:acd9e17f15749306be843df392063893e97bfecc5260eef73ee98f06e5cfe02f \
     https://github.com/jattach/jattach/releases/download/v2.2/jattach-linux-x64.tgz /dl/jattach-amd64.tgz
@@ -25,13 +30,13 @@ RUN set -eu; \
     mkdir -p /out/bin /out/tmp; \
     tar -xzf "/dl/jattach-$TARGETARCH.tgz" -C /out/bin jattach; \
     unzip -p "/dl/py-spy-$TARGETARCH.whl" py_spy-0.4.4.data/scripts/py-spy > /out/bin/py-spy; \
-    cp /bin/busybox /out/bin/busybox; \
-    chmod 0555 /out/bin/busybox /out/bin/jattach /out/bin/py-spy; \
+    chmod 0555 /out/bin/jattach /out/bin/py-spy; \
     for a in sh cat dd grep id ls nice readlink rm sleep timeout wc; do ln -s busybox "/out/bin/$a"; done; \
     chmod 1777 /out/tmp
 
 FROM scratch
 COPY --from=fetch /out/ /
+COPY --from=busybox --chmod=0555 /bin/busybox /bin/busybox
 COPY licenses/ /licenses/
 COPY THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 ENV PATH=/bin

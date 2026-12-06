@@ -1472,11 +1472,14 @@ func ciImageFileProblems(file string, raw []byte) []string {
 // image job's (run id and attempt, held by ciImageProblems), KT_CI_VALKEY_NAME
 // ci.yml's Go job's (run id, attempt and runner), and REF the image
 // release.yml's image job built and pushed, under a name no other run shares.
+// TOOLS_IMAGE and TOOLS_CONTAINER are tools-image.yml's check job's (run id,
+// attempt and matrix index, in the job's env).
 // A new one is added here, under its job, with its reason.
 var ownNames = map[string]map[string]bool{
-	"ci.yml image":      {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
-	"ci.yml go":         {`"$KT_CI_VALKEY_NAME"`: true},
-	"release.yml image": {`"$REF"`: true},
+	"ci.yml image":          {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
+	"ci.yml go":             {`"$KT_CI_VALKEY_NAME"`: true},
+	"release.yml image":     {`"$REF"`: true},
+	"tools-image.yml check": {`"$TOOLS_IMAGE"`: true, `"$TOOLS_CONTAINER"`: true},
 }
 
 var (

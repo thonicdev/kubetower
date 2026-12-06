@@ -2,10 +2,10 @@
 # tool container runs. Two jobs:
 #
 #   check     on a pull request touching tools/ or this file, and before every
-#             publish: builds linux/amd64 and linux/arm64 (arm64 under QEMU),
-#             runs each image's three binaries, lists every file of every
-#             layer, and scans each with trivy. Pushes nothing, holds no write
-#             scope.
+#             publish: builds linux/amd64 and linux/arm64, runs amd64's three
+#             binaries, reads every binary's ELF machine on both, lists every
+#             file of every layer, and scans each with trivy. Pushes nothing,
+#             holds no write scope.
 #   publish   only by hand (`gh workflow run tools-image -f push=true`), and
 #             only from main: builds both platforms again and pushes them by
 #             digest - no tag - then scans the pushed digest, and only once it
@@ -13,6 +13,12 @@
 #             identity) and attests its SLSA provenance. The digest is in the
 #             job summary; the console pins it in
 #             extras/runtimeinspect/toolsimage.go, by a pull request of its own.
+#
+# No emulation, on any job: every RUN of tools/Dockerfile runs on the build
+# platform, and the target's binaries are only copied, so buildx assembles
+# arm64 without QEMU and leaves no binfmt handler on the runner. The check
+# job compares the runner's binfmt handlers before and after, and fails on
+# any it added.
 #
 # A first push lands a private package: making it public is a person's act on
 # the package page, never this workflow's.
@@ -42,12 +48,15 @@ concurrency:
 jobs:
   check:
     name: build both platforms, run, list and scan
-    # arm64 runs under QEMU: on the pool, setup-qemu-action registers binfmt
-    # on the runner VM, a change that outlives the job.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
+    # The pool's runners share one docker daemon: the image and the container
+    # are this run's, attempt's and platform's own.
+    env:
+      TOOLS_IMAGE: kubetower-tools:check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+      TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,10 +65,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: matrix.platform == 'linux/arm64'
-        with:
-          platforms: arm64
+      - name: Note the runner's binfmt handlers
+        run: |
+          set -eu
+          ls /proc/sys/fs/binfmt_misc 2>/dev/null | sort > "$RUNNER_TEMP/binfmt.before" || true
+          echo "binfmt handlers: $(tr '\n' ' ' < "$RUNNER_TEMP/binfmt.before")" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -67,23 +77,39 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: false
           load: true
-          tags: kubetower-tools:check
+          tags: ${{ env.TOOLS_IMAGE }}
       - name: Run the three binaries
+        if: matrix.platform == 'linux/amd64'
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -eu
-          run() { docker run --rm --platform "$PLATFORM" --memory=256m kubetower-tools:check -c "$1"; }
+          run() { docker run --rm --pull never --platform "$PLATFORM" --memory=256m "$TOOLS_IMAGE" -c "$1"; }
           run 'jattach' | grep -q '^jattach 2\.'
           run 'py-spy --version' | grep -q '^py-spy 0\.'
           run 'id -u' | grep -qx 65532
           run 'sleep 0 && timeout 5 nice -n 19 cat /licenses/THIRD_PARTY_NOTICES.txt' | grep -q 'GPL-2.0-only'
           echo "ok   jattach, py-spy, uid 65532, the busybox applets and the notices on $PLATFORM"
+      - name: Read each binary's ELF machine, and its sha256
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -eu
+          case "$PLATFORM" in linux/amd64) want=62;; linux/arm64) want=183;; esac
+          fs=$(mktemp -d "$RUNNER_TEMP/fs.XXXXXX")
+          docker create --pull never --name "$TOOLS_CONTAINER" --platform "$PLATFORM" "$TOOLS_IMAGE" >/dev/null
+          docker export "$TOOLS_CONTAINER" | tar -xf - -C "$fs" bin
+          docker rm "$TOOLS_CONTAINER" >/dev/null
+          for b in busybox jattach py-spy; do
+            got=$(python3 -c 'import sys,struct;h=open(sys.argv[1],"rb").read(20);assert h[:4]==b"\x7fELF";print(struct.unpack("<H",h[18:20])[0])' "$fs/bin/$b")
+            [ "$got" = "$want" ] || { echo "::error::$b is ELF machine $got, not $want, on $PLATFORM"; exit 1; }
+            echo "ok   $PLATFORM $b machine $got sha256 $(sha256sum "$fs/bin/$b" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: List every file of every layer
         run: |
           set -eu
           out=$(mktemp -d "$RUNNER_TEMP/layers.XXXXXX")
-          docker save kubetower-tools:check -o "$out/img.tar"
+          docker save "$TOOLS_IMAGE" -o "$out/img.tar"
           mkdir "$out/x" && tar -xf "$out/img.tar" -C "$out/x"
           cd "$out/x"
           for layer in $(python3 -c 'import json,os
@@ -103,11 +129,25 @@ jobs:
         env:
           TRIVY_IMAGE_SRC: docker
         with:
-          image-ref: kubetower-tools:check
+          image-ref: ${{ env.TOOLS_IMAGE }}
           scanners: vuln,secret,license
           severity: HIGH,CRITICAL
           exit-code: '1'
           ignore-unfixed: false
+      - name: Remove this job's image and container
+        if: always()
+        run: |
+          docker rm -f "$TOOLS_CONTAINER" >/dev/null 2>&1 || true
+          docker rmi "$TOOLS_IMAGE" >/dev/null 2>&1 || true
+          echo "removed $TOOLS_IMAGE"
+      - name: No binfmt handler added
+        if: always()
+        run: |
+          set -eu
+          ls /proc/sys/fs/binfmt_misc 2>/dev/null | sort > "$RUNNER_TEMP/binfmt.after" || true
+          added=$(comm -13 "$RUNNER_TEMP/binfmt.before" "$RUNNER_TEMP/binfmt.after")
+          [ -z "$added" ] || { echo "::error::binfmt handlers added: $added"; exit 1; }
+          echo "ok   no binfmt handler added"
 
   publish:
     name: push by digest, scan, sign and attest
@@ -126,9 +166,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
