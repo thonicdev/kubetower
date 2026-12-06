@@ -20,8 +20,8 @@ import (
 	"github.com/thonicdev/kubetower/internal/identity"
 )
 
-// Under the server profile an extra that is on for a cluster is reached, and
-// drawn in the menu, only by a person holding the verb `use` on
+// Under the server profile an extra the values turn on is reached on a
+// cluster, and drawn in its menu, only by a person holding the verb `use` on
 // `extras.kubetower.dev/<key>`: the route is the enforcement, the menu the
 // courtesy, and both ask the same question.
 
@@ -32,17 +32,12 @@ func extraRoutes(key string) map[string]string {
 	return map[string]string{"the page": base + "/", "the panel": base + "/panel", "the socket": base + "/socket"}
 }
 
-// turnedOn is a server-profile console on `prod` with keys named in the values
-// and turned on there, the gate granting `use` on granted to alice alone, and
+// turnedOn is a server-profile console on `prod` with keys named in the values,
+// which turns them on for every cluster, the gate granting `use` on granted to alice alone, and
 // the extension routes mounted.
 func turnedOn(t *testing.T, keys []string, granted ...string) (*Server, *http.ServeMux, *accesstest.Reviews) {
 	t.Helper()
 	s, _, reviews := useServer(t, strings.Join(keys, ","), t.TempDir(), granted...)
-	for _, key := range keys {
-		if err := s.extras.SetOn("prod", key, true); err != nil {
-			t.Fatalf("turning %s on: %v", key, err)
-		}
-	}
 	mux := http.NewServeMux()
 	s.mountExtensions(mux)
 	return s, mux, reviews
@@ -128,9 +123,9 @@ func TestUnderTheServerProfileUseIsReviewedPerExtra(t *testing.T) {
 
 // **A rename takes the page from nobody**: alice holds `use` only on the key
 // the extra was published under, as a ClusterRole written before the rename
-// does. She reaches every route, sees it in the menu, may turn it off, and the
-// write is recorded under the grant that allowed it. frank, holding neither, is
-// refused and told the key to grant from now on.
+// does. She reaches every route, sees it in the menu, and her listing row says
+// it is available to her. frank, holding neither, is refused and told the key
+// to grant from now on.
 func TestUnderTheServerProfileUseOnTheKeyAnExtraWasPublishedUnderStillGrantsIt(t *testing.T) {
 	s, mux, _ := turnedOn(t, []string{fixtureKey}, fixtureLegacyKey)
 
@@ -147,13 +142,9 @@ func TestUnderTheServerProfileUseOnTheKeyAnExtraWasPublishedUnderStillGrantsIt(t
 		t.Errorf("frank holds no use and the page answered %d %q, want 403 naming %s", rec.Code,
 			firstLine(rec.Body.String()), fixtureKey)
 	}
-	if row := listed(t, s, alice)[fixtureKey]; !row.Writable || row.Locked != "" {
-		t.Errorf("alice holds use on %s and may not turn %s off: %+v", fixtureLegacyKey, fixtureKey, row)
+	if row := listed(t, s, alice)[fixtureKey]; row.Unavailable != nil {
+		t.Errorf("alice holds use on %s and %s is listed unavailable to her: %+v", fixtureLegacyKey, fixtureKey, row.Unavailable)
 	}
-	if err := (apiClusters{s}).SetExtension(as(alice), "prod", fixtureKey, false); err != nil {
-		t.Errorf("alice holds use on %s and may not turn %s off: %v", fixtureLegacyKey, fixtureKey, err)
-	}
-
 }
 
 // extraGroup is the Extra heading of the menu drawn for who on `prod`, and
@@ -266,7 +257,7 @@ func TestAnExtraRouteUnderAnUnknownClusterNeverReachesTheHandler(t *testing.T) {
 	t.Setenv(extras.EnvExtras, "")
 	desktop := serverFor(t, false)
 	desktop.extras = extras.New(t.TempDir(), []string{"prod"}, nil)
-	if err := desktop.extras.SetOn("prod", fixtureKey, true); err != nil {
+	if err := desktop.extras.Set(fixtureKey, true); err != nil {
 		t.Fatal(err)
 	}
 	onDesktop := http.NewServeMux()
@@ -288,10 +279,11 @@ func TestAnExtraRouteUnderAnUnknownClusterNeverReachesTheHandler(t *testing.T) {
 	}
 }
 
-// **An extra that is off is never reviewed for use**: it stays the 404 it is,
-// for a person holding `use` or not, and the menu has nothing to review.
+// **An extra that is off is never reviewed for use** at its route or in the
+// menu: the values do not name it, it stays the 404 it is, for a person
+// holding `use` or not.
 func TestUnderTheServerProfileAnExtraThatIsOffIsNotReviewedForUse(t *testing.T) {
-	s, _, reviews := useServer(t, fixtureKey, t.TempDir(), fixtureKey)
+	s, _, reviews := useServer(t, fixtureOtherKey, t.TempDir(), fixtureKey)
 	mux := http.NewServeMux()
 	s.mountExtensions(mux)
 
@@ -303,8 +295,10 @@ func TestUnderTheServerProfileAnExtraThatIsOffIsNotReviewedForUse(t *testing.T) 
 			t.Errorf("the menu draws an extra that is off for %s", who.Name)
 		}
 	}
-	if n := useQuestions(reviews); n != 0 {
-		t.Errorf("%d use reviews asked about an extra that is off", n)
+	for _, q := range reviews.Asked() {
+		if q.Attributes.Group == UseGroup && q.Attributes.Resource == fixtureKey {
+			t.Errorf("use reviewed about an extra that is off: %+v", q.Attributes)
+		}
 	}
 }
 
@@ -317,7 +311,7 @@ func TestOnTheDesktopAnExtraThatIsOnIsNotReviewedForUse(t *testing.T) {
 	reviews := &accesstest.Reviews{Answer: func(accesstest.Question) (bool, error) { return false, nil }}
 	s.gate = reviews.Gate()
 	s.extras = extras.New(t.TempDir(), []string{"prod"}, nil)
-	if err := s.extras.SetOn("prod", fixtureKey, true); err != nil {
+	if err := s.extras.Set(fixtureKey, true); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -359,7 +353,7 @@ func assertUnknownClusterProblem(t *testing.T, rec *httptest.ResponseRecorder, n
 }
 
 // **The use review refuses a cluster nobody can name in the same shape**:
-// refuseExtraUnused is asked after refuseExtraOff, which answers the case
+// refuseExtraUnavailable is asked after refuseExtraOff, which answers the case
 // first, and it answers it itself so the review is never skipped.
 func TestTheUseReviewAnswersAnUnknownClusterAsTheAPIDoes(t *testing.T) {
 	s, _, reviews := turnedOn(t, []string{fixtureKey}, fixtureKey)
@@ -367,8 +361,8 @@ func TestTheUseReviewAnswersAnUnknownClusterAsTheAPIDoes(t *testing.T) {
 	request.SetPathValue("cluster", "nosuch")
 	request = request.WithContext(identity.With(request.Context(), alice))
 	rec := httptest.NewRecorder()
-	if !s.refuseExtraUnused(rec, request, fixtureKey) {
-		t.Fatal("refuseExtraUnused let an unknown cluster through")
+	if !s.refuseExtraUnavailable(rec, request, fixtureKey) {
+		t.Fatal("refuseExtraUnavailable let an unknown cluster through")
 	}
 	assertUnknownClusterProblem(t, rec, "nosuch")
 	if n := useQuestions(reviews); n != 0 {
@@ -398,7 +392,7 @@ func TestAnAddressUnderTheKeyAnExtraWasPublishedUnderIsRedirected(t *testing.T) 
 // alice's `use` on the new key is denied and the one on the key the extra was
 // published under could not be reviewed. Whether she may use it is unknown,
 // so the page answers 503, never 403 and never the page, the menu leaves it
-// out, and her switch is refused as unreviewable.
+// out, and her listing row says unavailable as unreviewable.
 func TestAnUnreviewableOldKeyAnswers503AndGrantsNothing(t *testing.T) {
 	s, mux, reviews := turnedOn(t, []string{fixtureKey})
 	reviews.Answer = func(q accesstest.Question) (bool, error) {
@@ -419,14 +413,14 @@ func TestAnUnreviewableOldKeyAnswers503AndGrantsNothing(t *testing.T) {
 	if menuHas(t, s, alice, fixtureKey) {
 		t.Error("the menu draws an extra whose old key could not be reviewed")
 	}
-	if err := (apiClusters{s}).SetExtension(as(alice), "prod", fixtureKey, false); !errors.Is(err, api.ErrUnreviewable) {
-		t.Errorf("turning it off: %v, want ErrUnreviewable (503)", err)
+	if why := listed(t, s, alice)[fixtureKey].Unavailable; why == nil || why.Code != api.UnavailableUnreviewable {
+		t.Errorf("the listing row says %+v, want unavailable as unreviewable", why)
 	}
 }
 
-// **A write is reviewed once** (#157): turning an extra off asks the `use`
-// question once, and the old key's only when the new one is denied.
-func TestAnExtensionSwitchIsReviewedOnce(t *testing.T) {
+// **A request is reviewed once** (#157): reaching an extra's page asks the
+// `use` question once, and the old key's only when the new one is denied.
+func TestAnExtraRouteIsReviewedOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		granted string
@@ -436,7 +430,7 @@ func TestAnExtensionSwitchIsReviewedOnce(t *testing.T) {
 		{"granted on the key it was published under", fixtureLegacyKey, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _, reviews := turnedOn(t, []string{fixtureKey}, tc.granted)
+			s, mux, reviews := turnedOn(t, []string{fixtureKey}, tc.granted)
 			// A clock past the TTL at every read: no answer is held, so a
 			// second review would reach the authorizer and be counted.
 			var clock atomic.Int64
@@ -444,11 +438,11 @@ func TestAnExtensionSwitchIsReviewedOnce(t *testing.T) {
 			s.gate = access.New(access.Options{Reviews: reviews.For, InCluster: true, Audit: audit.New(&lockedBuffer{}),
 				Now: func() time.Time { return time.Unix(0, clock.Add(int64(2*access.TTL))) }})
 			before := useQuestions(reviews)
-			if err := (apiClusters{s}).SetExtension(as(alice), "prod", fixtureKey, false); err != nil {
-				t.Fatal(err)
+			if rec := reach(mux, alice, extraRoutes(fixtureKey)["the page"]); rec.Code != http.StatusOK {
+				t.Fatalf("the page answered %d %q", rec.Code, firstLine(rec.Body.String()))
 			}
 			if got := useQuestions(reviews) - before; got != tc.want {
-				t.Errorf("%d use questions for one switch, want %d", got, tc.want)
+				t.Errorf("%d use questions for one request, want %d", got, tc.want)
 			}
 		})
 	}

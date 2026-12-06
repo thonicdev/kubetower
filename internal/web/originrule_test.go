@@ -28,7 +28,7 @@ func TestEveryGuardAnswersAnOriginAlike(t *testing.T) {
 	server := navFixture(t, here)
 	server.claude = execReached{}
 	server.extras = extras.New(t.TempDir(), []string{here}, nil)
-	if err := server.extras.SetOn(here, fixtureKey, true); err != nil {
+	if err := server.extras.Set(fixtureKey, true); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

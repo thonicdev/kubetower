@@ -2,7 +2,14 @@ import type { ExtensionInfo } from '../ui/src/api';
 
 /** The Settings > Extra tab's listing, as the console answers it for one
  *  cluster: every extra the build carries, labels as the Go side spells them. */
-const row = (key: string, label: string, summary: string, enabled: boolean, settings: ExtensionInfo['settings'] = []): ExtensionInfo => ({
+const row = (
+  key: string,
+  label: string,
+  summary: string,
+  enabled: boolean,
+  settings: ExtensionInfo['settings'] = [],
+  over: Partial<ExtensionInfo> = {},
+): ExtensionInfo => ({
   key,
   label,
   summary,
@@ -10,23 +17,26 @@ const row = (key: string, label: string, summary: string, enabled: boolean, sett
   pinned: false,
   writable: true,
   settings,
+  ...over,
 });
 
+/** A line of text, kept on the picked cluster. */
 const text = (key: string, label: string, placeholder: string): ExtensionInfo['settings'][number] => ({
   key,
   label,
   value: false,
   default: false,
   kind: 'text',
+  perCluster: true,
   placeholder,
 });
 
 /** Deliberately out of order: the tab sorts by label itself. */
 export const SETTINGS_EXTRA_ITEMS: readonly ExtensionInfo[] = [
   row('argocd', 'Delivery Center', 'Argo CD applications and their drift', true, [
-    { key: 'list-column', label: 'Show the Argo CD column in the lists', value: false, default: false },
+    { key: 'list-column', label: 'Show the Argo CD column in the lists', value: false, default: false, kind: 'bool', perCluster: false },
     {
-      key: 'tool', label: 'Tool', kind: 'choice', value: false, default: false, placeholder: 'Auto-detect', text: 'auto',
+      key: 'tool', label: 'Tool', kind: 'choice', perCluster: true, value: false, default: false, placeholder: 'Auto-detect', text: 'auto',
       options: [
         { value: 'auto', label: 'Auto-detect' },
         { value: 'argocd', label: 'Argo CD' },
@@ -47,7 +57,9 @@ export const SETTINGS_EXTRA_ITEMS: readonly ExtensionInfo[] = [
   row('netinspect', 'Network Inspector', 'What NetworkPolicies allow', false),
   row('pending', 'Pod Debugging', 'Why a pod waits', true),
   row('cnpg', 'Postgres (CNPG)', 'CloudNativePG clusters', false),
-  row('certmanager', 'Cert Manager', 'Certificates and their expiry', true),
+  row('certmanager', 'Cert Manager', 'Certificates and their expiry', true, [], {
+    unavailable: { code: 'not_served', reason: 'certificates.cert-manager.io is not served on this cluster.' },
+  }),
   row('security', 'Security Center', 'Vulnerabilities from trivy-operator', false),
 ];
 

@@ -149,7 +149,7 @@ describe("the settings window of the extra's tile", () => {
       writable: true,
       settings: [
         {
-          key: 'tool', label: 'Tool', kind: 'choice', value: false, default: false, placeholder: 'Auto-detect',
+          key: 'tool', label: 'Tool', kind: 'choice', perCluster: false, value: false, default: false, placeholder: 'Auto-detect',
           options: [
             { value: 'auto', label: 'Auto-detect' },
             { value: 'argocd', label: 'Argo CD' },
@@ -157,7 +157,7 @@ describe("the settings window of the extra's tile", () => {
             { value: 'both', label: 'Both' },
           ],
         },
-        { key: 'argocd-url', label: 'Argo CD URL', kind: 'text', value: false, default: false, placeholder: 'https://argocd.example.com' },
+        { key: 'argocd-url', label: 'Argo CD URL', kind: 'text', perCluster: false, value: false, default: false, placeholder: 'https://argocd.example.com' },
       ],
     };
     vi.stubGlobal('fetch', (_input: RequestInfo | URL, init?: RequestInit) => {

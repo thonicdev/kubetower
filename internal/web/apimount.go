@@ -936,16 +936,21 @@ func refsOf(links []navLink) []api.Ref {
 	return out
 }
 
-// Extensions is every extension the build carries, each with its state on this
-// cluster and whether the person asking may change it: Settings > Extra lists
-// every one, with a button where `writable` says so and the reason where it
-// does not.
+// Extensions is every extension the build carries, each with its one switch,
+// whether the person asking may change it, whether it can run on this cluster,
+// and its settings as they stand there: Settings > Extra lists every one, with
+// a button where `writable` says so and the reason where it does not.
 func (c apiClusters) Extensions(ctx context.Context, name string) ([]api.Extension, *api.Failure) {
 	if c.s.extras == nil {
 		return nil, api.Absent("this build carries no extensions")
 	}
 	states := c.s.extras.State(name)
-	locks := c.s.extensionLocks(ctx, name, states)
+	locks := c.s.extensionLocks(states)
+	keys := make([]string, len(states))
+	for i, state := range states {
+		keys[i] = state.Key
+	}
+	why := c.s.availability(ctx, name, keys)
 	out := make([]api.Extension, 0, len(states))
 	for i, state := range states {
 		settings := make([]api.ExtensionSetting, 0, len(state.Settings))
@@ -953,6 +958,7 @@ func (c apiClusters) Extensions(ctx context.Context, name string) ([]api.Extensi
 			setting := api.ExtensionSetting{
 				Key: one.Key, Label: one.Label, Summary: one.Summary, Kind: "bool",
 				Value: state.Values[i], Default: one.Default, Pinned: state.SettingsPinned[i],
+				PerCluster: one.PerCluster,
 			}
 			if one.Text {
 				setting.Kind, setting.Text, setting.Placeholder, setting.Env = "text", state.Texts[i], one.Placeholder, one.Env
@@ -969,11 +975,15 @@ func (c apiClusters) Extensions(ctx context.Context, name string) ([]api.Extensi
 			}
 			settings = append(settings, setting)
 		}
-		out = append(out, api.Extension{
+		row := api.Extension{
 			Key: state.Key, Label: state.Label, Summary: state.Summary, Needs: state.Needs,
 			Enabled: state.On, Pinned: state.Pinned, Settings: settings,
 			Writable: locks[i].locked == "", Locked: locks[i].locked, Reason: locks[i].reason,
-		})
+		}
+		if why[i].code != "" {
+			row.Unavailable = &api.ExtensionUnavailable{Code: why[i].code, Reason: why[i].reason}
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }
@@ -989,16 +999,15 @@ func (c apiClusters) Extensions(ctx context.Context, name string) ([]api.Extensi
 // as a suggestion or as the list's failure: one extension unable to look is not
 // a fact about the others.
 //
-// **Only what the person could turn on**: an extension that is off, that
-// nothing pins, that the chart's values allow, and - under the server profile -
-// on which the person holds `use`. The same answer the listing's `writable`
-// gives, from the same function.
+// **Only what the person could turn on**: an extension that is off and that
+// nothing pins. The same answer the listing's `writable` gives, from the same
+// function.
 func (c apiClusters) ExtensionSuggestions(r *http.Request, name string) ([]api.ExtensionSuggestion, *api.Failure) {
 	if c.s.extras == nil {
 		return nil, api.Absent("this build carries no extensions")
 	}
 	states := c.s.extras.State(name)
-	locks := c.s.extensionLocks(r.Context(), name, states)
+	locks := c.s.extensionLocks(states)
 	off := map[string]bool{}
 	for i, state := range states {
 		off[state.Key] = !state.On && locks[i].locked == ""
@@ -1028,37 +1037,30 @@ func (c apiClusters) ExtensionSuggestions(r *http.Request, name string) ([]api.E
 	return out, nil
 }
 
-// SetExtension ticks one extra on one cluster.
+// SetExtension turns one extension on or off, for every cluster. The cluster
+// the write arrives under is resolved by the route and names nothing more.
 //
 // A key this build does not carry is a 404, which is what the contract
 // declares: the route's pattern has already checked that the key is well
-// formed, so it is not a malformed request - it names nothing here.
-//
-// **Under the server profile it is reviewed and recorded**: `use` on the
-// extension, for the person ctx carries, at the one choke point - a denial is a
-// 403 and the store is not touched - and the audit record says who turned which
-// extension on or off on which cluster (useOrRefuse).
-func (c apiClusters) SetExtension(ctx context.Context, name, key string, enabled bool) error {
+// formed, so it is not a malformed request - it names nothing here. Under the
+// server profile every switch is the chart's values', and the store refuses.
+func (c apiClusters) SetExtension(_ context.Context, _, key string, enabled bool) error {
 	if c.s.extras == nil {
 		return fmt.Errorf("%w: this build carries no extensions", api.ErrNotFound)
 	}
-	// The record says what it was too: a write that changes nothing reads as
-	// one. Read under the lock the write is made under, or two switches at once
-	// both read the same `was` and one record names a value its write did not
-	// replace.
-	c.s.extrasWrites.Lock()
-	defer c.s.extrasWrites.Unlock()
-	was := c.s.extras.EnabledOn(name, extras.Canonical(key))
-	err := c.s.useOrRefuse(ctx, name, key, fmt.Sprintf("enabled=%t, was %t", enabled, was), func() error {
-		return c.s.extras.SetOn(name, key, enabled)
-	})
+	err := c.s.extras.Set(extras.Canonical(key), enabled)
+	if errors.Is(err, extras.ErrPinned) && c.s.inCluster {
+		// The chart's values are the switch: the profile offers no other.
+		return fmt.Errorf("%w: %s", api.ErrNotInProfile, firstLine(err.Error()))
+	}
 	return extensionWriteAnswer(err)
 }
 
 // extensionWriteAnswer is what SetExtension and SetExtensionSetting answer for
 // the store's error, or the review's: a key or a setting this build does not
-// carry is a 404, an extension the chart's values do not name a 403
-// (not_available_in_this_profile), a `use` the review refused a 403 and one it
+// carry is a 404; an extension the chart's values do not name, any switch
+// under the server profile and a setting kept for every cluster there a 403
+// (not_available_in_this_profile); a `use` the review refused a 403 and one it
 // could not make a 503.
 func extensionWriteAnswer(err error) error {
 	var refused *access.Refused
@@ -1067,7 +1069,7 @@ func extensionWriteAnswer(err error) error {
 		return nil
 	case errors.Is(err, extras.ErrUnknown), errors.Is(err, extras.ErrUnknownSetting):
 		return fmt.Errorf("%w: %s", api.ErrNotFound, firstLine(err.Error()))
-	case errors.Is(err, extras.ErrNotInValues):
+	case errors.Is(err, extras.ErrNotInValues), errors.Is(err, extras.ErrSharedInCluster):
 		return fmt.Errorf("%w: %s", api.ErrNotInProfile, firstLine(err.Error()))
 	case errors.Is(err, access.ErrUnreviewable):
 		return fmt.Errorf("%w: %s", api.ErrUnreviewable, firstLine(err.Error()))
@@ -1090,6 +1092,11 @@ func (c apiClusters) SetExtensionSetting(ctx context.Context, name, key, setting
 	// Under the switch's lock, for the switch's reason.
 	c.s.extrasWrites.Lock()
 	defer c.s.extrasWrites.Unlock()
+	// Refused for where it is kept before it is reviewed: a write that cannot
+	// happen asks nobody and records nothing.
+	if err := c.s.extras.CheckScope(name, extras.Canonical(key), setting); err != nil {
+		return extensionWriteAnswer(err)
+	}
 	was := c.s.extras.Setting(name, extras.Canonical(key), setting)
 	err := c.s.useOrRefuse(ctx, name, key, fmt.Sprintf("setting %s=%t, was %t", setting, value, was), func() error {
 		return c.s.extras.SetSetting(name, key, setting, value)

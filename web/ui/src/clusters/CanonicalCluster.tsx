@@ -8,6 +8,7 @@ import { FORWARDS } from '../router/pages';
 import { expired, useClusterVerdict } from '../shell/downCluster';
 import { Pending } from '../state/StateNotice';
 import { canonicalClusterAddress, clusterAddressMayMove, clusterPath } from './clusterPath';
+import { ExtensionGate } from './ExtensionGate';
 
 /**
  * The `/c/:cluster` layout. It moves an address naming the cluster in an old
@@ -177,7 +178,7 @@ function ReachableOnly({ cluster, pathname }: { cluster: string; pathname: strin
     mutate({ address: pathname, visit: visit.current });
   }, [stale, pathname, mutate]);
 
-  if (!deciding) return <Outlet />;
+  if (!deciding) return <ExtensionGate cluster={cluster} />;
   if (stale && probed !== pathname) return <Pending what="this cluster" />;
   return <Navigate to={clusterPath(cluster)} replace />;
 }

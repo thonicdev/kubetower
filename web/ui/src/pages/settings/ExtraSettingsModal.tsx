@@ -9,6 +9,7 @@ import {
   type ExtensionInfo,
 } from '../../api';
 import { Dialog } from '../../components/Dialog';
+import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
 import { focusRing, focusRingTight } from '../../focus';
@@ -128,55 +129,12 @@ export function ExtraSettingsModal({
   const hint = (setting: SettingInfo): { title?: string } => (setting.summary === undefined ? {} : { title: setting.summary });
   const field = `rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg disabled:opacity-50 ${focusRing}`;
 
-  return (
-    <Dialog title={item.label} onClose={onClose} layer={KeyLayer.Dialog} size="sheet" showClose={false}>
-      <form
-        className="flex flex-col gap-3"
-        data-extra-modal={item.key}
-        aria-label={`${item.label} settings`}
-        onKeyDown={keepTabInside}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!saving) void save();
-        }}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <ExtraGlyph name={own?.icon} on={enabled} size="title" />
-          {writable || shownDisabled ? (
-            <ExtraSwitch
-              on={enabled}
-              label={`${item.label}, cluster ${cluster}`}
-              disabled={!writable}
-              pending={saving}
-              onToggle={() => setEnabled((was) => !was)}
-              describedBy={reason === undefined ? undefined : reasonId}
-              focusFirst
-            />
-          ) : null}
-          {writable || shownDisabled ? (
-            <span className={`text-xs font-medium ${enabled ? 'text-ok' : 'text-muted'}`} data-extra-draft={enabled ? 'on' : 'off'}>
-              {enabled ? 'On' : 'Off'}
-            </span>
-          ) : (
-            <StateBadge on={item.enabled} cluster={cluster} />
-          )}
-          {item.pinned ? <Pill neutral="muted">pinned</Pill> : null}
-          {absent === undefined ? null : (
-            <span data-extra-absent-state="">
-              <Pill neutral="muted">{absent}</Pill>
-            </span>
-          )}
-        </div>
-        <AboutBadges names={badgesOf(own)} />
-        {reason === undefined ? null : (
-          <p id={reasonId} className="text-xs text-muted" data-extra-reason={item.locked ?? ''}>
-            {reason}
-          </p>
-        )}
-
-        {texts.length === 0 ? null : (
-          <div className="flex flex-col gap-2" data-extra-texts="">
-            {texts.map((one) =>
+  /** The lines of text, then the checkboxes, of one scope. */
+  const settingsBlock = (scopeTexts: readonly SettingInfo[], scopeBools: readonly SettingInfo[]): ReactNode => (
+    <>
+      {scopeTexts.length === 0 ? null : (
+        <div className="flex flex-col gap-2" data-extra-texts="">
+          {scopeTexts.map((one) =>
               one.pinned === true ? (
                 <div key={one.key} className="flex items-baseline gap-2 text-xs" data-extra-setting={one.key} {...hint(one)}>
                   <span className="text-muted">{one.label}</span>
@@ -217,14 +175,13 @@ export function ExtraSettingsModal({
                   )}
                 </label>
               ),
-            )}
-          </div>
-        )}
-
-        {bools.length === 0 ? null : (
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="sr-only">{item.label} settings</legend>
-            {bools.map((one) =>
+          )}
+        </div>
+      )}
+      {scopeBools.length === 0 ? null : (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="sr-only">{item.label} settings</legend>
+          {scopeBools.map((one) =>
               one.pinned === true ? (
                 <PinnedSetting key={one.key} setting={one} />
               ) : (
@@ -239,9 +196,68 @@ export function ExtraSettingsModal({
                   <span className="min-w-0">{one.label}</span>
                 </label>
               ),
-            )}
-          </fieldset>
+          )}
+        </fieldset>
+      )}
+    </>
+  );
+
+  return (
+    <Dialog title={item.label} onClose={onClose} layer={KeyLayer.Dialog} size="sheet" showClose={false}>
+      <form
+        className="flex flex-col gap-3"
+        data-extra-modal={item.key}
+        aria-label={`${item.label} settings`}
+        onKeyDown={keepTabInside}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void save();
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <ExtraGlyph name={own?.icon} on={enabled} size="title" />
+          {writable || shownDisabled ? (
+            <ExtraSwitch
+              on={enabled}
+              label={item.label}
+              disabled={!writable}
+              pending={saving}
+              onToggle={() => setEnabled((was) => !was)}
+              describedBy={reason === undefined ? undefined : reasonId}
+              focusFirst
+            />
+          ) : null}
+          {writable || shownDisabled ? (
+            <span className={`text-xs font-medium ${enabled ? 'text-ok' : 'text-muted'}`} data-extra-draft={enabled ? 'on' : 'off'}>
+              {enabled ? 'On' : 'Off'}
+            </span>
+          ) : (
+            <StateBadge on={item.enabled} />
+          )}
+          {item.pinned ? <Pill neutral="muted">pinned</Pill> : null}
+          {absent === undefined ? null : (
+            <span data-extra-absent-state="">
+              <Pill neutral="muted">{absent}</Pill>
+            </span>
+          )}
+        </div>
+        <AboutBadges names={badgesOf(own)} />
+        {reason === undefined ? null : (
+          <p id={reasonId} className="text-xs text-muted" data-extra-reason={item.locked ?? ''}>
+            {reason}
+          </p>
         )}
+
+        {settingsBlock(texts.filter((one) => one.perCluster !== true), bools.filter((one) => one.perCluster !== true))}
+        {texts.some((one) => one.perCluster === true) || bools.some((one) => one.perCluster === true) ? (
+          <fieldset className="flex flex-col gap-2 rounded-md border border-line p-2" data-extra-cluster-settings={cluster}>
+            <legend className="flex items-center gap-1 px-1 text-xs text-muted" title={`Cluster ${cluster}`}>
+              <Icon name="cluster" />
+              <span className="font-mono text-fg">{cluster}</span>
+            </legend>
+            {settingsBlock(texts.filter((one) => one.perCluster === true), bools.filter((one) => one.perCluster === true))}
+          </fieldset>
+        ) : null}
 
         {columns.length === 0 ? null : (
           <fieldset className="flex flex-col gap-1.5" data-extra-columns="">

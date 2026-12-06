@@ -1046,7 +1046,7 @@ built (§8.3).
 
   **What several replicas do not share, and so do not offer**, decided at
   registration rather than refused in a handler: the preference writes, the
-  per-cluster extension switches and the settings writes, each a file in one
+  extension switches and the settings writes, each a file in one
   pod's state directory; port-forwards, each a listener in one pod; and the
   archive, which would be two halves. `KT_REPLICATED` is how the deployment
   says there are several, and the process refuses to start without the store,
@@ -1210,7 +1210,7 @@ feature, and it would need its own pass of this document.
 
 The console's own state — rail order, hidden clusters, column widths and
 densities, nameplates, hotbars, the drawer, the archive's settings, and which
-additive pages are ticked per cluster — lives under one `KT_STATE_DIR`
+additive pages are on — lives under one `KT_STATE_DIR`
 (`internal/statefile/statefile.go`), written by one process, with no notion of
 who asked. `grep -c 'HandleFunc("POST /api/preferences' internal/api/router.go`
 → **12** preference writes.
@@ -1225,18 +1225,20 @@ Three different answers are needed and they are not the same question:
   `--incluster` neither `PUT /api/settings` nor `POST /api/settings/clear` is
   registered: the deployment's `KT_ARCHIVE_*` decides the archive's settings,
   and a person who must empty the archive is an operator with the volume.
-- **Shared, and load-bearing.** Which additive pages are ticked per cluster
-  (`on[cluster][extra]`; a new context starts with nothing enabled, on every
-  profile). This is a per-cluster fact, not a per-person one, and it stays
-  shared. **It has an administrative role behind it**: under `--incluster` the
-  write is registered with one replica and its state volume, reviewed as the
-  verb `use` on `extras.kubetower.dev/<key>` for the person signed in, refused
-  without it, and recorded in the audit log (act `extension`, with `change`
-  saying on, off or which setting, and what it was); the chart's values
-  (`KT_EXTRAS`) say which extras may be turned on at all. An extra's own
-  settings are written on the same terms. **The same `use` reaches an extra
-  that is on**: under `--incluster` every route of an extra is reviewed for it
-  after the per-cluster switch, so a person without it is answered 403
+- **Shared, and load-bearing.** Which additive pages are on (`extensions[extra]`,
+  one switch for every cluster; a new console starts with nothing enabled, on
+  every profile). This is not a per-person fact, and it stays shared. **Under
+  `--incluster` it is the deployment's**: the chart's values (`KT_EXTRAS`) are
+  the switch, every switch is drawn read-only and its write refused, because
+  one person's `use` on one cluster cannot reach every person and cluster a
+  global switch changes. A setting kept for every cluster is refused on the
+  same ground (`KT_EXTRA_SETTINGS` decides it); a setting kept for one cluster
+  is written with one replica and its state volume, reviewed as the verb `use`
+  on `extras.kubetower.dev/<key>` for the person signed in, refused without
+  it, and recorded in the audit log (act `extension`, with `change` saying
+  which setting, and what it was). **The same `use` reaches an extra that is
+  on**: under `--incluster` every route of an extra is reviewed for it after
+  the switch, so a person without it is answered 403
   `rbac_denied` naming the permission (503 `access_unreviewable` where the
   review could not be made), and the menu leaves the extra out for them. The
   route is the control, the menu the courtesy; the shared password account is
@@ -1611,7 +1613,7 @@ the less useful one.
 |---|---|
 | First user: one operator on their own cluster, or a team? Decides how far per-identity isolation goes | the operator. **§7, §8 and §11 are all sized by this answer** |
 | Is the assistant absent, or replaced by something using the viewer's own credentials? | **Answered: absent**, revisitable (§10) |
-| Which additive pages a deployment offers | **Answered: there is one image and it carries every one of them, every page off until somebody turns it on.** The chart's `extras` value reaches the console as `KT_EXTRAS` and names the pages this installation *may* turn on; a person holding `use` on one turns it on per cluster in Settings → Extra, reviewed and recorded (§11). One replica and its state volume: with several replicas, or none, the per-cluster write is not registered and every page stays off. An extra's own settings are changed on the same terms; `KT_EXTRA_SETTINGS`, rendered by the chart, pins one for every cluster |
+| Which additive pages a deployment offers | **Answered: there is one image and it carries every one of them, every page off until somebody turns it on.** The chart's `extras` value reaches the console as `KT_EXTRAS` and names the pages this installation *may* turn on; in a cluster those pages are on, for every cluster the console reaches, and Settings → Extra draws each switch read-only. A person sees one on a cluster where they hold `use` on it and what it reads is served (§11). An extra's settings kept for one cluster are changed by a person holding `use`, reviewed and recorded, with one replica and its state volume; `KT_EXTRA_SETTINGS`, rendered by the chart, decides the ones kept for every cluster |
 | Port-forward: off, proxied, or honest (§7.3) | **Answered: off, with the `kubectl port-forward` command shown instead** (§7.3) |
 | Archive: off, filtered, or namespace-scoped under `--incluster` (§6.2) | the operator — it is a retention decision, not a cache detail |
 | Per-person preferences kept by the server (§11) | the console |

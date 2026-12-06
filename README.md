@@ -18,7 +18,7 @@ A list's **Columns** menu shows and hides its columns and renames any of them (t
 
 ## Extras
 
-Optional pages for what only some clusters run. All are **off by default** and turned on per cluster in **Settings > Extra** (details in [`docs/EXTRAS.md`](docs/EXTRAS.md) and [`docs/EXTRAS-IN-A-CLUSTER.md`](docs/EXTRAS-IN-A-CLUSTER.md)).
+Optional pages for what only some clusters run. All are **off by default** and turned on, for every cluster, in **Settings > Extra** (details in [`docs/EXTRAS.md`](docs/EXTRAS.md) and [`docs/EXTRAS-IN-A-CLUSTER.md`](docs/EXTRAS-IN-A-CLUSTER.md)).
 
 | | Extra | What it adds |
 |---|---|---|

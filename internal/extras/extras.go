@@ -5,10 +5,19 @@
 // are all *additive*. None of them is part of what a Kubernetes console
 // has to be, each of them reads custom resources or metrics that most clusters
 // do not serve, and each of them costs a heading in a menu that is already long.
-// So each is switched per cluster, and **every one is off until somebody turns
-// it on there, on every profile** - and
+// So **every one is off until somebody turns it on, on every profile**, and
 // this package is the one place that knows whether a given one is on, and keeps
 // the settings each one offers.
+//
+// **One switch per extension, for every cluster.** Turning a page on is a
+// preference of the tool, not of a cluster: on, it is on for every cluster the
+// kubeconfig holds, including one added later. Whether it can *run* on a given
+// cluster is a different question, answered by the cluster itself - what the
+// extension requires is served there and the person may read it - and asked by
+// `internal/web`, never stored here. A setting is kept once for every cluster
+// too, unless it says it is per cluster (Setting.PerCluster): one that writes
+// to the cluster or acts on its workloads, or an address that differs from one
+// cluster to the next.
 //
 // It is its own package for the reason `internal/nodeshell`, `internal/hotbars`,
 // `internal/columns` and `internal/nameplates` are theirs: it is a decision of
@@ -27,17 +36,16 @@
 //     the rest of the stack, and redeploying reproduces it.
 //   - The switches on the Settings page's Extra tab answer "what does the person
 //     at this console want to look at today?". **Every extra is off until
-//     somebody turns it on, on every profile**: the tab lists
-//     every extra the build carries with a button to turn it on, so a page
-//     nobody chose is one click away rather than in front of everybody.
+//     somebody turns it on**: the tab lists every extra the build carries with
+//     a button to turn it on, so a page nobody chose is one click away rather
+//     than in front of everybody.
 //
-// **Under the server profile (`--incluster`) KT_EXTRAS means something else**:
-// it is the chart's values saying which extras
-// this installation *may* turn on (InCluster). It pins nothing there. An extra
-// it names is still off on a cluster until a person allowed the verb `use` on
-// `extras.kubetower.dev/<key>` turns it on in Settings > Extra; an extra it does
-// not name is listed with its
-// button disabled, and every write about it is refused (ErrNotInValues).
+// **Under the server profile (`--incluster`) KT_EXTRAS is the whole answer**:
+// the chart's values say which extras this installation runs, every switch is
+// drawn read-only, and an extra the values do not name is off and refuses every
+// write (ErrNotInValues). The verb `use` on `extras.kubetower.dev/<key>` turns
+// nothing on: it decides, per person and per cluster, whether the extension is
+// available there, which is `internal/web`'s question.
 //
 // On the desktop and in a container, when both speak about the same extra,
 // **the deployment wins, per extra**. Not a global mode switch: an
@@ -54,13 +62,14 @@
 //
 // # What this package does not know
 //
-// It knows four keys and nothing else: not what a Redis key is, not what Argo
+// It knows keys and nothing else: not what a Redis key is, not what Argo
 // CD serves, not what a page looks like. `internal/web` owns the routes and the
-// menu, and asks this only "is this key on?". That is what keeps the four extras
+// menu, and asks this only "is this key on?". That is what keeps the extras
 // removable one at a time.
 package extras
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -148,6 +157,30 @@ type Extra struct {
 	// Settings is what the extension offers beyond its switch
 	// (extension.Configurable), in the order the tile draws them.
 	Settings []Setting
+	// Requires is what a cluster must serve for it to run there
+	// (extension.Requirer); empty where it reads what every cluster serves.
+	Requires []Requirement
+}
+
+// Requirement is one thing an extension needs of a cluster: at least one of
+// Any served and listable (extension.Requirement).
+type Requirement struct {
+	Any []GroupResource
+}
+
+// GroupResource is a resource by its API group and plural name, "" being the
+// core group.
+type GroupResource struct {
+	Group, Resource string
+}
+
+// String is the resource as an operator types it: `plural.group`, or the
+// plural alone in the core group.
+func (g GroupResource) String() string {
+	if g.Group == "" {
+		return g.Resource
+	}
+	return g.Resource + "." + g.Group
 }
 
 // Setting is one boolean an extra offers, as the store needs to know it: its
@@ -166,6 +199,9 @@ type Setting struct {
 	Choices     []Choice
 	Env         string
 	Check       func(string) error
+	// PerCluster keeps a value per cluster (extension.Setting.PerCluster);
+	// otherwise there is one for every cluster.
+	PerCluster bool
 }
 
 // Choice is one value a choice setting accepts (extension.Choice).
@@ -187,6 +223,7 @@ func Catalogue() []Extra {
 	// that wrote to one would change every later answer.
 	for i := range out {
 		out[i].Settings = append([]Setting(nil), out[i].Settings...)
+		out[i].Requires = append([]Requirement(nil), out[i].Requires...)
 	}
 	return out
 }
@@ -230,42 +267,41 @@ func lookup(key string) (Extra, bool) {
 // on, and whether the operator is allowed to change that.
 type State struct {
 	Extra
-	// On is the answer in effect — the resolved one, compose included.
+	// On is the answer in effect, for every cluster — the resolved one,
+	// KT_EXTRAS included.
 	On bool
-	// Pinned means the deployment's KT_EXTRAS decided, so there is no switch.
-	// Drawn, not hidden: see the package comment on why a pinned extra still
-	// appears. Never true under InCluster, where KT_EXTRAS pins nothing.
+	// Pinned means the deployment decided — KT_EXTRAS, or under InCluster the
+	// chart's values — so there is no switch. Drawn, not hidden: see the
+	// package comment on why a pinned extra still appears.
 	Pinned bool
 	// Allowed is false only under InCluster, for an extra the chart's values
 	// (KT_EXTRAS) do not name: listed, off, and every write about it refused.
 	Allowed bool
 	// Note is what to say beside a disabled switch, and it is empty for the
-	// ordinary case. It lives on the row rather than being fetched per row by the
-	// template, because "which of the two sources decided this" is a fact about
-	// the store and the page should not have to ask a second question to draw one
-	// line.
+	// ordinary case.
 	Note string
-	// Values is each of Extra.Settings as it stands on this cluster, in the
-	// same order: what KT_EXTRA_SETTINGS pins, what was chosen there, or the
+	// Values is each of Extra.Settings as it stands — on the cluster asked
+	// about for a per-cluster one, else the one value for every cluster — in
+	// the same order: what KT_EXTRA_SETTINGS pins, what was chosen, or the
 	// setting's default.
 	Values []bool
 	// SettingsPinned is, in the same order, whether KT_EXTRA_SETTINGS decides
 	// each one - or, for a line of text, whether its Env is set - drawn with no
 	// control on the Settings page.
 	SettingsPinned []bool
-	// Texts is, in the same order, each text setting's value on this cluster,
+	// Texts is, in the same order, each text setting's value, as Values is,
 	// empty where nothing is set and for a checkbox.
 	Texts []string
 }
 
-// formatChoices is the `format` a file is written in: every entry of `on` is a
-// choice, true or false, and a cluster or an extra the file does not name has
-// had none made, so it is off.
+// formatGlobal is the `format` every file this build writes carries: one
+// choice per extension in `extensions`, settings kept once in `shared` and
+// `sharedTexts`, and per cluster in `settings` and `texts` only for a setting
+// that says so (Setting.PerCluster).
 //
-// A file without it is the previous format, where only ticks were written and
-// the absence of one meant off. Since every extra is off by default, absent and
-// off are one answer, so such a file is read by its ticks alone. See adoptTicks.
-const formatChoices = 2
+// A file without it, or with an older one, is converted once at start-up and
+// rewritten (migrate); one already in it is left alone.
+const formatGlobal = 3
 
 // stored is the file's shape.
 //
@@ -274,44 +310,35 @@ const formatChoices = 2
 // something off has said something, and a future default that flipped to on
 // would otherwise silently override them.
 type stored struct {
-	// Format is formatChoices on every file this build writes, and absent from
-	// a file in the previous format.
+	// Format is formatGlobal on every file this build writes.
 	Format int `json:"format,omitempty"`
 
-	// On is cluster -> extra -> the choice made there. Both answers are
-	// written: false is "turned off here", and an extra absent from a cluster's
-	// row - or a cluster absent from the map - is "never chosen", which the
-	// store's default answers, so a future default cannot answer for a choice
-	// written down. A binary that knows only the ticks-only format reads every
-	// true as on and skips every false, which is the answer it would give.
-	//
-	// **Per cluster, not a global `enabled` plus per-cluster `off` exclusions.**
-	// A global switch would make adding a cluster cheaper, but a page turned on
-	// "here" would be silently turned on everywhere, including on clusters added
-	// later, including production. Ticking per cluster makes the blast radius of
-	// a tick exactly one cluster, and a new context arrives with nothing on it.
-	// That is more clicks and less surprise, and for a console that reaches
-	// production clusters it is the right trade.
-	On map[string]map[string]bool `json:"on,omitempty"`
+	// Extensions is extension -> the choice made, for every cluster. Both
+	// answers are written: false is "turned off", and an extension absent is
+	// "never chosen", which is off.
+	Extensions map[string]bool `json:"extensions,omitempty"`
 
-	// Enabled and Off are the previous format, read once and migrated. **Never
-	// written.**
-	//
-	// Kept as fields rather than dropped so an existing file is converted rather
-	// than silently read as "nothing is ticked" — which would take every page
-	// away from an operator who had them, at a restart they did not connect to
-	// it. See migrate.
+	// Shared is extension -> setting -> the value chosen for every cluster,
+	// for a setting kept once. A setting absent is at its default.
+	Shared map[string]map[string]bool `json:"shared,omitempty"`
+	// SharedTexts is the same for a line of text. Empty is never written.
+	SharedTexts map[string]map[string]string `json:"sharedTexts,omitempty"`
+
+	// Settings is cluster -> extra -> setting -> the value chosen there, for
+	// a setting kept per cluster. Before formatGlobal every setting was kept
+	// here; migrate moves those kept once into Shared.
+	Settings map[string]map[string]map[string]bool `json:"settings,omitempty"`
+	// Texts is the same for the settings that are a line of text. An empty
+	// value is never written.
+	Texts map[string]map[string]map[string]string `json:"texts,omitempty"`
+
+	// On is the per-cluster format (2, and the ticks-only one before it):
+	// cluster -> extra -> choice. Read once by migrate. **Never written.**
+	On map[string]map[string]bool `json:"on,omitempty"`
+	// Enabled and Off are the oldest format, a global switch with per-cluster
+	// exclusions. Read once by migrate. **Never written.**
 	Enabled map[string]bool            `json:"enabled,omitempty"`
 	Off     map[string]map[string]bool `json:"off,omitempty"`
-
-	// Settings is cluster -> extra -> setting -> the value chosen there
-	// (extension.Configurable). A setting absent is at its default.
-	Settings map[string]map[string]map[string]bool `json:"settings,omitempty"`
-
-	// Texts is the same for the settings that are a line of text
-	//. A setting absent is not set; an empty value is
-	// never written.
-	Texts map[string]map[string]map[string]string `json:"texts,omitempty"`
 }
 
 // ParseEnv reads KT_EXTRAS.
@@ -411,9 +438,8 @@ type Store struct {
 	pinned map[string]bool
 
 	// inCluster is the InCluster option, and allowed what KT_EXTRAS names there:
-	// the extras this installation may turn on. Read-only after New,
-	// for the reason pinned is. Nil allowed - every profile but InCluster - is
-	// every extra.
+	// the extras this installation runs. Read-only after New, for the reason
+	// pinned is. Nil allowed - every profile but InCluster - is every extra.
 	inCluster bool
 	allowed   map[string]bool
 
@@ -422,27 +448,28 @@ type Store struct {
 	pinnedSettings map[string]map[string]bool
 
 	mu sync.RWMutex
-	// on[cluster][key] — see stored.On: true or false where a choice was made,
-	// absent where none was.
-	on map[string]map[string]bool
-	// settings[cluster][key][setting] — see stored.Settings.
+	// on[key] — see stored.Extensions.
+	on map[string]bool
+	// shared[key][setting] and sharedTexts — see stored.Shared.
+	shared      map[string]map[string]bool
+	sharedTexts map[string]map[string]string
+	// settings[cluster][key][setting] and texts — see stored.Settings.
 	settings map[string]map[string]map[string]bool
-	// texts[cluster][key][setting] — see stored.Texts.
-	texts map[string]map[string]map[string]string
+	texts    map[string]map[string]map[string]string
 
-	// keptOn and keptSettings are what the file says about extensions this
-	// build does not carry: never honored, written back unchanged, so a binary
-	// that no longer carries an extra keeps the operator's choices for the one
-	// that does again.
-	keptOn       map[string]map[string]bool
-	keptSettings map[string]map[string]map[string]bool
-	keptTexts    map[string]map[string]map[string]string
+	// The kept maps are what the file says about extensions this build does
+	// not carry: never honored, written back unchanged, so a binary that no
+	// longer carries an extra keeps the operator's choices for the one that
+	// does again.
+	keptOn          map[string]bool
+	keptShared      map[string]map[string]bool
+	keptSharedTexts map[string]map[string]string
+	keptSettings    map[string]map[string]map[string]bool
+	keptTexts       map[string]map[string]map[string]string
 
-	// clusters is what the kubeconfig held when this store was opened, used to
-	// convert a file written in the oldest format, where "on" meant "on
-	// everywhere". A context that has gone keeps its row, the same way the old
-	// format kept its exclusions, because a kubeconfig that loses a cluster for
-	// an afternoon must not lose what was said about it.
+	// clusters is what the kubeconfig held when this store was opened, in its
+	// order: a file in a per-cluster format gives each setting kept once the
+	// value of the first of them that set one (migrate).
 	clusters []string
 }
 
@@ -450,16 +477,10 @@ type Store struct {
 type Option func(*Store)
 
 // InCluster is the server profile's reading of KT_EXTRAS: the chart's values
-// naming the extras this installation
-// **may** turn on, not a pin. `key` or `key=on` allows it; `key=off`, or a key
-// the variable does not name, does not.
-//
-// An allowed extra is still off on a cluster until somebody turns it on there,
-// and the core's review of the verb `use` decides who may; one that is
-// not allowed is off on every cluster and refuses every write (ErrNotInValues).
-//
-// There is no option for a default-on: off is every profile's default, and it
-// needs nothing running to hold it.
+// naming the extras this installation runs. `key` or `key=on` turns it on for
+// every cluster; `key=off`, or a key the variable does not name, leaves it off
+// and refuses every write about it (ErrNotInValues). Every switch is the
+// deployment's then, and none can be moved in Settings.
 func InCluster() Option { return func(s *Store) { s.inCluster = true } }
 
 // New opens the store in dir, which may be empty, and reads KT_EXTRAS.
@@ -467,21 +488,23 @@ func InCluster() Option { return func(s *Store) { s.inCluster = true } }
 // It never fails, for the reason nodeshell.New does not: a state directory that
 // cannot be read is a forgotten preference, not a console that will not start.
 //
-// clusters is the contexts the kubeconfig holds. It converts a file written in
-// the oldest format - see migrate. Pass nil and such a file, with nothing to
-// convert it against, is read as nothing chosen, which is why the caller that
-// has the list should pass it.
+// clusters is the contexts the kubeconfig holds, in its order. A file in a
+// per-cluster format is converted against it (migrate).
 func New(dir string, clusters []string, logf func(string, ...any), opts ...Option) *Store {
 	s := &Store{
-		say:      statefile.NewComplainer(logf),
-		on:       map[string]map[string]bool{},
-		settings: map[string]map[string]map[string]bool{},
-		texts:    map[string]map[string]map[string]string{},
+		say:         statefile.NewComplainer(logf),
+		on:          map[string]bool{},
+		shared:      map[string]map[string]bool{},
+		sharedTexts: map[string]map[string]string{},
+		settings:    map[string]map[string]map[string]bool{},
+		texts:       map[string]map[string]map[string]string{},
 
-		keptOn:       map[string]map[string]bool{},
-		keptSettings: map[string]map[string]map[string]bool{},
-		keptTexts:    map[string]map[string]map[string]string{},
-		clusters:     clusters,
+		keptOn:          map[string]bool{},
+		keptShared:      map[string]map[string]bool{},
+		keptSharedTexts: map[string]map[string]string{},
+		keptSettings:    map[string]map[string]map[string]bool{},
+		keptTexts:       map[string]map[string]map[string]string{},
+		clusters:        clusters,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -489,7 +512,8 @@ func New(dir string, clusters []string, logf func(string, ...any), opts ...Optio
 
 	pinned, complaints := ParseEnv(os.Getenv(EnvExtras))
 	if s.inCluster {
-		// What the chart's values name may be turned on; nothing is pinned.
+		// What the chart's values name is on; the rest is off. Nothing is a
+		// pin in the desktop's sense: Pinned answers for every extra there.
 		s.allowed = map[string]bool{}
 		for key, on := range pinned {
 			if on {
@@ -534,201 +558,294 @@ func (s *Store) Allowed(key string) bool {
 	return s.allowed == nil || s.allowed[key]
 }
 
-// nothingChosen is what the store does with a file it cannot use, in words.
-func (s *Store) nothingChosen() string {
-	return "no extra is enabled"
-}
-
 func (s *Store) load() {
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
 		// A file that is not there is the ordinary first run, and the ordinary
-		// first run is nothing chosen anywhere: the default answers.
+		// first run is nothing chosen: the default answers.
 		if !os.IsNotExist(err) {
-			s.say.Log("cannot read %s, %s: %v", s.path, s.nothingChosen(), err)
+			s.say.Log("cannot read %s, no extra is enabled: %v", s.path, err)
 		}
 		return
 	}
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		s.say.Log("%s is unreadable, %s: %v", s.path, s.nothingChosen(), err)
+		s.say.Log("%s is unreadable, no extra is enabled: %v", s.path, err)
 		return
 	}
-
-	s.adoptSettings(doc.Settings)
-	s.adoptTexts(doc.Texts)
-
-	// Nothing is written back here: absent and off are one answer on every
-	// profile, so a file in an older format reads exactly as it was
-	// meant, and the next choice writes the current format.
-	switch {
-	case doc.Format >= formatChoices:
-		// The current format wins outright. A file holding it and an older one
-		// too - which only a hand-edit produces - is read as the current one,
-		// because that is the one this process writes and the page reflects.
-		s.adopt(doc.On)
-	case len(doc.On) > 0:
-		s.adoptTicks(doc.On)
-	case len(doc.Enabled) > 0:
-		s.migrate(doc)
+	if doc.Format >= formatGlobal {
+		// The current format wins outright, and is left alone.
+		s.adopt(doc)
+		return
 	}
+	s.migrate(doc)
 }
 
 // adopt takes the choices from a file in the current format.
-//
-// Filtered on the extra key and **not** on the cluster: a context that is not in
-// this kubeconfig today may be tomorrow, and dropping its row would quietly turn
-// a page back on — or off — somewhere the operator had decided. The rail forgets
-// a cluster it cannot see; this remembers what was said about it.
-func (s *Store) adopt(on map[string]map[string]bool) {
-	for cluster, keys := range on {
-		for key, chosen := range keys {
-			// Before Known(), not after: a file written by an older build names
-			// the page by the key that build used, and that is not an unknown
-			// key — it is this one, spelled the way it used to be spelled.
-			key = Canonical(key)
+func (s *Store) adopt(doc stored) {
+	for key, on := range doc.Extensions {
+		// Before Known(), not after: a file written by an older build names
+		// the page by the key that build used, and that is not an unknown
+		// key — it is this one, spelled the way it used to be spelled.
+		key = Canonical(key)
+		if !Known(key) {
+			s.say.Log("%s names %q, which this build does not carry; it is kept in the file for a build "+
+				"that does, and not honored", s.path, key)
+			s.keptOn[key] = on
+			continue
+		}
+		s.on[key] = on
+	}
+	for key, values := range doc.Shared {
+		key = Canonical(key)
+		for name, value := range values {
 			if !Known(key) {
-				s.keep(cluster, key, chosen)
+				s.keptShared[key] = putBool(s.keptShared[key], name, value)
 				continue
 			}
-			s.choose(cluster, key, chosen)
+			if declared, ok := setting(key, name); !ok || declared.Text || declared.PerCluster {
+				s.say.Log("%s sets %q of %q for every cluster, which this build does not offer as such a "+
+					"checkbox; ignoring it", s.path, name, key)
+				continue
+			}
+			s.shared[key] = putBool(s.shared[key], name, value)
 		}
 	}
-}
-
-// adoptTicks reads a file in the ticks-only format, whose rows hold only ticks:
-// on a cluster it names, an extra it does not tick was off.
-//
-// **Every saved choice is honored exactly**: what was ticked stays on, and
-// everything else is off - which is also what a cluster nobody chose on has.
-// So the ticks are all there is to read.
-func (s *Store) adoptTicks(on map[string]map[string]bool) {
-	for cluster, keys := range on {
-		for key, tick := range keys {
-			if !tick {
-				continue
-			}
-			key = Canonical(key)
+	for key, values := range doc.SharedTexts {
+		key = Canonical(key)
+		for name, value := range values {
 			if !Known(key) {
-				// Kept as the tick it was: the build that carries it reads a
-				// file of the current format, where true is on.
-				s.keep(cluster, key, true)
+				s.keptSharedTexts[key] = putString(s.keptSharedTexts[key], name, value)
 				continue
 			}
-			s.choose(cluster, key, true)
+			if declared, ok := s.usableText(key, name, value, "every cluster"); ok && !declared.PerCluster {
+				s.sharedTexts[key] = putString(s.sharedTexts[key], name, strings.TrimSpace(value))
+			} else if ok {
+				s.say.Log("%s sets %q of %q for every cluster, which this build keeps per cluster; ignoring it",
+					s.path, name, key)
+			}
 		}
 	}
-}
-
-// adoptSettings takes the settings from the file, dropping - out loud - what
-// names no extra or no setting this build declares.
-func (s *Store) adoptSettings(in map[string]map[string]map[string]bool) {
-	for cluster, keys := range in {
-		for key, values := range keys {
+	for _, cluster := range sortedKeys(doc.Settings) {
+		for key, values := range doc.Settings[cluster] {
 			key = Canonical(key)
 			for name, value := range values {
 				if !Known(key) {
 					s.keepSetting(cluster, key, name, value)
 					continue
 				}
-				if declared, ok := setting(key, name); !ok || declared.Text {
-					s.say.Log("%s sets %q of %q on %q, which this build does not offer as a checkbox; ignoring it",
-						s.path, name, key, cluster)
+				if declared, ok := setting(key, name); !ok || declared.Text || !declared.PerCluster {
+					s.say.Log("%s sets %q of %q on %q, which this build does not offer as a checkbox per "+
+						"cluster; ignoring it", s.path, name, key, cluster)
 					continue
 				}
 				s.set(cluster, key, name, value)
 			}
 		}
 	}
-}
-
-// adoptTexts takes the text settings from the file, as adoptSettings does the
-// checkboxes. A value its setting's Check refuses is dropped out loud: the file
-// is hand-editable, and a value that cannot be used must not be read as one.
-func (s *Store) adoptTexts(in map[string]map[string]map[string]string) {
-	for cluster, keys := range in {
-		for key, values := range keys {
+	for _, cluster := range sortedKeys(doc.Texts) {
+		for key, values := range doc.Texts[cluster] {
 			key = Canonical(key)
 			for name, value := range values {
 				if !Known(key) {
 					s.keepText(cluster, key, name, value)
 					continue
 				}
-				declared, ok := setting(key, name)
-				if !ok || !declared.Text {
-					s.say.Log("%s sets %q of %q on %q, which this build does not offer as a line of text; ignoring it",
+				if declared, ok := s.usableText(key, name, value, cluster); ok && declared.PerCluster {
+					s.setText(cluster, key, name, strings.TrimSpace(value))
+				} else if ok {
+					s.say.Log("%s sets %q of %q on %q, which this build keeps for every cluster; ignoring it",
 						s.path, name, key, cluster)
-					continue
 				}
-				if err := checkText(declared, value); err != nil {
-					s.say.Log("%s sets %s.%s on %q to a value that cannot be used, so it is not set: %v",
-						s.path, key, name, cluster, err)
-					continue
-				}
-				s.setText(cluster, key, name, strings.TrimSpace(value))
 			}
 		}
 	}
 }
 
-// keep holds a choice about an extension this build does not carry, said out
-// loud: a key that is not an extra is never honored, and a hand-edited typo is
-// kept rather than silently rewritten, which the log line makes findable.
-// Called from New alone.
-func (s *Store) keep(cluster, key string, on bool) {
-	s.say.Log("%s names %q on %q, which this build does not carry; it is kept in the "+
-		"file for a build that does, and not honored", s.path, key, cluster)
-	if s.keptOn[cluster] == nil {
-		s.keptOn[cluster] = map[string]bool{}
+// usableText is whether a stored line of text can be taken: a text setting
+// this build declares, with a value its Check accepts. Dropped out loud
+// otherwise: the file is hand-editable, and a value that cannot be used must
+// not be read as one.
+func (s *Store) usableText(key, name, value, where string) (Setting, bool) {
+	declared, ok := setting(key, name)
+	if !ok || !declared.Text {
+		s.say.Log("%s sets %q of %q on %q, which this build does not offer as a line of text; ignoring it",
+			s.path, name, key, where)
+		return Setting{}, false
 	}
-	s.keptOn[cluster][key] = on
+	if err := checkText(declared, value); err != nil {
+		s.say.Log("%s sets %s.%s on %q to a value that cannot be used, so it is not set: %v",
+			s.path, key, name, where, err)
+		return Setting{}, false
+	}
+	return declared, true
 }
 
-// keepSetting holds a setting of an extension this build does not carry. Called
-// from New alone.
+// migrate converts a file in a per-cluster format, once, and rewrites it.
+//
+//   - An extension on for at least one cluster is On; one turned off wherever
+//     it was chosen is Off; the oldest format's global `enabled` is On.
+//   - A setting kept per cluster keeps every cluster's value as it was.
+//   - A setting kept once takes the value of the first cluster, in the
+//     kubeconfig's order, that set one; then the clusters it no longer
+//     holds, by name.
+//
+// The file is then written in the current format and read back, and the
+// conversion said once in the log. The next start finds the current format
+// and leaves it alone.
+func (s *Store) migrate(doc stored) {
+	for _, row := range doc.On {
+		for key, on := range row {
+			key = Canonical(key)
+			target := s.on
+			if !Known(key) {
+				target = s.keptOn
+			}
+			// On anywhere is On; a false stands only where no cluster said true.
+			if on || !target[key] {
+				target[key] = target[key] || on
+			}
+		}
+	}
+	for key, on := range doc.Enabled {
+		key = Canonical(key)
+		if !on {
+			continue
+		}
+		if !Known(key) {
+			s.keptOn[key] = true
+			continue
+		}
+		s.on[key] = true
+	}
+
+	for _, cluster := range s.order(doc) {
+		for key, values := range doc.Settings[cluster] {
+			key = Canonical(key)
+			for name, value := range values {
+				if !Known(key) {
+					s.keepSetting(cluster, key, name, value)
+					continue
+				}
+				declared, ok := setting(key, name)
+				switch {
+				case !ok || declared.Text:
+					s.say.Log("%s sets %q of %q on %q, which this build does not offer as a checkbox; ignoring it",
+						s.path, name, key, cluster)
+				case declared.PerCluster:
+					s.set(cluster, key, name, value)
+				default:
+					if _, taken := s.shared[key][name]; !taken {
+						s.shared[key] = putBool(s.shared[key], name, value)
+					}
+				}
+			}
+		}
+		for key, values := range doc.Texts[cluster] {
+			key = Canonical(key)
+			for name, value := range values {
+				if !Known(key) {
+					s.keepText(cluster, key, name, value)
+					continue
+				}
+				declared, ok := s.usableText(key, name, value, cluster)
+				switch {
+				case !ok:
+				case declared.PerCluster:
+					s.setText(cluster, key, name, strings.TrimSpace(value))
+				default:
+					if _, taken := s.sharedTexts[key][name]; !taken && strings.TrimSpace(value) != "" {
+						s.sharedTexts[key] = putString(s.sharedTexts[key], name, strings.TrimSpace(value))
+					}
+				}
+			}
+		}
+	}
+
+	on := 0
+	for _, chosen := range s.on {
+		if chosen {
+			on++
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	raw, err := s.document()
+	if err == nil {
+		err = statefile.Write(s.path, raw)
+	}
+	if err == nil {
+		err = s.readBack(raw)
+	}
+	if err != nil {
+		s.say.Log("%s was in a per-cluster format and was converted to one switch per extension (%d on), "+
+			"but could not be rewritten, so the conversion is made again at the next start: %v", s.path, on, err)
+		return
+	}
+	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
+		"(%d on), and rewritten. A setting kept for every cluster took the first cluster's value, in the "+
+		"kubeconfig's order", s.path, on)
+}
+
+// order is the clusters a per-cluster file names, the kubeconfig's first in
+// its order, then the others by name.
+func (s *Store) order(doc stored) []string {
+	named := map[string]bool{}
+	for cluster := range doc.Settings {
+		named[cluster] = true
+	}
+	for cluster := range doc.Texts {
+		named[cluster] = true
+	}
+	out := make([]string, 0, len(named))
+	for _, cluster := range s.clusters {
+		if named[cluster] {
+			out = append(out, cluster)
+			delete(named, cluster)
+		}
+	}
+	return append(out, sortedKeys(named)...)
+}
+
+// readBack reads the file just written and refuses one that is not what was
+// written: a conversion said done must be on disk.
+func (s *Store) readBack(raw []byte) error {
+	back, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(back, raw) {
+		return fmt.Errorf("%s does not read back as it was written", s.path)
+	}
+	return nil
+}
+
+// keepSetting holds a setting of an extension this build does not carry.
 func (s *Store) keepSetting(cluster, key, name string, value bool) {
 	if s.keptSettings[cluster] == nil {
 		s.keptSettings[cluster] = map[string]map[string]bool{}
 	}
-	if s.keptSettings[cluster][key] == nil {
-		s.keptSettings[cluster][key] = map[string]bool{}
-	}
-	s.keptSettings[cluster][key][name] = value
+	s.keptSettings[cluster][key] = putBool(s.keptSettings[cluster][key], name, value)
 }
 
 // keepText holds a text setting of an extension this build does not carry.
-// Called from New alone.
 func (s *Store) keepText(cluster, key, name, value string) {
 	if s.keptTexts[cluster] == nil {
 		s.keptTexts[cluster] = map[string]map[string]string{}
 	}
-	if s.keptTexts[cluster][key] == nil {
-		s.keptTexts[cluster][key] = map[string]string{}
-	}
-	s.keptTexts[cluster][key][name] = value
+	s.keptTexts[cluster][key] = putString(s.keptTexts[cluster][key], name, value)
 }
 
-// choose records one choice. Callers hold mu, or own s alone (New).
-func (s *Store) choose(cluster, key string, on bool) {
-	if s.on[cluster] == nil {
-		s.on[cluster] = map[string]bool{}
-	}
-	s.on[cluster][key] = on
-}
-
-// set records one setting. Callers hold mu, or own s alone (New).
+// set records one setting on one cluster. Callers hold mu, or own s alone.
 func (s *Store) set(cluster, key, name string, value bool) {
 	if s.settings[cluster] == nil {
 		s.settings[cluster] = map[string]map[string]bool{}
 	}
-	if s.settings[cluster][key] == nil {
-		s.settings[cluster][key] = map[string]bool{}
-	}
-	s.settings[cluster][key][name] = value
+	s.settings[cluster][key] = putBool(s.settings[cluster][key], name, value)
 }
 
-// setText records one text setting, or forgets it when value is empty. Callers
-// hold mu, or own s alone (New).
+// setText records one text setting on one cluster, or forgets it when value
+// is empty. Callers hold mu, or own s alone.
 func (s *Store) setText(cluster, key, name, value string) {
 	if value == "" {
 		delete(s.texts[cluster][key], name)
@@ -737,131 +854,41 @@ func (s *Store) setText(cluster, key, name, value string) {
 	if s.texts[cluster] == nil {
 		s.texts[cluster] = map[string]map[string]string{}
 	}
-	if s.texts[cluster][key] == nil {
-		s.texts[cluster][key] = map[string]string{}
-	}
-	s.texts[cluster][key][name] = value
+	s.texts[cluster][key] = putString(s.texts[cluster][key], name, value)
 }
 
-// migrate converts a file in the oldest format, where a page was enabled
-// globally and clusters could be excluded from it, and reports whether it did.
+// Enabled reports whether an extra is on, for every cluster.
 //
-// **The conversion needs the cluster list, and that is why New takes one.** The
-// old format's "on" meant "on everywhere", and everywhere is only nameable from
-// the kubeconfig. Without it the honest reading of an old file is *nothing*
-// chosen — which, off by default, would take six pages away from an operator
-// who had them, at a restart they did not connect to it. So the list is asked
-// for, and when it is absent the loss is said out loud rather than performed
-// quietly.
+// The whole resolution in a few lines, and the order is the design: what the
+// deployment pinned, then whether this build has the page, then under
+// InCluster the chart's values, then the choice made - and where none was,
+// off. An unknown key is off.
 //
-// Only the ticks are recorded, and the file is not written back here: the next
-// choice writes the new format, and until then the file still opens in an older
-// binary.
-func (s *Store) migrate(doc stored) {
-	if len(s.clusters) == 0 {
-		// HowToTurnOn's desktop form, and knowingly so: in-cluster always has
-		// its one context, so a process with no cluster list is never one run
-		// under the server profile.
-		s.say.Log("%s is in the previous format and this process has no cluster list to "+
-			"convert it with, so nothing is ticked. %s The file is rewritten in the new "+
-			"format on the first per-cluster write", s.path, HowToTurnOn("<cluster>", "", Desktop))
-		return
-	}
-	for key := range doc.Enabled {
-		if !Known(key) {
-			s.say.Log("%s names %q, which is not an extra; ignoring it", s.path, key)
-		}
-	}
-	converted := 0
-	for _, key := range Keys() {
-		for _, cluster := range s.clusters {
-			// The operator had taken this page away here when Off says so.
-			// Carried across, because the whole point of converting rather
-			// than dropping is that a decision already made is not made again.
-			if doc.Enabled[key] && !doc.Off[cluster][key] {
-				s.choose(cluster, key, true)
-				converted++
-			}
-		}
-	}
-	s.say.Log("%s was in the previous format: %d page/cluster ticks carried across %d "+
-		"contexts. Extras are now chosen per cluster", s.path, converted, len(s.clusters))
-}
-
-// Enabled reports whether an extra is on on **any** cluster.
-//
-// Not "is this page available" — there is no such state. What this answers is
-// the middle of `refuseExtraOff`'s three questions:
-// this build has the page, and it is on nowhere. Which is a different sentence
-// from "not on this cluster", and the two send an operator to different places.
-//
-// KT_EXTRAS still wins, and still wins globally, on the desktop and in a
-// container: a deployment that pins a page on means it on every context,
-// because that is what a platform team pinning it is saying. Under InCluster an
-// extra the chart's values do not name is on nowhere.
+// Whether it can run on one cluster is not this store's question: that is the
+// cluster's answer, asked by internal/web.
 func (s *Store) Enabled(key string) bool {
 	if on, ok := s.pinned[key]; ok {
 		return on
 	}
-	if !Known(key) || !s.Allowed(key) {
+	if !Known(key) {
 		return false
+	}
+	if s.inCluster {
+		return s.allowed[key]
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, keys := range s.on {
-		if keys[key] {
-			return true
-		}
-	}
-	return false
+	return s.on[key]
 }
 
-// EnabledOn reports whether an extra is on on one cluster, which is the
-// question every route and every menu actually asks.
+// Set turns one extra on or off, for every cluster. The only setter there is.
 //
-// The whole resolution in a few lines, and the order is the design: what the
-// deployment pinned, then whether this build has the page and this
-// installation allows it (InCluster), then the choice made on this cluster,
-// then - where none was - off. An unknown key is off — a route asking about a page this build does not carry
-// gets the same answer as one nobody turned on, and `refuseExtraOff` is what
-// tells those two apart in words.
-//
-// An empty cluster is **false**. There is no global question: a choice belongs
-// to a cluster, and a caller that has not named one is asking something this
-// store cannot answer, so a route that forgot to resolve its cluster is refused.
-//
-// With one exception, and it is the first line rather than a special case: a
-// *pinned* extra answers before the cluster is looked at, because a pin is a
-// statement about this deployment and not about a cluster. So `EnabledOn("", k)`
-// is the pin where there is one and false everywhere else.
-func (s *Store) EnabledOn(cluster, key string) bool {
-	if on, ok := s.pinned[key]; ok {
-		return on
-	}
-	if cluster == "" || !Known(key) || !s.Allowed(key) {
-		return false
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	// Absent is off: every extra is off where nobody chose.
-	return s.on[cluster][key]
-}
-
-// There is no ExcludedOn and no exclusion: a cluster's row holds choices only,
-// and `refuseExtraOff` asks EnabledOn and tells the cases apart itself.
-
-// SetOn turns one extra on or off on one cluster. The only setter there is.
-//
-// **Both answers are recorded**, off as well as on, so "turned off here"
-// survives a restart as a choice and a future default cannot answer for it.
-//
-// No "is it enabled globally" precondition — there is no second level. What
-// remains is: the page must exist in this build, a cluster must be named, this
-// installation must allow it (InCluster), and the deployment must not have
-// pinned it. Who may make the choice is not this store's question: under the
-// server profile the core reviews the verb `use` before calling it.
-func (s *Store) SetOn(cluster, key string, on bool) error {
-	if err := s.writable(cluster, key, map[bool]string{true: "turn on", false: "turn off"}[on]); err != nil {
+// **Both answers are recorded**, off as well as on, so "turned off" survives
+// a restart as a choice and a future default cannot answer for it. Refused for
+// a key this build does not carry, under InCluster (the chart's values decide),
+// and for an extra KT_EXTRAS pinned.
+func (s *Store) Set(key string, on bool) error {
+	if err := s.known(key); err != nil {
 		return err
 	}
 	if err := s.allowedHere(key); err != nil {
@@ -876,15 +903,16 @@ func (s *Store) SetOn(cluster, key string, on bool) error {
 	}
 
 	s.mu.Lock()
-	s.choose(cluster, key, on)
+	s.on[key] = on
 	err := s.persistLocked()
 	s.mu.Unlock()
 	return err
 }
 
-// Setting is one setting's value on one cluster: what KT_EXTRA_SETTINGS pins,
-// else what was chosen there, else the default the extension declares. A
-// setting this build does not declare is false.
+// Setting is one setting's value: what KT_EXTRA_SETTINGS pins, else what was
+// chosen - on cluster for a setting kept per cluster, else for every cluster -
+// else the default the extension declares. A setting this build does not
+// declare is false.
 func (s *Store) Setting(cluster, key, name string) bool {
 	declared, ok := setting(key, name)
 	if !ok || declared.Text {
@@ -895,25 +923,29 @@ func (s *Store) Setting(cluster, key, name string) bool {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if value, chosen := s.settings[cluster][key][name]; chosen {
+	value, chosen := s.shared[key][name]
+	if declared.PerCluster {
+		value, chosen = s.settings[cluster][key][name]
+	}
+	if chosen {
 		return value
 	}
 	return declared.Default
 }
 
-// SetSetting writes one setting of one extra on one cluster
-// (extension.Configurable).
+// SetSetting writes one checkbox of one extra: on cluster for a setting kept
+// per cluster, else for every cluster (extension.Configurable).
 //
 // **Not refused for a pinned extra, nor for one that is off.** A pin decides
 // whether the page is there, and a setting is how it is drawn; choosing it
 // before turning the page on is a reasonable order to do things in. **Refused
-// for a pinned setting** (KT_EXTRA_SETTINGS): the deployment decided it on
-// every cluster, and a write that changed nothing visible would read as broken.
-// **Refused for an extra this installation does not allow** (InCluster,
-// ErrNotInValues): whoever may turn an extra on may configure it, and nobody
-// may turn that one on.
+// for a pinned setting** (KT_EXTRA_SETTINGS), for an extra this installation
+// does not allow (InCluster, ErrNotInValues), and under InCluster for a
+// setting kept for every cluster (ErrSharedInCluster): one person's `use` on
+// one cluster does not reach the other people and clusters such a value
+// changes.
 func (s *Store) SetSetting(cluster, key, name string, value bool) error {
-	if err := s.writable(cluster, key, "set"); err != nil {
+	if err := s.known(key); err != nil {
 		return err
 	}
 	if err := s.allowedHere(key); err != nil {
@@ -925,27 +957,53 @@ func (s *Store) SetSetting(cluster, key, name string, value bool) error {
 	}
 	if !ok {
 		e, _ := lookup(key)
-		names := make([]string, 0, len(e.Settings))
-		for _, one := range e.Settings {
-			names = append(names, one.Key)
-		}
-		if len(names) == 0 {
-			return fmt.Errorf("%w: %q. %s offers no settings", ErrUnknownSetting, name, e.Label)
-		}
-		return fmt.Errorf("%w: %q. %s offers %s", ErrUnknownSetting, name, e.Label, strings.Join(names, ", "))
+		return fmt.Errorf("%w: %q. %s %s", ErrUnknownSetting, name, e.Label, offered(key))
 	}
 	if s.SettingPinned(key, name) {
 		return fmt.Errorf("%w, so %s.%s cannot be changed here", ErrSettingPinned, key, name)
 	}
+	if err := s.scoped(cluster, key, name, declared); err != nil {
+		return err
+	}
 
 	s.mu.Lock()
-	s.set(cluster, key, name, value)
+	if declared.PerCluster {
+		s.set(cluster, key, name, value)
+	} else {
+		s.shared[key] = putBool(s.shared[key], name, value)
+	}
 	err := s.persistLocked()
 	s.mu.Unlock()
 	return err
 }
 
-// ErrNotInValues is what SetOn and SetSetting answer under InCluster for an
+// scoped is the refusals a setting's scope adds: a setting kept per cluster
+// needs a cluster, and one kept for every cluster is the chart's values under
+// InCluster.
+func (s *Store) scoped(cluster, key, name string, declared Setting) error {
+	switch {
+	case declared.PerCluster && cluster == "":
+		return fmt.Errorf("%s.%s is kept per cluster and no cluster was named, so there is nothing to set", key, name)
+	case !declared.PerCluster && s.inCluster:
+		return fmt.Errorf("%w, so %s.%s cannot be changed here", ErrSharedInCluster, key, name)
+	}
+	return nil
+}
+
+// CheckScope is what SetSetting would refuse for where a setting is kept,
+// asked before anything else is: under InCluster a setting kept for every
+// cluster is refused, so a caller need not review or record a write that
+// cannot happen. Nil for a setting this build does not declare: the write
+// itself answers that.
+func (s *Store) CheckScope(cluster, key, name string) error {
+	declared, ok := setting(key, name)
+	if !ok {
+		return nil
+	}
+	return s.scoped(cluster, key, name, declared)
+}
+
+// ErrNotInValues is what Set and SetSetting answer under InCluster for an
 // extra the chart's values (KT_EXTRAS) do not name. Its own error so
 // a handler answers a refusal, not a malformed request.
 var ErrNotInValues = errors.New("not enabled in this installation's chart values")
@@ -953,6 +1011,10 @@ var ErrNotInValues = errors.New("not enabled in this installation's chart values
 // NotInValues is the reason the Settings page draws beside the disabled button
 // of such an extra, and the start of the refusal.
 const NotInValues = "Not enabled in this installation's chart values."
+
+// InValues is the reason drawn beside the read-only switch of an extra the
+// chart's values turn on (InCluster).
+const InValues = "Turned on by this installation's chart values (" + EnvExtras + ")."
 
 // allowedHere refuses an extra this installation does not allow (InCluster).
 func (s *Store) allowedHere(key string) error {
@@ -964,7 +1026,7 @@ func (s *Store) allowedHere(key string) error {
 		label = e.Label
 	}
 	return fmt.Errorf("%w: %s cannot be turned on or configured here. The chart's values "+
-		"(%s) name the extras this installation may turn on", ErrNotInValues, label, EnvExtras)
+		"(%s) name the extras this installation runs", ErrNotInValues, label, EnvExtras)
 }
 
 // ErrUnknownSetting is what SetSetting answers for a setting the extension does
@@ -988,10 +1050,17 @@ var ErrTextPinned = fmt.Errorf("this setting is set by an environment variable")
 // reads with its own credentials, which a person's `use` does not cover.
 var ErrTextInCluster = fmt.Errorf("under the server profile this setting is the chart's values")
 
-// Text is one text setting's value on one cluster: what
-// was set there, or empty. The setting's Env is not read here - the extension
-// reads its own variable and decides what wins - and a key that names no text
-// setting is empty.
+// ErrSharedInCluster is a setting kept for every cluster, written under the
+// server profile: it would change every person's console on every cluster,
+// which one person's `use` on one cluster does not cover. KT_EXTRA_SETTINGS
+// decides it there.
+var ErrSharedInCluster = fmt.Errorf("under the server profile a setting for every cluster is the chart's values (%s)",
+	EnvExtraSettings)
+
+// Text is one text setting's value: what was set - on cluster for a setting
+// kept per cluster, else for every cluster - or empty. The setting's Env is not
+// read here - the extension reads its own variable and decides what wins - and
+// a key that names no text setting is empty.
 func (s *Store) Text(cluster, key, name string) string {
 	declared, ok := setting(key, name)
 	if !ok || !declared.Text {
@@ -999,16 +1068,19 @@ func (s *Store) Text(cluster, key, name string) string {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.texts[cluster][key][name]
+	if declared.PerCluster {
+		return s.texts[cluster][key][name]
+	}
+	return s.sharedTexts[key][name]
 }
 
-// SetText writes one text setting of one extra on one cluster, or forgets it
-// when value is empty after trimming. Refused for a checkbox, for a value with
-// a line break or that Check refuses, and while the setting's Env is set: the
-// deployment decided it everywhere, and a write that changed nothing would
-// read as broken.
+// SetText writes one text setting of one extra, as SetSetting does a
+// checkbox, or forgets it when value is empty after trimming. Refused for a
+// checkbox, for a value with a line break or that Check refuses, under the
+// server profile, and while the setting's Env is set: the deployment decided
+// it everywhere, and a write that changed nothing would read as broken.
 func (s *Store) SetText(cluster, key, name, value string) error {
-	if err := s.writable(cluster, key, "set"); err != nil {
+	if err := s.known(key); err != nil {
 		return err
 	}
 	if s.inCluster {
@@ -1025,13 +1097,23 @@ func (s *Store) SetText(cluster, key, name, value string) error {
 	if textPinned(declared) {
 		return fmt.Errorf("%w (%s), so %s.%s cannot be changed here", ErrTextPinned, declared.Env, key, name)
 	}
+	if err := s.scoped(cluster, key, name, declared); err != nil {
+		return err
+	}
 	value = strings.TrimSpace(value)
 	if err := checkText(declared, value); err != nil {
 		return fmt.Errorf("%w: %v", ErrTextInvalid, err)
 	}
 
 	s.mu.Lock()
-	s.setText(cluster, key, name, value)
+	switch {
+	case declared.PerCluster:
+		s.setText(cluster, key, name, value)
+	case value == "":
+		delete(s.sharedTexts[key], name)
+	default:
+		s.sharedTexts[key] = putString(s.sharedTexts[key], name, value)
+	}
 	err := s.persistLocked()
 	s.mu.Unlock()
 	return err
@@ -1073,20 +1155,16 @@ func textPinned(declared Setting) bool {
 	return declared.Env != "" && strings.TrimSpace(os.Getenv(declared.Env)) != ""
 }
 
-// writable is the two refusals SetOn and SetSetting share: a key this build
-// does not carry, and no cluster.
-func (s *Store) writable(cluster, key, what string) error {
-	if !Known(key) {
-		keys := Keys()
-		if len(keys) == 0 {
-			return fmt.Errorf("%w: %q. This build of KubeTower carries no extra pages", ErrUnknown, key)
-		}
-		return fmt.Errorf("%w: %q. The %d are %s", ErrUnknown, key, len(keys), strings.Join(keys, ", "))
+// known refuses a key this build does not carry, naming the ones it does.
+func (s *Store) known(key string) error {
+	if Known(key) {
+		return nil
 	}
-	if cluster == "" {
-		return fmt.Errorf("no cluster was named, so there is nothing to %s", what)
+	keys := Keys()
+	if len(keys) == 0 {
+		return fmt.Errorf("%w: %q. This build of KubeTower carries no extra pages", ErrUnknown, key)
 	}
-	return nil
+	return fmt.Errorf("%w: %q. The %d are %s", ErrUnknown, key, len(keys), strings.Join(keys, ", "))
 }
 
 // persistLocked writes the file, if there is one, and keeps the log honest.
@@ -1103,7 +1181,10 @@ func (s *Store) persistLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	err := s.write()
+	raw, err := s.document()
+	if err == nil {
+		err = statefile.Write(s.path, raw)
+	}
 	if err != nil {
 		s.say.Once("extras: %v", err)
 	} else {
@@ -1112,18 +1193,19 @@ func (s *Store) persistLocked() error {
 	return err
 }
 
-// ErrNotAvailable is what SetOn answers for a page that is off everywhere.
-var ErrNotAvailable = fmt.Errorf("that extra is not enabled on this KubeTower")
-
-// Pinned reports whether the deployment decided this one (KT_EXTRAS), and so whether the
-// settings page must draw its switch disabled.
+// Pinned reports whether the deployment decided this one, and so whether the
+// settings page must draw its switch disabled: KT_EXTRAS on the desktop and in
+// a container, and every extra under InCluster, where the chart's values do.
 func (s *Store) Pinned(key string) bool {
+	if s.inCluster {
+		return true
+	}
 	_, ok := s.pinned[key]
 	return ok
 }
 
-// Any reports whether anything is ticked anywhere, which is what decides
-// whether the menu draws an Extra group at all.
+// Any reports whether anything is on, which is what decides whether the menu
+// draws an Extra group at all.
 func (s *Store) Any() bool {
 	for _, e := range Catalogue() {
 		if s.Enabled(e.Key) {
@@ -1133,19 +1215,16 @@ func (s *Store) Any() bool {
 	return false
 }
 
-// State is the extras as the settings page draws them **for one cluster**, in
-// menu order.
-//
-// The page is a block per cluster with a box per extra, so the cluster is the
-// question and the extra is the answer — the axis where a tick's blast radius
-// is visible from where the tick is made.
+// State is the extras as the settings page draws them, in menu order: the
+// switch for every cluster, and the settings as they stand on cluster for the
+// ones kept per cluster.
 func (s *Store) State(cluster string) []State {
 	list := Catalogue()
 	out := make([]State, 0, len(list))
 	for _, e := range list {
 		out = append(out, State{
 			Extra:   e,
-			On:      s.EnabledOn(cluster, e.Key),
+			On:      s.Enabled(e.Key),
 			Pinned:  s.Pinned(e.Key),
 			Allowed: s.Allowed(e.Key),
 			Note:    s.note(e.Key),
@@ -1172,8 +1251,8 @@ func (s *Store) settingsPinned(e Extra) []bool {
 	return out
 }
 
-// textValues is each of an extra's text settings on one cluster, in declared
-// order, empty for a checkbox.
+// textValues is each of an extra's text settings, in declared order, empty
+// for a checkbox.
 func (s *Store) textValues(cluster string, e Extra) []string {
 	out := make([]string, 0, len(e.Settings))
 	for _, one := range e.Settings {
@@ -1182,7 +1261,7 @@ func (s *Store) textValues(cluster string, e Extra) []string {
 	return out
 }
 
-// values is each of an extra's settings on one cluster, in declared order.
+// values is each of an extra's settings, in declared order.
 func (s *Store) values(cluster string, e Extra) []bool {
 	out := make([]bool, 0, len(e.Settings))
 	for _, one := range e.Settings {
@@ -1193,19 +1272,17 @@ func (s *Store) values(cluster string, e Extra) []bool {
 
 // note is State.Note: why the switch is not this console's to move, or empty.
 func (s *Store) note(key string) string {
-	if !s.Allowed(key) {
+	switch {
+	case !s.Allowed(key):
 		return NotInValues
+	case s.inCluster:
+		return InValues
 	}
 	return s.PinnedNote(key)
 }
 
-// PinnedNote is the sentence for a pinned switch, carried on State.Note, or
-// empty when the operator owns the choice. The Settings page's Extra tab draws
-// the reason the listing carries for each row (internal/web), which is this
-// sentence for a pinned extra.
-//
-// Here rather than in the template because it states *what* the deployment said,
-// and a template that had to work that out would be reimplementing Enabled.
+// PinnedNote is the sentence for a switch KT_EXTRAS pinned, carried on
+// State.Note, or empty when the operator owns the choice.
 func (s *Store) PinnedNote(key string) string {
 	on, ok := s.pinned[key]
 	if !ok {
@@ -1225,38 +1302,35 @@ var ErrPinned = fmt.Errorf("this extra is set by %s %s", EnvExtras, WhereSet)
 // environment, whatever spells it - a Helm value, a manifest, a shell.
 //
 // One constant for PinnedNote, ErrPinned, the start-up line and HowToTurnOn
-// below, so the sentences cannot drift apart: spelled separately, one of them
-// keeps naming a place after the others have been corrected.
+// below, so the sentences cannot drift apart.
 const WhereSet = "in the deployment's environment"
 
 // Profile is which switches exist: the sentence HowToTurnOn writes, and with
-// Switchable whether the per-cluster write is registered at all.
+// Switchable whether the settings writes are registered at all.
 type Profile int
 
 const (
-	// Desktop is the desktop and the container: the per-cluster switch, and
-	// KT_EXTRAS pinning for every cluster.
+	// Desktop is the desktop and the container: the switch in Settings, and
+	// KT_EXTRAS pinning per extension.
 	Desktop Profile = iota
-	// Server is the server profile with one replica: the chart's values say
-	// what may be turned on, and a person allowed the verb `use` turns it on
-	// per cluster.
+	// Server is the server profile with one replica: the chart's values turn
+	// extras on, and a person allowed the verb `use` sets the per-cluster
+	// settings of one.
 	Server
 	// Replicated is several replicas behind one address, always under the
-	// server profile: no per-cluster switch is registered, so nothing can turn
-	// an extra on.
+	// server profile: the chart's values turn extras on, and no setting write
+	// is registered.
 	Replicated
 	// Unkept is the server profile with one replica and no state volume
-	// (KT_STATE_PERSISTENT=false): the per-cluster switch is not registered
-	// either, since a choice would be gone at the next restart.
+	// (KT_STATE_PERSISTENT=false): no setting write is registered either,
+	// since a choice would be gone at the next restart.
 	Unkept
 )
 
 // ProfileOf is which switches exist for a console run in a cluster or not, as
 // one of several replicas or not, and keeping its state directory or not. The
 // start-up line and the console's own refusals both ask it, so the two cannot
-// name different switches. Several replicas, and a state directory the server
-// profile does not keep, both leave the per-cluster write unregistered
-// (internal/api); each is named as what it is.
+// name different switches.
 func ProfileOf(inCluster, several, ephemeral bool) Profile {
 	switch {
 	case several:
@@ -1269,168 +1343,107 @@ func ProfileOf(inCluster, several, ephemeral bool) Profile {
 	return Desktop
 }
 
-// Switchable is whether the per-cluster write (`PUT /api/c/{cluster}/extensions/{key}`
-// and the settings and suggestions beside it) is registered under this profile:
-// on the desktop and under the server profile with one replica and its state
-// volume, never on one of several replicas nor where the state does not survive
-// a restart. internal/api's router and internal/web's listing both
+// Switchable is whether the writes (`PUT /api/c/{cluster}/extensions/{key}`
+// and the settings and suggestions beside it) are registered under this
+// profile: on the desktop and under the server profile with one replica and
+// its state volume, never on one of several replicas nor where the state does
+// not survive a restart. internal/api's router and internal/web's listing both
 // read it here, so neither spells the rule by hand.
 func (p Profile) Switchable() bool {
 	return p == Desktop || p == Server
 }
 
-// HowToTurnOn is the sentence naming the switches that turn an extra on, spelled
-// so they can be typed: the Settings page's Extra tab and the per-cluster write
-// behind it, `PUT /api/c/{cluster}/extensions/{key}` (`setExtensionEnabled` in
-// `api/openapi.yaml`), and on the desktop the deployment's own say, KT_EXTRAS,
-// which turns a page on for every cluster at once and which the per-cluster
-// switch cannot override. Per-cluster first, because it is the narrower of the
-// two and the one that does not need a restart. The header is the API's mark
-// on every mutation, and a sentence that left it out would be a command that
-// is refused when typed.
+// HowToTurnOn is the sentence naming what turns an extra on, spelled so it can
+// be typed. On the desktop: the Settings page's Extra tab and the write behind
+// it, `PUT /api/c/{cluster}/extensions/{key}` (`setExtensionEnabled` in
+// `api/openapi.yaml`), which turns it on for every cluster; or the
+// deployment's own say, KT_EXTRAS, which the switch cannot override. Under the
+// server profile, whatever the replicas: the chart's values alone.
 //
 // clusterSegment is the cluster as the API's `{cluster}` takes it - the context
 // name percent-encoded - or a placeholder such as `<cluster>` where there is no
 // cluster to name. An empty key reads "an extra" and `<extra>`: a sentence about
 // all of them, which is what the start-up line says when none is on.
-//
-// **Under the server profile** the sentence names who
-// may press the switch - a person holding the verb `use` on
-// `extras.kubetower.dev/<key>` - and that the chart's values must name
-// the extra first, which is what KT_EXTRAS means there.
-//
-// **Where several replicas share one address the PUT is not named**, because
-// it is not there: `internal/api` registers it only where `Deps.Replicated`
-// does not hold (each write a file in one pod's directory). Nothing
-// else turns an extra on in a cluster, so the sentence says to run one replica
-// with its state volume.
 func HowToTurnOn(clusterSegment, key string, profile Profile) string {
 	subject, value := "it", key
 	if key == "" {
 		subject, value = "an extra", "<extra>"
 	}
+	if profile != Desktop {
+		return fmt.Sprintf("Under the server profile the chart's values turn extras on: name %s in %s "+
+			"(%s=%s) and redeploy.", subject, EnvExtras, EnvExtras, value)
+	}
 	put := fmt.Sprintf("PUT /api/c/%s/extensions/%s, the header X-KubeTower-Request: 1 and the "+
 		"body {\"enabled\": true}", clusterSegment, value)
-	switch profile {
-	case Unkept:
-		return fmt.Sprintf("This console keeps no state volume (KT_STATE_PERSISTENT=false), so it "+
-			"has no per-cluster switch and no extra can be turned on: run it with its state volume, "+
-			"and turn %s on in Settings > Extra.", subject)
-	case Replicated:
-		return fmt.Sprintf("This console runs as several replicas, which have no per-cluster "+
-			"switch, so no extra can be turned on: run one replica with its state volume, and "+
-			"turn %s on in Settings > Extra.", subject)
-	case Server:
-		return fmt.Sprintf("Turn %s on for this cluster in Settings > Extra, or with %s, as a "+
-			"person holding the verb use on extras.kubetower.dev/%s - once the chart's values "+
-			"name it in %s.", subject, put, value, EnvExtras)
-	}
-	return fmt.Sprintf("Turn %s on for one cluster in Settings > Extra, or with %s; or for every "+
-		"cluster with %s=%s %s and a restart of KubeTower.",
-		subject, put, EnvExtras, value, WhereSet)
+	return fmt.Sprintf("Turn %s on for every cluster in Settings > Extra, or with %s; or pin it with "+
+		"%s=%s %s and a restart of KubeTower.", subject, put, EnvExtras, value, WhereSet)
 }
 
 // ErrUnknown is what Set answers for a key that is not an extra.
 var ErrUnknown = fmt.Errorf("no such extra")
 
-// There is no Set: ticking is per cluster, see SetOn.
-//
-// A setter that turned a page on everywhere at once would contradict the rule
-// that a tick reaches exactly the cluster it was made on.
-
-// write persists the choices. Called with the lock held.
-//
-// Through statefile.Write, so it is atomic and durable and says "in effect now,
-// but it will not survive a restart" when it is neither.
+// document is the file this store writes. Called with the lock held, or by
+// migrate before anyone else holds s.
 //
 // encoding/json writes a map's keys sorted, so the file does not reshuffle
 // itself on every save - a state file whose diff is noise is one nobody reads.
-func (s *Store) write() error {
-	doc := stored{Format: formatChoices}
-	// What this build does not carry first, so nothing it does carry can be
-	// shadowed by it: the two key sets are disjoint by construction.
-	for cluster, keys := range s.keptOn {
-		for key, on := range keys {
-			if doc.On == nil {
-				doc.On = map[string]map[string]bool{}
-			}
-			if doc.On[cluster] == nil {
-				doc.On[cluster] = map[string]bool{}
-			}
-			doc.On[cluster][key] = on
-		}
+// What this build does not carry is merged in first, so nothing it does carry
+// can be shadowed by it: the two key sets are disjoint by construction.
+func (s *Store) document() ([]byte, error) {
+	doc := stored{Format: formatGlobal}
+	for key, on := range s.keptOn {
+		doc.Extensions = putBool(doc.Extensions, key, on)
 	}
-	for cluster, keys := range s.keptSettings {
-		for key, values := range keys {
-			if doc.Settings == nil {
-				doc.Settings = map[string]map[string]map[string]bool{}
-			}
-			if doc.Settings[cluster] == nil {
-				doc.Settings[cluster] = map[string]map[string]bool{}
-			}
-			row := map[string]bool{}
+	for key, on := range s.on {
+		doc.Extensions = putBool(doc.Extensions, key, on)
+	}
+	for _, from := range []map[string]map[string]bool{s.keptShared, s.shared} {
+		for key, values := range from {
 			for name, value := range values {
-				row[name] = value
+				if doc.Shared == nil {
+					doc.Shared = map[string]map[string]bool{}
+				}
+				doc.Shared[key] = putBool(doc.Shared[key], name, value)
 			}
-			doc.Settings[cluster][key] = row
 		}
 	}
-	for cluster, keys := range s.keptTexts {
-		for key, values := range keys {
+	for _, from := range []map[string]map[string]string{s.keptSharedTexts, s.sharedTexts} {
+		for key, values := range from {
 			for name, value := range values {
-				doc.Texts = putText(doc.Texts, cluster, key, name, value)
+				if doc.SharedTexts == nil {
+					doc.SharedTexts = map[string]map[string]string{}
+				}
+				doc.SharedTexts[key] = putString(doc.SharedTexts[key], name, value)
 			}
 		}
 	}
-	for cluster, keys := range s.texts {
-		for key, values := range keys {
-			for name, value := range values {
-				doc.Texts = putText(doc.Texts, cluster, key, name, value)
+	for _, from := range []map[string]map[string]map[string]bool{s.keptSettings, s.settings} {
+		for cluster, keys := range from {
+			for key, values := range keys {
+				for name, value := range values {
+					if doc.Settings == nil {
+						doc.Settings = map[string]map[string]map[string]bool{}
+					}
+					if doc.Settings[cluster] == nil {
+						doc.Settings[cluster] = map[string]map[string]bool{}
+					}
+					doc.Settings[cluster][key] = putBool(doc.Settings[cluster][key], name, value)
+				}
 			}
 		}
 	}
-	for cluster, keys := range s.on {
-		if len(keys) == 0 {
-			continue
-		}
-		if doc.On == nil {
-			doc.On = map[string]map[string]bool{}
-		}
-		// Merged into the row the kept choices may have started, never
-		// replacing it.
-		if doc.On[cluster] == nil {
-			doc.On[cluster] = make(map[string]bool, len(keys))
-		}
-		for key, on := range keys {
-			doc.On[cluster][key] = on
+	for _, from := range []map[string]map[string]map[string]string{s.keptTexts, s.texts} {
+		for cluster, keys := range from {
+			for key, values := range keys {
+				for name, value := range values {
+					doc.Texts = putText(doc.Texts, cluster, key, name, value)
+				}
+			}
 		}
 	}
-	for cluster, keys := range s.settings {
-		for key, values := range keys {
-			if len(values) == 0 {
-				continue
-			}
-			if doc.Settings == nil {
-				doc.Settings = map[string]map[string]map[string]bool{}
-			}
-			if doc.Settings[cluster] == nil {
-				doc.Settings[cluster] = map[string]map[string]bool{}
-			}
-			row := make(map[string]bool, len(values))
-			for name, value := range values {
-				row[name] = value
-			}
-			doc.Settings[cluster][key] = row
-		}
-	}
-	// Enabled and Off are deliberately left zero: the previous format is read and
-	// never written back, so the first write after an upgrade is what retires it.
-
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	return statefile.Write(s.path, raw)
+	// On, Enabled and Off are deliberately left zero: the per-cluster formats
+	// are read once and never written back.
+	return json.MarshalIndent(doc, "", "  ")
 }
 
 // putText sets one value in a stored.Texts, making its rows as needed.
@@ -1441,9 +1454,35 @@ func putText(in map[string]map[string]map[string]string, cluster, key, name, val
 	if in[cluster] == nil {
 		in[cluster] = map[string]map[string]string{}
 	}
-	if in[cluster][key] == nil {
-		in[cluster][key] = map[string]string{}
-	}
-	in[cluster][key][name] = value
+	in[cluster][key] = putString(in[cluster][key], name, value)
 	return in
+}
+
+// putBool sets one value in a map that may be nil, and returns it.
+func putBool(in map[string]bool, name string, value bool) map[string]bool {
+	if in == nil {
+		in = map[string]bool{}
+	}
+	in[name] = value
+	return in
+}
+
+// putString sets one value in a map that may be nil, and returns it.
+func putString(in map[string]string, name, value string) map[string]string {
+	if in == nil {
+		in = map[string]string{}
+	}
+	in[name] = value
+	return in
+}
+
+// sortedKeys is a map's keys in order, so a conversion reads the same way on
+// every start.
+func sortedKeys[V any](in map[string]V) []string {
+	out := make([]string, 0, len(in))
+	for k := range in {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
