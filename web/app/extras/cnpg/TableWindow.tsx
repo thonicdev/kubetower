@@ -89,6 +89,10 @@ const VIEWS: readonly { key: View; label: string }[] = [
 function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
   const { cluster, namespace, name, database, schema, table } = at;
   const [view, setView] = useState<View>('rows');
+  // Each tab stays mounted once opened, hidden when the other shows: a
+  // typed statement and its answer, and the rows' filters, sort and page,
+  // are where they were left. SQL mounts on its first opening only.
+  const [sqlOpened, setSqlOpened] = useState(false);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -100,7 +104,10 @@ function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
               role="tab"
               aria-selected={view === v.key}
               data-table-view={v.key}
-              onClick={() => setView(v.key)}
+              onClick={() => {
+                setView(v.key);
+                if (v.key === 'sql') setSqlOpened(true);
+              }}
               className={`-mb-px border-b-2 px-2.5 py-1 text-sm ${view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'} ${focusRing}`}
             >
               {v.label}
@@ -111,18 +118,39 @@ function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
         <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
         {extra}
       </div>
-      {view === 'rows' ? (
+      <div role="tabpanel" data-table-panel="rows" className={view === 'rows' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
-      ) : (
-        <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
-      )}
+      </div>
+      {sqlOpened ? (
+        <div role="tabpanel" data-table-panel="sql" className={view === 'sql' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+          <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** A name as SQL reads it: bare when Postgres would fold it to itself, quoted otherwise. */
+/** Postgres' reserved and type or function name keywords, which a bare
+ *  name may not be, and the words the statement route reads for the shape
+ *  of a statement (WITH, CASE, END, BETWEEN, a window frame's). */
+const KEYWORDS: ReadonlySet<string> = new Set(
+  (
+    'all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create ' +
+    'current_catalog current_date current_role current_time current_timestamp current_user default deferrable desc ' +
+    'distinct do else end except false fetch for foreign from grant group having in initially intersect into lateral ' +
+    'leading limit localtime localtimestamp not null offset on only or order placing primary references returning ' +
+    'select session_user some symmetric system_user table then to trailing true union unique user using variadic when ' +
+    'where window with ' +
+    'authorization binary collation concurrently cross current_schema freeze full ilike inner is isnull join left like ' +
+    'natural notnull outer overlaps right similar tablesample verbose ' +
+    'between exists row rows range groups values interval preceding following current escape zone operator'
+  ).split(' '),
+);
+
+/** A name as SQL reads it: bare when Postgres would fold it to itself and it
+ *  is no keyword, quoted otherwise. */
 export function ident(name: string): string {
-  return /^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`;
+  return /^[a-z_][a-z0-9_]*$/.test(name) && !KEYWORDS.has(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
 
 /** One read-only statement against the database, as its owner, and its result. */
@@ -157,7 +185,7 @@ function SqlView({ cluster, namespace, name, database, schema, table }: At): Rea
     );
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
       e.preventDefault();
       run();
     }
@@ -233,7 +261,7 @@ function StatementError({ statement, error }: { statement: string; error: unknow
         <pre className="overflow-x-auto font-mono text-xs" data-sql-position={String(at)} title={`Line ${String(line.number)}, column ${String(line.column + 1)}`}>
           {line.text}
           {'\n'}
-          <span className="text-bad">{`${' '.repeat(line.column)}^`}</span>
+          <span className="text-bad">{`${line.text.slice(0, line.column).replace(/[^\t]/g, ' ')}^`}</span>
         </pre>
       )}
     </div>

@@ -485,7 +485,7 @@ export interface StatementAnswer {
   /** The role the statement ran as: the database's owner, never a superuser. */
   role: string;
   verified: boolean;
-  /** Postgres' command tag, `SELECT` for a read. */
+  /** Postgres' command tag, with its row count: `SELECT 5` for a read. */
   command: string;
   columns: Column[];
   rows: Cell[][];

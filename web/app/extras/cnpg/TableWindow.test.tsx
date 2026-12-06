@@ -49,7 +49,7 @@ const ROWS: Rows = {
   rows: [[{ text: '1' }, { text: 'a' }], [{ text: '2' }, { null: true }]],
 };
 const ANSWER: StatementAnswer = {
-  database: 'shop', role: 'app', verified: true, command: 'SELECT', more: false,
+  database: 'shop', role: 'app', verified: true, command: 'SELECT 3', more: false,
   columns: [{ name: 'status', type: 'text' }, { name: 'n', type: 'bigint' }],
   rows: [[{ text: 'paid' }, { text: '12' }], [{ text: 'shipped' }, { text: '3' }], [{ text: 'pending' }, { null: true }]],
 };
@@ -117,6 +117,35 @@ describe("a table window's SQL tab", () => {
     await waitFor(() => expect(statements()).toEqual(['SELECT 1', 'SELECT 2']));
   });
 
+  it('never runs on Ctrl+Enter while an input method is composing', async () => {
+    stub({ ...OK, [STATEMENT]: { body: ANSWER } });
+    mount();
+    const box = await openSql();
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true, isComposing: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(statements()).toEqual([]);
+  });
+
+  it('keeps a typed statement and its answer across a look at Rows, and the rows view, with its filters and sort, mounted', async () => {
+    stub({ ...OK, [STATEMENT]: { body: ANSWER } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+    const rowsPanel = document.querySelector('[data-window-rows]');
+    const box = await openSql();
+    fireEvent.change(box, { target: { value: 'SELECT status, n FROM public.orders' } });
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
+    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    expect(document.querySelector('[data-window-rows]')).toBe(rowsPanel);
+    expect(document.querySelector('[data-table-panel="sql"]')?.className).toContain('hidden');
+    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    expect(document.querySelector<HTMLTextAreaElement>('[data-statement]')?.value).toBe('SELECT status, n FROM public.orders');
+    expect(document.querySelectorAll('[data-window-sql] tbody tr')).toHaveLength(3);
+    expect(document.querySelector('[data-table-panel="rows"]')?.className).toContain('hidden');
+    expect(document.querySelectorAll(`[data-statement]`)).toHaveLength(1);
+    expect(statements()).toEqual(['SELECT status, n FROM public.orders']);
+  });
+
   it("marks Postgres' error under its line and column in a statement of several lines", async () => {
     const failed = { status: 422, body: { code: 'statement_failed', message: 'column "totl" does not exist', detail: 'SQLSTATE 42703 · Perhaps you meant "total".', position: 22 } };
     stub({ ...OK, [STATEMENT]: failed });
@@ -135,6 +164,22 @@ describe("a table window's SQL tab", () => {
     const pre = error.querySelector('[data-sql-position="22"]');
     expect(pre?.textContent).toBe('  sum(totl) AS revenue\n      ^');
     expect(pre?.getAttribute('title')).toBe('Line 2, column 7');
+  });
+
+  it('keeps the caret under its column after a tab on the line', async () => {
+    const failed = { status: 422, body: { code: 'statement_failed', message: 'column "totl" does not exist', position: 21 } };
+    stub({ ...OK, [STATEMENT]: failed });
+    mount();
+    const box = await openSql();
+    // "totl" starts at character 21: line 2, after a tab and "sum(".
+    fireEvent.change(box, { target: { value: 'SELECT status,\n\tsum(totl)\nFROM public.orders' } });
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    const pre = await waitFor(() => {
+      const found = document.querySelector('[data-sql-position="21"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(pre.textContent).toBe('\tsum(totl)\n\t    ^');
   });
 
   it("draws the guard's refusal as the statement's error, with no caret", async () => {
@@ -168,7 +213,7 @@ describe("a table window's SQL tab", () => {
     expect(off.tagName).toBe('P');
     expect(off.textContent).toBe(message);
     expect(document.querySelector('[data-statement]')).toBeNull();
-    expect(document.querySelector('[data-state]')).toBeNull();
+    expect(document.querySelector('[data-table-panel="sql"] [data-state]')).toBeNull();
     fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
     await waitFor(() => expect(document.querySelectorAll('[data-window-rows] tbody tr')).toHaveLength(2));
   });
@@ -181,6 +226,13 @@ describe('ident', () => {
     expect(ident('Orders')).toBe('"Orders"');
     expect(ident('a"b')).toBe('"a""b"');
     expect(ident('2024')).toBe('"2024"');
+  });
+
+  it('quotes a keyword Postgres or the statement route would read as one', () => {
+    for (const word of ['user', 'order', 'group', 'with', 'case', 'end', 'between', 'from', 'select', 'rows']) {
+      expect(ident(word)).toBe(`"${word}"`);
+    }
+    expect(ident('users')).toBe('users');
   });
 
   it('prefills the statement with the schema and the table, each quoted when needed', async () => {

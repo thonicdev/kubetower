@@ -860,7 +860,7 @@ const SQL_ANSWER = {
   database: 'app',
   role: 'app',
   verified: true,
-  command: 'SELECT',
+  command: 'SELECT 5',
   more: false,
   columns: [
     { name: 'status', type: 'text' },
