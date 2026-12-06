@@ -99,14 +99,16 @@ describe("the Go tab's pprof", () => {
     });
   });
 
-  it('greys every action where pprof does not answer, with why on hover', async () => {
-    stub({ [`POST ${BASE}`]: { body: { port: 6060, source: 'default', reachable: false, detail: '/debug/pprof/ answered 404 Not Found' } } });
+  it('drops the actions where pprof does not answer, with why on hover', async () => {
+    stub({
+      [`POST ${BASE}`]: { body: { port: 6060, source: 'default', reachable: false, detail: '/debug/pprof/ answered 404 Not Found' } },
+      ['POST /x/kind/runtime/pod/shop/api-0/app/goproc']: { body: { state: 'choose', processes: [] } },
+    });
     mount(pane);
-    const goroutinesButton = await screen.findByRole('button', { name: 'Goroutines' });
+    await waitFor(() => expect(document.querySelector('[data-pprof-unreachable] [title]')).not.toBeNull());
     for (const name of ['Goroutines', 'Heap profile', 'CPU profile', 'Trace']) {
-      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByRole('button', { name })).toBeNull();
     }
-    expect(goroutinesButton).toBeDefined();
     expect(document.querySelector('[data-pprof-unreachable] [title]')?.getAttribute('title')).toMatch(/404/);
   });
 

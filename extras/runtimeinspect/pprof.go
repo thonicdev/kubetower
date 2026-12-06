@@ -176,6 +176,7 @@ func resolveGo(w http.ResponseWriter, r *http.Request, h extension.Host) (goTarg
 		writeProblem(w, http.StatusNotFound, CodeUnknownContainer, "The pod has no container "+quote(t.container)+".", nil)
 		return goTarget{}, false
 	}
+	t.sharedPIDs = p.Spec.ShareProcessNamespace != nil && *p.Spec.ShareProcessNamespace
 	if detect(t.spec, annotatedRuntimes(p.Annotations, p.Spec.Containers)).runtime != runtimeGo {
 		writeProblem(w, http.StatusUnprocessableEntity, CodeNotGo,
 			"Nothing in the spec says "+quote(t.container)+" runs Go; "+AnnotationRuntime+" can say so.", nil)

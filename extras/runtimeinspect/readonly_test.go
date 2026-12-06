@@ -49,7 +49,7 @@ func (h *readOnlyHost) ForwardPod(*http.Request, string, string, string, int) (e
 
 // Every route that runs a command in a container or opens a tunnel to it -
 // the jcmd tools, the JVM inspection and dumps, pprof, the Node inspector and
-// its snapshot, the Python processes and metrics, the performance file, the tool container - answers a read-only cluster with read_only in one line, opens
+// its snapshot, the Python processes and metrics, the performance file, the Go process, the tool container - answers a read-only cluster with read_only in one line, opens
 // no tunnel, reaches no pprof, and leaves a refusal as the only trace.
 func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 	srv, asked := pprofServer(t, true)
@@ -67,7 +67,7 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 		n++
 		container := "jvm"
 		switch {
-		case strings.Contains(r.Pattern, "/pprof"):
+		case strings.Contains(r.Pattern, "/pprof"), strings.HasSuffix(r.Pattern, "/goproc"):
 			container = "go"
 		case strings.Contains(r.Pattern, "/node"):
 			container = "web"
@@ -100,8 +100,8 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 			}
 		})
 	}
-	if n != 17 {
-		t.Errorf("%d routes under a container, want 17", n)
+	if n != 18 {
+		t.Errorf("%d routes under a container, want 18", n)
 	}
 	if len(h.opened) != 0 || len(h.ran) != 0 || len(*asked) != 0 {
 		t.Errorf("a read-only cluster opened %v, ran %v, asked pprof %v", h.opened, h.ran, *asked)
