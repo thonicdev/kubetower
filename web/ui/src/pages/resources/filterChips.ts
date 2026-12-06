@@ -1,5 +1,5 @@
 import type { Column, ListPage } from '../../api';
-import { cellKey, type ContributedColumn } from './extensionColumns';
+import { cellOf, type ContributedColumn } from './extensionColumns';
 import { columnOf, parseChosen } from './listFilters';
 
 /** One filter in effect, as a chip beside the box. */
@@ -44,11 +44,11 @@ export function filterColumnsOf(
     }));
   const rows = page?.rows ?? [];
   const added = contributed
-    .filter((column) => rows.some((row) => column.cells[cellKey(row.namespace, row.name ?? '')] !== undefined))
+    .filter((column) => rows.some((row) => cellOf(column, row) !== undefined))
     .map((column) => ({
       label: column.label,
       values: [
-        ...new Set(rows.flatMap((row) => column.cells[cellKey(row.namespace, row.name ?? '')]?.text ?? [])),
+        ...new Set(rows.flatMap((row) => cellOf(column, row)?.text ?? [])),
       ].sort((a, b) => a.localeCompare(b)),
       chosen: ticked(column.label),
     }));
@@ -77,7 +77,7 @@ export function narrowByExtensionColumns<T extends { namespace?: string | undefi
   }
   if (wanted.size === 0) return rows;
   return rows.filter((row) =>
-    [...wanted].every(([column, values]) => values.has((column.cells[cellKey(row.namespace, row.name ?? '')]?.text ?? '').toLowerCase())),
+    [...wanted].every(([column, values]) => values.has((cellOf(column, row)?.text ?? '').toLowerCase())),
   );
 }
 

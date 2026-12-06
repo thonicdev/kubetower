@@ -29,7 +29,7 @@ export const dns: Extension = {
   shortcuts: [{ key: 'line', kinds: ['services', 'pods'], when: isCoreDNS, resolve: dnsLine }],
   // On the Pods list, an answer only on CoreDNS's pods; one read of `stats` for both.
   columns: [
-    { key: 'qps', label: 'QPS', kinds: ['pods'], cells: qpsCells },
-    { key: 'servfail', label: 'SERVFAIL %', kinds: ['pods'], cells: servfailCells },
+    { key: 'qps', label: 'QPS', kinds: ['pods'], cells: qpsCells, sort: 'number' },
+    { key: 'servfail', label: 'SERVFAIL %', kinds: ['pods'], cells: servfailCells, sort: 'number' },
   ],
 };

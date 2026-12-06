@@ -5,7 +5,7 @@ import { arrange } from '../../components/columns';
 import { DataGrid, type GridColumn, type GridSort, type RowMenuAnchor } from '../../components/DataGrid';
 import type { useSelection } from '../../components/useSelection';
 import { isExtraKey } from './customColumns';
-import { answered, extensionGridColumn, extensionGridColumns, type ContributedColumn } from './extensionColumns';
+import { answered, cellOf, extensionGridColumn, extensionGridColumns, type ContributedColumn } from './extensionColumns';
 import { withStatusFloor } from './statusFloor';
 import { orderRows, type Direction } from './ordering';
 import { ResourceCell } from './ResourceCell';
@@ -277,8 +277,18 @@ export function Grid({
   const arranged = new Set(page.columns.map((column) => column.key));
   columns.push(...extensionGridColumns(contributed.filter((one) => !arranged.has(one.id)), page.rows));
 
+  // An extension's column that sorts does so by its cells' values, which the
+  // rows do not carry.
+  const sortedBy = sort === undefined ? undefined : contributed.find((one) => one.id === sort.key && one.sort === 'number');
   const rows =
-    sort === undefined ? page.rows : orderRows(page.rows, sort.key, sort.direction as Direction);
+    sort === undefined
+      ? page.rows
+      : orderRows(
+          page.rows,
+          sort.key,
+          sort.direction as Direction,
+          sortedBy === undefined ? undefined : (row) => cellOf(sortedBy, row)?.value ?? null,
+        );
 
   // Every column stays drawn however narrow the panel: an unarranged table
   // fits by narrowing the columns that yield (`fitToRoom`), an arranged one

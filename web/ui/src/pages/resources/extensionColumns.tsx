@@ -38,12 +38,22 @@ export interface ContributedColumn {
   /** The extension's name and glyph, for the Columns menu's Extra group. */
   origin?: string;
   icon?: Extension['icon'];
+  /** The column sorts by its cells' `value` (`ExtensionColumn.sort`). */
+  sort?: 'number';
 }
 
 /** The answer's key for a row: `namespace/name`, or the name alone on a
  *  cluster-scoped kind. */
 export function cellKey(namespace: string | undefined, name: string): string {
   return namespace === undefined || namespace === '' ? name : `${namespace}/${name}`;
+}
+
+/** A row's cell in a column: its own, or else its namespace's (`namespace/*`).
+ *  No name of an object holds `*`, so the two keys never meet. */
+export function cellOf(column: Pick<ContributedColumn, 'cells'>, row: { namespace?: string | undefined; name?: string | undefined }): ExtensionCell | undefined {
+  const own = column.cells[cellKey(row.namespace, row.name ?? '')];
+  if (own !== undefined || row.namespace === undefined || row.namespace === '') return own;
+  return column.cells[`${row.namespace}/*`];
 }
 
 /**
@@ -111,7 +121,10 @@ export function useExtensionColumns(
   });
   const out: ContributedColumn[] & { pending?: boolean; offered?: readonly string[] } = [];
   live.forEach((one, i) => {
-    const data = answers[i]?.data;
+    // A refetch that failed keeps the last answer in `data`: drawing it would
+    // show figures the extension could not read this time. A failed read
+    // draws no column, whether or not one answered before.
+    const data = answers[i]?.isError === true ? undefined : answers[i]?.data;
     if (data !== undefined) {
       const from = shell?.extensions.find((extension) => extension.key === one.extension);
       out.push({
@@ -121,6 +134,7 @@ export function useExtensionColumns(
         cells: data,
         origin: from?.nav.label ?? one.extension,
         ...(from?.icon === undefined ? {} : { icon: from.icon }),
+        ...(one.column.sort === undefined ? {} : { sort: one.column.sort }),
       });
     }
   });
@@ -135,7 +149,7 @@ export function useExtensionColumns(
 
 /** Whether a row on this page has an answer in the column. */
 export function answered(column: ContributedColumn, rows: readonly Row[]): boolean {
-  return rows.some((row) => column.cells[cellKey(row.namespace, row.name ?? '')] !== undefined);
+  return rows.some((row) => cellOf(column, row) !== undefined);
 }
 
 /** The grid's columns for what the extensions answered, each drawn only when a
@@ -151,9 +165,9 @@ export function extensionGridColumn(c: ContributedColumn, label?: string, width?
       key: c.id,
       label: label === undefined || label === '' ? c.label : label,
       ...(width === undefined || width === null ? {} : { width }),
-      sortable: false,
-      measure: (row: Row) => c.cells[cellKey(row.namespace, row.name ?? '')]?.text ?? '',
-      cell: (row: Row): ReactNode => <ExtensionCellView cell={c.cells[cellKey(row.namespace, row.name ?? '')]} />,
+      sortable: c.sort === 'number',
+      measure: (row: Row) => cellOf(c, row)?.text ?? '',
+      cell: (row: Row): ReactNode => <ExtensionCellView cell={cellOf(c, row)} />,
   };
 }
 

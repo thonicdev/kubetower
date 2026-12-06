@@ -48,18 +48,24 @@ function compareKeys(a: string | number, b: string | number): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
+/**
+ * `by`, when given, is what a row sorts by in place of its cell: an
+ * extension's column, whose figures are not in the row (`ExtensionCell.value`).
+ */
 export function orderRows(
   rows: readonly Row[],
   column: string,
   direction: Direction,
+  by?: (row: Row) => string | number | null,
 ): readonly Row[] {
   const sign = direction === 'asc' ? 1 : -1;
+  const key = by ?? ((row: Row) => keyOf(row, column));
   // A copy: `sort` mutates, and the array in the cache is the answer the server
   // gave. Sorting it in place would reorder the cached page and make the next
   // render's "unsorted" order depend on what was last clicked.
   return [...rows].sort((left, right) => {
-    const a = keyOf(left, column);
-    const b = keyOf(right, column);
+    const a = key(left);
+    const b = key(right);
     if (a === null && b === null) return 0;
     if (a === null) return 1;
     if (b === null) return -1;

@@ -273,7 +273,11 @@ export interface ExtensionColumn {
   kinds: readonly string[];
   /** **One read for the whole list**, from the extension's own route: the
    *  answers keyed `namespace/name` (the name alone on a cluster-scoped kind).
-   *  A row with no answer is an empty cell; a rejection draws no column. */
+   *  A key `namespace/*` answers every row of that namespace with no key of its
+   *  own: a state the extension knows of the namespace but not row by row.
+   *  A row with no answer is an empty cell; a rejection draws no column, and a
+   *  read that fails after one that answered draws none either - never the
+   *  previous answer's figures. */
   cells: (list: { cluster: string; kind: string }, signal: AbortSignal) => Promise<Readonly<Record<string, ExtensionCell>>>;
   /** The key of one of the extension's own settings (the Go side's
    *  `extension.Configurable`) that decides whether this column is drawn on a
@@ -289,6 +293,10 @@ export interface ExtensionColumn {
    *  asked for, never assumed - Argo CD's is off by default. Keep
    *  it equal to the Go default, or the two disagree exactly when a read fails. */
   settingDefault?: boolean;
+  /** `'number'`: the column sorts, by each cell's `value`. **Optional**:
+   *  without it the column does not sort. A cell with no `value` goes last in
+   *  both directions, as an absent figure does elsewhere in the lists. */
+  sort?: 'number';
 }
 
 /** One cell an extension's column draws, as a pill. */
@@ -300,6 +308,8 @@ export interface ExtensionCell {
   hint?: string;
   /** Where a click on the cell goes, inside the console. */
   href?: string;
+  /** What the cell sorts by, in a column that declares `sort: 'number'`. */
+  value?: number;
 }
 
 /**

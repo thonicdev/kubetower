@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -179,7 +179,7 @@ describe("the Pods list's DNS columns", () => {
     stub(true, stats({ state: 'no-prometheus', detail, pods: [{ pod: 'coredns-aaaa-1', figures: null }, { pod: 'coredns-aaaa-2', figures: null }] }));
     mountList();
     await waitFor(() => {
-      expect(cellText('coredns-aaaa-2', 'SERVFAIL %')).toBe('Absent');
+      expect(cellText('coredns-aaaa-2', 'SERVFAIL %')).toBe('Prometheus absent');
     });
     expect(cellText('coredns-aaaa-1', 'QPS')).toBe('-');
     expect(screen.getAllByTitle(`Prometheus absent: ${detail}`).length).toBeGreaterThan(0);
@@ -226,14 +226,87 @@ describe("the Pods list's DNS columns", () => {
   it('tells a failed read from an empty one', () => {
     const pods = [{ pod: 'coredns-aaaa-1', figures: null }];
     expect(cellsFrom('lab', stats({ state: 'unreadable', detail: 'Prometheus did not answer', pods }), 'servfail')['kube-system/coredns-aaaa-1']).toMatchObject({
-      text: 'Failed',
+      text: 'Unreadable',
       tone: 'warn',
       hint: 'Unreadable: Prometheus did not answer',
     });
-    expect(cellsFrom('lab', stats({ state: 'empty', detail: 'no series', pods }), 'servfail')['kube-system/coredns-aaaa-1']).toMatchObject({ text: 'No data', hint: 'No metrics: no series' });
+    expect(cellsFrom('lab', stats({ state: 'empty', detail: 'no series', pods }), 'servfail')['kube-system/coredns-aaaa-1']).toMatchObject({ text: 'No metrics', hint: 'No metrics: no series' });
     expect(cellsFrom('lab', stats({ state: 'empty', detail: 'no series', pods }), 'servfail')['kube-system/coredns-aaaa-1']?.tone).toBeUndefined();
     // No CoreDNS found: nothing to mark.
     expect(cellsFrom('lab', { state: 'empty', span: '15m', pods: [], upstreams: [] }, 'qps')).toEqual({});
+  });
+
+  it('says Unreadable on every kube-system pod when the CoreDNS pods could not be looked for', async () => {
+    tick();
+    const detail = 'the CoreDNS pods could not be looked for: the server was unable to return a response in the time allotted';
+    stub(true, { state: 'unreadable', detail, span: '15m', pods: [], upstreams: [] });
+    mountList();
+    await waitFor(() => {
+      expect(cellText('coredns-aaaa-1', 'SERVFAIL %')).toBe('Unreadable');
+    });
+    expect(cellText('kube-proxy-bbbb', 'SERVFAIL %')).toBe('Unreadable');
+    expect(cellText('coredns-aaaa-3', 'QPS')).toBe('-');
+    expect(screen.getAllByTitle(`Unreadable: ${detail}`).length).toBeGreaterThan(0);
+    // Another namespace is not where CoreDNS was looked for.
+    expect(cellText('web-cccc', 'SERVFAIL %', 'shop')).toBe('');
+    // No CoreDNS found is no state to mark: no column.
+    expect(cellsFrom('lab', { state: 'empty', span: '15m', pods: [], upstreams: [] }, 'servfail')).toEqual({});
+  });
+
+  it('replaces the figures with Unreadable when a later read fails, and draws no column once refused', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      tick();
+      const fetch = stub(true);
+      let answer: Response | null = null;
+      const real = fetch.getMockImplementation();
+      fetch.mockImplementation((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+        if (answer !== null && url.startsWith(STATS)) return Promise.resolve(answer.clone());
+        return real === undefined ? Promise.reject(new Error('no stub')) : real(input);
+      });
+      mountList();
+      await waitFor(() => {
+        expect(cellText('coredns-aaaa-1', 'SERVFAIL %')).toBe('6.4 %');
+      });
+      answer = new Response(JSON.stringify({ code: 'upstream', message: 'Bad Gateway' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+      await vi.advanceTimersByTimeAsync(16_000);
+      await waitFor(() => {
+        expect(cellText('coredns-aaaa-1', 'SERVFAIL %')).toBe('Unreadable');
+      });
+      expect(screen.queryByText('6.4 %')).toBeNull();
+      expect(screen.queryByText('131')).toBeNull();
+      // Refused: the core draws no column, and not the last figures either.
+      answer = new Response(JSON.stringify({ code: 'list_forbidden', message: 'pods are not yours to list' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      await vi.advanceTimersByTimeAsync(16_000);
+      await waitFor(() => {
+        expect(screen.queryByRole('columnheader', { name: /SERVFAIL %/ })).toBeNull();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('orders the CoreDNS pods by rate when the QPS heading is pressed, the pods with no figure last', async () => {
+    tick();
+    stub(true);
+    mountList();
+    const heading = await screen.findByRole('columnheader', { name: /^QPS/ });
+    const order = () =>
+      within(screen.getByRole('table'))
+        .getAllByRole('row')
+        .map((tr) => [...tr.querySelectorAll('td, th')].map((c) => c.textContent ?? ''))
+        .filter((cells) => cells.some((c) => c.startsWith('coredns-aaaa')) && cells.includes('kube-system'))
+        .map((cells) => cells.find((c) => c.startsWith('coredns-aaaa')));
+    const control = heading.querySelector('button') ?? heading;
+    fireEvent.click(control);
+    await waitFor(() => {
+      expect(order()).toEqual(['coredns-aaaa-2', 'coredns-aaaa-1', 'coredns-aaaa-3']);
+    });
+    fireEvent.click(control);
+    await waitFor(() => {
+      expect(order()).toEqual(['coredns-aaaa-1', 'coredns-aaaa-2', 'coredns-aaaa-3']);
+    });
   });
 
   it('shares a read only while it is in flight, and keeps nothing after', async () => {
