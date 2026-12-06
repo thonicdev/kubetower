@@ -83,7 +83,9 @@ type ToolQuery struct {
 	// refused.
 	Life time.Duration
 	// Plan asks what would be done, and does nothing: no change to the pod,
-	// no command run. The answer's Planned is true.
+	// no command run, no record. The answer's Planned is true; a user that
+	// neither the pod's status nor its spec gives is answered unknown
+	// (UserKnown false), where adding the container would ask `id`.
 	Plan bool
 }
 
@@ -95,13 +97,16 @@ type ToolContainer struct {
 	Image  string
 	Target string
 	// Reused is a container already running in the pod, with the same
-	// purpose, image, target and user, and enough life left.
+	// purpose, image, target, user and security context, a life within
+	// MaxToolLife, and enough of it left.
 	Reused bool
 	// Planned is an answer to ToolQuery.Plan: nothing was changed.
 	Planned bool
-	// User and Group are what it runs as: the target's own.
-	User  int64
-	Group int64
+	// User and Group are what it runs as: the target's own. UserKnown is
+	// false only in a plan, when they are not known without running `id`.
+	User      int64
+	Group     int64
+	UserKnown bool
 	// Capabilities are the ones added; every other one is dropped.
 	Capabilities []string
 	// Until is when it stops by itself.
@@ -135,6 +140,22 @@ func (c ToolContainer) Command(timeout time.Duration, argv ...string) []string {
 	return append(out, argv...)
 }
 
+// toolScript is the shell text Command passes, the only one Host.Exec runs in
+// a tool container.
+var toolScript = regexp.MustCompile(`^ulimit -v [0-9]+ && exec "\$@"$`)
+
+// IsToolCommand is whether argv is one Command made: Host.Exec runs nothing
+// else in a tool container, so a command there is always bounded.
+func IsToolCommand(argv []string) bool {
+	if len(argv) < 10 {
+		return false
+	}
+	seconds, err := strconv.ParseInt(argv[1], 10, 64)
+	return argv[0] == "timeout" && err == nil && seconds >= 1 && seconds <= int64(MaxExecTimeout/time.Second) &&
+		argv[2] == "nice" && argv[3] == "-n" && argv[4] == "19" && argv[5] == "sh" && argv[6] == "-c" &&
+		toolScript.MatchString(argv[7]) && argv[8] == "sh"
+}
+
 var digestPinned = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
 
 // PinnedImage is whether ref names an image by its digest.
@@ -161,4 +182,7 @@ var (
 	ErrToolsNotStarted = errors.New("the tool container did not start")
 	// ErrNoSuchTarget is a pod with no container by the target's name.
 	ErrNoSuchTarget = errors.New("the pod has no such container")
+	// ErrToolsCommand is a command for a tool container that Command did not
+	// make: Host.Exec refuses it, so nothing runs there unbounded.
+	ErrToolsCommand = errors.New("a command in a tool container runs only as ToolContainer.Command wraps it")
 )

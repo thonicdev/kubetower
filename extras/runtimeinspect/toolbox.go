@@ -109,14 +109,16 @@ func toolsAllowed(h extension.Host, r *http.Request, cluster string) bool {
 
 // toolbox is what the plan and the container say, as the page reads them.
 type toolbox struct {
-	Name         string   `json:"name,omitempty"`
-	Image        string   `json:"image"`
-	Target       string   `json:"target"`
-	Purpose      string   `json:"purpose"`
-	Reused       bool     `json:"reused"`
-	Planned      bool     `json:"planned"`
-	User         int64    `json:"user"`
-	Group        int64    `json:"group"`
+	Name    string `json:"name,omitempty"`
+	Image   string `json:"image"`
+	Target  string `json:"target"`
+	Purpose string `json:"purpose"`
+	Reused  bool   `json:"reused"`
+	Planned bool   `json:"planned"`
+	// User and Group are null in a plan when they are not known without
+	// running `id` in the target.
+	User         *int64   `json:"user"`
+	Group        *int64   `json:"group"`
 	Capabilities []string `json:"capabilities"`
 	Until        string   `json:"until"`
 	// HeadroomMiB is the pod's memory left under its limit, null when it has
@@ -172,8 +174,12 @@ func (JVM) toolboxRoute(h extension.Host) http.Handler {
 func toolboxOf(c extension.ToolContainer, purpose extension.ToolPurpose) toolbox {
 	out := toolbox{
 		Name: c.Name, Image: c.Image, Target: c.Target, Purpose: string(purpose), Reused: c.Reused, Planned: c.Planned,
-		User: c.User, Group: c.Group, Capabilities: append([]string{}, c.Capabilities...),
-		Until: c.Until.UTC().Format(time.RFC3339), BudgetMiB: c.Budget.Memory >> 20, Stays: c.Stays,
+		Capabilities: append([]string{}, c.Capabilities...),
+		Until:        c.Until.UTC().Format(time.RFC3339), BudgetMiB: c.Budget.Memory >> 20, Stays: c.Stays,
+	}
+	if c.UserKnown {
+		user, group := c.User, c.Group
+		out.User, out.Group = &user, &group
 	}
 	if c.HeadroomKnown {
 		mib := c.Headroom >> 20
@@ -201,7 +207,7 @@ func writeToolsFailure(w http.ResponseWriter, cluster string, err error) {
 		writeProblem(w, http.StatusForbidden, CodeAdmissionDenied, "Refused by an admission webhook.", err)
 	case errors.Is(err, extension.ErrDenied):
 		writeProblem(w, http.StatusForbidden, CodeToolsForbidden,
-			"Needs patch pods/ephemeralcontainers and create pods/exec on this pod.", err)
+			"Needs get pods, patch pods/ephemeralcontainers and create pods/exec on this pod.", err)
 	case errors.Is(err, extension.ErrUnreviewable):
 		writeProblem(w, http.StatusServiceUnavailable, CodeToolsUnreviewed, "Your access could not be checked. Try again.", err)
 	case errors.Is(err, extension.ErrToolsNotSupported):

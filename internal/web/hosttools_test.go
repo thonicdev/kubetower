@@ -24,6 +24,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/metrics"
+	"github.com/thonicdev/kubetower/internal/terminal"
 )
 
 // Host.Tools adds an ephemeral container from a pinned image next to a pod's
@@ -273,21 +274,189 @@ func TestARunningToolContainerIsReusedRatherThanAnotherAdded(t *testing.T) {
 	}
 }
 
-func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
+// podWithTools is toolsPod with one proc tool container already running,
+// started ago, as change leaves it from what this console would add.
+func podWithTools(ago time.Duration, change func(*corev1.EphemeralContainer)) corev1.Pod {
 	pod := toolsPod()
-	user, group := int64(1000), int64(3000)
-	pod.Spec.EphemeralContainers = []corev1.EphemeralContainer{{
+	c := corev1.EphemeralContainer{
 		EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "kt-tools-proc-old00", Image: toolsImage,
-			Command: []string{"sleep", "300"}, SecurityContext: &corev1.SecurityContext{RunAsUser: &user, RunAsGroup: &group}},
-		TargetContainerName: "app"}}
-	pod.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: "kt-tools-proc-old00",
-		State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{
-			StartedAt: metav1.NewTime(time.Now().Add(-270 * time.Second))}}}}
-	api := &toolsAPI{pod: pod}
+			Command: []string{"sleep", "300"}, SecurityContext: terminal.ToolsSecurity(1000, 3000, nil)},
+		TargetContainerName: "app"}
+	if change != nil {
+		change(&c)
+	}
+	pod.Spec.EphemeralContainers = []corev1.EphemeralContainer{c}
+	pod.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: c.Name,
+		State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(time.Now().Add(-ago))}}}}
+	return pod
+}
+
+func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
+	api := &toolsAPI{pod: podWithTools(270*time.Second, nil)}
 	s := toolsServer(t, api, toolsSetup{}, io.Discard)
 	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
 	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" {
 		t.Errorf("a container with 30 s left answered %+v, %v", got, err)
+	}
+}
+
+func TestAToolContainerThisConsoleWouldAddIsReused(t *testing.T) {
+	api := &toolsAPI{pod: podWithTools(10*time.Second, nil)}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if err != nil || !got.Reused || got.Name != "kt-tools-proc-old00" || len(api.patched()) != 0 {
+		t.Errorf("answered %+v, %v after %d patches", got, err, len(api.patched()))
+	}
+}
+
+// A container with the tools' name that anyone else added - wider, longer,
+// another image or another user - is never reused: another is added.
+func TestAToolContainerOtherThanThisConsolesIsNeverReused(t *testing.T) {
+	yes := true
+	other := "ghcr.io/thonicdev/kubetower-tools@sha256:" + strings.Repeat("ef", 32)
+	for name, change := range map[string]func(*corev1.EphemeralContainer){
+		"privileged": func(c *corev1.EphemeralContainer) { c.SecurityContext.Privileged = &yes },
+		"SYS_ADMIN": func(c *corev1.EphemeralContainer) {
+			c.SecurityContext.Capabilities.Add = []corev1.Capability{"SYS_ADMIN"}
+		},
+		"nothing dropped":   func(c *corev1.EphemeralContainer) { c.SecurityContext.Capabilities.Drop = nil },
+		"escalation":        func(c *corev1.EphemeralContainer) { c.SecurityContext.AllowPrivilegeEscalation = &yes },
+		"unconfined":        func(c *corev1.EphemeralContainer) { c.SecurityContext.SeccompProfile = nil },
+		"no context":        func(c *corev1.EphemeralContainer) { c.SecurityContext = nil },
+		"another user":      func(c *corev1.EphemeralContainer) { c.SecurityContext = terminal.ToolsSecurity(1001, 3000, nil) },
+		"another group":     func(c *corev1.EphemeralContainer) { c.SecurityContext = terminal.ToolsSecurity(1000, 0, nil) },
+		"another image":     func(c *corev1.EphemeralContainer) { c.Image = other },
+		"another target":    func(c *corev1.EphemeralContainer) { c.TargetContainerName = "sidecar" },
+		"sleeps for years":  func(c *corev1.EphemeralContainer) { c.Command = []string{"sleep", "99999999"} },
+		"sleeps 16 minutes": func(c *corev1.EphemeralContainer) { c.Command = []string{"sleep", "960"} },
+		"runs a shell":      func(c *corev1.EphemeralContainer) { c.Command = []string{"sh", "-c", "sleep 300"} },
+		"has a terminal":    func(c *corev1.EphemeralContainer) { c.Stdin, c.TTY = true, true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &toolsAPI{pod: podWithTools(10*time.Second, change)}
+			s := toolsServer(t, api, toolsSetup{}, io.Discard)
+			got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+			if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" || len(api.patched()) != 1 {
+				t.Errorf("answered %+v, %v after %d patches", got, err, len(api.patched()))
+			}
+		})
+	}
+}
+
+// A plan runs nothing: with no user in the spec or the status, it answers the
+// user unknown rather than ask `id`.
+func TestAPlanRunsNoIdAndSaysTheUserIsUnknown(t *testing.T) {
+	pod := toolsPod()
+	pod.Spec.Containers[0].SecurityContext = nil
+	api := &toolsAPI{pod: pod}
+	sink := &revealSink{}
+	s := toolsServer(t, api, toolsSetup{}, sink)
+	q := toolsQuery(extension.ToolsProc)
+	q.Plan = true
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+	if err != nil || !got.Planned || got.UserKnown || got.User != 0 {
+		t.Errorf("the plan reads %+v, %v", got, err)
+	}
+	if len(api.patched()) != 0 || len(sink.records(t)) != 0 {
+		t.Errorf("a plan patched %v and wrote %v", api.patched(), sink.records(t))
+	}
+}
+
+// The kubelet's report of the user the target's first process runs as comes
+// before the spec, and needs no `id`.
+func TestTheUserComesFirstFromThePodsStatus(t *testing.T) {
+	pod := toolsPod()
+	pod.Spec.Containers[0].SecurityContext = nil
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "app",
+		User: &corev1.ContainerUser{Linux: &corev1.LinuxContainerUser{UID: 999, GID: 998}}}}
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	q := toolsQuery(extension.ToolsProc)
+	q.Plan = true
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+	if err != nil || !got.UserKnown || got.User != 999 || got.Group != 998 {
+		t.Errorf("answered %+v, %v", got, err)
+	}
+}
+
+func TestAStaticPodTakesNoToolContainer(t *testing.T) {
+	pod := toolsPod()
+	pod.Annotations = map[string]string{corev1.MirrorPodAnnotationKey: "abc"}
+	api := &toolsAPI{pod: pod}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
+	if !errors.Is(err, extension.ErrToolsNotSupported) || len(api.patched()) != 0 {
+		t.Errorf("a static pod answered %v after %d patches", err, len(api.patched()))
+	}
+}
+
+func TestAPlanOnAReadOnlyClusterOrRefusedWritesNoRecord(t *testing.T) {
+	for name, set := range map[string]toolsSetup{
+		"read-only": {readOnly: true},
+		"refused":   {review: func(accesstest.Question) (bool, error) { return false, nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink := &revealSink{}
+			s := toolsServer(t, &toolsAPI{pod: toolsPod()}, set, sink)
+			q := toolsQuery(extension.ToolsProc)
+			q.Plan = true
+			if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil {
+				t.Fatal("the plan was not refused")
+			}
+			if records := sink.records(t); len(records) != 0 {
+				t.Errorf("a plan wrote %+v", records)
+			}
+		})
+	}
+}
+
+func TestAnIDAnswerIsOneNumberNotNegativeFromACommandThatSucceeded(t *testing.T) {
+	for out, want := range map[string]int64{"1000\n": 1000, " 0 ": 0, "65534": 65534} {
+		if v, ok := parseID(extension.ExecResult{Stdout: []byte(out)}); !ok || v != want {
+			t.Errorf("%q read %d, %v", out, v, ok)
+		}
+	}
+	for _, res := range []extension.ExecResult{
+		{Stdout: []byte("-1")}, {Stdout: []byte("1000\n1001")}, {Stdout: []byte("root")}, {Stdout: []byte("")},
+		{Stdout: []byte("1000"), ExitCode: 1},
+	} {
+		if v, ok := parseID(res); ok {
+			t.Errorf("%q (exit %d) read %d", res.Stdout, res.ExitCode, v)
+		}
+	}
+}
+
+// Host.Exec and ExecStream run nothing in a tool container but what Command
+// wrapped.
+func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
+	c := extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsProc]}
+	wrapped := func(change func([]string)) []string {
+		a := c.Command(10*time.Second, "ls", "/proc")
+		change(a)
+		return a
+	}
+	q := extension.ExecQuery{Namespace: "shop", Pod: "api-1", Container: "kt-tools-proc-abcde"}
+	for _, argv := range [][]string{
+		{"ls", "/proc"},
+		{"sh", "-c", "ls /proc"},
+		{"timeout", "10", "ls", "/proc"},
+		wrapped(func(a []string) { a[7] = "ulimit -v 99 ; id" }),
+		wrapped(func(a []string) { a[1] = "99999" }),
+		wrapped(func(a []string) { a[4] = "0" }),
+		wrapped(func(a []string) { a[8] = "id" }),
+	} {
+		q.Command = argv
+		if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+			t.Errorf("%q answered %v", argv, err)
+		}
+	}
+	q.Command = c.Command(10*time.Second, "ls", "/proc")
+	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
+		t.Errorf("a wrapped command answered %v", err)
+	}
+	q.Container, q.Command = "app", []string{"ls", "/proc"}
+	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
+		t.Errorf("the target answered %v", err)
 	}
 }
 

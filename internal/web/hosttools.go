@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -52,6 +53,11 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 	}
 	patch := terminal.EphemeralAttributes(q.Namespace, q.Pod)
 	ctx := access.WithNote(r.Context(), access.Note{Extension: h.ext, Image: q.Image, Target: q.Target})
+	// A plan writes no record: it is refused as the act would be, silently.
+	if q.Plan && h.s.readOnly != nil && h.s.readOnly(client.Context) {
+		return extension.ToolContainer{}, fmt.Errorf("%w: %s is marked read-only in KT_READONLY_CLUSTERS; adding a tool "+
+			"container to a pod is refused there", extension.ErrReadOnly, client.Context)
+	}
 	if err := h.refuseReadOnly(ctx, client.Context, audit.Write, patch, "adding a tool container to a pod"); err != nil {
 		return extension.ToolContainer{}, err
 	}
@@ -70,8 +76,10 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 		if answer.Allowed() || h.s.gate.LetsThrough(answer) {
 			continue
 		}
-		pending, _ := h.s.gate.Begin(ctx, h.s.gate.Record(ctx, step.act, client.Context, step.attrs, answer.Decision))
-		h.s.gate.End(ctx, pending, audit.Refused, "")
+		if !q.Plan {
+			pending, _ := h.s.gate.Begin(ctx, h.s.gate.Record(ctx, step.act, client.Context, step.attrs, answer.Decision))
+			h.s.gate.End(ctx, pending, audit.Refused, "")
+		}
 		return extension.ToolContainer{}, &access.Refused{Cluster: client.Context, Attributes: step.attrs, Answer: answer}
 	}
 
@@ -98,17 +106,25 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 		return extension.ToolContainer{}, fmt.Errorf("%w: pod %s has no container named %s", extension.ErrNoSuchTarget, q.Pod, q.Target)
 	}
 
-	user, group, err := h.toolsUser(r, name, q, pod, target)
+	// A static pod's mirror cannot take an ephemeral container: the API
+	// server refuses the patch, and the kubelet would never run it.
+	if _, mirror := pod.Annotations[corev1.MirrorPodAnnotationKey]; mirror {
+		return extension.ToolContainer{}, fmt.Errorf("%w: %s is a static pod", extension.ErrToolsNotSupported, q.Pod)
+	}
+
+	user, group, known, err := h.toolsUser(r, name, q, pod, target)
 	if err != nil {
 		return extension.ToolContainer{}, err
 	}
 	out := extension.ToolContainer{
-		Image: q.Image, Target: q.Target, User: user, Group: group,
+		Image: q.Image, Target: q.Target, User: user, Group: group, UserKnown: known,
 		Capabilities: budget.Capabilities, Budget: budget, Stays: true,
 	}
-	if reused, until := reusableTools(pod, q, user, group, time.Now()); reused != "" {
-		out.Name, out.Reused, out.Until, out.Planned = reused, true, until, q.Plan
-		return out, nil
+	if known {
+		if reused, until := reusableTools(pod, q, terminal.ToolsSecurity(user, group, budget.Capabilities), time.Now()); reused != "" {
+			out.Name, out.Reused, out.Until, out.Planned = reused, true, until, q.Plan
+			return out, nil
+		}
 	}
 
 	out.Headroom, out.HeadroomKnown = h.podHeadroom(ctx, client.Context, pod)
@@ -192,12 +208,20 @@ func specContainer(pod *corev1.Pod, name string) *corev1.Container {
 	return nil
 }
 
-// toolsUser is the user and group the target runs as: its own security
-// context, then the pod's, then what `id` says in the target (an exec,
-// reviewed and recorded as any). The group is never guessed: HotSpot's attach
-// compares it, and a container run as another group than the target's reads
-// less of /proc than it should. One that cannot be read is ErrUserUnknown.
-func (h host) toolsUser(r *http.Request, name string, q extension.ToolQuery, pod *corev1.Pod, c *corev1.Container) (int64, int64, error) {
+// toolsUser is the user and group the target runs as: what the kubelet
+// reports its first process runs as (status.containerStatuses[].user, from
+// Kubernetes 1.33), then its own security context, then the pod's, then what
+// `id` says in the target (an exec, reviewed and recorded as any) - never in
+// a plan, which answers known false instead. The group is never guessed:
+// HotSpot's attach compares it, and a container run as another group than
+// the target's reads less of /proc than it should. One that cannot be read is
+// ErrUserUnknown.
+func (h host) toolsUser(r *http.Request, name string, q extension.ToolQuery, pod *corev1.Pod, c *corev1.Container) (int64, int64, bool, error) {
+	for _, st := range pod.Status.ContainerStatuses {
+		if st.Name == c.Name && st.User != nil && st.User.Linux != nil {
+			return st.User.Linux.UID, st.User.Linux.GID, true, nil
+		}
+	}
 	var user, group *int64
 	if sc := pod.Spec.SecurityContext; sc != nil {
 		user, group = sc.RunAsUser, sc.RunAsGroup
@@ -221,45 +245,57 @@ func (h host) toolsUser(r *http.Request, name string, q extension.ToolQuery, pod
 			}
 			return nil, fmt.Errorf("%w: `id %s` in %s: %w", extension.ErrUserUnknown, flag, q.Target, err)
 		}
-		v, perr := strconv.ParseInt(strings.TrimSpace(string(res.Stdout)), 10, 64)
-		if res.ExitCode != 0 || perr != nil || v < 0 {
+		v, ok := parseID(res)
+		if !ok {
 			return nil, fmt.Errorf("%w: `id %s` in %s answered %q", extension.ErrUserUnknown, flag, q.Target,
 				strings.TrimSpace(string(res.Stdout)))
 		}
 		return &v, nil
 	}
+	if (user == nil || group == nil) && q.Plan {
+		return 0, 0, false, nil
+	}
 	var err error
 	if user == nil {
 		if user, err = ask("-u"); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 	}
 	if group == nil {
 		if group, err = ask("-g"); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 	}
-	return *user, *group, nil
+	return *user, *group, true, nil
+}
+
+// parseID reads what `id -u` or `id -g` printed: one number, not negative,
+// from a command that exited 0.
+func parseID(res extension.ExecResult) (int64, bool) {
+	v, err := strconv.ParseInt(strings.TrimSpace(string(res.Stdout)), 10, 64)
+	return v, res.ExitCode == 0 && err == nil && v >= 0
 }
 
 // reusableTools is a tool container already running in the pod for the same
-// purpose, image, target, user and group, with at least MinToolReuse left, and
-// when it stops; "" when there is none.
-func reusableTools(pod *corev1.Pod, q extension.ToolQuery, user, group int64, now time.Time) (string, time.Time) {
+// purpose, image and target, with exactly the security context this one would
+// have (the same user and group, the same capabilities, nothing privileged),
+// a life within MaxToolLife, and at least MinToolReuse of it left, and when
+// it stops; "" when there is none. A container of that name made by anyone
+// else, wider or longer, is never reused.
+func reusableTools(pod *corev1.Pod, q extension.ToolQuery, want *corev1.SecurityContext, now time.Time) (string, time.Time) {
 	prefix := terminal.ToolsContainerPrefix + string(q.Purpose) + "-"
 	for _, c := range pod.Spec.EphemeralContainers {
 		if !strings.HasPrefix(c.Name, prefix) || c.Image != q.Image || c.TargetContainerName != q.Target {
 			continue
 		}
-		sc := c.SecurityContext
-		if sc == nil || sc.RunAsUser == nil || *sc.RunAsUser != user || sc.RunAsGroup == nil || *sc.RunAsGroup != group {
+		if !sameToolsSecurity(c.SecurityContext, want) {
 			continue
 		}
-		if len(c.Command) != 2 || c.Command[0] != "sleep" {
+		if len(c.Command) != 2 || c.Command[0] != "sleep" || len(c.Args) != 0 || c.Stdin || c.TTY {
 			continue
 		}
 		seconds, err := strconv.ParseInt(c.Command[1], 10, 64)
-		if err != nil {
+		if err != nil || seconds < 1 || seconds > int64(extension.MaxToolLife/time.Second) {
 			continue
 		}
 		status := terminal.EphemeralStatus(pod, c.Name)
@@ -303,4 +339,20 @@ func (h host) podHeadroom(ctx context.Context, cluster string, pod *corev1.Pod) 
 		used += u.MemoryBytes
 	}
 	return limit - used, true
+}
+
+// sameToolsSecurity is whether a container's security context is exactly the
+// one a tool container is added with: semantically equal, a procMount left at
+// its default either way.
+func sameToolsSecurity(got, want *corev1.SecurityContext) bool {
+	if got == nil || want == nil {
+		return got == want
+	}
+	g, w := got.DeepCopy(), want.DeepCopy()
+	for _, sc := range []*corev1.SecurityContext{g, w} {
+		if sc.ProcMount != nil && *sc.ProcMount == corev1.DefaultProcMount {
+			sc.ProcMount = nil
+		}
+	}
+	return apiequality.Semantic.DeepEqual(g, w)
 }
