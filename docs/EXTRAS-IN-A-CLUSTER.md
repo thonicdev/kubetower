@@ -134,9 +134,13 @@ Kubernetes gates above decide who may connect, not which tables they see.
 | Live CPU and memory (metrics-server) | for the person | the same namespaces |
 | Memory history (Prometheus) | the console's, through fixed queries | to the namespaces where they may `list pods`, the pod read first by name |
 | JVM: `jcmd`, the performance file | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
-| Go: pprof's goroutines and heap | for the person | `create pods/portforward` on that pod, by name |
+| JVM: the one `SIGQUIT` that opens a closed attach socket | for the person | the same `create pods/exec`; sent only where the cluster's **JVM attach signal** setting is on (off by default) and the person confirmed it |
+| Go: pprof's goroutines and heap | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
 | Go: the process from `/proc` | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
-| Python and Node.js: the process | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Python: the processes | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Python: the application's metrics (`prometheus_client`) | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
+| Node.js: the process, and opening its inspector | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Node.js: the inspector's reads | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
 | A tool container beside a container with no shell or no JDK | for the person | `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod, by name, both recorded; added only on a confirmed click |
 
 A tool container runs the kubetower-tools image, pinned by digest, as the

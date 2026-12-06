@@ -2,6 +2,7 @@ package runtimeinspect
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,14 +15,44 @@ import (
 	"testing"
 )
 
-// packageCodes is every Code* constant of this package's sources, by value.
+// packageCodes is every Code* constant of this package's sources, by value. A
+// value is a string literal, another constant of this package, or a constant
+// of a package of this module (`extension.CodeListForbidden`); any other value
+// fails the test rather than pass unseen.
 func packageCodes(t *testing.T) map[string]string {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
+	own := stringConsts(t, ".")
+	codes := map[string]string{}
+	for name, v := range own.values {
+		if !strings.HasPrefix(name, "Code") {
+			continue
+		}
+		code, err := own.resolve(t, v, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		codes[code] = name
+	}
+	return codes
+}
+
+// constFile is one package's string constants, and its files' imports by name.
+type constFile struct {
+	dir     string
+	values  map[string]ast.Expr
+	imports map[string]string // local name -> import path
+	others  map[string]*constFile
+}
+
+const modulePath = "github.com/thonicdev/kubetower/"
+
+func stringConsts(t *testing.T, dir string) *constFile {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	codes := map[string]string{}
+	c := &constFile{dir: dir, values: map[string]ast.Expr{}, imports: map[string]string{}, others: map[string]*constFile{}}
 	fset := token.NewFileSet()
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -31,6 +62,14 @@ func packageCodes(t *testing.T) map[string]string {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for _, imp := range f.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			local := path[strings.LastIndex(path, "/")+1:]
+			if imp.Name != nil {
+				local = imp.Name.Name
+			}
+			c.imports[local] = path
+		}
 		for _, decl := range f.Decls {
 			gen, ok := decl.(*ast.GenDecl)
 			if !ok || gen.Tok != token.CONST {
@@ -39,23 +78,52 @@ func packageCodes(t *testing.T) map[string]string {
 			for _, spec := range gen.Specs {
 				vs := spec.(*ast.ValueSpec)
 				for i, id := range vs.Names {
-					if !strings.HasPrefix(id.Name, "Code") || i >= len(vs.Values) {
-						continue
+					if i < len(vs.Values) {
+						c.values[id.Name] = vs.Values[i]
 					}
-					lit, ok := vs.Values[i].(*ast.BasicLit)
-					if !ok || lit.Kind != token.STRING {
-						continue
-					}
-					v, err := strconv.Unquote(lit.Value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					codes[v] = id.Name
 				}
 			}
 		}
 	}
-	return codes
+	return c
+}
+
+// resolve reads a constant's value down to its string literal.
+func (c *constFile) resolve(t *testing.T, v ast.Expr, seen map[string]bool) (string, error) {
+	switch e := v.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", fmt.Errorf("a %s, not a string", e.Kind)
+		}
+		return strconv.Unquote(e.Value)
+	case *ast.Ident:
+		if seen == nil {
+			seen = map[string]bool{}
+		}
+		key := c.dir + "." + e.Name
+		next, ok := c.values[e.Name]
+		if !ok || seen[key] {
+			return "", fmt.Errorf("%s is not a constant this test can read", e.Name)
+		}
+		seen[key] = true
+		return c.resolve(t, next, seen)
+	case *ast.SelectorExpr:
+		pkg, ok := e.X.(*ast.Ident)
+		if !ok {
+			return "", fmt.Errorf("a selector on a %T, which this test cannot read", e.X)
+		}
+		path := c.imports[pkg.Name]
+		if !strings.HasPrefix(path, modulePath) {
+			return "", fmt.Errorf("%s.%s is outside this module", pkg.Name, e.Sel.Name)
+		}
+		other, ok := c.others[path]
+		if !ok {
+			other = stringConsts(t, filepath.Join("..", "..", filepath.FromSlash(strings.TrimPrefix(path, modulePath))))
+			c.others[path] = other
+		}
+		return other.resolve(t, e.Sel, seen)
+	}
+	return "", fmt.Errorf("a %T, which this test cannot read", v)
 }
 
 // TestEveryCodeIsInTheDocs: each code the Runtime Inspector answers has its

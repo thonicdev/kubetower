@@ -237,6 +237,8 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `unknown_container` | 404 | The pod has no such container. |
 | `unreadable_pod` | 502 | The pod was returned and its spec could not be read. |
 | `list_failed` | 502 | The pods could not be read. |
+| `list_forbidden` | 403 | The cluster refused the person the read: the pods, their usage, or the memory history. |
+| `list_unreviewed` | 503 | Whether the person may make that read could not be asked, so none was made. |
 | `bad_request` | 400 | A request no page of the console makes. |
 | `not_running` | 409 | The pod is not running. |
 | `read_only` | 403 | The cluster is in `KT_READONLY_CLUSTERS`: no command, tunnel or dump. |
@@ -295,7 +297,15 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `no_jcmd` | 422 | The image has no `jcmd`. |
 | `jcmd_failed` | 502 | `jcmd -l` failed. |
 | `choose_jvm` | 409 | Several JVMs: one is picked. |
-| `attach_disabled` | 422 | The JVM runs with `-XX:+DisableAttachMechanism`. |
+| `attach_disabled` | 422 | The JVM runs with `-XX:+DisableAttachMechanism`, or OpenJ9's attach API is closed. |
+| `uid_mismatch` | 422 | The JVM runs as another user than the attacher, which is not root. |
+| `reduced_signals` | 422 | No attach socket, and `SIGQUIT` would end the JVM (`-Xrs`). |
+| `attach_needs_signal` | 422 | No attach socket, and the cluster's **JVM attach signal** is off. |
+| `confirm_signal` | 409 | No attach socket: opening one sends `SIGQUIT`, once confirmed. |
+| `attach_busy` | 409 | A `SIGQUIT` to this JVM is already being answered. |
+| `attach_unread` | 422 | The JVM's flags or mappings could not be read from the tool container. |
+| `tmp_not_writable` | 422 | No attach socket, and the JVM's `/tmp` is not writable for the trigger file. |
+| `no_jattach` | 422 | The tools image has no `jattach`. |
 | `attach_refused` | 422 | jcmd could not attach: another user, or the attach mechanism is off. |
 | `no_such_value` | 404 | The JVM no longer has the value asked: restarted. |
 | `no_perfdata` | 422 | No performance file for this JVM. |
@@ -550,7 +560,7 @@ this order:
 | socket open | sent, no signal |
 | maps no JVM (`libjvm.so`, `libj9vm`) | refused: `no_jvm`; nothing is signalled |
 | no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it. HotSpot opens the socket at start-up under these flags, so this is a JVM whose `/tmp` was cleaned since |
-| no socket, the cluster's **JVM attach signal** off (the default) | refused: `attach_needs_signal` |
+| no socket, the cluster's **JVM attach signal** (Settings › Extra, per cluster) off, the default | refused: `attach_needs_signal` |
 | no socket, the setting on, not confirmed | `409 confirm_signal`; the page offers **Send SIGQUIT** |
 | no socket, the flags or the mappings unreadable (no `grep`) | `409 needs_tools` in the container, `attach_unread` from a tool container |
 | no socket, `/tmp` not writable | refused: `tmp_not_writable` |

@@ -1665,6 +1665,17 @@ describe('ephemeral containers', () => {
     );
   });
 
+  it('names a container the kubelet has not reported yet as unreported', () => {
+    const fresh = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-tools-proc-k3j9w', image: 'busybox:1.37', init: false, ephemeral: true },
+    ]);
+    expect(fresh.querySelector('[data-ephemeral-count]')?.textContent).toBe('1 ephemeral');
+    expect(fresh.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-tools-proc-k3j9w · busybox:1.37 · unreported\n' + KEPT,
+    );
+  });
+
   it('says nothing at the heading of a pod that has none', () => {
     const container = draw([{ name: 'api', image: 'shop/api:1', init: false, status: running }]);
     expect(container.querySelector('[data-ephemeral-count]')).toBeNull();
