@@ -58,6 +58,12 @@
       "enabled": false
     },
     {
+      "description": "The pnpm overrides in web/pnpm-workspace.yaml are keyed by a vulnerable range (`brace-expansion@>=2.0.0 <2.1.7`), and Renovate reads such a key as a dependency of its own: it proposed moving that override to brace-expansion 5, which would force every 2.x consumer onto 5.x. They are moved by hand and dropped once a parent reaches the fix, so any npm name carrying a version selector is left alone.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["/^(@[^/]+\\/)?[^@/]+@/"],
+      "enabled": false
+    },
+    {
       "description": "Every minor and patch of the console's npm packages, web/ and web/ui/ together, in one pull request. The app's dependencies and the ui package's devDependencies are the same packages at the same versions, and bumping one side alone is a pull request that fails the other side's typecheck.",
       "groupName": "web dependencies",
       "matchManagers": ["npm"],
