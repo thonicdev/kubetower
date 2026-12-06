@@ -106,13 +106,19 @@ jobs:
           case "$PLATFORM" in linux/amd64) want=62;; linux/arm64) want=183;; esac
           fs=$(mktemp -d "$RUNNER_TEMP/fs.XXXXXX")
           docker create --pull never --name "$TOOLS_CONTAINER" --platform "$PLATFORM" "$TOOLS_IMAGE" >/dev/null
-          docker export "$TOOLS_CONTAINER" | tar -xf - -C "$fs" bin
+          docker export "$TOOLS_CONTAINER" | tar -xf - -C "$fs" bin licenses/source
           docker rm "$TOOLS_CONTAINER" >/dev/null
           for b in busybox jattach py-spy; do
             got=$(python3 -c 'import sys,struct;h=open(sys.argv[1],"rb").read(20);assert h[:4]==b"\x7fELF";print(struct.unpack("<H",h[18:20])[0])' "$fs/bin/$b")
             [ "$got" = "$want" ] || { echo "::error::$b is ELF machine $got, not $want, on $PLATFORM"; exit 1; }
             echo "ok   $PLATFORM $b machine $got sha256 $(sha256sum "$fs/bin/$b" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+          # busybox's source is the one the label names, byte for byte.
+          want_src=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.busybox.source.sha256"}}' "$TOOLS_IMAGE")
+          echo "$want_src  $fs/licenses/source/busybox/busybox-1.37.0.tar.bz2" | sha256sum -c -
+          echo "ok   $PLATFORM busybox source sha256 $want_src" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The image's directories are read-only: give them back before removing.
+          chmod -R u+w "$fs" && rm -rf "$fs"
       - name: List every file of every layer
         run: |
           set -eu
@@ -130,8 +136,8 @@ jobs:
             tar -tvf "$layer"
           done | tee "$out/listing" >> "$GITHUB_STEP_SUMMARY"
           cat "$out/listing"
-          # Four layers, each listed: an empty listing fails rather than passes.
-          [ "$(grep -c '^layer ' "$out/listing")" -eq 4 ] || { echo "::error::not the four layers"; exit 1; }
+          # Five layers, each listed: an empty listing fails rather than passes.
+          [ "$(grep -c '^layer ' "$out/listing")" -eq 5 ] || { echo "::error::not the five layers"; exit 1; }
           # Nothing outside bin, licenses and tmp.
           if grep -vE '^layer |[0-9] (bin|licenses|tmp)(/[^ ]*)?( -> busybox)?$' "$out/listing"; then
             echo "::error::a file outside bin, licenses and tmp"; exit 1
