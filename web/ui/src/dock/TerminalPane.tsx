@@ -118,11 +118,9 @@ export function TerminalPane({ tab }: { tab: Tab }): ReactNode {
  */
 function Dormant({ tab }: { tab: Tab }): ReactNode {
   const { dispatch } = useDock();
-  // The agreed plan opens a new tab with its token; this one, which holds
-  // none, then goes.
-  const debug = useDebugStart((opened) => {
-    if (opened) dispatch({ type: 'close', id: tab.id });
-  });
+  // The agreed plan opens a new tab with its token in place of this one,
+  // which holds none.
+  const debug = useDebugStart(undefined, tab.id);
   if (tab.kind === 'debug') {
     /*
       **A debug tab asks again, and says what asking costs.** Its session
@@ -193,10 +191,7 @@ function Dormant({ tab }: { tab: Tab }): ReactNode {
  * not: adding a container is a change to the pod.
  */
 function DebugAskAgain({ tab }: { tab: Tab }): ReactNode {
-  const { dispatch } = useDock();
-  const debug = useDebugStart((opened) => {
-    if (opened) dispatch({ type: 'close', id: tab.id });
-  });
+  const debug = useDebugStart(undefined, tab.id);
   const { namespace, name: pod, image, target } = tab;
   if (namespace === undefined || pod === undefined || image === undefined) return null;
   return (
@@ -232,6 +227,9 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
   // A debug tab refused for a plan that had expired: the pane offers to ask
   // again (`DebugAskAgain`).
   const [planExpired, setPlanExpired] = useState(false);
+  // When the socket was asked for, by this browser's clock: compared with
+  // `planLapses`, whether the server read a plan already spent.
+  const sentAt = useRef<number | null>(null);
   // Whether the server said anything at all - a byte or a frame. A debug
   // session closed before either was refused before the upgrade (a read-only
   // cluster answers 403 there), which a close cannot say but this can narrow.
@@ -365,16 +363,19 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
     // status before the upgrade; this is neither.
     //
     // **One cause it can name: a plan past its life.** The server refuses an
-    // expired plan with a 403 the browser never shows, but a debug tab closed
-    // before any answer once its plan is surely spent (`planLapses`: when the
-    // plan arrived plus the life it said it had, on this browser's clock) was
-    // refused for that, whatever else may also have been wrong. It says so,
-    // and offers to ask again rather than the generic refusal.
+    // expired plan with a 403 the browser never shows. A debug tab whose socket
+    // was asked for once its plan was surely spent (`planLapses`: when the plan
+    // arrived plus the life it said it had, on this browser's clock, never
+    // earlier than the server's own expiry) and that closed before any answer
+    // was refused for that. It says so, and offers to ask again. A socket asked
+    // for before that moment and closed after it was refused for something
+    // else, and gets the generic sentence.
     if (
       tab.kind === 'debug' &&
       !heard.current &&
       tab.planLapses !== undefined &&
-      Date.now() >= tab.planLapses
+      sentAt.current !== null &&
+      sentAt.current >= tab.planLapses
     ) {
       setNote((was) => was ?? { text: 'plan expired', bad: true, title: 'The plan had expired before the session opened' });
       setPlanExpired(true);
@@ -530,6 +531,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
         });
         const fit = new FitAddon();
         term.loadAddon(fit);
+        sentAt.current = Date.now();
         const socket = openTerminalSocket(
           {
             channel,

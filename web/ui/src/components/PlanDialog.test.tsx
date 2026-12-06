@@ -1221,6 +1221,26 @@ describe('a plan that expires while the dialog is open', () => {
     }
   });
 
+  it('leaves no timer behind once the dialog is gone', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
+    try {
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      drawRenewable({ ...podRestart(), expiresIn: 120 }, vi.fn());
+      // The plan's own timer: armed for its life here, and cleared with it.
+      const armed = set.mock.calls.findIndex((call) => call[1] === 120_000 - PLAN_MARGIN_MS);
+      expect(armed).toBeGreaterThanOrEqual(0);
+      const timer = set.mock.results[armed]?.value as unknown;
+      expect(clear).not.toHaveBeenCalledWith(timer);
+      cleanup();
+      expect(clear).toHaveBeenCalledWith(timer);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      cleanup();
+    }
+  });
+
   it('asks again, and applies nothing, when the plan\'s life passed while no timer ran', () => {
     vi.useFakeTimers({ now: Date.parse('2026-12-02T10:00:00Z') });
     try {

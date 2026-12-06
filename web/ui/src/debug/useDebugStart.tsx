@@ -30,7 +30,8 @@ export interface DebugOn {
  * **One plan at a time**: while a preview is asked, `pending` is true and a
  * second Start is ignored, so a double press mints one plan.
  */
-export function useDebugStart(onOpened?: (opened: boolean) => void): {
+// `replaces`: the tab the opened one takes the place of (`ShellRequest.replaces`).
+export function useDebugStart(onOpened?: (opened: boolean) => void, replaces?: string): {
   start: (on: DebugOn, choice: DebugChoice) => void;
   pending: boolean;
   dialog: ReactNode;
@@ -76,7 +77,8 @@ export function useDebugStart(onOpened?: (opened: boolean) => void): {
     if (held === undefined) return;
     setHeld(undefined);
     const lapses = held.plan.expiresIn === undefined ? undefined : held.arrived + held.plan.expiresIn * 1000;
-    const opened = dock?.openShell(debugRequest(held.on, held.choice, held.plan.token, lapses)) ?? false;
+    const request = debugRequest(held.on, held.choice, held.plan.token, lapses);
+    const opened = dock?.openShell(replaces === undefined ? request : { ...request, replaces }) ?? false;
     onOpened?.(opened);
   };
 

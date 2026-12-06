@@ -136,6 +136,10 @@ export interface ShellRequest {
   readonly token?: string;
   /** See `Tab.planLapses`. */
   readonly planLapses?: number;
+  /** A tab this one takes the place of: closed as this one opens, and left
+   *  out of the count `room` makes, so a swap at the limit is not refused for
+   *  the tab it removes. */
+  readonly replaces?: string;
   /** A Claude tab's conversation, when it already has one - a restore hands
    *  the stored id back through here. Omitted, a Claude tab draws a new one. */
   readonly session?: string;
@@ -319,12 +323,17 @@ export function DockProvider({ children }: { children: ReactNode }): ReactNode {
 
   const openShell = useCallback((request: ShellRequest): boolean => {
     // The ceiling first, for the same reason `openLogs` asks it first: it is
-    // the same function rather than a second copy of the numbers.
-    const refusal = room(latest.current, request.cluster);
+    // the same function rather than a second copy of the numbers. A tab being
+    // replaced is not counted: it goes before this one comes.
+    const now = latest.current;
+    const counted =
+      request.replaces === undefined ? now : { ...now, tabs: now.tabs.filter((tab) => tab.id !== request.replaces) };
+    const refusal = room(counted, request.cluster);
     if (refusal !== null) {
       dispatch({ type: 'note', note: refusal });
       return false;
     }
+    if (request.replaces !== undefined) dispatch({ type: 'close', id: request.replaces });
     // The conversation's id, drawn here and not in the reducer - a reducer
     // that draws random numbers is one whose tests cannot say what it built.
     // Only a Claude tab has one; a request that brings its own (a restore) keeps
