@@ -15,7 +15,7 @@ import { focusRing } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { useSettings } from '../pages/settings/data';
 import { useOpenSettings } from '../shell/settingsOrigin';
-import { compareVersions, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
+import { compareVersions, forJump, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
 import { Mark } from './Mark';
 import { rememberSeen, useSeenHere } from './seenMemory';
 
@@ -128,13 +128,13 @@ export function useWhatsNew(): {
   const off = { release, shown: null, failed: state.failed, close };
   if (release === undefined || release === '' || SUPPRESSED || capabilities === undefined) return off;
   if (state.reopened) {
-    const news = highlightsBetween(RELEASES, undefined, release).filter((one) => one.version === release);
+    const news = highlightsBetween(RELEASES, undefined, release);
     return { ...off, shown: news.length > 0 ? { kind: 'news', releases: news } : { kind: 'tour' } };
   }
   if (state.closed === release) return off;
   if (keeps && prefs.data === undefined) return off;
   if (seen === undefined || seen === '') return { ...off, shown: { kind: 'welcome' } };
-  const news = highlightsBetween(RELEASES, seen, release);
+  const news = forJump(highlightsBetween(RELEASES, seen, release));
   if (news.length > 0) return { ...off, shown: { kind: 'news', releases: news } };
   // Seen this release or a newer one: nothing. An older one with nothing
   // notable since: the tour.

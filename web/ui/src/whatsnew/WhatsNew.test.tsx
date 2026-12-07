@@ -230,6 +230,24 @@ describe("What's new", () => {
     expect(router.state.location.pathname).toBe('/c/prod');
   });
 
+  it.each([
+    ['0.2.0', ['0.6.0', '0.5.0', '0.4.0', '0.3.0'], 3],
+    ['0.4.0', ['0.6.0', '0.5.0'], 5],
+  ])('after an upgrade from %s, lists %j with %i highlights each (#446)', async (seen, versions, each) => {
+    const five = (version: string): Release => ({
+      version,
+      highlights: ['a', 'b', 'c', 'd', 'e'].map((title) => ({ title: `${version} ${title}`, kind: 'added' as const })),
+    });
+    replaceReleases(['0.6.0', '0.5.0', '0.4.0', '0.3.0', '0.2.0'].map(five));
+    localStorage.setItem('kubetower.seenVersion', seen);
+    console('0.6.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    const releases = [...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')];
+    expect(releases.map((one) => one.dataset['whatsNewRelease'])).toEqual(versions);
+    expect(releases.map((one) => one.querySelectorAll('[data-highlight]').length)).toEqual(versions.map(() => each));
+  });
+
   it("lists What's new under New and Fixed, a new extra first, with the changelog", async () => {
     localStorage.setItem('kubetower.seenVersion', '0.1.2');
     console('0.3.0', { desktop: false });
@@ -352,7 +370,9 @@ describe("What's new", () => {
     open.focus();
     fireEvent.click(open);
     const box = await shown('news');
-    expect([...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => one.dataset['highlight'])).toEqual(['added', 'added', 'fixed']);
+    // Every release with highlights, newest first (#446).
+    expect([...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')].map((one) => one.dataset['whatsNewRelease'])).toEqual(['0.3.0', '0.2.0']);
+    expect([...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => one.dataset['highlight'])).toEqual(['added', 'added', 'fixed', 'added']);
     await waitFor(() => {
       expect(dialog()?.contains(document.activeElement)).toBe(true);
     });
