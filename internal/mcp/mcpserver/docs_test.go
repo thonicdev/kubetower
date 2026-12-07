@@ -86,7 +86,7 @@ func TestTheMCPPageLinksResolve(t *testing.T) {
 
 func TestTheMCPPageNamesEveryTool(t *testing.T) {
 	raw := readDoc(t, docsPage)
-	listed, err := session(t, (&fakeConsole{}).console()).ListTools(context.Background(), nil)
+	listed, err := session(t, newFakeConsole(t).console()).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,6 +139,9 @@ Ask in your own words; the assistant picks the tools. For example:
 | Show me the deployment `api` in `shop`. | `get_resource` |
 | Why does the pod `api-7d9f` keep restarting? | `get_resource`, `read_logs` |
 | Which Argo CD applications are out of sync? | `argocd_applications` |
+| Which CronJobs failed last night? | `kubecron_cronjobs`, `kubecron_cronjob` |
+| What does the Security Center find on the deployment `api`? | `security_workload` |
+| Why is the pod `api-7d9f` still Pending? | `pending_pod` |
 | How many orders were created today? (a CloudNativePG cluster) | `run_sql` |
 
 The picture at the top of this page is a real answer: Claude Code, asked
@@ -148,10 +151,10 @@ Naming KubeTower in the question helps when other servers are connected.
 
 ## The tools
 
-Every tool reads, and answers with the state of what it read: `ok`, or why
-not (`forbidden`, `unreachable`…) — so "nothing there" and "could not look"
-are two different answers. An answer about an object includes the link that
-opens it in KubeTower.
+Every tool reads. The console's own tools answer with the state of what they
+read: `ok`, or why not (`forbidden`, `unreachable`…) — so "nothing there" and
+"could not look" are two different answers. An answer about an object, or
+from an extra, includes the link that opens it in KubeTower.
 
 | Tool | What it reads |
 |---|---|
@@ -161,10 +164,63 @@ opens it in KubeTower.
 | `list_events` | The events of a cluster, of a namespace, or of one object |
 | `argocd_applications` | The Argo CD applications, with their sync and health state |
 | `read_logs` | The newest lines of a pod's container log |
-| `run_sql` | One read-only SQL statement on a CloudNativePG cluster |
+| `run_sql` | One read-only SQL statement on a CloudNativePG cluster ¹ |
+| `list_extras` | The extras switched on, and whether each runs on one cluster, or why not |
 
 Kinds are named as in KubeTower's lists: plural and lower case, such as
 `pods`, `deployments` or `applications.argoproj.io`.
+
+### The extras' tools
+
+An extra's tools are offered only while the extra is on in **Settings ›
+Extra**. On a cluster where it cannot run, its tools answer why, and
+`list_extras` says so for every extra at once.
+
+| Tool | Extra | What it reads |
+|---|---|---|
+| `argocd_application` | Argo CD and Flux | One Argo CD application: its sources, sync and health, its resources and events, through KubeTower's Delivery Center. |
+| `argocd_resource` | Argo CD and Flux | One object as Argo CD sees it: the application that tracks it, its drift from what was applied, and Argo CD's own diff. A Secret's values are never shown. ¹ |
+| `delivery_report` | Argo CD and Flux | The Delivery Center's report of a cluster: Argo CD applications, application sets, projects and the install's state. |
+| `flux_resources` | Argo CD and Flux | The Flux Kustomizations and HelmReleases of a cluster, ready or not, with their revision. |
+| `certmanager_overview` | cert-manager | cert-manager's certificates and issuers on a cluster, with their problems. |
+| `cnpg_cluster` | CloudNativePG | One CloudNativePG cluster: its instances, backups, poolers and events. |
+| `cnpg_clusters` | CloudNativePG | The CloudNativePG clusters of a cluster, with their state. |
+| `cnpg_sql_available` | CloudNativePG | Whether run_sql can run a statement on a CloudNativePG cluster's database, and why not. ¹ |
+| `cnpg_stats` | CloudNativePG | A CloudNativePG cluster's Postgres version, connections, database sizes and replicas, read from Postgres. ¹ |
+| `cnpg_tables` | CloudNativePG | A CloudNativePG cluster's databases, schemas and tables, with their sizes. Never a row. ¹ |
+| `kubeadjust_node` | KubeAdjust | KubeAdjust's view of one node: what is requested on it and what is used. |
+| `kubeadjust_overview` | KubeAdjust | KubeAdjust's right-sizing table: each workload's requests and limits against what it uses. |
+| `kubeadjust_workload` | KubeAdjust | KubeAdjust's suggestion for one workload's requests and limits. |
+| `kubecron_cronjob` | KubeCron | One CronJob's history and runs, from the KubeCron collector. ¹ |
+| `kubecron_cronjobs` | KubeCron | KubeCron's CronJobs of a cluster, each with its verdict and recent runs, from the KubeCron collector. ¹ |
+| `kubecron_daily` | KubeCron | KubeCron's calendar of a cluster: runs and failures per day. ¹ |
+| `kubecron_day` | KubeCron | The CronJob runs of one day. ¹ |
+| `kubecron_job` | KubeCron | The CronJob and runs behind one Job. ¹ |
+| `kubecron_pod` | KubeCron | The CronJob and runs behind one pod. ¹ |
+| `kubecron_run` | KubeCron | One CronJob run: its outcome, timing and resource samples. Its log is read with read_logs while the pod exists. ¹ |
+| `kubecron_status` | KubeCron | Whether KubeTower reaches the KubeCron collector, and what it says of itself. ¹ |
+| `netinspect_overview` | Network Inspector | The Network Inspector's model of a cluster's NetworkPolicies: which pods are isolated, and by what. |
+| `netinspect_pod` | Network Inspector | The Network Inspector's view of one pod: the policies that select it, what it may reach and what may reach it. |
+| `netinspect_verdict` | Network Inspector | Whether the cluster's NetworkPolicies let one endpoint reach another on a port, and which policies decide. |
+| `pending_pod` | Pod Debugging | Pod Debugging: why one pod is not running, with its fit on each node and its events. |
+| `pending_pods` | Pod Debugging | Pod Debugging: the pods that are not running, and why. |
+| `pending_workload` | Pod Debugging | Pod Debugging: the pods of one workload that are not running, and why. |
+| `redis_overview` | Redis | The Redis and Valkey deployments KubeTower finds on a cluster, with their members. Never a key or a value. |
+| `redis_service` | Redis | One Redis or Valkey Service: its deployment and members. Never a key or a value. |
+| `runtime_history` | Runtime Inspector | One pod's CPU and memory over the last seven days, from the cluster's Prometheus. |
+| `runtime_overview` | Runtime Inspector | The Runtime Inspector's pods: each container's runtime, memory and heap estimate. Adds nothing to a pod. |
+| `runtime_pod` | Runtime Inspector | The Runtime Inspector's view of one pod's containers and runtimes. Adds nothing to the pod. |
+| `security_cluster_findings` | Security Center | The Security Center's cluster-wide findings. |
+| `security_compliance` | Security Center | The compliance reports of a cluster. |
+| `security_overview` | Security Center | The Security Center's posture of a cluster: vulnerabilities, configuration findings and policies, by workload. |
+| `security_policies` | Security Center | The policy engines' policies and their results. |
+| `security_policy` | Security Center | One policy: its mode, category and severity, and its results on each object. Never the policy's own content. |
+| `security_rbac_findings` | Security Center | The Security Center's RBAC findings. |
+| `security_sbom` | Security Center | One workload's software bill of materials. |
+| `security_workload` | Security Center | One workload's vulnerabilities, configuration findings and exposed-secret findings. Never the secret itself. |
+
+¹ This read reaches a backend with a credential: see
+[What it can and cannot do](#what-it-can-and-cannot-do).
 
 ## Troubleshooting
 
@@ -173,7 +229,8 @@ Kinds are named as in KubeTower's lists: plural and lower case, such as
 | `the MCP server is off in KubeTower's Settings` | Turn on **MCP server** in **Settings › General**. |
 | `KubeTower is not running on this machine` | Start KubeTower, then ask again. If it runs with `KT_STATE_DIR` or `KT_LISTEN`, give the server the same values. |
 | `There is no cluster called "…"` | Ask for the clusters first: cluster names are your kubeconfig's context names. |
-| `KubeTower answered 404` from `argocd_applications` or `run_sql` | In **Settings › Extra**, turn on Argo CD or Postgres. |
+| An extra's tools are missing, or `… is turned off. Turn it on in Settings.` | Turn the extra on in **Settings › Extra**, then restart the assistant, or reconnect the server, so it lists the tools again. |
+| An extra's tool answers that the extra cannot run on this cluster | That cluster lacks what the extra reads. `list_extras` gives the reason for each extra. |
 | `… is read-only: no tunnel is opened to its databases` from `run_sql` | This cluster is set to read-only in KubeTower, so `run_sql` cannot reach its databases. The other tools still work. |
 | A state `forbidden` and a reason | Your kubeconfig's identity may not read that. The assistant has exactly your access. |
 | `rate_limited` from `read_logs` | More than 30 log reads in a minute. Wait a minute. |
@@ -185,11 +242,20 @@ Kinds are named as in KubeTower's lists: plural and lower case, such as
   what you may not read, the assistant may not either.
 - **It never changes anything.** KubeTower refuses anything from the assistant
   that is not a read, whatever the assistant asks: no edit, no delete, no
-  shell, no pod exec, no port-forward.
+  shell, no pod exec, no port-forward. Nothing of an extra that runs a command
+  in a container is offered either, such as the Runtime Inspector's tools or
+  CloudNativePG's replication lag.
 - **Secrets stay secret.** A Secret is returned with its key names, each value
-  replaced by `<masked>`, and no value KubeTower hides can be revealed. To run
-  `run_sql`, KubeTower reads the database's password itself; it goes to
-  Postgres only, never to the assistant.
+  replaced by `<masked>`, and no value KubeTower hides can be revealed. An
+  address in an extra's answer never carries its user or password, and a
+  KubeCron run's stored log is left out.
+- **Thirteen reads use a credential, and never hand it back.** The tools
+  marked ¹ reach a backend that needs a password or a token: Postgres for
+  `run_sql`, `cnpg_stats`, `cnpg_tables` and `cnpg_sql_available`, Argo CD's
+  API for `argocd_resource`, and the KubeCron collector for the `kubecron_`
+  tools. KubeTower reads the credential itself, records each read as it would
+  for you in the browser, and sends it to that backend only: never to the
+  assistant, never to a log.
 - **Logs are bounded.** `read_logs` returns at most 500 lines and 64 KiB, the
   newest, says when older ones were cut, never follows a log, and allows 30
   reads a minute.

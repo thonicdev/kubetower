@@ -102,6 +102,14 @@ type fakeConsole struct {
 	huge map[string]bool
 }
 
+// extraMessage is a free text every extra's answer holds, and
+// unavailableNote the start of an extra's reason for not running on a
+// cluster: data_test puts the cluster's words in both.
+var (
+	extraMessage    = "ready"
+	unavailableNote = "No resource of "
+)
+
 // extensions answers `/api/c/{cluster}/extensions`: every extra a view reads
 // through, on or off, and where it cannot run.
 func (f *fakeConsole) extensions(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +124,7 @@ func (f *fakeConsole) extensions(w http.ResponseWriter, r *http.Request) {
 		x := api.Extension{Key: v.Extension, Label: v.Extension, Enabled: !f.off[v.Extension]}
 		if f.unavailable[cluster][v.Extension] {
 			x.Unavailable = &api.ExtensionUnavailable{Code: api.UnavailableNotServed,
-				Reason: "No resource of " + v.Extension + " is served on this cluster."}
+				Reason: unavailableNote + v.Extension + " is served on this cluster."}
 		}
 		items = append(items, x)
 	}
@@ -155,8 +163,9 @@ func (f *fakeConsole) extra(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body, _ := json.Marshal(map[string]any{"path": r.URL.Path, "query": r.URL.RawQuery,
-			"source": map[string]any{"repoURL": "https://deploy:" + theValue + "@git.example/shop.git"},
-			"note":   "cloned from ssh://git:" + theValue + "@git.example:22/shop and https://git.example/open"})
+			"source":  map[string]any{"repoURL": "https://deploy:" + theValue + "@git.example/shop.git"},
+			"note":    "cloned from ssh://git:" + theValue + "@git.example:22/shop and https://git.example/open",
+			"message": extraMessage})
 		_, _ = w.Write(body)
 	}
 }
