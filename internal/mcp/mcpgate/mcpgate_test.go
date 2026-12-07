@@ -204,19 +204,35 @@ func TestAnMCPSessionNeverReadsAMaskedValue(t *testing.T) {
 	}
 }
 
-func TestAnMCPSessionReadsOneExtensionRouteAndNoOther(t *testing.T) {
+// An MCP session reads the extensions' listed read views, and no other
+// address of theirs: not a route that tunnels, runs or reveals, not a write,
+// not a step aside out of a listed pattern, and nothing outside /api/ and /x/.
+func TestAnMCPSessionReadsTheExtensionsReadViewsAndNoOther(t *testing.T) {
 	h := newHarness()
-	if rec := h.do(mcpSession, http.MethodGet, "/x/prod/argocd/", nil); rec.Code != http.StatusTeapot {
-		t.Fatalf("the Argo CD list answered %d", rec.Code)
+	allowed := []string{"/x/prod/argocd/", "/x/prod/argocd/flux", "/x/prod/redis/", "/x/prod/runtime/pod/shop/api-1/history",
+		"/x/prod/security/workload/shop/Deployment/api/sbom", "/x/prod/cnpg/clusters/db/pg", "/x/prod/pending/pod/shop/api-1",
+		"/x/prod/argocd/resource?kind=pods&namespace=shop&name=api-1", "/x/prod/kubecron/", "/x/prod/kubecron/runs/42",
+		"/x/prod/cnpg/clusters/db/pg/stats", "/x/prod/cnpg/clusters/db/pg/tables", "/x/prod/cnpg/clusters/db/pg/statement"}
+	for _, target := range allowed {
+		if rec := h.do(mcpSession, http.MethodGet, target, nil); rec.Code != http.StatusTeapot {
+			t.Errorf("%s answered %d; want it let through", target, rec.Code)
+		}
 	}
-	for _, target := range []string{"/x/prod/argocd/flux", "/x/prod/argocd/resource?kind=pods", "/x/prod/redis/",
-		"/x/prod/runtime/", "/", "/c/prod/pods", "/static/app.js"} {
+	for _, target := range []string{
+		"/x/prod/argocd/column", "/x/prod/argocd/settings", "/x/prod/kubecron/runs/42/more",
+		"/x/prod/cnpg/clusters/db/pg/lag", "/x/prod/dns/", "/x/prod/nothing/",
+		"/x/prod/redis/services/shop", "/x/prod/redis/services/shop/cache/more",
+		"/x/prod/cnpg/clusters/%2e%2e/pg", "/x/prod/cnpg/clusters/./pg", "/x/prod/cnpg/clusters//pg",
+		"/x/prod/cnpg/clusters/db%2Fx/pg", "/x/prod/runtime/pod/shop/%2e%2e/history",
+		"/x/prod/kubeadjust/node/%2e%2e", "/x/prod/security/policies/%2e",
+		"/", "/c/prod/pods", "/static/app.js",
+	} {
 		if rec := h.do(mcpSession, http.MethodGet, target, nil); rec.Code != http.StatusForbidden {
 			t.Errorf("%s answered %d; want 403", target, rec.Code)
 		}
 	}
-	if h.reached != 1 {
-		t.Fatalf("reached %d times; want only the Argo CD list", h.reached)
+	if h.reached != len(allowed) {
+		t.Fatalf("reached %d times; want only the %d read views", h.reached, len(allowed))
 	}
 	if r := h.lines(t)[0]; r.Cluster != "prod" || r.Extension != "argocd" {
 		t.Errorf("the extension read was recorded as %+v", r)
@@ -437,5 +453,44 @@ func TestALogReadWithNoRecordTakesNoneOfTheMinutesReads(t *testing.T) {
 	}
 	if n := len(broken.logReads[mcpSession.Name]); n != 0 {
 		t.Fatalf("%d of the minute's reads were taken by reads never made", n)
+	}
+}
+
+// The console reads a credential for an MCP session on CredentialRoutes
+// only, each at its method, under its own extension, and never once a
+// segment steps aside.
+func TestACredentialIsUsedForAnMCPSessionOnTheListedRoutesOnly(t *testing.T) {
+	for _, c := range []struct {
+		ext, method, path string
+		want              bool
+	}{
+		{"argocd", http.MethodGet, "/x/prod/argocd/resource", true},
+		{"cnpg", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", true},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/statement", true},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/stats", true},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/tables", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/cronjobs/shop/nightly", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/runs/42", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/jobs/shop/nightly-1", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/pods/shop/nightly-1-abc", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/daily", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/days/2026-12-07", true},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/status", true},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/lag", false},
+		{"cnpg", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/tables/public/orders", false},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg", false},
+		{"argocd", http.MethodPost, "/x/prod/argocd/resource", false},
+		{"argocd", http.MethodGet, "/x/prod/argocd/", false},
+		{"redis", http.MethodGet, "/x/prod/kubecron/status", false},
+		{"kubecron", http.MethodPost, "/x/prod/kubecron/status", false},
+		{"redis", http.MethodPost, "/x/prod/redis/instances/cache/redis/6379/key", false},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/%2e%2e/pg/stats", false},
+		{"kubecron", http.MethodGet, "/x/prod/kubecron/runs/%2e%2e", false},
+		{"kubecron", http.MethodGet, "/api/c/prod/env", false},
+	} {
+		if got := UsesCredential(c.ext, httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("%s %s %s: %v, want %v", c.ext, c.method, c.path, got, c.want)
+		}
 	}
 }
