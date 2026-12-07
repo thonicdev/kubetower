@@ -166,9 +166,12 @@ func (f *fakeConsole) statement(w http.ResponseWriter, r *http.Request) {
 	default:
 		_, _ = w.Write([]byte(`{"database":"shop","role":"app","verified":true,"command":"SELECT 2",
 			"columns":[{"name":"id","type":"integer"},{"name":"note","type":"text"}],
-			"rows":[[{"text":"1"},{"null":true}],[{"text":"2"},{"text":"long","cut":true}]],"more":false}`))
+			"rows":[[{"text":"1"},{"null":true}],[{"text":"2"},{"text":"` + sqlNote + `","cut":true}]],"more":false}`))
 	}
 }
+
+// sqlNote is the text of the statement route's one long cell.
+var sqlNote = "long"
 
 func (f *fakeConsole) Write(p []byte) (int, error) {
 	f.mu.Lock()
