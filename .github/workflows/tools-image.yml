@@ -20,8 +20,9 @@
 # job compares the runner's binfmt handlers before and after, and fails on
 # any it added.
 #
-# A first push lands a private package: making it public is a person's act on
-# the package page, never this workflow's.
+# The package is linked to this repository and takes its visibility: pushed
+# from a public repository, it is public from its first push. Publishing is
+# therefore the workflow_dispatch itself, a person's act, and nothing else.
 #
 # trivy reads package metadata, and these three binaries are static and carry
 # none: a scan that finds nothing to read says so ("Supported files for
@@ -252,9 +253,28 @@ jobs:
       - name: Sign the digest (cosign, keyless)
         env:
           REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
-        run: cosign sign --yes "$REF"
+        # --recursive: the index and each platform's manifest, so a verifier
+        # handed a platform digest finds its signature too.
+        run: cosign sign --yes --recursive "$REF"
+
+      # The attestation reads its registry credential from $HOME/.docker/
+      # config.json only, never DOCKER_CONFIG. It gets a HOME of its own holding
+      # a copy of this job's config, never the runner's own ~/.docker, which
+      # outlives the job on a pool runner; the last step removes it.
+      - name: Give the attestation this job's credential
+        id: attest-home
+        run: |
+          set -eu
+          home=$(mktemp -d "$RUNNER_TEMP/attest-home.XXXXXX")
+          echo "KT_ATTEST_HOME=$home" >> "$GITHUB_ENV"
+          mkdir -m 700 "$home/.docker"
+          install -m 600 "$KT_DOCKER_CONFIG/config.json" "$home/.docker/config.json"
+          grep -q '"ghcr.io"' "$home/.docker/config.json" || { echo "::error::no ghcr.io credential in the job's config"; exit 1; }
+          echo "home=$home" >> "$GITHUB_OUTPUT"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        env:
+          HOME: ${{ steps.attest-home.outputs.home }}
         with:
           subject-name: ${{ steps.image.outputs.name }}
           subject-digest: ${{ steps.push.outputs.digest }}
@@ -267,7 +287,7 @@ jobs:
           {
             echo "### $REF"
             echo
-            echo "cosign verify $REF --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "cosign verify $REF --certificate-identity 'https://github.com/${GITHUB_REPOSITORY}/.github/workflows/tools-image.yml@refs/heads/main' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo
             echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -277,6 +297,11 @@ jobs:
         env:
           BUILDER: ${{ steps.buildx.outputs.name }}
         run: |
+          if [ -n "${KT_ATTEST_HOME:-}" ]; then
+            rm -rf "$KT_ATTEST_HOME"
+            if [ -e "$KT_ATTEST_HOME" ]; then echo "::error::$KT_ATTEST_HOME is still there"; exit 1; fi
+            echo "removed $KT_ATTEST_HOME"
+          fi
           [ -n "${KT_DOCKER_CONFIG:-}" ] || exit 0
           if [ -n "$BUILDER" ]; then
             docker --config "$KT_DOCKER_CONFIG" buildx rm --force "$BUILDER" || echo "::warning::builder $BUILDER not removed"
