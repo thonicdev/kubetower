@@ -38,6 +38,10 @@ Optional pages for what only some clusters run. All are **off by default** and t
 
 **Planned:** a general Database viewer (MySQL, MariaDB, MongoDB), on the model of the Redis viewer.
 
+## MCP server
+
+`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console: read-only, with your access, every call recorded. Off until turned on in **Settings > General**; see [`docs/MCP.md`](docs/MCP.md).
+
 ## Install
 
 Download from the [Releases](https://github.com/thonicdev/kubetower/releases) page:

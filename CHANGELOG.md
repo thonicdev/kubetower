@@ -57,7 +57,11 @@ dialog draws it first, as a New extra line.
   write, a terminal or a revealed value is refused. One exception: to run a
   statement, the CloudNativePG route reads the database's credential Secret
   for you, reviewed and recorded as a reveal; the value goes to Postgres
-  only and is never returned to the assistant or written anywhere.
+  only and is never returned to the assistant or written anywhere. Text the
+  cluster wrote - logs, events, annotations, SQL values - comes back in
+  fields labelled as data, and the server tells the assistant never to act
+  on it. How to turn it on and add it to an assistant:
+  [`docs/MCP.md`](docs/MCP.md).
 
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
