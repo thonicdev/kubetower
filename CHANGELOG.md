@@ -115,6 +115,14 @@ dialog draws it first, as a New extra line.
   send, so bash and zsh move back and forward one word. Alt+arrow on Linux and
   Windows, and the characters ⌥ types on a Mac keyboard, are unchanged.
 
+- **Edit dialogs keep their title and buttons in view on a short window.**
+  A dialog's body scrolls inside it, under a title and above buttons that
+  stay put: Add column's **Add column** and **Done** were below the bottom
+  edge of a phone. On a Mac, the window opens no larger than the screen,
+  menu bar and Dock taken away, and a size remembered from a larger screen is
+  brought back inside it: a 13-inch MacBook opened it with its bottom under
+  the Dock.
+
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
 ### Added

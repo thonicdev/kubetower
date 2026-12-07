@@ -108,6 +108,10 @@ export interface DialogProps {
    *  button is read. No bar down the left edge, on every danger dialog alike.
    *  */
   tone?: 'default' | 'danger';
+  /** The dialog's buttons, drawn under its body and outside its scroll: on a
+   *  window too short for the whole dialog the body scrolls, and the title and
+   *  these stay in view. */
+  actions?: ReactNode;
 }
 
 export function Dialog({
@@ -120,6 +124,7 @@ export function Dialog({
   takesEscape = true,
   size = 'default',
   tone = 'default',
+  actions,
 }: DialogProps): ReactNode {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -152,16 +157,27 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         data-tone={tone}
-        className={`max-h-full w-full overflow-auto rounded-xl border bg-panel p-4 text-sm ${SIZE[size]} ${TONE[tone]}`}
+        className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
           <h2 id={titleId} className="text-lg font-medium">
             {title}
           </h2>
           {showClose && <CloseButton onClick={onClose} label={closeLabel} escape={takesEscape} />}
         </div>
 
-        <div className="mt-3">{children}</div>
+        <div
+          data-dialog-body=""
+          className={`min-h-0 flex-1 overflow-auto px-4 pt-3 ${actions === undefined ? 'pb-4' : 'pb-1'}`}
+        >
+          {children}
+        </div>
+
+        {actions === undefined ? null : (
+          <div data-dialog-actions="" className="flex shrink-0 items-center justify-end gap-2 px-4 pt-3 pb-4">
+            {actions}
+          </div>
+        )}
       </div>
     </div>
   );

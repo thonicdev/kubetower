@@ -309,8 +309,11 @@ async function addThroughThePicker(path: string, heading: string): Promise<void>
   });
   fireEvent.click(field);
   fireEvent.change(within(picker).getByRole('textbox', { name: 'Heading' }), { target: { value: heading } });
-  fireEvent.click(within(picker).getByRole('button', { name: 'Add column' }));
-  fireEvent.click(within(picker).getByRole('button', { name: 'Done' }));
+  // The buttons are the dialog's, under its scrolling body.
+  const dialog = picker.closest('[role="dialog"]');
+  if (!(dialog instanceof HTMLElement)) throw new Error('the picker is not in a dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add column' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
 }
 
 async function theAcceptanceOnDeployments(console: Console): Promise<void> {
