@@ -13,35 +13,9 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
-### Added
+## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
-- **The kubetower-tools image is built in the repository.** `tools/Dockerfile`
-  makes the image the Runtime Inspector's tool container runs: busybox
-  (twelve applets), jattach 2.2 and py-spy 0.4.4, static, for amd64 and arm64,
-  each file checked against a sha256, run as 65532, with the licences and
-  busybox's corresponding source in `/licenses`, and nothing else. A workflow builds, runs and
-  scans both platforms on each change, and, by hand, pushes by digest, signs
-  with cosign and attests the provenance. The console runs it by default,
-  pinned by digest (`ghcr.io/thonicdev/kubetower-tools@sha256:34e2c1d9…`);
-  the Tools image setting or `KT_TOOLS_IMAGE` still replaces it.
-- **A pod says how many ephemeral containers it holds.** The Containers
-  heading of a pod's Details reads `2 ephemeral` where its spec keeps any, and
-  its tooltip lists each one's name, image and state; Kubernetes cannot remove
-  them. The Runtime Inspector's documentation now lists every verb it asks per
-  language, the Pod Security level each tool container purpose passes, the
-  tool container's budget, and every code it refuses with, which a test holds
-  against the package.
-- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
-  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
-  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
-  only where the new per-cluster setting **JVM attach signal** is on and the
-  person clicked **Send SIGQUIT**, one at a time, never to a JVM that does not
-  catch it, never to a process that is not a JVM, and never to an OpenJ9 JVM
-  whose attach API is closed.
-  Inspect reads the performance file instead of asking. A container with no
-  `jcmd` is reached through `jattach` from the tool container beside it. A
-  thread dump, a class histogram and a heap dump say the pause they took,
-  measured by the JVM's safepoint counter.
+### Added
 
 - **`kubetower mcp` lets your own assistant read your clusters.** A read-only
   MCP server on standard input and output, for an assistant you run yourself
@@ -57,7 +31,7 @@ dialog draws it first, as a New extra line.
   write, a terminal or a revealed value is refused. One exception: to run a
   statement, the CloudNativePG route reads the database's credential Secret
   for you, reviewed and recorded as a reveal; the value goes to Postgres
-  only and is never returned to the assistant or written anywhere.
+  only and is never returned to the assistant or written anywhere (#430, #432).
 
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
@@ -66,7 +40,28 @@ dialog draws it first, as a New extra line.
   information. Where pprof does not answer it replaces the greyed actions and
   is read on arrival; where pprof answers it sits below them, read on a
   click. A container with no shell is read from a tool container. Nothing is
-  restarted, no signal is sent and the process's memory is never read.
+  restarted, no signal is sent and the process's memory is never read (#419).
+
+- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
+  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
+  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
+  only where the new per-cluster setting **JVM attach signal** is on and the
+  person clicked **Send SIGQUIT**, one at a time, never to a JVM that does not
+  catch it, never to a process that is not a JVM, and never to an OpenJ9 JVM
+  whose attach API is closed.
+  Inspect reads the performance file instead of asking. A container with no
+  `jcmd` is reached through `jattach` from the tool container beside it. A
+  thread dump, a class histogram and a heap dump say the pause they took,
+  measured by the JVM's safepoint counter (#412, #426).
+
+- **A container with no shell or no JDK is read from a tool container beside
+  it.** The Runtime Inspector adds an ephemeral container from the
+  kubetower-tools image next to the target container, on a confirmed click,
+  as the target's user and group, with every capability dropped but its
+  purpose's and no privilege escalation. It sleeps for its life, 5 minutes
+  and at most 15, and one still running with more than a minute left is
+  reused. The per-cluster **Tool containers** setting turns them off;
+  Kubernetes keeps one in the pod until the pod is deleted (#409).
 
 - **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
   beside Rows, in the table window and the table page, runs one statement as
@@ -81,7 +76,25 @@ dialog draws it first, as a New extra line.
   an `IN` list or a `BETWEEN` is a column, a value or a cast of one, and
   `BETWEEN SYMMETRIC` is not run. SQL is off, the rows still read, on a server
   older than PostgreSQL 16 or a database with its own casts, domains or
-  operators.
+  operators (#380, #394).
+
+- **The kubetower-tools image is built in the repository.** `tools/Dockerfile`
+  makes the image the Runtime Inspector's tool container runs: busybox
+  (twelve applets), jattach 2.2 and py-spy 0.4.4, static, for amd64 and arm64,
+  each file checked against a sha256, run as 65532, with the licences and
+  busybox's corresponding source in `/licenses`, and nothing else. A workflow builds, runs and
+  scans both platforms on each change, and, by hand, pushes by digest, signs
+  with cosign and attests the provenance. The console runs it by default,
+  pinned by digest (`ghcr.io/thonicdev/kubetower-tools@sha256:34e2c1d9…`);
+  the Tools image setting or `KT_TOOLS_IMAGE` still replaces it (#427, #440).
+
+- **A pod says how many ephemeral containers it holds.** The Containers
+  heading of a pod's Details reads `2 ephemeral` where its spec keeps any, and
+  its tooltip lists each one's name, image and state; Kubernetes cannot remove
+  them. The Runtime Inspector's documentation now lists every verb it asks per
+  language, the Pod Security level each tool container purpose passes, the
+  tool container's budget, and every code it refuses with, which a test holds
+  against the package (#428).
 
 ### Changed
 
@@ -99,7 +112,7 @@ dialog draws it first, as a New extra line.
   nothing turned on: to go back, put that copy back as `extras.json`. A state
   file that cannot be read is no longer replaced unseen: the first switch
   pressed keeps it as `extras.unreadable.json`. In a cluster the chart's `extras` value is the switch, and
-  Settings draws it read-only.
+  Settings draws it read-only (#417).
 
 - **The Redis viewer shows each deployment's health and version on arrival.**
   Drawn as the Postgres (CNPG) page: a row of filter tiles (Degraded, Down,
@@ -107,14 +120,43 @@ dialog draws it first, as a New extra line.
   from its pods' readiness, its engine and version from their image, a ready
   ring and its topology. Nothing is probed any more: the server's own figures
   (memory, keys, connected clients, replicas) are on the instance page a tile
-  opens.
+  opens (#354).
+
+- **Reset columns is the last item of the Columns menu.** Under **Add
+  column…**, below a separator, drawn only where the kind's columns are
+  arranged; it forgets their widths, order and hidden columns (#356).
 
 ### Fixed
 
 - **⌥+← and ⌥+→ move by word in the terminal on a Mac.** They printed `;3D`
   and `;3C` into a zsh prompt; they now send what Terminal.app and iTerm2
   send, so bash and zsh move back and forward one word. Alt+arrow on Linux and
-  Windows, and the characters ⌥ types on a Mac keyboard, are unchanged.
+  Windows, and the characters ⌥ types on a Mac keyboard, are unchanged (#438).
+- **A log follow says why it ended, even while it was still opening.** A
+  sign-in that ended, or a review that now refuses, ends an open follow with
+  that reason as its last event (#433).
+- **A Storage Inspector read that failed once is not held for a minute.** One
+  kubelet timing out showed an unreadable fill on every poll for 60 s (#420).
+- **A debug plan counts down from the server's own life for it**, and an
+  expired plan says so in the tab where it opened (#418).
+- **Events date a rollout onto a renumbered revision when it became current**,
+  and mark as partial only the rows a cut edit or a narrowed read concerns
+  (#386, #395, #416).
+- **AWS sign-in survives temp cleaners and a `~` in its paths.** The per-context
+  AWS homes and the consoles' live markers moved to the user cache directory,
+  and an `AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` starting with `~`
+  is expanded in your home (#411, #414).
+- **A cluster removed during a reconnect stays disconnected** (#410).
+- **A window opens for a cluster whose name holds a slash**, and every page
+  window stays tracked through its sign-in (#408).
+- **Network Inspector marks a Hubble node short only from the flows you may
+  see** (#398).
+- **The partial badge counts the columns the table draws**, not those hidden in
+  this browser (#399).
+- **KubeCron's tile names several collectors as its page does** (#387).
+- **Settings › General draws kubeconfig files it could not survey as unreadable
+  rows**, not as an empty kubeconfig (#357).
+- **Close takes the focus when Remove's disconnect is refused** (#381).
 
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
