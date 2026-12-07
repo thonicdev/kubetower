@@ -36,6 +36,9 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 		return extension.ExecResult{}, errors.New("Exec is answered only to a mounted extension, so the record can " +
 			"name who asked; this door was handed to none")
 	}
+	if mcpSession(r.Context()) {
+		return extension.ExecResult{}, errMCPExec
+	}
 	timeout, err := execQueryProblems(q, extension.MaxExecTimeout)
 	if err != nil {
 		return extension.ExecResult{}, err

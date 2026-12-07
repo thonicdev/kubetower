@@ -262,6 +262,12 @@ type Host interface {
 	//     backend stays reviewed for them by other means - the objects it is
 	//     about through List, a log through MayReadLogs.
 	//
+	// A request of a `kubetower mcp` session is refused before anything is
+	// reviewed or read, except on the routes the console lists for it
+	// (mcpgate.CredentialRoutes): there the value is used inside the console
+	// to reach the backend, reviewed and recorded as above, and never handed
+	// to the session.
+	//
 	// Refusals and absences are classifiable with errors.Is: ErrNotConfigured,
 	// ErrRevealDenied (the console may not read it), ErrRevealUnreviewed,
 	// ErrNoSuchSecret, ErrNoSuchKey and ErrUnknownCluster. Anything else is a

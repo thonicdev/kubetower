@@ -43,6 +43,9 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 		return extension.ToolContainer{}, errors.New("Tools is answered only to a mounted extension, so the record can " +
 			"name who asked; this door was handed to none")
 	}
+	if mcpSession(r.Context()) {
+		return extension.ToolContainer{}, errMCPExec
+	}
 	life, budget, err := toolsQueryProblems(q)
 	if err != nil {
 		return extension.ToolContainer{}, err

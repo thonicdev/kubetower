@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useId, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Link, useMatch } from 'react-router';
 
 import { setSeenVersion } from '../api/endpoints';
@@ -10,12 +10,13 @@ import { btnPrimary } from '../components/buttons';
 import { Dialog, dialogFoot } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Pill } from '../components/Pill';
+import { useMoreBelow } from '../components/useMoreBelow';
 import { externalHref } from '../externalHref';
 import { focusRing } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { useSettings } from '../pages/settings/data';
 import { useOpenSettings } from '../shell/settingsOrigin';
-import { compareVersions, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
+import { compareVersions, forJump, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
 import { Mark } from './Mark';
 import { rememberSeen, useSeenHere } from './seenMemory';
 
@@ -128,13 +129,13 @@ export function useWhatsNew(): {
   const off = { release, shown: null, failed: state.failed, close };
   if (release === undefined || release === '' || SUPPRESSED || capabilities === undefined) return off;
   if (state.reopened) {
-    const news = highlightsBetween(RELEASES, undefined, release).filter((one) => one.version === release);
+    const news = highlightsBetween(RELEASES, undefined, release);
     return { ...off, shown: news.length > 0 ? { kind: 'news', releases: news } : { kind: 'tour' } };
   }
   if (state.closed === release) return off;
   if (keeps && prefs.data === undefined) return off;
   if (seen === undefined || seen === '') return { ...off, shown: { kind: 'welcome' } };
-  const news = highlightsBetween(RELEASES, seen, release);
+  const news = forJump(highlightsBetween(RELEASES, seen, release));
   if (news.length > 0) return { ...off, shown: { kind: 'news', releases: news } };
   // Seen this release or a newer one: nothing. An older one with nothing
   // notable since: the tour.
@@ -222,24 +223,7 @@ export function WhatsNewDialog(): ReactNode {
 /** A fade over the bottom of the dialog's scroll while more of it is below. */
 function MoreBelow(): ReactNode {
   const mark = useRef<HTMLSpanElement>(null);
-  const [more, setMore] = useState(false);
-  useEffect(() => {
-    const body = mark.current?.closest('[data-dialog-body]');
-    if (!(body instanceof HTMLElement)) return undefined;
-    const read = (): void => {
-      setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 1);
-    };
-    const frame = requestAnimationFrame(read);
-    body.addEventListener('scroll', read, { passive: true });
-    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
-    sized?.observe(body);
-    if (body.firstElementChild !== null) sized?.observe(body.firstElementChild);
-    return () => {
-      cancelAnimationFrame(frame);
-      body.removeEventListener('scroll', read);
-      sized?.disconnect();
-    };
-  }, []);
+  const more = useMoreBelow(() => mark.current?.closest('[data-dialog-body]'));
   return (
     <span
       ref={mark}

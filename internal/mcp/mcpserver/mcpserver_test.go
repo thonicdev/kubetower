@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +93,72 @@ type fakeConsole struct {
 	logLines []string
 	asked    []*http.Request
 	bodies   []string
+
+	// off are the extras switched off in Settings; unavailable, by cluster,
+	// the extras switched on that cannot run there.
+	off         map[string]bool
+	unavailable map[string]map[string]bool
+	// huge are extension addresses that answer past MaxExtraBytes.
+	huge map[string]bool
+}
+
+// extensions answers `/api/c/{cluster}/extensions`: every extra a view reads
+// through, on or off, and where it cannot run.
+func (f *fakeConsole) extensions(w http.ResponseWriter, r *http.Request) {
+	cluster := r.PathValue("cluster")
+	seen := map[string]bool{}
+	var items []api.Extension
+	for _, v := range ExtraViews {
+		if seen[v.Extension] {
+			continue
+		}
+		seen[v.Extension] = true
+		x := api.Extension{Key: v.Extension, Label: v.Extension, Enabled: !f.off[v.Extension]}
+		if f.unavailable[cluster][v.Extension] {
+			x.Unavailable = &api.ExtensionUnavailable{Code: api.UnavailableNotServed,
+				Reason: "No resource of " + v.Extension + " is served on this cluster."}
+		}
+		items = append(items, x)
+	}
+	body, _ := json.Marshal(map[string]any{"state": "ok", "items": items})
+	_, _ = w.Write(body)
+}
+
+// extra answers an extension's address as the console's gate does: off is a
+// sentence, unavailable a problem, and otherwise the route's own answer, or
+// one naming the address with a repository URL that carries a token.
+func (f *fakeConsole) extra(w http.ResponseWriter, r *http.Request) {
+	key, cluster := r.PathValue("key"), r.PathValue("cluster")
+	switch {
+	case f.off[key]:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(key + " is turned off. Turn it on in Settings.\n"))
+	case f.unavailable[cluster][key]:
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"title":"Unavailable on this cluster","status":404,"code":"extension_unavailable",` +
+			`"detail":"No resource of ` + key + ` is served on this cluster."}`))
+	default:
+		if body, ok := routes[r.URL.Path]; ok {
+			_, _ = w.Write([]byte(body))
+			return
+		}
+		if f.huge[r.URL.Path] {
+			_, _ = w.Write([]byte(`{"items":"` + strings.Repeat("x", MaxExtraBytes) + `"}`))
+			return
+		}
+		if key == "argocd" && r.URL.Path == "/x/"+cluster+"/argocd/" {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"title":"Not found","status":404,"code":"not_found","detail":"no Argo CD here"}`))
+			return
+		}
+		body, _ := json.Marshal(map[string]any{"path": r.URL.Path, "query": r.URL.RawQuery,
+			"source": map[string]any{"repoURL": "https://deploy:" + theValue + "@git.example/shop.git"},
+			"note":   "cloned from ssh://git:" + theValue + "@git.example:22/shop and https://git.example/open"})
+		_, _ = w.Write(body)
+	}
 }
 
 func (f *fakeConsole) took(r *http.Request) {
@@ -205,6 +272,8 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 	special := http.NewServeMux()
 	special.HandleFunc("GET /api/logs", f.logStream)
 	special.HandleFunc("POST /x/{cluster}/cnpg/clusters/{namespace}/{name}/statement", f.statement)
+	special.HandleFunc("GET /api/c/{cluster}/extensions", f.extensions)
+	special.HandleFunc("GET /x/{cluster}/{key}/", f.extra)
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
 		if _, pattern := special.Handler(r); pattern != "" {
@@ -320,9 +389,14 @@ func TestEveryToolIsReadOnlyAndListed(t *testing.T) {
 			t.Errorf("%s is not marked read-only", tool.Name)
 		}
 	}
-	want := "argocd_applications get_resource list_clusters list_events list_resources read_logs run_sql"
-	if strings.Join(names, " ") != want {
-		t.Fatalf("tools %v; want %s", names, want)
+	want := []string{ToolArgoApplications, ToolGetResource, ToolListClusters, ToolListEvents, ToolListExtras,
+		ToolListResources, ToolReadLogs, ToolRunSQL}
+	for _, v := range ExtraViews {
+		want = append(want, v.Tool)
+	}
+	sort.Strings(want)
+	if strings.Join(names, " ") != strings.Join(want, " ") {
+		t.Fatalf("tools %v; want %v", names, want)
 	}
 }
 
@@ -809,5 +883,221 @@ func TestTheLogBoundsAreSaidAsTheConsoleHoldsThem(t *testing.T) {
 			!strings.Contains(tool.Description, strconv.Itoa(mcpgate.LogReadsPerMinute)+" reads a minute")) {
 			t.Fatalf("read_logs is described as %q", tool.Description)
 		}
+	}
+}
+
+// An extra switched off in Settings has no tool, and a call made to one of
+// its tools anyway is refused with the console's sentence; the other extras'
+// tools stay.
+func TestAnExtraSwitchedOffHasNoToolAndACallToItIsRefused(t *testing.T) {
+	f := newFakeConsole(t)
+	f.off = map[string]bool{"kubeadjust": true, "argocd": true}
+	cs := session(t, f.console())
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, tool := range list.Tools {
+		listed[tool.Name] = true
+	}
+	for _, v := range ExtraViews {
+		if listed[v.Tool] == f.off[v.Extension] {
+			t.Errorf("%s (%s) listed %v with the extra off %v", v.Tool, v.Extension, listed[v.Tool], f.off[v.Extension])
+		}
+	}
+	if listed[ToolArgoApplications] || !listed[ToolListClusters] || !listed[ToolListExtras] {
+		t.Errorf("listed %v", listed)
+	}
+	text, failed := call(t, cs, "kubeadjust_overview", map[string]any{"cluster": "prod"})
+	if !failed || !strings.Contains(text, "kubeadjust is turned off") || strings.Count(text, "\n") > 0 {
+		t.Fatalf("a call to an extra switched off answered %v %q", failed, text)
+	}
+	extras := decode[ExtrasOut](t, mustCall(t, cs, ToolListExtras, map[string]any{"cluster": "prod"}))
+	for _, x := range extras.Extras {
+		if x.Extension == "kubeadjust" || x.Extension == "argocd" {
+			t.Errorf("list_extras names %s, switched off", x.Extension)
+		}
+	}
+}
+
+// With the console unable to say which extras are on, none of their tools is
+// offered: the console's own stay.
+func TestNoExtraToolIsOfferedWhenTheConsoleCannotSayWhichAreOn(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	f.on.Store(false)
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if ToolExtension(tool.Name) != "" {
+			t.Errorf("%s offered while the console said nothing", tool.Name)
+		}
+	}
+	if len(list.Tools) != 7 {
+		t.Errorf("%d tools offered; want the console's 7", len(list.Tools))
+	}
+}
+
+// An extra on but unavailable on one cluster: list_extras says so there with
+// the reason and offers it on the other; its tool is refused there with the
+// console's reason and answers on the other.
+func TestAnExtraUnavailableOnOneClusterIsReadOnTheOther(t *testing.T) {
+	f := newFakeConsole(t)
+	f.unavailable = map[string]map[string]bool{"lab": {"redis": true}}
+	cs := session(t, f.console())
+	byKey := func(cluster string) map[string]ExtraOn {
+		out := map[string]ExtraOn{}
+		for _, x := range decode[ExtrasOut](t, mustCall(t, cs, ToolListExtras, map[string]any{"cluster": cluster})).Extras {
+			out[x.Extension] = x
+		}
+		return out
+	}
+	lab, prod := byKey("lab"), byKey("prod")
+	if x := lab["redis"]; x.Available || !strings.Contains(x.Reason, "No resource of redis") ||
+		strings.Join(x.Tools, " ") != "redis_overview redis_service" {
+		t.Errorf("redis on lab is %+v", x)
+	}
+	if x := prod["redis"]; !x.Available || x.Reason != "" {
+		t.Errorf("redis on prod is %+v", x)
+	}
+	if x := lab["security"]; !x.Available {
+		t.Errorf("security on lab is %+v", x)
+	}
+	text, failed := call(t, cs, "redis_overview", map[string]any{"cluster": "lab"})
+	if !failed || !strings.Contains(text, "No resource of redis is served on this cluster.") {
+		t.Fatalf("redis on lab answered %v %q", failed, text)
+	}
+	out := decode[ExtraOut](t, mustCall(t, cs, "redis_overview", map[string]any{"cluster": "prod", "namespace": "cache"}))
+	if out.Extension != "redis" || out.Cluster != "prod" || !strings.HasSuffix(out.URL, "/c/prod/x/redis") {
+		t.Errorf("redis on prod answered %+v", out)
+	}
+}
+
+// Every view asks for its own route with its arguments in place, hands back
+// the extension's answer with no credential in any address, and makes one
+// record.
+func TestEveryExtraViewReadsItsRouteAndHandsBackNoCredential(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	args := map[string]any{"cluster": "prod", "namespace": "shop", "name": "api", "kind": "Deployment",
+		"from": "shop/api-1", "to": "svc:shop/db", "port": "5432", "protocol": "TCP", "database": "orders",
+		"id": "run-7", "day": "2026-12-07", "before": "run-6", "engine": "kyverno"}
+	for i, v := range ExtraViews {
+		text, failed := call(t, cs, v.Tool, args)
+		if failed {
+			t.Errorf("%s failed: %s", v.Tool, text)
+			continue
+		}
+		if strings.Contains(text, theValue) || strings.Contains(text, "deploy:") || strings.Contains(text, "git:") {
+			t.Errorf("%s handed back a credential: %s", v.Tool, text)
+		}
+		req, _ := f.last(t)
+		want := "/x/prod/" + v.Extension + strings.NewReplacer("{$}", "", "{namespace}", "shop", "{name}", "api",
+			"{kind}", "Deployment", "{id}", "run-7", "{day}", "2026-12-07", "{engine}", "kyverno").Replace(v.Pattern)
+		if req.URL.Path != want {
+			t.Errorf("%s asked for %s; want %s", v.Tool, req.URL.Path, want)
+		}
+		for arg, param := range v.Query {
+			if got := req.URL.Query().Get(param); got != args[arg] {
+				t.Errorf("%s sent %s=%q; want %q", v.Tool, param, got, args[arg])
+			}
+		}
+		if len(v.Query) == 0 && req.URL.RawQuery != "" {
+			t.Errorf("%s sent a query %q it does not read", v.Tool, req.URL.RawQuery)
+		}
+		out := decode[ExtraOut](t, text)
+		data, _ := json.Marshal(out.Data)
+		if !strings.Contains(string(data), "https://git.example/shop.git") ||
+			!strings.Contains(string(data), "ssh://git.example:22/shop and https://git.example/open") {
+			t.Errorf("%s answered %s", v.Tool, data)
+		}
+		if records := f.recorded(t); len(records) != i+1 || records[i].Tool != v.Tool || records[i].Extension != v.Extension {
+			t.Fatalf("%s: %d records, the last %+v", v.Tool, len(records), records[len(records)-1])
+		}
+	}
+}
+
+// A required argument missing is said before anything is asked.
+func TestAnExtraViewWithoutItsObjectAsksNothing(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	text, failed := call(t, cs, "pending_pod", map[string]any{"cluster": "prod", "namespace": "shop", "name": " "})
+	if !failed || !strings.Contains(text, "name") || f.reads.Load() != 0 {
+		t.Fatalf("a view without its object answered %v %q after %d reads", failed, text, f.reads.Load())
+	}
+}
+
+func TestWithoutUserinfo(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://user:tok@git.example/a.git":         "https://git.example/a.git",
+		"https://tok@git.example":                    "https://git.example",
+		"git@github.com:org/repo.git":                "git@github.com:org/repo.git",
+		"see https://a:b@x.example/p?q=1 and mail@x": "see https://x.example/p?q=1 and mail@x",
+		"https://x.example/user@path":                "https://x.example/user@path",
+		"redis://:p@ss@cache:6379/0":                 "redis://cache:6379/0",
+		"\"https://u:p@h/\"":                         "\"https://h/\"",
+		"plain text":                                 "plain text",
+		"https://user:pa/ss@git.example/a.git":       "https://git.example/a.git",
+		"https://user:p#ss@git.example":              "https://git.example",
+		"https://user:p?ss@git.example/a":            "https://git.example/a",
+		"https://user:/ss@git.example":               "https://git.example",
+		"https://x.example:8443/@scope/pkg":          "https://x.example:8443/@scope/pkg",
+		"https://[::1]:8443/u@p":                     "https://[::1]:8443/u@p",
+		"https://x.example:8443/":                    "https://x.example:8443/",
+	} {
+		if got := withoutUserinfo(in); got != want {
+			t.Errorf("withoutUserinfo(%q) = %q; want %q", in, got, want)
+		}
+	}
+}
+
+func mustCall(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) string {
+	t.Helper()
+	text, failed := call(t, cs, tool, args)
+	if failed {
+		t.Fatalf("%s failed: %s", tool, text)
+	}
+	return text
+}
+
+// A view past MaxExtraBytes is not handed back cut: the tool says how to
+// narrow it.
+func TestAnExtraViewTooLargeIsNotHandedBackCut(t *testing.T) {
+	f := newFakeConsole(t)
+	f.huge = map[string]bool{"/x/prod/security/": true}
+	cs := session(t, f.console())
+	text, failed := call(t, cs, "security_overview", map[string]any{"cluster": "prod"})
+	if !failed || !strings.Contains(text, "narrow it") || len(text) > 200 {
+		t.Fatalf("a view too large answered %v %d bytes: %.200s", failed, len(text), text)
+	}
+}
+
+// A KubeCron run's stored log never reaches the assistant: read_logs is the
+// bounded way to a log. The rest of the run is handed back.
+func TestAKubeCronRunIsHandedBackWithoutItsLog(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	routes["/x/prod/kubecron/runs/run-7"] = `{"run":{"id":"run-7","outcome":"failed"},"namespace":"shop","cronJob":"nightly",` +
+		`"log":{"lines":["password=` + theValue + `"]},"logNote":"read from the collector"}`
+	t.Cleanup(func() { delete(routes, "/x/prod/kubecron/runs/run-7") })
+	text := mustCall(t, cs, "kubecron_run", map[string]any{"cluster": "prod", "id": "run-7"})
+	out := decode[ExtraOut](t, text)
+	data, _ := out.Data.(map[string]any)
+	if strings.Contains(text, theValue) || data["log"] != nil || data["cronJob"] != "nightly" || data["run"] == nil {
+		t.Fatalf("kubecron_run answered %s", text)
+	}
+}
+
+// A view's required query argument missing is said before anything is asked.
+func TestAnExtraViewWithoutItsRequiredQueryAsksNothing(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	text, failed := call(t, cs, "argocd_resource", map[string]any{"cluster": "prod", "kind": "deployments",
+		"namespace": "shop", "name": "  "})
+	if !failed || !strings.Contains(text, "name is required") || f.reads.Load() != 0 {
+		t.Fatalf("argocd_resource without its name answered %v %q after %d reads", failed, text, f.reads.Load())
 	}
 }
