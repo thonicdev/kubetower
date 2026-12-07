@@ -262,6 +262,10 @@ type Host interface {
 	//     backend stays reviewed for them by other means - the objects it is
 	//     about through List, a log through MayReadLogs.
 	//
+	// A request of a `kubetower mcp` session is refused before anything is
+	// reviewed or read: the console reads a configured credential for a
+	// person at a browser, never for an assistant.
+	//
 	// Refusals and absences are classifiable with errors.Is: ErrNotConfigured,
 	// ErrRevealDenied (the console may not read it), ErrRevealUnreviewed,
 	// ErrNoSuchSecret, ErrNoSuchKey and ErrUnknownCluster. Anything else is a
