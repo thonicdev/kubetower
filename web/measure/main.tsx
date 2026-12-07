@@ -1301,6 +1301,27 @@ const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
   },
 };
 
+/** Settings › General with `n` kubeconfigs, one context each: the first in force. */
+function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
+  const names = ['prod-eu-west', 'staging', 'docker-desktop', 'dev-paris', 'qa-lyon', 'prod-us-east', 'sandbox', 'perf-lab', 'edge-nantes', 'ci-runners', 'data-platform', 'legacy-ovh'];
+  const items = names.slice(0, n).map((name, i) => ({
+    name,
+    file: i === 0 ? '/home/user/.kube/config' : `/home/user/.kube/${name}.yaml`,
+    cluster: name,
+    user: 'admin',
+    server: `api.${name}.example:6443`,
+    ...(i === 0 ? { current: true } : {}),
+  }));
+  return {
+    ...KUBECONFIG_ANSWERS,
+    '/api/clusters': {
+      state: 'ok',
+      items: items.map((c, i) => ({ name: c.name, label: c.name, initials: c.name.slice(0, 2).toUpperCase(), colour: 'violet', state: 'ok', order: i })),
+    },
+    '/api/kubeconfig/contexts': { state: 'ok', items },
+  };
+}
+
 /** A console scene may carry extras (`extensions`) and what their routes
  *  under `/x/` answer (`extra`, by path and query). */
 const CONSOLES: Readonly<
@@ -1352,6 +1373,10 @@ const CONSOLES: Readonly<
   // Settings › General on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
   'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  // The list with three kubeconfigs, and with twelve: capped at about five
+  // rows, scrolling, with a search field past five entries (#450).
+  'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },
+  'settings-kubeconfig-12': { at: '/settings/general', answers: kubeconfigAnswers(12) },
   // The same page with the MCP server's switch, off and on (#422).
   'settings-mcp-off': {
     at: '/settings/general',
