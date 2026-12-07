@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Dialog, Failure, KeyLayer, Pending, btnPrimary, btnSecondary } from '@kubetower/ui';
+import { Dialog, dialogFoot, Failure, KeyLayer, Pending, btnPrimary, btnSecondary } from '@kubetower/ui';
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, heapDump, type HeapDumpAnswer, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
@@ -126,7 +126,7 @@ export function HeapDumpSection({
               memory.
             </p>
             <p>The JVM pauses for a full garbage collection while it writes the dump.</p>
-            <div className="flex justify-end gap-2">
+            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
               <button
                 type="button"
                 className={btnSecondary}

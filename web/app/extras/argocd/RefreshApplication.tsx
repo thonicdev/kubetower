@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Dialog, KeyLayer, btnPrimary, btnSecondary, request } from '@kubetower/ui';
+import { Dialog, dialogFoot, KeyLayer, btnPrimary, btnSecondary, request } from '@kubetower/ui';
 
 import { said } from './data';
 
@@ -81,7 +81,7 @@ export function RefreshApplication({
             <p>
               Argo CD compares <strong>{name}</strong> again now.
             </p>
-            <div className="flex justify-end gap-2">
+            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
               <button
                 type="button"
                 className={btnSecondary}

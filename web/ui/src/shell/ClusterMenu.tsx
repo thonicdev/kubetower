@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { queryKeys, setClusterConnection, setRailHide, type Cluster } from '../api';
 import { btnDanger, btnSecondary } from '../components/buttons';
-import { Dialog } from '../components/Dialog';
+import { Dialog, dialogFoot } from '../components/Dialog';
 import { KeyLayer } from '../keyboard/layers';
 import { MenuPanel, OverflowMenuItem, OverflowMenuSeparator } from '../components/OverflowMenu';
 import { announce } from './announce';
@@ -269,7 +269,7 @@ export function RemoveCluster({
           {failed}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className={`flex justify-end gap-2 ${dialogFoot}`}>
         <button ref={close} type="button" className={btnSecondary} onClick={onClose}>
           {hidden ? 'Close' : 'Cancel'}
         </button>

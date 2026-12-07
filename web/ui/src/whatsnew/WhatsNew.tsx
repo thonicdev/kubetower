@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Link, useMatch } from 'react-router';
 
 import { setSeenVersion } from '../api/endpoints';
@@ -7,7 +7,7 @@ import { preferencesQuery, queryKeys, useCapabilities, useExtensions } from '../
 import type { Preferences } from '../api/types';
 import { clusterPath } from '../clusters/clusterPath';
 import { btnPrimary } from '../components/buttons';
-import { Dialog } from '../components/Dialog';
+import { Dialog, dialogFoot } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Pill } from '../components/Pill';
 import { externalHref } from '../externalHref';
@@ -199,7 +199,8 @@ export function WhatsNewDialog(): ReactNode {
     <Dialog title={title} onClose={close} layer={KeyLayer.Dialog} size="wide" showClose={false}>
       <div data-whats-new={shown.kind} className="flex flex-col gap-4">
         {news ? <News releases={shown.releases} /> : <Welcome onOpen={close} />}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={`flex flex-wrap items-center gap-3 ${dialogFoot}`} data-whats-new-foot="">
+          <MoreBelow />
           {news ? <ChangelogLink /> : null}
           {/* Always in the dialog, so a screen reader announces "Not saved" as it arrives. */}
           <span role="status" data-whats-new-status="">
@@ -215,6 +216,37 @@ export function WhatsNewDialog(): ReactNode {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A fade over the bottom of the dialog's scroll while more of it is below. */
+function MoreBelow(): ReactNode {
+  const mark = useRef<HTMLSpanElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const body = mark.current?.closest('[data-dialog-body]');
+    if (!(body instanceof HTMLElement)) return undefined;
+    const read = (): void => {
+      setMore(body.scrollTop + body.clientHeight < body.scrollHeight - 1);
+    };
+    const frame = requestAnimationFrame(read);
+    body.addEventListener('scroll', read, { passive: true });
+    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
+    sized?.observe(body);
+    if (body.firstElementChild !== null) sized?.observe(body.firstElementChild);
+    return () => {
+      cancelAnimationFrame(frame);
+      body.removeEventListener('scroll', read);
+      sized?.disconnect();
+    };
+  }, []);
+  return (
+    <span
+      ref={mark}
+      aria-hidden="true"
+      data-whats-new-more={more ? '' : undefined}
+      className={`pointer-events-none absolute -inset-x-4 bottom-full h-10 bg-linear-to-t from-panel to-transparent transition-opacity ${more ? 'opacity-100' : 'opacity-0'}`}
+    />
   );
 }
 

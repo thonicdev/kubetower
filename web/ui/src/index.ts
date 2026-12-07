@@ -166,7 +166,7 @@ export {
 // it: a console reached over plain http on a LAN address is not a secure
 // context, so the Clipboard API is simply absent there and a one-step button is
 // one that does nothing on half the installations.
-export { Dialog, type DialogProps } from './components/Dialog';
+export { Dialog, dialogFoot, type DialogProps } from './components/Dialog';
 export { CopyButton, copyText, type CopyButtonProps } from './components/CopyButton';
 export { ImageRef, imageParts, shortDigest, type ImageParts } from './components/ImageRef';
 
