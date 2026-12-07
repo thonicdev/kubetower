@@ -56,6 +56,7 @@ func wireMCP(front *auth.Auth) api.MCPSwitch {
 	}
 	store := mcpswitch.New(statefile.Dir(), logf)
 	front.AllowMCP(store.Enabled)
+	front.RevokeMCPSessions(store.OffAt)
 	return mcpSettings{store: store}
 }
 

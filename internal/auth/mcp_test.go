@@ -114,3 +114,48 @@ func TestAnMCPProveIsBoundToItsKind(t *testing.T) {
 		t.Fatalf("a window's MAC under kind=mcp answered %d; want 403", rec.Code)
 	}
 }
+
+// Turning the switch off revokes every MCP session handed out before: on again,
+// the old cookie is no session, a window's session is untouched, and a fresh
+// handoff opens a new one.
+func TestTurningTheSwitchOffRevokesEveryMCPSessionForGood(t *testing.T) {
+	addr, a, on := mcpInstance(t)
+	var off atomic.Value
+	off.Store(time.Time{})
+	a.RevokeMCPSessions(func() time.Time { return off.Load().(time.Time) })
+	handed := func() *http.Cookie {
+		t.Helper()
+		code, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sessionCookieOf(a, arrive(t, a, code, loopback))
+	}
+	old := handed()
+	code, err := RequestHandoff(context.Background(), testLauncher, addr, true, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := sessionCookieOf(a, arrive(t, a, code, loopback))
+	if _, ok := whoBehind(t, a, old); !ok {
+		t.Fatal("an MCP session was refused before the switch was ever turned off")
+	}
+
+	// Off, then on again.
+	on.Store(false)
+	at := time.Now()
+	off.Store(at)
+	on.Store(true)
+
+	if who, ok := whoBehind(t, a, old); ok {
+		t.Fatalf("an MCP cookie from before the switch went off still reads %+v once it is on again", who)
+	}
+	if who, ok := whoBehind(t, a, window); !ok || !who.Window {
+		t.Fatalf("a window's session reads %+v (%v) after the MCP switch went off and on", who, ok)
+	}
+	// A token's stamps are whole seconds: the next second's handoff is a new session.
+	time.Sleep(time.Until(at.Truncate(time.Second).Add(time.Second)))
+	if who, ok := whoBehind(t, a, handed()); !ok || !who.MCP {
+		t.Fatalf("a fresh MCP session after the switch went on again reads %+v (%v)", who, ok)
+	}
+}

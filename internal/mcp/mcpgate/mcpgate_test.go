@@ -121,6 +121,18 @@ func TestAnMCPSessionCannotWrite(t *testing.T) {
 			t.Errorf("%s answered %d %q; want 403 mcp_read_only", method, rec.Code, rec.Body.String())
 		}
 	}
+	// Nor its own switch: an assistant never turns itself on or off.
+	for _, body := range []string{`{"enabled":true}`, `{"enabled":false}`} {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/mcp", strings.NewReader(body))
+		req = req.WithContext(identity.With(req.Context(), mcpSession))
+		rec := httptest.NewRecorder()
+		h.gate.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			h.reached++
+		})).ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("an MCP session writing its switch %s answered %d", body, rec.Code)
+		}
+	}
 	if h.reached != 0 {
 		t.Fatalf("a write reached the handler %d times", h.reached)
 	}
@@ -147,6 +159,29 @@ func TestAnMCPSessionCannotUpgrade(t *testing.T) {
 	}
 	if h.reached != 0 {
 		t.Fatalf("an upgrade reached the handler %d times", h.reached)
+	}
+}
+
+// A socket channel is refused by its address too, with no upgrade asked for:
+// its handler may act before it upgrades. So is the log stream, which a follow
+// keeps open past the switch.
+func TestAnMCPSessionReachesNoChannelAndNoLogStream(t *testing.T) {
+	h := newHarness()
+	for _, target := range []string{
+		"/api/c/prod/ws/exec", "/api/c/prod/ws/terminal", "/api/c/prod/ws/debug", "/api/c/prod/ws/nodeshell",
+		"/api/ws/assistant", "/api/logs?follow=1", "/api/logs/containers",
+	} {
+		rec := h.do(mcpSession, http.MethodGet, target, nil)
+		if rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("a plain GET of %s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	if h.reached != 0 {
+		t.Fatalf("a channel or the log stream reached the handler %d times", h.reached)
+	}
+	// A window's session still reaches them.
+	if rec := h.do(windowSession, http.MethodGet, "/api/logs?follow=1", nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a window's log stream answered %d", rec.Code)
 	}
 }
 

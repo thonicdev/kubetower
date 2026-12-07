@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,6 +47,54 @@ func TestTheMCPSwitchIsTheLoopbackDesktopsAndStartsOff(t *testing.T) {
 	}
 	if !mcpswitch.New(dir, nil).Enabled() {
 		t.Fatalf("the switch was not kept in %s", filepath.Join(dir, mcpswitch.FileName))
+	}
+}
+
+// The switch is wired to the front door both ways: turning it off revokes the
+// MCP session handed out before, and on again does not bring it back.
+func TestTurningTheMCPSwitchOffRevokesItsSessions(t *testing.T) {
+	aFirstRun(t, "127.0.0.1:5823", "false")
+	front, _, err := frontDoor(false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front.OfferLaunches()
+	front.AcceptHandoffs(strings.Repeat("ab", 32), "127.0.0.1:5823")
+	sw := wireMCP(front)
+	if _, err := sw.SetMCPEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	code, err := front.IssueMCPCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrive := httptest.NewRequest(http.MethodGet, "/auth/launch?"+auth.LaunchCodeParam+"="+code, nil)
+	arrive.RemoteAddr = "127.0.0.1:50000"
+	rec := httptest.NewRecorder()
+	front.LaunchSignIn(rec, arrive)
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatalf("the MCP code opened no session: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	signedIn := func() bool {
+		req := httptest.NewRequest(http.MethodGet, "/api/session", nil)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		_, ok := front.Current(req)
+		return ok
+	}
+	if !signedIn() {
+		t.Fatal("the MCP session is not one before the switch was turned off")
+	}
+	if _, err := sw.SetMCPEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sw.SetMCPEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if signedIn() {
+		t.Fatal("an MCP session handed out before the switch went off is still one once it is on again")
 	}
 }
 

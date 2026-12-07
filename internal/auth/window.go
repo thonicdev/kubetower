@@ -156,6 +156,24 @@ var ErrMCPOff = errors.New("the MCP server is off in Settings")
 // MCP code is minted or spent. Called once, before serving, on the desktop.
 func (a *Auth) AllowMCP(on func() bool) { a.mcpOn = on }
 
+// RevokeMCPSessions installs when the Settings switch of `kubetower mcp` was
+// last turned off, the zero time for never. Every MCP session issued at or
+// before that second is refused as no session at all, so turning the switch
+// off revokes every credential handed out before, and turning it on again
+// brings none back. Called once, before serving, on the desktop.
+func (a *Auth) RevokeMCPSessions(off func() time.Time) { a.mcpOff = off }
+
+// mcpRevoked is whether c is an MCP session the switch revoked: issued no
+// later than the second it was last turned off. A token's stamps are whole
+// seconds, so a session issued in that same second is refused too.
+func (a *Auth) mcpRevoked(c claims) bool {
+	if c.opened != byMCP || a.mcpOff == nil {
+		return false
+	}
+	off := a.mcpOff()
+	return !off.IsZero() && !c.issued.After(off.Truncate(time.Second))
+}
+
 // mcpAllowed is whether the switch is installed and on.
 func (a *Auth) mcpAllowed() bool { return a.mcpOn != nil && a.mcpOn() }
 

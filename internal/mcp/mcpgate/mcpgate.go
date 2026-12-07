@@ -12,8 +12,9 @@
 //     session is refused 403 `mcp_off`, so turning it off ends every MCP
 //     session at once.
 //   - **Reads only.** Any method but GET and HEAD, and any protocol upgrade
-//     (shells, pod execs, debug containers, port-forwards, log sockets), is
-//     refused 403 `mcp_read_only`; so is every route that reveals a masked
+//     (shells, pod execs, debug containers, port-forwards, log sockets), every
+//     socket channel's address with or without the upgrade, and the log stream,
+//     is refused 403 `mcp_read_only`; so is every route that reveals a masked
 //     value, and every address outside `/api/` but the one extension read the
 //     tools use (an extension's GET can open a tunnel or run a command).
 //   - **Recorded.** Every request of an MCP session, let through or refused,
@@ -112,8 +113,11 @@ func (g *Gate) refusal(r *http.Request) (api.ProblemCode, string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return api.ProblemMCPReadOnly, "kubetower mcp only reads: " + r.Method + " is refused"
 	}
-	if upgrade(r) {
+	if upgrade(r) || channel(r) {
 		return api.ProblemMCPReadOnly, "kubetower mcp only reads: no shell, exec, debug, port-forward or socket"
+	}
+	if streams(r) {
+		return api.ProblemMCPReadOnly, "kubetower mcp does not follow logs"
 	}
 	if reveals(r) {
 		return api.ProblemMCPReadOnly, "kubetower mcp never reads a masked value"
@@ -128,6 +132,22 @@ func (g *Gate) refusal(r *http.Request) (api.ProblemCode, string) {
 // stream. Either header is enough.
 func upgrade(r *http.Request) bool {
 	return r.Header.Get("Upgrade") != "" || strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade")
+}
+
+// channel is a socket channel's address (`/api/ws/...`, `/api/c/{c}/ws/...`),
+// refused by its path as well as by its headers: a channel's handler may act
+// on the request before it upgrades it.
+func channel(r *http.Request) bool {
+	parts := segments(r)
+	return len(parts) >= 2 && parts[0] == "api" &&
+		(parts[1] == "ws" || (len(parts) >= 4 && parts[1] == "c" && parts[3] == "ws"))
+}
+
+// streams is the log stream (`/api/logs` and what is under it): a follow
+// outlives the request that opened it, and with it the switch.
+func streams(r *http.Request) bool {
+	parts := segments(r)
+	return len(parts) >= 2 && parts[0] == "api" && parts[1] == "logs"
 }
 
 // segments is the request's path, cut at each slash and each piece unescaped,

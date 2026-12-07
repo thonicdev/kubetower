@@ -355,7 +355,7 @@ func (t tools) getResource(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	if err := required("cluster", in.Cluster, "kind", in.Kind, "name", in.Name); err != nil {
 		return nil, ResourceOut{}, err
 	}
-	page, e, err := t.detail(ctx, ToolGetResource, in.Cluster, in.Kind, in.Namespace, in.Name)
+	page, e, secret, err := t.detail(ctx, ToolGetResource, in.Cluster, in.Kind, in.Namespace, in.Name)
 	if err != nil {
 		return nil, ResourceOut{}, err
 	}
@@ -367,7 +367,13 @@ func (t tools) getResource(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	for _, section := range page.Sections {
 		one := SectionOut{Label: section.Label}
 		for _, field := range section.Fields {
-			one.Fields = append(one.Fields, FieldOut{Label: field.Label, Value: field.Value})
+			value := field.Value
+			if secret && !secretField(field.Label) {
+				// The console's panel of a Secret holds no value; this holds
+				// if one ever does.
+				value = masked
+			}
+			one.Fields = append(one.Fields, FieldOut{Label: field.Label, Value: value})
 		}
 		out.Sections = append(out.Sections, one)
 	}
@@ -380,29 +386,31 @@ func (t tools) getResource(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 }
 
 // detail reads one object's panel. A nil page is a read whose state is not ok.
-func (t tools) detail(ctx context.Context, tool, cluster, kind, namespace, name string) (*api.DetailPage, envelope, error) {
+func (t tools) detail(ctx context.Context, tool, cluster, kind, namespace, name string) (*api.DetailPage, envelope, bool, error) {
 	path := clusterPath(cluster) + "/r/" + url.PathEscape(kind) + "/"
 	if namespace != "" {
 		path += url.PathEscape(namespace) + "/"
 	}
 	path += url.PathEscape(name)
+	secret := isSecret(kind)
 	e, err := t.read(ctx, tool, path, nil)
 	if err != nil || len(e.Data) == 0 {
-		return nil, e, err
+		return nil, e, secret, err
 	}
 	var probe struct {
 		Kind string `json:"kind"`
 	}
 	_ = json.Unmarshal(e.Data, &probe)
-	data, err := payload(e.Data, isSecret(kind) || isSecret(probe.Kind))
+	secret = secret || isSecret(probe.Kind)
+	data, err := payload(e.Data, secret)
 	if err != nil {
-		return nil, e, err
+		return nil, e, secret, err
 	}
 	var page api.DetailPage
 	if err := json.Unmarshal(data, &page); err != nil {
-		return nil, e, errors.New("KubeTower's panel could not be read")
+		return nil, e, secret, errors.New("KubeTower's panel could not be read")
 	}
-	return &page, e, nil
+	return &page, e, secret, nil
 }
 
 func objectEvents(events []api.ObjectEvent) []EventOut {
@@ -433,7 +441,7 @@ func (t tools) listEvents(ctx context.Context, _ *mcp.CallToolRequest, in Events
 	out := EventsOut{Cluster: in.Cluster, Namespace: in.Namespace, Kind: in.Kind, Name: in.Name, Events: []EventOut{}}
 	if in.Name != "" {
 		// One object's events are its panel's: one read.
-		page, e, err := t.detail(ctx, ToolListEvents, in.Cluster, in.Kind, in.Namespace, in.Name)
+		page, e, _, err := t.detail(ctx, ToolListEvents, in.Cluster, in.Kind, in.Namespace, in.Name)
 		if err != nil {
 			return nil, EventsOut{}, err
 		}
@@ -518,12 +526,28 @@ func (t tools) argoApplications(ctx context.Context, _ *mcp.CallToolRequest, in 
 // --- Secrets -----------------------------------------------------------------
 
 // isSecret is whether a kind names Secrets, however it is spelt: `secrets`,
-// `Secret`, `secrets.v1`. Over-matching costs a masked value, under-matching
-// would hand one over.
+// `Secret`, `secrets.v1`, `core.secrets`, `v1/secrets`. Any piece of it, cut
+// at dots and slashes, that reads secret or secrets is enough: over-matching
+// costs a masked value, under-matching would hand one over.
 func isSecret(kind string) bool {
-	first, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(kind)), ".")
-	first = strings.TrimPrefix(first, "v1/")
-	return first == "secret" || first == "secrets"
+	for _, piece := range strings.FieldsFunc(strings.ToLower(strings.TrimSpace(kind)), func(r rune) bool {
+		return r == '.' || r == '/'
+	}) {
+		if piece == "secret" || piece == "secrets" {
+			return true
+		}
+	}
+	return false
+}
+
+// secretField is a field of a Secret's panel that names, dates or counts, never
+// holds a value. Every other field of a Secret's panel is masked.
+func secretField(label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "name", "namespace", "type", "keys", "key names", "age", "created", "uid", "immutable":
+		return true
+	}
+	return false
 }
 
 // payload is a read's data as it is handed on. For a Secret, every value is

@@ -279,6 +279,10 @@ type Auth struct {
 	// mcpOn is the Settings switch of `kubetower mcp`, read at every MCP code
 	// minted and spent (AllowMCP). Nil is off: no MCP code is ever minted.
 	mcpOn func() bool
+	// mcpOff is when the switch was last turned off (RevokeMCPSessions): an
+	// MCP session issued then or before is no session at all. Nil revokes
+	// nothing.
+	mcpOff func() time.Time
 
 	// refusals coalesces the refusal lines of the launch and handoff routes,
 	// which anything on loopback can provoke, and of refused sign-ins and
@@ -691,7 +695,7 @@ func (a *Auth) session(r *http.Request) (session, bool, error) {
 		return session{}, false, nil
 	}
 	c, ok := a.parseToken(cookie.Value)
-	if !ok {
+	if !ok || a.mcpRevoked(c) {
 		return session{}, false, nil
 	}
 	rec, ok, err := a.live(r.Context(), c, a.now())

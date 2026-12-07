@@ -81,7 +81,7 @@
 // The Linux binaries and the container carry neither.
 //
 // **`github.com/modelcontextprotocol/go-sdk` is `kubetower mcp`'s protocol**
-// (`internal/mcpserver`): the official Go SDK of the Model Context Protocol,
+// (`internal/mcp/mcpserver`): the official Go SDK of the Model Context Protocol,
 // Apache-2.0 for new contributions and MIT for its older parts, both of which
 // combine into an AGPL-3.0 work. It brings `google/jsonschema-go` (MIT),
 // `yosida95/uritemplate` (BSD-3-Clause), `segmentio/encoding` and `segmentio/asm`

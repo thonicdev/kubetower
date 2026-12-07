@@ -47,8 +47,13 @@ var routes = map[string]string{
 		"columns":[{"key":"name","label":"Name"},{"key":"keys","label":"Key names"},{"key":"x","label":"Something new"}],
 		"rows":[{"id":"payments/db","name":"db","namespace":"payments",
 		         "cells":{"name":{"text":"db"},"keys":{"text":"password"},"x":{"text":"` + theValue + `"}}}]}}`,
+	// A console that names the kind otherwise, and says no kind in its answer.
+	"/api/c/prod/r/core.secrets/payments/db": `{"state":"ok","data":{"kind":"","namespace":"payments","name":"db",
+		"tabs":[],"sections":[{"key":"facts","label":"Facts","fields":[{"label":"Value","value":"` + theValue + `"}]}],
+		"stringData":{"token":"` + theValue + `"}}}`,
 	"/api/c/prod/r/secrets/payments/db": `{"state":"ok","data":{"kind":"secrets","namespace":"payments","name":"db",
-		"tabs":[],"sections":[{"key":"facts","label":"Facts","fields":[{"label":"Type","value":"Opaque"}]}],
+		"tabs":[],"sections":[{"key":"facts","label":"Facts","fields":[{"label":"Type","value":"Opaque"},
+			{"label":"Something new","value":"` + theValue + `"}]}],
 		"annotations":{"note":"` + theValue + `"},
 		"data":"/api/c/prod/data?kind=secrets&namespace=payments&name=db",
 		"stringData":{"token":"` + theValue + `"},
@@ -300,17 +305,36 @@ func TestASecretIsReturnedWithItsKeysAndNoValue(t *testing.T) {
 			continue
 		}
 		got := decode[ResourceOut](t, text)
-		if failed || got.Annotations["note"] != masked || got.Sections[0].Fields[0].Value != "Opaque" {
+		if failed || got.Annotations["note"] != masked || got.Sections[0].Fields[0].Value != "Opaque" ||
+			got.Sections[0].Fields[1].Value != masked {
 			t.Errorf("the Secret: %s", text)
 		}
 	}
-	text, failed := call(t, cs, ToolListResources, map[string]any{"cluster": "prod", "kind": "secrets"})
+	// Spelt `core.secrets`, with no kind in the console's answer: still a Secret.
+	text, failed := call(t, cs, ToolGetResource, map[string]any{"cluster": "prod", "kind": "core.secrets", "namespace": "payments", "name": "db"})
+	if failed || strings.Contains(text, theValue) {
+		t.Fatalf("a Secret named core.secrets: %v %s", failed, text)
+	}
+	text, failed = call(t, cs, ToolListResources, map[string]any{"cluster": "prod", "kind": "secrets"})
 	if failed || strings.Contains(text, theValue) {
 		t.Fatalf("a Secret's value left the list: %s", text)
 	}
 	list := decode[ListOut](t, text)
 	if list.Rows[0].Cells["Key names"] != "password" || list.Rows[0].Cells["Something new"] != masked {
 		t.Errorf("the Secrets list: %s", text)
+	}
+}
+
+func TestEverySpellingOfSecretsIsASecret(t *testing.T) {
+	for _, kind := range []string{"secrets", "Secret", "secrets.v1", "core.secrets", "v1/secrets", "core/v1/Secrets"} {
+		if !isSecret(kind) {
+			t.Errorf("%q is not read as Secrets", kind)
+		}
+	}
+	for _, kind := range []string{"pods", "configmaps", "sealedsecrets.bitnami.com", ""} {
+		if isSecret(kind) {
+			t.Errorf("%q is read as Secrets", kind)
+		}
 	}
 }
 

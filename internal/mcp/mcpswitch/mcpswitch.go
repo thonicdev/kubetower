@@ -4,8 +4,10 @@
 //
 // The switch is the whole credential's life. The console mints an MCP code
 // only while it is on (internal/auth), and every request of an MCP session is
-// refused while it is off (internal/mcp/mcpgate), so turning it off ends every MCP
-// session at once, with nothing to revoke one by one.
+// refused while it is off (internal/mcp/mcpgate). Turning it off also records
+// when (OffAt), and internal/auth refuses every MCP session issued until then,
+// so a credential handed out before does not come back when the switch is
+// turned on again.
 package mcpswitch
 
 import (
@@ -14,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
@@ -27,19 +30,24 @@ type Store struct {
 	path string
 	say  *statefile.Complainer
 
-	mu sync.RWMutex
-	on bool
+	mu    sync.RWMutex
+	on    bool
+	offAt time.Time
+	now   func() time.Time
 }
 
 type persisted struct {
 	Enabled bool `json:"enabled"`
+	// OffAt is when the switch was last turned off, in Unix seconds; 0 for
+	// never.
+	OffAt int64 `json:"offAt,omitempty"`
 }
 
 // New reads dir's file. An empty dir keeps the switch in memory only. A file
 // that cannot be read, or does not hold a switch, reads as off: the safe state
 // needs nothing to have been written.
 func New(dir string, logf func(string, ...any)) *Store {
-	s := &Store{say: statefile.NewComplainer(logf)}
+	s := &Store{say: statefile.NewComplainer(logf), now: time.Now}
 	if dir = strings.TrimSpace(dir); dir != "" {
 		s.path = filepath.Join(dir, FileName)
 	}
@@ -64,6 +72,19 @@ func (s *Store) load() {
 		return
 	}
 	s.on = file.Enabled
+	if file.OffAt > 0 {
+		s.offAt = time.Unix(file.OffAt, 0)
+	}
+}
+
+// OffAt is when the switch was last turned off, the zero time for never.
+func (s *Store) OffAt() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.offAt
 }
 
 // Enabled is whether the switch is on.
@@ -82,10 +103,17 @@ func (s *Store) Set(on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.on = on
+	if !on {
+		s.offAt = s.now()
+	}
 	if s.path == "" {
 		return nil
 	}
-	raw, _ := json.Marshal(persisted{Enabled: on})
+	file := persisted{Enabled: on}
+	if !s.offAt.IsZero() {
+		file.OffAt = s.offAt.Unix()
+	}
+	raw, _ := json.Marshal(file)
 	if err := statefile.Write(s.path, raw); err != nil {
 		s.say.Once("mcp: %v", err)
 		return err
