@@ -12,7 +12,7 @@ import {
   type DataPanel,
 } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { FindBar, FindButton, Marked, type Hit } from '../../components/FindBar';
 import { Icon } from '../../components/Icon';
 import { findRanges, useFind, type Range } from '../../components/useFind';
@@ -657,7 +657,7 @@ function Confirm({
           </p>
         ) : null}
 
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${dialogFoot}`}>
           <button
             type="button"
             onClick={onApply}

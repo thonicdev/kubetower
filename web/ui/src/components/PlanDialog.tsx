@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ActOutcome, ConfirmationPlan } from '../api';
-import { Dialog } from './Dialog';
+import { Dialog, dialogFoot } from './Dialog';
 import { btnDanger, btnPrimary, btnSecondary } from './buttons';
 import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
@@ -489,7 +489,7 @@ export function PlanDialog({
           </p>
         )}
 
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${dialogFoot}`}>
           <button
             type="button"
             // The control that commits, named so a test can find it among the
@@ -646,7 +646,7 @@ function Outcome({
         </ul>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${dialogFoot}`}>
         <button
           type="button"
           data-dialog-focus
