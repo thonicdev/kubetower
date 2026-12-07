@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -363,5 +364,78 @@ func TestAnMCPSessionsLogReadsAreRateLimitedPerPerson(t *testing.T) {
 	now = now.Add(time.Second)
 	if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
 		t.Fatalf("a read a minute after the first answered %d", rec.Code)
+	}
+}
+
+// A statement's record names its CloudNativePG cluster and the database the
+// body asks for, never the statement; and the route reads the body the
+// client sent, byte for byte.
+func TestAStatementIsRecordedWithItsDatabaseAndReachesTheRouteWhole(t *testing.T) {
+	var records bytes.Buffer
+	gate := New(func() bool { return true }, audit.New(&records), nil)
+	for _, c := range []struct{ body, database string }{
+		{`{"database":"shop","statement":"select secret_column from orders"}`, "shop"},
+		{`{"statement":"select 1"}`, ""},
+		{`not json`, ""},
+		{`{"database":"` + strings.Repeat("d", 64) + `","statement":"select 1"}`, ""},
+		{`{"database":"shop","statement":"select '` + strings.Repeat("x", maxPeek) + `'"}`, ""},
+		{`{"database":"shop","statement":"select 1"}` + strings.Repeat(" ", maxPeek), ""},
+	} {
+		records.Reset()
+		req := httptest.NewRequest(http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", strings.NewReader(c.body))
+		req = req.WithContext(identity.With(context.Background(), mcpSession))
+		var got []byte
+		gate.Wrap(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			got, _ = io.ReadAll(r.Body)
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		if string(got) != c.body {
+			t.Errorf("the route read %d bytes of a %d-byte body", len(got), len(c.body))
+		}
+		var r audit.Record
+		if err := json.Unmarshal(records.Bytes(), &r); err != nil {
+			t.Fatalf("the record %q: %v", records.String(), err)
+		}
+		if r.Target != c.database || r.Namespace != "db" || r.Name != "pg" || r.Resource != "clusters" ||
+			r.Subresource != "statement" || r.Extension != "cnpg" || strings.Contains(records.String(), "select") {
+			t.Errorf("a statement naming %q was recorded as %s", c.database, records.String())
+		}
+	}
+}
+
+// Logs are read with GET only: a HEAD runs the same handler. It is refused,
+// and takes none of the minute's reads.
+func TestALogReadByHEADIsRefusedAndNotCounted(t *testing.T) {
+	h := newHarness()
+	const read = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1&follow=false&tailLines=10"
+	if rec := h.do(mcpSession, http.MethodHead, read, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("a HEAD log read answered %d", rec.Code)
+	}
+	for i := 0; i < LogReadsPerMinute; i++ {
+		if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+			t.Fatalf("log read %d after a HEAD answered %d", i+1, rec.Code)
+		}
+	}
+}
+
+// A log read refused because its record could not be written gives its slot
+// back: the person still has the minute's reads.
+func TestALogReadWithNoRecordTakesNoneOfTheMinutesReads(t *testing.T) {
+	broken := New(func() bool { return true }, audit.New(failing{}), nil)
+	now := time.Unix(1_800_000_000, 0)
+	broken.now = func() time.Time { return now }
+	const read = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1&follow=false&tailLines=10"
+	ask := func(g *Gate) int {
+		req := httptest.NewRequest(http.MethodGet, read, nil).WithContext(identity.With(context.Background(), mcpSession))
+		rec := httptest.NewRecorder()
+		g.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })).ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < 2*LogReadsPerMinute; i++ {
+		if code := ask(broken); code != http.StatusServiceUnavailable {
+			t.Fatalf("read %d with no record answered %d", i+1, code)
+		}
+	}
+	if n := len(broken.logReads[mcpSession.Name]); n != 0 {
+		t.Fatalf("%d of the minute's reads were taken by reads never made", n)
 	}
 }
