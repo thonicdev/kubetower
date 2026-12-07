@@ -92,9 +92,10 @@ func (h host) ConfiguredSecret(r *http.Request, name, namespace, secret, key str
 			"this door was handed to none")
 	}
 	// A session of `kubetower mcp` reads no Secret through the console's own
-	// identity either: what the console reads for an extension, it reads for
-	// a person at a browser, never for an assistant.
-	if mcpSession(r.Context()) {
+	// identity, except on the routes it may use a credential on
+	// (mcpCredential): there the console reads it as for a person at a
+	// browser, and the value goes only to the backend the route calls.
+	if mcpSession(r.Context()) && !mcpCredential(h.ext, r) {
 		return "", errMCPReveal
 	}
 	if strings.TrimSpace(namespace) == "" || strings.TrimSpace(secret) == "" || key == "" {

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
@@ -16,7 +17,6 @@ import (
 var notReadByMCP = map[string]map[string]string{
 	"argocd": {
 		"/settings": "the page's own settings, for the page",
-		"/resource": "reads Argo CD's token, tunnels to Argo CD and calls its API",
 		"/column":   "a column of the console's lists",
 	},
 	"certmanager": {
@@ -24,19 +24,13 @@ var notReadByMCP = map[string]map[string]string{
 		"/objects/{kind}/{namespace}/{name}": "a tab and a shortcut of the console's panel",
 	},
 	"cnpg": {
-		"/pods":                                  "a column of the console's lists",
-		"/pods/{namespace}/{name}":               "a badge of the console's panel",
-		"/clusters/{namespace}/{name}/stats":     "tunnels to Postgres and reveals its credential",
-		"/clusters/{namespace}/{name}/tables":    "tunnels to Postgres and reveals its credential",
-		"/clusters/{namespace}/{name}/statement": "tunnels to Postgres and reveals its credential",
-		"/clusters/{namespace}/{name}/lag":       "runs psql in the primary",
+		"/pods":                            "a column of the console's lists",
+		"/pods/{namespace}/{name}":         "a badge of the console's panel",
+		"/clusters/{namespace}/{name}/lag": "runs psql in the primary: no command runs for an MCP session",
 	},
 	"dns":     {"*": "not a read view of the MCP server yet"},
 	"events":  {"*": "not a read view of the MCP server yet"},
 	"storage": {"*": "not a read view of the MCP server yet"},
-	"kubecron": {
-		"*": "reads the collector's token, tunnels to the collector and calls it",
-	},
 	"kubeadjust": {
 		"/window": "the page's own Prometheus window state",
 	},
@@ -55,7 +49,6 @@ var notReadByMCP = map[string]map[string]string{
 		"/brief/{namespace}/{name}": "a summary of the console's panel",
 		"/cells":                    "a column of the console's lists",
 		"/config":                   "counts for the console's list column",
-		"/policies/{engine}/{name}": "a policy's whole content, not reviewed for credentials",
 	},
 }
 
@@ -65,9 +58,11 @@ var notReadByMCP = map[string]map[string]string{
 // reaches a route that writes, tunnels, runs or reveals.
 func TestEveryExtraRouteAnMCPSessionMayReadIsADeclaredRead(t *testing.T) {
 	declared := map[string]map[string]string{}
+	declaredRoutes := map[string][][2]string{}
 	for _, e := range extras() {
 		routes := map[string]string{}
 		for _, r := range e.Routes(nil) {
+			declaredRoutes[e.Key()] = append(declaredRoutes[e.Key()], [2]string{r.Method, r.Pattern})
 			if previous, ok := routes[r.Pattern]; ok && previous == http.MethodGet {
 				continue
 			}
@@ -100,6 +95,19 @@ func TestEveryExtraRouteAnMCPSessionMayReadIsADeclaredRead(t *testing.T) {
 			}
 			if all && readable {
 				t.Errorf("%s is refused whole, and ExtensionReads lets %s through", key, pattern)
+			}
+		}
+	}
+	// Each route the console may read a credential on for an MCP session is a
+	// route its extension declares at that method, and a GET one is readable.
+	for key, entries := range mcpgate.CredentialRoutes {
+		for _, entry := range entries {
+			method, pattern, _ := strings.Cut(entry, " ")
+			if !slices.ContainsFunc(declaredRoutes[key], func(r [2]string) bool { return r == [2]string{method, pattern} }) {
+				t.Errorf("CredentialRoutes names %s %s %s, which %s does not declare", key, method, pattern, key)
+			}
+			if method == http.MethodGet && !slices.Contains(mcpgate.ExtensionReads[key], pattern) {
+				t.Errorf("CredentialRoutes names %s GET %s, which no MCP session may read", key, pattern)
 			}
 		}
 	}

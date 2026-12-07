@@ -23,12 +23,14 @@
 //     through is CloudNativePG's statement route (SQLRoute), which runs one
 //     read-only statement and refuses any other itself. Its record names the
 //     database the body asks for (Target), never the statement.
-//   - **One reveal, never returned.** An MCP session reveals no Secret, with
-//     one exception the console's extension host makes (internal/web,
-//     mcpStatement): the statement route, and it alone, reads the Secrets it
-//     connects to Postgres with. Each read is reviewed for the person and
-//     recorded as a reveal; the value goes to Postgres only, never into the
-//     answer, a record, a log or an error.
+//   - **Credentials used, never returned.** An MCP session reveals no Secret,
+//     except on CredentialRoutes, where the console's extension host
+//     (internal/web, mcpCredential) lets the route read the token or password
+//     it reaches its backend with: Postgres, Argo CD's API, the KubeCron
+//     collector. Each read is reviewed and recorded as a reveal; the value goes
+//     to that backend only, never into the answer, a record, a log or an
+//     error. No command runs in a container for an MCP session, whatever the
+//     route (internal/web, errMCPExec).
 //   - **Logs, bounded.** The log stream is read only as a tail that ends:
 //     GET, `follow=false` and `tailLines` from 1 to MaxLogLines, no paging. At
 //     most LogReadsPerMinute such reads per person in any minute; past it, 429
@@ -76,31 +78,90 @@ var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // each pattern to a GET route its extension declares, and every GET route of
 // every extension to this list or to the reason it is not on it.
 var ExtensionReads = map[string][]string{
-	"argocd":      {"/{$}", "/applications/{namespace}/{name}", "/flux", "/report"},
+	"argocd":      {"/{$}", "/applications/{namespace}/{name}", "/flux", "/report", "/resource"},
 	"certmanager": {"/{$}"},
-	"cnpg":        {"/{$}", "/clusters/{namespace}/{name}"},
-	"kubeadjust":  {"/{$}", "/node/{name}", "/workload/{kind}/{namespace}/{name}"},
-	"netinspect":  {"/{$}", "/verdict", "/pods/{namespace}/{name}"},
-	"pending":     {"/{$}", "/pod/{namespace}/{name}", "/workload/{kind}/{namespace}/{name}"},
-	"redis":       {"/{$}", "/services/{namespace}/{name}"},
-	"runtime":     {"/{$}", "/pod/{namespace}/{name}", "/pod/{namespace}/{name}/history"},
+	"cnpg": {"/{$}", "/clusters/{namespace}/{name}", "/clusters/{namespace}/{name}/stats",
+		"/clusters/{namespace}/{name}/tables", "/clusters/{namespace}/{name}/statement"},
+	"kubecron": {"/{$}", "/cronjobs/{namespace}/{name}", "/runs/{id}", "/jobs/{namespace}/{name}",
+		"/pods/{namespace}/{name}", "/daily", "/days/{day}", "/status"},
+	"kubeadjust": {"/{$}", "/node/{name}", "/workload/{kind}/{namespace}/{name}"},
+	"netinspect": {"/{$}", "/verdict", "/pods/{namespace}/{name}"},
+	"pending":    {"/{$}", "/pod/{namespace}/{name}", "/workload/{kind}/{namespace}/{name}"},
+	"redis":      {"/{$}", "/services/{namespace}/{name}"},
+	"runtime":    {"/{$}", "/pod/{namespace}/{name}", "/pod/{namespace}/{name}/history"},
 	"security": {"/{$}", "/workload/{namespace}/{kind}/{name}", "/workload/{namespace}/{kind}/{name}/sbom",
-		"/policies", "/cluster", "/rbac", "/compliance"},
+		"/policies", "/policies/{engine}/{name}", "/cluster", "/rbac", "/compliance"},
 }
 
-// extensionReads matches an address under an extension to ExtensionReads, as
-// the console's own router would: one router per extension key.
-var extensionReads = func() map[string]*http.ServeMux {
+// CredentialRoutes are the routes, by extension key, method and pattern, for
+// which the console reads a credential on an MCP session's behalf: a token or
+// a password the route uses inside the console to reach a backend (Postgres,
+// Argo CD's API, the KubeCron collector), through Host.Reveal or
+// Host.ConfiguredSecret. Decided 2026-12-07: everything but a command run in a
+// container. The value is never handed back, never logged and never
+// recorded; each read is reviewed and recorded as a reveal, as for a person at
+// a browser. Every other route of every extension reads no credential for an
+// MCP session (internal/web, mcpCredential), and CloudNativePG's lag, which
+// runs psql in the primary, is not readable at all.
+var CredentialRoutes = map[string][]string{
+	"argocd": {"GET /resource"},
+	"cnpg": {"POST /clusters/{namespace}/{name}/statement", "GET /clusters/{namespace}/{name}/statement",
+		"GET /clusters/{namespace}/{name}/stats", "GET /clusters/{namespace}/{name}/tables"},
+	"kubecron": {"GET /{$}", "GET /cronjobs/{namespace}/{name}", "GET /runs/{id}", "GET /jobs/{namespace}/{name}",
+		"GET /pods/{namespace}/{name}", "GET /daily", "GET /days/{day}", "GET /status"},
+}
+
+// routers is one router per extension key holding patterns, each prefixed by
+// prefix ("GET " for reads, "" for patterns that name their method).
+func routers(table map[string][]string, prefix string) map[string]*http.ServeMux {
 	out := map[string]*http.ServeMux{}
-	for key, patterns := range ExtensionReads {
+	for key, patterns := range table {
 		mux := http.NewServeMux()
 		for _, pattern := range patterns {
-			mux.HandleFunc(http.MethodGet+" "+pattern, func(http.ResponseWriter, *http.Request) {})
+			mux.HandleFunc(prefix+pattern, func(http.ResponseWriter, *http.Request) {})
 		}
 		out[key] = mux
 	}
 	return out
-}()
+}
+
+// extensionReads and credentialRoutes match an address under an extension
+// as the console's own router would.
+var (
+	extensionReads   = routers(ExtensionReads, http.MethodGet+" ")
+	credentialRoutes = routers(CredentialRoutes, "")
+)
+
+// extensionRoute matches r, an address `/x/{cluster}/{key}/...`, to one of
+// muxes: the key, and whether it matched. A segment that is a step up or
+// aside, or that held an escaped slash, never matches: it would be matched
+// here as one thing and routed by the console as another.
+func extensionRoute(r *http.Request, muxes map[string]*http.ServeMux) (string, bool) {
+	parts := segments(r)
+	if len(parts) < 4 || parts[0] != "x" {
+		return "", false
+	}
+	mux, ok := muxes[parts[2]]
+	if !ok {
+		return "", false
+	}
+	rest := parts[3:]
+	for i, part := range rest {
+		if part == "." || part == ".." || strings.Contains(part, "/") || (part == "" && i != len(rest)-1) {
+			return "", false
+		}
+	}
+	_, pattern := mux.Handler(&http.Request{Method: r.Method, URL: &url.URL{Path: "/" + strings.Join(rest, "/")}})
+	return parts[2], pattern != ""
+}
+
+// UsesCredential is whether r, asked by the extension ext, is one of
+// CredentialRoutes: an MCP session's request for which the console may read
+// a credential.
+func UsesCredential(ext string, r *http.Request) bool {
+	key, ok := extensionRoute(r, credentialRoutes)
+	return ok && key == ext
+}
 
 // SQLExtension is the extension whose statement route an MCP session may
 // post to: `/x/{cluster}/cnpg/clusters/{namespace}/{name}/statement`.
@@ -349,24 +410,9 @@ func readable(r *http.Request) bool {
 	if len(parts) >= 2 && parts[0] == "api" {
 		return true
 	}
-	// `/x/{cluster}/{key}/...`
-	if len(parts) < 4 || parts[0] != "x" {
-		return false
-	}
-	mux, ok := extensionReads[parts[2]]
-	if !ok {
-		return false
-	}
-	// A segment that is a step up or aside, or that held an escaped slash,
-	// would be matched here as one thing and routed by the console as another.
-	rest := parts[3:]
-	for i, part := range rest {
-		if part == "." || part == ".." || strings.Contains(part, "/") || (part == "" && i != len(rest)-1) {
-			return false
-		}
-	}
-	_, pattern := mux.Handler(&http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/" + strings.Join(rest, "/")}})
-	return pattern != ""
+	// `/x/{cluster}/{key}/...`, matched as a GET: the method is checked first.
+	_, ok := extensionRoute(&http.Request{Method: http.MethodGet, URL: r.URL}, extensionReads)
+	return ok
 }
 
 // recordOf is the record of one request: the act, the verb, the tool, and as

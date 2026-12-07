@@ -67,9 +67,9 @@ const noKey = "NoSuchKey"
 // made refuses even on the desktop. The value goes nowhere but the return: not in
 // the record, the process line or an error.
 //
-// A session of `kubetower mcp` reveals nothing, with one exception
-// (mcpStatement): the Secrets CloudNativePG's statement route reads to connect
-// to the database, while it runs that session's one statement.
+// A session of `kubetower mcp` reveals nothing, except on the routes it may
+// use a credential on (mcpCredential), where the value goes to the backend the
+// route reaches and nowhere else.
 func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (string, error) {
 	if h.ext == "" {
 		return "", errors.New("Reveal is answered only to a mounted extension, so the reveal can name who asked; " +
@@ -79,7 +79,7 @@ func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (stri
 		return "", fmt.Errorf("a reveal names one key of one Secret in one namespace; asked for key %q of %q in %q",
 			key, secret, namespace)
 	}
-	if mcpSession(r.Context()) && !mcpStatement(h.ext, r) {
+	if mcpSession(r.Context()) && !mcpCredential(h.ext, r) {
 		return "", errMCPReveal
 	}
 	client, err := h.client(r, name)
@@ -183,15 +183,14 @@ func (r revealSaid) line(decision access.Decision, outcome, reason string) {
 	r.s.log("%s", identity.Line(r.ctx, "%s", line))
 }
 
-// mcpStatement is the one door through which an extension may reveal for a
-// session of `kubetower mcp`: CloudNativePG's statement route, a POST at
-// exactly the address internal/mcp/mcpgate lets through (mcpgate.SQLRoute),
-// asked by that extension. The route reveals the Secrets it connects with (the
-// application's or the database owner's credential, and the cluster's CA) and
-// hands the values to Postgres only: the answer the session reads is the
-// statement's result, never a value, and nothing writes one to a record, a log
-// or an error. Each reveal is still reviewed for the person and recorded as a
-// reveal, as for any other request.
-func mcpStatement(ext string, r *http.Request) bool {
-	return ext == mcpgate.SQLExtension && r.Method == http.MethodPost && mcpgate.SQLRoute(r)
+// mcpCredential is whether an extension may read a credential for a session
+// of `kubetower mcp`: on mcpgate.CredentialRoutes, a route of that extension
+// at its method, and nowhere else. The route uses the value inside the console
+// to reach its backend (Postgres, Argo CD's API, the KubeCron collector): the
+// answer the session reads is never the value, and nothing writes one to a
+// record, a log or an error. Each read is still reviewed and recorded as a
+// reveal, as for any other request. Decided 2026-12-07: everything an
+// extension reads but a command run in a container.
+func mcpCredential(ext string, r *http.Request) bool {
+	return mcpgate.UsesCredential(ext, r)
 }

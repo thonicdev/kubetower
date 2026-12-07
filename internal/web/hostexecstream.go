@@ -24,6 +24,9 @@ func (h host) ExecStream(r *http.Request, name string, q extension.ExecQuery, st
 		return extension.ExecStreamResult{}, errors.New("ExecStream is answered only to a mounted extension, so the " +
 			"record can name who asked; this door was handed to none")
 	}
+	if mcpSession(r.Context()) {
+		return extension.ExecStreamResult{}, errMCPExec
+	}
 	timeout, err := execQueryProblems(q, extension.MaxExecStreamTimeout)
 	if err != nil {
 		return extension.ExecStreamResult{}, err
