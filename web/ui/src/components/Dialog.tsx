@@ -152,20 +152,32 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         data-tone={tone}
-        className={`max-h-full w-full overflow-auto rounded-xl border bg-panel p-4 text-sm ${SIZE[size]} ${TONE[tone]}`}
+        className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
           <h2 id={titleId} className="text-lg font-medium">
             {title}
           </h2>
           {showClose && <CloseButton onClick={onClose} label={closeLabel} escape={takesEscape} />}
         </div>
 
-        <div className="mt-3">{children}</div>
+        <div
+          data-dialog-body=""
+          className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4"
+        >
+          {children}
+        </div>
       </div>
     </div>
   );
 }
+
+/** A dialog's row of buttons where it sits inside the body - in the form it
+ *  submits, say: it stays at the bottom of the body's scroll, over what scrolls
+ *  under it, so the buttons are in view on a window too short for the whole
+ *  dialog. The row is the last thing in its scroll. */
+export const dialogFoot =
+  'sticky -bottom-4 z-10 -mb-4 bg-panel pt-3 pb-4 shadow-[-1rem_0_0_var(--color-panel),1rem_0_0_var(--color-panel)]'; // style-allow: the body's 1rem side padding, painted beside the row so nothing shows through, without widening what scrolls
 
 /** Full class strings, looked up - never built by interpolation, because
  *  Tailwind finds utilities by scanning source text. */

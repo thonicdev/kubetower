@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
+import { Dialog, dialogFoot, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, RECORDING_SECONDS, flightRecording, type HeapDumpAnswer, type RecordingSeconds, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
@@ -177,7 +177,7 @@ export function FlightRecordingSection({
                 {durationLabel(seconds)} · default profile
               </Pill>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
               <button
                 type="button"
                 className={btnSecondary}

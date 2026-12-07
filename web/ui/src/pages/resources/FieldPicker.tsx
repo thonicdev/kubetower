@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import type { FieldNode, PrinterColumn } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import {
@@ -249,7 +249,7 @@ export function FieldPicker({
           </aside>
         </div>
 
-        <div className="flex justify-end gap-2">
+        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
           <button type="button" className={btnSecondary} onClick={onClose}>
             Done
           </button>

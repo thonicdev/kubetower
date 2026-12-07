@@ -13,7 +13,7 @@ import {
   type ConfirmationPlan,
   type PlanFacts,
 } from '../../api';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { FindBar, FindButton } from '../../components/FindBar';
 import { findRanges, useFind } from '../../components/useFind';
 import { btnDanger, btnPrimary, btnSecondary } from '../../components/buttons';
@@ -550,7 +550,7 @@ function Discard({ onDiscard, onKeep }: { onDiscard: () => void; onKeep: () => v
     <Dialog title="Discard your changes?" onClose={onKeep} layer={KeyLayer.Confirm} showClose={false}>
       <div className="flex flex-col gap-3 text-xs">
         <p className="text-muted">What was typed in this document is lost; nothing was sent.</p>
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${dialogFoot}`}>
           <button type="button" onClick={onDiscard} className={btnDanger}>
             Discard
           </button>
