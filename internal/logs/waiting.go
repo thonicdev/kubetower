@@ -87,6 +87,14 @@ var errSaid = errors.New("the log stream ended while waiting for its container, 
 // emit is only called on the waiting path, which a fixed read never takes.
 func (s *Streamer) start(ctx context.Context, req Request, emit func(Event) error) (io.ReadCloser, Request, error) {
 	stream, opened, err := s.Open(ctx, req)
+	// A follow ended from inside (watch.go) while its stream was still being
+	// opened fails the open with its context's error; it is said as the end it
+	// is, as it would be once the stream had opened, not as that bare error.
+	if err != nil {
+		if cut := whyCut(ctx); cut != nil {
+			return nil, opened, endWith(emit, *cut)
+		}
+	}
 	if err == nil || !logOptions(req).Follow {
 		return stream, opened, err
 	}
