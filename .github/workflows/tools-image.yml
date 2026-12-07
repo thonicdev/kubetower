@@ -113,10 +113,13 @@ jobs:
             [ "$got" = "$want" ] || { echo "::error::$b is ELF machine $got, not $want, on $PLATFORM"; exit 1; }
             echo "ok   $PLATFORM $b machine $got sha256 $(sha256sum "$fs/bin/$b" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-          # busybox's source is the one the label names, byte for byte.
+          # busybox's and inferno's sources are the ones the labels name, byte for byte.
           want_src=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.busybox.source.sha256"}}' "$TOOLS_IMAGE")
           echo "$want_src  $fs/licenses/source/busybox/busybox-1.37.0.tar.bz2" | sha256sum -c -
           echo "ok   $PLATFORM busybox source sha256 $want_src" | tee -a "$GITHUB_STEP_SUMMARY"
+          want_inferno=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.inferno.source.sha256"}}' "$TOOLS_IMAGE")
+          echo "$want_inferno  $fs/licenses/source/inferno/inferno-0.12.6.crate" | sha256sum -c -
+          echo "ok   $PLATFORM inferno source sha256 $want_inferno" | tee -a "$GITHUB_STEP_SUMMARY"
           # The image's directories are read-only: give them back before removing.
           chmod -R u+w "$fs" && rm -rf "$fs"
       - name: List every file of every layer

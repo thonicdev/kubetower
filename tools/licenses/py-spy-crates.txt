@@ -1,6 +1,7 @@
 py-spy 0.4.4 statically links these Rust crates, as listed by the SBOM in its wheel
 (py_spy-0.4.4.dist-info/sboms/py-spy.cyclonedx.json). Each crate is used under the licence
-its authors give it; where it offers a choice, any of them. Sources: https://crates.io/crates/<name>/<version>
+its authors give it; where it offers MIT, it is distributed here under MIT. Sources:
+https://crates.io/crates/<name>/<version>; inferno's, under CDDL-1.0, is in /licenses/source/inferno/.
 
 addr2line 0.27.1  Apache-2.0 OR MIT
 adler2 2.0.1  0BSD OR MIT OR Apache-2.0

@@ -40,6 +40,10 @@ ADD --checksum=sha256:02a518720e0a3dc451fc005187a32cd4b06513f5d6e0cccc432fd9ad77
     ${BB_BUILD}/.patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86-1.37.patch /src/patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86-1.37.patch
 ADD --checksum=sha256:9fc31a72297d1e8950ada8e88033daef684f5744a3b589a38597dbdcc1a7fd39 \
     ${BB_BUILD}/.patches/sha1_process_block64_shaNI-musl.patch /src/patches/sha1_process_block64_shaNI-musl.patch
+# inferno, a crate py-spy links statically, is under CDDL-1.0: its source
+# ships too, the crate as crates.io serves it.
+ADD --checksum=sha256:90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8 \
+    https://static.crates.io/crates/inferno/inferno-0.12.6.crate /src-inferno/inferno-0.12.6.crate
 RUN set -eu; \
     case "$TARGETARCH" in amd64|arm64) ;; *) echo "no tools for $TARGETARCH" >&2; exit 1;; esac; \
     mkdir -p /out/bin /out/tmp; \
@@ -50,6 +54,7 @@ RUN set -eu; \
     chmod 1777 /out/tmp; \
     mkdir -p /out-src/licenses/source; \
     cp -r /src /out-src/licenses/source/busybox; \
+    cp -r /src-inferno /out-src/licenses/source/inferno; \
     find /out-src -type d -exec chmod 0555 {} +; \
     find /out-src -type f -exec chmod 0444 {} +
 
@@ -59,9 +64,14 @@ COPY --from=busybox --chmod=0555 /bin/busybox /bin/busybox
 COPY licenses/ /licenses/
 COPY --from=fetch /out-src/ /
 COPY THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
-LABEL org.opencontainers.image.licenses="GPL-2.0-only AND Apache-2.0 AND MIT" \
+# Every licence the image is distributed under: busybox, jattach, py-spy and
+# musl, and py-spy's crates, each under MIT where it offers MIT
+# (/licenses/py-spy-crates.txt).
+LABEL org.opencontainers.image.licenses="GPL-2.0-only AND Apache-2.0 AND MIT AND Zlib AND Unicode-3.0 AND CDDL-1.0" \
       org.thonicdev.kubetower-tools.busybox.source="/licenses/source/busybox/busybox-1.37.0.tar.bz2" \
       org.thonicdev.kubetower-tools.busybox.source.sha256="3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4" \
+      org.thonicdev.kubetower-tools.inferno.source="/licenses/source/inferno/inferno-0.12.6.crate" \
+      org.thonicdev.kubetower-tools.inferno.source.sha256="90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8" \
       org.thonicdev.kubetower-tools.busybox.build="https://github.com/docker-library/busybox/tree/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc/latest-1/musl"
 ENV PATH=/bin
 USER 65532:65532

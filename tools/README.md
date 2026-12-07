@@ -10,7 +10,7 @@ The image the Runtime Inspector's tool container runs. Built by
 |---|---|---|
 | busybox (static, musl) | 1.37.0 | GPL-2.0-only, source in `/licenses/source/busybox/` |
 | jattach | 2.2 | Apache-2.0 |
-| py-spy | 0.4.4 | MIT, with the crates in `/licenses/py-spy-crates.txt` |
+| py-spy | 0.4.4 | MIT; its crates under MIT where they offer it, else Zlib, Unicode-3.0 or CDDL-1.0 (`/licenses/py-spy-crates.txt`; inferno's source in `/licenses/source/inferno/`) |
 
 **The set is fixed.** No other tool, binary, package or busybox applet is
 added to this image. A change to its content is a change of one of these three
@@ -28,7 +28,10 @@ versions, made by hand.
      docker-library commit that built the new digest, and the labels in
      `Dockerfile` name them.
    - py-spy: regenerate `licenses/py-spy-crates.txt` from the new wheel's SBOM
-     (`py_spy-<version>.dist-info/sboms/py-spy.cyclonedx.json`).
+     (`py_spy-<version>.dist-info/sboms/py-spy.cyclonedx.json`), ship the
+     source of every crate that offers no MIT and asks for it (inferno today),
+     and keep the `org.opencontainers.image.licenses` label to every licence
+     the image is then distributed under.
 4. The `check` job builds both platforms, runs the tools on amd64, and lists
    every file of every layer and the binaries' sums.
 

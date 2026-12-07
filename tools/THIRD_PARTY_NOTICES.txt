@@ -19,5 +19,10 @@ py-spy 0.4.4 - MIT - /licenses/py-spy.txt
   Statically linked with musl libc (MIT, /licenses/musl.txt) and with 114 Rust
   crates, each under its own licence: /licenses/py-spy-crates.txt lists them
   with every licence file they ship.
-  inferno 0.12.6 is under CDDL-1.0; its Source Code Form is available at
-  https://crates.io/crates/inferno/0.12.6 and https://github.com/jonhoo/inferno
+  Each crate is distributed here under MIT where its licence offers MIT, and
+  otherwise under its own: foldhash under Zlib, unicode-ident under MIT and
+  Unicode-3.0, inferno under CDDL-1.0.
+  inferno 0.12.6 (CDDL-1.0): its Source Code Form is in this image,
+    /licenses/source/inferno/inferno-0.12.6.crate
+    sha256 90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8
+    (https://static.crates.io/crates/inferno/inferno-0.12.6.crate)
