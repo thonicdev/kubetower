@@ -141,13 +141,19 @@ func WithoutUserinfo(s string) string {
 
 // passwordBefore is whether an address's text up to its first `/`, `?` or
 // `#` reads as `user:` and the start of a password rather than as a host and
-// its port: a colon not followed by digits only. An IPv6 host, in brackets,
-// is a host.
+// its port. A colon not followed by digits only is a password. Digits only are
+// a port after a host - a name with a dot, `localhost`, or an IPv6 host in
+// brackets - and a password after anything else (`user:1234`). A dotless host
+// with a port and an `@` later in its path loses that path up to the `@`,
+// which drops text but never keeps a password.
 func passwordBefore(authority string) bool {
 	colon := strings.Index(authority, ":")
 	if colon < 0 || strings.HasPrefix(authority, "[") {
 		return false
 	}
-	port := authority[colon+1:]
-	return port == "" || strings.Trim(port, "0123456789") != ""
+	name, port := authority[:colon], authority[colon+1:]
+	if port == "" || strings.Trim(port, "0123456789") != "" {
+		return true
+	}
+	return !strings.Contains(name, ".") && name != "localhost"
 }

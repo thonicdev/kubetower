@@ -400,6 +400,12 @@ func TestWithoutUserinfo(t *testing.T) {
 		"https://user:/ss@git.example":               "https://git.example",
 		"https://x.example:8443/@scope/pkg":          "https://x.example:8443/@scope/pkg",
 		"https://[::1]:8443/u@p":                     "https://[::1]:8443/u@p",
+		"https://user:1234/x@git.example.com/r.git":  "https://git.example.com/r.git",
+		"https://user:1234@git.example.com":          "https://git.example.com",
+		"http://localhost:8080/@scope/pkg":           "http://localhost:8080/@scope/pkg",
+		"http://gitea:3000/org/repo.git":             "http://gitea:3000/org/repo.git",
+		"https://x.example:8443/":                    "https://x.example:8443/",
+		"https://first.last:pa/ss@git.example":       "https://git.example",
 	} {
 		if got := WithoutUserinfo(in); got != want {
 			t.Errorf("WithoutUserinfo(%q) = %q; want %q", in, got, want)
