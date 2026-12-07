@@ -13,6 +13,7 @@ import { PlanDialog } from '../../components/PlanDialog';
 import { btnDanger, btnPrimary } from '../../components/buttons';
 import { focusRing, focusRingTight } from '../../focus';
 import { MonitoringTile } from './MonitoringTile';
+import { McpTile } from './McpTile';
 import { KubeconfigContexts } from './KubeconfigContexts';
 import { saveNodeShell, saveSettings, settingsKey, type Settings, type SettingsWrite } from './data';
 import { formatDay } from '../../components/instant';
@@ -102,6 +103,7 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
       <ArchiveFacts settings={settings} canEmpty />
       <NodeShellForm settings={settings} />
       <MonitoringTile />
+      {mode === 'shared' ? null : <McpTile />}
     </div>
   );
 }

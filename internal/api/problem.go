@@ -79,6 +79,14 @@ const (
 	// disconnected its cluster from the rail (ErrClusterDisconnected). A 409:
 	// nothing was sent, and Connect is the remedy.
 	ProblemClusterDisconnected ProblemCode = "cluster_disconnected"
+	// ProblemMCPOff is a request of `kubetower mcp` while its switch in
+	// Settings is off (internal/mcp/mcpgate): turning the switch off ends every
+	// MCP session at once.
+	ProblemMCPOff ProblemCode = "mcp_off"
+	// ProblemMCPReadOnly is a request of `kubetower mcp` that is not a read
+	// it may make: any method but GET and HEAD, any upgrade, a reveal, an
+	// extension's route other than the one it reads.
+	ProblemMCPReadOnly ProblemCode = "mcp_read_only"
 )
 
 // problemMediaType lets a client tell a problem from an envelope without

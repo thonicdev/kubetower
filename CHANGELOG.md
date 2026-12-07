@@ -33,6 +33,16 @@ dialog draws it first, as a New extra line.
   `jcmd` is reached through `jattach` from the tool container beside it. A
   thread dump, a class histogram and a heap dump say the pause they took,
   measured by the JVM's safepoint counter.
+
+- **`kubetower mcp` lets your own assistant read your clusters.** A read-only
+  MCP server on standard input and output, for an assistant you run yourself
+  on this machine. It reads through the KubeTower already running here, with
+  that console's access: list clusters, list resources of a kind, one
+  resource's detail, events, and Argo CD applications. A Secret is returned
+  with its key names and no value. Off until turned on in Settings › General,
+  desktop only; every read is recorded in the console's log, and a write, a
+  terminal or a revealed value is refused.
+
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
   against their limit, CPU time, its own TCP sockets, and the Go version and

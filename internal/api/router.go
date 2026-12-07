@@ -207,6 +207,13 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/settings/update/install", a.guard(a.installUpdate))
 		m.HandleFunc("POST /api/settings/update/open-folder", a.guard(a.openUpdateFolder))
 	}
+	// The switch of `kubetower mcp`, read on every profile: under the server
+	// profile it says it is not available and its write is refused 403
+	// not_available_in_this_profile, where the console mints no MCP session.
+	if a.deps.MCP != nil {
+		m.HandleFunc("GET /api/settings/mcp", a.getMCPSettings)
+		m.HandleFunc("PUT /api/settings/mcp", a.guard(a.setMCPSettings))
+	}
 	m.HandleFunc("GET /api/health", a.getHealth)
 	if a.deps.MetricsSources != nil {
 		m.HandleFunc("GET /api/c/{cluster}/metrics/source", a.getMetricsSource)

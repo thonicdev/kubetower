@@ -542,6 +542,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The switch of `kubetower mcp`, the read-only MCP server.
+         * @description `kubetower mcp` is started by a person's own assistant and reads through this console's API with a session the console hands it, only while this switch is on. Off until it is turned on. `available` is false under the `shared` profile, where no switch is drawn and the console hands no such session. Not enveloped: the console's own state.
+         */
+        get: operations["getMCPSettings"];
+        /**
+         * Turn `kubetower mcp` on or off.
+         * @description Off ends every MCP session at once: each later request of one is refused 403 `mcp_off`, and no new one is handed. Refused 403 `not_available_in_this_profile` where `available` is false. A request of an MCP session is refused 403 `mcp_read_only`, as every write of one is.
+         */
+        put: operations["setMCPSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/clear": {
         parameters: {
             query?: never;
@@ -2249,7 +2273,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -2814,6 +2838,14 @@ export interface components {
             captureLogs?: boolean;
             /** @description One of `Settings.retentionChoices`. See there for why it is a choice. */
             retentionDays?: number;
+        };
+        MCPSettings: {
+            /** @description The loopback desktop, where `kubetower mcp` is handed its session. False under the `shared` profile: no switch is drawn. */
+            available: boolean;
+            enabled: boolean;
+        };
+        MCPSettingsWrite: {
+            enabled: boolean;
         };
         NodeShellSettings: {
             enabled: boolean;
@@ -6135,6 +6167,58 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+        };
+    };
+    getMCPSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    setMCPSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPSettingsWrite"];
+            };
+        };
+        responses: {
+            /** @description Written. The switch as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            500: components["responses"]["NotSaved"];
         };
     };
     clearState: {
