@@ -5,6 +5,8 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,11 +36,22 @@ func anchor(heading string) string {
 	return b.String()
 }
 
-func TestTheMCPPageLinksResolve(t *testing.T) {
-	raw, err := os.ReadFile(docsPage)
+// readDoc reads a page of the repository, or skips: the image's build context
+// excludes docs, so there the check is UNCHECKED, and says so.
+func readDoc(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("%s is not in this tree (the image's build context excludes docs), so it is UNCHECKED here: %v", filepath.Base(path), err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	return raw
+}
+
+func TestTheMCPPageLinksResolve(t *testing.T) {
+	raw := readDoc(t, docsPage)
 	page := string(raw)
 	anchors := map[string]bool{}
 	for _, m := range mdHeading.FindAllStringSubmatch(page, -1) {
@@ -64,10 +77,7 @@ func TestTheMCPPageLinksResolve(t *testing.T) {
 		}
 	}
 	for _, from := range []string{"../../../README.md", "../../../CHANGELOG.md"} {
-		other, err := os.ReadFile(from)
-		if err != nil {
-			t.Fatal(err)
-		}
+		other := readDoc(t, from)
 		if !strings.Contains(string(other), "](docs/MCP.md)") {
 			t.Errorf("%s does not link to docs/MCP.md", filepath.Base(from))
 		}
@@ -75,10 +85,7 @@ func TestTheMCPPageLinksResolve(t *testing.T) {
 }
 
 func TestTheMCPPageNamesEveryTool(t *testing.T) {
-	raw, err := os.ReadFile(docsPage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := readDoc(t, docsPage)
 	listed, err := session(t, (&fakeConsole{}).console()).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
