@@ -100,6 +100,13 @@ dialog draws it first, as a New extra line.
   (memory, keys, connected clients, replicas) are on the instance page a tile
   opens.
 
+### Fixed
+
+- **⌥+← and ⌥+→ move by word in the terminal on a Mac.** They printed `;3D`
+  and `;3C` into a zsh prompt; they now send what Terminal.app and iTerm2
+  send, so bash and zsh move back and forward one word. Alt+arrow on Linux and
+  Windows, and the characters ⌥ types on a Mac keyboard, are unchanged.
+
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
 ### Added

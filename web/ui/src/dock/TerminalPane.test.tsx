@@ -653,6 +653,38 @@ describe('the clipboard in a terminal', () => {
     expect(typed()).toBe('\u0003');
   });
 
+  /** The platform `applePlatform` reads, set on the real `navigator`. */
+  function platform(value: string): void {
+    Object.defineProperty(navigator, 'platform', { value, configurable: true });
+  }
+
+  function optionArrow(target: HTMLElement, key: 'ArrowLeft' | 'ArrowRight'): void {
+    const init = { key, code: key, keyCode: key === 'ArrowLeft' ? 37 : 39, altKey: true, bubbles: true, cancelable: true };
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', init));
+      target.dispatchEvent(new KeyboardEvent('keyup', init));
+    });
+  }
+
+  it('moves the shell by word on ⌥+← and ⌥+→ on a Mac', async () => {
+    platform('MacIntel');
+    try {
+      const area = await openShell();
+      optionArrow(area, 'ArrowLeft');
+      optionArrow(area, 'ArrowRight');
+      expect(typed()).toBe('\x1bb\x1bf');
+    } finally {
+      platform('Linux x86_64');
+    }
+  });
+
+  it('sends Alt+arrow as xterm does elsewhere', async () => {
+    platform('Linux x86_64');
+    const area = await openShell();
+    optionArrow(area, 'ArrowLeft');
+    expect(typed()).toBe('\x1b[1;3D');
+  });
+
   it('keeps Ctrl+Shift+C out of the shell', async () => {
     const area = await openShell();
     chord(area, 'C', true);
