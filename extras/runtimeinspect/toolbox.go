@@ -34,11 +34,6 @@ const (
 	toolsOff = "off"
 )
 
-// defaultToolsImage is the kubetower-tools image this build pins: empty until
-// that image is published, so a cluster then needs SettingToolsImage or
-// KT_TOOLS_IMAGE.
-const defaultToolsImage = ""
-
 // The problems only the tool container answers.
 const (
 	CodeToolsOff          = "tools_off"
