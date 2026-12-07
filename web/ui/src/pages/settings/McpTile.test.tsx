@@ -84,6 +84,21 @@ describe('the MCP tile', () => {
     expect(card.querySelector('p')).toBeNull();
   });
 
+  it('links to its guide in the repository', async () => {
+    serve({ status: 200, body: { available: true, enabled: false } });
+    const before = SETTINGS.info;
+    SETTINGS.info = { ...before, repositoryUrl: 'https://github.com/thonicdev/kubetower/' } as typeof SETTINGS.info;
+    try {
+      mountApp('/settings/general?cluster=prod');
+      await waitFor(() => {
+        expect(tile()?.querySelector('[data-mcp-guide]')?.getAttribute('href')).toBe('https://github.com/thonicdev/kubetower/blob/main/docs/MCP.md');
+      });
+      expect(tile()?.querySelector('[data-mcp-guide]')?.getAttribute('target')).toBe('_blank');
+    } finally {
+      SETTINGS.info = before;
+    }
+  });
+
   it('turns it on, and draws what the console kept', async () => {
     const sent = serve({ status: 200, body: { available: true, enabled: false } }, (body) => ({
       status: 200,

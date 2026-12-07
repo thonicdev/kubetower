@@ -40,7 +40,7 @@ Optional pages for what only some clusters run. All are **off by default** and t
 
 ## MCP server
 
-`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console: read-only, with your access, every call recorded. Off until turned on in **Settings > General**; see [`docs/MCP.md`](docs/MCP.md).
+`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console: read-only, with your access, every call recorded. Off until turned on in **Settings > General**. [`docs/MCP.md`](docs/MCP.md) shows how to connect Claude Code, Claude Desktop or another client, step by step.
 
 ## Install
 
