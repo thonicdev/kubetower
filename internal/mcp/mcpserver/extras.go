@@ -19,7 +19,9 @@ import (
 
 // The extras' read views, one tool each. A view is one of an extension's GET
 // routes the console lets an MCP session read (mcpgate.ExtensionReads): it
-// lists through the person's own access and opens nothing on the cluster. The
+// reads through the person's own access and runs no command. A view on
+// mcpgate.CredentialRoutes reaches its backend with a credential the console
+// reads and never hands back. The
 // console answers whether the extra is on and available on that cluster; an
 // extra that is not answers its reason, which the tool hands back.
 
@@ -332,10 +334,37 @@ func withoutUserinfo(s string) string {
 		if end < 0 {
 			end = len(s)
 		}
-		if host := strings.LastIndex(s[:end], "@"); host >= 0 {
+		authority := s[:end]
+		if host := strings.LastIndex(authority, "@"); host >= 0 {
 			s = s[host+1:]
+			continue
+		}
+		// A `/`, `?` or `#` written raw in a password ends what reads as the
+		// host early (`user:pa/ss@host`): a `user:` before it with no port
+		// after the colon is a password, and it runs to the next `@`.
+		if end < len(s) && strings.ContainsRune("/?#", rune(s[end])) && passwordBefore(authority) {
+			stop := strings.IndexAny(s, "\t\n\r \"'<>")
+			if stop < 0 {
+				stop = len(s)
+			}
+			if at := strings.Index(s[:stop], "@"); at >= 0 {
+				s = s[at+1:]
+			}
 		}
 	}
+}
+
+// passwordBefore is whether an address's text up to its first `/`, `?` or
+// `#` reads as `user:` and the start of a password rather than as a host and
+// its port: a colon not followed by digits only. An IPv6 host, in brackets,
+// is a host.
+func passwordBefore(authority string) bool {
+	colon := strings.Index(authority, ":")
+	if colon < 0 || strings.HasPrefix(authority, "[") {
+		return false
+	}
+	port := authority[colon+1:]
+	return port == "" || strings.Trim(port, "0123456789") != ""
 }
 
 // ToolExtension is the extra a tool reads through, or "" for the console's

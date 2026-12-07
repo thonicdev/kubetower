@@ -16,9 +16,10 @@
 //     every socket channel's address with or without the upgrade, is refused
 //     403 `mcp_read_only`; so is every route that reveals a masked value, and
 //     every address outside `/api/` but the extensions' read views
-//     (ExtensionReads): GET routes that list through the person's own access
-//     and open nothing. An extension's other GETs can open a tunnel, run a
-//     command or read a credential, and are refused, as is any address whose
+//     (ExtensionReads): GET routes that read through the person's own access
+//     and run no command. Those on CredentialRoutes also use a credential to
+//     reach a backend, through a tunnel or a call outside the console. An
+//     extension's other GETs are refused, as is any address whose
 //     segments step up or aside (`..`, `.`, an escaped slash). The one POST let
 //     through is CloudNativePG's statement route (SQLRoute), which runs one
 //     read-only statement and refuses any other itself. Its record names the
@@ -72,8 +73,9 @@ var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // ExtensionReads are the extensions' routes an MCP session may read: by
 // extension key, patterns of that extension's own GET routes, spelt as it
 // declares them (extension.Route.Pattern). Each reads the cluster through the
-// person's own lists and metrics and opens nothing: no tunnel, no command, no
-// Secret, no call outside the console. Every other extension address is
+// person's own access and runs no command. Those on CredentialRoutes also use
+// a credential to reach their backend, through a tunnel or a call outside the
+// console; the others open nothing. Every other extension address is
 // refused, the same extensions' others included; cmd/kubetower's test holds
 // each pattern to a GET route its extension declares, and every GET route of
 // every extension to this list or to the reason it is not on it.

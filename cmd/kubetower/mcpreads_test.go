@@ -2,10 +2,12 @@ package main
 
 import (
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/thonicdev/kubetower/extras/security"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpserver"
 )
@@ -122,4 +124,48 @@ func TestEveryExtraRouteAnMCPSessionMayReadIsADeclaredRead(t *testing.T) {
 	if !slices.Contains(mcpgate.ExtensionReads["argocd"], "/{$}") || mcpserver.ToolExtension(mcpserver.ToolArgoApplications) != "argocd" {
 		t.Error("argocd_applications reads the Delivery Center's list, which no MCP session may read")
 	}
+}
+
+// The answer security_policy hands back is the policy's name and verdicts,
+// never its content: every field it can carry, at any depth, is one of these.
+// A field added to it is a decision about what an assistant reads, made here.
+func TestThePolicyDetailAnMCPSessionReadsCarriesNoPolicyContent(t *testing.T) {
+	want := []string{
+		"cluster", "notes", "policy", "policy.category", "policy.counts", "policy.counts.audit",
+		"policy.counts.error", "policy.counts.fail",
+		"policy.counts.warn", "policy.engine", "policy.kind", "policy.listed", "policy.mode", "policy.name",
+		"policy.resources", "policy.severity", "policy.violations", "read", "results", "results.audit",
+		"results.category", "results.engine", "results.kind", "results.message", "results.name",
+		"results.namespace", "results.policy", "results.result", "results.rule", "results.severity",
+		"sources", "sources.complete", "sources.kind", "sources.note", "sources.reports", "sources.state", "total",
+	}
+	got := jsonFields(reflect.TypeOf(security.PolicyDetail{}), "")
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("security_policy's answer carries %q, want %q", got, want)
+	}
+}
+
+// jsonFields is every JSON member name a type marshals, dotted by depth.
+func jsonFields(typ reflect.Type, prefix string) []string {
+	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != reflect.Struct {
+		return nil
+	}
+	var out []string
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if !f.IsExported() || name == "-" {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		out = append(out, prefix+name)
+		out = append(out, jsonFields(f.Type, prefix+name+".")...)
+	}
+	return out
 }
