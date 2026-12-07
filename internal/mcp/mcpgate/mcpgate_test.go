@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
@@ -266,5 +267,101 @@ func TestATaggedToolNameIsRecordedOnlyInItsShape(t *testing.T) {
 	h.do(mcpSession, http.MethodGet, "/api/clusters", http.Header{ToolHeader: {"list_clusters\nforged"}})
 	if r := h.lines(t); len(r) != 1 || r[0].Tool != "" {
 		t.Fatalf("a tool name out of shape was recorded: %+v", r)
+	}
+}
+
+// The one POST an MCP session makes is CloudNativePG's statement route, which
+// refuses any statement but a read itself. Every other POST stays refused, the
+// same extension's included.
+func TestAnMCPSessionPostsOnlyToTheStatementRoute(t *testing.T) {
+	h := newHarness()
+	rec := h.do(mcpSession, http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", http.Header{ToolHeader: {"run_sql"}})
+	if rec.Code != http.StatusTeapot || h.reached != 1 {
+		t.Fatalf("the statement route answered %d, reached %d", rec.Code, h.reached)
+	}
+	if got := h.lines(t); len(got) != 1 || got[0].Decision != Allowed || got[0].Verb != "post" ||
+		got[0].Cluster != "prod" || got[0].Extension != "cnpg" || got[0].Tool != "run_sql" {
+		t.Fatalf("the statement was recorded as %+v", got)
+	}
+	for _, target := range []string{
+		"/x/prod/cnpg/clusters/db/pg/tables/public/orders",
+		"/x/prod/cnpg/clusters/db/pg/statement/more",
+		"/x/prod/argocd/clusters/db/pg/statement",
+		"/x/prod/cnpg/clusters//pg/statement",
+		"/api/c/prod/actions",
+	} {
+		if rec := h.do(mcpSession, http.MethodPost, target, nil); rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("POST %s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		if rec := h.do(mcpSession, method, "/x/prod/cnpg/clusters/db/pg/statement", nil); rec.Code != http.StatusForbidden {
+			t.Errorf("%s on the statement route answered %d", method, rec.Code)
+		}
+	}
+	if h.reached != 1 {
+		t.Fatalf("a refused POST reached the handler (%d)", h.reached)
+	}
+}
+
+// A log read is a tail that ends: follow false and tailLines from 1 to the
+// bound, as the console reads them. Anything else is refused.
+func TestAnMCPSessionReadsLogsOnlyAsABoundedTail(t *testing.T) {
+	h := newHarness()
+	const base = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1"
+	for _, query := range []string{"&follow=false&tailLines=1", "&follow=0&tailLines=500", "&follow=false&follow=true&tailLines=20"} {
+		if rec := h.do(mcpSession, http.MethodGet, base+query, nil); rec.Code != http.StatusTeapot {
+			t.Errorf("a bounded read %s answered %d", query, rec.Code)
+		}
+	}
+	for _, query := range []string{
+		"&tailLines=20", "&follow=true&tailLines=20", "&follow=&tailLines=20", "&follow=nope&tailLines=20",
+		"&follow=false", "&follow=false&tailLines=0", "&follow=false&tailLines=501", "&follow=false&tailLines=+20",
+		"&follow=false&tailLines=abc", "&follow=false&tailLines=20&before=40",
+	} {
+		rec := h.do(mcpSession, http.MethodGet, base+query, nil)
+		if rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("a log read %s answered %d; want 403 mcp_read_only", query, rec.Code)
+		}
+	}
+	if h.reached != 3 {
+		t.Fatalf("%d log reads reached the console; want the 3 bounded ones", h.reached)
+	}
+	got := h.lines(t)[0]
+	if got.Cluster != "prod" || got.Namespace != "shop" || got.Name != "api-1" || got.Resource != "logs" {
+		t.Fatalf("a log read was recorded as %+v", got)
+	}
+}
+
+// At most LogReadsPerMinute log reads a person in any minute: the next is
+// refused 429 and recorded, another person is not held by it, and a minute
+// later the reads go through again. Other reads are not counted.
+func TestAnMCPSessionsLogReadsAreRateLimitedPerPerson(t *testing.T) {
+	h := newHarness()
+	now := time.Unix(1_800_000_000, 0)
+	h.gate.now = func() time.Time { return now }
+	const read = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1&follow=false&tailLines=10"
+	for i := 0; i < LogReadsPerMinute; i++ {
+		if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+			t.Fatalf("log read %d answered %d", i+1, rec.Code)
+		}
+		h.do(mcpSession, http.MethodGet, "/api/c/prod/r/pods", nil)
+	}
+	now = now.Add(59 * time.Second)
+	rec := h.do(mcpSession, http.MethodGet, read, nil)
+	if rec.Code != http.StatusTooManyRequests || codeOf(t, rec) != api.ProblemRateLimited {
+		t.Fatalf("read %d within a minute answered %d; want 429 rate_limited", LogReadsPerMinute+1, rec.Code)
+	}
+	if last := h.lines(t); last[len(last)-1].Outcome != audit.Refused || last[len(last)-1].Decision != string(api.ProblemRateLimited) {
+		t.Fatalf("the refused read was recorded as %+v", last[len(last)-1])
+	}
+	other := mcpSession
+	other.Name = "someone-else"
+	if rec := h.do(other, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("another person's read answered %d", rec.Code)
+	}
+	now = now.Add(time.Second)
+	if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a read a minute after the first answered %d", rec.Code)
 	}
 }
