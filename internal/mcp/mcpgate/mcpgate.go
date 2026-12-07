@@ -12,11 +12,25 @@
 //     session is refused 403 `mcp_off`, so turning it off ends every MCP
 //     session at once.
 //   - **Reads only.** Any method but GET and HEAD, and any protocol upgrade
-//     (shells, pod execs, debug containers, port-forwards, log sockets), every
-//     socket channel's address with or without the upgrade, and the log stream,
-//     is refused 403 `mcp_read_only`; so is every route that reveals a masked
-//     value, and every address outside `/api/` but the one extension read the
-//     tools use (an extension's GET can open a tunnel or run a command).
+//     (shells, pod execs, debug containers, port-forwards, log sockets), and
+//     every socket channel's address with or without the upgrade, is refused
+//     403 `mcp_read_only`; so is every route that reveals a masked value, and
+//     every address outside `/api/` but the extension reads the tools use (an
+//     extension's GET can open a tunnel or run a command). The one POST let
+//     through is CloudNativePG's statement route (SQLRoute), which runs one
+//     read-only statement and refuses any other itself. Its record names the
+//     database the body asks for (Target), never the statement.
+//   - **One reveal, never returned.** An MCP session reveals no Secret, with
+//     one exception the console's extension host makes (internal/web,
+//     mcpStatement): the statement route, and it alone, reads the Secrets it
+//     connects to Postgres with. Each read is reviewed for the person and
+//     recorded as a reveal; the value goes to Postgres only, never into the
+//     answer, a record, a log or an error.
+//   - **Logs, bounded.** The log stream is read only as a tail that ends:
+//     GET, `follow=false` and `tailLines` from 1 to MaxLogLines, no paging. At
+//     most LogReadsPerMinute such reads per person in any minute; past it, 429
+//     `rate_limited`. A read refused because its record could not be written
+//     takes none of them.
 //   - **Recorded.** Every request of an MCP session, let through or refused,
 //     is one audit record (audit.MCP, phase Once): the person, the tool, the
 //     route's cluster and object, and the decision. A record that cannot be
@@ -26,10 +40,17 @@
 package mcpgate
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
@@ -49,6 +70,19 @@ var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // refused, the Delivery Center's others included.
 var ExtensionReads = map[string]string{"argocd": "/"}
 
+// SQLExtension is the extension whose statement route an MCP session may
+// post to: `/x/{cluster}/cnpg/clusters/{namespace}/{name}/statement`.
+const SQLExtension = "cnpg"
+
+// The bounds of an MCP session's log reads, held here rather than by the
+// client.
+const (
+	// MaxLogLines is the most lines one read may ask for.
+	MaxLogLines = 500
+	// LogReadsPerMinute is how many log reads one person makes in a minute.
+	LogReadsPerMinute = 30
+)
+
 // Decisions on a record.
 const (
 	// Allowed is a read let through.
@@ -60,12 +94,17 @@ type Gate struct {
 	on      func() bool
 	records *audit.Log
 	logf    func(string, ...any)
+
+	// now is the clock the log reads' rate is counted on.
+	now      func() time.Time
+	mu       sync.Mutex
+	logReads map[string][]time.Time
 }
 
 // New is a gate reading the switch through on and recording to records. A nil
 // on is a switch that is off. A nil records keeps no record (audit.Log's nil).
 func New(on func() bool, records *audit.Log, logf func(string, ...any)) *Gate {
-	return &Gate{on: on, records: records, logf: logf}
+	return &Gate{on: on, records: records, logf: logf, now: time.Now, logReads: map[string][]time.Time{}}
 }
 
 // Wrap is next behind the gate.
@@ -77,18 +116,26 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		record := recordOf(r)
+		if r.Method == http.MethodPost && SQLRoute(r) {
+			record.Target = statementDatabase(r)
+		}
 		record.Attribute(r.Context())
-		code, detail := g.refusal(r)
+		code, detail, release := g.refusal(r)
 		if code != "" {
 			record.Decision, record.Outcome, record.Reason = string(code), audit.Refused, string(code)
 			if err := g.records.Once(record); err != nil {
 				g.say(r, "mcp: the record of a refused request could not be written: %v", err)
 			}
-			api.WriteProblem(w, http.StatusForbidden, code, "Not for kubetower mcp", detail)
+			status := http.StatusForbidden
+			if code == api.ProblemRateLimited {
+				status = http.StatusTooManyRequests
+			}
+			api.WriteProblem(w, status, code, "Not for kubetower mcp", detail)
 			return
 		}
 		record.Decision = Allowed
 		if err := g.records.Once(record); err != nil {
+			release()
 			g.say(r, "mcp: a read was refused because its audit record could not be written: %v", err)
 			api.WriteProblem(w, http.StatusServiceUnavailable, api.ProblemAccessUnreviewable,
 				"Audit record could not be written", "the read was not made: its audit record could not be written")
@@ -105,27 +152,110 @@ func (g *Gate) say(r *http.Request, format string, args ...any) {
 }
 
 // refusal is why an MCP session's request is refused, or "" when it is a read
-// it may make.
-func (g *Gate) refusal(r *http.Request) (api.ProblemCode, string) {
+// it may make. A log read it lets through has taken one of the person's reads
+// of the minute; release gives it back, for a read that is then not made.
+func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, release func()) {
+	release = func() {}
 	if g.on == nil || !g.on() {
-		return api.ProblemMCPOff, "the MCP server is off in Settings"
+		return api.ProblemMCPOff, "the MCP server is off in Settings", release
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return api.ProblemMCPReadOnly, "kubetower mcp only reads: " + r.Method + " is refused"
+	statement := r.Method == http.MethodPost && SQLRoute(r)
+	if !statement && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return api.ProblemMCPReadOnly, "kubetower mcp only reads: " + r.Method + " is refused", release
 	}
 	if upgrade(r) || channel(r) {
-		return api.ProblemMCPReadOnly, "kubetower mcp only reads: no shell, exec, debug, port-forward or socket"
+		return api.ProblemMCPReadOnly, "kubetower mcp only reads: no shell, exec, debug, port-forward or socket", release
 	}
-	if streams(r) {
-		return api.ProblemMCPReadOnly, "kubetower mcp does not follow logs"
+	logRead := streams(r)
+	if logRead && !boundedLogRead(r) {
+		return api.ProblemMCPReadOnly, "kubetower mcp reads logs only with GET, as a tail that ends: follow=false and tailLines from 1 to " +
+			strconv.Itoa(MaxLogLines), release
 	}
 	if reveals(r) {
-		return api.ProblemMCPReadOnly, "kubetower mcp never reads a masked value"
+		return api.ProblemMCPReadOnly, "kubetower mcp never reads a masked value", release
 	}
-	if !readable(r) {
-		return api.ProblemMCPReadOnly, "kubetower mcp reads the console's API only"
+	if !statement && !readable(r) {
+		return api.ProblemMCPReadOnly, "kubetower mcp reads the console's API only", release
 	}
-	return "", ""
+	if logRead {
+		taken, ok := g.takeLogRead(r)
+		if !ok {
+			return api.ProblemRateLimited, "at most " + strconv.Itoa(LogReadsPerMinute) + " log reads a minute", release
+		}
+		release = taken
+	}
+	return "", "", release
+}
+
+// boundedLogRead is a read of the log stream that ends and is bounded: the
+// stream itself (not a page backwards, nor the container list), `follow`
+// false and `tailLines` a whole number from 1 to MaxLogLines, each read as the
+// console reads it (its first value).
+func boundedLogRead(r *http.Request) bool {
+	parts := segments(r)
+	// GET only: a HEAD runs the same handler, and reads the log all the same.
+	if len(parts) != 2 || r.Method != http.MethodGet {
+		return false
+	}
+	q := r.URL.Query()
+	if _, paging := q["before"]; paging {
+		return false
+	}
+	follow, ok := q["follow"]
+	if !ok || len(follow) == 0 {
+		return false
+	}
+	if on, err := strconv.ParseBool(follow[0]); err != nil || on {
+		return false
+	}
+	tail, ok := q["tailLines"]
+	if !ok || len(tail) == 0 {
+		return false
+	}
+	n, err := strconv.Atoi(tail[0])
+	return err == nil && n >= 1 && n <= MaxLogLines
+}
+
+// takeLogRead counts one log read for the request's person, and answers how
+// to give it back; false when they made LogReadsPerMinute in the last minute.
+func (g *Gate) takeLogRead(r *http.Request) (release func(), ok bool) {
+	who, _ := identity.From(r.Context())
+	now := g.now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	kept := g.logReads[who.Name][:0]
+	for _, at := range g.logReads[who.Name] {
+		if now.Sub(at) < time.Minute {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= LogReadsPerMinute {
+		g.logReads[who.Name] = kept
+		return nil, false
+	}
+	g.logReads[who.Name] = append(kept, now)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			reads := g.logReads[who.Name]
+			for i := len(reads) - 1; i >= 0; i-- {
+				if reads[i].Equal(now) {
+					g.logReads[who.Name] = append(reads[:i:i], reads[i+1:]...)
+					return
+				}
+			}
+		})
+	}, true
+}
+
+// SQLRoute is CloudNativePG's statement route, exactly:
+// `/x/{cluster}/cnpg/clusters/{namespace}/{name}/statement`.
+func SQLRoute(r *http.Request) bool {
+	parts := segments(r)
+	return len(parts) == 7 && parts[0] == "x" && parts[1] != "" && parts[2] == SQLExtension &&
+		parts[3] == "clusters" && parts[4] != "" && parts[5] != "" && parts[6] == "statement"
 }
 
 // upgrade is a request asking for another protocol: a WebSocket or a SPDY
@@ -220,6 +350,11 @@ func recordOf(r *http.Request) audit.Record {
 		} else if len(rest) > 0 {
 			record.Resource = rest[0]
 		}
+	case SQLRoute(r):
+		// A statement: the CloudNativePG cluster it runs on. Its database is
+		// Target (statementDatabase); the statement itself is never recorded.
+		record.Cluster, record.Extension = parts[1], parts[2]
+		record.Resource, record.Namespace, record.Name, record.Subresource = parts[3], parts[4], parts[5], parts[6]
 	case len(parts) >= 3 && parts[0] == "x":
 		record.Cluster, record.Extension = parts[1], parts[2]
 		record.Resource = strings.Join(parts[3:], "/")
@@ -233,6 +368,9 @@ func recordOf(r *http.Request) audit.Record {
 			record.Resource = kind
 		}
 	}
+	if record.Cluster == "" {
+		record.Cluster = q.Get("cluster")
+	}
 	if record.Namespace == "" {
 		record.Namespace = q.Get("namespace")
 	}
@@ -240,4 +378,35 @@ func recordOf(r *http.Request) audit.Record {
 		record.Name = q.Get("name")
 	}
 	return record
+}
+
+// maxPeek bounds what is read of a statement's body for its record: more than
+// the statement route itself takes, which refuses the rest.
+const maxPeek = 256 << 10
+
+// maxDatabase is the longest database name Postgres keeps.
+const maxDatabase = 63
+
+// statementDatabase is the database a statement's body names, for its record,
+// and puts the body back for the route, byte for byte. A body past maxPeek, or
+// not the route's JSON, names none here; the route answers it.
+func statementDatabase(r *http.Request) string {
+	if r.Body == nil || r.Body == http.NoBody {
+		return ""
+	}
+	head, err := io.ReadAll(io.LimitReader(r.Body, maxPeek))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+	if err != nil || len(head) == maxPeek {
+		return ""
+	}
+	var ask struct {
+		Database string `json:"database"`
+	}
+	if json.Unmarshal(head, &ask) != nil || len(ask.Database) > maxDatabase || !utf8.ValidString(ask.Database) {
+		return ""
+	}
+	return ask.Database
 }

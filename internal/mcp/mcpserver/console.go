@@ -13,6 +13,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,71 +145,118 @@ func (c *Console) forget(client *http.Client) {
 // one short sentence: the console not running, the switch off, or the
 // console's own refusal.
 func (c *Console) Get(ctx context.Context, tool, path string, query url.Values) (json.RawMessage, error) {
+	body, _, err := c.call(ctx, http.MethodGet, tool, path, query, nil, answerLimit)
+	return body, err
+}
+
+// Post sends body to path for tool, as the console's own pages send a write:
+// JSON, with the request marker its write guard asks for. It answers as Get.
+func (c *Console) Post(ctx context.Context, tool, path string, body []byte) (json.RawMessage, error) {
+	answer, _, err := c.call(ctx, http.MethodPost, tool, path, nil, body, answerLimit)
+	return answer, err
+}
+
+// Read is Get with the answer read up to limit bytes: more answers whether
+// the console had more to say, which is then left unread.
+func (c *Console) Read(ctx context.Context, tool, path string, query url.Values, limit int64) (body []byte, more bool, err error) {
+	return c.call(ctx, http.MethodGet, tool, path, query, nil, limit)
+}
+
+func (c *Console) call(ctx context.Context, method, tool, path string, query url.Values, payload []byte, limit int64) ([]byte, bool, error) {
 	for attempt := 0; ; attempt++ {
 		addr, client, err := c.current(ctx)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		body, status, err := c.get(ctx, client, addr, tool, path, query)
+		body, status, more, err := c.do(ctx, client, addr, method, tool, path, query, payload, limit)
 		if err != nil {
 			c.forget(client)
-			return nil, err
+			return nil, false, err
 		}
 		if status == http.StatusUnauthorized && attempt == 0 {
 			c.forget(client)
 			continue
 		}
 		if status == http.StatusOK {
-			return body, nil
+			return body, more, nil
 		}
 		problem := problemOf(body)
-		if problem.Code == api.ProblemMCPOff {
+		if problem.code == api.ProblemMCPOff {
 			c.forget(client)
-			return nil, ErrOff
+			return nil, false, ErrOff
 		}
-		if problem.Detail != "" {
-			return nil, fmt.Errorf("KubeTower answered %d: %s", status, problem.Detail)
+		if problem.text != "" {
+			return nil, false, fmt.Errorf("KubeTower answered %d: %s", status, problem.text)
 		}
-		return nil, fmt.Errorf("KubeTower answered %d", status)
+		return nil, false, fmt.Errorf("KubeTower answered %d", status)
 	}
 }
 
-func (c *Console) get(ctx context.Context, client *http.Client, addr, tool, path string, query url.Values) ([]byte, int, error) {
+func (c *Console) do(ctx context.Context, client *http.Client, addr, method, tool, path string, query url.Values,
+	payload []byte, limit int64) ([]byte, int, bool, error) {
 	target := "http://" + addr + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set(mcpgate.ToolHeader, tool)
+	if method != http.MethodGet {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(api.RequestMarker, "1")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		var timeout net.Error
 		if errors.As(err, &timeout) && timeout.Timeout() {
-			return nil, 0, errors.New("KubeTower did not answer in time")
+			return nil, 0, false, errors.New("KubeTower did not answer in time")
 		}
-		return nil, 0, ErrNotRunning
+		return nil, 0, false, ErrNotRunning
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, answerLimit))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, 0, fmt.Errorf("KubeTower's answer could not be read")
+		return nil, 0, false, fmt.Errorf("KubeTower's answer could not be read")
 	}
-	return body, resp.StatusCode, nil
+	more := int64(len(answer)) > limit
+	if more {
+		answer = answer[:limit]
+	}
+	return answer, resp.StatusCode, more, nil
 }
 
-// problemOf reads a problem object, or none.
-func problemOf(body []byte) api.Problem {
-	var p api.Problem
+// refusal is the console's refusal, in one line: an API problem's detail, or
+// an extension's message and its detail.
+type refusal struct {
+	code api.ProblemCode
+	text string
+}
+
+// problemOf reads a refusal, or none.
+func problemOf(body []byte) refusal {
+	var p struct {
+		Code    api.ProblemCode `json:"code"`
+		Detail  string          `json:"detail"`
+		Message string          `json:"message"`
+	}
 	_ = json.Unmarshal(body, &p)
-	p.Detail = textutil.FirstLine(p.Detail)
-	return p
+	text := textutil.FirstLine(p.Detail)
+	if message := textutil.FirstLine(p.Message); message != "" {
+		text = message
+		if detail := textutil.FirstLine(p.Detail); detail != "" {
+			text += " " + detail
+		}
+	}
+	return refusal{code: p.Code, text: text}
 }
 
-// firstLine is s up to its first line break, so a reason stays one line.
 // Base is the address the console answers on, for the links a tool hands
 // back; "" before any session.
 func (c *Console) Base() string {

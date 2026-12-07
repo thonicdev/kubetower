@@ -37,7 +37,11 @@ const (
 // which a cross-site form post would carry; a custom header cannot be set
 // cross-origin without a preflight. Paired with an Origin check, because
 // either alone has a known hole.
-const requestMarker = "X-KubeTower-Request"
+const requestMarker = RequestMarker
+
+// RequestMarker is requestMarker, for a client of this API that is not the
+// console's own pages: `kubetower mcp`.
+const RequestMarker = "X-KubeTower-Request"
 
 // maxBody is the ceiling on a request body that is not a manifest. The
 // manifest write has a larger one, above the four megabytes the schema allows.

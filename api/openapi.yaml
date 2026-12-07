@@ -3136,6 +3136,9 @@ paths:
         - **The end-of-log wording belongs to whoever renders it.** The rule that
           the last line says it is the beginning of the log rather than of time is a
           front-end rule, tested where the sentence lives.
+        - **A session of `kubetower mcp` reads only a tail that ends**: `follow`
+          false and `tailLines` from 1 to 500, no `before`, else 403 `mcp_read_only`;
+          at most 30 such reads a minute per person, else 429 `rate_limited`.
       parameters:
         - $ref: '#/components/parameters/ClusterQuery'
         - $ref: '#/components/parameters/KindQuery'

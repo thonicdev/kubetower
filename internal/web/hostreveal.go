@@ -15,6 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 )
 
 // listSegments refuses a ListQuery whose group, version, resource or namespace
@@ -65,6 +66,10 @@ const noKey = "NoSuchKey"
 // Only an Allowed answer reads, on both profiles: a review that could not be
 // made refuses even on the desktop. The value goes nowhere but the return: not in
 // the record, the process line or an error.
+//
+// A session of `kubetower mcp` reveals nothing, with one exception
+// (mcpStatement): the Secrets CloudNativePG's statement route reads to connect
+// to the database, while it runs that session's one statement.
 func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (string, error) {
 	if h.ext == "" {
 		return "", errors.New("Reveal is answered only to a mounted extension, so the reveal can name who asked; " +
@@ -74,7 +79,7 @@ func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (stri
 		return "", fmt.Errorf("a reveal names one key of one Secret in one namespace; asked for key %q of %q in %q",
 			key, secret, namespace)
 	}
-	if mcpSession(r.Context()) {
+	if mcpSession(r.Context()) && !mcpStatement(h.ext, r) {
 		return "", errMCPReveal
 	}
 	client, err := h.client(r, name)
@@ -176,4 +181,17 @@ func (r revealSaid) line(decision access.Decision, outcome, reason string) {
 		line += " reason=" + reason
 	}
 	r.s.log("%s", identity.Line(r.ctx, "%s", line))
+}
+
+// mcpStatement is the one door through which an extension may reveal for a
+// session of `kubetower mcp`: CloudNativePG's statement route, a POST at
+// exactly the address internal/mcp/mcpgate lets through (mcpgate.SQLRoute),
+// asked by that extension. The route reveals the Secrets it connects with (the
+// application's or the database owner's credential, and the cluster's CA) and
+// hands the values to Postgres only: the answer the session reads is the
+// statement's result, never a value, and nothing writes one to a record, a log
+// or an error. Each reveal is still reviewed for the person and recorded as a
+// reveal, as for any other request.
+func mcpStatement(ext string, r *http.Request) bool {
+	return ext == mcpgate.SQLExtension && r.Method == http.MethodPost && mcpgate.SQLRoute(r)
 }

@@ -11,10 +11,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 	"github.com/thonicdev/kubetower/textutil"
 )
 
-// The tools, all read-only. Each makes exactly one request to the console, so
+// The tools, all read-only (run_sql posts one statement, which the console
+// runs only if it is a read). Each makes exactly one request to the console, so
 // each call is one audit record there (internal/mcp/mcpgate). Their descriptions
 // are fixed text: whatever a cluster says goes in a result's fields, never
 // into a description an assistant reads as instructions.
@@ -24,6 +26,8 @@ const (
 	ToolGetResource      = "get_resource"
 	ToolListEvents       = "list_events"
 	ToolArgoApplications = "argocd_applications"
+	ToolReadLogs         = "read_logs"
+	ToolRunSQL           = "run_sql"
 )
 
 // masked stands in for every value of a Secret the tools hand back.
@@ -82,6 +86,8 @@ type ClusterOut struct {
 	State    string `json:"state"`
 	Reason   string `json:"reason,omitempty"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
+	// URL opens the cluster's overview in the console.
+	URL string `json:"url,omitempty"`
 }
 
 // ListOut is list_resources' result.
@@ -109,10 +115,12 @@ type RowOut struct {
 // ResourceOut is get_resource's result.
 type ResourceOut struct {
 	Answer
-	Cluster     string            `json:"cluster"`
-	Kind        string            `json:"kind"`
-	Namespace   string            `json:"namespace,omitempty"`
-	Name        string            `json:"name"`
+	Cluster   string `json:"cluster"`
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	// URL opens the object's page in the console.
+	URL         string            `json:"url,omitempty"`
 	Title       string            `json:"title,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 	Annotations map[string]string `json:"annotations,omitempty"`
@@ -145,12 +153,14 @@ type RelationOut struct {
 // EventsOut is list_events' result.
 type EventsOut struct {
 	Answer
-	Cluster   string     `json:"cluster"`
-	Namespace string     `json:"namespace,omitempty"`
-	Kind      string     `json:"kind,omitempty"`
-	Name      string     `json:"name,omitempty"`
-	Events    []EventOut `json:"events"`
-	Note      string     `json:"note,omitempty"`
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Name      string `json:"name,omitempty"`
+	// URL opens the one object's page, when the events are one object's.
+	URL    string     `json:"url,omitempty"`
+	Events []EventOut `json:"events"`
+	Note   string     `json:"note,omitempty"`
 }
 
 // EventOut is one event.
@@ -164,6 +174,9 @@ type EventOut struct {
 	// When is the event's age as the console draws it in a list, or its last
 	// time (RFC 3339) on an object.
 	When string `json:"when,omitempty"`
+	// URL opens the page the console links the event to: the object it is
+	// about, or the event's own.
+	URL string `json:"url,omitempty"`
 }
 
 // ApplicationsOut is argocd_applications' result.
@@ -186,11 +199,13 @@ type ApplicationOut struct {
 	Revision       string `json:"revision,omitempty"`
 	HealthMessage  string `json:"healthMessage,omitempty"`
 	LastSync       string `json:"lastSync,omitempty"`
+	// URL opens the application's page in the Delivery Center.
+	URL string `json:"url,omitempty"`
 }
 
 // --- The server --------------------------------------------------------------
 
-// NewServer is the MCP server: the five tools over console.
+// NewServer is the MCP server: its tools over console.
 func NewServer(console *Console, version string) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "kubetower", Version: version}, nil)
 	t := tools{console: console}
@@ -205,6 +220,12 @@ func NewServer(console *Console, version string) *mcp.Server {
 		Description: "The events of a cluster, of one namespace, or of one object."}, t.listEvents)
 	mcp.AddTool(server, &mcp.Tool{Name: ToolArgoApplications, Annotations: readOnly,
 		Description: "The Argo CD applications of a cluster, with their sync and health state, through KubeTower's Delivery Center."}, t.argoApplications)
+	mcp.AddTool(server, &mcp.Tool{Name: ToolReadLogs, Annotations: readOnly,
+		Description: fmt.Sprintf("The newest lines of a pod's container log, at most %d lines and %d KiB, oldest first. "+
+			"Never follows; at most %d reads a minute. Says when older lines were cut.",
+			mcpgate.MaxLogLines, MaxLogBytes>>10, mcpgate.LogReadsPerMinute)}, t.readLogs)
+	mcp.AddTool(server, &mcp.Tool{Name: ToolRunSQL, Annotations: readOnly,
+		Description: "One read-only SQL statement on a CloudNativePG cluster, run by KubeTower as the database's owner in a read-only transaction. A statement that is not a read is refused."}, t.runSQL)
 	return server
 }
 
@@ -262,8 +283,10 @@ func (t tools) listClusters(ctx context.Context, _ *mcp.CallToolRequest, _ struc
 			return nil, ClustersOut{}, errors.New("KubeTower's list of clusters could not be read")
 		}
 	}
+	base := t.console.Base()
 	for _, c := range clusters {
-		one := ClusterOut{Name: c.Name, Label: c.Label, State: string(c.State), ReadOnly: c.ReadOnly}
+		one := ClusterOut{Name: c.Name, Label: c.Label, State: string(c.State), ReadOnly: c.ReadOnly,
+			URL: clusterURL(base, c.Name)}
 		if c.Reason != nil {
 			one.Reason = textutil.FirstLine(c.Reason.Message)
 		}
@@ -319,6 +342,8 @@ func (t tools) list(ctx context.Context, tool, cluster, kind, namespace string) 
 		one := RowOut{Name: row.Name, Namespace: row.Namespace, Cells: map[string]string{}}
 		if row.Href != "" && base != "" && strings.HasPrefix(row.Href, "/") {
 			one.URL = base + row.Href
+		} else {
+			one.URL = objectURL(base, cluster, firstNonEmpty(page.Kind, kind), row.Namespace, row.Name)
 		}
 		for key, cell := range row.Cells {
 			label, ok := labels[key]
@@ -363,6 +388,8 @@ func (t tools) getResource(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 	if page == nil {
 		return nil, out, nil
 	}
+	kind, namespace := pageKind(page, in.Kind), firstNonEmpty(page.Namespace, in.Namespace)
+	out.URL = objectURL(t.console.Base(), in.Cluster, kind, namespace, in.Name)
 	out.Title, out.Labels, out.Annotations = page.Title, page.Labels, page.Annotations
 	for _, section := range page.Sections {
 		one := SectionOut{Label: section.Label}
@@ -381,8 +408,14 @@ func (t tools) getResource(ctx context.Context, _ *mcp.CallToolRequest, in GetIn
 		out.Relations = append(out.Relations, RelationOut{Role: relation.Role, Kind: relation.Kind,
 			Namespace: relation.Namespace, Name: relation.Name, Label: relation.Label})
 	}
-	out.Events = objectEvents(page.Events)
+	out.Events = objectEvents(page.Events, out.URL, t.console.Base(), in.Cluster, namespace)
 	return nil, out, nil
+}
+
+// pageKind is the kind as the console's panel names it, or as asked when it
+// names none.
+func pageKind(page *api.DetailPage, asked string) string {
+	return firstNonEmpty(page.Kind, asked)
 }
 
 // detail reads one object's panel. A nil page is a read whose state is not ok.
@@ -413,7 +446,9 @@ func (t tools) detail(ctx context.Context, tool, cluster, kind, namespace, name 
 	return &page, e, secret, nil
 }
 
-func objectEvents(events []api.ObjectEvent) []EventOut {
+// objectEvents are one object's events: each links to the object it is about,
+// the one at self unless the console names another it owns, in its namespace.
+func objectEvents(events []api.ObjectEvent, self, base, cluster, namespace string) []EventOut {
 	var out []EventOut
 	for _, event := range events {
 		one := EventOut{Type: event.Type, Reason: event.Reason, Message: event.Message}
@@ -423,8 +458,10 @@ func objectEvents(events []api.ObjectEvent) []EventOut {
 		if event.Last != nil {
 			one.When = event.Last.UTC().Format("2006-01-02T15:04:05Z07:00")
 		}
+		one.URL = self
 		if event.About != nil {
 			one.Object = event.About.Kind + "/" + event.About.Name
+			one.URL = objectURL(base, cluster, event.About.Kind, namespace, event.About.Name)
 		}
 		out = append(out, one)
 	}
@@ -447,7 +484,9 @@ func (t tools) listEvents(ctx context.Context, _ *mcp.CallToolRequest, in Events
 		}
 		out.Answer = e.answer()
 		if page != nil {
-			out.Events = append(out.Events, objectEvents(page.Events)...)
+			namespace := firstNonEmpty(page.Namespace, in.Namespace)
+			out.URL = objectURL(t.console.Base(), in.Cluster, pageKind(page, in.Kind), namespace, in.Name)
+			out.Events = append(out.Events, objectEvents(page.Events, out.URL, t.console.Base(), in.Cluster, namespace)...)
 			out.Note = textutil.FirstLine(page.EventsNote)
 		}
 		return nil, out, nil
@@ -461,7 +500,7 @@ func (t tools) listEvents(ctx context.Context, _ *mcp.CallToolRequest, in Events
 		cells := row.Cells
 		out.Events = append(out.Events, EventOut{Type: cells["Type"], Reason: cells["Reason"], Object: cells["Object"],
 			Namespace: firstNonEmpty(cells["Namespace"], row.Namespace), Message: cells["Message"],
-			Count: cells["Count"], When: cells["Age"]})
+			Count: cells["Count"], When: cells["Age"], URL: row.URL})
 	}
 	return nil, out, nil
 }
@@ -518,6 +557,7 @@ func (t tools) argoApplications(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if app.LastSync != nil {
 			one.LastSync = app.LastSync.Phase
 		}
+		one.URL = extensionURL(t.console.Base(), in.Cluster, "argocd", "applications", app.Namespace, app.Name)
 		out.Applications = append(out.Applications, one)
 	}
 	return nil, out, nil

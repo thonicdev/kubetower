@@ -9,9 +9,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +23,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/auth"
 	"github.com/thonicdev/kubetower/internal/identity"
@@ -81,6 +85,89 @@ type fakeConsole struct {
 	mu      sync.Mutex
 	records bytes.Buffer
 	reads   atomic.Int32
+
+	// logLines is the container's log, oldest first, that the log stream
+	// serves a tail of; asked is every request the stream and the statement
+	// route took.
+	logLines []string
+	asked    []*http.Request
+	bodies   []string
+}
+
+func (f *fakeConsole) took(r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, r)
+	f.bodies = append(f.bodies, string(body))
+}
+
+func (f *fakeConsole) last(t *testing.T) (*http.Request, string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.asked) == 0 {
+		t.Fatal("the console was asked nothing")
+	}
+	return f.asked[len(f.asked)-1], f.bodies[len(f.bodies)-1]
+}
+
+// logStream is the console's log stream, as internal/web writes it: the
+// newest tailLines lines, then an end that says whether it reached the start.
+func (f *fakeConsole) logStream(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	frame := func(event api.LogEvent) {
+		body, _ := json.Marshal(event)
+		_, _ = w.Write([]byte("event: message\ndata: " + string(body) + "\n\n"))
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	if q.Get("name") == "gone" {
+		frame(api.LogEvent{Type: "state", State: api.StateAbsent,
+			Reason: reasonOf("the pod is gone")})
+		frame(api.LogEvent{Type: "end"})
+		return
+	}
+	tail, _ := strconv.Atoi(q.Get("tailLines"))
+	f.mu.Lock()
+	lines := f.logLines
+	f.mu.Unlock()
+	from := max(len(lines)-tail, 0)
+	for _, line := range lines[from:] {
+		frame(api.LogEvent{Type: "line", Container: "app", Text: line})
+	}
+	end := api.LogEvent{Type: "end"}
+	if len(lines)-from < tail {
+		atStart := true
+		end.AtStart = &atStart
+	}
+	frame(end)
+}
+
+func reasonOf(message string) *api.Reason {
+	r := api.Because(api.CodeReadDenied, message)
+	return &r
+}
+
+// statement is CloudNativePG's statement route as the console answers it: a
+// statement that is not a read refused before anything is opened, a cluster
+// whose role does not own its database refused by the owner guard, and a
+// read answered.
+func (f *fakeConsole) statement(w http.ResponseWriter, r *http.Request) {
+	var ask struct{ Database, Statement string }
+	_ = json.Unmarshal([]byte(f.bodies[len(f.bodies)-1]), &ask)
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.PathValue("name") == "foreign":
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"not_owner","message":"app does not own shop, owned by postgres: not read."}`))
+	case !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(ask.Statement)), "SELECT"):
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":"not_a_read","message":"Only a read runs here: a statement that starts with SELECT, TABLE or VALUES."}`))
+	default:
+		_, _ = w.Write([]byte(`{"database":"shop","role":"app","verified":true,"command":"SELECT 2",
+			"columns":[{"name":"id","type":"integer"},{"name":"note","type":"text"}],
+			"rows":[[{"text":"1"},{"null":true}],[{"text":"2"},{"text":"long","cut":true}]],"more":false}`))
+	}
 }
 
 func (f *fakeConsole) Write(p []byte) (int, error) {
@@ -112,8 +199,16 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 	f := &fakeConsole{}
 	f.on.Store(true)
 	gate := mcpgate.New(f.on.Load, audit.New(f), nil)
+	special := http.NewServeMux()
+	special.HandleFunc("GET /api/logs", f.logStream)
+	special.HandleFunc("POST /x/{cluster}/cnpg/clusters/{namespace}/{name}/statement", f.statement)
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
+		if _, pattern := special.Handler(r); pattern != "" {
+			f.took(r)
+			special.ServeHTTP(w, r)
+			return
+		}
 		body, ok := routes[r.URL.Path]
 		if !ok {
 			w.Header().Set("Content-Type", "application/problem+json")
@@ -222,7 +317,7 @@ func TestEveryToolIsReadOnlyAndListed(t *testing.T) {
 			t.Errorf("%s is not marked read-only", tool.Name)
 		}
 	}
-	want := "argocd_applications get_resource list_clusters list_events list_resources"
+	want := "argocd_applications get_resource list_clusters list_events list_resources read_logs run_sql"
 	if strings.Join(names, " ") != want {
 		t.Fatalf("tools %v; want %s", names, want)
 	}
@@ -498,5 +593,218 @@ func everyTool() map[string]map[string]any {
 		ToolGetResource:      {"cluster": "prod", "kind": "pods", "namespace": "default", "name": "api-1"},
 		ToolListEvents:       {"cluster": "prod"},
 		ToolArgoApplications: {"cluster": "prod"},
+	}
+}
+
+func numbered(n, width int) []string {
+	out := make([]string, n)
+	for i := range out {
+		line := "line " + strconv.Itoa(i+1) + " "
+		out[i] = line + strings.Repeat("x", max(width-len(line), 0))
+	}
+	return out
+}
+
+// read_logs asks for a tail that ends, bounded in lines, and hands back the
+// newest lines within MaxLogBytes, saying when older ones were cut.
+func TestReadLogsReadsABoundedTailAndSaysWhereItWasCut(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	args := map[string]any{"cluster": "prod", "namespace": "default", "pod": "api-1"}
+	with := func(extra map[string]any) map[string]any {
+		out := map[string]any{}
+		for k, v := range args {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+
+	// A short log: every line, from the start, nothing cut.
+	f.logLines = numbered(3, 10)
+	text, failed := call(t, cs, ToolReadLogs, with(map[string]any{"container": "app", "previous": true}))
+	got := decode[LogsOut](t, text)
+	if failed || got.State != "ok" || len(got.Lines) != 3 || !got.AtStart || got.Cut != "" || got.Container != "app" ||
+		got.URL != f.srv.URL+"/c/prod/pods/default/api-1" {
+		t.Fatalf("a short log: %s", text)
+	}
+	req, _ := f.last(t)
+	q := req.URL.Query()
+	if q.Get("follow") != "false" || q.Get("tailLines") != "200" || q.Get("kind") != "pods" || q.Get("cluster") != "prod" ||
+		q.Get("container") != "app" || q.Get("previous") != "true" {
+		t.Fatalf("the log read asked %s", req.URL.RawQuery)
+	}
+
+	// The lines bound: more asked than allowed reads the bound, and says the
+	// older lines were cut.
+	f.logLines = numbered(1000, 10)
+	text, failed = call(t, cs, ToolReadLogs, with(map[string]any{"lines": 100000}))
+	got = decode[LogsOut](t, text)
+	if failed || len(got.Lines) != mcpgate.MaxLogLines || got.Cut != CutLines || got.AtStart || got.Note == "" ||
+		!strings.HasPrefix(got.Lines[0], "line 501 ") || !strings.HasPrefix(got.Lines[len(got.Lines)-1], "line 1000 ") {
+		t.Fatalf("past the lines bound: %d lines, cut %q, note %q, first %q", len(got.Lines), got.Cut, got.Note, got.Lines[0])
+	}
+	if req, _ := f.last(t); req.URL.Query().Get("tailLines") != strconv.Itoa(mcpgate.MaxLogLines) {
+		t.Fatalf("past the lines bound the read asked %s", req.URL.RawQuery)
+	}
+
+	// The bytes bound: the newest lines that fit, the oldest dropped.
+	f.logLines = numbered(100, 1024)
+	text, failed = call(t, cs, ToolReadLogs, with(map[string]any{"lines": 100}))
+	got = decode[LogsOut](t, text)
+	size := 0
+	for _, line := range got.Lines {
+		size += len(line)
+	}
+	if failed || got.Cut != CutBytes || got.AtStart || size > MaxLogBytes || len(got.Lines) != MaxLogBytes/1024 ||
+		!strings.HasPrefix(got.Lines[len(got.Lines)-1], "line 100 ") {
+		t.Fatalf("past the bytes bound: %d lines, %d bytes, cut %q", len(got.Lines), size, got.Cut)
+	}
+
+	// One line longer than the bound alone: kept up to it.
+	f.logLines = []string{"old", strings.Repeat("é", MaxLogBytes)}
+	text, failed = call(t, cs, ToolReadLogs, args)
+	got = decode[LogsOut](t, text)
+	if failed || got.Cut != CutBytes || len(got.Lines) != 1 || len(got.Lines[0]) > MaxLogBytes ||
+		len(got.Lines[0]) < MaxLogBytes-1 || !strings.HasPrefix(got.Lines[0], "é") {
+		t.Fatalf("one long line: %d lines, cut %q", len(got.Lines), got.Cut)
+	}
+
+	// The stream's own state is the answer's.
+	text, failed = call(t, cs, ToolReadLogs, with(map[string]any{"pod": "gone"}))
+	got = decode[LogsOut](t, text)
+	if failed || got.State != string(api.StateAbsent) || got.Reason != "the pod is gone" || len(got.Lines) != 0 {
+		t.Fatalf("a pod that is gone: %s", text)
+	}
+}
+
+// The console holds the rate: past LogReadsPerMinute reads in a minute the
+// next is refused, in one line, and still recorded.
+func TestReadLogsIsHeldToTheConsolesRate(t *testing.T) {
+	f := newFakeConsole(t)
+	f.logLines = numbered(2, 10)
+	cs := session(t, f.console())
+	args := map[string]any{"cluster": "prod", "namespace": "default", "pod": "api-1", "lines": 1}
+	for i := 0; i < mcpgate.LogReadsPerMinute; i++ {
+		if text, failed := call(t, cs, ToolReadLogs, args); failed {
+			t.Fatalf("read %d failed: %s", i+1, text)
+		}
+	}
+	text, failed := call(t, cs, ToolReadLogs, args)
+	if !failed || !strings.Contains(text, "429") || !strings.Contains(text, "log reads a minute") || strings.Contains(text, "\n") {
+		t.Fatalf("read %d: %v %q", mcpgate.LogReadsPerMinute+1, failed, text)
+	}
+	records := f.recorded(t)
+	if len(records) != mcpgate.LogReadsPerMinute+1 || records[len(records)-1].Decision != "rate_limited" ||
+		records[0].Tool != ToolReadLogs || records[0].Resource != "logs" || records[0].Name != "api-1" {
+		t.Fatalf("%d records, the last %+v", len(records), records[len(records)-1])
+	}
+}
+
+// run_sql posts the statement as it was given to the console's statement
+// route; what refuses a statement is the console, and its refusal is handed
+// back in one line.
+func TestRunSQLGoesThroughTheConsolesStatementRoute(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	args := map[string]any{"cluster": "prod", "namespace": "db", "name": "pg", "database": "shop",
+		"statement": "SELECT id, note FROM orders"}
+	text, failed := call(t, cs, ToolRunSQL, args)
+	got := decode[SQLOut](t, text)
+	if failed || got.Role != "app" || got.Database != "shop" || got.Command != "SELECT 2" || len(got.Columns) != 2 ||
+		got.Columns[0].Type != "integer" || len(got.Rows) != 2 || !got.Rows[0][1].Null || !got.Rows[1][1].Cut ||
+		got.URL != f.srv.URL+"/c/prod/x/cnpg/clusters/db/pg" {
+		t.Fatalf("a read: %s", text)
+	}
+	req, body := f.last(t)
+	if req.Method != http.MethodPost || req.Header.Get(api.RequestMarker) != "1" ||
+		req.Header.Get("Content-Type") != "application/json" || req.Header.Get(mcpgate.ToolHeader) != ToolRunSQL ||
+		body != `{"database":"shop","statement":"SELECT id, note FROM orders"}` {
+		t.Fatalf("the statement was sent as %s %v %s", req.Method, req.Header, body)
+	}
+
+	// A writing statement goes to the console as it was given, and the
+	// console refuses it.
+	write := "DELETE FROM orders; -- gone"
+	args["statement"] = write
+	text, failed = call(t, cs, ToolRunSQL, args)
+	if !failed || !strings.Contains(text, "400") || !strings.Contains(text, "Only a read runs here") {
+		t.Fatalf("a writing statement: %v %q", failed, text)
+	}
+	if _, body := f.last(t); !strings.Contains(body, `"statement":"DELETE FROM orders; -- gone"`) {
+		t.Fatalf("the writing statement reached the console as %s", body)
+	}
+
+	// The owner guard's refusal, said as the console says it.
+	args["name"], args["statement"] = "foreign", "SELECT 1"
+	text, failed = call(t, cs, ToolRunSQL, args)
+	if !failed || !strings.Contains(text, "403") || !strings.Contains(text, "does not own shop") {
+		t.Fatalf("a database another role owns: %v %q", failed, text)
+	}
+
+	records := f.recorded(t)
+	if len(records) != 3 {
+		t.Fatalf("%d records for 3 statements", len(records))
+	}
+	for _, r := range records {
+		if r.Tool != ToolRunSQL || r.Verb != "post" || r.Extension != "cnpg" || r.Decision != mcpgate.Allowed ||
+			strings.Contains(r.Resource+r.Name, "SELECT") || strings.Contains(r.Resource+r.Name, "DELETE") {
+			t.Errorf("a statement was recorded as %+v", r)
+		}
+	}
+}
+
+// Every answer about an object links to that object's page in the console.
+func TestEveryAnswerAboutAnObjectLinksToItsPage(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	base := f.srv.URL
+
+	text, _ := call(t, cs, ToolListClusters, nil)
+	if got := decode[ClustersOut](t, text); got.Clusters[0].URL != base+"/c/prod" {
+		t.Errorf("a cluster links to %q", got.Clusters[0].URL)
+	}
+	text, _ = call(t, cs, ToolGetResource, map[string]any{"cluster": "prod", "kind": "pods", "namespace": "default", "name": "api-1"})
+	if got := decode[ResourceOut](t, text); got.URL != base+"/c/prod/pods/default/api-1" || got.Events[0].URL != got.URL {
+		t.Errorf("an object links to %q, its event to %q", got.URL, got.Events[0].URL)
+	}
+	text, _ = call(t, cs, ToolListEvents, map[string]any{"cluster": "prod", "namespace": "default", "kind": "pods", "name": "api-1"})
+	if got := decode[EventsOut](t, text); got.URL != base+"/c/prod/pods/default/api-1" {
+		t.Errorf("one object's events link to %q", got.URL)
+	}
+	text, _ = call(t, cs, ToolArgoApplications, map[string]any{"cluster": "prod"})
+	if got := decode[ApplicationsOut](t, text); got.Applications[0].URL != base+"/c/prod/x/argocd/applications/argocd/web" {
+		t.Errorf("an application links to %q", got.Applications[0].URL)
+	}
+	text, _ = call(t, cs, ToolListResources, map[string]any{"cluster": "prod", "kind": "secrets"})
+	if got := decode[ListOut](t, text); got.Rows[0].URL != base+"/c/prod/secrets/payments/db" {
+		t.Errorf("a row the console gave no address links to %q", got.Rows[0].URL)
+	}
+	// A cluster's name holding a slash stays one segment.
+	if got := objectURL(base, "arn:aws:eks:eu/prod", "pods", "default", "api-1"); got != base+"/c/arn:aws:eks:eu%2Fprod/pods/default/api-1" {
+		t.Errorf("a cluster with a slash links to %q", got)
+	}
+}
+
+// The lines a read may ask for are said to the assistant as the console holds
+// them.
+func TestTheLogBoundsAreSaidAsTheConsoleHoldsThem(t *testing.T) {
+	field, _ := reflect.TypeOf(LogsIn{}).FieldByName("Lines")
+	tag := field.Tag.Get("jsonschema")
+	if !strings.Contains(tag, "from 1 to "+strconv.Itoa(mcpgate.MaxLogLines)) || !strings.Contains(tag, "Omitted: "+strconv.Itoa(DefaultLogLines)) {
+		t.Fatalf("the lines are described as %q", tag)
+	}
+	cs := session(t, newFakeConsole(t).console())
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == ToolReadLogs && (!strings.Contains(tool.Description, strconv.Itoa(mcpgate.MaxLogLines)+" lines") ||
+			!strings.Contains(tool.Description, strconv.Itoa(mcpgate.LogReadsPerMinute)+" reads a minute")) {
+			t.Fatalf("read_logs is described as %q", tool.Description)
+		}
 	}
 }
