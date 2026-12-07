@@ -381,3 +381,28 @@ func TestNothingReimplementsBytes(t *testing.T) {
 			"printed a negative size raw:\n  %s", o)
 	}
 }
+
+func TestWithoutUserinfo(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://user:tok@git.example/a.git":         "https://git.example/a.git",
+		"https://tok@git.example":                    "https://git.example",
+		"ssh://git:tok@git.example:22/shop":          "ssh://git.example:22/shop",
+		"git@github.com:org/repo.git":                "git@github.com:org/repo.git",
+		"see https://a:b@x.example/p?q=1 and mail@x": "see https://x.example/p?q=1 and mail@x",
+		"https://x.example/user@path":                "https://x.example/user@path",
+		"redis://:p@ss@cache:6379/0":                 "redis://cache:6379/0",
+		`"https://u:p@h/"`:                           `"https://h/"`,
+		"https://github.com/argoproj/apps.git":       "https://github.com/argoproj/apps.git",
+		"plain text":                                 "plain text",
+		"https://user:pa/ss@git.example/a.git":       "https://git.example/a.git",
+		"https://user:p#ss@git.example":              "https://git.example",
+		"https://user:p?ss@git.example/a":            "https://git.example/a",
+		"https://user:/ss@git.example":               "https://git.example",
+		"https://x.example:8443/@scope/pkg":          "https://x.example:8443/@scope/pkg",
+		"https://[::1]:8443/u@p":                     "https://[::1]:8443/u@p",
+	} {
+		if got := WithoutUserinfo(in); got != want {
+			t.Errorf("WithoutUserinfo(%q) = %q; want %q", in, got, want)
+		}
+	}
+}

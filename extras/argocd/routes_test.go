@@ -812,3 +812,59 @@ func TestAnApplicationsEventsRefusedAreASentence(t *testing.T) {
 func (h *multiHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
 	return extension.ToolContainer{}, errors.New("no tool containers here")
 }
+
+// A repository URL that carries a user and a token is handed back without
+// them, wherever the Delivery Center writes one: the list, one application
+// with its history, and the report; for a single source and for the first of
+// several. The host and path stay, and a URL without credentials is unchanged.
+func TestARepositoryURLIsNeverHandedBackWithItsCredentials(t *testing.T) {
+	const token = "ghp-the-token-value"
+	sets := extension.CRD{Group: "argoproj.io", Version: "v1alpha1", Plural: "applicationsets", Namespaced: true}
+	projects := extension.CRD{Group: "argoproj.io", Version: "v1alpha1", Plural: "appprojects", Namespaced: true}
+	host := newMultiHost(applications, sets, projects)
+
+	single := guestbook()
+	single.SetName("single")
+	if err := unstructured.SetNestedField(single.Object, "https://deploy:"+token+"@git.example/shop.git",
+		"spec", "source", "repoURL"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedSlice(single.Object, []any{map[string]any{"id": int64(1), "revision": "aaa",
+		"deployedAt": "2026-10-19T10:00:00Z", "source": map[string]any{"repoURL": "https://" + token + "@git.example/shop.git"}},
+	}, "status", "history"); err != nil {
+		t.Fatal(err)
+	}
+	multi := guestbook()
+	multi.SetName("multi")
+	unstructured.RemoveNestedField(multi.Object, "spec", "source")
+	if err := unstructured.SetNestedSlice(multi.Object, []any{
+		map[string]any{"repoURL": "ssh://git:" + token + "@git.example:22/charts", "chart": "web"},
+		map[string]any{"repoURL": "https://git.example/values.git", "ref": "values"},
+	}, "spec", "sources"); err != nil {
+		t.Fatal(err)
+	}
+	host.pages["applications"] = []unstructured.Unstructured{single, multi}
+	host.pages["appprojects"] = []unstructured.Unstructured{{Object: map[string]any{
+		"metadata": map[string]any{"namespace": "argocd", "name": "default"},
+	}}}
+
+	for path, want := range map[string][]string{
+		"/":                           {"https://git.example/shop.git", "ssh://git.example:22/charts"},
+		"/applications/argocd/single": {"https://git.example/shop.git"},
+		"/applications/argocd/multi":  nil, // the detail draws no source of a multi-source application
+		"/report":                     {"https://git.example/shop.git", "ssh://git.example:22/charts"},
+	} {
+		body, status := serveAt(t, host, path)
+		if status != http.StatusOK {
+			t.Fatalf("%s: status %d, body %s", path, status, body)
+		}
+		if strings.Contains(string(body), token) || strings.Contains(string(body), "deploy:") {
+			t.Errorf("%s hands back the credentials: %s", path, body)
+		}
+		for _, url := range want {
+			if !strings.Contains(string(body), url) {
+				t.Errorf("%s does not carry %s: %s", path, url, body)
+			}
+		}
+	}
+}
