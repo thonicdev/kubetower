@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,6 +34,12 @@ type ExtraView struct {
 	// Query maps an optional argument to the query parameter the route reads.
 	Query       map[string]string
 	Description string
+	// Required are the arguments of Query the route cannot do without.
+	Required []string
+	// Text describes an argument where argumentText's words do not fit.
+	Text map[string]string
+	// Drop are members of the answer never handed back.
+	Drop []string
 }
 
 // MaxExtraBytes bounds what one view hands back.
@@ -48,68 +55,111 @@ var argumentText = map[string]string{
 	"to":        "The destination: namespace/pod, svc:namespace/service, or an IP address.",
 	"port":      "The port: a number, or a name the destination pod declares.",
 	"protocol":  "TCP (the default), UDP or SCTP.",
+	"database":  "The database; the cluster's own when empty.",
+	"id":        "The run's id, as kubecron_cronjob gives it.",
+	"day":       "A day, as YYYY-MM-DD.",
+	"before":    "Runs before this one, as the previous answer's cursor gives it.",
+	"engine":    "The policy engine, as security_policies names it.",
 }
 
 // ExtraViews are the extras' read views. Every one is a GET route the
 // console lets through for an MCP session; cmd/kubetower's test holds each to
 // that.
 var ExtraViews = []ExtraView{
-	{"argocd_application", "argocd", "/applications/{namespace}/{name}", nil,
-		"One Argo CD application: its sources, sync and health, its resources and events, through KubeTower's Delivery Center."},
-	{"flux_resources", "argocd", "/flux", nil,
-		"The Flux Kustomizations and HelmReleases of a cluster, ready or not, with their revision."},
-	{"delivery_report", "argocd", "/report", nil,
-		"The Delivery Center's report of a cluster: Argo CD applications, application sets, projects and the install's state."},
-	{"certmanager_overview", "certmanager", "/{$}", map[string]string{"namespace": "ns"},
-		"cert-manager's certificates and issuers on a cluster, with their problems."},
-	{"cnpg_clusters", "cnpg", "/{$}", nil,
-		"The CloudNativePG clusters of a cluster, with their state."},
-	{"cnpg_cluster", "cnpg", "/clusters/{namespace}/{name}", nil,
-		"One CloudNativePG cluster: its instances, backups, poolers and events."},
-	{"kubeadjust_overview", "kubeadjust", "/{$}", map[string]string{"namespace": "ns"},
-		"KubeAdjust's right-sizing table: each workload's requests and limits against what it uses."},
-	{"kubeadjust_node", "kubeadjust", "/node/{name}", nil,
-		"KubeAdjust's view of one node: what is requested on it and what is used."},
-	{"kubeadjust_workload", "kubeadjust", "/workload/{kind}/{namespace}/{name}", nil,
-		"KubeAdjust's suggestion for one workload's requests and limits."},
-	{"netinspect_overview", "netinspect", "/{$}", map[string]string{"namespace": "ns"},
-		"The Network Inspector's model of a cluster's NetworkPolicies: which pods are isolated, and by what."},
-	{"netinspect_verdict", "netinspect", "/verdict",
-		map[string]string{"from": "from", "to": "to", "port": "port", "protocol": "protocol"},
-		"Whether the cluster's NetworkPolicies let one endpoint reach another on a port, and which policies decide."},
-	{"netinspect_pod", "netinspect", "/pods/{namespace}/{name}", nil,
-		"The Network Inspector's view of one pod: the policies that select it, what it may reach and what may reach it."},
-	{"pending_pods", "pending", "/{$}", map[string]string{"namespace": "ns"},
-		"Pod Debugging: the pods that are not running, and why."},
-	{"pending_pod", "pending", "/pod/{namespace}/{name}", nil,
-		"Pod Debugging: why one pod is not running, with its fit on each node and its events."},
-	{"pending_workload", "pending", "/workload/{kind}/{namespace}/{name}", nil,
-		"Pod Debugging: the pods of one workload that are not running, and why."},
-	{"redis_overview", "redis", "/{$}", map[string]string{"namespace": "ns"},
-		"The Redis and Valkey deployments KubeTower finds on a cluster, with their members. Never a key or a value."},
-	{"redis_service", "redis", "/services/{namespace}/{name}", nil,
-		"One Redis or Valkey Service: its deployment and members. Never a key or a value."},
-	{"runtime_overview", "runtime", "/{$}", map[string]string{"namespace": "ns"},
-		"The Runtime Inspector's pods: each container's runtime, memory and heap estimate. Adds nothing to a pod."},
-	{"runtime_pod", "runtime", "/pod/{namespace}/{name}", nil,
-		"The Runtime Inspector's view of one pod's containers and runtimes. Adds nothing to the pod."},
-	{"runtime_history", "runtime", "/pod/{namespace}/{name}/history", nil,
-		"One pod's CPU and memory over the last seven days, from the cluster's Prometheus."},
-	{"security_overview", "security", "/{$}", map[string]string{"namespace": "ns"},
-		"The Security Center's posture of a cluster: vulnerabilities, configuration findings and policies, by workload."},
-	{"security_workload", "security", "/workload/{namespace}/{kind}/{name}", nil,
-		"One workload's vulnerabilities, configuration findings and exposed-secret findings. Never the secret itself."},
-	{"security_sbom", "security", "/workload/{namespace}/{kind}/{name}/sbom", nil,
-		"One workload's software bill of materials."},
-	{"security_policies", "security", "/policies", map[string]string{"namespace": "ns"},
-		"The policy engines' policies and their results."},
-	{"security_cluster_findings", "security", "/cluster", nil,
-		"The Security Center's cluster-wide findings."},
-	{"security_rbac_findings", "security", "/rbac", nil,
-		"The Security Center's RBAC findings."},
-	{"security_compliance", "security", "/compliance", nil,
-		"The compliance reports of a cluster."},
+	{Tool: "argocd_application", Extension: "argocd", Pattern: "/applications/{namespace}/{name}",
+		Description: "One Argo CD application: its sources, sync and health, its resources and events, through KubeTower's Delivery Center."},
+	{Tool: "flux_resources", Extension: "argocd", Pattern: "/flux",
+		Description: "The Flux Kustomizations and HelmReleases of a cluster, ready or not, with their revision."},
+	{Tool: "delivery_report", Extension: "argocd", Pattern: "/report",
+		Description: "The Delivery Center's report of a cluster: Argo CD applications, application sets, projects and the install's state."},
+	{Tool: "certmanager_overview", Extension: "certmanager", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "cert-manager's certificates and issuers on a cluster, with their problems."},
+	{Tool: "cnpg_clusters", Extension: "cnpg", Pattern: "/{$}",
+		Description: "The CloudNativePG clusters of a cluster, with their state."},
+	{Tool: "cnpg_cluster", Extension: "cnpg", Pattern: "/clusters/{namespace}/{name}",
+		Description: "One CloudNativePG cluster: its instances, backups, poolers and events."},
+	{Tool: "kubeadjust_overview", Extension: "kubeadjust", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "KubeAdjust's right-sizing table: each workload's requests and limits against what it uses."},
+	{Tool: "kubeadjust_node", Extension: "kubeadjust", Pattern: "/node/{name}",
+		Description: "KubeAdjust's view of one node: what is requested on it and what is used."},
+	{Tool: "kubeadjust_workload", Extension: "kubeadjust", Pattern: "/workload/{kind}/{namespace}/{name}",
+		Description: "KubeAdjust's suggestion for one workload's requests and limits."},
+	{Tool: "netinspect_overview", Extension: "netinspect", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "The Network Inspector's model of a cluster's NetworkPolicies: which pods are isolated, and by what."},
+	{Tool: "netinspect_verdict", Extension: "netinspect", Pattern: "/verdict",
+		Query:       map[string]string{"from": "from", "to": "to", "port": "port", "protocol": "protocol"},
+		Required:    []string{"from", "to", "port"},
+		Description: "Whether the cluster's NetworkPolicies let one endpoint reach another on a port, and which policies decide."},
+	{Tool: "netinspect_pod", Extension: "netinspect", Pattern: "/pods/{namespace}/{name}",
+		Description: "The Network Inspector's view of one pod: the policies that select it, what it may reach and what may reach it."},
+	{Tool: "pending_pods", Extension: "pending", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "Pod Debugging: the pods that are not running, and why."},
+	{Tool: "pending_pod", Extension: "pending", Pattern: "/pod/{namespace}/{name}",
+		Description: "Pod Debugging: why one pod is not running, with its fit on each node and its events."},
+	{Tool: "pending_workload", Extension: "pending", Pattern: "/workload/{kind}/{namespace}/{name}",
+		Description: "Pod Debugging: the pods of one workload that are not running, and why."},
+	{Tool: "redis_overview", Extension: "redis", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "The Redis and Valkey deployments KubeTower finds on a cluster, with their members. Never a key or a value."},
+	{Tool: "redis_service", Extension: "redis", Pattern: "/services/{namespace}/{name}",
+		Description: "One Redis or Valkey Service: its deployment and members. Never a key or a value."},
+	{Tool: "runtime_overview", Extension: "runtime", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "The Runtime Inspector's pods: each container's runtime, memory and heap estimate. Adds nothing to a pod."},
+	{Tool: "runtime_pod", Extension: "runtime", Pattern: "/pod/{namespace}/{name}",
+		Description: "The Runtime Inspector's view of one pod's containers and runtimes. Adds nothing to the pod."},
+	{Tool: "runtime_history", Extension: "runtime", Pattern: "/pod/{namespace}/{name}/history",
+		Description: "One pod's CPU and memory over the last seven days, from the cluster's Prometheus."},
+	{Tool: "security_overview", Extension: "security", Pattern: "/{$}", Query: map[string]string{"namespace": "ns"},
+		Description: "The Security Center's posture of a cluster: vulnerabilities, configuration findings and policies, by workload."},
+	{Tool: "security_workload", Extension: "security", Pattern: "/workload/{namespace}/{kind}/{name}",
+		Description: "One workload's vulnerabilities, configuration findings and exposed-secret findings. Never the secret itself."},
+	{Tool: "security_sbom", Extension: "security", Pattern: "/workload/{namespace}/{kind}/{name}/sbom",
+		Description: "One workload's software bill of materials."},
+	{Tool: "security_policies", Extension: "security", Pattern: "/policies", Query: map[string]string{"namespace": "ns"},
+		Description: "The policy engines' policies and their results."},
+	{Tool: "security_policy", Extension: "security", Pattern: "/policies/{engine}/{name}",
+		Description: "One policy: its mode, category and severity, and its results on each object. Never the policy's own content."},
+	{Tool: "security_cluster_findings", Extension: "security", Pattern: "/cluster",
+		Description: "The Security Center's cluster-wide findings."},
+	{Tool: "security_rbac_findings", Extension: "security", Pattern: "/rbac",
+		Description: "The Security Center's RBAC findings."},
+	{Tool: "security_compliance", Extension: "security", Pattern: "/compliance",
+		Description: "The compliance reports of a cluster."},
 }
+
+// Views that use a credential inside the console (mcpgate.CredentialRoutes):
+// the token or password reaches its backend and is never handed back.
+var credentialViews = []ExtraView{
+	{Tool: "argocd_resource", Extension: "argocd", Pattern: "/resource",
+		Query:       map[string]string{"kind": "kind", "namespace": "namespace", "name": "name"},
+		Required:    []string{"kind", "namespace", "name"},
+		Text:        map[string]string{"kind": "The kind as KubeTower names it: plural and lower case, such as deployments."},
+		Description: "One object as Argo CD sees it: the application that tracks it, its drift from what was applied, and Argo CD's own diff. A Secret's values are never shown."},
+	{Tool: "cnpg_stats", Extension: "cnpg", Pattern: "/clusters/{namespace}/{name}/stats", Query: map[string]string{"database": "db"},
+		Description: "A CloudNativePG cluster's Postgres version, connections, database sizes and replicas, read from Postgres."},
+	{Tool: "cnpg_tables", Extension: "cnpg", Pattern: "/clusters/{namespace}/{name}/tables", Query: map[string]string{"database": "db"},
+		Description: "A CloudNativePG cluster's databases, schemas and tables, with their sizes. Never a row."},
+	{Tool: "cnpg_sql_available", Extension: "cnpg", Pattern: "/clusters/{namespace}/{name}/statement", Query: map[string]string{"database": "db"},
+		Description: "Whether run_sql can run a statement on a CloudNativePG cluster's database, and why not."},
+	{Tool: "kubecron_cronjobs", Extension: "kubecron", Pattern: "/{$}",
+		Description: "KubeCron's CronJobs of a cluster, each with its verdict and recent runs, from the KubeCron collector."},
+	{Tool: "kubecron_cronjob", Extension: "kubecron", Pattern: "/cronjobs/{namespace}/{name}",
+		Query:       map[string]string{"before": "before", "day": "day"},
+		Description: "One CronJob's history and runs, from the KubeCron collector."},
+	{Tool: "kubecron_run", Extension: "kubecron", Pattern: "/runs/{id}", Drop: []string{"log"},
+		Description: "One CronJob run: its outcome, timing and resource samples. Its log is read with read_logs while the pod exists."},
+	{Tool: "kubecron_job", Extension: "kubecron", Pattern: "/jobs/{namespace}/{name}",
+		Description: "The CronJob and runs behind one Job."},
+	{Tool: "kubecron_pod", Extension: "kubecron", Pattern: "/pods/{namespace}/{name}",
+		Description: "The CronJob and runs behind one pod."},
+	{Tool: "kubecron_daily", Extension: "kubecron", Pattern: "/daily",
+		Description: "KubeCron's calendar of a cluster: runs and failures per day."},
+	{Tool: "kubecron_day", Extension: "kubecron", Pattern: "/days/{day}", Query: map[string]string{"namespace": "namespace"},
+		Description: "The CronJob runs of one day."},
+	{Tool: "kubecron_status", Extension: "kubecron", Pattern: "/status",
+		Description: "Whether KubeTower reaches the KubeCron collector, and what it says of itself."},
+}
+
+func init() { ExtraViews = append(ExtraViews, credentialViews...) }
 
 // wildcards are a pattern's `{name}` segments, in order.
 func wildcards(pattern string) []string {
@@ -126,16 +176,25 @@ func wildcards(pattern string) []string {
 // required; its query's arguments, optional.
 func (v ExtraView) inputSchema() *jsonschema.Schema {
 	s := &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{},
-		Required: append([]string{"cluster"}, wildcards(v.Pattern)...)}
+		Required: append(append([]string{"cluster"}, wildcards(v.Pattern)...), v.Required...)}
+	text := func(name string) string {
+		if t, ok := v.Text[name]; ok {
+			return t
+		}
+		return argumentText[name]
+	}
 	for _, name := range s.Required {
-		s.Properties[name] = &jsonschema.Schema{Type: "string", Description: argumentText[name]}
+		s.Properties[name] = &jsonschema.Schema{Type: "string", Description: text(name)}
 	}
 	for name := range v.Query {
-		text := argumentText[name]
-		if name == "namespace" {
-			text = "Only this namespace; every namespace the person may list when empty."
+		if _, required := s.Properties[name]; required {
+			continue
 		}
-		s.Properties[name] = &jsonschema.Schema{Type: "string", Description: text}
+		t := text(name)
+		if name == "namespace" {
+			t = "Only this namespace; every namespace the person may list when empty."
+		}
+		s.Properties[name] = &jsonschema.Schema{Type: "string", Description: t}
 	}
 	return s
 }
@@ -197,7 +256,11 @@ func (t tools) extraView(v ExtraView) mcp.ToolHandlerFor[map[string]any, ExtraOu
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			if value := arg(name); value != "" {
+			value := arg(name)
+			if value == "" && slices.Contains(v.Required, name) {
+				return nil, ExtraOut{}, fmt.Errorf("%s is required", name)
+			}
+			if value != "" {
 				query.Set(v.Query[name], value)
 			}
 		}
@@ -212,6 +275,11 @@ func (t tools) extraView(v ExtraView) mcp.ToolHandlerFor[map[string]any, ExtraOu
 		var data any
 		if err := json.Unmarshal(body, &data); err != nil {
 			return nil, ExtraOut{}, errors.New("the extra's answer could not be read")
+		}
+		if object, ok := data.(map[string]any); ok {
+			for _, member := range v.Drop {
+				delete(object, member)
+			}
 		}
 		return nil, ExtraOut{Cluster: cluster, Extension: v.Extension, Data: withoutCredentials(data),
 			URL: extraURL(t.console.Base(), cluster, v.Extension)}, nil

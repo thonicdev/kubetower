@@ -39,21 +39,24 @@ dialog draws it first, as a New extra line.
   on this machine. It reads through the KubeTower already running here, with
   that console's access: list clusters, list resources of a kind, one
   resource's detail, events, the read views of the extras switched on (Argo
-  CD and Flux, cert-manager, CloudNativePG, KubeAdjust, Network Inspector, Pod
-  Debugging, Redis, Runtime Inspector, Security Center), a container's newest log
-  lines (at most 500 lines and 64 KiB a read, 30 reads a minute, never
-  followed, saying when older lines were cut), and one read-only SQL statement
+  CD and Flux, cert-manager, CloudNativePG, KubeAdjust, KubeCron, Network
+  Inspector, Pod Debugging, Redis, Runtime Inspector, Security Center), a
+  container's newest log lines (at most 500 lines and 64 KiB a read, 30
+  reads a minute, never followed, saying when older lines were cut), and one
+  read-only SQL statement
   on a CloudNativePG cluster through the console's own statement route. Every
   answer about an object links to its page in the console. A Secret is
   returned with its key names and no value, and an address never with its
   user or password. An extra switched off offers no tool; one that cannot run
-  on a cluster says why there. Nothing an extra does that writes, opens a
-  tunnel or runs a command is offered. Off until turned on in Settings ›
-  General, desktop only; every read is recorded in the console's log, and a
-  write, a terminal or a revealed value is refused. One exception: to run a
-  statement, the CloudNativePG route reads the database's credential Secret
-  for you, reviewed and recorded as a reveal; the value goes to Postgres
-  only and is never returned to the assistant or written anywhere.
+  on a cluster says why there. Nothing an extra does that writes or runs a
+  command in a container is offered, and a KubeCron run's stored log is left
+  out. Off until turned on in Settings › General, desktop only; every read is
+  recorded in the console's log, and a write, a terminal or a revealed value
+  is refused. A few reads reach a backend with a credential: SQL and
+  database statistics on CloudNativePG, Argo CD's diff of one object, and
+  KubeCron's collector. There the console reads the token or password for
+  you, reviewed and recorded as a reveal; it goes to that backend only and
+  is never returned to the assistant or written anywhere.
 
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors

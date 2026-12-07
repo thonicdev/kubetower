@@ -980,7 +980,8 @@ func TestEveryExtraViewReadsItsRouteAndHandsBackNoCredential(t *testing.T) {
 	f := newFakeConsole(t)
 	cs := session(t, f.console())
 	args := map[string]any{"cluster": "prod", "namespace": "shop", "name": "api", "kind": "Deployment",
-		"from": "shop/api-1", "to": "svc:shop/db", "port": "5432", "protocol": "TCP"}
+		"from": "shop/api-1", "to": "svc:shop/db", "port": "5432", "protocol": "TCP", "database": "orders",
+		"id": "run-7", "day": "2026-12-07", "before": "run-6", "engine": "kyverno"}
 	for i, v := range ExtraViews {
 		text, failed := call(t, cs, v.Tool, args)
 		if failed {
@@ -992,7 +993,7 @@ func TestEveryExtraViewReadsItsRouteAndHandsBackNoCredential(t *testing.T) {
 		}
 		req, _ := f.last(t)
 		want := "/x/prod/" + v.Extension + strings.NewReplacer("{$}", "", "{namespace}", "shop", "{name}", "api",
-			"{kind}", "Deployment").Replace(v.Pattern)
+			"{kind}", "Deployment", "{id}", "run-7", "{day}", "2026-12-07", "{engine}", "kyverno").Replace(v.Pattern)
 		if req.URL.Path != want {
 			t.Errorf("%s asked for %s; want %s", v.Tool, req.URL.Path, want)
 		}
@@ -1061,5 +1062,32 @@ func TestAnExtraViewTooLargeIsNotHandedBackCut(t *testing.T) {
 	text, failed := call(t, cs, "security_overview", map[string]any{"cluster": "prod"})
 	if !failed || !strings.Contains(text, "narrow it") || len(text) > 200 {
 		t.Fatalf("a view too large answered %v %d bytes: %.200s", failed, len(text), text)
+	}
+}
+
+// A KubeCron run's stored log never reaches the assistant: read_logs is the
+// bounded way to a log. The rest of the run is handed back.
+func TestAKubeCronRunIsHandedBackWithoutItsLog(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	routes["/x/prod/kubecron/runs/run-7"] = `{"run":{"id":"run-7","outcome":"failed"},"namespace":"shop","cronJob":"nightly",` +
+		`"log":{"lines":["password=` + theValue + `"]},"logNote":"read from the collector"}`
+	t.Cleanup(func() { delete(routes, "/x/prod/kubecron/runs/run-7") })
+	text := mustCall(t, cs, "kubecron_run", map[string]any{"cluster": "prod", "id": "run-7"})
+	out := decode[ExtraOut](t, text)
+	data, _ := out.Data.(map[string]any)
+	if strings.Contains(text, theValue) || data["log"] != nil || data["cronJob"] != "nightly" || data["run"] == nil {
+		t.Fatalf("kubecron_run answered %s", text)
+	}
+}
+
+// A view's required query argument missing is said before anything is asked.
+func TestAnExtraViewWithoutItsRequiredQueryAsksNothing(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	text, failed := call(t, cs, "argocd_resource", map[string]any{"cluster": "prod", "kind": "deployments",
+		"namespace": "shop", "name": "  "})
+	if !failed || !strings.Contains(text, "name is required") || f.reads.Load() != 0 {
+		t.Fatalf("argocd_resource without its name answered %v %q after %d reads", failed, text, f.reads.Load())
 	}
 }
