@@ -271,3 +271,84 @@ describe('the kubeconfig list', () => {
     expect(document.querySelector('[data-kubeconfig]')).toBeNull();
   });
 });
+
+describe('a long kubeconfig list', () => {
+  const many = (n: number) => ({
+    state: 'ok',
+    items: Array.from({ length: n }, (_, i) => ({
+      name: `ctx-${String(i)}`,
+      file: i === 7 ? '/home/u/.kube/paris/lab.yaml' : `/home/u/.kube/f${String(i)}.yaml`,
+      cluster: i === 4 ? 'kind-lyon' : `c${String(i)}`,
+      server: `s${String(i)}.example:6443`,
+    })),
+  });
+  const box = (): HTMLElement => {
+    const found = list().querySelector<HTMLElement>('[data-kubeconfig-list]');
+    if (found === null) throw new Error('no scrolling frame');
+    return found;
+  };
+  const field = (): HTMLInputElement | null => list().querySelector<HTMLInputElement>('input[type="search"]');
+  const names = (): string[] => [...list().querySelectorAll('tbody tr')].map((r) => r.getAttribute('data-context') ?? '');
+  /** jsdom lays nothing out: give the frame a size and a scroll offset, as a browser would. */
+  const scrolled = (top: number): void => {
+    const frame = box();
+    Object.defineProperty(frame, 'clientHeight', { configurable: true, value: 240 });
+    Object.defineProperty(frame, 'scrollHeight', { configurable: true, value: 462 });
+    Object.defineProperty(frame, 'scrollTop', { configurable: true, value: top });
+    fireEvent.scroll(frame);
+  };
+
+  it('draws no search field at five entries or fewer', async () => {
+    serve('desktop', { contexts: many(5), clusters: [] });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(names()).toHaveLength(5);
+    });
+    expect(field()).toBeNull();
+    expect(list().querySelector('[data-kubeconfig-more]')).toBeNull();
+  });
+
+  it('filters by context, cluster or file past five entries, and brings every row back when cleared', async () => {
+    serve('desktop', { contexts: many(12), clusters: [] });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(names()).toHaveLength(12);
+    });
+    const input = field();
+    if (input === null) throw new Error('no search field');
+
+    fireEvent.change(input, { target: { value: 'CTX-11' } });
+    expect(names()).toEqual(['ctx-11']);
+    fireEvent.change(input, { target: { value: 'lyon' } });
+    expect(names()).toEqual(['ctx-4']);
+    fireEvent.change(input, { target: { value: 'paris/' } });
+    expect(names()).toEqual(['ctx-7']);
+
+    fireEvent.change(input, { target: { value: 'nothing-like-it' } });
+    expect(names()).toEqual([]);
+    expect(list().querySelector('[data-kubeconfig-none]')).not.toBeNull();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(names()).toHaveLength(12);
+    expect(list().querySelector('[data-kubeconfig-none]')).toBeNull();
+  });
+
+  it('scrolls inside its frame, with a fade while rows remain below', async () => {
+    serve('desktop', { contexts: many(12), clusters: [] });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(names()).toHaveLength(12);
+    });
+    expect(box().className).toContain('overflow-auto');
+    expect(box().className).toMatch(/\bmax-h-/);
+
+    scrolled(0);
+    await waitFor(() => {
+      expect(list().querySelector('[data-kubeconfig-more]')).not.toBeNull();
+    });
+    scrolled(222);
+    await waitFor(() => {
+      expect(list().querySelector('[data-kubeconfig-more]')).toBeNull();
+    });
+  });
+});

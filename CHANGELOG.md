@@ -85,6 +85,11 @@ dialog draws it first, as a New extra line.
 
 ### Changed
 
+- **Settings keeps a long kubeconfig list short.** The list is about five
+  rows tall and scrolls inside its frame under a header that stays, with a
+  fade while rows remain below; past five entries a field above it filters
+  by context, cluster or file.
+
 - **One switch per extra, for every cluster.** Settings › Extra turns an extra
   on or off for every cluster at once, and a cluster added later sees it as it
   is. An extra that cannot run on the picked cluster - what it reads is not
