@@ -127,6 +127,12 @@ dialog draws it first, as a New extra line.
   column…**, below a separator, drawn only where the kind's columns are
   arranged; it forgets their widths, order and hidden columns (#356).
 
+- **What's new covers every release since the last one seen, and Settings ›
+  Infos opens the whole history.** After an upgrade over more than two
+  releases, each shows three highlights instead of five, newest at the top;
+  What's new from Settings › Infos lists every release, each under its
+  version.
+
 ### Fixed
 
 - **⌥+← and ⌥+→ move by word in the terminal on a Mac.** They printed `;3D`
