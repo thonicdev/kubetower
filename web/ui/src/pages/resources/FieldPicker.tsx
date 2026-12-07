@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import type { FieldNode, PrinterColumn } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import {
@@ -90,33 +90,7 @@ export function FieldPicker({
   const heading2 = 'text-2xs font-semibold tracking-wide text-muted uppercase';
 
   return (
-    <Dialog
-      title={`Add column · ${label}`}
-      onClose={onClose}
-      layer={KeyLayer.Dialog}
-      size="wide"
-      actions={
-        <>
-          <button type="button" className={btnSecondary} onClick={onClose}>
-            Done
-          </button>
-          <button
-            type="button"
-            data-add-field=""
-            className={btnPrimary}
-            disabled={chosen === undefined || taken(fieldKey({ render, path: chosen.path }))}
-            onClick={() => {
-              if (chosen === undefined) return;
-              const title = heading.trim() === '' ? defaultHeading(chosen.path) : heading.trim();
-              add({ render, path: chosen.path }, title);
-              setChosen(undefined);
-            }}
-          >
-            Add column
-          </button>
-        </>
-      }
-    >
+    <Dialog title={`Add column · ${label}`} onClose={onClose} layer={KeyLayer.Dialog} size="wide">
       <div data-field-picker="" className="flex flex-col gap-3">
         <input
           type="search"
@@ -275,6 +249,25 @@ export function FieldPicker({
           </aside>
         </div>
 
+        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
+          <button type="button" className={btnSecondary} onClick={onClose}>
+            Done
+          </button>
+          <button
+            type="button"
+            data-add-field=""
+            className={btnPrimary}
+            disabled={chosen === undefined || taken(fieldKey({ render, path: chosen.path }))}
+            onClick={() => {
+              if (chosen === undefined) return;
+              const title = heading.trim() === '' ? defaultHeading(chosen.path) : heading.trim();
+              add({ render, path: chosen.path }, title);
+              setChosen(undefined);
+            }}
+          >
+            Add column
+          </button>
+        </div>
       </div>
     </Dialog>
   );

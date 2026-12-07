@@ -8,7 +8,7 @@ import {
   setExtensionText,
   type ExtensionInfo,
 } from '../../api';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
@@ -292,7 +292,7 @@ export function ExtraSettingsModal({
           </p>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${dialogFoot}`}>
           {item.enabled && own !== undefined && own.nav.menu !== false ? (
             <Link
               to={`/c/${encodeURIComponent(cluster)}/${own.nav.path}`}

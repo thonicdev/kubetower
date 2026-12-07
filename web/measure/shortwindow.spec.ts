@@ -2,9 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { show } from './layoutkit';
 
 /**
- * Edit dialogs on a short window (#441): a 13-inch laptop's browser, a phone.
- * The box stays inside the window, and its title and buttons stay in view
- * without scrolling; what does not fit scrolls inside the body.
+ * Edit dialogs on a short window (#441): a 13-inch laptop's browser, a phone,
+ * and one far shorter than the dialog. The box stays inside the window, and its
+ * title and buttons stay in view without scrolling; what does not fit scrolls
+ * inside the body, under the buttons.
  */
 
 const SHORT = [
@@ -66,5 +67,45 @@ for (const viewport of SHORT) {
       await page.keyboard.press('Escape');
       await page.waitForSelector('[role="dialog"]', { state: 'detached' });
     }
+  });
+}
+
+// Far shorter than either dialog, so the body scrolls and only the sticky foot
+// keeps the buttons in view.
+test('Add column keeps its buttons in view at 1280x300', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await show(page, 'columns-deployments');
+  await page.waitForSelector('text=ledger-api');
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await page.locator('[data-add-column]').click();
+  await page.waitForSelector('[data-field-picker] [role=tree]');
+  await inView(page, '1280x300, Add column', ['Done', 'Add column']);
+});
+
+test('Create keeps its buttons in view at 1280x180', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 180 });
+  await show(page, 'console-pods-create');
+  await page.getByRole('button', { name: 'Create a Pod' }).click();
+  await page.waitForSelector('[role="dialog"]');
+  await inView(page, '1280x180, Create', ['Cancel', 'Continue']);
+});
+
+// Several releases on a short window: the versions scroll between the title and
+// the foot, with a fade while more is below.
+for (const viewport of [{ width: 1280, height: 300 }, { width: 390, height: 400 }]) {
+  const where = `${String(viewport.width)}x${String(viewport.height)}`;
+  test(`What's new keeps Close in view and shows more below at ${where}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    // The console draws no What's new under automation; the scene asks for it as a person would see it.
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
+    await page.goto('/?scene=console-whats-new-news');
+    await page.waitForSelector('[data-whats-new="news"]');
+    await inView(page, `${where}, What's new`, ['Close']);
+    await expect(page.locator('[data-whats-new-more]'), `${where}: no fade while more is below`).toHaveCount(1);
+    await page.locator('[data-dialog-body]').evaluate((body) => {
+      body.scrollTop = body.scrollHeight;
+    });
+    await expect(page.locator('[data-whats-new-more]'), `${where}: a fade at the end`).toHaveCount(0);
+    await inView(page, `${where}, What's new at the end`, ['Close']);
   });
 }

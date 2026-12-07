@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { useCreateTemplate, type CreateAffordance } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { focusRing, focusRingTight } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import { ManifestEditor } from '../object/ManifestEditor';
@@ -277,7 +277,7 @@ function NamespaceStep({
             />
           )}
         </label>
-        <div className="flex justify-end gap-2">
+        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
           <button type="button" className={btnSecondary} onClick={onClose}>
             Cancel
           </button>

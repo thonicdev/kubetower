@@ -108,10 +108,6 @@ export interface DialogProps {
    *  button is read. No bar down the left edge, on every danger dialog alike.
    *  */
   tone?: 'default' | 'danger';
-  /** The dialog's buttons, drawn under its body and outside its scroll: on a
-   *  window too short for the whole dialog the body scrolls, and the title and
-   *  these stay in view. */
-  actions?: ReactNode;
 }
 
 export function Dialog({
@@ -124,7 +120,6 @@ export function Dialog({
   takesEscape = true,
   size = 'default',
   tone = 'default',
-  actions,
 }: DialogProps): ReactNode {
   const titleId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -168,20 +163,21 @@ export function Dialog({
 
         <div
           data-dialog-body=""
-          className={`min-h-0 flex-1 overflow-auto px-4 pt-3 ${actions === undefined ? 'pb-4' : 'pb-1'}`}
+          className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4"
         >
           {children}
         </div>
-
-        {actions === undefined ? null : (
-          <div data-dialog-actions="" className="flex shrink-0 items-center justify-end gap-2 px-4 pt-3 pb-4">
-            {actions}
-          </div>
-        )}
       </div>
     </div>
   );
 }
+
+/** A dialog's row of buttons where it sits inside the body - in the form it
+ *  submits, say: it stays at the bottom of the body's scroll, over what scrolls
+ *  under it, so the buttons are in view on a window too short for the whole
+ *  dialog. The row is the last thing in its scroll. */
+export const dialogFoot =
+  'sticky -bottom-4 z-10 -mb-4 bg-panel pt-3 pb-4 shadow-[-1rem_0_0_var(--color-panel),1rem_0_0_var(--color-panel)]'; // style-allow: the body's 1rem side padding, painted beside the row so nothing shows through, without widening what scrolls
 
 /** Full class strings, looked up - never built by interpolation, because
  *  Tailwind finds utilities by scanning source text. */
