@@ -38,12 +38,17 @@ dialog draws it first, as a New extra line.
   MCP server on standard input and output, for an assistant you run yourself
   on this machine. It reads through the KubeTower already running here, with
   that console's access: list clusters, list resources of a kind, one
-  resource's detail, events, Argo CD applications, a container's newest log
+  resource's detail, events, the read views of the extras switched on (Argo
+  CD and Flux, cert-manager, CloudNativePG, KubeAdjust, Network Inspector, Pod
+  Debugging, Redis, Runtime Inspector, Security Center), a container's newest log
   lines (at most 500 lines and 64 KiB a read, 30 reads a minute, never
   followed, saying when older lines were cut), and one read-only SQL statement
   on a CloudNativePG cluster through the console's own statement route. Every
   answer about an object links to its page in the console. A Secret is
-  returned with its key names and no value. Off until turned on in Settings ›
+  returned with its key names and no value, and an address never with its
+  user or password. An extra switched off offers no tool; one that cannot run
+  on a cluster says why there. Nothing an extra does that writes, opens a
+  tunnel or runs a command is offered. Off until turned on in Settings ›
   General, desktop only; every read is recorded in the console's log, and a
   write, a terminal or a revealed value is refused. One exception: to run a
   statement, the CloudNativePG route reads the database's credential Secret

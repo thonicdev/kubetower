@@ -15,8 +15,11 @@
 //     (shells, pod execs, debug containers, port-forwards, log sockets), and
 //     every socket channel's address with or without the upgrade, is refused
 //     403 `mcp_read_only`; so is every route that reveals a masked value, and
-//     every address outside `/api/` but the extension reads the tools use (an
-//     extension's GET can open a tunnel or run a command). The one POST let
+//     every address outside `/api/` but the extensions' read views
+//     (ExtensionReads): GET routes that list through the person's own access
+//     and open nothing. An extension's other GETs can open a tunnel, run a
+//     command or read a credential, and are refused, as is any address whose
+//     segments step up or aside (`..`, `.`, an escaped slash). The one POST let
 //     through is CloudNativePG's statement route (SQLRoute), which runs one
 //     read-only statement and refuses any other itself. Its record names the
 //     database the body asks for (Target), never the statement.
@@ -64,11 +67,40 @@ const ToolHeader = "X-KubeTower-MCP-Tool"
 // toolName is the shape of a tool's name: what `kubetower mcp` registers.
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-// ExtensionReads are the extensions' routes an MCP session may read, by
-// extension key and the path under it: the Delivery Center's list of Argo CD
-// applications, their sync and health. Every other extension address is
-// refused, the Delivery Center's others included.
-var ExtensionReads = map[string]string{"argocd": "/"}
+// ExtensionReads are the extensions' routes an MCP session may read: by
+// extension key, patterns of that extension's own GET routes, spelt as it
+// declares them (extension.Route.Pattern). Each reads the cluster through the
+// person's own lists and metrics and opens nothing: no tunnel, no command, no
+// Secret, no call outside the console. Every other extension address is
+// refused, the same extensions' others included; cmd/kubetower's test holds
+// each pattern to a GET route its extension declares, and every GET route of
+// every extension to this list or to the reason it is not on it.
+var ExtensionReads = map[string][]string{
+	"argocd":      {"/{$}", "/applications/{namespace}/{name}", "/flux", "/report"},
+	"certmanager": {"/{$}"},
+	"cnpg":        {"/{$}", "/clusters/{namespace}/{name}"},
+	"kubeadjust":  {"/{$}", "/node/{name}", "/workload/{kind}/{namespace}/{name}"},
+	"netinspect":  {"/{$}", "/verdict", "/pods/{namespace}/{name}"},
+	"pending":     {"/{$}", "/pod/{namespace}/{name}", "/workload/{kind}/{namespace}/{name}"},
+	"redis":       {"/{$}", "/services/{namespace}/{name}"},
+	"runtime":     {"/{$}", "/pod/{namespace}/{name}", "/pod/{namespace}/{name}/history"},
+	"security": {"/{$}", "/workload/{namespace}/{kind}/{name}", "/workload/{namespace}/{kind}/{name}/sbom",
+		"/policies", "/cluster", "/rbac", "/compliance"},
+}
+
+// extensionReads matches an address under an extension to ExtensionReads, as
+// the console's own router would: one router per extension key.
+var extensionReads = func() map[string]*http.ServeMux {
+	out := map[string]*http.ServeMux{}
+	for key, patterns := range ExtensionReads {
+		mux := http.NewServeMux()
+		for _, pattern := range patterns {
+			mux.HandleFunc(http.MethodGet+" "+pattern, func(http.ResponseWriter, *http.Request) {})
+		}
+		out[key] = mux
+	}
+	return out
+}()
 
 // SQLExtension is the extension whose statement route an MCP session may
 // post to: `/x/{cluster}/cnpg/clusters/{namespace}/{name}/statement`.
@@ -321,8 +353,20 @@ func readable(r *http.Request) bool {
 	if len(parts) < 4 || parts[0] != "x" {
 		return false
 	}
-	path, ok := ExtensionReads[parts[2]]
-	return ok && "/"+strings.Join(parts[3:], "/") == path
+	mux, ok := extensionReads[parts[2]]
+	if !ok {
+		return false
+	}
+	// A segment that is a step up or aside, or that held an escaped slash,
+	// would be matched here as one thing and routed by the console as another.
+	rest := parts[3:]
+	for i, part := range rest {
+		if part == "." || part == ".." || strings.Contains(part, "/") || (part == "" && i != len(rest)-1) {
+			return false
+		}
+	}
+	_, pattern := mux.Handler(&http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/" + strings.Join(rest, "/")}})
+	return pattern != ""
 }
 
 // recordOf is the record of one request: the act, the verb, the tool, and as
