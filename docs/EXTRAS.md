@@ -206,7 +206,7 @@ count it (`1 ephemeral`).
 
 | | |
 |---|---|
-| Image | Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE`; only a digest (`@sha256:`) is taken |
+| Image | `ghcr.io/thonicdev/kubetower-tools`, pinned by digest in each release; Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE` replaces it, and only a digest (`@sha256:`) is taken |
 | On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
 | Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
 | User | the target container's user and group; every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |

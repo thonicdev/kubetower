@@ -7,11 +7,9 @@ import (
 	"github.com/thonicdev/kubetower/extension"
 )
 
-// The pinned image is the published repository's, by digest, or nothing yet.
+// The pinned image is the published repository's, by digest: a build with no
+// default leaves every cluster without a tool container.
 func TestTheToolsImageIsPinnedByDigest(t *testing.T) {
-	if defaultToolsImage == "" {
-		return
-	}
 	if !extension.PinnedImage(defaultToolsImage) || !strings.HasPrefix(defaultToolsImage, toolsRepository+"@sha256:") {
 		t.Errorf("%q is not %s@sha256:<64 hex>", defaultToolsImage, toolsRepository)
 	}

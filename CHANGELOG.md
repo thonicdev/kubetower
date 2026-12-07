@@ -21,8 +21,9 @@ dialog draws it first, as a New extra line.
   each file checked against a sha256, run as 65532, with the licences and
   busybox's corresponding source in `/licenses`, and nothing else. A workflow builds, runs and
   scans both platforms on each change, and, by hand, pushes by digest, signs
-  with cosign and attests the provenance. The console pins it by digest once
-  it is published.
+  with cosign and attests the provenance. The console runs it by default,
+  pinned by digest (`ghcr.io/thonicdev/kubetower-tools@sha256:34e2c1d9…`);
+  the Tools image setting or `KT_TOOLS_IMAGE` still replaces it.
 - **A pod says how many ephemeral containers it holds.** The Containers
   heading of a pod's Details reads `2 ephemeral` where its spec keeps any, and
   its tooltip lists each one's name, image and state; Kubernetes cannot remove
