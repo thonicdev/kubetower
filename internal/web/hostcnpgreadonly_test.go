@@ -101,6 +101,8 @@ func (s *pgAPIServer) start(t *testing.T) string {
 type pgTunnels struct {
 	mu  sync.Mutex
 	dug int
+	// at is where the tunnel's far end answers; "" is nowhere.
+	at string
 }
 
 type pgTunnel struct{ fakeTunnel }
@@ -111,8 +113,13 @@ func (f *pgTunnels) Open(context.Context, string, string, string, int) (metrics.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dug++
-	// Nothing listens there: an unmarked cluster's page stops at the dial.
-	return &pgTunnel{fakeTunnel{addr: "127.0.0.1:1", done: make(chan struct{})}}, nil
+	// Unless a test says where: nothing listens there, and an unmarked
+	// cluster's page stops at the dial.
+	addr := f.at
+	if addr == "" {
+		addr = "127.0.0.1:1"
+	}
+	return &pgTunnel{fakeTunnel{addr: addr, done: make(chan struct{})}}, nil
 }
 
 func (f *pgTunnels) count() int {

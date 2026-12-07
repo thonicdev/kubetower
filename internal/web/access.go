@@ -575,7 +575,9 @@ func worse(a, b verdict) verdict {
 func (s *Server) mayReveal(ctx context.Context, q api.EnvQuery, scope api.Scope) (where edit.Location, located bool, decision access.Decision, fail *api.Failure) {
 	// A session of `kubetower mcp` never reads a masked value. internal/mcp/mcpgate
 	// refuses the reveal routes before they are reached; this holds if a route
-	// that reveals is added without it.
+	// that reveals is added without it. The one reveal an MCP session's request
+	// may cause is an extension's, never the console's routes: Host.Reveal's
+	// mcpStatement.
 	if mcpSession(ctx) {
 		return edit.Location{}, false, access.Denied, api.Forbidden(errMCPReveal.Error()).Within(scope)
 	}
@@ -606,7 +608,8 @@ func revealVerdict(ctx context.Context, gate *access.Gate, where edit.Location, 
 	return access.Unreviewable, api.Fail(api.StateUnreadable, api.CodeAccessUnreviewable, refused).Within(scope).Retryable()
 }
 
-// errMCPReveal is a reveal asked for by a session of `kubetower mcp`.
+// errMCPReveal is a reveal asked for by a session of `kubetower mcp`, outside
+// the one exception (mcpStatement, hostreveal.go).
 var errMCPReveal = errors.New("kubetower mcp never reads a masked value")
 
 // mcpSession is whether ctx is a request of `kubetower mcp` (identity.Who.MCP).

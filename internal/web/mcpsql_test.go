@@ -18,7 +18,7 @@ import (
 // not a read, or a cluster marked read-only, is that route and the console's
 // extension host, not the tool: nothing is dug and no Secret is read.
 
-func mcpStatement(t *testing.T, mux http.Handler, body string) (*httptest.ResponseRecorder, []byte) {
+func postMCPStatement(t *testing.T, mux http.Handler, body string) (*httptest.ResponseRecorder, []byte) {
 	t.Helper()
 	var records bytes.Buffer
 	gate := mcpgate.New(func() bool { return true }, audit.New(&records), nil)
@@ -35,7 +35,7 @@ func mcpStatement(t *testing.T, mux http.Handler, body string) (*httptest.Respon
 func TestAnMCPSessionsWritingStatementIsRefusedByThePostgresPage(t *testing.T) {
 	for _, statement := range []string{"DELETE FROM orders", "UPDATE orders SET paid = true", "COMMIT", "SET TRANSACTION READ WRITE"} {
 		mux, fake, dig, _, _ := pgPage(t, false)
-		rec, records := mcpStatement(t, mux, `{"database":"shop","statement":"`+statement+`"}`)
+		rec, records := postMCPStatement(t, mux, `{"database":"shop","statement":"`+statement+`"}`)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"not_a_read"`) {
 			t.Errorf("%q answered %d %s; want 400 not_a_read", statement, rec.Code, rec.Body.String())
 		}
@@ -51,7 +51,7 @@ func TestAnMCPSessionsWritingStatementIsRefusedByThePostgresPage(t *testing.T) {
 
 func TestAnMCPSessionsStatementOnAReadOnlyClusterIsRefusedByTheHost(t *testing.T) {
 	mux, fake, dig, _, _ := pgPage(t, true)
-	rec, _ := mcpStatement(t, mux, `{"database":"shop","statement":"SELECT 1"}`)
+	rec, _ := postMCPStatement(t, mux, `{"database":"shop","statement":"SELECT 1"}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"read_only"`) {
 		t.Fatalf("answered %d %s; want 403 read_only", rec.Code, rec.Body.String())
 	}
