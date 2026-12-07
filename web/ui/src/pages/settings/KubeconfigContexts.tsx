@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 
 import {
   queryKeys,
@@ -13,6 +13,8 @@ import {
 } from '../../api';
 import { Pill } from '../../components/Pill';
 import { btnSecondary } from '../../components/buttons';
+import { FilterBox } from '../../components/FilterBox';
+import { useMoreBelow } from '../../components/useMoreBelow';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
 import { announce } from '../../shell/announce';
 import { clusterBadgeClass, isDisconnected, stateSentence, stateWord } from '../../shell/clusterState';
@@ -47,33 +49,77 @@ export function KubeconfigContexts(): ReactNode {
 
   return (
     <section data-kubeconfig="ok" className="rounded-lg border border-line bg-panel p-3 text-sm xl:col-span-2">
-      <h2 className="text-base font-medium">Kubeconfig</h2>
-      <div className="table-scroll mt-2 min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} aria-label="Kubeconfig contexts">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th scope="col" className={headCell()}>Context</th>
-              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>File</th>
-              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Cluster</th>
-              <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Server</th>
-              <th scope="col" className={headCell()}>State</th>
-              <th scope="col" className={headCell()}>
-                <span className="sr-only">Rail</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.items.map((context) => (
-              <Row
-                key={`${context.file}\u0000${context.name}\u0000${context.unreadable === true ? 'x' : ''}`}
-                context={context}
-                cluster={context.shadowed === true ? undefined : byName.get(context.name)}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ContextList items={result.items} byName={byName} />
     </section>
+  );
+}
+
+/** Past this many entries the list has a search field above it. */
+export const SEARCH_FROM = 6;
+
+/** Whether `context` matches `needle`: its name, its cluster or its file, case ignored. */
+export function matches(context: KubeconfigContext, needle: string): boolean {
+  const n = needle.trim().toLowerCase();
+  if (n === '') return true;
+  return [context.name, context.cluster, context.file].some((v) => v !== undefined && v.toLowerCase().includes(n));
+}
+
+/**
+ * The table, about five rows tall: it scrolls inside its frame under a header
+ * that stays, with a fade at the foot while rows remain below.
+ */
+function ContextList({ items, byName }: { items: readonly KubeconfigContext[]; byName: Map<string, Cluster> }): ReactNode {
+  const [needle, setNeedle] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(() => box.current);
+  const searchable = items.length >= SEARCH_FROM;
+  const shown = searchable ? items.filter((c) => matches(c, needle)) : items;
+  return (
+    <>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <h2 className="text-base font-medium">Kubeconfig</h2>
+        {searchable ? (
+          <FilterBox name="kubeconfig" value={needle} onChange={setNeedle} label="Filter contexts" placeholder="Filter" title="Context, cluster or file" />
+        ) : null}
+      </div>
+      <div className="relative mt-2 min-w-0">
+        <div ref={box} data-kubeconfig-list="" className="table-scroll max-h-60 min-w-0 overflow-auto">
+          <table className={`${TABLE} w-full`} aria-label="Kubeconfig contexts">
+            <thead className="sticky top-0 z-10 bg-panel">
+              <tr className={HEAD_ROW}>
+                <th scope="col" className={headCell()}>Context</th>
+                <th scope="col" className={`${headCell()} hidden sm:table-cell`}>File</th>
+                <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Cluster</th>
+                <th scope="col" className={`${headCell()} hidden sm:table-cell`}>Server</th>
+                <th scope="col" className={headCell()}>State</th>
+                <th scope="col" className={headCell()}>
+                  <span className="sr-only">Rail</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((context) => (
+                <Row
+                  key={`${context.file}\u0000${context.name}\u0000${context.unreadable === true ? 'x' : ''}`}
+                  context={context}
+                  cluster={context.shadowed === true ? undefined : byName.get(context.name)}
+                />
+              ))}
+            </tbody>
+          </table>
+          {shown.length === 0 ? (
+            <p data-kubeconfig-none="" className="px-3 py-2 text-muted">
+              No context matches.
+            </p>
+          ) : null}
+        </div>
+        <span
+          aria-hidden="true"
+          data-kubeconfig-more={more ? '' : undefined}
+          className={`pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-panel to-transparent transition-opacity ${more ? 'opacity-100' : 'opacity-0'}`}
+        />
+      </div>
+    </>
   );
 }
 
