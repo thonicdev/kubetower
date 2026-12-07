@@ -21,6 +21,7 @@ import {
   onTerminalKey,
   type Gate,
 } from './terminalClipboard';
+import { optionArrow } from './terminalKeys';
 import type { Tab } from './tabs';
 
 /**
@@ -574,6 +575,8 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             }
             return false;
           }
+          // ⌥+← and ⌥+→ move by word on a Mac, as in Terminal.app.
+          if (optionArrow(term, event)) return false;
           return onTerminalKey(term, event, browserClipboard, setHint);
         });
         live = { term, fit, socket };
