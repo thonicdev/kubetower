@@ -109,6 +109,12 @@ dialog draws it first, as a New extra line.
   (memory, keys, connected clients, replicas) are on the instance page a tile
   opens.
 
+- **What's new covers every release since the last one seen, and Settings ›
+  Infos opens the whole history.** After an upgrade over more than two
+  releases, each shows three highlights instead of five, newest at the top;
+  What's new from Settings › Infos lists every release, each under its
+  version.
+
 ### Fixed
 
 - **⌥+← and ⌥+→ move by word in the terminal on a Mac.** They printed `;3D`

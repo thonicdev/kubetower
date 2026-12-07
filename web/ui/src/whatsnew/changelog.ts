@@ -213,6 +213,16 @@ export function highlightsBetween(releases: readonly Release[], seen: string | u
     .sort((a, b) => compareVersions(b.version, a.version));
 }
 
+/** Past this many releases at once, each shows JUMP_HIGHLIGHTS at most (#446). */
+export const LONG_JUMP = 2;
+export const JUMP_HIGHLIGHTS = 3;
+
+/** The releases an upgrade brings, each cut to JUMP_HIGHLIGHTS when they are more than LONG_JUMP. */
+export function forJump(releases: readonly Release[]): Release[] {
+  if (releases.length <= LONG_JUMP) return [...releases];
+  return releases.map((one) => ({ ...one, highlights: one.highlights.slice(0, JUMP_HIGHLIGHTS) }));
+}
+
 /** This build's changelog. */
 export let RELEASES: readonly Release[] = parseChangelog(changelog);
 
