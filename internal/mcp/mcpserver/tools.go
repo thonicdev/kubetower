@@ -28,6 +28,7 @@ const (
 	ToolArgoApplications = "argocd_applications"
 	ToolReadLogs         = "read_logs"
 	ToolRunSQL           = "run_sql"
+	ToolListExtras       = "list_extras"
 )
 
 // masked stands in for every value of a Secret the tools hand back.
@@ -226,6 +227,10 @@ func NewServer(console *Console, version string) *mcp.Server {
 			mcpgate.MaxLogLines, MaxLogBytes>>10, mcpgate.LogReadsPerMinute)}, t.readLogs)
 	mcp.AddTool(server, &mcp.Tool{Name: ToolRunSQL, Annotations: readOnly,
 		Description: "One read-only SQL statement on a CloudNativePG cluster, run by KubeTower as the database's owner in a read-only transaction. A statement that is not a read is refused."}, t.runSQL)
+	mcp.AddTool(server, &mcp.Tool{Name: ToolListExtras, Annotations: readOnly,
+		Description: "The extras switched on in KubeTower and whether each runs on one cluster: an extra that cannot run there says why, and its tools are refused there."}, t.listExtras)
+	addExtraViews(server, t, readOnly)
+	server.AddReceivingMiddleware(t.offeredTools)
 	return server
 }
 

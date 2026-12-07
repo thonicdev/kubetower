@@ -40,3 +40,22 @@ func TestAnMCPSessionRevealsNothingThroughAnExtension(t *testing.T) {
 		t.Fatalf("an MCP session's reveal through an extension answered %q, %v", value, err)
 	}
 }
+
+// Nor through the console's own identity: a Secret an extension's
+// configuration names, which the console reads for a person at a browser, is
+// not read for an MCP session, and nothing is reviewed, recorded or asked of
+// the cluster.
+func TestAnMCPSessionReadsNoConfiguredSecret(t *testing.T) {
+	sink := &revealSink{}
+	s, fake, reviews := configuredServer(t, consoleOnly, true, sink)
+	req := httptest.NewRequest(http.MethodGet, "/x/prod/"+fixtureKey+"/", nil).WithContext(asMCP())
+	value, err := s.hostFor(fixtureKey).ConfiguredSecret(req, "prod", "shop", "db", "password")
+	if err == nil || value != "" {
+		t.Fatalf("an MCP session's configured read answered %q, %v", value, err)
+	}
+	if len(askedFor(fake, "/secrets/")) != 0 || len(reviews.Asked()) != 0 || len(sink.records(t)) != 0 {
+		t.Fatalf("the Secret was asked for %v, reviewed %d times, recorded %d times",
+			askedFor(fake, "/secrets/"), len(reviews.Asked()), len(sink.records(t)))
+	}
+	noValue(t, "the refusal", err.Error())
+}
