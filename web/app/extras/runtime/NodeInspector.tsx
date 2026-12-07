@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
+import { Dialog, dialogFoot, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
 
 import { NODE_PROFILE_SECONDS, READ_ONLY_TITLE, nodeDownload, nodeQuery, nodeReport, openInspector, type NodeReport } from './data';
 
@@ -181,7 +181,7 @@ function Confirm({ title, risks, go, onGo, onCancel }: { title: string; risks: s
             </Pill>
           ))}
         </div>
-        <div className="flex justify-end gap-2">
+        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
           <button type="button" className={btnSecondary} onClick={onCancel}>
             Cancel
           </button>

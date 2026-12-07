@@ -159,6 +159,15 @@ dialog draws it first, as a New extra line.
   rows**, not as an empty kubeconfig (#357).
 - **Close takes the focus when Remove's disconnect is refused** (#381).
 
+- **Dialogs keep their title and buttons in view on a short window.** A
+  dialog's body scrolls inside it, under a title that stays put, and its row
+  of buttons stays at the bottom of that scroll: Add column's **Add column**
+  and **Done** were below the bottom edge of a phone, and What's new after
+  a jump of several releases kept **Close** below the window. On a Mac, the window opens no larger than the screen,
+  menu bar and Dock taken away, and a size remembered from a larger screen is
+  brought back inside it: a 13-inch MacBook opened it with its bottom under
+  the Dock.
+
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
 ### Added

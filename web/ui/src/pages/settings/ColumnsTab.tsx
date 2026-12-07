@@ -14,7 +14,7 @@ import {
 } from '../../api';
 import { clusterPath } from '../../clusters/clusterPath';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, dialogFoot } from '../../components/Dialog';
 import { KeyLayer } from '../../keyboard/layers';
 
 /**
@@ -278,7 +278,7 @@ function ImportPreview({
           {failed}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className={`flex justify-end gap-2 ${dialogFoot}`}>
         <button type="button" className={btnSecondary} onClick={onClose}>
           Cancel
         </button>

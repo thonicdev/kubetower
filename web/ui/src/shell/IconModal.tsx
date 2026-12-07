@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { btnPrimary, btnSecondary } from '../components/buttons';
-import { Dialog } from '../components/Dialog';
+import { Dialog, dialogFoot } from '../components/Dialog';
 import { focusRing, focusRingTight } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { ClusterIcon } from './ClusterIcon';
@@ -188,7 +188,7 @@ export function IconModal({
             </p>
           )}
           {/* The act first and the way back after it, as in every dialog's foot. */}
-          <div className="mt-auto flex items-center gap-2">
+          <div className={`mt-auto flex items-center gap-2 ${dialogFoot}`}>
             <button
               type="button"
               // Not `disabled`: that would drop the keyboard out of the dialog.

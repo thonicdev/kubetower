@@ -425,6 +425,9 @@ func drawNativeWindow(url string, feed windowSources) bool {
 	// saved frame, and centering afterwards would move it back to the middle.
 	state.window.Send(sel("center"))
 	state.window.Send(sel("setFrameAutosaveName:"), nsString("KubeTowerMainWindow"))
+	// Then inside the screen's usable area (#441): the opening size, or the
+	// frame remembered from a larger screen, can be taller than a 13-inch one.
+	fitOnScreen(state.window)
 	// Dark, explicitly: the console is dark only (theme.css has `color-scheme:
 	// dark` and no light palette), so following the system would put a light
 	// title bar above a #0d1117 page. One line, so that it goes the day the
@@ -972,6 +975,7 @@ func drawToolWindow(id int, target toolWindowTarget) {
 	window.Send(hot.setAppearance, hot.darkAppearance)
 	window.Send(hot.setDelegate, hot.toolDelegate)
 	window.Send(hot.center)
+	fitOnScreen(window)
 
 	w := &macToolWindow{id: id, origin: target.Origin, page: target.Page, webView: webView, window: window}
 	macToolWindows.byWindow[window] = w
@@ -1690,8 +1694,11 @@ var hot struct {
 	systemUptime                                          objc.SEL
 	wkWebViewConfiguration, wkWebsiteDataStore, wkWebView objc.Class
 	nsWindow, nsURLRequest                                objc.Class
-	darkAppearance                                        objc.ID // NSAppearanceNameDarkAqua
-	toolDelegate                                          objc.ID // a KubeTowerToolDelegate, for every tool window
+	// fitOnScreen, for the main window and each tool window (#441).
+	screen, mainScreen, visibleFrame, frame, setFrameDisplay objc.SEL
+	nsScreen                                                 objc.Class
+	darkAppearance                                           objc.ID // NSAppearanceNameDarkAqua
+	toolDelegate                                             objc.ID // a KubeTowerToolDelegate, for every tool window
 }
 
 // warmHotPath fills hot before the window is on screen, so before any callback
@@ -1840,6 +1847,12 @@ func warmHotPath() {
 	hot.wkWebView = objc.GetClass("WKWebView")
 	hot.nsWindow = objc.GetClass("NSWindow")
 	hot.nsURLRequest = objc.GetClass("NSURLRequest")
+	hot.screen = sel("screen")
+	hot.mainScreen = sel("mainScreen")
+	hot.visibleFrame = sel("visibleFrame")
+	hot.frame = sel("frame")
+	hot.setFrameDisplay = sel("setFrame:display:")
+	hot.nsScreen = objc.GetClass("NSScreen")
 	if hot.darkAppearance == 0 {
 		hot.darkAppearance = class("NSAppearance").Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")).Send(sel("retain"))
 	}
@@ -2075,4 +2088,32 @@ func addItem(menu objc.ID, title, action, key string, modifiers uint, target obj
 
 func addSeparator(menu objc.ID) {
 	menu.Send(sel("addItem:"), class("NSMenuItem").Send(sel("separatorItem")))
+}
+
+// fitOnScreen moves and shrinks a window into its screen's visibleFrame
+// (fitWindow). Reading the screen is the only struct AppKit returns here, so
+// a failure is logged and the window kept as it is, never a launch stopped.
+func fitOnScreen(window objc.ID) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[kubetower] the window was not fitted to the screen: %v", r)
+		}
+	}()
+	screen := window.Send(hot.screen)
+	if screen == 0 {
+		screen = objc.ID(hot.nsScreen).Send(hot.mainScreen)
+	}
+	if screen == 0 {
+		return
+	}
+	usable := objc.Send[nsRect](screen, hot.visibleFrame)
+	frame := objc.Send[nsRect](window, hot.frame)
+	was := screenRect{X: frame.Origin.X, Y: frame.Origin.Y, W: frame.Size.Width, H: frame.Size.Height}
+	fit := fitWindow(was, screenRect{X: usable.Origin.X, Y: usable.Origin.Y, W: usable.Size.Width, H: usable.Size.Height})
+	if fit == was {
+		return
+	}
+	window.Send(hot.setFrameDisplay,
+		nsRect{Origin: nsPoint{X: fit.X, Y: fit.Y}, Size: nsSize{Width: fit.W, Height: fit.H}}, true)
+	log.Printf("[kubetower] the window was fitted to the screen: %.0fx%.0f", fit.W, fit.H)
 }
