@@ -4,8 +4,8 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KeyboardStack } from '../../keyboard/KeyboardStack';
-import { KeyLayer } from '../../keyboard/layers';
-import { claimedLayers, resetKeyboardStack } from '../../keyboard/stack';
+import { resetKeyboardStack } from '../../keyboard/stack';
+import type * as KeyLayerHooks from '../../keyboard/useKeyLayer';
 import { createQueryClient } from '../../query/client';
 import { buildRoutes } from '../../router/routes';
 import { ShellProvider } from '../../shell/ShellContext';
@@ -17,6 +17,35 @@ import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
  * control, Escape, one history entry for the whole of Settings, and the page's
  * scroll put back.
  */
+
+/**
+ * Whether Settings holds Escape: its key layer is claimed in an effect that can
+ * run after the Back control is drawn, and the console's own column holds page
+ * layers of its own, so neither the control nor the layers on the stack say it.
+ * `useKeyLayer` is wrapped to count the claims made from SettingsPage's render,
+ * once each is registered.
+ */
+const settingsKeys = vi.hoisted(() => ({ held: 0 }));
+vi.mock('../../keyboard/useKeyLayer', async (importOriginal) => {
+  const real = await importOriginal<typeof KeyLayerHooks>();
+  const { useEffect } = await import('react');
+  return {
+    ...real,
+    useKeyLayer: (...args: Parameters<typeof real.useKeyLayer>) => {
+      const fromSettings = /\bSettingsPage\b/.test(new Error().stack ?? '');
+      const active = args[2] ?? true;
+      real.useKeyLayer(...args);
+      // After the claim's own effect, so it counts a claim already on the stack.
+      useEffect(() => {
+        if (!fromSettings || !active) return;
+        settingsKeys.held++;
+        return () => {
+          settingsKeys.held--;
+        };
+      }, [fromSettings, active]);
+    },
+  };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -92,11 +121,10 @@ async function openFromTopbar(router: AnyRouter): Promise<void> {
   await waitFor(() => {
     expect(back()).not.toBeNull();
   });
-  // Escape is Settings' only once its page layer claims the key, in an effect
-  // that can run after the Back control is drawn: a key pressed before it lands
-  // on no claimant, and nothing goes back.
+  // Escape is Settings' only once its page layer claims the key: a key pressed
+  // before lands on the column's layers, and nothing goes back.
   await waitFor(() => {
-    expect(claimedLayers()).toContain(KeyLayer.Page);
+    expect(settingsKeys.held).toBe(1);
   });
 }
 
