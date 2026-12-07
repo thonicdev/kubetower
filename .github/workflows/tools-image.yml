@@ -215,16 +215,24 @@ jobs:
           cleanup: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
+      # Reproducible: every timestamp the build writes is the commit's, so two
+      # publishes of one commit push the same digest.
+      - name: Take the commit's time as the build's
+        id: epoch
+        run: echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+
       # By digest, no tag: what a cluster runs is named by its content only.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: push
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.epoch.outputs.epoch }}
         with:
           context: tools
           builder: ${{ steps.buildx.outputs.name }}
           platforms: linux/amd64,linux/arm64
           provenance: false
           sbom: false
-          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true
 
       # The pushed digest, each platform, before anything signs it. The action
       # is pinned by commit, as release.yml's; trivy reads the registry
