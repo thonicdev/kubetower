@@ -158,7 +158,8 @@ func refusedReveal(refused *access.Refused) error {
 
 // revealSaid writes the process log's line for one reveal through Host.Reveal, in
 // revealLine's `reveal:` shape with the extension's key, so one grep finds every
-// reveal. Names and words only, escaped and ended by identity.Line.
+// reveal. Names and words only, escaped and ended by identity.Line, and
+// `mcp=true` for a reveal made for a session of `kubetower mcp`.
 type revealSaid struct {
 	ctx     context.Context
 	s       *Server
@@ -176,6 +177,9 @@ func (r revealSaid) line(decision access.Decision, outcome, reason string) {
 		r.cluster, r.attrs.Namespace, r.attrs.Name, r.key, r.ext, decision, outcome)
 	if r.console {
 		line += " via=console"
+	}
+	if mcpSession(r.ctx) {
+		line += " mcp=true"
 	}
 	if reason != "" {
 		line += " reason=" + reason

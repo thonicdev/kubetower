@@ -173,6 +173,11 @@ type Record struct {
 	Who        string `json:"who"`
 	Via        string `json:"via"`
 	OnBehalfOf string `json:"onBehalfOf,omitempty"`
+	// MCP marks an act made for a session of `kubetower mcp`, the person's
+	// own assistant, rather than for a window: a reveal on a route that uses a
+	// credential for it (CloudNativePG, Argo CD, KubeCron), and the session's
+	// own records. Absent on every other act.
+	MCP bool `json:"mcp,omitempty"`
 }
 
 // The Via of an act nobody is behind, and of an act the console makes for
@@ -184,21 +189,21 @@ const (
 
 // Attribute fills Who and Via from the identity ctx carries.
 func (r *Record) Attribute(ctx context.Context) {
-	r.OnBehalfOf = ""
+	r.OnBehalfOf, r.MCP = "", false
 	who, ok := identity.From(ctx)
 	if !ok {
 		r.Who, r.Via = "", Unattributed
 		return
 	}
-	r.Who, r.Via = who.Name, who.Method
+	r.Who, r.Via, r.MCP = who.Name, who.Method, who.MCP
 }
 
 // AttributeToConsole fills Via as the console's own act, and the person whose
 // request caused it - if any - as OnBehalfOf.
 func (r *Record) AttributeToConsole(ctx context.Context) {
-	r.Who, r.Via, r.OnBehalfOf = "", Console, ""
+	r.Who, r.Via, r.OnBehalfOf, r.MCP = "", Console, "", false
 	if who, ok := identity.From(ctx); ok {
-		r.OnBehalfOf = who.Name
+		r.OnBehalfOf, r.MCP = who.Name, who.MCP
 	}
 }
 
