@@ -125,35 +125,58 @@ func WithoutUserinfo(s string) string {
 			continue
 		}
 		// A `/`, `?` or `#` written raw in a password ends what reads as the
-		// host early (`user:pa/ss@host`): a `user:` before it with no port
-		// after the colon is a password, and it runs to the next `@`.
-		if end < len(s) && strings.ContainsRune("/?#", rune(s[end])) && passwordBefore(authority) {
-			stop := strings.IndexAny(s, "\t\n\r \"'<>")
-			if stop < 0 {
-				stop = len(s)
+		// host early (`user:pa/ss@host`): a `user:` before it is a password,
+		// and it runs to the next `@`.
+		if end == len(s) || !strings.ContainsRune("/?#", rune(s[end])) {
+			continue
+		}
+		stop := strings.IndexAny(s, "\t\n\r \"'<>")
+		if stop < 0 {
+			stop = len(s)
+		}
+		switch portOrPassword(authority) {
+		case password:
+		case digits:
+			// `name:1234/` is a host and its port, or a user and a password
+			// of digits, whatever the name: the `@` that ends a password is
+			// in the first segment after it, past its first character
+			// (`/@scope/pkg` is a path, `/org/r@1.git` too).
+			if next := strings.IndexByte(s[end+1:stop], '/'); next >= 0 {
+				stop = end + 1 + next
 			}
-			if at := strings.Index(s[:stop], "@"); at >= 0 {
-				s = s[at+1:]
+			if at := strings.IndexByte(s[end+1:stop], '@'); at <= 0 {
+				continue
 			}
+		default:
+			continue
+		}
+		if at := strings.IndexByte(s[:stop], '@'); at >= 0 {
+			s = s[at+1:]
 		}
 	}
 }
 
-// passwordBefore is whether an address's text up to its first `/`, `?` or
-// `#` reads as `user:` and the start of a password rather than as a host and
-// its port. A colon not followed by digits only is a password. Digits only are
-// a port after a host - a name with a dot, `localhost`, or an IPv6 host in
-// brackets - and a password after anything else (`user:1234`). A dotless host
-// with a port and an `@` later in its path loses that path up to the `@`,
-// which drops text but never keeps a password.
-func passwordBefore(authority string) bool {
+// What follows the first colon of an address's text up to its first `/`, `?`
+// or `#`, as portOrPassword reads it.
+const (
+	// noColon is no colon, or an IPv6 host in brackets.
+	noColon = iota
+	// password is a colon not followed by digits only: `user:` and the start
+	// of a password.
+	password
+	// digits is a colon followed by digits only: a port after a host, or a
+	// password of digits after a user (`first.last:1234`). WithoutUserinfo
+	// tells them apart by where the next `@` is.
+	digits
+)
+
+func portOrPassword(authority string) int {
 	colon := strings.Index(authority, ":")
 	if colon < 0 || strings.HasPrefix(authority, "[") {
-		return false
+		return noColon
 	}
-	name, port := authority[:colon], authority[colon+1:]
-	if port == "" || strings.Trim(port, "0123456789") != "" {
-		return true
+	if port := authority[colon+1:]; port == "" || strings.Trim(port, "0123456789") != "" {
+		return password
 	}
-	return !strings.Contains(name, ".") && name != "localhost"
+	return digits
 }

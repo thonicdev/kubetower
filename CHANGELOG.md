@@ -13,6 +13,14 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **A repository address keeps its host and loses its password in two more
+  shapes.** `http://gitea:3000/org/r@1.git`, a host with no dot and an `@` in
+  its path, lost its host in the Delivery Center and `kubetower mcp`; and
+  `https://first.last:1234/x@git.example.com/r.git`, a password of digits
+  after a user name with a dot, was kept.
+
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
 ### Added
