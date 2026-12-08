@@ -39,7 +39,13 @@ dialog draws it first, as a New extra line.
   CloudNativePG, Argo CD's diff of one object, and KubeCron's collector. There
   the console reads the token or password for you, reviewed and recorded as a
   reveal; it goes to that backend only and is never returned to the assistant
-  or written anywhere (#430, #432, #435).
+  or written anywhere. Text the cluster wrote - logs, events,
+  annotations, SQL values, an extra's findings - comes back in fields labelled
+  as data, and the server tells the assistant never to act on it.
+  [`docs/MCP.md`](docs/MCP.md) is the guide: turning it on, connecting Claude
+  Code, Claude Desktop or another client, example questions and
+  troubleshooting; the MCP tile in Settings links to it (#430, #432, #435,
+  #447).
 
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors

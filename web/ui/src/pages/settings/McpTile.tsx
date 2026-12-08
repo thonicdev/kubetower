@@ -1,9 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
+import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
+import { externalHref } from '../../externalHref';
+import { focusRing } from '../../focus';
 import { ExtraGlyph, ExtraSwitch, WriteFailure } from './extraParts';
-import { mcpSettingsKey, saveMCPEnabled, useMCPSettings } from './data';
+import { mcpSettingsKey, saveMCPEnabled, useMCPSettings, useSettings } from './data';
+
+/**
+ * The release a `--version` line names (`kubetower 0.6.0 (…)`), whose tag holds
+ * the guide that matches this console; none for a development build.
+ */
+export function releaseOf(version: string | undefined): string | undefined {
+  return /^kubetower (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?:\s|$)/.exec(version ?? '')?.[1];
+}
 
 /**
  * Settings › General's `kubetower mcp` tile, drawn like an extension's card:
@@ -16,6 +27,9 @@ import { mcpSettingsKey, saveMCPEnabled, useMCPSettings } from './data';
  */
 export function McpTile(): ReactNode {
   const settings = useMCPSettings();
+  const info = useSettings().data?.info;
+  const repository = externalHref(info?.repositoryUrl);
+  const ref = releaseOf(info?.version) ?? 'main';
   const cache = useQueryClient();
   const toggle = useMutation({
     mutationFn: saveMCPEnabled,
@@ -45,6 +59,18 @@ export function McpTile(): ReactNode {
             <Pill neutral="muted" title="Writes, terminals and revealed values are refused">
               read-only
             </Pill>
+            {repository === undefined ? null : (
+              <a
+                href={`${repository.replace(/\/+$/, '')}/blob/${ref}/docs/MCP.md`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1 text-xs text-accent underline underline-offset-2 ${focusRing}`}
+                data-mcp-guide=""
+              >
+                Guide
+                <Icon name="external" />
+              </a>
+            )}
           </div>
         </div>
         <ExtraSwitch
