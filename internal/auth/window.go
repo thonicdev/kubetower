@@ -32,11 +32,8 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/thonicdev/kubetower/internal/api"
 )
@@ -71,11 +68,6 @@ const (
 	// code opened: the shared account, reached through the application.
 	launchMark = "launch"
 
-	// pageMark is the same field for a session a console page window's code
-	// opened (IssuePageCode): a launch session whose cookie is a session
-	// cookie (sessionCookie), so it ends with the window's process.
-	pageMark = "page"
-
 	// mcpMark is the same field for a session `kubetower mcp` opened with a
 	// code handed to it (IssueMCPCode): identity.Who.MCP.
 	mcpMark = "mcp"
@@ -96,9 +88,6 @@ type launchCodes struct {
 type launchCode struct {
 	lapses time.Time
 	native bool
-	// next is the console page the sign-in lands on, "" for the root
-	// (IssuePageCode). Kept here, never read from the request.
-	next string
 	// mcp marks a code minted for `kubetower mcp` (IssueMCPCode).
 	mcp bool
 }
@@ -109,43 +98,6 @@ type launchCode struct {
 // exist, since the session would be that account's.
 func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 	return a.issueLaunchCode(launchCode{native: native})
-}
-
-// IssuePageCode mints a single-use code, as IssueLaunchCode does, for a
-// desktop window that shows one console page alone: the sign-in it opens
-// lands on next, an absolute path under /w/, and nowhere else. Its session is
-// not the native window's.
-func (a *Auth) IssuePageCode(next string) (string, error) {
-	if !strings.HasPrefix(next, "/w/") || strings.ContainsAny(next, "\\#") || strings.IndexFunc(next, unicode.IsControl) >= 0 || uncleanSegment(next) {
-		return "", errors.New("auth: a page code lands only on a window page of this console")
-	}
-	return a.issueLaunchCode(launchCode{next: next})
-}
-
-// uncleanSegment reports whether next's path holds a segment that path
-// cleaning would rewrite: `.` or `..`, escaped or not, or an empty one (`//`,
-// a trailing `/`). The redirect would clean it into another page than the one
-// checked. A segment holding an escaped slash holds only names between them:
-// no empty piece, no `.` or `..`.
-func uncleanSegment(next string) bool {
-	path, _, _ := strings.Cut(next, "?")
-	for i, part := range strings.Split(path, "/") {
-		if i == 0 {
-			continue // before the leading slash
-		}
-		n, err := url.PathUnescape(part)
-		if err != nil {
-			return true
-		}
-		// An escaped slash stays inside its segment (a cluster's context
-		// name), and each piece between them is a name too.
-		for _, piece := range strings.Split(n, "/") {
-			if piece == "" || piece == "." || piece == ".." {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ErrMCPOff is an MCP code asked for, or presented, while the Settings switch
@@ -270,7 +222,7 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	// wrong place is gone too: the window lands on the sign-in page and says
 	// so, rather than racing whoever held its secret.
 	spent, ok := a.spendLaunchCode(r.URL.Query().Get(LaunchCodeParam))
-	native, next := spent.native, spent.next
+	native := spent.native
 	if ok && !fromLoopback(r) {
 		a.refusals.say(a.now(), "launch-remote", "[auth] a window's one-time code was presented from %s, "+
 			"which is not this machine; it is spent and no session was opened", r.RemoteAddr)
@@ -296,8 +248,6 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 		opened = byMCP
 	case native:
 		opened = byWindow
-	case next != "":
-		opened = byPage
 	}
 	token, c := a.mint(now, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))
@@ -305,20 +255,13 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[auth] kubetower mcp signed in with a one-time code (%s)", a.cfg.User)
 	} else if native {
 		log.Printf("[auth] a native window signed in with a one-time code (%s)", a.cfg.User)
-	} else if next != "" {
-		log.Printf("[auth] a desktop window for one console page signed in with a one-time code (%s)", a.cfg.User)
 	} else {
 		log.Printf("[auth] a browser window this process opened signed in with a one-time code (%s)", a.cfg.User)
 	}
 	// Not afterLogin: its hook deletes the drawn first-run password once
 	// somebody used it, and nobody has; a person who never saw it still needs
 	// the file to open the console in a browser.
-	//
-	// A page code lands on the page it was minted for, kept with the code.
-	if next == "" {
-		next = "/"
-	}
-	http.Redirect(w, r, next, http.StatusFound)
+	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 // OfferLaunches says this console opens its own windows: the desktop profile.

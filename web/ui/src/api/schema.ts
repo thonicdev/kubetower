@@ -2108,46 +2108,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/forwards/{id}/window": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open a forward's flow UI in a window of the desktop's own.
-         * @description Hubble UI or Whisker, at `path` on the forward's loopback address, in a window the desktop draws beside the console's, titled `KubeTower · <cluster> · <tool>`. Registered only where the forwards are and the desktop can draw that window; answered 409 while the console is not in the desktop's native window (`capabilities.toolWindow` false), where the page opens the forward in the browser instead. The address is built from the live forward, never taken from the page, and the window keeps no cookie or storage with the console's. With `closeWithWindow`, closing the window closes the forward unless another window shows it; a forward that goes away closes its window.
-         */
-        post: operations["openForwardWindow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/window": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open one page of this console alone in a window of the desktop's own.
-         * @description The window `openForwardWindow` draws, showing one page of this console from an allow-list (today a CNPG table alone, `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`), signed in through a one-time code bound to that page. The window keeps to that page, in a profile of its own, and closes with the console's window or when its cluster leaves the kubeconfig. Registered only where `openForwardWindow` is; answered 409 while the console is not in the desktop's native window (`capabilities.toolWindow` false), where the page opens in a browser tab instead.
-         */
-        post: operations["openPageWindow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2364,8 +2324,8 @@ export interface components {
              * @default false
              */
             replicated: boolean;
-            /** @description The console is in the desktop's own native window, which can draw a forward's flow UI in a window beside it (`openForwardWindow`). False in a browser, under the server profile, and on Linux. */
-            toolWindow?: boolean;
+            /** @description This session is the desktop's own native window, drawn now: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
+            nativeWindow?: boolean;
             /** @description Live forwards permitted. Process-wide, or per identity in a shared profile. */
             portForwardLimit?: number;
             /**
@@ -5245,21 +5205,6 @@ export interface components {
             /** @description Whether this console will open a forward on this port, **answered by the server rather than derived from `protocol` by a client**. A rule written twice is a rule that will disagree with itself, and the client's copy is the one that would say yes to something the server then refuses. False, with `reason` saying so, on a cluster marked read-only where this console opens the forward itself (`capabilities.portForward` true): `openForward` refuses it there. Under the server profile the marking leaves it unchanged, because the command is run on the viewer's machine. */
             forwardable?: boolean;
             reason?: components["schemas"]["Reason"];
-        };
-        ForwardWindowRequest: {
-            /**
-             * @description The flow UI the window shows, which names it.
-             * @enum {string}
-             */
-            tool: "hubble" | "whisker";
-            /** @description The absolute path and query on the forward to open, `/` when absent. Never an address: a path naming a host is refused. */
-            path?: string;
-            /** @description The forward was opened for this window: closing the window closes it, unless another window shows it. */
-            closeWithWindow?: boolean;
-        };
-        PageWindowRequest: {
-            /** @description The page's absolute path and query on this console, from the allow-list. Never an address: anything else is refused. */
-            path: string;
         };
         ForwardRequest: {
             cluster: string;
@@ -8381,65 +8326,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    openForwardWindow: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ForwardWindowRequest"];
-            };
-        };
-        responses: {
-            /** @description The window is opening. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-        };
-    };
-    openPageWindow: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PageWindowRequest"];
-            };
-        };
-        responses: {
-            /** @description The window is opening. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            409: components["responses"]["Conflict"];
         };
     };
 }

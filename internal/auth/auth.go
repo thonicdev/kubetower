@@ -455,10 +455,6 @@ const (
 	// byWindow is a one-time code minted for a native window: the session
 	// identity.Who.Window marks.
 	byWindow
-	// byPage is a one-time code minted for a window showing one console page
-	// (IssuePageCode). A launch session in every other respect; its cookie is
-	// a session cookie (sessionCookie).
-	byPage
 	// byMCP is a one-time code handed to `kubetower mcp` (IssueMCPCode): the
 	// session identity.Who.MCP marks, held to reads by internal/mcp/mcpgate. A
 	// launch session in every other respect; its cookie is a session cookie.
@@ -533,8 +529,6 @@ func (a *Auth) mint(issued, now time.Time, sid string, opened openedBy) (string,
 		payload += ":" + windowMark
 	case opened == byLaunch:
 		payload += ":" + launchMark
-	case opened == byPage:
-		payload += ":" + pageMark
 	case opened == byMCP:
 		payload += ":" + mcpMark
 	}
@@ -604,8 +598,6 @@ func (a *Auth) parseToken(token string) (claims, bool) {
 		opened, sid = byWindow, ""
 	case sid == launchMark:
 		opened, sid = byLaunch, ""
-	case sid == pageMark:
-		opened, sid = byPage, ""
 	case sid == mcpMark:
 		opened, sid = byMCP, ""
 	case sid != "" && !isSessionID(sid):
@@ -756,14 +748,9 @@ func (a *Auth) sessionCookie(token string, c claims, now time.Time) *http.Cookie
 		// secureCookies.
 		Secure: a.secureCookies(),
 	}
-	// A console page window's session cookie carries no lifetime, so it is a
-	// session cookie: on Windows the page windows' web view profile is a
-	// directory on disk, where a MaxAge would keep the session past the
-	// window's process. The token still carries its deadline and the server
-	// refuses it past that, whatever the browser keeps.
-	//
-	// An MCP session's too: its client keeps it in memory and nowhere else.
-	if c.opened == byPage || c.opened == byMCP {
+	// An MCP session's cookie carries no lifetime: its client keeps it in
+	// memory and nowhere else. The token still carries its deadline.
+	if c.opened == byMCP {
 		cookie.MaxAge = 0
 	}
 	return cookie

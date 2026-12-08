@@ -39,6 +39,13 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Hubble UI and Whisker open in the browser from the desktop application.**
+  On Windows Hubble UI's desktop window stayed blank. Each now has one button
+  that opens the console's tunnel and becomes a link to the default browser,
+  with no separate ↗. A CNPG table has no ⧉ in the desktop application: it
+  stays in its dialog. The desktop draws no window of its own beside the
+  console's any more.
+
 - **A password of digits after a user name with a dot no longer shows.**
   `https://first.last:1234/x@git.example.com/r.git` kept `first.last:1234`
   in the Delivery Center and `kubetower mcp`. Digits after a colon, then a
