@@ -184,6 +184,11 @@ describe('the changelog', () => {
       kind: 'added',
       extra: 'storage',
     });
+    // 0.6.1: the Python tab, then the one fix marked as a highlight.
+    expect(RELEASES.find((one) => one.version === '0.6.1')?.highlights).toEqual([
+      { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
+      { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
+    ]);
   });
 });
 

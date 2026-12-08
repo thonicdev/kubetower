@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
+
 ### Added
 
 - **The Runtime Inspector's Python tab reads stacks and draws a flame graph.**
@@ -27,7 +29,8 @@ dialog draws it first, as a New extra line.
   target runs as: a non-root container loses the capability when py-spy starts,
   and a node at `ptrace_scope` 1 refuses py-spy even a process of its own user.
   A namespace that enforces Pod Security `baseline` or `restricted` refuses
-  it, and the tab names the level; a node at `ptrace_scope` 3 is named too.
+  it, and the tab names the level; a node at `ptrace_scope` 3 is named too
+  (#454).
 
 ### Changed
 
@@ -35,7 +38,7 @@ dialog draws it first, as a New extra line.
   record made for an assistant's session carries `"mcp":true`, and a reveal's
   log line carries `mcp=true`: the credential CloudNativePG, Argo CD and
   KubeCron read for the assistant is told from a reveal in a window by the
-  record alone.
+  record alone (#455).
 
 ### Fixed
 
@@ -44,7 +47,7 @@ dialog draws it first, as a New extra line.
   that opens the console's tunnel and becomes a link to the default browser,
   with no separate ↗. A CNPG table has no ⧉ in the desktop application: it
   stays in its dialog. The desktop draws no window of its own beside the
-  console's any more.
+  console's any more (#461). <!-- highlight -->
 
 - **A password of digits after a user name with a dot no longer shows.**
   `https://first.last:1234/x@git.example.com/r.git` kept `first.last:1234`
@@ -52,9 +55,9 @@ dialog draws it first, as a New extra line.
   `/`, `?` or `#` and an `@`, are now read as a password after any name but
   `localhost` or an IPv4 address: such an address with a port and an `@` in
   its path, query or fragment, `http://gitea.example.com:3000/u@p`, shows
-  from its `@` on, as
-  `http://gitea:3000/u@p` already did. Reading a long text with many
-  addresses no longer takes time growing with its square.
+  from its `@` on, as `http://gitea:3000/u@p` already did. Reading a long
+  text with many addresses no longer takes time growing with its square
+  (#457).
 
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
