@@ -15,11 +15,14 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
-- **A repository address keeps its host and loses its password in two more
-  shapes.** `http://gitea:3000/org/r@1.git`, a host with no dot and an `@` in
-  its path, lost its host in the Delivery Center and `kubetower mcp`; and
-  `https://first.last:1234/x@git.example.com/r.git`, a password of digits
-  after a user name with a dot, was kept.
+- **A password of digits after a user name with a dot no longer shows.**
+  `https://first.last:1234/x@git.example.com/r.git` kept `first.last:1234`
+  in the Delivery Center and `kubetower mcp`. Digits after a colon, then a
+  `/`, `?` or `#` and an `@`, are now read as a password after any name but
+  `localhost` or an IPv4 address: such an address with a port and an `@` in
+  its path, `http://gitea.example.com:3000/u@p`, shows from its `@` on, as
+  `http://gitea:3000/u@p` already did. Reading a long text with many
+  addresses no longer takes time growing with its square.
 
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 

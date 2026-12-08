@@ -9,6 +9,7 @@
 package textutil
 
 import (
+	"net/netip"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -102,104 +103,80 @@ func bytes(n int64, compact bool) string {
 // (`https://deploy:<token>@git.example/shop.git`), and whoever reads the
 // address must not read the token. Text with no `://`, such as an scp-style
 // `git@host:org/repo`, is left as it is.
+//
+// A `/`, `?` or `#` written raw in a password ends what reads as the host
+// early (`user:pa/ss@host`), so after `name:` and such a character the
+// password runs to the next `@` before the address ends. Digits after the
+// colon are a port or a password of digits (`first.last:1234/x@host` and
+// `gitea.example.com:3000/u@p/x` are the same text): they are read as a
+// password, dropping the host rather than keeping a password, except after
+// `localhost` or an IPv4 address, which no user is named.
+//
+// One pass: where the address ends and where the next `@` is are looked for
+// once for the whole text, not once per address.
 func WithoutUserinfo(s string) string {
 	if !strings.Contains(s, "@") || !strings.Contains(s, "://") {
 		return s
 	}
 	var out strings.Builder
+	nextAt, nextStop := -1, -1 // absolute indexes, refreshed once passed
+	from := 0
 	for {
-		at := strings.Index(s, "://")
+		at := strings.Index(s[from:], "://")
 		if at < 0 {
-			out.WriteString(s)
+			out.WriteString(s[from:])
 			return out.String()
 		}
-		out.WriteString(s[:at+3])
-		s = s[at+3:]
-		end := strings.IndexAny(s, "/?#\t\n\r \"'<>")
+		out.WriteString(s[from : from+at+3])
+		from += at + 3
+		end := strings.IndexAny(s[from:], "/?#\t\n\r \"'<>")
 		if end < 0 {
-			end = len(s)
+			end = len(s) - from
 		}
-		authority := s[:end]
+		authority := s[from : from+end]
 		if host := strings.LastIndex(authority, "@"); host >= 0 {
-			s = s[host+1:]
+			from += host + 1
 			continue
 		}
-		// A `/`, `?` or `#` written raw in a password ends what reads as the
-		// host early (`user:pa/ss@host`): the password runs to the next `@`.
-		if end == len(s) || !strings.ContainsRune("/?#", rune(s[end])) {
+		delim := from + end
+		if delim == len(s) || !strings.ContainsRune("/?#", rune(s[delim])) || !passwordBefore(authority) {
 			continue
 		}
-		kind := portOrPassword(authority)
-		if kind == noColon {
-			continue
+		if nextAt < delim {
+			nextAt = indexFrom(s, delim, "@")
 		}
-		past := userinfoEnd(s[end:min(len(s), end+maxUserinfo)])
-		if past < 0 {
-			continue
+		if nextStop < delim {
+			nextStop = indexFrom(s, delim, "\t\n\r \"'<>")
 		}
-		if kind == digits && !passwordAt(authority, s[end:], past) {
-			continue
+		if nextAt >= 0 && (nextStop < 0 || nextAt < nextStop) {
+			from = nextAt + 1
 		}
-		s = s[end+past+1:]
 	}
 }
 
-// maxUserinfo bounds how far past what reads as the host an `@` ending a
-// password is looked for, so text holding many addresses is read in one pass.
-const maxUserinfo = 1024
-
-// userinfoEnd is the index of the first `@` in s before a character that
-// ends an address, or -1.
-func userinfoEnd(s string) int {
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '@':
-			return i
-		case '\t', '\n', '\r', ' ', '"', '\'', '<', '>':
-			return -1
-		}
+// indexFrom is the index in s of the first of chars at or after i, or -1.
+func indexFrom(s string, i int, chars string) int {
+	if j := strings.IndexAny(s[i:], chars); j >= 0 {
+		return i + j
 	}
 	return -1
 }
 
-// passwordAt is whether the `@` at index at of rest, which starts with the
-// `/`, `?` or `#` that ended `name:1234`, ends a password of digits rather
-// than sitting in the path of a host and its port. It does when more of an
-// address follows the host after it (`/`, `?`, `#` or a port): `@` then a
-// last path segment (`/org/r@1.git`, `/u@p`) is a path. An `@` right after
-// the delimiter (`/@scope/pkg`) is a path after a host name - one with a dot,
-// or `localhost` - and a password after any other name (`user:1234/@host/`).
-func passwordAt(authority, rest string, at int) bool {
-	name := authority[:strings.Index(authority, ":")]
-	if at == 1 && (strings.Contains(name, ".") || name == "localhost") {
-		return false
-	}
-	after := rest[at+1:]
-	i := strings.IndexAny(after, "/?#:\t\n\r \"'<>")
-	return i > 0 && strings.ContainsRune("/?#:", rune(after[i]))
-}
-
-// What follows the first colon of an address's text up to its first `/`, `?`
-// or `#`, as portOrPassword reads it.
-const (
-	// noColon is no colon, or an IPv6 host in brackets.
-	noColon = iota
-	// password is a colon not followed by digits only: `user:` and the start
-	// of a password.
-	password
-	// digits is a colon followed by digits only: a port after a host, or a
-	// password of digits after a user (`first.last:1234`). WithoutUserinfo
-	// tells them apart by what follows the next `@` (passwordAt).
-	digits
-)
-
-func portOrPassword(authority string) int {
+// passwordBefore is whether authority, which ended at a raw `/`, `?` or `#`,
+// starts a user and password rather than a host: a colon not in brackets,
+// unless only digits follow it after `localhost` or an IPv4 address.
+func passwordBefore(authority string) bool {
 	colon := strings.Index(authority, ":")
 	if colon < 0 || strings.HasPrefix(authority, "[") {
-		return noColon
+		return false
 	}
-	if port := authority[colon+1:]; port == "" || strings.Trim(port, "0123456789") != "" {
-		return password
+	name, port := authority[:colon], authority[colon+1:]
+	if port == "" || strings.Trim(port, "0123456789") != "" {
+		return true
 	}
-	return digits
+	if name == "localhost" {
+		return false
+	}
+	ip, err := netip.ParseAddr(name)
+	return err != nil || !ip.Is4()
 }
