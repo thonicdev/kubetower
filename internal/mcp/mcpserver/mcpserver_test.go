@@ -1027,30 +1027,6 @@ func TestAnExtraViewWithoutItsObjectAsksNothing(t *testing.T) {
 	}
 }
 
-func TestWithoutUserinfo(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://user:tok@git.example/a.git":         "https://git.example/a.git",
-		"https://tok@git.example":                    "https://git.example",
-		"git@github.com:org/repo.git":                "git@github.com:org/repo.git",
-		"see https://a:b@x.example/p?q=1 and mail@x": "see https://x.example/p?q=1 and mail@x",
-		"https://x.example/user@path":                "https://x.example/user@path",
-		"redis://:p@ss@cache:6379/0":                 "redis://cache:6379/0",
-		"\"https://u:p@h/\"":                         "\"https://h/\"",
-		"plain text":                                 "plain text",
-		"https://user:pa/ss@git.example/a.git":       "https://git.example/a.git",
-		"https://user:p#ss@git.example":              "https://git.example",
-		"https://user:p?ss@git.example/a":            "https://git.example/a",
-		"https://user:/ss@git.example":               "https://git.example",
-		"https://x.example:8443/@scope/pkg":          "https://x.example:8443/@scope/pkg",
-		"https://[::1]:8443/u@p":                     "https://[::1]:8443/u@p",
-		"https://x.example:8443/":                    "https://x.example:8443/",
-	} {
-		if got := withoutUserinfo(in); got != want {
-			t.Errorf("withoutUserinfo(%q) = %q; want %q", in, got, want)
-		}
-	}
-}
-
 func mustCall(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) string {
 	t.Helper()
 	text, failed := call(t, cs, tool, args)

@@ -544,7 +544,8 @@ func readApplication(object rawApplication) Application {
 		TargetRevision: source.TargetRevision,
 		Revision:       shortRevision(object.Status.Sync.Revision),
 
-		RepoURL: source.RepoURL,
+		// Without its user and password: a repository URL can carry a token.
+		RepoURL: textutil.WithoutUserinfo(source.RepoURL),
 		Path:    source.Path,
 		Sources: 1,
 	}
@@ -554,7 +555,7 @@ func readApplication(object rawApplication) Application {
 	if app.RepoURL == "" {
 		if sources := object.Spec.Sources; len(sources) > 0 {
 			app.Sources = len(sources)
-			app.RepoURL = strings.TrimSpace(sources[0].RepoURL)
+			app.RepoURL = textutil.WithoutUserinfo(strings.TrimSpace(sources[0].RepoURL))
 			app.Path = strings.TrimSpace(sources[0].Path)
 			if app.TargetRevision == "" {
 				app.TargetRevision = strings.TrimSpace(sources[0].TargetRevision)

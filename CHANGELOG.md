@@ -144,6 +144,12 @@ dialog draws it first, as a New extra line.
   brought back inside it: a 13-inch MacBook opened it with its bottom under
   the Dock.
 
+- **The Delivery Center no longer shows a repository URL's credentials.** An
+  Argo CD application whose repository URL carries a user and a token
+  (`https://deploy:<token>@git.example/shop.git`) is drawn, and answered to
+  the API, without them: in the list, an application's detail and history,
+  and the cluster report.
+
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
 ### Added

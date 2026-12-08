@@ -310,61 +310,9 @@ func withoutCredentials(v any) any {
 			node[i] = withoutCredentials(child)
 		}
 	case string:
-		return withoutUserinfo(node)
+		return textutil.WithoutUserinfo(node)
 	}
 	return v
-}
-
-// withoutUserinfo drops the user and password of every address in s: what
-// stands between a scheme's `://` and the last `@` before the host ends.
-func withoutUserinfo(s string) string {
-	if !strings.Contains(s, "@") || !strings.Contains(s, "://") {
-		return s
-	}
-	var out strings.Builder
-	for {
-		at := strings.Index(s, "://")
-		if at < 0 {
-			out.WriteString(s)
-			return out.String()
-		}
-		out.WriteString(s[:at+3])
-		s = s[at+3:]
-		end := strings.IndexAny(s, "/?#\t\n\r \"'<>")
-		if end < 0 {
-			end = len(s)
-		}
-		authority := s[:end]
-		if host := strings.LastIndex(authority, "@"); host >= 0 {
-			s = s[host+1:]
-			continue
-		}
-		// A `/`, `?` or `#` written raw in a password ends what reads as the
-		// host early (`user:pa/ss@host`): a `user:` before it with no port
-		// after the colon is a password, and it runs to the next `@`.
-		if end < len(s) && strings.ContainsRune("/?#", rune(s[end])) && passwordBefore(authority) {
-			stop := strings.IndexAny(s, "\t\n\r \"'<>")
-			if stop < 0 {
-				stop = len(s)
-			}
-			if at := strings.Index(s[:stop], "@"); at >= 0 {
-				s = s[at+1:]
-			}
-		}
-	}
-}
-
-// passwordBefore is whether an address's text up to its first `/`, `?` or
-// `#` reads as `user:` and the start of a password rather than as a host and
-// its port: a colon not followed by digits only. An IPv6 host, in brackets,
-// is a host.
-func passwordBefore(authority string) bool {
-	colon := strings.Index(authority, ":")
-	if colon < 0 || strings.HasPrefix(authority, "[") {
-		return false
-	}
-	port := authority[colon+1:]
-	return port == "" || strings.Trim(port, "0123456789") != ""
 }
 
 // ToolExtension is the extra a tool reads through, or "" for the console's
