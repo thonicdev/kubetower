@@ -9,6 +9,14 @@ import { ExtraGlyph, ExtraSwitch, WriteFailure } from './extraParts';
 import { mcpSettingsKey, saveMCPEnabled, useMCPSettings, useSettings } from './data';
 
 /**
+ * The release a `--version` line names (`kubetower 0.6.0 (…)`), whose tag holds
+ * the guide that matches this console; none for a development build.
+ */
+export function releaseOf(version: string | undefined): string | undefined {
+  return /^kubetower (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?:\s|$)/.exec(version ?? '')?.[1];
+}
+
+/**
  * Settings › General's `kubetower mcp` tile, drawn like an extension's card:
  * a glyph, a name, an On/Off badge and a switch. Off by default.
  *
@@ -19,7 +27,9 @@ import { mcpSettingsKey, saveMCPEnabled, useMCPSettings, useSettings } from './d
  */
 export function McpTile(): ReactNode {
   const settings = useMCPSettings();
-  const repository = externalHref(useSettings().data?.info.repositoryUrl);
+  const info = useSettings().data?.info;
+  const repository = externalHref(info?.repositoryUrl);
+  const ref = releaseOf(info?.version) ?? 'main';
   const cache = useQueryClient();
   const toggle = useMutation({
     mutationFn: saveMCPEnabled,
@@ -51,7 +61,7 @@ export function McpTile(): ReactNode {
             </Pill>
             {repository === undefined ? null : (
               <a
-                href={`${repository.replace(/\/+$/, '')}/blob/main/docs/MCP.md`}
+                href={`${repository.replace(/\/+$/, '')}/blob/${ref}/docs/MCP.md`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`inline-flex items-center gap-1 text-xs text-accent underline underline-offset-2 ${focusRing}`}

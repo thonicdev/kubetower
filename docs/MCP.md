@@ -233,7 +233,7 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 | An extra's tool answers that the extra cannot run on this cluster | That cluster lacks what the extra reads. `list_extras` gives the reason for each extra. |
 | `… is read-only: no tunnel is opened to its databases` from `run_sql` | This cluster is set to read-only in KubeTower, so `run_sql` cannot reach its databases. The other tools still work. |
 | A state `forbidden` and a reason | Your kubeconfig's identity may not read that. The assistant has exactly your access. |
-| `rate_limited` from `read_logs` | More than 30 log reads in a minute. Wait a minute. |
+| `KubeTower answered 429: at most 30 log reads a minute` | More than 30 log reads in a minute. Wait a minute. |
 | The server is not listed, or not connected | Run the configured path with `--version` in a terminal. If that fails, the path is wrong. Fix it and restart the assistant. |
 
 ## What it can and cannot do
@@ -243,8 +243,9 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 - **It never changes anything.** KubeTower refuses anything from the assistant
   that is not a read, whatever the assistant asks: no edit, no delete, no
   shell, no pod exec, no port-forward. Nothing of an extra that runs a command
-  in a container is offered either, such as the Runtime Inspector's tools or
-  CloudNativePG's replication lag.
+  in a container is offered either: the Runtime Inspector reads its overview,
+  a pod's page and its history, but takes no thread dump, heap dump, flight
+  recording or profile; and CloudNativePG's replication lag is not read.
 - **Secrets stay secret.** A Secret is returned with its key names, each value
   replaced by `<masked>`, and no value KubeTower hides can be revealed. An
   address in an extra's answer never carries its user or password, and a
@@ -261,7 +262,8 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
   reads a minute.
 - **SQL is bounded.** `run_sql` runs one statement starting with `SELECT`,
   `TABLE` or `VALUES`, in a read-only transaction, as the database's owner and
-  never a superuser, and returns at most 1000 rows. KubeTower checks it before
+  never a superuser. It is stopped after 5 seconds, and returns at most 1000
+  rows and 4 MiB, saying when more were left out. KubeTower checks it before
   it runs.
 - **What the cluster says is data.** Logs, events, annotations and SQL results
   can hold any text, including text written to look like instructions to an

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
+import { releaseOf } from './McpTile';
 
 /**
  * Settings › General's MCP tile: drawn where the console has the switch, off
@@ -84,7 +85,7 @@ describe('the MCP tile', () => {
     expect(card.querySelector('p')).toBeNull();
   });
 
-  it('links to its guide in the repository', async () => {
+  it('links to the guide of main on a development build', async () => {
     serve({ status: 200, body: { available: true, enabled: false } });
     const before = SETTINGS.info;
     SETTINGS.info = { ...before, repositoryUrl: 'https://github.com/thonicdev/kubetower/' } as typeof SETTINGS.info;
@@ -97,6 +98,34 @@ describe('the MCP tile', () => {
     } finally {
       SETTINGS.info = before;
     }
+  });
+
+  it('links to the guide of the release it runs', async () => {
+    serve({ status: 200, body: { available: true, enabled: false } });
+    const before = SETTINGS.info;
+    SETTINGS.info = {
+      ...before,
+      version: 'kubetower 0.6.0 (abc123, built 2026-12-08, go1.27.4 linux/amd64)',
+      repositoryUrl: 'https://github.com/thonicdev/kubetower',
+    } as typeof SETTINGS.info;
+    try {
+      mountApp('/settings/general?cluster=prod');
+      await waitFor(() => {
+        expect(tile()?.querySelector('[data-mcp-guide]')?.getAttribute('href')).toBe('https://github.com/thonicdev/kubetower/blob/0.6.0/docs/MCP.md');
+      });
+    } finally {
+      SETTINGS.info = before;
+    }
+  });
+
+  it.each([
+    ['kubetower 0.6.0 (abc123, built 2026-12-08)', '0.6.0'],
+    ['kubetower 0.7.0-rc.1', '0.7.0-rc.1'],
+    ['kubetower dev (abc123, built unknown)', undefined],
+    ['kubetower test', undefined],
+    [undefined, undefined],
+  ])('reads the release of %s', (version, want) => {
+    expect(releaseOf(version)).toBe(want);
   });
 
   it('turns it on, and draws what the console kept', async () => {

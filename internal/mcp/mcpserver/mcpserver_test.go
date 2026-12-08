@@ -47,7 +47,8 @@ var routes = map[string]string{
 		"columns":[{"key":"name","label":"Name","visible":true,"order":0,"width":null,"secondary":false,"gauged":false,"copyable":false,"prose":false,"role":"name","filterable":false},
 		           {"key":"status","label":"Status","visible":true,"order":1,"width":null,"secondary":false,"gauged":false,"copyable":false,"prose":false,"role":"other","filterable":true}],
 		"rows":[{"id":"default/api-1","name":"api-1","namespace":"default","href":"/c/prod/pods?namespace=default&open=api-1",
-		         "cells":{"name":{"text":"api-1"},"status":{"text":"Running"}}}]}}`,
+		         "cells":{"name":{"text":"api-1"},"status":{"text":"Running"}}}],
+		"accessNote":"Some namespaces are not shown."}}`,
 	"/api/c/prod/r/secrets": `{"state":"ok","data":{"kind":"secrets","label":"Secrets","namespaced":true,"count":1,
 		"columns":[{"key":"name","label":"Name"},{"key":"keys","label":"Key names"},{"key":"x","label":"Something new"}],
 		"rows":[{"id":"payments/db","name":"db","namespace":"payments",
@@ -67,16 +68,18 @@ var routes = map[string]string{
 		"title":"api-1","tabs":[],"sections":[{"key":"status","label":"Status","fields":[{"label":"Phase","value":"Running"}]}],
 		"labels":{"app":"api"},
 		"events":[{"type":"Warning","reason":"BackOff","message":"Back-off restarting failed container","count":3,
-		           "last":"2026-12-06T10:00:00Z"}]}}`,
+		           "last":"2026-12-06T10:00:00Z"}],
+		"eventsNote":"Kubernetes keeps about an hour of these."}}`,
 	"/api/c/prod/r/events": `{"state":"ok","data":{"kind":"events","label":"Events","namespaced":true,"count":1,
 		"columns":[{"key":"namespace","label":"Namespace"},{"key":"type","label":"Type"},{"key":"reason","label":"Reason"},
 		           {"key":"object","label":"Object"},{"key":"message","label":"Message"},{"key":"count","label":"Count"},{"key":"age","label":"Age"}],
 		"rows":[{"id":"e1","name":"e1","namespace":"default","cells":{"namespace":{"text":"default"},"type":{"text":"Warning"},
-		         "reason":{"text":"BackOff"},"object":{"text":"Pod/api-1"},"message":{"text":"Back-off"},"count":{"text":"3"},"age":{"text":"2m"}}}]}}`,
+		         "reason":{"text":"BackOff"},"object":{"text":"Pod/api-1"},"message":{"text":"Back-off"},"count":{"text":"3"},"age":{"text":"2m"}}}],
+		"accessNote":"Some namespaces are not shown."}}`,
 	"/api/c/empty/r/pods": `{"state":"forbidden","reason":{"code":"read_denied","message":"pods is not readable here"}}`,
 	"/x/prod/argocd/": `{"applications":[{"namespace":"argocd","name":"web","sync":"OutOfSync","health":"Degraded",
 		"deleting":false,"project":"default","destination":{},"outOfSyncCount":2,"source":{},"sources":1,
-		"automatedSync":false,"lastSync":{"phase":"Failed"}}],"complete":true}`,
+		"automatedSync":false,"lastSync":{"phase":"Failed"}}],"complete":true,"note":"Some projects are not shown."}`,
 }
 
 // fakeConsole is the console a test drives.
@@ -240,14 +243,18 @@ func (f *fakeConsole) statement(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"code":"not_a_read","message":"Only a read runs here: a statement that starts with SELECT, TABLE or VALUES."}`))
 	default:
-		_, _ = w.Write([]byte(`{"database":"shop","role":"app","verified":true,"command":"SELECT 2",
+		_, _ = w.Write([]byte(`{"database":"shop","role":"` + sqlRole + `","verified":true,"command":"SELECT 2",
 			"columns":[{"name":"id","type":"integer"},{"name":"note","type":"text"}],
 			"rows":[[{"text":"1"},{"null":true}],[{"text":"2"},{"text":"` + sqlNote + `","cut":true}]],"more":false}`))
 	}
 }
 
-// sqlNote is the text of the statement route's one long cell.
-var sqlNote = "long"
+// sqlNote is the text of the statement route's one long cell, and sqlRole
+// the role it ran as.
+var (
+	sqlNote = "long"
+	sqlRole = "app"
+)
 
 func (f *fakeConsole) Write(p []byte) (int, error) {
 	f.mu.Lock()
