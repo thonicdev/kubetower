@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/auth"
@@ -239,14 +240,24 @@ type refusal struct {
 	text string
 }
 
-// problemOf reads a refusal, or none.
+// maxSentence bounds a refusal said in plain text.
+const maxSentence = 300
+
+// problemOf reads a refusal, or none: a problem, or a refusal's first line
+// when the console said it in plain text (an extra switched off).
 func problemOf(body []byte) refusal {
 	var p struct {
 		Code    api.ProblemCode `json:"code"`
 		Detail  string          `json:"detail"`
 		Message string          `json:"message"`
 	}
-	_ = json.Unmarshal(body, &p)
+	if err := json.Unmarshal(body, &p); err != nil {
+		text := textutil.FirstLine(string(body))
+		if len(text) > maxSentence || !utf8.ValidString(text) {
+			return refusal{}
+		}
+		return refusal{text: text}
+	}
 	text := textutil.FirstLine(p.Detail)
 	if message := textutil.FirstLine(p.Message); message != "" {
 		text = message

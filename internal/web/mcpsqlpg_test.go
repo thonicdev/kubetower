@@ -353,21 +353,22 @@ func TestAnMCPSessionsStatementRunsThroughThePostgresPageAndRevealsNoValue(t *te
 	}
 }
 
-// The exception is the statement route's and no other's: an MCP session on
-// the Postgres page's rows, a POST the gate refuses anyway, is not let reveal
-// by the host either.
-func TestTheRevealExceptionIsTheStatementRoutesOnly(t *testing.T) {
+// The host's exception is mcpgate.CredentialRoutes' and no other's: an MCP
+// session on the Postgres page's rows, a POST the gate refuses anyway, is not
+// let reveal by the host either, nor another extension at the same address.
+func TestTheRevealExceptionIsTheCredentialRoutesOnly(t *testing.T) {
 	for _, c := range []struct {
 		ext, method, path string
 		want              bool
 	}{
 		{"cnpg", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", true},
 		{"redis", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", false},
-		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/statement", false},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/statement", true},
+		{"cnpg", http.MethodGet, "/x/prod/cnpg/clusters/db/pg/lag", false},
 		{"cnpg", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/tables/public/orders", false},
 		{"cnpg", http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement/x", false},
 	} {
-		if got := mcpStatement(c.ext, httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+		if got := mcpCredential(c.ext, httptest.NewRequest(c.method, c.path, nil)); got != c.want {
 			t.Errorf("%s %s %s: %v, want %v", c.ext, c.method, c.path, got, c.want)
 		}
 	}

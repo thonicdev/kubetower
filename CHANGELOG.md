@@ -21,17 +21,25 @@ dialog draws it first, as a New extra line.
   MCP server on standard input and output, for an assistant you run yourself
   on this machine. It reads through the KubeTower already running here, with
   that console's access: list clusters, list resources of a kind, one
-  resource's detail, events, Argo CD applications, a container's newest log
-  lines (at most 500 lines and 64 KiB a read, 30 reads a minute, never
-  followed, saying when older lines were cut), and one read-only SQL statement
-  on a CloudNativePG cluster through the console's own statement route. Every
-  answer about an object links to its page in the console. A Secret is
-  returned with its key names and no value. Off until turned on in Settings ›
-  General, desktop only; every read is recorded in the console's log, and a
-  write, a terminal or a revealed value is refused. One exception: to run a
-  statement, the CloudNativePG route reads the database's credential Secret
-  for you, reviewed and recorded as a reveal; the value goes to Postgres
-  only and is never returned to the assistant or written anywhere (#430, #432).
+  resource's detail, events, the read views of the extras switched on (Argo CD
+  and Flux, cert-manager, CloudNativePG, KubeAdjust, KubeCron, Network
+  Inspector, Pod Debugging, Redis, Runtime Inspector, Security Center), a
+  container's newest log lines (at most 500 lines and 64 KiB a read, 30 reads
+  a minute, never followed, saying when older lines were cut), and one
+  read-only SQL statement on a CloudNativePG cluster through the console's own
+  statement route. Every answer about an object links to its page in the
+  console. A Secret is returned with its key names and no value, and an
+  extra's answer never carries an address's user or password. An extra
+  switched off offers no tool; one that cannot run on a cluster says why
+  there. Nothing an extra does that writes or runs a command in a container is
+  offered, and a KubeCron run's stored log is left out. Off until turned on in
+  Settings › General, desktop only; every read is recorded in the console's
+  log, and a write, a terminal or a revealed value is refused. A few reads
+  reach a backend with a credential: SQL and database statistics on
+  CloudNativePG, Argo CD's diff of one object, and KubeCron's collector. There
+  the console reads the token or password for you, reviewed and recorded as a
+  reveal; it goes to that backend only and is never returned to the assistant
+  or written anywhere (#430, #432, #435).
 
 - **The Runtime Inspector's Go tab reads the process without pprof.** A
   **Process** view shows a Go container's threads, memory, file descriptors
@@ -178,6 +186,12 @@ dialog draws it first, as a New extra line.
   menu bar and Dock taken away, and a size remembered from a larger screen is
   brought back inside it: a 13-inch MacBook opened it with its bottom under
   the Dock.
+
+- **The Delivery Center no longer shows a repository URL's credentials.** An
+  Argo CD application whose repository URL carries a user and a token
+  (`https://deploy:<token>@git.example/shop.git`) is drawn, and answered to
+  the API, without them: in the list, an application's detail and history,
+  and the cluster report (#453).
 
 ## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
 
