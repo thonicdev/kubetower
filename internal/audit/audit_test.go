@@ -177,6 +177,37 @@ func TestAConsoleActNamesTheConsoleAndThePersonItWasFor(t *testing.T) {
 	}
 }
 
+// An act made for a session of `kubetower mcp` says so, whether it is the
+// person's or the console's on their behalf; a window's never does.
+func TestAnActForAnMCPSessionIsMarked(t *testing.T) {
+	mcp := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true})
+	for _, c := range []struct {
+		what    string
+		ctx     context.Context
+		console bool
+		want    bool
+	}{
+		{"mcp", mcp, false, true},
+		{"mcp, the console's act", mcp, true, true},
+		{"sso", alice(), false, false},
+		{"sso, the console's act", alice(), true, false},
+		{"nobody", context.Background(), false, false},
+	} {
+		var out bytes.Buffer
+		r := deletion(context.Background())
+		r.MCP = true // a stale mark never survives attribution
+		if c.console {
+			r.AttributeToConsole(c.ctx)
+		} else {
+			r.Attribute(c.ctx)
+		}
+		_, _ = audit.New(&out).Begin(r)
+		if got := lines(t, out.String())[0]["mcp"] == true; got != c.want {
+			t.Errorf("%s: mcp %v, want %v: %s", c.what, got, c.want, out.String())
+		}
+	}
+}
+
 // A field a person chose is cut at its bound and says so, so one request
 // cannot write a record a container runtime splits into partial lines.
 func TestAFieldIsCutAtItsBound(t *testing.T) {

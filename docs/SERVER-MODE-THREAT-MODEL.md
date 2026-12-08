@@ -1368,7 +1368,12 @@ once. Repeated here only where the threat model adds something:
 > the process log and changes nothing, because the request has been made. An
 > attempt with no outcome is an act whose end was not recorded, and a reader
 > must assume the request was sent. A reveal is recorded the same way, its `key`
-> named and the attempt written before the value is read. A Helm release's
+> named and the attempt written before the value is read. **An act made for a
+> session of `kubetower mcp`** carries `mcp: true` on its records, and a reveal's
+> `reveal:` line ends with `mcp=true`: the reveal of a credential a route uses
+> for the assistant (CloudNativePG, Argo CD, KubeCron) is told from one made for
+> a window by the record alone, not by matching times with the `act: mcp`
+> record. A Helm release's
 > supplied values are such a reveal: the release page carries only whether there
 > are any, and `GET .../helm/{namespace}/{name}/values` reviews and records
 > `get secrets/sh.helm.release.v1.<name>.v<revision>`, key `values`. Its
