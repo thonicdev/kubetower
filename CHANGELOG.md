@@ -29,6 +29,14 @@ dialog draws it first, as a New extra line.
   A namespace that enforces Pod Security `baseline` or `restricted` refuses
   it, and the tab names the level; a node at `ptrace_scope` 3 is named too.
 
+### Changed
+
+- **A reveal made for `kubetower mcp` says so in its record.** Every audit
+  record made for an assistant's session carries `"mcp":true`, and a reveal's
+  log line carries `mcp=true`: the credential CloudNativePG, Argo CD and
+  KubeCron read for the assistant is told from a reveal in a window by the
+  record alone.
+
 ### Fixed
 
 - **A password of digits after a user name with a dot no longer shows.**
@@ -36,7 +44,8 @@ dialog draws it first, as a New extra line.
   in the Delivery Center and `kubetower mcp`. Digits after a colon, then a
   `/`, `?` or `#` and an `@`, are now read as a password after any name but
   `localhost` or an IPv4 address: such an address with a port and an `@` in
-  its path, `http://gitea.example.com:3000/u@p`, shows from its `@` on, as
+  its path, query or fragment, `http://gitea.example.com:3000/u@p`, shows
+  from its `@` on, as
   `http://gitea:3000/u@p` already did. Reading a long text with many
   addresses no longer takes time growing with its square.
 

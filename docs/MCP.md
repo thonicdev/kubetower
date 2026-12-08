@@ -255,8 +255,9 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
   `run_sql`, `cnpg_stats`, `cnpg_tables` and `cnpg_sql_available`, Argo CD's
   API for `argocd_resource`, and the KubeCron collector for the `kubecron_`
   tools. KubeTower reads the credential itself, records each read as it would
-  for you in the browser, and sends it to that backend only: never to the
-  assistant, never to a log.
+  for you in the browser, marked `"mcp":true` (and `mcp=true` on its log
+  line), and sends it to that backend only: never to the assistant, never to
+  a log.
 - **Logs are bounded.** `read_logs` returns at most 500 lines and 64 KiB, the
   newest, says when older ones were cut, never follows a log, and allows 30
   reads a minute.
@@ -276,6 +277,8 @@ Each call is written to KubeTower's log before its answer is returned, and a
 call that cannot be recorded is refused. A record holds who called (`who`),
 the tool (`tool`), the cluster and object, and the decision (`allowed`, or why
 it was refused). It never holds what was read, a log line or an SQL statement.
+Every record made for the assistant's session, these and the reveals of a
+credential above, carries `"mcp":true`; a record made for a window never does.
 
 The records are in `kubetower.log`, in KubeTower's data folder (`~/.kubetower`,
 `%USERPROFILE%\.kubetower` on Windows, or `KT_STATE_DIR`), one JSON line each
@@ -283,4 +286,5 @@ among the other lines. On macOS and Linux:
 
 ```sh
 grep '"act":"mcp"' ~/.kubetower/kubetower.log
+grep '"act":"reveal".*"mcp":true' ~/.kubetower/kubetower.log
 ```
