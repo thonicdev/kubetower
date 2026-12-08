@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
@@ -160,5 +161,29 @@ func TestARevealForAnMCPSessionIsMarkedAndOneForAWindowIsNot(t *testing.T) {
 				t.Errorf("the log line %q, want mcp=true %v", line, c.marked)
 			}
 		})
+	}
+}
+
+// The console's own read on a person's behalf (ConfiguredSecret: Argo CD's
+// token, KubeCron's) says `via=console` and carries `mcp=true` only when the
+// person is a session of `kubetower mcp`.
+func TestAConsoleReadsLineIsMarkedForAnMCPSessionOnly(t *testing.T) {
+	for _, c := range []struct {
+		session string
+		ctx     context.Context
+		marked  bool
+	}{
+		{"mcp", asMCP(), true},
+		{"sso", identity.With(context.Background(), alice), false},
+		{"nobody", context.Background(), false},
+	} {
+		logged := captureLog(t)
+		said := revealSaid{ctx: c.ctx, s: &Server{}, cluster: "prod", key: "token", ext: "argocd", console: true,
+			attrs: access.Attributes{Verb: "get", Resource: "secrets", Namespace: "argocd", Name: "argocd-token"}}
+		said.line(access.Allowed, "ok", "")
+		line := logged.String()
+		if !strings.Contains(line, " via=console") || strings.Contains(line, " mcp=true") != c.marked {
+			t.Errorf("%s: the console's line %q, want mcp=true %v", c.session, line, c.marked)
+		}
 	}
 }

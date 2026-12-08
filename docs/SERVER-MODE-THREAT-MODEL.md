@@ -1370,7 +1370,7 @@ once. Repeated here only where the threat model adds something:
 > must assume the request was sent. A reveal is recorded the same way, its `key`
 > named and the attempt written before the value is read. **An act made for a
 > session of `kubetower mcp`** carries `mcp: true` on its records, and a reveal's
-> `reveal:` line ends with `mcp=true`: the reveal of a credential a route uses
+> `reveal:` line carries `mcp=true`: the reveal of a credential a route uses
 > for the assistant (CloudNativePG, Argo CD, KubeCron) is told from one made for
 > a window by the record alone, not by matching times with the `act: mcp`
 > record. A Helm release's

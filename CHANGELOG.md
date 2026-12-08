@@ -17,7 +17,7 @@ dialog draws it first, as a New extra line.
 
 - **A reveal made for `kubetower mcp` says so in its record.** Every audit
   record made for an assistant's session carries `"mcp":true`, and a reveal's
-  log line ends with `mcp=true`: the credential CloudNativePG, Argo CD and
+  log line carries `mcp=true`: the credential CloudNativePG, Argo CD and
   KubeCron read for the assistant is told from a reveal in a window by the
   record alone.
 

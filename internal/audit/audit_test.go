@@ -192,6 +192,7 @@ func TestAnActForAnMCPSessionIsMarked(t *testing.T) {
 		{"sso", alice(), false, false},
 		{"sso, the console's act", alice(), true, false},
 		{"nobody", context.Background(), false, false},
+		{"nobody, the console's act", context.Background(), true, false},
 	} {
 		var out bytes.Buffer
 		r := deletion(context.Background())
