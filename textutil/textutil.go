@@ -119,7 +119,9 @@ func WithoutUserinfo(s string) string {
 		return s
 	}
 	var out strings.Builder
-	nextAt, nextStop := -1, -1 // absolute indexes, refreshed once passed
+	// Absolute indexes of the next `@` and the next end of an address, len(s)
+	// for none; refreshed only once an address's delimiter is past them.
+	nextAt, nextStop := -1, -1
 	from := 0
 	for {
 		at := strings.Index(s[from:], "://")
@@ -148,18 +150,18 @@ func WithoutUserinfo(s string) string {
 		if nextStop < delim {
 			nextStop = indexFrom(s, delim, "\t\n\r \"'<>")
 		}
-		if nextAt >= 0 && (nextStop < 0 || nextAt < nextStop) {
+		if nextAt < len(s) && nextAt < nextStop {
 			from = nextAt + 1
 		}
 	}
 }
 
-// indexFrom is the index in s of the first of chars at or after i, or -1.
+// indexFrom is the index in s of the first of chars at or after i, or len(s).
 func indexFrom(s string, i int, chars string) int {
 	if j := strings.IndexAny(s[i:], chars); j >= 0 {
 		return i + j
 	}
-	return -1
+	return len(s)
 }
 
 // passwordBefore is whether authority, which ended at a raw `/`, `?` or `#`,

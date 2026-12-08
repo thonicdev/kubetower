@@ -429,6 +429,7 @@ func TestWithoutUserinfo(t *testing.T) {
 		{"https://user:1234/x@host.example.com and more", "https://host.example.com and more", "1234"},
 		{`"https://user:1234/x@host.example.com"`, `"https://host.example.com"`, "1234"},
 		{"https://user:1234/x@host.example.com, then", "https://host.example.com, then", "1234"},
+		{"https://user:p/x,@host.example.com", "https://host.example.com", "p/x,"},
 		{`{"url":"https://user:1234/x@host.example.com"}`, `{"url":"https://host.example.com"}`, "1234"},
 		{"https://user:1234/x@gitlab", "https://gitlab", "1234"},
 		// A port: localhost or an IPv4 address keeps its host and path.
@@ -458,12 +459,17 @@ func TestWithoutUserinfo(t *testing.T) {
 // next `@` past all of them, is read in one pass: where an address ends and
 // where the next `@` is are looked for once, not once per address.
 func TestWithoutUserinfoIsLinear(t *testing.T) {
-	s := strings.Repeat("https://u:p/x", 1<<20/13) + " @"
-	start := time.Now()
-	if got := WithoutUserinfo(s); got != s {
-		t.Fatalf("the text changed: %d bytes in, %d out", len(s), len(got))
-	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("a megabyte took %s", took)
+	for name, s := range map[string]string{
+		"the next @ past every address": strings.Repeat("https://u:p/x", 1<<20/13) + " @",
+		"no @ after the first":          "@" + strings.Repeat("https://u:p/ ", 1<<20/13),
+		"no end after the last":         strings.Repeat("https://u:p/x\n", 1<<20/14) + "https://u:p/x",
+	} {
+		start := time.Now()
+		if got := WithoutUserinfo(s); got != s {
+			t.Fatalf("%s: the text changed: %d bytes in, %d out", name, len(s), len(got))
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: a megabyte took %s", name, took)
+		}
 	}
 }
