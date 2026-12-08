@@ -116,7 +116,7 @@ dialog draws it first, as a New extra line.
 - **Settings keeps a long kubeconfig list short.** The list is about five
   rows tall and scrolls inside its frame under a header that stays, with a
   fade while rows remain below; past five entries a field above it filters
-  by context, cluster or file.
+  by context, cluster or file (#451).
 
 - **One switch per extra, for every cluster.** Settings › Extra turns an extra
   on or off for every cluster at once, and a cluster added later sees it as it
@@ -150,7 +150,7 @@ dialog draws it first, as a New extra line.
   Infos opens the whole history.** After an upgrade over more than two
   releases, each shows three highlights instead of five, newest at the top;
   What's new from Settings › Infos lists every release, each under its
-  version.
+  version (#449).
 
 ### Fixed
 
@@ -191,7 +191,7 @@ dialog draws it first, as a New extra line.
   a jump of several releases kept **Close** below the window. On a Mac, the window opens no larger than the screen,
   menu bar and Dock taken away, and a size remembered from a larger screen is
   brought back inside it: a 13-inch MacBook opened it with its bottom under
-  the Dock.
+  the Dock (#442).
 
 - **The Delivery Center no longer shows a repository URL's credentials.** An
   Argo CD application whose repository URL carries a user and a token
