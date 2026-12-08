@@ -33,7 +33,7 @@
 # check warns when kubectl is minors away from the cluster: Alpine 3.24 ships
 # kubectl 1.36, matching the Kubernetes release the console targets.
 ARG GO_VERSION=1.27-alpine3.24
-ARG ALPINE_VERSION=3.24
+ARG ALPINE_VERSION=3.25
 
 # ---------------------------------------------------------------------------
 # The console itself.
