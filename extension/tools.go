@@ -23,8 +23,10 @@ const (
 	// requires.
 	ToolsJVM ToolPurpose = "jvm"
 	// ToolsPython reads a Python interpreter's memory from outside, with
-	// py-spy: CAP_SYS_PTRACE, the only purpose given a capability. Pod
-	// Security's baseline and restricted levels refuse it.
+	// py-spy: CAP_SYS_PTRACE, the only purpose given a capability, as root
+	// (uid and gid 0) whatever the target runs as, since a non-root process
+	// loses the capability at exec. Pod Security's baseline and restricted
+	// levels refuse it.
 	ToolsPython ToolPurpose = "python"
 )
 

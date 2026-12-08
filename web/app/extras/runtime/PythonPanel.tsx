@@ -2,20 +2,24 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Failure, HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, formatInstant, headCell } from '@kubetower/ui';
 
+import { PythonFlame, PythonStacks } from './PySpy';
 import { READ_ONLY_TITLE, pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type PythonProcess } from './data';
 
 /**
  * Python's diagnostics on a pod's Python tab (`python.go`), with nothing
- * installed in the pod and no ptrace: the container's Python processes read
- * out of /proc by a fixed script, and the application's own prometheus_client
- * series, through a tunnel, where it serves them. No signal reaches the
- * process; no stack is read. Neither runs when the tab opens: each on its
- * button's click.
+ * installed in the pod: the container's Python processes read out of /proc
+ * by a fixed script, the threads' stacks and a flame graph read by py-spy from
+ * a tool container beside it (`PySpy.tsx`), and the application's own
+ * prometheus_client series, through a tunnel, where it serves them. No signal
+ * reaches the process. Nothing runs when the tab opens: each on its button's
+ * click.
  */
 export function PythonPanel({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   return (
     <div data-python="" className="flex flex-col gap-4">
       <Processes cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
+      <PythonStacks cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
+      <PythonFlame cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
       <Metrics cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
     </div>
   );

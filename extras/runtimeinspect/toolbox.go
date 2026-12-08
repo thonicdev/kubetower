@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -191,6 +192,18 @@ func toolboxOf(c extension.ToolContainer, purpose extension.ToolPurpose) toolbox
 	return out
 }
 
+// podSecurityLevel is the level the API server names in a Pod Security
+// refusal: `violates PodSecurity "baseline:latest"`.
+var podSecurityLevel = regexp.MustCompile(`PodSecurity "([a-z]+)(?::[^"]*)?"`)
+
+// podSecurityText names the namespace's level where the refusal says it.
+func podSecurityText(err error) string {
+	if m := podSecurityLevel.FindStringSubmatch(err.Error()); m != nil {
+		return "Refused by the namespace's Pod Security level: " + m[1] + "."
+	}
+	return "Refused by the namespace's Pod Security level."
+}
+
 // writeToolsFailure answers a tool container that was not added, one code per
 // remedy.
 func writeToolsFailure(w http.ResponseWriter, cluster string, err error) {
@@ -205,7 +218,7 @@ func writeToolsFailure(w http.ResponseWriter, cluster string, err error) {
 	case errors.Is(err, extension.ErrReadOnly):
 		writeReadOnly(w, cluster, err)
 	case errors.Is(err, extension.ErrPodSecurity):
-		writeProblem(w, http.StatusForbidden, CodePodSecurity, "Refused by the namespace's Pod Security level.", err)
+		writeProblem(w, http.StatusForbidden, CodePodSecurity, podSecurityText(err), err)
 	case errors.Is(err, extension.ErrAdmissionDenied):
 		writeProblem(w, http.StatusForbidden, CodeAdmissionDenied, "Refused by an admission webhook.", err)
 	case errors.Is(err, extension.ErrDenied):

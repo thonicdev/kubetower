@@ -137,6 +137,8 @@ func (x JVM) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/node/{read}", Handler: x.nodeRead(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/python", Handler: x.pythonProcesses(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/python/metrics", Handler: x.pythonMetrics(h)},
+		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/python/stacks", Handler: x.pythonStacks(h)},
+		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/python/record", Handler: x.pythonRecord(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/perfdata", Handler: x.perfData(h)},
 		{Method: http.MethodPost, Pattern: "/pod/{namespace}/{name}/{container}/toolbox", Handler: x.toolboxRoute(h)},
 	}

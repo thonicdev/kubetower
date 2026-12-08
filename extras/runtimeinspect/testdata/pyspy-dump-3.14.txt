@@ -1,0 +1,76 @@
+@@dump 1
+[
+  {
+    "pid": 1,
+    "thread_id": 126306711115456,
+    "thread_name": "worker",
+    "os_thread_id": 14,
+    "active": false,
+    "owns_gil": false,
+    "frames": [
+      {
+        "name": "work",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 6,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": false
+      },
+      {
+        "name": "Thread.run",
+        "filename": "/usr/local/lib/python3.14/threading.py",
+        "module": null,
+        "short_filename": "threading.py",
+        "line": 1025,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      },
+      {
+        "name": "Thread._bootstrap_inner",
+        "filename": "/usr/local/lib/python3.14/threading.py",
+        "module": null,
+        "short_filename": "threading.py",
+        "line": 1083,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": false
+      },
+      {
+        "name": "Thread._bootstrap",
+        "filename": "/usr/local/lib/python3.14/threading.py",
+        "module": null,
+        "short_filename": "threading.py",
+        "line": 1045,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      }
+    ],
+    "process_info": null
+  },
+  {
+    "pid": 1,
+    "thread_id": 126306715083648,
+    "thread_name": "MainThread",
+    "os_thread_id": 1,
+    "active": false,
+    "owns_gil": false,
+    "frames": [
+      {
+        "name": "<module>",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 9,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      }
+    ],
+    "process_info": null
+  }
+]
+@@rc 0
