@@ -125,35 +125,58 @@ func WithoutUserinfo(s string) string {
 			continue
 		}
 		// A `/`, `?` or `#` written raw in a password ends what reads as the
-		// host early (`user:pa/ss@host`): a `user:` before it is a password,
-		// and it runs to the next `@`.
+		// host early (`user:pa/ss@host`): the password runs to the next `@`.
 		if end == len(s) || !strings.ContainsRune("/?#", rune(s[end])) {
 			continue
 		}
-		stop := strings.IndexAny(s, "\t\n\r \"'<>")
-		if stop < 0 {
-			stop = len(s)
-		}
-		switch portOrPassword(authority) {
-		case password:
-		case digits:
-			// `name:1234/` is a host and its port, or a user and a password
-			// of digits, whatever the name: the `@` that ends a password is
-			// in the first segment after it, past its first character
-			// (`/@scope/pkg` is a path, `/org/r@1.git` too).
-			if next := strings.IndexByte(s[end+1:stop], '/'); next >= 0 {
-				stop = end + 1 + next
-			}
-			if at := strings.IndexByte(s[end+1:stop], '@'); at <= 0 {
-				continue
-			}
-		default:
+		kind := portOrPassword(authority)
+		if kind == noColon {
 			continue
 		}
-		if at := strings.IndexByte(s[:stop], '@'); at >= 0 {
-			s = s[at+1:]
+		past := userinfoEnd(s[end:min(len(s), end+maxUserinfo)])
+		if past < 0 {
+			continue
+		}
+		if kind == digits && !passwordAt(authority, s[end:], past) {
+			continue
+		}
+		s = s[end+past+1:]
+	}
+}
+
+// maxUserinfo bounds how far past what reads as the host an `@` ending a
+// password is looked for, so text holding many addresses is read in one pass.
+const maxUserinfo = 1024
+
+// userinfoEnd is the index of the first `@` in s before a character that
+// ends an address, or -1.
+func userinfoEnd(s string) int {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '@':
+			return i
+		case '\t', '\n', '\r', ' ', '"', '\'', '<', '>':
+			return -1
 		}
 	}
+	return -1
+}
+
+// passwordAt is whether the `@` at index at of rest, which starts with the
+// `/`, `?` or `#` that ended `name:1234`, ends a password of digits rather
+// than sitting in the path of a host and its port. It does when more of an
+// address follows the host after it (`/`, `?`, `#` or a port): `@` then a
+// last path segment (`/org/r@1.git`, `/u@p`) is a path. An `@` right after
+// the delimiter (`/@scope/pkg`) is a path after a host name - one with a dot,
+// or `localhost` - and a password after any other name (`user:1234/@host/`).
+func passwordAt(authority, rest string, at int) bool {
+	name := authority[:strings.Index(authority, ":")]
+	if at == 1 && (strings.Contains(name, ".") || name == "localhost") {
+		return false
+	}
+	after := rest[at+1:]
+	i := strings.IndexAny(after, "/?#:\t\n\r \"'<>")
+	return i > 0 && strings.ContainsRune("/?#:", rune(after[i]))
 }
 
 // What follows the first colon of an address's text up to its first `/`, `?`
@@ -166,7 +189,7 @@ const (
 	password
 	// digits is a colon followed by digits only: a port after a host, or a
 	// password of digits after a user (`first.last:1234`). WithoutUserinfo
-	// tells them apart by where the next `@` is.
+	// tells them apart by what follows the next `@` (passwordAt).
 	digits
 )
 
