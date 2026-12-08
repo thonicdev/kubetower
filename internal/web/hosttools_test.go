@@ -254,6 +254,40 @@ func TestOnlyPythonGetsAPtraceCapability(t *testing.T) {
 	}
 }
 
+// A non-root process loses SYS_PTRACE at exec, so python's tools run as root
+// beside a non-root target (uid 1000 in toolsPod), and the plan says so
+// without asking `id` of the target.
+func TestPythonsToolsRunAsRootWhateverTheTarget(t *testing.T) {
+	pod := toolsPod()
+	pod.Spec.Containers[0].SecurityContext = nil
+	nonRoot := true
+	pod.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsNonRoot: &nonRoot}
+	api := &toolsAPI{pod: pod}
+	sink := &revealSink{}
+	s := toolsServer(t, api, toolsSetup{}, sink)
+	q := toolsQuery(extension.ToolsPython)
+	q.Plan = true
+	plan, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.UserKnown || plan.User != 0 || plan.Group != 0 {
+		t.Errorf("the plan runs as %d:%d (known %v)", plan.User, plan.Group, plan.UserKnown)
+	}
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsPython)); err != nil {
+		t.Fatal(err)
+	}
+	sc := addedContainer(t, api.patched()[0]).SecurityContext
+	if *sc.RunAsUser != 0 || *sc.RunAsGroup != 0 || sc.RunAsNonRoot == nil || *sc.RunAsNonRoot || *sc.AllowPrivilegeEscalation {
+		t.Errorf("python's security context %+v", sc)
+	}
+	for _, r := range sink.records(t) {
+		if r.Act == audit.Exec && strings.HasPrefix(r.Command, `"id"`) {
+			t.Errorf("python's tools asked the target's user: %+v", r)
+		}
+	}
+}
+
 func TestARunningToolContainerIsReusedRatherThanAnotherAdded(t *testing.T) {
 	api := &toolsAPI{pod: toolsPod()}
 	s := toolsServer(t, api, toolsSetup{}, io.Discard)
@@ -720,7 +754,7 @@ func TestTheUserComesFromThePodWhenTheContainerSaysNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := addedContainer(t, api.patched()[0]).SecurityContext
-	if *sc.RunAsUser != 0 || sc.RunAsNonRoot != nil {
+	if *sc.RunAsUser != 0 || sc.RunAsNonRoot == nil || *sc.RunAsNonRoot {
 		t.Errorf("a root target's tools run as %d, runAsNonRoot %v", *sc.RunAsUser, sc.RunAsNonRoot)
 	}
 }

@@ -13,6 +13,22 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **The Runtime Inspector's Python tab reads stacks and draws a flame graph.**
+  py-spy, from a tool container of purpose `python` beside the container,
+  added behind its plan on the first click: Stacks dumps every Python process
+  of the container (at most 16, gunicorn workers included), threads with equal
+  stacks and state on one row, running ones first; Flame graph samples the
+  first Python process and its Python children for 10, 30 or 60 seconds,
+  confirmed, at 50 samples a second, frames under 0.2 % left out, and a click
+  on a frame zooms to it. Always `--nonblocking`: the process is never paused.
+  That tool container runs as root with `SYS_PTRACE` only, whatever user the
+  target runs as: a non-root container loses the capability when py-spy starts,
+  and a node at `ptrace_scope` 1 refuses py-spy even a process of its own user.
+  A namespace that enforces Pod Security `baseline` or `restricted` refuses
+  it, and the tab names the level; a node at `ptrace_scope` 3 is named too.
+
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
 ### Added

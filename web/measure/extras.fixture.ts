@@ -1305,6 +1305,149 @@ export const PY_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${PY_POD_PATH}/app/python/metrics`]: PY_METRICS as never,
 };
 
+/** py-spy's stacks of the same pod: gunicorn's arbiter and two workers. */
+const PY_STACKS = {
+  processes: [
+    { pid: 1, parent: 0, threads: 1 },
+    { pid: 8, parent: 1, threads: 3 },
+    { pid: 9, parent: 1, threads: 3 },
+  ],
+  threads: 7,
+  more: false,
+  scope: '1',
+  groups: [
+    {
+      count: 1, active: true, ownsGil: true, threads: ['MainThread'], pids: [8],
+      frames: [
+        { name: 'execute', file: 'django/db/backends/utils.py', path: '/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py', line: 105 },
+        { name: 'execute_sql', file: 'django/db/models/sql/compiler.py', path: '/usr/local/lib/python3.12/site-packages/django/db/models/sql/compiler.py', line: 1562 },
+        { name: '__iter__', file: 'django/db/models/query.py', path: '/usr/local/lib/python3.12/site-packages/django/db/models/query.py', line: 91 },
+        { name: 'list_products', file: 'catalog/views.py', path: '/app/catalog/views.py', line: 48 },
+        { name: '_get_response', file: 'django/core/handlers/base.py', path: '/usr/local/lib/python3.12/site-packages/django/core/handlers/base.py', line: 197 },
+        { name: 'handle_request', file: 'gunicorn/workers/sync.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/workers/sync.py', line: 178 },
+        { name: 'run', file: 'gunicorn/workers/sync.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/workers/sync.py', line: 125 },
+      ],
+    },
+    {
+      count: 1, active: false, ownsGil: false, threads: ['MainThread'], pids: [9],
+      frames: [
+        { name: 'wait', file: 'gunicorn/workers/sync.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/workers/sync.py', line: 36 },
+        { name: 'run_for_one', file: 'gunicorn/workers/sync.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/workers/sync.py', line: 73 },
+        { name: 'run', file: 'gunicorn/workers/sync.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/workers/sync.py', line: 125 },
+      ],
+    },
+    {
+      count: 2, active: false, ownsGil: false, threads: ['metrics-exporter'], pids: [8, 9],
+      frames: [
+        { name: 'serve_forever', file: 'socketserver.py', path: '/usr/local/lib/python3.12/socketserver.py', line: 235 },
+        { name: 'run', file: 'threading.py', path: '/usr/local/lib/python3.12/threading.py', line: 1010 },
+        { name: '_bootstrap_inner', file: 'threading.py', path: '/usr/local/lib/python3.12/threading.py', line: 1073 },
+      ],
+    },
+    {
+      count: 2, active: false, ownsGil: false, threads: ['ThreadPoolExecutor-0_0'], pids: [8, 9],
+      frames: [
+        { name: '_worker', file: 'concurrent/futures/thread.py', path: '/usr/local/lib/python3.12/concurrent/futures/thread.py', line: 89 },
+        { name: 'run', file: 'threading.py', path: '/usr/local/lib/python3.12/threading.py', line: 1010 },
+      ],
+    },
+    {
+      count: 1, active: false, ownsGil: false, threads: ['MainThread'], pids: [1],
+      frames: [
+        { name: 'sleep', file: 'gunicorn/arbiter.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/arbiter.py', line: 357 },
+        { name: 'run', file: 'gunicorn/arbiter.py', path: '/usr/local/lib/python3.12/site-packages/gunicorn/arbiter.py', line: 209 },
+        { name: '<module>', file: 'gunicorn', path: '/usr/local/bin/gunicorn', line: 8 },
+      ],
+    },
+  ],
+};
+
+interface Flame { name: string; file?: string; line?: number; total: number; self: number; children?: Flame[] }
+
+/** A frame and its children, its total their sum plus its own samples. */
+function frame(name: string, file: string, line: number, self: number, children: Flame[] = []): Flame {
+  const total = self + children.reduce((n, c) => n + c.total, 0);
+  return children.length === 0 ? { name, file, line, total, self } : { name, file, line, total, self, children };
+}
+
+const PY_FLAME_ROOT = (() => {
+  const worker = (pid: number, scale: number) =>
+    frame(`process ${String(pid)}`, 'gunicorn: worker [catalog.wsgi]', 0, 0, [
+      frame('run', 'gunicorn/workers/sync.py', 125, 3, [
+        frame('wait', 'gunicorn/workers/sync.py', 36, Math.round(140 * scale)),
+        frame('handle_request', 'gunicorn/workers/sync.py', 178, 6, [
+          frame('_get_response', 'django/core/handlers/base.py', 197, 4, [
+            frame('list_products', 'catalog/views.py', 48, 22, [
+              frame('__iter__', 'django/db/models/query.py', 91, 18, [
+                frame('execute_sql', 'django/db/models/sql/compiler.py', 1562, 12, [
+                  frame('execute', 'django/db/backends/utils.py', 105, Math.round(310 * scale)),
+                  frame('fetchmany', 'psycopg/cursor.py', 860, Math.round(64 * scale)),
+                ]),
+                frame('from_db', 'django/db/models/base.py', 582, Math.round(88 * scale)),
+              ]),
+              frame('render', 'django/template/base.py', 171, 9, [
+                frame('render_annotated', 'django/template/base.py', 1008, Math.round(96 * scale), [
+                  frame('format_price', 'catalog/templatetags/money.py', 21, Math.round(41 * scale)),
+                ]),
+              ]),
+            ]),
+            frame('product_detail', 'catalog/views.py', 77, 7, [
+              frame('get', 'django/core/cache/backends/redis.py', 191, Math.round(52 * scale)),
+              frame('dumps', 'json/__init__.py', 231, Math.round(23 * scale)),
+            ]),
+            frame('process_request', 'django/contrib/sessions/middleware.py', 18, Math.round(17 * scale)),
+          ]),
+        ]),
+      ]),
+    ]);
+  return frame('all', '', 0, 0, [
+    worker(8, 1),
+    worker(9, 0.8),
+    frame('process 1', 'gunicorn: master [catalog.wsgi]', 0, 0, [frame('sleep', 'gunicorn/arbiter.py', 357, 48)]),
+  ]);
+})();
+
+const PY_RECORD = { pid: 1, seconds: 30, rate: 50, subprocesses: true, samples: PY_FLAME_ROOT.total, errors: 0, threads: 7, root: PY_FLAME_ROOT, left: 12 };
+
+const PY_TOOLS_PLAN = {
+  image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'3f'.repeat(32)}`,
+  target: 'app',
+  purpose: 'python',
+  reused: false,
+  planned: true,
+  user: 0,
+  group: 0,
+  capabilities: ['SYS_PTRACE'],
+  until: '2026-12-06T12:05:00Z',
+  headroomMiB: 212,
+  budgetMiB: 64,
+  stays: true,
+};
+
+/** The same pod, its stacks and a 30-second flame graph read by py-spy. */
+export const PY_PYSPY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...PY_TAB_ANSWERS,
+  [`${PY_POD_PATH}/app/python/stacks`]: PY_STACKS as never,
+  [`${PY_POD_PATH}/app/python/record?confirm=confirm&seconds=30`]: PY_RECORD as never,
+};
+
+/** The same pod with no tool container yet: the plan of the python one. */
+export const PY_PYSPY_TOOLS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...PY_TAB_ANSWERS,
+  [`${PY_POD_PATH}/app/python/stacks`]: new ExtraProblem(409, { code: 'needs_tools', message: 'No tool container runs beside this container.' }),
+  [`${PY_POD_PATH}/app/toolbox?purpose=python`]: PY_TOOLS_PLAN as never,
+};
+
+/** The same pod refused: a node at ptrace_scope 3, a namespace at baseline. */
+export const PY_PYSPY_REFUSED_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...PY_TAB_ANSWERS,
+  [`${PY_POD_PATH}/app/python/stacks`]: new ExtraProblem(403, { code: 'ptrace_denied', message: 'The kernel refused py-spy the process: ptrace_scope 3.' }),
+  [`${PY_POD_PATH}/app/python/record?confirm=confirm&seconds=10`]: new ExtraProblem(403, {
+    code: 'pod_security',
+    message: "Refused by the namespace's Pod Security level: baseline.",
+  }),
+};
+
 /** The same pod, its application serving no /metrics. */
 export const PY_TAB_NO_METRICS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   ...PY_TAB_ANSWERS,
@@ -1522,6 +1665,22 @@ export const EXTRA_SCENES = {
   'extra-runtime-python-nometrics': {
     key: 'runtime',
     answers: PY_TAB_NO_METRICS_ANSWERS,
+    tab: { key: 'python', kind: 'pods', namespace: 'shop', name: 'catalog-5d8f6b-q7zt' },
+  },
+  // The same tab, py-spy's stacks and flame graph; before the tool container; refused.
+  'extra-runtime-python-pyspy': {
+    key: 'runtime',
+    answers: PY_PYSPY_ANSWERS,
+    tab: { key: 'python', kind: 'pods', namespace: 'shop', name: 'catalog-5d8f6b-q7zt' },
+  },
+  'extra-runtime-python-tools': {
+    key: 'runtime',
+    answers: PY_PYSPY_TOOLS_ANSWERS,
+    tab: { key: 'python', kind: 'pods', namespace: 'shop', name: 'catalog-5d8f6b-q7zt' },
+  },
+  'extra-runtime-python-refused': {
+    key: 'runtime',
+    answers: PY_PYSPY_REFUSED_ANSWERS,
     tab: { key: 'python', kind: 'pods', namespace: 'shop', name: 'catalog-5d8f6b-q7zt' },
   },
   'extra-runtime-threads': {
