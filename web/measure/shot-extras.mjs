@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from '@playwright/test';
 
+import { drawnWrong } from './shot-alert.mjs';
+
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HARNESS = 'http://127.0.0.1:5847';
 const VIEWPORT = { width: 1280, height: 800 };
@@ -419,15 +421,7 @@ try {
       undefined,
       { timeout: 15_000 },
     );
-    const wrong = await page.evaluate((expected) => {
-      for (const alert of document.querySelectorAll('[role="alert"]')) {
-        if (expected !== null && alert.closest(expected) !== null) continue;
-        return `a failure is drawn: ${alert.textContent ?? ''}`;
-      }
-      if (expected !== null && document.querySelector(expected) === null) return `the expected alert ${expected} is not drawn`;
-      const missing = /no fixture for \S+/.exec(document.body.innerText);
-      return missing === null ? undefined : missing[0];
-    }, shot.alert ?? null);
+    const wrong = await page.evaluate(drawnWrong, shot.alert ?? null);
     if (wrong !== undefined) {
       console.error(`${scene}: ${wrong}`);
       failed = true;
