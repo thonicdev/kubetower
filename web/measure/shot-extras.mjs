@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from '@playwright/test';
 
+import { drawnWrong } from './shot-alert.mjs';
+
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HARNESS = 'http://127.0.0.1:5847';
 const VIEWPORT = { width: 1280, height: 800 };
@@ -59,7 +61,9 @@ const EXTRAS = {
  * `extras.fixture.ts` and the file under `app/extras/<key>/assets/` it is
  * written to, taken when that extra is. Optional: what says that scene is
  * drawn (`ready`, the extra's own by default), a taller viewport (`height`),
- * and one element to photograph alone (`element`, a tab as its panel draws it).
+ * one element to photograph alone (`element`, a tab as its panel draws it),
+ * and the one alert the scene draws on purpose (`alert`, a selector): any
+ * other `[role="alert"]` still fails the shot.
  */
 const MORE = {
   // The Certificate tab of an Ingress with two certificates, issuance chains drawn.
@@ -286,6 +290,7 @@ const MORE = {
     {
       scene: 'extra-cnpg-sql-error',
       file: 'sql-error.png',
+      alert: '[data-sql-error="statement_failed"]',
       ready: ['[data-table-page] [data-window-rows] tbody tr'],
       async act(page) {
         await page.click('[data-table-view="sql"]');
@@ -416,12 +421,7 @@ try {
       undefined,
       { timeout: 15_000 },
     );
-    const wrong = await page.evaluate(() => {
-      const alert = document.querySelector('[role="alert"]');
-      if (alert !== null) return `a failure is drawn: ${alert.textContent ?? ''}`;
-      const missing = /no fixture for \S+/.exec(document.body.innerText);
-      return missing === null ? undefined : missing[0];
-    });
+    const wrong = await page.evaluate(drawnWrong, shot.alert ?? null);
     if (wrong !== undefined) {
       console.error(`${scene}: ${wrong}`);
       failed = true;

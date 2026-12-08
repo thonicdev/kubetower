@@ -532,8 +532,9 @@ type Host interface {
 	//     most one; and since it cannot carry resources, it is refused
 	//     (ErrLowHeadroom) when the pod has less memory left than the
 	//     purpose's budget and ToolMargin;
-	//   - **the least it needs**: the target's own user and group, every
-	//     capability dropped but the purpose's (ToolBudgets), no privilege
+	//   - **the least it needs**: the target's own user and group (root for
+	//     ToolsPython, whose capability a non-root process loses at exec),
+	//     every capability dropped but the purpose's (ToolBudgets), no privilege
 	//     escalation, the runtime's default seccomp profile, so ToolsProc and
 	//     ToolsJVM pass the restricted Pod Security level on a non-root target;
 	//   - **reviewed for the person** as `patch pods/ephemeralcontainers` and

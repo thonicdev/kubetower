@@ -192,7 +192,7 @@ What each tab runs, and when:
 | JVM | nothing (the pod's spec only) | `jcmd` in the container (`create pods/exec`, recorded) |
 | Go | one tunnel to `/debug/pprof/`; where it does not answer, **Process** reads once (below) | the pprof actions below; **Process**: a fixed `/proc` script in the container or a tool container (`create pods/exec`, recorded) |
 | Node.js | one tunnel to the inspector | the inspector actions below |
-| Python | nothing (the pod's spec only) | **Read**: a fixed `/proc` script in the container (`create pods/exec`, recorded); **Check**: `/metrics` through a tunnel (`create pods/portforward`, recorded) |
+| Python | nothing (the pod's spec only) | **Read**: a fixed `/proc` script in the container (`create pods/exec`, recorded); **Check**: `/metrics` through a tunnel (`create pods/portforward`, recorded); **Stacks** and **Flame graph**: py-spy in a tool container (`create pods/exec`, recorded) |
 
 ### The tool container
 
@@ -209,7 +209,7 @@ count it (`1 ephemeral`).
 | Image | `ghcr.io/thonicdev/kubetower-tools`, pinned by digest in each release; Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE` replaces it, and only a digest (`@sha256:`) is taken |
 | On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
 | Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
-| User | the target container's user and group; every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |
+| User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |
 | Each command | `timeout`, `nice -n 19`, and `ulimit -v` at its purpose's ceiling |
 
 | Purpose | Tab | Memory the pod must have left | `ulimit -v` | Capability |
@@ -291,6 +291,11 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | **Python** | | |
 | `not_python` | 422 | Nothing in the spec says the container runs Python. |
 | `no_process_reader` | 422 | Neither `sh` nor `python3` in the container to read the processes with. |
+| `no_python_process` | 404 | py-spy found no Python process in the container. |
+| `ptrace_denied` | 403 | The kernel refused py-spy the process: the node's `ptrace_scope` is named. |
+| `python_unsupported` | 422 | py-spy cannot read this Python: a version it does not know, or no interpreter it finds. |
+| `bad_duration` | 400 | A flame graph takes 10, 30 or 60 seconds. |
+| `record_unreadable` | 502 | py-spy finished and its record could not be read, or was larger than 4 MiB. |
 | `process_read_failed` | 502 | The processes could not be read. |
 | **JVM** | | |
 | `no_jvm` | 422 | No JVM runs in the container. |
@@ -408,7 +413,27 @@ memory, threads, start time - read out of `/proc` by a fixed script run with
 to the pod (`create pods/portforward`, recorded): `python_info`, the GC per
 generation and the `process_*` series. The port is the pod's
 `kubetower.io/metrics-port` annotation, else a container port named `metrics`,
-else 8000. No stack is read (it needs ptrace) and no signal is sent.
+else 8000. No signal is sent.
+
+**Stacks** and **Flame graph** read the interpreter's memory with py-spy, from a
+tool container of purpose `python` beside the container, added behind its plan
+on the first click. `--nonblocking` always: the process is never paused, and
+`--locals`, `--native` and the blocking modes are never asked for.
+
+| | Runs in the tool container |
+|---|---|
+| **Stacks** | `py-spy dump --nonblocking --json` for each Python process of the container, at most 16; threads with equal stacks and state are one row, running ones first |
+| **Flame graph**, 10, 30 or 60 s, confirmed | `py-spy record --nonblocking --rate 50 --duration <s> --format speedscope` on the first Python process, with `--subprocesses` when it has Python children (gunicorn workers); frames under 0.2 % of the samples are left out |
+
+That tool container runs as **root**, every capability dropped but
+`SYS_PTRACE`, with no privilege escalation, whatever user the target runs as.
+Kubernetes gives a container no ambient capabilities, so a process of another
+user loses `SYS_PTRACE` when it starts, and with the node's
+`kernel.yama.ptrace_scope` at 1, the default on most distributions, py-spy is
+refused even a process of its own user. Root keeps the one capability. A node at
+scope 3 refuses everyone: `ptrace_denied`, naming the scope. `SYS_PTRACE` is
+outside the `baseline` level, so a namespace that enforces `baseline` or
+`restricted` refuses the container: `pod_security`, naming the level.
 
 ## The Runtime Inspector’s JVM tab
 

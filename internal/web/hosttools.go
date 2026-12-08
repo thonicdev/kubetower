@@ -115,7 +115,10 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 		return extension.ToolContainer{}, fmt.Errorf("%w: %s is a static pod", extension.ErrToolsNotSupported, q.Pod)
 	}
 
-	user, group, known, err := h.toolsUser(r, name, q, pod, target)
+	user, group, known, err := toolsRoot(q.Purpose)
+	if !known {
+		user, group, known, err = h.toolsUser(r, name, q, pod, target)
+	}
 	if err != nil {
 		return extension.ToolContainer{}, err
 	}
@@ -270,6 +273,17 @@ func (h host) toolsUser(r *http.Request, name string, q extension.ToolQuery, pod
 		}
 	}
 	return *user, *group, true, nil
+}
+
+// toolsRoot is the user a purpose runs as whatever the target's: ToolsPython
+// runs as root. Kubernetes gives a container no ambient capabilities, and
+// file capabilities do nothing under no_new_privs, so a non-root process
+// loses SYS_PTRACE at exec; with the node's kernel.yama.ptrace_scope at 1,
+// the default on most distributions, py-spy is then refused even on a target
+// of its own uid. Root keeps the one capability it is given and nothing
+// else. Known false for every other purpose, which runs as the target.
+func toolsRoot(purpose extension.ToolPurpose) (int64, int64, bool, error) {
+	return 0, 0, purpose == extension.ToolsPython, nil
 }
 
 // parseID reads what `id -u` or `id -g` printed: one number, not negative,
