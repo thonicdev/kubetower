@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // moduleRoot finds the directory holding go.mod by walking up from this test's
@@ -382,33 +383,93 @@ func TestNothingReimplementsBytes(t *testing.T) {
 	}
 }
 
+// The cases WithoutUserinfo is held to. `secret`, where there is one, must not
+// survive. Digits after a colon followed by a raw `/`, `?` or `#` and an `@`
+// read as a password, except after localhost or an IPv4 address: where the
+// text cannot tell a port from a password, the host goes and never the
+// password (the "host lost" cases).
 func TestWithoutUserinfo(t *testing.T) {
-	for in, want := range map[string]string{
-		"https://user:tok@git.example/a.git":         "https://git.example/a.git",
-		"https://tok@git.example":                    "https://git.example",
-		"ssh://git:tok@git.example:22/shop":          "ssh://git.example:22/shop",
-		"git@github.com:org/repo.git":                "git@github.com:org/repo.git",
-		"see https://a:b@x.example/p?q=1 and mail@x": "see https://x.example/p?q=1 and mail@x",
-		"https://x.example/user@path":                "https://x.example/user@path",
-		"redis://:p@ss@cache:6379/0":                 "redis://cache:6379/0",
-		`"https://u:p@h/"`:                           `"https://h/"`,
-		"https://github.com/argoproj/apps.git":       "https://github.com/argoproj/apps.git",
-		"plain text":                                 "plain text",
-		"https://user:pa/ss@git.example/a.git":       "https://git.example/a.git",
-		"https://user:p#ss@git.example":              "https://git.example",
-		"https://user:p?ss@git.example/a":            "https://git.example/a",
-		"https://user:/ss@git.example":               "https://git.example",
-		"https://x.example:8443/@scope/pkg":          "https://x.example:8443/@scope/pkg",
-		"https://[::1]:8443/u@p":                     "https://[::1]:8443/u@p",
-		"https://user:1234/x@git.example.com/r.git":  "https://git.example.com/r.git",
-		"https://user:1234@git.example.com":          "https://git.example.com",
-		"http://localhost:8080/@scope/pkg":           "http://localhost:8080/@scope/pkg",
-		"http://gitea:3000/org/repo.git":             "http://gitea:3000/org/repo.git",
-		"https://x.example:8443/":                    "https://x.example:8443/",
-		"https://first.last:pa/ss@git.example":       "https://git.example",
+	for _, c := range []struct{ in, want, secret string }{
+		// Ordinary user information, and text that has none.
+		{"https://user:tok@git.example/a.git", "https://git.example/a.git", "tok"},
+		{"https://tok@git.example", "https://git.example", "tok"},
+		{"ssh://git:tok@git.example:22/shop", "ssh://git.example:22/shop", "tok"},
+		{"git@github.com:org/repo.git", "git@github.com:org/repo.git", ""},
+		{"see https://a:b@x.example/p?q=1 and mail@x", "see https://x.example/p?q=1 and mail@x", "a:b"},
+		{"https://x.example/user@path", "https://x.example/user@path", ""},
+		{"redis://:p@ss@cache:6379/0", "redis://cache:6379/0", "p@ss"},
+		{`"https://u:p@h/"`, `"https://h/"`, "u:p"},
+		{"https://github.com/argoproj/apps.git", "https://github.com/argoproj/apps.git", ""},
+		{"plain text", "plain text", ""},
+		{"https://[::1]:8443/u@p", "https://[::1]:8443/u@p", ""},
+		{"https://x.example:8443/", "https://x.example:8443/", ""},
+		{"http://gitea:3000/org/repo.git", "http://gitea:3000/org/repo.git", ""},
+		{"mail@x and https://x.example:8443", "mail@x and https://x.example:8443", ""},
+		{"https://u:p@a.example/ and https://b.example:1/x", "https://a.example/ and https://b.example:1/x", "u:p"},
+		// A password holding a raw `/`, `?` or `#`.
+		{"https://user:pa/ss@git.example/a.git", "https://git.example/a.git", "pa/ss"},
+		{"https://user:p#ss@git.example", "https://git.example", "p#ss"},
+		{"https://user:p?ss@git.example/a", "https://git.example/a", "p?ss"},
+		{"https://user:/ss@git.example", "https://git.example", "/ss"},
+		{"https://first.last:pa/ss@git.example", "https://git.example", "pa/ss"},
+		{`"https://user:pa/ss" and "mail@y"`, `"https://user:pa/ss" and "mail@y"`, ""},
+		{`["https://user:pa/ss","mail@y"]`, `["https://user:pa/ss","mail@y"]`, ""},
+		{"https://u:p/x @a then https://v:q/y@b", "https://u:p/x @a then https://b", "v:q"},
+		// A password of digits, ended by the host.
+		{"https://user:1234@git.example.com", "https://git.example.com", "1234"},
+		{"https://user:1234/x@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://first.last:1234/x@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234/a/b@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234/@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234?@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234//x@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234#@git.example.com/r.git", "https://git.example.com/r.git", "1234"},
+		{"https://user:1234?x@git.example/a", "https://git.example/a", "1234"},
+		{"https://user:1234/x@host.example.com", "https://host.example.com", "1234"},
+		{"https://user:1234/x@host.example.com and more", "https://host.example.com and more", "1234"},
+		{`"https://user:1234/x@host.example.com"`, `"https://host.example.com"`, "1234"},
+		{"https://user:1234/x@host.example.com, then", "https://host.example.com, then", "1234"},
+		{"https://user:p/x,@host.example.com", "https://host.example.com", "p/x,"},
+		{`{"url":"https://user:1234/x@host.example.com"}`, `{"url":"https://host.example.com"}`, "1234"},
+		{"https://user:1234/x@gitlab", "https://gitlab", "1234"},
+		// A port: localhost or an IPv4 address keeps its host and path.
+		{"http://localhost:8080/@scope/pkg", "http://localhost:8080/@scope/pkg", ""},
+		{"http://localhost:3000/a@b", "http://localhost:3000/a@b", ""},
+		{"http://localhost:8080/api/v1/users/a@b.com/roles", "http://localhost:8080/api/v1/users/a@b.com/roles", ""},
+		{"http://127.0.0.1:8080/a@b", "http://127.0.0.1:8080/a@b", ""},
+		// Host lost: a port the text cannot tell from a password.
+		{"http://gitea:3000/org/r@1.git", "http://1.git", ""},
+		{"https://x.example:8443/@scope/pkg", "https://scope/pkg", ""},
+		{"http://gitea.example.com:3000/u@p", "http://p", ""},
+		{"http://gitea.example.com:3000/u@p/x", "http://p/x", ""},
+		{"https://registry.example.com:5000/v2/img@sha256:abc", "https://sha256:abc", ""},
+		{"https://git.corp:8443/team@x/r.git", "https://x/r.git", ""},
 	} {
-		if got := WithoutUserinfo(in); got != want {
-			t.Errorf("WithoutUserinfo(%q) = %q; want %q", in, got, want)
+		got := WithoutUserinfo(c.in)
+		if got != c.want {
+			t.Errorf("WithoutUserinfo(%q) = %q; want %q", c.in, got, c.want)
+		}
+		if c.secret != "" && strings.Contains(got, c.secret) {
+			t.Errorf("WithoutUserinfo(%q) = %q keeps %q", c.in, got, c.secret)
+		}
+	}
+}
+
+// A megabyte of addresses, each `user:pw/` with the address's end and the
+// next `@` past all of them, is read in one pass: where an address ends and
+// where the next `@` is are looked for once, not once per address.
+func TestWithoutUserinfoIsLinear(t *testing.T) {
+	for name, s := range map[string]string{
+		"the next @ past every address": strings.Repeat("https://u:p/x", 1<<20/13) + " @",
+		"no @ after the first":          "@" + strings.Repeat("https://u:p/ ", 1<<20/13),
+		"no end after the last":         strings.Repeat("https://u:p/x\n", 1<<20/14) + "https://u:p/x",
+	} {
+		start := time.Now()
+		if got := WithoutUserinfo(s); got != s {
+			t.Fatalf("%s: the text changed: %d bytes in, %d out", name, len(s), len(got))
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("%s: a megabyte took %s", name, took)
 		}
 	}
 }
