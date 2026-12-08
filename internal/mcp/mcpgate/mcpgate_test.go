@@ -108,7 +108,7 @@ func TestAnMCPReadIsLetThroughAndRecordedOnce(t *testing.T) {
 	}
 	got := records[0]
 	want := audit.Record{Act: audit.MCP, Phase: audit.Once, Tool: "get_resource", Cluster: "prod", Verb: "get",
-		Resource: "secrets", Namespace: "payments", Name: "db", Decision: Allowed, Who: "operator", Via: identity.Launch}
+		Resource: "secrets", Namespace: "payments", Name: "db", Decision: Allowed, Who: "operator", Via: identity.Launch, MCP: true}
 	got.Time, got.ID = "", ""
 	if got != want {
 		t.Fatalf("the record is\n%+v\nwant\n%+v", got, want)
