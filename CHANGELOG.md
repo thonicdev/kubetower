@@ -39,10 +39,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
-- **Hubble UI opens in the browser from the desktop application.** On Windows
-  its desktop window stayed blank; the Hubble UI button now opens the
-  console's tunnel and Hubble UI in the default browser, as in a browser tab,
-  and the ↗ beside it is gone. Whisker keeps its window.
+- **Hubble UI, Whisker and a CNPG table open in the browser from the desktop
+  application.** On Windows Hubble UI's desktop window stayed blank. Their
+  buttons now open in the default browser: Hubble UI and Whisker open the
+  console's tunnel and become a link to it, with no separate ↗; a CNPG table's
+  ⧉ opens its page signed in, through a one-time code bound to that page. The
+  desktop draws no window of its own beside the console's any more.
 
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 

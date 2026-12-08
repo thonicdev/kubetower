@@ -5,51 +5,45 @@ import (
 	"log"
 	"maps"
 	"net/url"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/auth"
+	"github.com/thonicdev/kubetower/internal/statefile"
+	"github.com/thonicdev/kubetower/safego"
 )
 
-// A console page in a tool window (#321): the same window as Whisker's
-// - same opening, size, title, limit and closing - showing one page
-// of this console, signed in. What it loosens, and what holds it:
+// A console page opened from the desktop's native window in the default
+// browser, signed in (#321, #460). The browser has no session of its own, and
+// the loopback desktop has no password, so it is handed one:
 //
 //   - **An allow-list of pages**, one today: a CNPG table alone
 //     (`/w/c/<cluster>/x/cnpg/clusters/<namespace>/<name>/table?db=&schema=&table=`).
 //     Its cluster is in the kubeconfig, each name fits; a cluster's name may
 //     hold an escaped slash (EKS ARNs, OpenShift contexts). Anything else is
-//     refused before a code or a window exists.
+//     refused before a code exists.
 //   - **Signed in by a one-time code bound to that page** (auth.IssuePageCode):
 //     the sign-in lands on the page kept with the code, never on one the
 //     request names.
-//   - **It keeps to the page**: a main-frame load is allowed for the sign-in
-//     hop and the page itself, on the console's origin, and for nothing else
-//     (consolePageNavigation); another origin's address is handed to the
-//     browser under the tool windows' budget.
-//   - **A profile of its own**, never the console's nor the tools': the
-//     session cookie lives in that window, and a tunnel's origin - on the same
-//     loopback host, where a cookie ignores the port - never sees it.
-//   - It closes with the console's window, and when its cluster leaves the
-//     kubeconfig (toolWindows.sweep).
+//   - **The code is never on a command line**: it is written in a 0600 page
+//     of the state directory that forwards to the sign-in, and the browser is
+//     handed that page's file:// address, as a browser window's launch code is
+//     (launchpage.go).
+//   - Only while the console is in the native window: in a browser the page
+//     opens in a tab of that browser, which is already signed in.
 
-// consolePages is what a console page window needs of this process: the
-// console's origin and the code that signs a window in on one page.
-type consolePages struct {
-	origin string
-	mint   func(next string) (string, error)
-}
-
-// consolePageAt is one allow-listed page, checked: its cluster, its title and
-// the canonical path and query the window keeps to, and the path's segments
-// decoded, which a navigation is compared with whatever its escaping.
+// consolePageAt is one allow-listed page, checked: its cluster and its
+// canonical path and query.
 type consolePageAt struct {
-	cluster, title, path string
-	segments             []string
-	query                url.Values
+	cluster, path string
+	query         url.Values
 }
 
 // maxPageName bounds a Postgres name in a page's query, in bytes.
@@ -61,24 +55,24 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	refused := func(why string) (consolePageAt, error) {
 		return consolePageAt{}, fmt.Errorf("%w: %s", api.ErrInvalid, why)
 	}
-	if len(raw) > maxToolWindowPath || !strings.HasPrefix(raw, "/w/") || strings.ContainsAny(raw, "\\#") {
-		return refused("not a page that opens in a window")
+	if len(raw) > maxConsolePagePath || !strings.HasPrefix(raw, "/w/") || strings.ContainsAny(raw, "\\#") {
+		return refused("not a page that opens signed in")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" {
-		return refused("not a page that opens in a window")
+		return refused("not a page that opens signed in")
 	}
 	parts := strings.Split(u.EscapedPath(), "/")
 	// "", "w", "c", cluster, "x", "cnpg", "clusters", namespace, name, "table"
 	if len(parts) != 10 || parts[1] != "w" || parts[2] != "c" || parts[4] != "x" || parts[5] != "cnpg" ||
 		parts[6] != "clusters" || parts[9] != "table" {
-		return refused("not a page that opens in a window")
+		return refused("not a page that opens signed in")
 	}
 	var names [3]string
 	for i, at := range []int{3, 7, 8} {
 		n, err := url.PathUnescape(parts[at])
 		if err != nil || !pageName(n, 253) || n == "." || n == ".." {
-			return refused("not a page that opens in a window")
+			return refused("not a page that opens signed in")
 		}
 		// A cluster is a kubeconfig context, and a context may hold a slash:
 		// an EKS ARN ("arn:aws:eks:…:cluster/prod"), an OpenShift context
@@ -88,11 +82,11 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 		// segment or an empty one once decoded. A namespace and a CNPG
 		// cluster's name never hold one.
 		if i > 0 && strings.Contains(n, "/") {
-			return refused("not a page that opens in a window")
+			return refused("not a page that opens signed in")
 		}
 		for _, piece := range strings.Split(n, "/") {
 			if piece == "" || piece == "." || piece == ".." {
-				return refused("not a page that opens in a window")
+				return refused("not a page that opens signed in")
 			}
 		}
 		names[i] = n
@@ -113,13 +107,7 @@ func consolePage(raw string, known func(string) bool) (consolePageAt, error) {
 	}
 	path := "/w/c/" + url.PathEscape(cluster) + "/x/cnpg/clusters/" + url.PathEscape(namespace) + "/" +
 		url.PathEscape(name) + "/table"
-	return consolePageAt{
-		cluster:  cluster,
-		title:    "KubeTower · " + cluster + " · " + name + " · " + q.Get("schema") + "." + q.Get("table"),
-		path:     path,
-		segments: []string{"", "w", "c", cluster, "x", "cnpg", "clusters", namespace, name, "table"},
-		query:    q,
-	}, nil
+	return consolePageAt{cluster: cluster, path: path, query: q}, nil
 }
 
 // pageName is a name that fits: not empty, at most max bytes, UTF-8, no
@@ -131,146 +119,114 @@ func pageName(n string, max int) bool {
 // address is the page's path and query, as the sign-in lands on it.
 func (p consolePageAt) address() string { return p.path + "?" + p.query.Encode() }
 
-// consolePageNavigation decides a main-frame navigation in a console page
-// window: the blank page a window starts on, the sign-in hop and the page
-// itself, on the console's origin, load; anything else is canceled, and
-// another origin's http or https address is handed to the browser.
-func consolePageNavigation(origin string, page *consolePageAt, target string) (allow, handOut bool) {
-	if target == "about:blank" {
-		return true, false
-	}
-	u, err := url.Parse(target)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return false, false
-	}
-	if u.User != nil || u.Scheme+"://"+u.Host != origin {
-		return false, true
-	}
-	switch {
-	case u.Path == auth.LaunchPath:
-		return true, false
-	case samePath(u, page.segments) && maps.EqualFunc(u.Query(), page.query, slices.Equal):
-		return true, false
-	}
-	return false, false
+// maxConsolePagePath bounds the path and query a page may ask for.
+const maxConsolePagePath = 1024
+
+// consolePages opens allow-listed console pages in the default browser,
+// signed in: api.ConsolePages.
+type consolePages struct {
+	known func(cluster string) bool
+
+	mu sync.Mutex
+	// origin and mint are set once the console listens (pagesFor).
+	origin string
+	mint   func(next string) (string, error)
+	// inWindow is the console being in the native window now (attach).
+	inWindow bool
+	// open hands the browser an address; openInDefaultBrowser outside tests.
+	open func(address string)
+	// dir is where the forwarding page is written; when "", where the default
+	// browser can read it (defaultBrowserPageDir), else the state directory.
+	dir string
 }
 
-// samePath reports whether u's path is segments, each segment decoded on its
-// own: an engine may escape a name otherwise than url.PathEscape does, and an
-// escaped slash stays inside its segment.
-func samePath(u *url.URL, segments []string) bool {
-	parts := strings.Split(u.EscapedPath(), "/")
-	if len(parts) != len(segments) {
-		return false
-	}
-	for i, part := range parts {
-		n, err := url.PathUnescape(part)
-		if err != nil || n != segments[i] {
-			return false
-		}
-	}
-	return true
+func newConsolePages(known func(string) bool) *consolePages {
+	return &consolePages{known: known, open: openInDefaultBrowser}
 }
 
-// navigationOf is the navigation decision of a window: a console page's
-// when it shows one, a tool's otherwise.
-func navigationOf(origin string, page *consolePageAt, target string) (allow, handOut bool) {
-	if page != nil {
-		return consolePageNavigation(origin, page, target)
-	}
-	return toolNavigation(origin, target)
-}
-
-// errNoConsolePage is the refusal where console pages do not open in a
-// window: the page opens in a browser tab instead.
-var errNoConsolePage = fmt.Errorf("%w: this console does not open its pages in a window of their own", api.ErrConflict)
-
-// pagesFor sets what console page windows need. Called once, before the
-// native window is drawn.
-func (t *toolWindows) pagesFor(origin string, mint func(next string) (string, error)) {
-	if t == nil || mint == nil {
+// pagesFor sets the console's origin and what mints a page code. Called once,
+// before the native window is drawn.
+func (c *consolePages) pagesFor(origin string, mint func(next string) (string, error)) {
+	if c == nil || mint == nil {
 		return
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.pages = &consolePages{origin: origin, mint: mint}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.origin, c.mint = origin, mint
 }
 
-// OpenConsolePage opens one allow-listed console page, signed in, in a tool
-// window.
-func (t *toolWindows) OpenConsolePage(path string) error {
-	page, err := consolePage(path, t.known)
+// attach is the native window saying it is drawn (true) or has closed.
+func (c *consolePages) attach(inWindow bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.inWindow = inWindow
+}
+
+// Available reports whether a page opens signed in: the console is in the
+// desktop's own native window.
+func (c *consolePages) Available() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.inWindow && c.mint != nil
+}
+
+// errNoConsolePage is the refusal where the console is not in the native
+// window: the page opens in a tab of the browser it is in.
+var errNoConsolePage = fmt.Errorf("%w: this console is not in the desktop window, so a page opens in a browser tab", api.ErrConflict)
+
+// OpenConsolePage opens one allow-listed console page in the default browser,
+// signed in by a one-time code bound to it.
+func (c *consolePages) OpenConsolePage(path string) error {
+	page, err := consolePage(path, c.known)
 	if err != nil {
 		return err
 	}
-	t.mu.Lock()
-	pages, host := t.pages, t.host
-	t.mu.Unlock()
-	if pages == nil {
+	c.mu.Lock()
+	origin, mint, inWindow, open, dir := c.origin, c.mint, c.inWindow, c.open, c.dir
+	c.mu.Unlock()
+	if !inWindow || mint == nil {
 		return errNoConsolePage
 	}
-	if host == nil {
-		return errNoToolWindow
-	}
-
-	// The window's place is taken before its code is minted, so a refusal at
-	// the limit leaves no code waiting.
-	t.mu.Lock()
-	if t.host == nil {
-		t.mu.Unlock()
-		return errNoToolWindow
-	}
-	if len(t.open) >= maxToolWindows {
-		t.mu.Unlock()
-		return fmt.Errorf("%w: %d tool windows are open; close one first", api.ErrConflict, maxToolWindows)
-	}
-	t.next++
-	n := t.next
-	// Opening until the window is asked for: a sweep while the code is minted
-	// leaves the slot alone rather than forget it and close a window not yet
-	// drawn, which the platform would then draw untracked.
-	t.open[n] = toolWindowEntry{cluster: page.cluster, opening: true}
-	host = t.host
-	t.mu.Unlock()
-
-	code, err := pages.mint(page.address())
+	code, err := mint(page.address())
 	if err != nil {
-		t.refused(n)
-		return fmt.Errorf("%w: the window could not be signed in (%v)", api.ErrConflict, err)
+		return fmt.Errorf("%w: the page could not be signed in (%v)", api.ErrConflict, err)
 	}
-	// The cluster may have left the kubeconfig during the mint, the gap sweep
-	// was kept out of: nothing is drawn for it. The code minted lapses unspent.
-	if t.known != nil && !t.known(page.cluster) {
-		t.refused(n)
-		return fmt.Errorf("%w: no cluster %s in the kubeconfig", api.ErrConflict, page.cluster)
+	if dir == "" {
+		dir = defaultBrowserPageDir()
 	}
-	// The console's window may have closed during the mint too: attach(nil)
-	// forgets every slot, this one included, so a slot gone means the host it
-	// was taken on is gone, whatever was attached since. Nothing is drawn.
-	t.mu.Lock()
-	_, slotHeld := t.open[n]
-	t.mu.Unlock()
-	if !slotHeld {
-		return errNoToolWindow
+	if dir == "" {
+		dir = statefile.Dir()
 	}
-	raw := pages.origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
-	target := toolWindowTarget{URL: raw, Origin: pages.origin, Title: page.title, Page: &page}
-
-	log.Printf("[kubetower] opening %s in a window (%s)", page.path, target.Title)
-	if err := host.openToolWindow(n, target); err != nil {
-		t.refused(n)
-		return fmt.Errorf("%w: %v", api.ErrConflict, err)
+	signIn := origin + auth.LaunchPath + "?" + url.Values{auth.LaunchCodeParam: {code}}.Encode()
+	forwarding, err := writeLaunchPage(dir, signIn, time.Now())
+	if err != nil {
+		// The code lapses unspent: nothing else holds it.
+		return fmt.Errorf("%w: the page that signs the browser in could not be written (%v)", api.ErrConflict, err)
 	}
-	// Asked for, and tracked: from here a sweep closes it like any other, so a
-	// cluster that leaves between the checks above and now closes it at the
-	// next sweep. The host is not held across openToolWindow, whose platform
-	// side calls back into t; a console window that closes in that last gap
-	// takes its tool windows with it, and the slot it forgot stays gone.
-	t.mu.Lock()
-	if entry, ok := t.open[n]; ok {
-		entry.opening = false
-		t.open[n] = entry
-	}
-	t.mu.Unlock()
+	safego.AfterFunc("console page: removing its launch page", launchPageLife, func() { _ = os.Remove(forwarding) })
+	pendingPages.add(forwarding)
+	log.Printf("[kubetower] opening %s in the browser, signed in", page.path)
+	open(fileURL(forwarding))
 	return nil
+}
+
+// startConsolePages is the console pages where a native window can be drawn
+// (Windows and macOS), nil elsewhere.
+func startConsolePages(known func(string) bool) *consolePages {
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		return nil
+	}
+	return newConsolePages(known)
+}
+
+// setupConsolePages is pages as the API takes it: a nil interface, not a nil
+// pointer in one, where there are none.
+func setupConsolePages(pages *consolePages) api.ConsolePages {
+	if pages == nil {
+		return nil
+	}
+	return pages
 }

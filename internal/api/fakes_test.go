@@ -1596,14 +1596,12 @@ func (f fakeInstaller) OpenUpdateFolder() (UpdateInstall, error) {
 	return out, nil
 }
 
-// fakeToolWindows is the desktop's tool windows, in the native window.
-type fakeToolWindows struct{}
+// fakeConsolePages is the desktop's console pages, in the native window.
+type fakeConsolePages struct{}
 
-func (fakeToolWindows) Available() bool { return true }
+func (fakeConsolePages) Available() bool { return true }
 
-func (fakeToolWindows) OpenToolWindow(string, string, string, bool) error { return nil }
-
-func (fakeToolWindows) OpenConsolePage(string) error { return nil }
+func (fakeConsolePages) OpenConsolePage(string) error { return nil }
 
 // fakeMetricsSources carries every member of MetricsSource, for the member
 // test that reads them out of the contract.

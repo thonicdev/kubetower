@@ -377,15 +377,7 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 			LogStreams: ui.OpenLogStreams,
 			Update:     p.updates.Report,
 			Clusters:   ui.Clusters,
-			Tools:      w.tools,
-		}
-		// The tool windows close with their tunnel or their cluster (#65),
-		// for as long as the native window can hold them.
-		if w.tools != nil {
-			safego.Go("tool windows: closing with their tunnel or cluster", func() error {
-				w.tools.watch(windowDone, toolWindowSweepEvery)
-				return nil
-			}, nil)
+			Pages:      w.pages,
 		}
 		if runtime.GOOS == "darwin" {
 			go watchWindowFacts(windowDone, feed, windowWatchEvery, refreshNativeWindow)
@@ -399,10 +391,11 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		// the Windows one are handed the same address. See windowMint for why
 		// this follows the launch offer and not the password.
 		mint := windowMint(front, inCluster)
-		// A console page in a tool window (#321) signs in the same way, with
-		// a code bound to its page; nowhere a launch code cannot be minted.
+		// A console page opened in the browser (#321, #460) signs in the same
+		// way, with a code bound to its page; nowhere a launch code cannot be
+		// minted.
 		if mint != nil {
-			w.tools.pagesFor("http://"+dialAddress(bound), front.IssuePageCode)
+			w.pages.pagesFor("http://"+dialAddress(bound), front.IssuePageCode)
 		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		closed := openWindow(openCtx, bound, mint, feed)
@@ -1037,9 +1030,9 @@ type workers struct {
 	shells        *terminal.Terminal
 	forwards      web.Forwards
 	countForwards func() int
-	// tools is the desktop's tool windows (#65): nil where no native window
-	// can be drawn or there are no forwards.
-	tools    *toolWindows
+	// pages opens a console page in the browser, signed in, from the
+	// native window (#460): nil where no native window can be drawn.
+	pages    *consolePages
 	archives web.Archives
 	feeds    web.Recorders
 	probe    *health.Health
@@ -1128,7 +1121,7 @@ func startWorkers(ctx context.Context, p *profile, inCluster bool, undo *cleanup
 	return &workers{
 		shells:   shells,
 		forwards: forwards, countForwards: countForwards,
-		tools:    startToolWindows(forwards, clusters.Known),
+		pages:    startConsolePages(clusters.Known),
 		archives: archives, feeds: feeds, probe: probe,
 	}, nil
 }
@@ -1332,10 +1325,10 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 			},
 			// The download and install (#47, #290), and what the restart ends.
 			Installer: setupInstaller(p.installer),
-			// A forward's flow UI in a window of its own (#65), where a
+			// A console page in the browser, signed in (#460), where a
 			// native window can be drawn. A nil interface otherwise.
-			ToolWindows: setupToolWindows(w.tools),
-			OpenWork:    openWorkOf(w),
+			ConsolePages: setupConsolePages(w.pages),
+			OpenWork:     openWorkOf(w),
 			// The kubeconfig files, in precedence order, as they were read at
 			// **startup** and not as they are now.
 			//

@@ -234,9 +234,9 @@ describe("a CNPG cluster's database", () => {
     expect(link.getAttribute('target')).toBe('_blank');
   });
 
-  it('asks the desktop for a window of its own where it draws one, and opens no tab', async () => {
+  it('asks the desktop to open the page in the default browser, signed in, and opens no tab', async () => {
     stub({
-      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/capabilities': { body: { nativeWindow: true } },
       '/api/window': { status: 204, body: undefined },
       [`${BASE}/stats`]: { body: STATS },
       [`${BASE}/tables`]: { body: TABLES },
@@ -259,9 +259,9 @@ describe("a CNPG cluster's database", () => {
     expect(tab).not.toHaveBeenCalled();
   });
 
-  it('opens a tab when the desktop refuses the window', async () => {
+  it('opens a tab when the desktop refuses the page', async () => {
     stub({
-      '/api/capabilities': { body: { toolWindow: true } },
+      '/api/capabilities': { body: { nativeWindow: true } },
       '/api/window': { status: 409, body: { code: 'conflict', message: 'no' } },
       [`${BASE}/stats`]: { body: STATS },
       [`${BASE}/tables`]: { body: TABLES },

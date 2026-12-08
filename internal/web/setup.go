@@ -87,10 +87,10 @@ type SetupInfo struct {
 	// OpenWork counts the terminals and port-forwards a restart would end.
 	OpenWork func() (terminals, forwards int)
 
-	// ToolWindows draws a forward's flow UI in a desktop window (#65), on a
-	// desktop that can draw a native window. Nil elsewhere: the route is then
-	// not registered and `capabilities.toolWindow` is false.
-	ToolWindows api.ToolWindows
+	// ConsolePages opens a console page in the default browser, signed in
+	// (#460), on a desktop that can draw a native window. Nil elsewhere: the
+	// route is then not registered and `capabilities.nativeWindow` is false.
+	ConsolePages api.ConsolePages
 }
 
 // UpdateInstaller is internal/updater.Updater, as the Settings page drives it.

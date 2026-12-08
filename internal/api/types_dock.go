@@ -109,18 +109,7 @@ type Forward struct {
 	OpenedAt *time.Time `json:"openedAt,omitempty"`
 }
 
-// ForwardWindowRequest opens a forward's flow UI in a desktop window
-// (openForwardWindow).
-type ForwardWindowRequest struct {
-	// Tool is "whisker": Hubble UI opens in the browser (#460).
-	Tool string `json:"tool"`
-	// Path is the absolute path and query on the forward, "/" when empty.
-	Path string `json:"path,omitempty"`
-	// CloseWithWindow says the forward was opened for this window.
-	CloseWithWindow bool `json:"closeWithWindow,omitempty"`
-}
-
-// PageWindowRequest opens one console page in a desktop window
+// PageWindowRequest opens one console page in the default browser, signed in
 // (openPageWindow).
 type PageWindowRequest struct {
 	// Path is the page's absolute path and query on this console.

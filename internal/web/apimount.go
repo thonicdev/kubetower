@@ -66,7 +66,7 @@ func (s *Server) mountAPI(mux *http.ServeMux) {
 		Settings:       apiSettings{s},
 		Updates:        s.updateCheck(),
 		Installer:      s.updateInstaller(),
-		ToolWindows:    s.toolWindows(),
+		ConsolePages:   s.consolePages(),
 		Prefs:          apiPrefs{s},
 		KindPrefs:      apiKindPrefs{s},
 		Reads:          apiReads{s},
@@ -369,8 +369,8 @@ func (p apiProfile) Capabilities(_ *http.Request) api.Capabilities {
 	}
 	// Asked on every read: the native window is drawn after the server
 	// starts, and a page in the browser fallback has none.
-	if tools := s.toolWindows(); tools != nil {
-		caps.ToolWindow = tools.Available()
+	if pages := s.consolePages(); pages != nil {
+		caps.NativeWindow = pages.Available()
 	}
 	caps.ReadOnly = p.readOnly()
 	return caps
@@ -1226,13 +1226,12 @@ func (i apiInstaller) OpenUpdateFolder() (api.UpdateInstall, error) {
 	return updateInstallOf(i.s, status), nil
 }
 
-// toolWindows is SetupInfo.ToolWindows, nil under the server profile and
-// where there are no forwards: a window shows a forward of this process.
-func (s *Server) toolWindows() api.ToolWindows {
-	if s.setup.ToolWindows == nil || s.inCluster || !s.offersForwards() {
+// consolePages is SetupInfo.ConsolePages, nil under the server profile.
+func (s *Server) consolePages() api.ConsolePages {
+	if s.setup.ConsolePages == nil || s.inCluster || s.replicated {
 		return nil
 	}
-	return s.setup.ToolWindows
+	return s.setup.ConsolePages
 }
 
 // updateInstaller is api.Deps.Installer: nil, as an interface, where nothing

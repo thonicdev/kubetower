@@ -126,10 +126,10 @@ type Deps struct {
 	// Installer downloads and installs an update on the desktop (#47). Nil
 	// where nothing installs, and the routes are then not registered.
 	Installer UpdateInstaller
-	// ToolWindows draws a forward's flow UI in a desktop window (#65). Nil
-	// where no native window can be drawn, and the route is then not
-	// registered.
-	ToolWindows ToolWindows
+	// ConsolePages opens a console page in the default browser, signed in,
+	// from the desktop's native window (#460). Nil where no native window can
+	// be drawn, and the route is then not registered.
+	ConsolePages ConsolePages
 	// MetricsSources is each cluster's metrics source (Settings › General).
 	// Nil where there is no metrics layer, and the routes are then not
 	// registered; its PUT only where the settings writes are.
@@ -386,15 +386,13 @@ type UpdateInstaller interface {
 	OpenUpdateFolder() (UpdateInstall, error)
 }
 
-// ToolWindows is the desktop's windows for a forward's flow UI. Available is
-// whether the console is in the native window now; OpenToolWindow refuses with
-// ErrConflict where it is not, ErrNotFound for a forward that is not live and
-// ErrInvalid for a tool or a path it does not take.
-type ToolWindows interface {
+// ConsolePages opens a page of this console in the default browser, signed
+// in. Available is whether the console is in the native window now, where the
+// browser has no session of its own; OpenConsolePage refuses with ErrConflict
+// where it is not, and ErrInvalid for a page off its allow-list
+// (openPageWindow).
+type ConsolePages interface {
 	Available() bool
-	OpenToolWindow(forwardID, tool, path string, closeTunnel bool) error
-	// OpenConsolePage opens one page of this console, from an allow-list,
-	// signed in, in a window beside the console's (openPageWindow).
 	OpenConsolePage(path string) error
 }
 

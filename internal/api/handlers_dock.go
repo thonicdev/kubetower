@@ -234,36 +234,9 @@ func (a *API) closeForward(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
-// openForwardWindow opens a forward's flow UI in a desktop window. The route
-// exists only where a.deps.ToolWindows is set.
-func (a *API) openForwardWindow(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if id == "" || len(id) > 64 {
-		badRequest(w, "an id is required")
-		return
-	}
-	var body ForwardWindowRequest
-	if !decode(w, r, maxBody, &body) {
-		return
-	}
-	if body.Tool != "whisker" {
-		badRequest(w, "tool is whisker: Hubble UI opens in the browser")
-		return
-	}
-	if len(body.Path) > 1024 {
-		badRequest(w, "path is at most 1024 bytes")
-		return
-	}
-	if err := a.deps.ToolWindows.OpenToolWindow(id, body.Tool, body.Path, body.CloseWithWindow); err != nil {
-		fail(w, err)
-		return
-	}
-	writeNoContent(w)
-}
-
-// openPageWindow opens one console page, from the desktop's allow-list, in a
-// window of its own, signed in. The route exists only where
-// a.deps.ToolWindows is set; the page itself is checked there.
+// openPageWindow opens one console page, from the desktop's allow-list, in the
+// default browser, signed in. The route exists only where
+// a.deps.ConsolePages is set; the page itself is checked there.
 func (a *API) openPageWindow(w http.ResponseWriter, r *http.Request) {
 	var body PageWindowRequest
 	if !decode(w, r, maxBody, &body) {
@@ -273,7 +246,7 @@ func (a *API) openPageWindow(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "path is an absolute path of at most 1024 bytes")
 		return
 	}
-	if err := a.deps.ToolWindows.OpenConsolePage(body.Path); err != nil {
+	if err := a.deps.ConsolePages.OpenConsolePage(body.Path); err != nil {
 		fail(w, err)
 		return
 	}

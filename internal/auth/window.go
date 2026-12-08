@@ -71,9 +71,9 @@ const (
 	// code opened: the shared account, reached through the application.
 	launchMark = "launch"
 
-	// pageMark is the same field for a session a console page window's code
-	// opened (IssuePageCode): a launch session whose cookie is a session
-	// cookie (sessionCookie), so it ends with the window's process.
+	// pageMark is the same field for a session a console page's code opened
+	// (IssuePageCode): a launch session whose cookie is a session
+	// cookie (sessionCookie), so it ends when the browser closes.
 	pageMark = "page"
 
 	// mcpMark is the same field for a session `kubetower mcp` opened with a
@@ -111,8 +111,8 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 	return a.issueLaunchCode(launchCode{native: native})
 }
 
-// IssuePageCode mints a single-use code, as IssueLaunchCode does, for a
-// desktop window that shows one console page alone: the sign-in it opens
+// IssuePageCode mints a single-use code, as IssueLaunchCode does, for one
+// console page the desktop opens in the default browser: the sign-in it opens
 // lands on next, an absolute path under /w/, and nowhere else. Its session is
 // not the native window's.
 func (a *Auth) IssuePageCode(next string) (string, error) {

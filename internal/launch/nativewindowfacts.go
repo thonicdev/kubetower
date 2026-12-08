@@ -42,9 +42,9 @@ type windowSources struct {
 	Update func() update.Report
 	// Clusters is the console's own cluster list (`web.Server.Clusters`).
 	Clusters func(context.Context) ([]api.Cluster, *api.Failure)
-	// Tools is the tool windows (#65), which the native window attaches to
-	// once drawn. Nil where none can open.
-	Tools *toolWindows
+	// Pages opens a console page in the browser while the native window is
+	// drawn (#460), which attaches to it. Nil where none can open.
+	Pages *consolePages
 }
 
 func countOf(source func() int) int {
@@ -117,11 +117,6 @@ const (
 	// alertFirstButtonReturn is NSAlertFirstButtonReturn (NSAlert.h): the
 	// response a sheet's completion handler gets for the first button.
 	alertFirstButtonReturn = 1000
-	// alertSecondButtonReturn is NSAlertSecondButtonReturn.
-	alertSecondButtonReturn = 1001
-	// modalResponseCancel is NSModalResponseCancel, what endSheet:returnCode:
-	// hands the completion handler when KubeTower ends a sheet itself.
-	modalResponseCancel = 0
 )
 
 // --- the Dock badge -----------------------------------------------------------

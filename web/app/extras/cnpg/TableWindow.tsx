@@ -23,9 +23,9 @@ interface At {
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
-  // The desktop draws the page in a window of its own, signed in; elsewhere,
-  // or when it refuses, a browser tab.
-  const inWindow = useCapabilities().data?.toolWindow === true;
+  // From the desktop's native window the page opens in the default browser,
+  // signed in; elsewhere, or when it refuses, a tab of this browser.
+  const inWindow = useCapabilities().data?.nativeWindow === true;
   const openWindow = (e: MouseEvent): void => {
     if (!inWindow) return;
     e.preventDefault();

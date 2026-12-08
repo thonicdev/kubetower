@@ -46,8 +46,7 @@ func colourTheFrame(window unsafe.Pointer) {
 	colourTheFrameOf(uintptr(window))
 }
 
-// colourTheFrameOf is colourTheFrame for a window known by its handle (a tool
-// window, #65).
+// colourTheFrameOf is colourTheFrame for a window known by its handle.
 func colourTheFrameOf(handle uintptr) {
 	hwnd := windows.HWND(handle)
 	var held, refused []string
