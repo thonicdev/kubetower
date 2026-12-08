@@ -46,11 +46,12 @@ func ToolsName(purpose extension.ToolPurpose) string {
 	return ToolsContainerPrefix + string(purpose) + "-" + suffix
 }
 
-// ToolsSecurity is the security context of a tool container: the target's
-// user and group, every capability dropped but caps, no privilege escalation,
-// the runtime's default seccomp profile, and runAsNonRoot when the user is not
-// root - what the restricted Pod Security level asks of a container, as far as
-// the purpose allows.
+// ToolsSecurity is the security context of a tool container: user and group
+// (the target's, or root for ToolsPython), every capability dropped but caps,
+// no privilege escalation, the runtime's default seccomp profile, and
+// runAsNonRoot true for a user that is not root, false for root - what the
+// restricted Pod Security level asks of a container, as far as the purpose
+// allows.
 func ToolsSecurity(user, group int64, caps []string) *corev1.SecurityContext {
 	no := false
 	sc := &corev1.SecurityContext{
@@ -63,10 +64,11 @@ func ToolsSecurity(user, group int64, caps []string) *corev1.SecurityContext {
 	for _, c := range caps {
 		sc.Capabilities.Add = append(sc.Capabilities.Add, corev1.Capability(c))
 	}
-	if user != 0 {
-		yes := true
-		sc.RunAsNonRoot = &yes
-	}
+	// Written either way, so a pod-level runAsNonRoot does not decide it:
+	// true keeps a non-root container from ever running as root, false lets
+	// a root one start in a pod that asks for non-root containers.
+	nonRoot := user != 0
+	sc.RunAsNonRoot = &nonRoot
 	return sc
 }
 

@@ -50,7 +50,7 @@ function save(answer: Extract<HeapDumpAnswer, { state: 'file' }>): void {
 }
 
 /** The recording's time running out: a bar and the seconds left. */
-function Countdown({ seconds }: { seconds: number }): ReactNode {
+export function Countdown({ seconds }: { seconds: number }): ReactNode {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => {

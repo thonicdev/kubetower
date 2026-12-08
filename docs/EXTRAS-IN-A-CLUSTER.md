@@ -139,13 +139,16 @@ Kubernetes gates above decide who may connect, not which tables they see.
 | Go: the process from `/proc` | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
 | Python: the processes | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
 | Python: the application's metrics (`prometheus_client`) | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
+| Python: stacks and the flame graph (py-spy) | for the person | `create pods/exec` on that pod, by name, recorded in the audit log, in a tool container of purpose `python` |
 | Node.js: the process, and opening its inspector | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
 | Node.js: the inspector's reads | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
 | A tool container beside a container with no shell or no JDK | for the person | `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod, by name, both recorded; added only on a confirmed click |
 
 A tool container runs the kubetower-tools image, pinned by digest, as the
-target container's user and group, with every capability dropped but its
-purpose's, no privilege escalation and the runtime's default seccomp profile.
+target container's user and group (root for `python`, whose `CAP_SYS_PTRACE` a
+process of another user loses when it starts), with every capability dropped
+but its purpose's, no privilege escalation and the runtime's default seccomp
+profile.
 It stays in the pod until the pod is deleted: Kubernetes cannot remove an
 ephemeral container. The namespace's Pod Security level decides which purpose
 it admits:

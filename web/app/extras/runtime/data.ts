@@ -1475,6 +1475,99 @@ export function pythonMetricsQuery(cluster: string, namespace: string, name: str
   });
 }
 
+// --- py-spy's stacks and flame graph (`pyspy.go`) -------------------------------
+
+/** One frame of a Python stack, innermost first. */
+export interface PyFrame {
+  name: string;
+  /** The file as py-spy shortens it; `path` is the whole of it. */
+  file: string;
+  path: string;
+  line: number;
+}
+
+/** Threads, across the processes read, with equal stacks in the same state. */
+export interface PyStackGroup {
+  count: number;
+  active: boolean;
+  ownsGil: boolean;
+  threads: string[];
+  pids: number[];
+  frames: PyFrame[];
+}
+
+/** One process a stacks read reached; `problem` is set when py-spy could not read it. */
+export interface PyDumped {
+  pid: number;
+  parent: number;
+  threads: number;
+  problem?: string;
+  detail?: string;
+}
+
+export interface PyStacks {
+  processes: PyDumped[];
+  groups: PyStackGroup[];
+  threads: number;
+  /** More Python processes than were read. */
+  more: boolean;
+  /** The node's kernel.yama.ptrace_scope, '' when unread. */
+  scope: string;
+}
+
+/** One frame of the flame graph: `total` samples on the stack, `self` innermost. */
+export interface FlameNode {
+  name: string;
+  file?: string;
+  line?: number;
+  total: number;
+  self: number;
+  children?: FlameNode[];
+}
+
+export interface PyRecord {
+  pid: number;
+  seconds: number;
+  rate: number;
+  subprocesses: boolean;
+  samples: number;
+  errors: number;
+  threads: number;
+  root: FlameNode;
+  /** Samples whose frames were too small to draw. */
+  left: number;
+}
+
+/** The seconds a flame graph may record: the route refuses any other. */
+export const PYSPY_SECONDS = [10, 30, 60] as const;
+export type PyspySeconds = (typeof PYSPY_SECONDS)[number];
+
+/** Dumps every Python process of `container` from its tool container; `needs_tools` when none runs. */
+export async function pythonStacks(cluster: string, namespace: string, name: string, container: string): Promise<PyStacks> {
+  let body: PyStacks;
+  try {
+    // A POST: it runs an audited command (#82).
+    body = await request<PyStacks>(`${pythonPath(cluster, namespace, name, container)}/stacks`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (!Array.isArray(body.groups) || !Array.isArray(body.processes)) throw new EnvelopeError('The Runtime Inspector answered without the stacks', body);
+  return body;
+}
+
+/** Samples the first Python process of `container` for `seconds`, once confirmed. */
+export async function pythonRecord(cluster: string, namespace: string, name: string, container: string, seconds: PyspySeconds): Promise<PyRecord> {
+  const query = new URLSearchParams({ confirm: CONFIRM_WORD, seconds: String(seconds) });
+  let body: PyRecord;
+  try {
+    body = await request<PyRecord>(`${pythonPath(cluster, namespace, name, container)}/record?${query.toString()}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (typeof body.root !== 'object' || typeof body.samples !== 'number') throw new EnvelopeError('The Runtime Inspector answered without the record', body);
+  return body;
+}
+
 // --- the tool container (`toolbox.go`) -----------------------------------------
 
 /** A tool container's plan, or the container once added or reused. */

@@ -1,0 +1,95 @@
+@@dump 1
+[
+  {
+    "pid": 1,
+    "thread_id": 125421648941952,
+    "thread_name": "MainThread",
+    "os_thread_id": 1,
+    "active": false,
+    "owns_gil": false,
+    "frames": [
+      {
+        "name": "<module>",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 4,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      }
+    ],
+    "process_info": null
+  }
+]
+@@rc 0
+@@dump 14
+[
+  {
+    "pid": 14,
+    "thread_id": 138021788918656,
+    "thread_name": null,
+    "os_thread_id": 14,
+    "active": false,
+    "owns_gil": false,
+    "frames": [
+      {
+        "name": "serve",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 4,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": false
+      },
+      {
+        "name": "<module>",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 5,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      }
+    ],
+    "process_info": null
+  }
+]
+@@rc 0
+@@dump 15
+[
+  {
+    "pid": 15,
+    "thread_id": 130795882021760,
+    "thread_name": null,
+    "os_thread_id": 15,
+    "active": false,
+    "owns_gil": false,
+    "frames": [
+      {
+        "name": "serve",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 4,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": false
+      },
+      {
+        "name": "<module>",
+        "filename": "<string>",
+        "module": null,
+        "short_filename": "<string>",
+        "line": 5,
+        "locals": null,
+        "is_entry": false,
+        "is_shim_entry": true
+      }
+    ],
+    "process_info": null
+  }
+]
+@@rc 0

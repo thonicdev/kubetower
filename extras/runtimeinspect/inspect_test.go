@@ -420,7 +420,8 @@ func TestOnlyTheWhitelistCanBeSent(t *testing.T) {
 // inspector's open, which takes its argv from nodeOpenArgv only, the
 // Python processes' read, which takes its argv from pythonReaders only, and
 // the performance file's read, which takes its argv from perfArgv only, and
-// the Go process's read, which runs its three fixed scripts only.
+// the Go process's read, which runs its three fixed scripts only, and py-spy's,
+// which runs its three fixed scripts in the python tool container only.
 func TestNothingElseCallsExec(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -435,7 +436,7 @@ func TestNothingElseCallsExec(t *testing.T) {
 			t.Fatal(err)
 		}
 		n := strings.Count(string(src), ".Exec(")
-		if want := map[bool]int{true: 1, false: 0}[f == "jcmd.go" || f == "node.go" || f == "python.go" || f == "perfdata.go" || f == "goproc.go"]; n != want {
+		if want := map[bool]int{true: 1, false: 0}[f == "jcmd.go" || f == "node.go" || f == "python.go" || f == "perfdata.go" || f == "goproc.go" || f == "pyspy.go"]; n != want {
 			t.Errorf("%s calls Exec %d times, want %d", f, n, want)
 		}
 	}

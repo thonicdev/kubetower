@@ -158,12 +158,14 @@ describe('the runtime tabs', () => {
     mount(<Python cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly={readOnly} />);
     expect(await screen.findByRole('button', { name: 'Read' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Check' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Read stacks' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Record flame graph' })).toBeDefined();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
     expect(document.body.textContent).not.toMatch(/read-only/);
   });
 
-  it('python: on a read-only cluster, Read and Check are disabled and a click asks nothing (#157)', async () => {
+  it('python: on a read-only cluster, Read, Check, the stacks and the flame graph are disabled and a click asks nothing (#157)', async () => {
     const asked = stub(withPython);
     const Python = tabFor('python');
     mount(<Python cluster="kind" kind="pods" namespace="shop" name="web-0" readOnly />);
@@ -172,6 +174,12 @@ describe('the runtime tabs', () => {
     expect(read.getAttribute('title')).toBe(READ_ONLY_TITLE);
     expect((screen.getByRole('button', { name: 'Check' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Check' }).getAttribute('title')).toBe(READ_ONLY_TITLE);
+    for (const name of ['Read stacks', 'Record flame graph']) {
+      const button = screen.getByRole('button', { name });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(button.getAttribute('title')).toBe(READ_ONLY_TITLE);
+      fireEvent.click(button);
+    }
     fireEvent.click(read);
     expect(asked.filter((a) => !a.startsWith('GET '))).toEqual([]);
   });

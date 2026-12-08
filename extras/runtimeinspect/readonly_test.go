@@ -100,8 +100,8 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 			}
 		})
 	}
-	if n != 18 {
-		t.Errorf("%d routes under a container, want 18", n)
+	if n != 20 {
+		t.Errorf("%d routes under a container, want 20", n)
 	}
 	if len(h.opened) != 0 || len(h.ran) != 0 || len(*asked) != 0 {
 		t.Errorf("a read-only cluster opened %v, ran %v, asked pprof %v", h.opened, h.ran, *asked)
