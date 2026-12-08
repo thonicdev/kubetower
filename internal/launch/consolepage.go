@@ -14,8 +14,8 @@ import (
 	"github.com/thonicdev/kubetower/internal/auth"
 )
 
-// A console page in a tool window (#321): the same window as Hubble UI's or
-// Whisker's - same opening, size, title, limit and closing - showing one page
+// A console page in a tool window (#321): the same window as Whisker's
+// - same opening, size, title, limit and closing - showing one page
 // of this console, signed in. What it loosens, and what holds it:
 //
 //   - **An allow-list of pages**, one today: a CNPG table alone

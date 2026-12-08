@@ -224,21 +224,35 @@ describe('FlowUIButtons in the desktop window', () => {
   const posts = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter((c) => c[0] === '/api/forwards' && (c[1] as RequestInit | undefined)?.method === 'POST');
 
   it('opens the tunnel, then the UI in a window of its own that closes the tunnel with it', async () => {
-    const fetch = stub({ hubble: { tunnel: TUNNEL_HUBBLE } }, true, true);
+    const fetch = stub({ whisker: { tunnel: TUNNEL_WHISKER } }, true, true);
     const open = vi.fn(() => null);
     vi.stubGlobal('open', open);
     mount('shop');
-    fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Whisker' }));
     await waitFor(() => expect(windows).toHaveLength(1));
-    expect(windows[0]).toEqual({ id: 'f1', body: { tool: 'hubble', path: '/?namespace=shop', closeWithWindow: true } });
+    expect(windows[0]).toEqual({ id: 'f1', body: { tool: 'whisker', path: '/', closeWithWindow: true } });
     expect(posts(fetch)).toHaveLength(1);
     expect(open).not.toHaveBeenCalled();
     // The button stays a button; the browser is ↗, now a link to the tunnel.
-    expect(screen.getByRole('button', { name: 'Hubble UI' })).toBeTruthy();
-    const browser = await screen.findByRole('link', { name: 'Hubble UI in browser' });
-    expect(browser.getAttribute('href')).toMatch(/:41000\/\?namespace=shop$/);
+    expect(screen.getByRole('button', { name: 'Whisker' })).toBeTruthy();
+    const browser = await screen.findByRole('link', { name: 'Whisker in browser' });
+    expect(browser.getAttribute('href')).toMatch(/:41000\/$/);
     expect(browser.getAttribute('target')).toBe('_blank');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('opens Hubble UI in the browser, with one button and no window', async () => {
+    const fetch = stub({ hubble: { tunnel: TUNNEL_HUBBLE }, whisker: { tunnel: TUNNEL_WHISKER } }, true, true);
+    mount('shop');
+    fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI' }));
+    const link = await screen.findByRole('link', { name: 'Hubble UI ↗' });
+    expect(link.getAttribute('href')).toMatch(/:41000\/\?namespace=shop$/);
+    expect(link.getAttribute('target')).toBe('_blank');
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(screen.queryByRole('button', { name: 'Hubble UI in browser' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Whisker in browser' })).toBeTruthy();
+    expect(posts(fetch)).toHaveLength(1);
+    expect(windows).toHaveLength(0);
   });
 
   it('opens a forward already open in a window without closing it with the window', async () => {
@@ -253,31 +267,31 @@ describe('FlowUIButtons in the desktop window', () => {
   });
 
   it('opens the tunnel for the browser from ↗, and asks for no window', async () => {
-    const fetch = stub({ hubble: { tunnel: TUNNEL_HUBBLE } }, true, true);
+    const fetch = stub({ whisker: { tunnel: TUNNEL_WHISKER } }, true, true);
     mount('shop');
-    fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI in browser' }));
-    const browser = await screen.findByRole('link', { name: 'Hubble UI in browser' });
-    expect(browser.getAttribute('href')).toMatch(/:41000\/\?namespace=shop$/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Whisker in browser' }));
+    const browser = await screen.findByRole('link', { name: 'Whisker in browser' });
+    expect(browser.getAttribute('href')).toMatch(/:41000\/$/);
     await waitFor(() => expect(document.activeElement).toBe(browser));
     expect(posts(fetch)).toHaveLength(1);
     expect(windows).toHaveLength(0);
   });
 
   it('says why when the window is refused, and keeps the browser open to it', async () => {
-    stub({ hubble: { tunnel: TUNNEL_HUBBLE } }, true, true);
+    stub({ whisker: { tunnel: TUNNEL_WHISKER } }, true, true);
     windowAnswer = { status: 409, body: { title: 'Conflict', status: 409, detail: 'Not in the desktop window.' } };
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Whisker' }));
     expect((await screen.findByRole('alert')).textContent).toContain('desktop window');
-    expect(await screen.findByRole('link', { name: 'Hubble UI in browser' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Whisker in browser' })).toBeTruthy();
   });
 
   it('keeps the browser link where the console is not in the desktop window', async () => {
-    stub({ hubble: { tunnel: TUNNEL_HUBBLE } }, true, false);
+    stub({ whisker: { tunnel: TUNNEL_WHISKER } }, true, false);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI' }));
-    expect(await screen.findByRole('link', { name: /Hubble UI/ })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Hubble UI in browser' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Whisker' }));
+    expect(await screen.findByRole('link', { name: /Whisker/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Whisker in browser' })).toBeNull();
     expect(windows).toHaveLength(0);
   });
 });

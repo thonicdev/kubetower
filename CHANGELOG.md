@@ -29,6 +29,13 @@ dialog draws it first, as a New extra line.
   A namespace that enforces Pod Security `baseline` or `restricted` refuses
   it, and the tab names the level; a node at `ptrace_scope` 3 is named too.
 
+### Fixed
+
+- **Hubble UI opens in the browser from the desktop application.** On Windows
+  its desktop window stayed blank; the Hubble UI button now opens the
+  console's tunnel and Hubble UI in the default browser, as in a browser tab,
+  and the ↗ beside it is gone. Whisker keeps its window.
+
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
 ### Added

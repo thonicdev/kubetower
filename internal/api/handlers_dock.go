@@ -246,8 +246,8 @@ func (a *API) openForwardWindow(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, maxBody, &body) {
 		return
 	}
-	if body.Tool != "hubble" && body.Tool != "whisker" {
-		badRequest(w, "tool is hubble or whisker")
+	if body.Tool != "whisker" {
+		badRequest(w, "tool is whisker: Hubble UI opens in the browser")
 		return
 	}
 	if len(body.Path) > 1024 {

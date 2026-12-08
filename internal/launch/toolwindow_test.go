@@ -145,9 +145,6 @@ func TestAToolWindowPathStaysOnTheTunnel(t *testing.T) {
 }
 
 func TestAToolWindowSaysKubeTowerTheClusterAndTheTool(t *testing.T) {
-	if got := toolWindowTitle("kind-demo", "hubble"); got != "KubeTower · kind-demo · Hubble UI" {
-		t.Errorf("hubble title = %q", got)
-	}
 	if got := toolWindowTitle("prod-eu", "whisker"); got != "KubeTower · prod-eu · Whisker" {
 		t.Errorf("whisker title = %q", got)
 	}
@@ -159,7 +156,7 @@ func TestAToolWindowOpensOnlyInTheDesktopWindow(t *testing.T) {
 	if tw.Available() {
 		t.Fatal("available before the native window is drawn")
 	}
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); !errors.Is(err, api.ErrConflict) {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("open with no native window = %v; want ErrConflict", err)
 	}
 	var none *toolWindows
@@ -172,11 +169,11 @@ func TestAToolWindowOpensOnlyInTheDesktopWindow(t *testing.T) {
 	if !tw.Available() {
 		t.Fatal("not available once the native window is drawn")
 	}
-	if err := tw.OpenToolWindow("f1", "hubble", "/?namespace=team-a", true); err != nil {
+	if err := tw.OpenToolWindow("f1", "whisker", "/?namespace=team-a", true); err != nil {
 		t.Fatal(err)
 	}
 	want := toolWindowTarget{URL: "http://127.0.0.1:30001/?namespace=team-a", Origin: "http://127.0.0.1:30001",
-		Title: "KubeTower · kind-demo · Hubble UI"}
+		Title: "KubeTower · kind-demo · Whisker"}
 	if got := host.opened[1]; got != want {
 		t.Fatalf("drew %+v; want %+v", got, want)
 	}
@@ -185,7 +182,7 @@ func TestAToolWindowOpensOnlyInTheDesktopWindow(t *testing.T) {
 	if tw.Available() || len(tw.open) != 0 {
 		t.Fatal("still available, or still holding windows, after the native window closed")
 	}
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); !errors.Is(err, api.ErrConflict) {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("open after the native window closed = %v; want ErrConflict", err)
 	}
 }
@@ -200,19 +197,19 @@ func TestAToolWindowRefusesWhatItCannotShow(t *testing.T) {
 	if err := tw.OpenToolWindow("f1", "grafana", "/", false); !errors.Is(err, api.ErrInvalid) {
 		t.Errorf("unknown tool = %v; want ErrInvalid", err)
 	}
-	if err := tw.OpenToolWindow("f1", "hubble", "//evil.example.com/", false); !errors.Is(err, api.ErrInvalid) {
+	if err := tw.OpenToolWindow("f1", "whisker", "//evil.example.com/", false); !errors.Is(err, api.ErrInvalid) {
 		t.Errorf("a path naming a host = %v; want ErrInvalid", err)
 	}
-	if err := tw.OpenToolWindow("nope", "hubble", "/", false); !errors.Is(err, api.ErrNotFound) {
+	if err := tw.OpenToolWindow("nope", "whisker", "/", false); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("unknown forward = %v; want ErrNotFound", err)
 	}
-	if err := tw.OpenToolWindow("f3", "hubble", "/", false); !errors.Is(err, api.ErrNotFound) {
+	if err := tw.OpenToolWindow("f3", "whisker", "/", false); !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("a dead forward = %v; want ErrNotFound", err)
 	}
 	// A forward whose address is not a loopback one (a container's published
 	// port) is refused by the allow-list, not trusted for being in the list.
 	tunnels.live = append(tunnels.live, forward.Tunnel{ID: "f4", Cluster: "kind-demo", LocalAddr: "0.0.0.0:30004", Healthy: true})
-	if err := tw.OpenToolWindow("f4", "hubble", "/", false); !errors.Is(err, api.ErrInvalid) {
+	if err := tw.OpenToolWindow("f4", "whisker", "/", false); !errors.Is(err, api.ErrInvalid) {
 		t.Errorf("a forward on 0.0.0.0 = %v; want ErrInvalid", err)
 	}
 	if len(host.opened) != 0 {
@@ -220,11 +217,11 @@ func TestAToolWindowRefusesWhatItCannotShow(t *testing.T) {
 	}
 
 	for range maxToolWindows {
-		if err := tw.OpenToolWindow("f1", "hubble", "/", false); err != nil {
+		if err := tw.OpenToolWindow("f1", "whisker", "/", false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := tw.OpenToolWindow("f1", "hubble", "/", false); !errors.Is(err, api.ErrConflict) {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", false); !errors.Is(err, api.ErrConflict) {
 		t.Errorf("window %d = %v; want ErrConflict", maxToolWindows+1, err)
 	}
 }
@@ -239,7 +236,7 @@ func TestClosingAToolWindowClosesTheTunnelOpenedForIt(t *testing.T) {
 		id    string
 		owned bool
 	}{{"f1", true}, {"f1", false}, {"f2", false}} {
-		if err := tw.OpenToolWindow(open.id, "hubble", "/", open.owned); err != nil {
+		if err := tw.OpenToolWindow(open.id, "whisker", "/", open.owned); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -272,7 +269,7 @@ func TestATunnelIsHandedToTheLowestRemainingWindow(t *testing.T) {
 	tw := newToolWindows(tunnels, nil)
 	tw.attach(&fakeHost{})
 	for _, owned := range []bool{true, false, false} {
-		if err := tw.OpenToolWindow("f1", "hubble", "/", owned); err != nil {
+		if err := tw.OpenToolWindow("f1", "whisker", "/", owned); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -345,7 +342,7 @@ func TestAToolWindowClosesWithItsTunnelOrItsCluster(t *testing.T) {
 	tw := newToolWindows(tunnels, known)
 	host := &fakeHost{}
 	tw.attach(host)
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); err != nil {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := tw.OpenToolWindow("f2", "whisker", "/", true); err != nil {
@@ -566,7 +563,7 @@ func TestARefusedToolWindowIsAConflictAndKeepsItsTunnel(t *testing.T) {
 	host := &fakeHost{refuse: errToolWindowRefused}
 	tw.attach(host)
 
-	err := tw.OpenToolWindow("f1", "hubble", "/", true)
+	err := tw.OpenToolWindow("f1", "whisker", "/", true)
 	if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "could not be drawn") {
 		t.Fatalf("a refused window = %v; want ErrConflict saying it could not be drawn", err)
 	}
@@ -581,7 +578,7 @@ func TestARefusedToolWindowIsAConflictAndKeepsItsTunnel(t *testing.T) {
 	}
 	// The console carries on: once the platform draws again, a window opens.
 	host.refuse = nil
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); err != nil || len(host.opened) != 1 {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); err != nil || len(host.opened) != 1 {
 		t.Fatalf("after a refusal = %v, opened %v", err, host.opened)
 	}
 }
@@ -592,7 +589,7 @@ func TestARefusedWindowNeverClosesItsTunnel(t *testing.T) {
 	tw := newToolWindows(tunnels, nil)
 	host := &fakeHost{}
 	tw.attach(host)
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); err != nil {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); err != nil {
 		t.Fatal(err)
 	}
 	tw.refused(1)
@@ -600,7 +597,7 @@ func TestARefusedWindowNeverClosesItsTunnel(t *testing.T) {
 		t.Errorf("refused closed %v", tunnels.closed)
 	}
 	// closed, by contrast, closes the tunnel opened for the window.
-	if err := tw.OpenToolWindow("f1", "hubble", "/", true); err != nil {
+	if err := tw.OpenToolWindow("f1", "whisker", "/", true); err != nil {
 		t.Fatal(err)
 	}
 	tw.closed(2)
@@ -681,5 +678,19 @@ func TestTheWebView2CopyReadsFailuresAsFailures(t *testing.T) {
 	}
 	if strings.Count(chromium, "if hresultFailed(res) {") != 2 {
 		t.Error("the two completion handlers no longer both test their HRESULT signed")
+	}
+}
+
+// Hubble UI opens in the default browser: WebView2 drew it blank on Windows
+// (#460), so no window is ever asked for it.
+func TestHubbleUIOpensInNoToolWindow(t *testing.T) {
+	tw := newToolWindows(&fakeTunnels{live: []forward.Tunnel{hubbleTunnel()}}, nil)
+	host := &fakeHost{}
+	tw.attach(host)
+	if err := tw.OpenToolWindow("f1", "hubble", "/", true); !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("a Hubble UI window = %v; want ErrInvalid", err)
+	}
+	if len(host.opened) != 0 {
+		t.Errorf("windows drawn: %v", host.opened)
 	}
 }

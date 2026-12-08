@@ -18,6 +18,8 @@ const KINDS = [
  * to it, opened in a new tab or the default browser. The tunnel exists only where
  * the console can hand the browser a loopback address; where it cannot (the
  * server profile) there is no button for a UI that has no address configured.
+ * In the desktop's own window Whisker opens in a window of its own; Hubble UI
+ * still opens in the default browser, WebView2 having drawn it blank (#460).
  * `namespace` is the one the page or the pod is about, if any.
  */
 export function FlowUIButtons({ cluster, namespace }: { cluster: string; namespace: string }): ReactNode {
@@ -38,7 +40,8 @@ export function FlowUIButtons({ cluster, namespace }: { cluster: string; namespa
       {shown.map(({ kind, label, ui }) => (
         // Keyed by the cluster too: a press on one cluster never leaves its
         // state on the next one's button.
-        ui.url === undefined && ui.tunnel !== undefined && inWindow ? (
+        // Hubble UI never opens in a desktop window: WebView2 drew it blank.
+        ui.url === undefined && ui.tunnel !== undefined && inWindow && kind === 'whisker' ? (
           <FlowUIWindowButton key={`${cluster}/${kind}`} kind={kind} label={label} tunnel={ui.tunnel} cluster={cluster} namespace={namespace} />
         ) : (
           <FlowUIButton key={`${cluster}/${kind}`} kind={kind} label={label} ui={ui} cluster={cluster} namespace={namespace} />
@@ -175,12 +178,12 @@ function FlowUIButton({ kind, label, ui, cluster, namespace }: { kind: 'hubble' 
 type Tunnel = NonNullable<FlowUI['tunnel']>;
 
 /**
- * The desktop's own native window (`capabilities.toolWindow`): the button opens
+ * Whisker in the desktop's own native window (`capabilities.toolWindow`): the button opens
  * the UI in a KubeTower window of its own, through the tunnel, opening the
  * tunnel first when it is not open; ↗ beside it opens the tunnel in the default
  * browser instead. A tunnel opened for the window closes with it.
  */
-function FlowUIWindowButton({ kind, label, tunnel, cluster, namespace }: { kind: 'hubble' | 'whisker'; label: string; tunnel: Tunnel; cluster: string; namespace: string }): ReactNode {
+function FlowUIWindowButton({ kind, label, tunnel, cluster, namespace }: { kind: 'whisker'; label: string; tunnel: Tunnel; cluster: string; namespace: string }): ReactNode {
   const client = useQueryClient();
   const [pending, setPending] = useState<'window' | 'browser' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);

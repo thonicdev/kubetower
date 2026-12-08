@@ -10000,8 +10000,10 @@ components:
       properties:
         tool:
           type: string
-          enum: [hubble, whisker]
-          description: The flow UI the window shows, which names it.
+          enum: [whisker]
+          description: >-
+            The flow UI the window shows, which names it. Hubble UI opens in
+            the default browser, never in a window.
         path:
           type: string
           maxLength: 1024

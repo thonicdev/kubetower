@@ -5248,10 +5248,10 @@ export interface components {
         };
         ForwardWindowRequest: {
             /**
-             * @description The flow UI the window shows, which names it.
+             * @description The flow UI the window shows, which names it. Hubble UI opens in the default browser, never in a window.
              * @enum {string}
              */
-            tool: "hubble" | "whisker";
+            tool: "whisker";
             /** @description The absolute path and query on the forward to open, `/` when absent. Never an address: a path naming a host is refused. */
             path?: string;
             /** @description The forward was opened for this window: closing the window closes it, unless another window shows it. */

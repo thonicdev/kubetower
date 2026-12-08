@@ -16,7 +16,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/web"
 )
 
-// A flow UI (Hubble UI, Whisker) in a window of its own, drawn by the desktop
+// A flow UI (Whisker) in a window of its own, drawn by the desktop
 // shell beside the console's, instead of in the default browser (#65).
 //
 // No build tag: what may open, what the window is called and when it closes
@@ -40,9 +40,9 @@ import (
 //     (TestNoWebToNativeChannel).
 
 // toolWindowTools are the tools a window may be opened for, and the name the
-// title gives each.
+// title gives each. Hubble UI is not one: WebView2 drew it blank on Windows,
+// so it opens in the default browser (#460).
 var toolWindowTools = map[string]string{
-	"hubble":  "Hubble UI",
 	"whisker": "Whisker",
 }
 
@@ -61,7 +61,7 @@ const toolWindowSweepEvery = 2 * time.Second
 type toolWindowTarget struct {
 	URL    string // what the window opens
 	Origin string // scheme://host:port of the tunnel: the window keeps to it
-	Title  string // "KubeTower · <cluster> · Hubble UI"
+	Title  string // "KubeTower · <cluster> · Whisker"
 	// Page is the console page the window shows (consolepage.go), nil for a
 	// tool's: it keeps to that page, in a profile of its own.
 	Page *consolePageAt

@@ -362,7 +362,7 @@ func exercises() map[string]exercise {
 			body: sends(`{"cluster":"prod","namespace":"default","pod":"api-1","remotePort":8080}`)},
 		"closeForward": {status: 204, path: at("/api/forwards/fwd-1")},
 		"openForwardWindow": {status: 204, path: at("/api/forwards/fwd-1/window"),
-			body: sends(`{"tool":"hubble","path":"/?namespace=default","closeWithWindow":true}`)},
+			body: sends(`{"tool":"whisker","path":"/","closeWithWindow":true}`)},
 		"openPageWindow": {status: 204, path: at("/api/window"),
 			body: sends(`{"path":"/w/c/prod/x/cnpg/clusters/db/pg/table?db=shop&schema=public&table=orders"}`)},
 	}

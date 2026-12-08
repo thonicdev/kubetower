@@ -70,14 +70,15 @@ func TestAToolWindowRequestIsCheckedAndItsRefusalSaid(t *testing.T) {
 
 	var calls []string
 	a := toolWindowAPI(recordingToolWindows{calls: &calls}, false, false)
-	if rec := send(a, false, "/api/forwards/fwd-1/window", `{"tool":"hubble"}`); rec.Code != http.StatusForbidden {
+	if rec := send(a, false, "/api/forwards/fwd-1/window", `{"tool":"whisker"}`); rec.Code != http.StatusForbidden {
 		t.Errorf("without %s: %d, want 403", requestMarker, rec.Code)
 	}
 	for _, body := range []string{
 		`{}`,
 		`{"tool":"grafana"}`,
-		`{"tool":"hubble","path":"/` + strings.Repeat("a", 1024) + `"}`,
-		`{"tool":"hubble","url":"http://127.0.0.1:8091/"}`,
+		`{"tool":"whisker","path":"/` + strings.Repeat("a", 1024) + `"}`,
+		`{"tool":"whisker","url":"http://127.0.0.1:8091/"}`,
+		`{"tool":"hubble"}`,
 	} {
 		if rec := send(a, true, "/api/forwards/fwd-1/window", body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", body, rec.Code)
@@ -101,7 +102,7 @@ func TestAToolWindowRequestIsCheckedAndItsRefusalSaid(t *testing.T) {
 		{fmt.Errorf("%w: only a loopback address", ErrInvalid), http.StatusBadRequest},
 	} {
 		refusing := toolWindowAPI(recordingToolWindows{err: c.err, calls: &calls}, false, false)
-		if rec := send(refusing, true, "/api/forwards/fwd-1/window", `{"tool":"hubble"}`); rec.Code != c.want {
+		if rec := send(refusing, true, "/api/forwards/fwd-1/window", `{"tool":"whisker"}`); rec.Code != c.want {
 			t.Errorf("%v: %d, want %d", c.err, rec.Code, c.want)
 		}
 	}

@@ -112,7 +112,7 @@ type Forward struct {
 // ForwardWindowRequest opens a forward's flow UI in a desktop window
 // (openForwardWindow).
 type ForwardWindowRequest struct {
-	// Tool is "hubble" or "whisker".
+	// Tool is "whisker": Hubble UI opens in the browser (#460).
 	Tool string `json:"tool"`
 	// Path is the absolute path and query on the forward, "/" when empty.
 	Path string `json:"path,omitempty"`
