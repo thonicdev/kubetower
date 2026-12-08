@@ -20,9 +20,11 @@ package cluster
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"k8s.io/client-go/tools/clientcmd"
@@ -243,10 +245,64 @@ func (s KubeconfigShadow) Sentence() string {
 type KubeconfigSurvey struct {
 	Files    []KubeconfigFile
 	Shadowed []KubeconfigShadow
+	// Contexts is every context every file declares, in precedence order: the
+	// entry in force first, then each one a file before it shadows.
+	Contexts []KubeconfigContext
+}
+
+// KubeconfigContext is one context as one file declares it.
+type KubeconfigContext struct {
+	Name string
+	// File is the file this entry is in.
+	File string
+	// Cluster and User are the names the context points at.
+	Cluster string
+	User    string
+	// Server is the host of the cluster entry in force for Cluster (for a
+	// shadowed entry, its own file's), empty when no file declares it.
+	Server string
+	// Current is set on the entry in force when it is the merged
+	// current-context.
+	Current bool
+	// Shadowed is set when a file before File declares the same context, so
+	// this entry is discarded whole.
+	Shadowed bool
 }
 
 // Survey reads each file in the list separately and reports what it found.
 func (k Kubeconfig) Survey() KubeconfigSurvey {
+	return k.surveyOf(func(_ int, path string) (*clientcmdapi.Config, error) {
+		return clientcmd.LoadFromFile(path)
+	})
+}
+
+// heldSurvey is the survey of the files as they were read into the manager:
+// held[i] is the read of k[i]. Each file's bytes are parsed as LoadFromFile
+// would parse them, without reading the disk again.
+func (k Kubeconfig) heldSurvey(held []fileRead) KubeconfigSurvey {
+	return k.surveyOf(func(i int, _ string) (*clientcmdapi.Config, error) {
+		switch f := held[i]; {
+		case f.absent:
+			return nil, os.ErrNotExist
+		case f.problem != "":
+			return nil, errors.New(f.problem)
+		default:
+			return clientcmd.Load(f.data)
+		}
+	})
+}
+
+// problemNow is why the file at path does not read now, or "" when it reads
+// or is not there.
+func problemNow(path string) string {
+	if _, err := clientcmd.LoadFromFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err.Error()
+	}
+	return ""
+}
+
+// surveyOf is Survey, with load giving each file's contents in turn.
+func (k Kubeconfig) surveyOf(load func(i int, path string) (*clientcmdapi.Config, error)) KubeconfigSurvey {
 	survey := KubeconfigSurvey{Files: make([]KubeconfigFile, 0, len(k))}
 
 	// name -> the files declaring it, in precedence order. The three maps merge
@@ -255,9 +311,15 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 		"context": {}, "cluster": {}, "user": {},
 	}
 
-	for _, path := range k {
+	// The first non-empty current-context and the first server of each cluster
+	// name win, as in the merge.
+	current := ""
+	servers := map[string]string{}
+	declaredContext := map[string]bool{}
+
+	for i, path := range k {
 		file := KubeconfigFile{Path: path}
-		raw, err := clientcmd.LoadFromFile(path)
+		raw, err := load(i, path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			// Skipped by the merge, and skipped here for the same reason.
@@ -268,8 +330,27 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 			file.Contexts = sortedKeys(raw.Contexts)
 			file.Clusters = sortedKeys(raw.Clusters)
 			file.Users = sortedKeys(raw.AuthInfos)
+			if current == "" {
+				current = raw.CurrentContext
+			}
+			for _, name := range file.Clusters {
+				if _, seen := servers[name]; !seen && raw.Clusters[name] != nil {
+					servers[name] = serverHost(raw.Clusters[name].Server)
+				}
+			}
 			for _, name := range file.Contexts {
 				declared["context"][name] = append(declared["context"][name], path)
+				entry := KubeconfigContext{Name: name, File: path, Shadowed: declaredContext[name]}
+				if c := raw.Contexts[name]; c != nil {
+					entry.Cluster, entry.User = c.Cluster, c.AuthInfo
+				}
+				// A shadowed entry is discarded whole: its server is its own
+				// file's, not the one in force.
+				if entry.Shadowed && raw.Clusters[entry.Cluster] != nil {
+					entry.Server = serverHost(raw.Clusters[entry.Cluster].Server)
+				}
+				declaredContext[name] = true
+				survey.Contexts = append(survey.Contexts, entry)
 			}
 			for _, name := range file.Clusters {
 				declared["cluster"][name] = append(declared["cluster"][name], path)
@@ -279,6 +360,14 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 			}
 		}
 		survey.Files = append(survey.Files, file)
+	}
+
+	for i := range survey.Contexts {
+		entry := &survey.Contexts[i]
+		if !entry.Shadowed {
+			entry.Server = servers[entry.Cluster]
+		}
+		entry.Current = !entry.Shadowed && entry.Name == current
 	}
 
 	// Contexts first and users last, the order an operator can act on, and the
@@ -309,6 +398,32 @@ func (k Kubeconfig) Survey() KubeconfigSurvey {
 		}
 	}
 	return survey
+}
+
+// serverHost is a server's host and port, never its userinfo, or "" when it
+// names no host. A server written without a scheme (`10.0.0.1:6443`) is read
+// behind https://, as client-go's rest.DefaultServerURL reads it.
+func serverHost(server string) string {
+	if !strings.Contains(server, "://") {
+		server = "https://" + server
+	}
+	u, err := url.Parse(server)
+	if err != nil || u.Host == "" {
+		// Never the text itself: it may carry credentials.
+		return ""
+	}
+	// An @ past the host means the host was read from what was meant as
+	// userinfo (`admin:1234/x@host:6443`), and a port that is not a number
+	// means the same: either could show a password, so neither is shown.
+	if strings.ContainsRune(u.Path+u.RawQuery+u.Fragment, '@') {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return ""
+		}
+	}
+	return u.Host
 }
 
 // Read is the paths that contributed to the merge.

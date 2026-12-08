@@ -12,6 +12,7 @@ package terminal
 // the same `aws eks get-token` through kubectl and helm.
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,7 @@ func fakeOperatorHome(t *testing.T) (home, ssoToken string) {
 	if err := os.WriteFile(ssoToken, []byte(`{"accessToken":"THE-SHARED-SSO-TOKEN"}`), 0o600); err != nil {
 		t.Fatalf("writing the fake SSO token: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile prod]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("[profile prod]\n\n[profile prod-admin]\nsso_session = corp\n\n[profile plain]\nregion = eu-west-1\n"), 0o600); err != nil {
 		t.Fatalf("writing the fake ~/.aws/config: %v", err)
 	}
 
@@ -754,5 +755,116 @@ func TestEverySessionKubeconfigIsWrittenWithASessionAWSHome(t *testing.T) {
 	if calls < 2 {
 		t.Fatalf("found %d session-kubeconfig call sites, expected at least the shell's and "+
 			"Claude's — this test has stopped looking at anything", calls)
+	}
+}
+
+// #174 item 9: a link that fails on a ~/.aws/sso created here takes that
+// directory back out, and a profile that does not use SSO keeps the session's
+// private home.
+func TestTheSessionAWSHomeTakesBackOutWhatItMadeForALinkThatFailed(t *testing.T) {
+	operator := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(operator, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(operator, ".aws", "config"), []byte("[profile plain]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", operator)
+	t.Setenv("USERPROFILE", operator)
+	t.Setenv("AWS_CONFIG_FILE", "")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "")
+
+	workdir := t.TempDir()
+	// A real directory where the link belongs: the link fails on every platform.
+	if err := os.MkdirAll(filepath.Join(workdir, sessionAWSHomeDir, ".aws", "sso"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	home := newSessionAWSHome(workdir)
+	home.Getenv = func(string) string { return "" }
+	home.Logf = func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+
+	cfg := eksConfig()
+	cfg.AuthInfos["eks"].Exec.Env = []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "plain"}}
+	changed, err := home.separate(cfg)
+	if err != nil || !changed {
+		t.Fatalf("the session lost its private home: changed=%v err=%v", changed, err)
+	}
+	if got, _ := execEnvOf(t, cfg, "HOME"); got != home.Dir {
+		t.Errorf("HOME is %q, want %q", got, home.Dir)
+	}
+	if _, err := os.Stat(filepath.Join(operator, ".aws", "sso")); err == nil {
+		t.Error("the ~/.aws/sso made for a link that failed was left behind")
+	}
+	if len(said) != 1 || !strings.Contains(said[0], "not a link") {
+		t.Errorf("the failed link was said as %q", said)
+	}
+}
+
+// The terminal's SSO decision reads both profile variables: AWS_PROFILE and
+// AWS_DEFAULT_PROFILE naming different profiles, the block whose either one
+// uses SSO keeps the real home when the link cannot be made, in whichever
+// variable the SSO profile sits.
+func TestTheSessionAWSHomeReadsBothProfileVariables(t *testing.T) {
+	for _, c := range []struct{ profile, dflt string }{{"plain", "prod-admin"}, {"prod-admin", "plain"}} {
+		t.Run(c.profile+" over "+c.dflt, func(t *testing.T) {
+			fakeOperatorHome(t)
+			workdir := t.TempDir()
+			// A real directory where the link belongs: the link fails on every platform.
+			if err := os.MkdirAll(filepath.Join(workdir, sessionAWSHomeDir, ".aws", "sso"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			home := newSessionAWSHome(workdir)
+			home.Getenv = func(string) string { return "" }
+			cfg := eksConfig()
+			cfg.AuthInfos["eks"].Exec.Env = []clientcmdapi.ExecEnvVar{
+				{Name: "AWS_PROFILE", Value: c.profile}, {Name: "AWS_DEFAULT_PROFILE", Value: c.dflt}}
+			changed, err := home.separate(cfg)
+			if err == nil || changed {
+				t.Errorf("changed=%v err=%v: an SSO profile lost its session", changed, err)
+			}
+			if got, set := execEnvOf(t, cfg, "HOME"); set {
+				t.Errorf("HOME=%q written for a block one of whose profiles uses SSO", got)
+			}
+		})
+	}
+}
+
+// A `~` in the inherited AWS_CONFIG_FILE reaches the session's plugin expanded
+// in the operator's home.
+func TestTheSessionAWSHomeExpandsATildeInTheInheritedConfigPaths(t *testing.T) {
+	requireSymlinks(t)
+	operator, _ := fakeOperatorHome(t)
+	t.Setenv("AWS_CONFIG_FILE", "~/x")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "~/y")
+	cfg := eksConfig()
+	if _, err := newSessionAWSHome(t.TempDir()).separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); got != operator+"/x" {
+		t.Errorf("AWS_CONFIG_FILE = %q, want %q", got, operator+"/x")
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_SHARED_CREDENTIALS_FILE"); got != operator+"/y" {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/y")
+	}
+}
+
+// A `~` in the exec block's own AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE
+// is the operator's home, not the private one the plugin is given.
+func TestTheSessionAWSHomeExpandsATildeTheExecBlockWrites(t *testing.T) {
+	requireSymlinks(t)
+	operator, _ := fakeOperatorHome(t)
+	cfg := eksConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "~/own/config"},
+		clientcmdapi.ExecEnvVar{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: "~/own/credentials"},
+	)
+	if _, err := newSessionAWSHome(t.TempDir()).separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); got != operator+"/own/config" {
+		t.Errorf("AWS_CONFIG_FILE = %q, want %q", got, operator+"/own/config")
+	}
+	if got, _ := execEnvOf(t, cfg, "AWS_SHARED_CREDENTIALS_FILE"); got != operator+"/own/credentials" {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/own/credentials")
 	}
 }

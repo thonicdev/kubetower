@@ -185,6 +185,7 @@ export function Topology({
   size = 'small',
   highlight,
   lag,
+  describe = instanceWords,
 }: {
   instances: readonly Instance[];
   timeline?: number | undefined;
@@ -192,6 +193,8 @@ export function Topology({
   highlight?: string | undefined;
   /** What the lag button read: the standbys the primary streams to. */
   lag?: readonly ReplicaLag[] | undefined;
+  /** What one disc says on hover and in the drawing's label; Postgres' words by default. */
+  describe?: (i: Instance) => string;
 }): ReactNode {
   const large = size === 'large';
   const r = large ? 16 : 7;
@@ -208,11 +211,11 @@ export function Topology({
   const px = width / 2;
   const x = (i: number) => gap / 2 + i * gap;
   const off = (i: Instance) => timeline !== undefined && i.timeline !== undefined && i.timeline !== 0 && i.timeline !== timeline;
-  const label = instances.map(instanceWords).join('; ');
+  const label = instances.map(describe).join('; ');
 
   const disc = (i: Instance, cx: number, cy: number) => (
     <g key={i.name} data-instance={i.name} data-role={i.role} data-state={i.state}>
-      <title>{`${i.name}: ${instanceWords(i)}${i.timeline === undefined ? '' : `, timeline ${String(i.timeline)}`}`}</title>
+      <title>{`${i.name}: ${describe(i)}${i.timeline === undefined ? '' : `, timeline ${String(i.timeline)}`}`}</title>
       {i.target === true ? <circle cx={cx} cy={cy} r={r + 4} className="fill-none stroke-accent" strokeWidth={2} strokeDasharray="3 2" /> : null}
       {highlight === i.name ? <circle cx={cx} cy={cy} r={r + 4} className="fill-none stroke-fg" strokeWidth={1.5} /> : null}
       <circle

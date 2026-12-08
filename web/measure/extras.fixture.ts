@@ -10,7 +10,7 @@ import {
   CERTMANAGER_OVERVIEW,
   CERTMANAGER_TAB,
 } from './certmanager.fixture';
-import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
+import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
@@ -519,13 +519,22 @@ function member(key: string, pods: string[], doors: ReturnType<typeof door>[], w
   };
 }
 
-function single(namespace: string, name: string, workload: string): RedisDeployment {
+function single(namespace: string, name: string, workload: string, engine = 'Redis', version = '7.4', ready = true): RedisDeployment {
+  const image = engine === 'Valkey' ? `docker.io/valkey/valkey:${version}.1-alpine` : `docker.io/library/redis:${version}.1-alpine`;
   return {
     key: `d:${namespace}/${name}`,
     name,
     evidence: ['workload', 'pods'],
     workloads: [workload],
     members: [member(`${namespace}/${name}`, [`${name}-0`], [door(namespace, name)], [workload])],
+    health: ready ? 'healthy' : 'down',
+    ready: ready ? 1 : 0,
+    total: 1,
+    engine,
+    engineFrom: 'image',
+    version,
+    image,
+    nodes: [{ name: `${name}-0`, state: ready ? 'ready' : 'notready' }],
   };
 }
 
@@ -544,6 +553,19 @@ const CART: RedisDeployment = {
       roleFrom: 'labels',
     },
   ],
+  health: 'degraded',
+  ready: 2,
+  total: 3,
+  engine: 'Redis',
+  engineFrom: 'image',
+  version: '7.4',
+  image: 'docker.io/bitnami/redis:7.4.1-debian-12-r2',
+  primary: 'cart-redis-master-0',
+  nodes: [
+    { name: 'cart-redis-master-0', role: 'primary', state: 'ready' },
+    { name: 'cart-redis-replicas-0', role: 'replica', state: 'ready' },
+    { name: 'cart-redis-replicas-1', role: 'replica', state: 'notready' },
+  ],
 };
 
 const REDIS_INVENTORY: Inventory = {
@@ -553,16 +575,16 @@ const REDIS_INVENTORY: Inventory = {
   members: 10,
   redises: 9,
   namespaces: [
-    { name: 'data', deployments: [single('data', 'feature-flags', 'Deployment/feature-flags'), single('data', 'queue-redis', 'StatefulSet/queue-redis')] },
-    { name: 'notifications', deployments: [single('notifications', 'pubsub', 'Deployment/pubsub')] },
+    { name: 'data', deployments: [single('data', 'feature-flags', 'Deployment/feature-flags', 'Valkey', '8.0'), single('data', 'queue-redis', 'StatefulSet/queue-redis')] },
+    { name: 'notifications', deployments: [single('notifications', 'pubsub', 'Deployment/pubsub', 'Redis', '7.4', false)] },
     {
       name: 'payments',
-      deployments: [single('payments', 'idempotency-keys', 'StatefulSet/idempotency-keys'), single('payments', 'rate-limiter', 'StatefulSet/rate-limiter')],
+      deployments: [single('payments', 'idempotency-keys', 'StatefulSet/idempotency-keys', 'Redis', '7.2'), single('payments', 'rate-limiter', 'StatefulSet/rate-limiter', 'Redis', '7.2')],
     },
-    { name: 'search', deployments: [single('search', 'query-cache', 'StatefulSet/query-cache')] },
+    { name: 'search', deployments: [single('search', 'query-cache', 'StatefulSet/query-cache', 'Valkey', '8.0')] },
     {
       name: 'shop',
-      deployments: [CART, single('shop', 'product-cache', 'StatefulSet/product-cache'), single('shop', 'sessions', 'StatefulSet/sessions')],
+      deployments: [CART, single('shop', 'product-cache', 'StatefulSet/product-cache'), single('shop', 'sessions', 'StatefulSet/sessions', 'Valkey', '8.0')],
     },
   ],
 };
@@ -582,6 +604,28 @@ function probeAnswer(d: (typeof REDIS_DOORS)[number]): InstanceAnswer {
     overview: { keys: d.probe.keys, usedMemory: d.probe.memory, keyspace: [{ index: 0, keys: d.probe.keys, expires: Math.round(d.probe.keys / 3) }] },
   };
 }
+
+/** cart-redis's primary, opened: what the server says, then one scan round. */
+const CART_PRIMARY: InstanceAnswer = {
+  ...probeAnswer(REDIS_DOORS[0]!),
+  overview: { keys: 18_342, usedMemory: '42.7 MiB', clients: 37, keyspace: [{ index: 0, keys: 18_342, expires: 6_114 }] },
+  scan: {
+    match: '',
+    cursor: '0',
+    done: true,
+    keys: [
+      { name: 'cart:1042', type: 'hash', ttl: '6d 23h', memory: 412 },
+      { name: 'cart:1043', type: 'hash', ttl: '6d 22h', memory: 388 },
+      { name: 'cart:index', type: 'zset', ttl: 'no expiry', memory: 18_204 },
+      { name: 'session:ab12', type: 'string', ttl: '29m', memory: 96 },
+    ],
+  },
+};
+
+export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
+  [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] },
+};
 
 export const REDIS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('redis')]: REDIS_INVENTORY,
@@ -782,7 +826,7 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
     replicas: [{ name: 'orders-2', state: 'streaming' }, { name: 'orders-3', state: 'streaming' }],
   },
   [`${base('cnpg')}clusters/shop/orders/tables`]: {
-    database: 'app', verified: true, schemas: ['billing', 'public'], complete: true,
+    database: 'app', databases: ['app', 'reporting'], verified: true, schemas: ['billing', 'public'], complete: true,
     tables: [
       { schema: 'billing', name: 'invoices', kind: 'table', rows: 1_840_220, bytes: 1_073_741_824 },
       { schema: 'billing', name: 'monthly_totals', kind: 'materialized', rows: 36, bytes: 16_384 },
@@ -793,17 +837,44 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
     ],
   },
   [`${base('cnpg')}clusters/shop/orders/tables/public/orders`]: {
-    schema: 'public', table: 'orders', verified: true, columnsTotal: 6, more: true,
+    schema: 'public', table: 'orders', verified: true, columnsTotal: 8, more: true, key: 'primary', next: 'opaque-cursor-1', start: 0,
     columns: [
-      { name: 'id', type: 'bigint' }, { name: 'customer_id', type: 'bigint' }, { name: 'status', type: 'text' },
-      { name: 'total', type: 'numeric(12,2)' }, { name: 'placed_at', type: 'timestamp with time zone' }, { name: 'notes', type: 'jsonb' },
+      { name: 'id', type: 'bigint', primary: true }, { name: 'customer_id', type: 'bigint' }, { name: 'status', type: 'text' },
+      { name: 'paid', type: 'boolean' }, { name: 'total', type: 'numeric(12,2)' }, { name: 'placed_at', type: 'timestamp with time zone' },
+      { name: 'details', type: 'jsonb' }, { name: 'receipt', type: 'bytea' },
     ],
-    rows: Array.from({ length: 12 }, (_, i) => [
-      { text: String(2_402_118 - i) }, { text: String(48_000 + ((i * 37) % 310)) }, { text: ['paid', 'shipped', 'pending', 'paid'][i % 4] },
-      { text: (19.9 + i * 13.37).toFixed(2) }, { text: `2026-11-11 ${String(9 + (i % 10)).padStart(2, '0')}:${String((i * 7) % 60).padStart(2, '0')}:00+00` },
-      i % 3 === 0 ? { null: true } : { text: `{"gift": ${String(i % 2 === 0)}, "channel": "web"}` },
+    rows: Array.from({ length: 14 }, (_, i) => [
+      { text: String(2_402_118 - i) }, { text: String(48_000 + ((i * 37) % 310)) }, { text: ['paid', 'shipped', 'pending', 'paid', 'refunded'][i % 5] },
+      { text: i % 5 === 2 ? 'f' : 't' }, { text: (19.9 + i * 13.37).toFixed(2) },
+      { text: `2026-11-11 ${String(9 + (i % 10)).padStart(2, '0')}:${String((i * 7) % 60).padStart(2, '0')}:00+00` },
+      i % 3 === 0
+        ? { null: true }
+        : { text: `{"gift": ${String(i % 2 === 0)}, "channel": "web", "lines": [{"sku": "SKU-${String(1000 + i)}", "qty": ${String(1 + (i % 3))}}]}` },
+      i % 4 === 1 ? { null: true } : { bytes: 18_432 + i * 211, hex: '255044462d312e370a25e2e3cfd30a31' },
     ]),
   },
+};
+
+/** One statement's answer. */
+const SQL_ANSWER = {
+  database: 'app',
+  role: 'app',
+  verified: true,
+  command: 'SELECT 5',
+  more: false,
+  columns: [
+    { name: 'status', type: 'text' },
+    { name: 'orders', type: 'bigint' },
+    { name: 'revenue', type: 'numeric' },
+    { name: 'last_order', type: 'timestamp with time zone' },
+  ],
+  rows: [
+    ['paid', '18204', '1824710.55', '2026-11-11 18:52:00+00'],
+    ['shipped', '9431', '1011204.10', '2026-11-11 18:47:00+00'],
+    ['pending', '1207', '96330.80', '2026-11-11 18:55:00+00'],
+    ['refunded', '388', '30114.25', '2026-11-10 21:03:00+00'],
+    ['cancelled', '142', null, '2026-11-09 08:12:00+00'],
+  ].map((r) => r.map((v) => (v === null ? { null: true } : { text: v }))),
 };
 
 /* -------------------------------------------------------------------------- */
@@ -1062,6 +1133,109 @@ export const JVM_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${JVM_POD_PATH}/history`]: jvmMemoryHistory(EXTRA_CLUSTER),
 };
 
+/**
+ * The same pod on a JRE image: no jcmd, so Inspect reads the JVM's
+ * performance file instead. The same JVM as JVM_INSPECTION, as its counters
+ * give it: no code cache, no flags, the generations apart.
+ */
+const JVM_PERF = {
+  cluster: EXTRA_CLUSTER,
+  namespace: 'shop',
+  pod: 'billing-7c9f4d-x2kq',
+  container: 'app',
+  state: 'read',
+  pid: 1,
+  source: 'hsperfdata',
+  policy: 'GarbageFirst',
+  memory: {
+    source: 'hsperfdata',
+    track: fig(1024),
+    segments: [
+      { key: 'heap', label: 'Java heap', ...fig(512), start: 0, width: 50, used: { ...fig(310), width: 30.3 } },
+      { key: 'metaspace', label: 'Metaspace', ...fig(96), start: 50, width: 9.4 },
+      { key: 'outside', label: 'Outside the JVM or not tracked', ...fig(172), start: 59.4, width: 16.8, unattributed: true },
+    ],
+    markers: [
+      { key: 'request', label: 'Request', ...fig(768), at: 75 },
+      { key: 'limit', label: 'Limit', ...fig(1024), at: 100 },
+      { key: 'workingSet', label: 'Working set', ...fig(780), at: 76.2 },
+      { key: 'heapMax', label: 'Max heap', ...fig(640), at: 62.5 },
+    ],
+    committed: fig(608),
+    workingSet: fig(780),
+    heapUsed: fig(310),
+    heapCommitted: fig(512),
+    heapMax: fig(640),
+    metaspaceUsed: fig(91),
+    metaspaceCommitted: fig(96),
+    codeCacheUsed: null,
+    codeCacheSize: null,
+    heapGauge: { usedPct: 48.4, committedPct: 80 },
+    notes: [],
+  },
+  gc: JVM_INSPECTION.gc,
+  runtime: {
+    threadsLive: 46,
+    threadsPeak: 58,
+    threadsDaemon: 31,
+    classesLoaded: 21874,
+    classesUnloaded: 112,
+    compileSeconds: 212.4,
+    safepoints: 28419,
+    safepointSeconds: 1541.7,
+    uptime: 273600,
+    generations: [
+      { name: 'young', used: fig(140), committed: fig(256), max: fig(640) },
+      { name: 'old', used: fig(170), committed: fig(256), max: fig(640) },
+    ],
+  },
+};
+
+export const JVM_JRE_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/inspect`]: new ExtraProblem(422, {
+    code: 'no_jcmd',
+    message: 'There is no jcmd in this image: a JRE or a distroless image carries none, so the JVM cannot be asked from inside its container.',
+  }),
+  [`${JVM_POD_PATH}/app/perfdata`]: JVM_PERF,
+};
+
+const JVM_TOOLS_PLAN = {
+  image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'3f'.repeat(32)}`,
+  target: 'app',
+  purpose: 'jvm',
+  reused: false,
+  planned: true,
+  user: 65532,
+  group: 65532,
+  capabilities: [],
+  until: '2026-12-06T12:05:00Z',
+  headroomMiB: 244,
+  budgetMiB: 32,
+  stays: true,
+};
+
+/** A distroless JVM, with no shell: its performance file read from a tool container. */
+export const JVM_DISTROLESS_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(409, {
+    code: 'needs_tools',
+    message: 'No sh in this container: read it from a tool container.',
+  }),
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm`]: JVM_TOOLS_PLAN,
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm&confirm=confirm`]: { ...JVM_TOOLS_PLAN, planned: false, name: 'kt-tools-jvm-q7m2x' },
+  [`${JVM_POD_PATH}/app/perfdata?via=tools`]: { ...JVM_PERF, via: 'tools' },
+};
+
+/** The same pod as the JVM tab answered it before tool containers: no shell, nothing read. */
+export const JVM_DISTROLESS_BEFORE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...JVM_JRE_TAB_ANSWERS,
+  [`${JVM_POD_PATH}/app/perfdata`]: new ExtraProblem(422, {
+    code: 'no_process_reader',
+    message: 'This container has no sh to list its JVMs with.',
+  }),
+};
+
 const PY_POD_PATH = `/x/${EXTRA_CLUSTER}/runtime/pod/shop/catalog-5d8f6b-q7zt`;
 
 /** A Python pod: gunicorn serving the application, prometheus_client on :8000. */
@@ -1233,9 +1407,11 @@ export const EXTRA_SCENES = {
   'extra-dns': { key: 'dns', answers: DNS_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-no-metrics': { key: 'dns', answers: DNS_NO_METRICS_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-forward': { key: 'dns', answers: DNS_FORWARD_ANSWERS(EXTRA_CLUSTER) },
+  'extra-dns-zones': { key: 'dns', answers: DNS_MANY_ZONES_ANSWERS(EXTRA_CLUSTER) },
   'extra-dns-refused': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_REFUSED.status, DNS_REFUSED.body)) },
   'extra-dns-failed': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_FAILED.status, DNS_FAILED.body)) },
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },
+  'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
   // 120 namespaces: as this version's server sends them, and folded at 40 as before.
@@ -1318,6 +1494,24 @@ export const EXTRA_SCENES = {
     },
     tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
   },
+  // The same tab on a JRE image: no jcmd, the JVM read from its performance file.
+  'extra-runtime-jre': {
+    key: 'runtime',
+    answers: JVM_JRE_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same tab on a distroless image: no shell, read from a tool container.
+  'extra-runtime-distroless': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_TAB_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
+  // The same, as the tab answered it before tool containers.
+  'extra-runtime-distroless-before': {
+    key: 'runtime',
+    answers: JVM_DISTROLESS_BEFORE_ANSWERS,
+    tab: { key: 'jvm', kind: 'pods', namespace: 'shop', name: 'billing-7c9f4d-x2kq' },
+  },
   // The same tab, for its thread dump: the deadlock of the Go tests' JDK 21 dump.
   // A Python pod's tab: its processes out of /proc and prometheus_client's series.
   'extra-runtime-python': {
@@ -1378,6 +1572,70 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // The table window: the owner's session and a page of orders.
+  'extra-cnpg-window': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables`]: {
+        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as object),
+        role: 'app',
+        unreadable: 0,
+      },
+
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
+  // The same table in a page of its own, as the window's new-window button opens it.
+  'extra-cnpg-table-page': {
+    key: 'cnpg',
+    answers: CNPG_ANSWERS,
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The table page's SQL tab: one statement and its result.
+  'extra-cnpg-sql': {
+    key: 'cnpg',
+    answers: { ...CNPG_ANSWERS, [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true }, [`${base('cnpg')}clusters/shop/orders/statement`]: SQL_ANSWER },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // The same, and Postgres refused the statement where it placed the error.
+  'extra-cnpg-sql-error': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true },
+      [`${base('cnpg')}clusters/shop/orders/statement`]: new ExtraProblem(422, {
+        code: 'statement_failed',
+        message: 'column "totl" does not exist',
+        detail: 'SQLSTATE 42703 · Perhaps you meant to reference the column "orders.total".',
+        position: 22,
+      }),
+    },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // A server too old for statements: SQL off, the rows still read.
+  'extra-cnpg-sql-off': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: new ExtraProblem(409, {
+        code: 'sql_unavailable',
+        message: 'SQL needs PostgreSQL 16 or later.',
+      }),
+    },
+    at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // A database whose tables all belong to another role: none readable as the one signed in.
+  'extra-cnpg-unreadable': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders/tables`]: {
+        database: 'app', databases: ['app', 'ledger', 'notes'], role: 'app', verified: true, schemas: ['public'], complete: true, tables: [], unreadable: 16,
+      },
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },
   // A person holding `use` and nothing on cert-manager.io: before (a 200 with nothing in it) and after (a refusal).

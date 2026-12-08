@@ -9,12 +9,13 @@ import (
 )
 
 // The ceilings a large cluster is held to: 200 CoreDNS pods against three
-// upstreams over the longest span, answered in under 1 MiB and under a second.
+// upstreams and 2 000 zones (the door carries the busiest 50) over the longest span, answered in under 1 MiB and under a second.
 // The read itself (and the one Prometheus read shared by 50 concurrent
 // displays) is the door's, held by its own test in internal/web.
 const (
 	loadPods    = 200
 	loadUps     = 3
+	loadZones   = 2000
 	maxBytes    = 1 << 20
 	maxLoadTime = time.Second
 )
@@ -45,6 +46,11 @@ func loadAnswer() extension.DNS {
 	for i := 0; i < loadPods*loadUps; i++ {
 		d.Upstreams = append(d.Upstreams, extension.DNSUpstream{To: fmt.Sprintf("10.%d.%d.%d:53", i%250, i/250, i%7), QPS: 1, P99: .02, HasLatency: true, Answers: true})
 	}
+	for i := 0; i < extension.DNSMaxZones; i++ {
+		d.Zones = append(d.Zones, extension.DNSZone{Zone: fmt.Sprintf("zone-%02d.svc.eu-west-1.compute.internal.", i), QPS: 12.345678,
+			ServFail: 0.0123456789, P99: 0.00123456789, HasShares: true, HasLatency: true})
+	}
+	d.ZonesLeftOut = loadZones - extension.DNSMaxZones
 	return d
 }
 
@@ -58,8 +64,9 @@ func TestLoadAnAnswerForTwoHundredPodsIsSmallAndFast(t *testing.T) {
 	if rec.Body.Len() > maxBytes {
 		t.Fatalf("answer is %d bytes, want under %d", rec.Body.Len(), maxBytes)
 	}
-	if len(v.Pods) != loadPods || len(v.Upstreams) != loadPods*loadUps {
-		t.Fatalf("pods %d upstreams %d", len(v.Pods), len(v.Upstreams))
+	if len(v.Pods) != loadPods || len(v.Upstreams) != loadPods*loadUps || len(v.Zones) != extension.DNSMaxZones ||
+		v.ZonesLeftOut != loadZones-extension.DNSMaxZones {
+		t.Fatalf("pods %d upstreams %d zones %d (+%d)", len(v.Pods), len(v.Upstreams), len(v.Zones), v.ZonesLeftOut)
 	}
 	t.Logf("answer: %d bytes", rec.Body.Len())
 }

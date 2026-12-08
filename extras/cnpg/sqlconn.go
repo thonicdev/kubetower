@@ -23,7 +23,7 @@ import (
 //     Service (`<name>-rw`, port 5432), through Host.Forward: a person who
 //     may not port-forward into the namespace reads nothing.
 //   - **The password of the cluster's application Secret** (`<name>-app`, or
-//     the one `spec.bootstrap.initdb.secret` names), read through
+//     the one its bootstrap's `secret` names), read through
 //     Host.Reveal for the person and audited, and never kept: it goes down
 //     that one tunnel and is dropped with the request. It is sent only once
 //     the tunnel says which pod it reached and that pod is one of this
@@ -60,12 +60,21 @@ const (
 	CodeUnreachable   = "unreachable"
 	CodeSQLFailed     = "sql_failed"
 	CodeNoSuchTable   = "no_such_table"
+	// CodeNoSuchDatabase and CodeDatabaseDenied answer a database picked
+	// from the list: gone since, or one the cluster's user may not open.
+	CodeNoSuchDatabase = "no_such_database"
+	CodeDatabaseDenied = "database_denied"
+	// CodeSQLTimeout is a read Postgres did not finish in time.
+	CodeSQLTimeout = "sql_timeout"
 )
 
 // querier runs one statement and hands each row over as text, its columns'
 // names and type OIDs first. The live one is pgconn's; the tests' is a fake.
 type querier interface {
 	query(ctx context.Context, sql string, args []string, each func(cols []column, row [][]byte) error) error
+	// run runs a statement without parameters: its columns first, even
+	// when it returns no row, then each row; it answers Postgres' tag.
+	run(ctx context.Context, sql string, cols func([]column), each func(row [][]byte) error) (string, error)
 	close()
 }
 
@@ -80,7 +89,12 @@ type sqlSession struct {
 	q        querier
 	tunnel   extension.Tunnel
 	database string
+	// role is the user the session signed in as: a role name, never a
+	// password.
+	role     string
 	verified bool
+	// declared are the databases the cluster's Database resources name.
+	declared []string
 }
 
 func (s *sqlSession) close() {
@@ -104,8 +118,13 @@ type credential struct {
 
 // openSQL opens the door to one cluster for the request, or answers the
 // request itself and returns false.
-func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, name string) (*sqlSession, bool) {
-	_, crd, ok := resolveClusters(w, r, h, cluster)
+//
+// database is the database to open, or "" for the cluster's own: the one its
+// bootstrap names, else the Secret's `dbname`, else `app`. It only ever
+// reaches the connection's startup message, never a statement, and Postgres
+// itself checks the user may connect to it.
+func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, name, database string) (*sqlSession, bool) {
+	k, crd, ok := resolveClusters(w, r, h, cluster)
 	if !ok {
 		return nil, false
 	}
@@ -113,17 +132,30 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	if !ok {
 		return nil, false
 	}
-	secret := str(c.Object, "spec", "bootstrap", "initdb", "secret", "name")
+	secret, bootDatabase := bootstrapped(c.Object)
 	if secret == "" {
 		secret = name + "-app"
 	}
-	cred, ok := readCredential(w, r, h, cluster, namespace, secret)
-	if !ok {
-		return nil, false
+	// A database a Database resource declares is read as its owner, through
+	// the Secret its role names (roles.go). Where neither the page nor the
+	// bootstrap names the database, it is known only once the bootstrap's
+	// Secret is read, and its owner is looked up then.
+	decl := readDeclared(r, h, cluster, k, namespace, name, c)
+	target := database
+	if target == "" {
+		target = bootDatabase
 	}
-
+	if owned := decl.secretFor(target); owned != "" {
+		secret = owned
+	}
+	// The tunnel first, as Redis does: a refusal (a read-only cluster, a
+	// port-forward the person may not open) answers before any Secret is
+	// revealed and audited.
 	tunnel, err := h.Forward(r.Context(), cluster, namespace, name+"-rw", postgresPort)
 	switch {
+	case errors.Is(err, extension.ErrReadOnly):
+		writeProblem(w, http.StatusForbidden, CodeReadOnly, cluster+" is read-only: no tunnel is opened to its databases.", err)
+		return nil, false
 	case errors.Is(err, extension.ErrDenied), errors.Is(err, extension.ErrUnreviewable):
 		status := http.StatusForbidden
 		if errors.Is(err, extension.ErrUnreviewable) {
@@ -135,13 +167,37 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		writeProblem(w, http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+namespace+"/"+name+"-rw could be opened.", err)
 		return nil, false
 	}
-	s := &sqlSession{tunnel: tunnel, database: cred.database}
+	s := &sqlSession{tunnel: tunnel, declared: decl.databases}
 	// The password goes only to a pod this cluster's own.
 	if !tunnel.PodKnown || !isInstance(r, h, cluster, namespace, name, tunnel.Pod) {
 		s.close()
 		writeProblem(w, http.StatusConflict, CodePodUnknown, "The tunnel could not say which of "+name+"'s instances it reached, so no password was sent.", nil)
 		return nil, false
 	}
+	cred, ok := readCredential(w, r, h, cluster, namespace, secret)
+	if !ok {
+		s.close()
+		return nil, false
+	}
+	switch {
+	case database != "":
+		cred.database = database
+	case bootDatabase != "":
+		cred.database = bootDatabase
+	case cred.database == "":
+		cred.database = "app"
+	}
+	if target == "" {
+		if owned := decl.secretFor(cred.database); owned != "" && owned != secret {
+			db := cred.database
+			if cred, ok = readCredential(w, r, h, cluster, namespace, owned); !ok {
+				s.close()
+				return nil, false
+			}
+			cred.database = db
+		}
+	}
+	s.database, s.role = cred.database, cred.user
 
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: name + "-rw." + namespace + ".svc"}
 	if pem, err := h.Reveal(r, cluster, namespace, name+"-ca", "ca.crt"); err == nil {
@@ -165,7 +221,15 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	q, err := open(r.Context(), tunnel.Addr, cred, tlsConfig)
 	if err != nil {
 		s.close()
-		writeProblem(w, http.StatusBadGateway, CodeUnreachable, "Postgres in "+namespace+"/"+name+" did not answer.", err)
+		var pgErr *pgconn.PgError
+		switch {
+		case errors.As(err, &pgErr) && pgErr.Code == "3D000":
+			writeProblem(w, http.StatusNotFound, CodeNoSuchDatabase, "There is no database "+cred.database+" in "+namespace+"/"+name+".", err)
+		case errors.As(err, &pgErr) && pgErr.Code == "42501":
+			writeProblem(w, http.StatusForbidden, CodeDatabaseDenied, "The cluster's user may not open the database "+cred.database+".", err)
+		default:
+			writeProblem(w, http.StatusBadGateway, CodeUnreachable, "Postgres in "+namespace+"/"+name+" did not answer.", err)
+		}
 		return nil, false
 	}
 	s.q = q
@@ -173,7 +237,8 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 }
 
 // readCredential reads the application Secret's user, password and database
-// for the person. Its absence and its refusal are answers of their own.
+// for the person; the database is "" when the Secret holds no `dbname`. Its
+// absence and its refusal are answers of their own.
 func readCredential(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, namespace, secret string) (credential, bool) {
 	var c credential
 	for _, field := range []struct {
@@ -200,10 +265,33 @@ func readCredential(w http.ResponseWriter, r *http.Request, h extension.Host, cl
 			return c, false
 		}
 	}
-	if c.database == "" {
-		c.database = "app"
-	}
 	return c, true
+}
+
+// bootstrapMethods are CloudNativePG's ways of making a cluster; its spec
+// names one.
+var bootstrapMethods = []string{"initdb", "recovery", "pg_basebackup"}
+
+// bootstrapped is the Secret and the database the cluster's bootstrap names,
+// either "" when it names none. The database is the one the operator made
+// for the application user: CloudNativePG never reads a `dbname` key from a
+// Secret written by hand, so that key, when there is one, only comes second
+// (openSQL), and `app`, the operator's own default, last.
+//
+// The Secret and the database are each the first a method names, read apart:
+// they can only come from two different methods in a spec that names two,
+// and CloudNativePG's webhook refuses such a spec, so both are the one
+// method's.
+func bootstrapped(cluster map[string]any) (secret, database string) {
+	for _, method := range bootstrapMethods {
+		if secret == "" {
+			secret = str(cluster, "spec", "bootstrap", method, "secret", "name")
+		}
+		if database == "" {
+			database = str(cluster, "spec", "bootstrap", method, "database")
+		}
+	}
+	return secret, database
 }
 
 // isInstance is whether pod is one of the cluster's instances, as the person
@@ -232,25 +320,45 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 	if !ok || err != nil {
 		return nil, fmt.Errorf("the tunnel's address %q", addr)
 	}
-	cfg, err := pgconn.ParseConfig("sslmode=require")
+	cfg, err := pgConfig(host, uint16(port), c, tlsConfig)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database = host, uint16(port), c.user, c.password, c.database
-	cfg.TLSConfig, cfg.Fallbacks, cfg.ConnectTimeout = tlsConfig, nil, connectTimeout
-	cfg.RuntimeParams = map[string]string{"application_name": "kubetower", "default_transaction_read_only": "on"}
-	cfg.OnNotice, cfg.OnNotification = nil, nil
 	conn, err := pgconn.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	begin := fmt.Sprintf("BEGIN READ ONLY; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
+	// One snapshot for every read of the request, and names resolved in
+	// pg_catalog only: an operator or function another role puts in a
+	// schema on the search path is never the one a statement here calls.
+	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = %d; SET LOCAL lock_timeout = 1000; SET LOCAL idle_in_transaction_session_timeout = %d",
 		statementTimeout.Milliseconds(), (2 * statementTimeout).Milliseconds())
 	if err := conn.Exec(ctx, begin).Close(); err != nil {
 		_ = conn.Close(context.Background())
 		return nil, err
 	}
+	// No message larger than an answer is read: a huge value is refused
+	// before the driver buffers it.
+	conn.Frontend().SetMaxBodyLen(MaxAnswer)
 	return &pgQuerier{conn: conn}, nil
+}
+
+// pgConfig is the connection's configuration. The session is read-only from
+// its startup message, and in UTC, so a timestamptz reads the same whatever
+// the server's own time zone.
+func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*pgconn.Config, error) {
+	cfg, err := pgconn.ParseConfig("sslmode=require")
+	if err != nil {
+		return nil, err
+	}
+	cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database = host, port, c.user, c.password, c.database
+	cfg.TLSConfig, cfg.Fallbacks, cfg.ConnectTimeout = tlsConfig, nil, connectTimeout
+	cfg.RuntimeParams = map[string]string{"application_name": "kubetower", "default_transaction_read_only": "on", "TimeZone": "UTC",
+		// A backslash in a string is a backslash, as the statement's guard
+		// reads it (guard.go).
+		"standard_conforming_strings": "on"}
+	cfg.OnNotice, cfg.OnNotification = nil, nil
+	return cfg, nil
 }
 
 type pgQuerier struct{ conn *pgconn.PgConn }
@@ -278,6 +386,44 @@ func (p *pgQuerier) query(ctx context.Context, sql string, args []string, each f
 	}
 	if stop != nil {
 		return stop
+	}
+	return tooLarge(err)
+}
+
+func (p *pgQuerier) run(ctx context.Context, sql string, cols func([]column), each func([][]byte) error) (string, error) {
+	rr := p.conn.ExecParams(ctx, sql, nil, nil, nil, nil)
+	fields := rr.FieldDescriptions()
+	described := make([]column, len(fields))
+	for i, f := range fields {
+		described[i] = column{name: f.Name, oid: f.DataTypeOID}
+	}
+	cols(described)
+	var stop error
+	for rr.NextRow() {
+		if stop == nil {
+			stop = each(rr.Values())
+		}
+	}
+	tag, err := rr.Close()
+	if errors.Is(stop, errEnough) {
+		stop = nil
+	}
+	if stop != nil {
+		return "", stop
+	}
+	return tag.String(), tooLarge(err)
+}
+
+// errRowTooLarge is a row the protocol refused to read: larger than
+// MaxAnswer (SetMaxBodyLen in dialPostgres).
+var errRowTooLarge = errors.New("a row larger than an answer")
+
+// tooLarge names the driver's refusal of a message past SetMaxBodyLen. Only
+// pgconn is imported here, so it is told by its text; the live test of a
+// huge cell (guard_live_test.go) fails if the text changes.
+func tooLarge(err error) error {
+	if err != nil && strings.Contains(err.Error(), "invalid body length: expected at most") {
+		return fmt.Errorf("%w: %v", errRowTooLarge, err)
 	}
 	return err
 }

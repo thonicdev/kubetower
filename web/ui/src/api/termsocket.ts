@@ -53,8 +53,8 @@ import type { Reason, State } from './types';
  */
 const API_PREFIX = '/api/';
 
-/** Which channel to open. The four `x-channels` advertises. */
-export type Channel = 'terminal' | 'exec' | 'nodeshell' | 'assistant';
+/** Which channel to open. The five `x-channels` advertises. */
+export type Channel = 'terminal' | 'exec' | 'debug' | 'nodeshell' | 'assistant';
 
 export interface TerminalSocketQuery {
   readonly channel: Channel;
@@ -67,9 +67,10 @@ export interface TerminalSocketQuery {
    *  and what keeps two sessions on two pods from mixing their context. */
   readonly kind?: string;
   readonly name?: string;
-  /** The plan token, on `nodeshell` only. **The node is not sent**: the server
-   *  reads it out of the plan the operator agreed to, which is the only thing
-   *  binding the confirmation to what happens. */
+  /** The plan token, on `nodeshell` and `debug`. **The node, or the pod, image
+   *  and target, are not sent**: the server reads them out of the plan the
+   *  operator agreed to, which is the only thing binding the confirmation to
+   *  what happens. */
   readonly token?: string;
   /** The conversation, on `assistant` only: the UUID the tab drew when it was
    *  first opened. The server looks for its transcript and decides between
@@ -112,6 +113,12 @@ export interface TerminalSocket {
  *  `x-channels`. Built here so that no component composes one. */
 export function channelPath(query: TerminalSocketQuery): string {
   const params = new URLSearchParams();
+  if (query.channel === 'debug') {
+    // The plan alone: the server reads the pod, the image and the target out
+    // of it, so nothing else is sent for it to ignore.
+    const base = `${API_PREFIX}c/${encodeURIComponent(query.cluster ?? '')}/ws/debug`;
+    return query.token === undefined || query.token === '' ? base : `${base}?token=${encodeURIComponent(query.token)}`;
+  }
   if (query.namespace !== undefined && query.namespace !== '') {
     params.set('namespace', query.namespace);
   }

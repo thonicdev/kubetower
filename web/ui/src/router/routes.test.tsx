@@ -1,12 +1,17 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { useDock } from '../dock/DockContext';
+import { terminalChunk } from '../dock/TerminalPane';
 import { resetKeyboardStack } from '../keyboard/stack';
+import { liveHandleKeys, resetLiveHandles } from '../live/handles';
 import { mountApp, stubFetch } from '../testing/harness';
 import { patientWithALoadedRunner } from '../testing/loadedRunner';
 import type { Extension } from '../extension';
 import { buildRoutes } from './routes';
+import { useShell } from '../shell/ShellContext';
 
 patientWithALoadedRunner();
 
@@ -72,15 +77,13 @@ describe('the Shell sits outside the Outlet', () => {
     stubEverything();
     const { router } = mountApp('/c/prod');
 
-    const rail = document.getElementById('rail');
-    const menu = document.getElementById('menu');
+    const shell = drawnShell();
 
     await act(async () => {
       await router.navigate('/c/staging');
     });
 
-    expect(document.getElementById('rail')).toBe(rail);
-    expect(document.getElementById('menu')).toBe(menu);
+    expectSameShell(shell);
   });
 
   it('renders the menu even where there is no cluster', () => {
@@ -150,8 +153,10 @@ describe('the pages arrive as chunks of their own', () => {
     // The second layout is the one over `/` that opens an in-cluster console
     // on its cluster: it decides before any page is drawn, so it cannot wait
     // on a chunk either. `/health` is a redirect to `/`, and a redirect has
-    // nothing to load.
-    expect(eager).toEqual(['/login', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
+    // nothing to load. The third is the pages' own error boundary under the
+    // Shell (#202), which renders nothing of its own. `/w/c/:cluster` is where
+    // the extensions' windows are mounted: no element, nothing to load.
+    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -336,6 +341,17 @@ describe("an extension's routes stay under x/<key>", () => {
     expect(() => buildRoutes([extension])).toThrow(/extension "argocd".*must be "x\/argocd" or begin with "x\/argocd\/"/);
   });
 
+  it('mounts a window alone under /w/c/:cluster, held to x/<key> as a route is', () => {
+    const page = { path: 'x/argocd/app', element: null };
+    const routes = buildRoutes([{ ...extensionWith([{ path: 'x/argocd', element: null }]), windows: [page] }]);
+    const windows = routes.find((r) => r.path === 'w/c/:cluster');
+    expect(windows?.children).toEqual([page]);
+    expect(windows?.element).toBeUndefined();
+    expect(() => buildRoutes([{ ...extensionWith([{ path: 'x/argocd', element: null }]), windows: [{ path: 'settings', element: null }] }])).toThrow(
+      /extension "argocd" declares a window at "settings"; an extension's windows must be "x\/argocd"/,
+    );
+  });
+
   it('refuses a pathless route, whose children would land beside the core pages', () => {
     const extension = extensionWith([{ children: [{ path: 'pods', element: null }] }]);
     expect(() => buildRoutes([extension])).toThrow(/extension "argocd" declares a route at no path/);
@@ -383,5 +399,249 @@ describe("an extension's routes stay under x/<key>", () => {
     expect(() => buildRoutes([first, second])).toThrow(/Two extensions share the key "argocd"/);
     const bad = { ...extensionWith([{ path: 'x/delivery', element: null }], 'delivery'), legacyKeys: ['Old?'] };
     expect(() => buildRoutes([bad])).toThrow(/cannot name a route/);
+  });
+});
+
+/** The Shell's regions jsdom draws - each one asserted drawn, so an identity
+ *  check below can never compare an absent element with itself. */
+const SHELL_REGIONS = ['rail', 'menu', 'page', 'dock', 'drawer'] as const;
+
+function drawnShell(): Record<(typeof SHELL_REGIONS)[number], HTMLElement> {
+  const found = {} as Record<(typeof SHELL_REGIONS)[number], HTMLElement>;
+  for (const id of SHELL_REGIONS) {
+    const element = document.getElementById(id);
+    expect(element, `#${id} is not drawn`).not.toBeNull();
+    found[id] = element as HTMLElement;
+  }
+  return found;
+}
+
+/** The very same elements: a region drawn again is a region replaced, and a
+ *  dock replaced is its terminals killed. */
+function expectSameShell(before: Record<(typeof SHELL_REGIONS)[number], HTMLElement>): void {
+  for (const id of SHELL_REGIONS) expect(document.getElementById(id), `#${id} was replaced`).toBe(before[id]);
+}
+
+/**
+ * A page that throws while it renders is drawn in the page slot (#202): the
+ * rail, the menu and the dock - the very same elements, so its terminals -
+ * stay mounted.
+ */
+describe('a page that fails to render keeps the Shell', () => {
+  function Broken(): never {
+    throw new Error('the page broke');
+  }
+
+  it('keeps the same rail, menu and dock and says the page failed', async () => {
+    stubEverything();
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [{ path: 'x/argocd', element: <Broken /> }],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    const shell = drawnShell();
+
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+
+    const alert = await screen.findByText('This page failed to load.');
+    expect(document.getElementById('page')?.contains(alert)).toBe(true);
+    expect(screen.getByText('the page broke')).toBeDefined();
+    expectSameShell(shell);
+
+    // And the next page draws again, in the same Shell.
+    await act(async () => {
+      await router.navigate('/c/staging');
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('This page failed to load.')).toBeNull();
+    });
+    expectSameShell(shell);
+    silence.mockRestore();
+  });
+});
+
+/**
+ * The object drawer sits beside the page, outside its route's boundary: what
+ * it draws failing draws one line in the drawer, and the rail, the menu and
+ * the dock stay (#202).
+ */
+describe('a drawer that fails to render keeps the Shell', () => {
+  function Broken(): never {
+    throw new Error('the panel broke');
+  }
+  function Opens(): ReactNode {
+    const { openDrawer } = useShell();
+    return (
+      <>
+        <button type="button" onClick={() => openDrawer(<Broken />)}>
+          the page that opens it
+        </button>
+        <button type="button" onClick={() => openDrawer(<p>the next panel</p>)}>
+          open the next one
+        </button>
+      </>
+    );
+  }
+
+  async function openBroken(): Promise<{ shell: ReturnType<typeof drawnShell>; line: HTMLElement }> {
+    stubEverything();
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [{ path: 'x/argocd', element: <Opens /> }],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'the page that opens it' }));
+    const line = await screen.findByText('This panel failed to render.');
+    return { shell: drawnShell(), line };
+  }
+
+  it('says the panel failed inside the drawer and keeps the Shell', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { shell, line } = await openBroken();
+    expect(shell.drawer.contains(line)).toBe(true);
+    expect(shell.page.contains(screen.getByText('the page that opens it'))).toBe(true);
+    expect(line.getAttribute('title')).toBe('the panel broke');
+    expectSameShell(shell);
+    silence.mockRestore();
+  });
+
+  it('is closed by a click on the × it still shows (#223)', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { shell } = await openBroken();
+    expect(shell.drawer.hidden).toBe(false);
+    const close = within(shell.drawer).getByRole('button', { name: 'Close' });
+    // The drawer closes with Escape too, so its × says so.
+    expect(close.getAttribute('title')).toBe('Close (Escape)');
+    expect(close.closest('[hidden]')).toBeNull();
+    fireEvent.click(close);
+    expect(shell.drawer.hidden).toBe(true);
+    expect(screen.queryByText('This panel failed to render.')).toBeNull();
+    expectSameShell(shell);
+    silence.mockRestore();
+  });
+
+  it('draws the next subject opened in it, not the failure (#223)', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { shell } = await openBroken();
+    fireEvent.click(screen.getByRole('button', { name: 'open the next one' }));
+    expect(within(shell.drawer).getByText('the next panel')).toBeDefined();
+    expect(screen.queryByText('This panel failed to render.')).toBeNull();
+    silence.mockRestore();
+  });
+});
+
+/**
+ * The dock's identity is the proxy; this is the thing itself: a terminal opened
+ * before a page fails is the same session after it - one socket, never closed,
+ * its handle still held once the grace period a released handle would close
+ * after has passed (#223).
+ */
+describe('a terminal across a page that fails to render', () => {
+  interface FakeSocket {
+    closes: number;
+  }
+  const sockets: FakeSocket[] = [];
+
+  beforeAll(async () => {
+    await terminalChunk.real();
+  });
+
+  afterEach(() => {
+    resetLiveHandles();
+    vi.useRealTimers();
+  });
+
+  function Broken(): never {
+    throw new Error('the page broke');
+  }
+  function OpensShell(): ReactNode {
+    const { openShell } = useDock();
+    return (
+      <button type="button" onClick={() => openShell({ kind: 'terminal', cluster: 'prod', label: 'prod' })}>
+        open a shell
+      </button>
+    );
+  }
+
+  it('keeps its session open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    sockets.length = 0;
+    stubEverything();
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        static readonly CONNECTING = 0;
+        static readonly OPEN = 1;
+        readyState = 0;
+        onopen: (() => void) | null = null;
+        onmessage: ((event: { data: string }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        onclose: (() => void) | null = null;
+        closes = 0;
+        constructor() {
+          sockets.push(this);
+        }
+        send(): void {}
+        close(): void {
+          this.closes += 1;
+        }
+      },
+    );
+    // What xterm needs and jsdom lacks; neither says anything about the session.
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      media: '',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+      onchange: null,
+    }));
+    vi.stubGlobal('ResizeObserver', class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    });
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const extension = {
+      key: 'argocd',
+      nav: { label: 'Argo CD', path: 'x/argocd' },
+      routes: [
+        { path: 'x/argocd', element: <OpensShell /> },
+        { path: 'x/argocd/broken', element: <Broken /> },
+      ],
+    };
+    const { router } = mountApp('/c/prod', [extension]);
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'open a shell' }));
+    await waitFor(() => {
+      expect(sockets).toHaveLength(1);
+    });
+    const keys = liveHandleKeys();
+    expect(keys).toHaveLength(1);
+
+    await act(async () => {
+      await router.navigate('/c/prod/x/argocd/broken');
+    });
+    await screen.findByText('This page failed to load.');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.closes).toBe(0);
+    expect(liveHandleKeys()).toEqual(keys);
+    silence.mockRestore();
   });
 });

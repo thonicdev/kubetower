@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import {
   isFailedState,
   isReasonOnlyState,
+  useClusterReadOnly,
   useNav,
   useResourceDetail,
   type DetailField,
@@ -16,6 +17,7 @@ import { clusterPath } from '../../clusters/clusterPath';
 import { backHere } from '../../components/back';
 import { BackLink } from '../../components/BackLink';
 import { CloseButton } from '../../components/CloseButton';
+import { Contained } from '../../components/Contained';
 import { CopyButton } from '../../components/CopyButton';
 import { Message } from '../../components/FoldedMessage';
 import { PageHeader } from '../../components/PageHeader';
@@ -167,6 +169,10 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
     identity.namespace,
     identity.name,
   );
+  // An extension's tab is told the cluster is read-only, so it runs nothing
+  // on its own there (#157). Unknown until the clusters are read; a list that
+  // could not be read leaves it false, as before.
+  const readOnly = useClusterReadOnly(identity.cluster);
 
   /*
     The chosen tab lives in the address, not in a `useState`.
@@ -449,6 +455,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
           containers={page?.containers}
           kindLabel={page?.title}
           shellOffer={page?.shell}
+          debugOffer={page?.debug}
           subjectNote={
             failed === undefined
               ? 'Still reading this object. A session about it needs its Kind, which arrives with the payload.'
@@ -520,16 +527,21 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
         // - `Shell.tsx` says why.
         className="relative min-h-0 flex-1 overflow-auto p-3"
       >
-        {activeContributed !== undefined ? (
+        {activeContributed !== undefined && readOnly === undefined ? (
+          <Pending what={activeContributed.label} />
+        ) : activeContributed !== undefined ? (
           <div data-extension-tab={activeContributed.id}>
+            <Contained key={`${identity.cluster}/${identity.kind}/${identity.namespace ?? ''}/${identity.name}/${activeContributed.id}`} what={activeContributed.label}>
             <Suspense fallback={<Pending what={activeContributed.label} />}>
               <activeContributed.Component
                 cluster={identity.cluster}
                 kind={identity.kind}
                 namespace={identity.namespace}
                 name={identity.name}
+                readOnly={readOnly}
               />
             </Suspense>
+            </Contained>
           </div>
         ) : waiting ? (
           <Pending what="this tab" />

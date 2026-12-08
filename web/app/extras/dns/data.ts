@@ -37,6 +37,14 @@ export interface Upstream {
   zones?: string[];
 }
 
+/** One zone CoreDNS serves; `servfail` is a share of its answers. */
+export interface Zone {
+  zone: string;
+  qps: number;
+  servfail: number | null;
+  p99: number | null;
+}
+
 export type Points = [number, number][];
 
 export interface Series {
@@ -60,6 +68,11 @@ export interface Stats {
   series?: Series;
   pods: Pod[];
   upstreams: Upstream[];
+  /** The busiest zones, at most 50, busiest first; `zonesLeftOut` counts the others. */
+  zones?: Zone[];
+  zonesLeftOut?: number;
+  /** Why the zones could not be read, when only they failed. */
+  zonesFailed?: string;
 }
 
 /** Seconds between two reads of an open page: the span's step, never under 15 s. */
@@ -110,4 +123,27 @@ export function statsQuery(cluster: string, span: Span) {
     refetchInterval: POLL_MS[span],
     refetchIntervalInBackground: false,
   });
+}
+
+/** Reads still in flight, so that the Pods list's two columns, asked together,
+ *  read once. Dropped as they settle. The columns' `cells` get no query client,
+ *  so this cannot be the page's `statsQuery`; the server's cache stays shared. */
+const shared = new Map<string, Promise<Stats>>();
+
+/** `getStats`, shared between the callers that ask while it is in flight. No
+ *  signal: one caller leaving does not cancel the others' read. */
+export function sharedStats(cluster: string, span: Span): Promise<Stats> {
+  const key = `${cluster}\u0000${span}`;
+  const found = shared.get(key);
+  if (found !== undefined) return found;
+  const asked = getStats(cluster, span);
+  shared.set(key, asked);
+  const drop = () => shared.delete(key);
+  asked.then(drop, drop);
+  return asked;
+}
+
+/** How many reads are in flight: for tests. */
+export function sharedInFlight(): number {
+  return shared.size;
 }

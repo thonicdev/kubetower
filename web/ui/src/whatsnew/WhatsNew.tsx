@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useId, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Link, useMatch } from 'react-router';
 
 import { setSeenVersion } from '../api/endpoints';
@@ -7,15 +7,16 @@ import { preferencesQuery, queryKeys, useCapabilities, useExtensions } from '../
 import type { Preferences } from '../api/types';
 import { clusterPath } from '../clusters/clusterPath';
 import { btnPrimary } from '../components/buttons';
-import { Dialog } from '../components/Dialog';
+import { Dialog, dialogFoot } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
 import { Pill } from '../components/Pill';
+import { useMoreBelow } from '../components/useMoreBelow';
 import { externalHref } from '../externalHref';
 import { focusRing } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { useSettings } from '../pages/settings/data';
 import { useOpenSettings } from '../shell/settingsOrigin';
-import { compareVersions, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
+import { compareVersions, forJump, highlightsBetween, RELEASES, type Highlight, type Release } from './changelog';
 import { Mark } from './Mark';
 import { rememberSeen, useSeenHere } from './seenMemory';
 
@@ -105,12 +106,20 @@ export function useWhatsNew(): {
       );
     },
     // Not kept: it would come back on the next start unannounced, so it comes back now.
-    onError: (error) => setDialog({ ...dialog, closed: undefined, failed: error.message || 'Not saved' }),
+    // Where the preferences never answered, only Infos could have opened it:
+    // it comes back as Infos opened it, or nothing would draw the failure.
+    onError: (error) =>
+      setDialog({ ...dialog, reopened: dialog.reopened || prefs.data === undefined, closed: undefined, failed: error.message || 'Not saved' }),
   });
   const seen = keeps ? prefs.data?.seenVersion : here;
   const close = (): void => {
     if (release === undefined || release === '') return;
+    // Closed again over "Not saved": it goes for this session, with no second
+    // write - a write that keeps failing would otherwise bring it back on
+    // every Close. The next start shows it again, as nothing was kept.
+    const dismissing = dialog.failed !== undefined;
     setDialog({ ...dialog, reopened: false, closed: release, failed: undefined });
+    if (dismissing) return;
     // An older build, opened from Infos, records nothing: the newer release
     // seen stays the one What's new counts from.
     if (seen !== undefined && seen !== '' && compareVersions(release, seen) <= 0) return;
@@ -120,13 +129,13 @@ export function useWhatsNew(): {
   const off = { release, shown: null, failed: state.failed, close };
   if (release === undefined || release === '' || SUPPRESSED || capabilities === undefined) return off;
   if (state.reopened) {
-    const news = highlightsBetween(RELEASES, undefined, release).filter((one) => one.version === release);
+    const news = highlightsBetween(RELEASES, undefined, release);
     return { ...off, shown: news.length > 0 ? { kind: 'news', releases: news } : { kind: 'tour' } };
   }
   if (state.closed === release) return off;
   if (keeps && prefs.data === undefined) return off;
   if (seen === undefined || seen === '') return { ...off, shown: { kind: 'welcome' } };
-  const news = highlightsBetween(RELEASES, seen, release);
+  const news = forJump(highlightsBetween(RELEASES, seen, release));
   if (news.length > 0) return { ...off, shown: { kind: 'news', releases: news } };
   // Seen this release or a newer one: nothing. An older one with nothing
   // notable since: the tour.
@@ -191,7 +200,8 @@ export function WhatsNewDialog(): ReactNode {
     <Dialog title={title} onClose={close} layer={KeyLayer.Dialog} size="wide" showClose={false}>
       <div data-whats-new={shown.kind} className="flex flex-col gap-4">
         {news ? <News releases={shown.releases} /> : <Welcome onOpen={close} />}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className={`flex flex-wrap items-center gap-3 ${dialogFoot}`} data-whats-new-foot="">
+          <MoreBelow />
           {news ? <ChangelogLink /> : null}
           {/* Always in the dialog, so a screen reader announces "Not saved" as it arrives. */}
           <span role="status" data-whats-new-status="">
@@ -207,6 +217,20 @@ export function WhatsNewDialog(): ReactNode {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A fade over the bottom of the dialog's scroll while more of it is below. */
+function MoreBelow(): ReactNode {
+  const mark = useRef<HTMLSpanElement>(null);
+  const more = useMoreBelow(() => mark.current?.closest('[data-dialog-body]'));
+  return (
+    <span
+      ref={mark}
+      aria-hidden="true"
+      data-whats-new-more={more ? '' : undefined}
+      className={`pointer-events-none absolute -inset-x-4 bottom-full h-10 bg-linear-to-t from-panel to-transparent transition-opacity ${more ? 'opacity-100' : 'opacity-0'}`}
+    />
   );
 }
 

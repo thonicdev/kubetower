@@ -60,6 +60,25 @@ type deploymentWire struct {
 	Chart     string       `json:"chart,omitempty"`
 	Workloads []string     `json:"workloads"`
 	Members   []memberWire `json:"members"`
+	// What the pods say, with no tunnel (status.go): health is healthy,
+	// degraded, down or unknown; ready and total count the server pods.
+	Health     string        `json:"health"`
+	Ready      int           `json:"ready"`
+	Total      int           `json:"total"`
+	Engine     string        `json:"engine,omitempty"`
+	EngineFrom string        `json:"engineFrom,omitempty"`
+	Version    string        `json:"version,omitempty"`
+	Image      string        `json:"image,omitempty"`
+	Primary    string        `json:"primary,omitempty"`
+	Nodes      []podNodeWire `json:"nodes"`
+}
+
+// podNodeWire is one server pod: its role when a Service says it, and ready,
+// notready or unknown.
+type podNodeWire struct {
+	Name  string `json:"name"`
+	Role  string `json:"role,omitempty"`
+	State string `json:"state"`
 }
 
 // memberWire is one backend inside a deployment, with its role.
@@ -124,8 +143,14 @@ func wireInstance(i svcgroup.Instance) instanceWire {
 }
 
 func wireDeployment(d deployment) deploymentWire {
+	st := d.Status
 	out := deploymentWire{Name: d.Name, Evidence: d.Evidence, Release: d.Release, Chart: d.Chart,
-		Workloads: d.Workloads, Members: []memberWire{}}
+		Workloads: d.Workloads, Members: []memberWire{},
+		Health: st.Health, Ready: st.Ready, Total: st.Total, Engine: st.Engine, EngineFrom: st.EngineFrom,
+		Version: st.Version, Image: st.Image, Primary: st.Primary, Nodes: []podNodeWire{}}
+	for _, n := range st.Nodes {
+		out.Nodes = append(out.Nodes, podNodeWire(n))
+	}
 	if out.Evidence == nil {
 		out.Evidence = []string{}
 	}
@@ -324,6 +349,7 @@ func wireServer(c *Conn) serverWire {
 type overviewWire struct {
 	Keys       int64             `json:"keys"`
 	UsedMemory string            `json:"usedMemory,omitempty"`
+	Clients    *int64            `json:"clients,omitempty"`
 	Keyspace   []DatabaseSummary `json:"keyspace"`
 }
 
@@ -560,7 +586,7 @@ func (x Redis) key(h extension.Host) http.Handler {
 }
 
 func wireOverview(o Overview) *overviewWire {
-	out := &overviewWire{Keys: o.Keys, UsedMemory: o.UsedMemory, Keyspace: o.Keyspace}
+	out := &overviewWire{Keys: o.Keys, UsedMemory: o.UsedMemory, Clients: o.Clients, Keyspace: o.Keyspace}
 	if out.Keyspace == nil {
 		out.Keyspace = []DatabaseSummary{}
 	}

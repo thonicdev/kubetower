@@ -64,6 +64,13 @@ export interface Extension {
    *  dynamic ones, so a route `pods` would replace the Pods page. */
   routes: RouteObject[];
   /**
+   * Pages drawn alone, with nothing of the console around them, for a window
+   * of their own: mounted under `/w/c/:cluster`, each under `x/<key>` as
+   * `routes` are. **Optional.** The data such a page reads comes from the
+   * extension's own routes, which the server's gate wraps.
+   */
+  windows?: RouteObject[];
+  /**
    * Tabs it adds to the object panel - the drawer and the object's own page -
    * for the kinds each one names.
    *
@@ -351,4 +358,10 @@ export interface ExtensionTabProps {
   /** Absent on a cluster-scoped kind. */
   namespace: string | undefined;
   name: string;
+  /** The cluster is marked read-only (KT_READONLY_CLUSTERS): every write,
+   *  command and tunnel is refused, and each refusal is audited. A tab that
+   *  runs something on its own when it opens does not where this is true.
+   *  The console renders a tab only once it knows; undefined where a host
+   *  does not say. */
+  readOnly?: boolean | undefined;
 }

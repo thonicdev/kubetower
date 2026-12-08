@@ -254,7 +254,7 @@ func updateInstallOf(s *Server, status updater.Status) api.UpdateInstall {
 	out := api.UpdateInstall{
 		Phase:        string(status.Phase),
 		Enabled:      status.Enabled,
-		When:         status.When,
+		When:         api.WhenQuit,
 		Password:     status.Password,
 		Supported:    status.Supported,
 		Installation: string(status.Installation),
@@ -264,6 +264,7 @@ func updateInstallOf(s *Server, status updater.Status) api.UpdateInstall {
 		Total:        status.Total,
 		Reason:       status.Reason,
 		Folder:       status.Folder,
+		HelperAlive:  status.HelperAlive,
 	}
 	if s.setup.OpenWork != nil {
 		out.Ends.Terminals, out.Ends.Forwards = s.setup.OpenWork()

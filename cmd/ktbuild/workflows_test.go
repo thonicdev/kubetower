@@ -1472,11 +1472,18 @@ func ciImageFileProblems(file string, raw []byte) []string {
 // image job's (run id and attempt, held by ciImageProblems), KT_CI_VALKEY_NAME
 // ci.yml's Go job's (run id, attempt and runner), and REF the image
 // release.yml's image job built and pushed, under a name no other run shares.
+// TOOLS_IMAGE and TOOLS_CONTAINER are tools-image.yml's check job's (run id,
+// attempt and matrix index, in the job's env).
+// BUILDER is tools-image.yml's publish job's buildx builder, the name
+// setup-buildx-action drew for it (builder-<uuid>), removed with the job's
+// own config.
 // A new one is added here, under its job, with its reason.
 var ownNames = map[string]map[string]bool{
-	"ci.yml image":      {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
-	"ci.yml go":         {`"$KT_CI_VALKEY_NAME"`: true},
-	"release.yml image": {`"$REF"`: true},
+	"ci.yml image":            {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
+	"ci.yml go":               {`"$KT_CI_VALKEY_NAME"`: true},
+	"release.yml image":       {`"$REF"`: true},
+	"tools-image.yml check":   {`"$TOOLS_IMAGE"`: true, `"$TOOLS_CONTAINER"`: true},
+	"tools-image.yml publish": {`"$BUILDER"`: true},
 }
 
 var (
@@ -2143,6 +2150,85 @@ func TestAReleaseTagIsBareSemver(t *testing.T) {
 	}
 }
 
+// TestATagIsOnMainOrItsReleaseBranch. verify builds a tag whose commit is on
+// main, or on the release branch of the tag's own minor - release-0.3 for
+// 0.3.1 - and nothing else. Its block, from the fetch of main to the line
+// that writes the tag, is cut out of the file and run by bash in a clone of a
+// scratch repository holding main, release-0.3 and a branch nobody released.
+func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
+	jobs := workflowJobs(t, "release.yml")
+	i := stepWhere(jobs["verify"], runs(`git merge-base --is-ancestor HEAD`))
+	if i < 0 {
+		t.Fatal("release.yml's verify job has no step checking where the tagged commit is")
+	}
+	script, _ := steps(jobs["verify"])[i]["run"].(string)
+	from := strings.Index(script, "git fetch --no-tags --quiet origin +refs/heads/main")
+	to := strings.Index(script, `echo "tag=$tag" >> "$GITHUB_OUTPUT"`)
+	if from < 0 || to < from {
+		t.Fatalf("could not cut the ancestry check out of verify's step (from %d, to %d):\n%s", from, to, script)
+	}
+	check := script[from:to]
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skipf("no bash here, so release.yml's ancestry check is UNCHECKED: %v", err)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skipf("no git here, so release.yml's ancestry check is UNCHECKED: %v", err)
+	}
+
+	dir := t.TempDir()
+	git := func(in string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = in
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin, work, clone := filepath.Join(dir, "origin.git"), filepath.Join(dir, "work"), filepath.Join(dir, "clone")
+	git(dir, "init", "-q", "--bare", "-b", "main", origin)
+	git(dir, "init", "-q", "-b", "main", work)
+	commit := func(msg string) string {
+		git(work, "commit", "-q", "--allow-empty", "-m", msg)
+		return git(work, "rev-parse", "HEAD")
+	}
+	released := commit("0.3.0")
+	git(work, "switch", "-q", "-c", "release-0.3")
+	patch := commit("a fix for 0.3.1")
+	git(work, "switch", "-q", "main")
+	next := commit("a feature for 0.4.0")
+	git(work, "switch", "-q", "-c", "experiment", released)
+	stray := commit("never reviewed")
+	git(work, "push", "-q", origin, "main", "release-0.3", "experiment")
+	git(dir, "clone", "-q", origin, clone)
+
+	for _, c := range []struct {
+		tag, head, on string
+	}{
+		{"0.4.0", next, "main"},
+		{"0.3.0", released, "main"},
+		{"0.3.1", patch, "release-0.3"},
+		{"0.3.1-rc.1", patch, "release-0.3"},
+		{"0.4.1", patch, ""},
+		{"0.3.2", stray, ""},
+	} {
+		git(clone, "checkout", "-q", "--detach", c.head)
+		cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check+"\necho \"ON=$on\"", "check", c.tag, c.head)
+		cmd.Dir = clone
+		out, err := cmd.CombinedOutput()
+		switch {
+		case c.on != "" && (err != nil || !strings.Contains(string(out), "ON="+c.on+"\n")):
+			t.Errorf("%s on %s: want it accepted on %s (%v): %s", c.tag, c.head[:8], c.on, err, out)
+		case c.on == "" && (err == nil || !strings.Contains(string(out), "::error::") || !strings.Contains(string(out), "on neither main nor")):
+			t.Errorf("%s on %s: want it refused with an ::error:: naming main and its release branch (%v): %s", c.tag, c.head[:8], err, out)
+		}
+	}
+}
+
 // TestTheReleaseBuildsFromCachesMadeForIt. The pool keeps the runner user's Go
 // module and build caches between jobs, any job on the machine may write to
 // them, and Go does not check a cached entry again when it reuses it. So every
@@ -2255,19 +2341,10 @@ func TestTheReleaseSignsChecksumsOffThePool(t *testing.T) {
 			t.Errorf("the sign job holds %s: write; it needs none", scope)
 		}
 	}
-	// The secret appears in exactly one step, of this job only.
-	for name, job := range jobs {
-		for _, step := range steps(job) {
-			env, _ := step["env"].(map[string]any)
-			text := jobText(map[string]any{"steps": []any{step}})
-			has := strings.Contains(text, "secrets.RELEASE_SIGNING_KEY")
-			if has && (name != "sign" || step["id"] != "sign") {
-				t.Errorf("release.yml's %s job step %q reads RELEASE_SIGNING_KEY; only sign's signing step may", name, step["name"])
-			}
-			if name == "sign" && step["id"] == "sign" && env["RELEASE_SIGNING_KEY"] != "${{ secrets.RELEASE_SIGNING_KEY }}" {
-				t.Errorf("the signing step does not take the key from its env (%v)", env["RELEASE_SIGNING_KEY"])
-			}
-		}
+	// The secret appears in exactly one step, of this job only: never in a
+	// job's or the workflow's own env, which every step would get (#178).
+	for _, problem := range signingKeyLeaks(workflowEnv(t, "release.yml"), jobs) {
+		t.Error(problem)
 	}
 	signStep := stepWhere(sign, func(s map[string]any) bool { return s["id"] == "sign" })
 	if signStep < 0 {
@@ -2287,10 +2364,8 @@ func TestTheReleaseSignsChecksumsOffThePool(t *testing.T) {
 			t.Errorf("the signing step does not carry %q", want)
 		}
 	}
-	for _, refused := range []string{"set -x", "set -eux", `echo "$RELEASE_SIGNING_KEY`, "cat \"$KEY_DIR"} {
-		if strings.Contains(run, refused) {
-			t.Errorf("the signing step carries %q, which can print the key", refused)
-		}
+	for _, problem := range printsTheKey(run) {
+		t.Error(problem)
 	}
 	all := steps(sign)
 	last := all[len(all)-1]
@@ -2493,4 +2568,159 @@ func TestTheReleaseNotesLinkTheKeyAtTheTag(t *testing.T) {
 	if read < 0 || put < 0 || used < 0 || !(read < put && put < used) {
 		t.Errorf("the draft job does not put the tag into the notes between reading and using them (read %d, sed %d, use %d)", read, put, used)
 	}
+}
+
+// workflowEnv is a workflow's top-level env, or nil.
+func workflowEnv(t *testing.T, file string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Env map[string]any `json:"env"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	return doc.Env
+}
+
+// signingKeyLeaks are the places release.yml hands RELEASE_SIGNING_KEY out
+// beyond the sign job's signing step (#46, #178): the workflow's env, a job's
+// env (every step of the job would get it), or another step.
+func signingKeyLeaks(workflow map[string]any, jobs map[string]map[string]any) []string {
+	var out []string
+	names := func(env map[string]any) bool { return strings.Contains(fmt.Sprint(env), "RELEASE_SIGNING_KEY") }
+	if names(workflow) {
+		out = append(out, "release.yml's workflow-level env names RELEASE_SIGNING_KEY: every job would get it")
+	}
+	for name, job := range jobs {
+		if env, _ := job["env"].(map[string]any); names(env) {
+			out = append(out, fmt.Sprintf("release.yml's %s job env names RELEASE_SIGNING_KEY: every step of it would get it", name))
+		}
+		for _, step := range steps(job) {
+			env, _ := step["env"].(map[string]any)
+			text := jobText(map[string]any{"steps": []any{step}})
+			has := strings.Contains(text, "secrets.RELEASE_SIGNING_KEY")
+			if has && (name != "sign" || step["id"] != "sign") {
+				out = append(out, fmt.Sprintf("release.yml's %s job step %q reads RELEASE_SIGNING_KEY; only sign's signing step may", name, step["name"]))
+			}
+			if name == "sign" && step["id"] == "sign" && env["RELEASE_SIGNING_KEY"] != "${{ secrets.RELEASE_SIGNING_KEY }}" {
+				out = append(out, fmt.Sprintf("the signing step does not take the key from its env (%v)", env["RELEASE_SIGNING_KEY"]))
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// keyPrinters are what in a script can put the key on the log, unmasked:
+// tracing, echoing it quoted or not, encoding it (a masked secret encoded is
+// no longer masked), or printing the file it was written to (#178).
+var keyPrinters = []struct {
+	pattern *regexp.Regexp
+	what    string
+}{
+	{regexp.MustCompile(`(?m)\bset\s+-[a-z]*x`), "tracing (set -x)"},
+	{regexp.MustCompile(`\becho\b[^\n|;&]*\$\{?RELEASE_SIGNING_KEY`), "echo of the key"},
+	{regexp.MustCompile(`\$\{?RELEASE_SIGNING_KEY[^\n]*\|\s*(base64|xxd|od|hexdump)`), "the key piped to an encoder"},
+	{regexp.MustCompile(`\b(base64|xxd|od|hexdump)\b[^\n]*\$\{?RELEASE_SIGNING_KEY`), "an encoder given the key"},
+	{regexp.MustCompile(`\bcat\s+"?\$KEY_DIR`), "cat of the key file"},
+}
+
+// printsTheKey is what in the signing step's script could print the key.
+func printsTheKey(run string) []string {
+	var out []string
+	for _, p := range keyPrinters {
+		if p.pattern.MatchString(run) {
+			out = append(out, "the signing step carries "+p.what+", which can print the key")
+		}
+	}
+	return out
+}
+
+// The key-leak checks see what they were missing (#178): a job's or
+// the workflow's env, an unquoted echo and an encoder. The release workflow
+// itself, as committed, trips none (TestTheReleaseSignsChecksumsOffThePool).
+func TestTheKeyLeakChecksSeeEveryWay(t *testing.T) {
+	signStep := map[string]any{"id": "sign", "name": "Sign", "env": map[string]any{"RELEASE_SIGNING_KEY": "${{ secrets.RELEASE_SIGNING_KEY }}"},
+		"run": `printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY_DIR/key.pem"`}
+	clean := map[string]map[string]any{"sign": {"steps": []any{signStep}}, "build": {"steps": []any{map[string]any{"name": "Build", "run": "make"}}}}
+	if got := signingKeyLeaks(nil, clean); len(got) != 0 {
+		t.Fatalf("a clean workflow: %v", got)
+	}
+	secret := map[string]any{"RELEASE_SIGNING_KEY": "${{ secrets.RELEASE_SIGNING_KEY }}"}
+	if got := signingKeyLeaks(secret, clean); len(got) != 1 || !strings.Contains(got[0], "workflow-level") {
+		t.Errorf("a workflow-level env: %v", got)
+	}
+	jobEnv := map[string]map[string]any{"sign": {"env": secret, "steps": []any{signStep}}}
+	if got := signingKeyLeaks(nil, jobEnv); len(got) != 1 || !strings.Contains(got[0], "sign job env") {
+		t.Errorf("a job-level env: %v", got)
+	}
+	for _, run := range []string{
+		"echo $RELEASE_SIGNING_KEY",
+		`echo "${RELEASE_SIGNING_KEY}" > /dev/stderr`,
+		`printf '%s' "$RELEASE_SIGNING_KEY" | base64`,
+		`base64 <<< "$RELEASE_SIGNING_KEY"`,
+		"set -euxo pipefail",
+		`cat "$KEY_DIR/key.pem"`,
+	} {
+		if len(printsTheKey(run)) == 0 {
+			t.Errorf("%q passes", run)
+		}
+	}
+	for _, run := range []string{`printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEY_DIR/key.pem"`, `if [ -z "$RELEASE_SIGNING_KEY" ]; then`, "set -euo pipefail"} {
+		if got := printsTheKey(run); len(got) != 0 {
+			t.Errorf("%q is refused: %v", run, got)
+		}
+	}
+}
+
+// TestTheToolsImageCheckNamesAreTheRunsOwn: ownNames lets tools-image.yml's
+// check job remove "$TOOLS_IMAGE" and "$TOOLS_CONTAINER" because no other run
+// shares them; this holds that, in the job's env, each carries the run id, the
+// attempt and the matrix index, so a later fixed value is refused.
+func TestTheToolsImageCheckNamesAreTheRunsOwn(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "tools-image.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("tools-image.yml is not in this tree (the image's build context excludes .github), so it is UNCHECKED here: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := toolsCheckNameProblems(raw); len(problems) > 0 {
+		t.Error(strings.Join(problems, "\n"))
+	}
+	for _, mutated := range []string{
+		strings.Replace(string(raw), "TOOLS_IMAGE: kubetower-tools:check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}", "TOOLS_IMAGE: kubetower-tools:check", 1),
+		strings.Replace(string(raw), "TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}", "TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}", 1),
+	} {
+		if mutated == string(raw) {
+			t.Fatal("the mutation was not applied")
+		}
+		if len(toolsCheckNameProblems([]byte(mutated))) == 0 {
+			t.Error("a name no longer the run's own was not refused")
+		}
+	}
+}
+
+func toolsCheckNameProblems(raw []byte) []string {
+	var doc struct {
+		Jobs map[string]map[string]any `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return []string{err.Error()}
+	}
+	env, _ := doc.Jobs["check"]["env"].(map[string]any)
+	var out []string
+	for _, name := range []string{"TOOLS_IMAGE", "TOOLS_CONTAINER"} {
+		v, _ := env[name].(string)
+		for _, part := range []string{"${{ github.run_id }}", "${{ github.run_attempt }}", "${{ strategy.job-index }}"} {
+			if !strings.Contains(v, part) {
+				out = append(out, fmt.Sprintf("tools-image.yml check: %s = %q does not carry %s", name, v, part))
+			}
+		}
+	}
+	return out
 }

@@ -146,7 +146,7 @@ func TestTheDesktopHasNoShareOfThePlanStore(t *testing.T) {
 // `limit_reached` with the sentence, never a 500 and never a 503 naming a store
 // that answered; and the act, which spends a plan, still works.
 func TestAPreviewPastTheCeilingIsLimitReached(t *testing.T) {
-	a := New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}, AllowOrigin: func(*http.Request, string) bool { return true }})
+	a := New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}})
 	a.plans.limits.plans = 1
 	mux := http.NewServeMux()
 	a.Mount(mux)

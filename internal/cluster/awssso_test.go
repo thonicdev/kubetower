@@ -1,0 +1,556 @@
+package cluster
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"k8s.io/client-go/rest"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+)
+
+func TestWhetherAProfileUsesSSO(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config")
+	body := testAWSConfig + `
+[profile role-on-sso]
+role_arn = arn:aws:iam::123456789012:role/Deploy
+source_profile = prodDevOps
+
+[profile role-on-keys]
+role_arn = arn:aws:iam::123456789012:role/Deploy
+source_profile = plain
+
+[profile loop-a]
+source_profile = loop-b
+
+[profile loop-b]
+source_profile = loop-a
+
+[profile Upper]
+SSO_Start_URL = https://example.awsapps.com/start
+`
+	if err := os.WriteFile(config, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		file, profile string
+		want          bool
+	}{
+		{config, "default", true},
+		{config, "prodDevOps", true},
+		{config, "plain", false},
+		{config, "role-on-sso", true},
+		{config, "role-on-keys", false},
+		{config, "loop-a", true},
+		{config, "Upper", true},
+		{config, "corp", false},
+		{config, "undefined", false},
+		{filepath.Join(dir, "absent"), "default", false},
+		{dir, "default", true},
+		{"", "default", true},
+	}
+	for _, tc := range cases {
+		if got := ProfileUsesSSO(tc.file, tc.profile); got != tc.want {
+			t.Errorf("ProfileUsesSSO(%s, %q) = %v, want %v", filepath.Base(tc.file), tc.profile, got, tc.want)
+		}
+	}
+}
+
+// #174 item 6: an SSO profile on a machine that has never signed in (no
+// ~/.aws/sso), where the link cannot be made, keeps the shared cache: its
+// first `aws sso login` must be seen without a restart.
+func TestAnSSOProfileKeepsTheSharedCacheWhenTheLinkFails(t *testing.T) {
+	home, root := awsHomeForTest(t)
+	home.SSODir = filepath.Join(root, "user", ".aws", "sso")
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(home.SSODir)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A real directory where the link belongs: the link fails on every platform.
+	if err := os.MkdirAll(filepath.Join(homeFor(home.Base, "SHOP-EKS-1"), ".aws", "sso"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "prodDevOps"})}
+	_, changed, err := home.separate(cfg, "SHOP-EKS-1")
+	if err == nil || changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if got := envOf(cfg)["HOME"]; got != "" {
+		t.Errorf("HOME was set to %q on an SSO profile without the link", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "user", ".aws")); err == nil {
+		t.Error("~/.aws was left behind by a link that could not be made")
+	}
+}
+
+// On a host that cannot link at all, a profile that does not use SSO still
+// gets its own home, and the missing link is reported for that context.
+func TestAProfileWithoutSSOGetsItsHomeWhereNoLinkCanBeMade(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	home.NoLink = errors.New("symlink: A required privilege is not held by the client")
+	var told []string
+	home.OnNoLink = func(context string, why error) {
+		told = append(told, context+": "+why.Error())
+	}
+
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	dir, changed, err := home.separate(cfg, "SHOP-EKS-1")
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if got := envOf(cfg)["HOME"]; got != dir {
+		t.Errorf("HOME is %q, want %q", got, dir)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".aws", "sso")); err == nil {
+		t.Error("a link was attempted on a host that cannot make one")
+	}
+	if len(told) != 1 || told[0] != "SHOP-EKS-1: symlink: A required privilege is not held by the client" {
+		t.Errorf("the missing link was reported as %q", told)
+	}
+}
+
+// #174 item 8: a link that fails on one context is reported, with its reason.
+func TestALinkThatFailsIsReported(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	if home.SSODir == "" {
+		t.Skip("no directory symlinks on this host")
+	}
+	var told []error
+	home.OnNoLink = func(_ string, why error) { told = append(told, why) }
+	if err := os.MkdirAll(filepath.Join(homeFor(home.Base, "SHOP-EKS-1"), ".aws", "sso"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if len(told) != 1 || told[0] == nil {
+		t.Fatalf("reported %v, want one reason", told)
+	}
+}
+
+// #174 item 10: two homes linked at once, one of which cannot be, never leave
+// the other with a dangling link. Without the lock, the failing one removes
+// the ~/.aws/sso it created after the other linked it.
+func TestTwoLinksAtOnceLeaveNoDanglingLink(t *testing.T) {
+	requireSymlinks(t)
+	for i := 0; i < 300; i++ {
+		root := t.TempDir()
+		sso := filepath.Join(root, "user", ".aws", "sso")
+		good := filepath.Join(root, "good", "sso")
+		bad := filepath.Join(root, "bad", "sso")
+		for _, d := range []string{filepath.Dir(good), bad} {
+			if err := os.MkdirAll(d, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var wg sync.WaitGroup
+		var goodErr error
+		wg.Add(2)
+		go func() { defer wg.Done(); _ = ShareSSO(sso, bad) }()
+		go func() { defer wg.Done(); goodErr = ShareSSO(sso, good) }()
+		wg.Wait()
+		if goodErr != nil {
+			t.Fatalf("round %d: the link that can be made failed: %v", i, goodErr)
+		}
+		if _, err := os.Stat(good); err != nil {
+			t.Fatalf("round %d: the link was left dangling: %v", i, err)
+		}
+	}
+}
+
+func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
+	requireSymlinks(t)
+	base := privateTempDir(t)
+	now := time.Now()
+	shared := filepath.Join(t.TempDir(), "sso")
+	if err := os.MkdirAll(filepath.Join(shared, "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	token := filepath.Join(shared, "cache", "token.json")
+	if err := os.WriteFile(token, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mk := func(name string, age time.Duration, withLink bool) string {
+		dir := filepath.Join(base, name)
+		cache := filepath.Join(dir, ".aws", "cli", "cache")
+		if err := os.MkdirAll(cache, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if withLink {
+			if err := os.Symlink(shared, filepath.Join(dir, ".aws", "sso")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		when := now.Add(-age)
+		for _, p := range []string{cache, filepath.Dir(cache), filepath.Join(dir, ".aws"), dir} {
+			if err := os.Chtimes(p, when, when); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	oldGKE := mk("gke_example_europe-west1_shop-0123456789ab", 30*24*time.Hour, false)
+	oldEKS := mk("SHOP-EKS-1-0123456789ab", 8*24*time.Hour, false)
+	recent := mk("SHOP-EKS-2-0123456789ab", time.Hour, false)
+	// A home whose files are old but whose cache was refreshed an hour ago.
+	refreshed := mk("SHOP-EKS-3-0123456789ab", 30*24*time.Hour, false)
+	entry := filepath.Join(refreshed, ".aws", "cli", "cache", "entry.json")
+	if err := os.WriteFile(entry, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe := mk("symlink-probe-123", 2*time.Hour, false)
+	freshProbe := mk("symlink-probe-456", time.Minute, false)
+
+	removed, err := sweepAWSHomes(base, now, 1, nobodyElse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 3 {
+		t.Errorf("removed %d, want 3", removed)
+	}
+	for _, gone := range []string{oldGKE, oldEKS, probe} {
+		if _, err := os.Stat(gone); err == nil {
+			t.Errorf("%s was kept", filepath.Base(gone))
+		}
+	}
+	for _, kept := range []string{recent, refreshed, freshProbe} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s was removed", filepath.Base(kept))
+		}
+	}
+
+	if n, err := sweepAWSHomes(filepath.Join(base, "absent"), now, 1, nobodyElse); n != 0 || err != nil {
+		t.Errorf("an absent base: %d, %v", n, err)
+	}
+}
+
+// The sweep removes a home's link to the shared SSO cache, never the cache.
+func TestTheSweepNeverFollowsTheSSOLink(t *testing.T) {
+	requireSymlinks(t)
+	base := privateTempDir(t)
+	shared := filepath.Join(t.TempDir(), "sso")
+	token := filepath.Join(shared, "cache", "token.json")
+	if err := os.MkdirAll(filepath.Dir(token), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(token, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
+	if err := os.MkdirAll(filepath.Join(dir, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(dir, ".aws", "sso")); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := sweepAWSHomes(base, time.Now().Add(30*24*time.Hour), 1, nobodyElse); err != nil || removed != 1 {
+		t.Fatalf("removed=%d err=%v", removed, err)
+	}
+	if _, err := os.Stat(token); err != nil {
+		t.Fatalf("the shared SSO token went with the home: %v", err)
+	}
+}
+
+// #174 item 6: the probe runs whether or not ~/.aws/sso exists yet, so a host
+// that cannot link is known before its first `aws sso login`.
+func TestTheLinkIsProbedBeforeTheFirstSSOLogin(t *testing.T) {
+	user := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(user, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	t.Setenv("AWS_CONFIG_FILE", "")
+	probe := symlinkProbe
+	t.Cleanup(func() { symlinkProbe = probe })
+	symlinkProbe = func(string) error { return errors.New("symlink: A required privilege is not held by the client") }
+
+	if home := defaultAWSHome(); home.NoLink == nil {
+		t.Fatal("a host that cannot link was not noticed while ~/.aws/sso does not exist")
+	}
+	if _, err := os.Stat(filepath.Join(user, ".aws", "sso")); err == nil {
+		t.Error("the probe created ~/.aws/sso")
+	}
+
+	// With no AWS configuration at all, nothing is probed, so nothing is made.
+	bare := t.TempDir()
+	t.Setenv("HOME", bare)
+	t.Setenv("USERPROFILE", bare)
+	probed := false
+	symlinkProbe = func(string) error { probed = true; return nil }
+	if home := defaultAWSHome(); probed || home.NoLink != nil {
+		t.Errorf("probed %v with no ~/.aws: %v", probed, home.NoLink)
+	}
+}
+
+func nobodyElse(int) bool { return false }
+
+// Another console running keeps every home: it may hold a client whose home
+// nothing has touched for a week. A marker of a process that is gone is
+// removed, and this console writes its own.
+func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
+	base := privateTempDir(t)
+	old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
+	if err := os.MkdirAll(filepath.Join(old, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Add(-30 * 24 * time.Hour)
+	for _, p := range []string{filepath.Join(old, ".aws"), old} {
+		if err := os.Chtimes(p, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{".live-41", ".live-42", ".live-junk"} {
+		if err := os.WriteFile(filepath.Join(base, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(pid int) bool { return pid == 41 }
+
+	if removed, err := sweepAWSHomes(base, time.Now(), 7, running); err != nil || removed != 0 {
+		t.Fatalf("removed=%d err=%v while 41 runs", removed, err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Error("the home was removed while another console runs")
+	}
+	for name, want := range map[string]bool{".live-41": true, ".live-42": false, ".live-junk": false, ".live-7": true} {
+		if _, err := os.Stat(filepath.Join(base, name)); (err == nil) != want {
+			t.Errorf("%s present=%v, want %v", name, err == nil, want)
+		}
+	}
+
+	// 41 gone: the next start sweeps.
+	if removed, err := sweepAWSHomes(base, time.Now(), 8, nobodyElse); err != nil || removed != 1 {
+		t.Fatalf("removed=%d err=%v once 41 is gone", removed, err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("the stale home was kept with no other console")
+	}
+}
+
+// A home handed out again is touched, so the sweep reads it as in use.
+func TestAHomeHandedOutIsTouched(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	// No SSO link: its own time, set when it was made, would read as recent.
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	dir, _, err := home.separate(cfg, "SHOP-EKS-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := time.Now().Add(-30 * 24 * time.Hour)
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error {
+		if d != nil && d.Type()&os.ModeSymlink == 0 {
+			_ = os.Chtimes(p, when, when)
+		}
+		return nil
+	})
+	if newestIn(dir).After(when.Add(time.Minute)) {
+		t.Fatalf("setup: the home still reads as recent (%v)", newestIn(dir))
+	}
+	cfg = &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-1"); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := sweepAWSHomes(home.Base, time.Now(), 1, nobodyElse); err != nil || removed != 0 {
+		t.Errorf("a home just handed out was swept: removed=%d err=%v", removed, err)
+	}
+}
+
+// A console that made the base after its own start-up sweep still marks it,
+// so another console's sweep keeps its homes.
+func TestAHomeHandedOutMarksItsConsole(t *testing.T) {
+	home, _ := awsHomeForTest(t)
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home.Base, liveMarkerPrefix+strconv.Itoa(os.Getpid()))); err != nil {
+		t.Fatalf("no marker for this console: %v", err)
+	}
+}
+
+func TestAConfigFileUnderTildeIsReadInTheOperatorsHome(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	if err := os.MkdirAll(filepath.Join(user, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(user, ".aws", "config"), []byte(testAWSConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !ProfileUsesSSO("~/.aws/config", "prodDevOps") || ProfileUsesSSO("~/.aws/config", "plain") {
+		t.Error("~/.aws/config was not read in the operator's home")
+	}
+}
+
+// AWS_PROFILE and AWS_DEFAULT_PROFILE naming different profiles: the CLI v2
+// runs the first, v1 the second, so where no link can be made the redirect
+// is refused when either one uses SSO, in whichever variable it sits.
+func TestEitherProfileVariableUsingSSOKeepsTheSharedCache(t *testing.T) {
+	for _, c := range []struct{ profile, dflt string }{{"prodDevOps", "plain"}, {"plain", "prodDevOps"}} {
+		home, _ := awsHomeForTest(t)
+		home.NoLink = errors.New("symlink: A required privilege is not held by the client")
+		home.Getenv = func(name string) string {
+			if name == "AWS_DEFAULT_PROFILE" {
+				return c.dflt
+			}
+			return ""
+		}
+		cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: c.profile})}
+		_, changed, err := home.separate(cfg, "SHOP-EKS-1")
+		if err == nil || changed || envOf(cfg)["HOME"] != "" {
+			t.Errorf("AWS_PROFILE=%s AWS_DEFAULT_PROFILE=%s: changed=%v err=%v HOME=%q", c.profile, c.dflt, changed, err, envOf(cfg)["HOME"])
+		}
+	}
+	// Both plain: the home is made.
+	home, _ := awsHomeForTest(t)
+	home.NoLink = errors.New("no symlinks")
+	home.Getenv = func(name string) string {
+		if name == "AWS_DEFAULT_PROFILE" {
+			return "plain"
+		}
+		return ""
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Errorf("two plain profiles: changed=%v err=%v", changed, err)
+	}
+}
+
+// A `~` in the environment the plugin inherits is the operator's home, not the
+// private one the plugin runs with: the exec environment carries it expanded.
+// One in the exec block's own value is expanded in place; any other value is
+// left as written.
+func TestATildeInTheInheritedConfigPathsIsExpandedInTheOperatorsHome(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	t.Setenv("AWS_CONFIG_FILE", "~/x")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "~/y")
+
+	home := defaultAWSHome()
+	home.Base = filepath.Join(privateTempDir(t), "homes")
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	env := envOf(cfg)
+	if got, want := env["AWS_CONFIG_FILE"], user+"/x"; got != want {
+		t.Errorf("AWS_CONFIG_FILE = %q, want %q", got, want)
+	}
+	if got, want := env["AWS_SHARED_CREDENTIALS_FILE"], user+"/y"; got != want {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, want)
+	}
+
+	// A value set without `~` is inherited as it is: nothing is added.
+	t.Setenv("AWS_CONFIG_FILE", "/etc/aws/config")
+	if got := defaultAWSHome().ConfigFile; got != "" {
+		t.Errorf("an absolute AWS_CONFIG_FILE was second-guessed: %q", got)
+	}
+
+	// The exec block's own: `~` expanded, anything else untouched.
+	cfg = &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "~/.aws/team"},
+		clientcmdapi.ExecEnvVar{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: "/srv/aws/credentials"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-2"); err != nil {
+		t.Fatal(err)
+	}
+	env = envOf(cfg)
+	if got, want := env["AWS_CONFIG_FILE"], user+"/.aws/team"; got != want {
+		t.Errorf("the exec block's AWS_CONFIG_FILE = %q, want %q", got, want)
+	}
+	if got := env["AWS_SHARED_CREDENTIALS_FILE"]; got != "/srv/aws/credentials" {
+		t.Errorf("the exec block's AWS_SHARED_CREDENTIALS_FILE was changed to %q", got)
+	}
+}
+
+// At shutdown the console takes its own marker back out, and only its own.
+func TestTheConsoleRemovesItsMarkerAtShutdown(t *testing.T) {
+	base := privateTempDir(t)
+	self := os.Getpid()
+	if _, err := sweepAWSHomes(base, time.Now(), self, nobodyElse); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, ".live-41"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(liveMarker(base, self)); err != nil {
+		t.Fatalf("setup: no marker for this console: %v", err)
+	}
+	if err := unmarkLive(base, self); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(liveMarker(base, self)); err == nil {
+		t.Error("this console's marker is left after shutdown")
+	}
+	if _, err := os.Stat(filepath.Join(base, ".live-41")); err != nil {
+		t.Errorf("another console's marker was removed: %v", err)
+	}
+	// Twice, or with no base at all: nothing to remove is no error.
+	if err := unmarkLive(base, self); err != nil {
+		t.Errorf("a second removal: %v", err)
+	}
+	if err := unmarkLive(filepath.Join(base, "none"), self); err != nil {
+		t.Errorf("no base: %v", err)
+	}
+}
+
+// processAlive itself, which the sweep tests replace: this process is alive,
+// a child that has exited and been waited for is not.
+func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Error("this process reads as gone")
+	}
+	if processAlive(0) || processAlive(-1) {
+		t.Error("a pid that names no process reads as alive")
+	}
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	if err := child.Run(); err != nil {
+		t.Fatalf("running a child: %v", err)
+	}
+	if pid := child.Process.Pid; processAlive(pid) {
+		t.Errorf("child %d, exited and reaped, reads as alive", pid)
+	}
+}
+
+// ExpandHome expands only the operator's own `~`: alone, or followed by a
+// separator. `~user`, and a `~` anywhere but first, are left as written.
+func TestExpandHomeExpandsOnlyTheOperatorsOwnTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for path, want := range map[string]string{
+		"~":        home,
+		"~/x":      home + "/x",
+		`~\x`:      home + `\x`,
+		"~user/x":  "~user/x",
+		"~user":    "~user",
+		"a/~/b":    "a/~/b",
+		"/etc/aws": "/etc/aws",
+		"":         "",
+	} {
+		got, ok := ExpandHome(path)
+		if !ok || got != want {
+			t.Errorf("ExpandHome(%q) = %q, %v; want %q", path, got, ok, want)
+		}
+	}
+}
+
+// An empty profile list names no profile, and does not panic.
+func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
+	if sso, profile := AnyProfileUsesSSO("", nil); sso || profile != "" {
+		t.Errorf("AnyProfileUsesSSO with no profile = %v, %q; want false and none", sso, profile)
+	}
+}

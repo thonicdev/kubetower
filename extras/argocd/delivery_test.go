@@ -509,6 +509,10 @@ func (h *stubHost) DNSWindow(*http.Request, string, extension.DNSSpan) (extensio
 	return extension.DNS{}, nil
 }
 
+func (h *stubHost) VolumeFill(*http.Request, string, []extension.ClaimRef) (extension.VolumeFill, error) {
+	return extension.VolumeFill{State: extension.WindowNoPrometheus}, nil
+}
+
 func (h *stubHost) Forward(context.Context, string, string, string, int) (extension.Tunnel, error) {
 	return extension.Tunnel{Stop: func() {}}, nil
 }
@@ -654,4 +658,8 @@ func application(namespace, name, sync, health string, deleting bool) unstructur
 		meta["deletionTimestamp"] = "2026-09-21T10:00:00Z"
 	}
 	return obj
+}
+
+func (h *stubHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
 }

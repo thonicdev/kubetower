@@ -82,8 +82,6 @@ function stub(history: () => Response): string[] {
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
-      // The jcmd probe is not what these tests count.
-      if (url.endsWith('/tools')) return Promise.resolve(json({ jcmd: true }));
       asked.push(url);
       return Promise.resolve(url === POD ? json(pod) : url === HISTORY ? history() : json({}, 599));
     }),

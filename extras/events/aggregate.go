@@ -28,6 +28,8 @@ const (
 	MaxPods = 50000
 	// MaxReplicaSets is the most ReplicaSets read.
 	MaxReplicaSets = 50000
+	// MaxControllerRevisions is the most ControllerRevisions read.
+	MaxControllerRevisions = 50000
 	// MaxUnhealthyPods is the most CrashLoop or OOMKilled pods listed.
 	MaxUnhealthyPods = 500
 	// MaxExampleBytes clips a raw example message.
@@ -42,6 +44,9 @@ const (
 	ChangeScaling     = "scaling"
 	ChangeNodeAdded   = "node-added"
 	ChangeNodeNotRead = "node-notready"
+	// ChangeEdit is the latest write to a HorizontalPodAutoscaler,
+	// PodDisruptionBudget, NetworkPolicy, Ingress or Service.
+	ChangeEdit = "edit"
 )
 
 // Change is something that changed in the cluster, read from what it already
@@ -49,30 +54,49 @@ const (
 // correlation's word (`since` on a cause or an object group), never the
 // change's.
 type Change struct {
-	// ID is stable for the same change: "<kind>/<namespace>/<name>/<n>".
+	// ID is stable for the same change: "<kind>/<namespace>/<name>/<n>"; a
+	// StatefulSet's or DaemonSet's rollout or rollback names the workload's
+	// kind before its name ("rollout/shop/StatefulSet/db/2"), so it is never
+	// taken for a Deployment's of the same name. An edit names the object's
+	// kind too ("edit/shop/Service/web/1763200000").
 	ID string `json:"id"`
-	// Kind is rollout, rollback, config, scaling, node-added or node-notready.
+	// Kind is rollout, rollback, config, scaling, node-added, node-notready or
+	// edit.
 	Kind string `json:"kind"`
 	// ObjectKind, Namespace and Name are what changed: a Deployment, a
-	// ConfigMap, a HorizontalPodAutoscaler or a Node (no namespace).
+	// StatefulSet, a DaemonSet, a ConfigMap, a HorizontalPodAutoscaler, a
+	// PodDisruptionBudget, a NetworkPolicy, an Ingress, a Service or a Node
+	// (no namespace).
 	ObjectKind string    `json:"objectKind"`
 	Namespace  string    `json:"namespace,omitempty"`
 	Name       string    `json:"name"`
 	Time       time.Time `json:"time"`
-	// Revision is a rollout's or rollback's `deployment.kubernetes.io/revision`.
+	// Revision is a rollout's or rollback's number: a Deployment's
+	// `deployment.kubernetes.io/revision`, a ControllerRevision's `revision`.
 	Revision int64 `json:"revision,omitempty"`
 	// ImagesBefore and ImagesAfter are a rollout's images against the previous
 	// revision's (before is empty for a first revision).
 	ImagesBefore []string `json:"imagesBefore,omitempty"`
 	ImagesAfter  []string `json:"imagesAfter,omitempty"`
-	// Manager is the field manager that last wrote a ConfigMap.
+	// Manager is the field manager that last wrote a ConfigMap or the object
+	// of an edit.
 	Manager string `json:"manager,omitempty"`
 	// Detail is a scaling's own message.
 	Detail string `json:"detail,omitempty"`
-	// Referenced is, for a ConfigMap, whether a Deployment's current
-	// ReplicaSet in the namespace uses it. An unreferenced one explains
+	// Referenced is, for a ConfigMap, whether the current template of a
+	// Deployment, StatefulSet or DaemonSet in the namespace uses it. An unreferenced one explains
 	// nothing and the page leaves it off the timeline unless asked.
+	// An edit's: whether it concerns a workload, as for a ConfigMap.
 	Referenced bool `json:"referenced"`
+	// Targets are, for an edit, the workloads it concerns, "<kind>/<name>",
+	// at most MaxTargets of them; TargetCount is how many there are. An
+	// autoscaler's is its scale target; a budget's, a policy's or a Service's
+	// the owners of the live pods its selector matches; an Ingress's those of
+	// its backend Services. TargetsPartial is true when a read they come from
+	// (the pods, the Services) was refused or narrowed: there may be more.
+	Targets        []string `json:"targets,omitempty"`
+	TargetCount    int      `json:"targetCount,omitempty"`
+	TargetsPartial bool     `json:"targetsPartial,omitempty"`
 }
 
 // ObjectGroup is one row of a cause: one object's Events for that cause,
@@ -154,11 +178,18 @@ type PodState struct {
 
 // Sources is each read, by name.
 type Sources struct {
-	Events      Section `json:"events"`
-	ReplicaSets Section `json:"replicasets"`
-	Pods        Section `json:"pods"`
-	ConfigMaps  Section `json:"configmaps"`
-	Nodes       Section `json:"nodes"`
+	Events              Section `json:"events"`
+	ReplicaSets         Section `json:"replicasets"`
+	ControllerRevisions Section `json:"controllerrevisions"`
+	Pods                Section `json:"pods"`
+	ConfigMaps          Section `json:"configmaps"`
+	Nodes               Section `json:"nodes"`
+	// The edits' five reads.
+	HPAs            Section `json:"horizontalpodautoscalers"`
+	PDBs            Section `json:"poddisruptionbudgets"`
+	NetworkPolicies Section `json:"networkpolicies"`
+	Ingresses       Section `json:"ingresses"`
+	Services        Section `json:"services"`
 }
 
 // Response is the answer of `GET /` and `GET /object/...`.
@@ -214,7 +245,7 @@ type scalingEvent struct {
 	message                   string
 }
 
-// aggregate is everything one request computes, kept 15 s by the cache.
+// aggregate is everything one request computes, kept 45 s by the cache.
 type aggregate struct {
 	cluster, namespace, window string
 	windowDur                  time.Duration
@@ -227,9 +258,25 @@ type aggregate struct {
 	// podByKey and rsByKey resolve an object to its workload.
 	podByKey map[string]*podInfo
 	rsByKey  map[string]*replicaSet
-	// deployConfigs is the ConfigMaps each Deployment's current ReplicaSet
-	// references, by namespace/deployment.
-	deployConfigs map[string]map[string]bool
+	// workloadConfigs is the ConfigMaps each workload's current template
+	// references, by workloadKey.
+	workloadConfigs map[string]map[string]bool
+	// revisionOwners is, by workloadKey, each StatefulSet and DaemonSet whose
+	// revisions were read.
+	revisionOwners map[string]bool
+	// editTargets is, by change ID, the workloads an edit's answer names (at
+	// most MaxTargets), by workloadKey; editNamespaces the namespaces of the
+	// edits kept, which findGaps asks about too, and ingressNamespaces those
+	// of an Ingress that sends to Services.
+	editTargets map[string][]string
+	// targetsCut is, by namespace, the edits kept in changes that concern
+	// more workloads than editTargets keeps; cutReach, by change ID, every
+	// workload each of those concerns. droppedEdits is, by namespace, the
+	// edits MaxChanges dropped, with every workload each concerns.
+	targetsCut                        map[string][]string
+	cutReach                          map[string]editReach
+	droppedEdits                      map[string][]editReach
+	editNamespaces, ingressNamespaces map[string]bool
 
 	// totals over every Event read, whatever was cut from the lists.
 	warnings, failedScheduling int
@@ -240,17 +287,27 @@ type aggregate struct {
 	complete  bool
 	note      string
 	sources   Sources
+
+	// gaps is, per namespaced source (events, replicasets, pods, configmaps),
+	// where its read left namespaces out (column.go); podsCut and rsCut are
+	// MaxPods and MaxReplicaSets reached.
+	gaps           map[string]gap
+	podsCut, rsCut bool
+	// dropped is the objects whose Warnings were cut by MaxGroups, so a count
+	// that misses some is never shown as whole; droppedAll when even that
+	// list was cut.
+	dropped    map[droppedObject]struct{}
+	droppedAll bool
+	// transient is a namespace's probe that failed other than by a refusal:
+	// the build is then not held (settled).
+	transient bool
 }
 
 // aggregateFor is the cached aggregate for the person on r.
 func (e *Events) aggregateFor(r *http.Request, h extension.Host, cluster, ns, window string, d time.Duration) (*aggregate, error) {
-	key, ok := personKey(r)
-	build := func() (*aggregate, error) { return e.build(r, h, cluster, ns, window, d) }
-	if !ok {
-		// Nobody to key on: a read is made, and never shared.
-		return build()
-	}
-	return e.cache.get(cacheKey{person: key, cluster: cluster, namespace: ns, window: window}, e.now(), build)
+	return e.cache.Read(r, cluster, scope(ns, window), func() (*aggregate, error) {
+		return e.build(r, h, cluster, ns, window, d)
+	})
 }
 
 // build reads the cluster and aggregates it.
@@ -298,7 +355,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: replicaSets, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
 			if len(rsList) >= MaxReplicaSets {
-				a.truncated = true
+				a.truncated, a.rsCut = true, true
 				return nil
 			}
 			rs := readReplicaSet(&u)
@@ -310,11 +367,38 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	}
 	a.sources.ReplicaSets = sectionOf(page.Complete, page.Note, err)
 
+	// A StatefulSet's or DaemonSet's revisions: refused, its rollouts are
+	// missing and the source says why.
+	var revs []*controllerRevision
+	page, err = h.List(r, cluster, extension.ListQuery{GVR: controllerRevisionsGVR, Namespace: ns,
+		Each: func(u unstructured.Unstructured) error {
+			if len(revs) >= MaxControllerRevisions {
+				a.truncated = true
+				return nil
+			}
+			if cr := readControllerRevision(&u); cr.kind != "" {
+				revs = append(revs, &cr)
+			}
+			return nil
+		}})
+	if err != nil && ends(r, err) {
+		return nil, err
+	}
+	a.sources.ControllerRevisions = sectionOf(page.Complete, page.Note, err)
+
+	// The five kinds whose edits are changes, before the pods their
+	// selectors are matched against.
+	b.edits, err = a.readEdits(r, h, cluster, ns, since)
+	if err != nil {
+		return nil, err
+	}
+
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
 			p := readPod(&u, since)
+			b.edits.seePod(&u, &p)
 			if len(a.pods) >= MaxPods {
-				a.truncated = true
+				a.truncated, a.podsCut = true, true
 				if !(p.crashLoop || p.oomKilled) {
 					return nil
 				}
@@ -343,6 +427,11 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	}
 	a.sources.ConfigMaps = sectionOf(page.Complete, page.Note, err)
 
+	// Where each read left namespaces out, for the lists' column (column.go).
+	if err := a.findGaps(r, h, cluster, ns, rsList); err != nil {
+		return nil, err
+	}
+
 	var nodes []nodeAdded
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: nodesGVR, Columns: true})
 	if err != nil && ends(r, err) {
@@ -357,7 +446,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 		}
 	}
 
-	a.finish(b, rsList, configs, nodes)
+	a.finish(b, rsList, revs, configs, nodes)
 	return a, nil
 }
 
@@ -380,6 +469,8 @@ type builder struct {
 	rescales []Change
 	notReady []Change
 	nodeSeen map[string]bool
+	// edits are the five kinds' reads, for the pods' walk and the changes.
+	edits *editReads
 }
 
 // ingest adds one Event to the aggregate.
@@ -458,6 +549,9 @@ func (b *builder) ingest(ev event, namespaced bool) {
 	if g == nil {
 		if b.groupsOf[typ] >= MaxGroups {
 			a.truncated = true
+			if typ == "Warning" {
+				a.dropWarning(ev)
+			}
 			return
 		}
 		b.groupsOf[typ]++
@@ -511,7 +605,7 @@ func clip(s string, n int) string {
 }
 
 // finish resolves workloads, derives the changes, correlates and sorts.
-func (a *aggregate) finish(b *builder, rsList []*replicaSet, configs []configChange, nodes []nodeAdded) {
+func (a *aggregate) finish(b *builder, rsList []*replicaSet, revs []*controllerRevision, configs []configChange, nodes []nodeAdded) {
 	for _, rs := range rsList {
 		a.rsByKey[rs.namespace+"/"+rs.name] = rs
 	}
@@ -519,7 +613,7 @@ func (a *aggregate) finish(b *builder, rsList []*replicaSet, configs []configCha
 		p := &a.pods[i]
 		a.podByKey[p.namespace+"/"+p.name] = p
 	}
-	a.deriveChanges(b, rsList, configs, nodes)
+	a.deriveChanges(b, rsList, revs, configs, nodes)
 
 	for _, g := range a.groups {
 		a.resolve(g)
@@ -541,4 +635,22 @@ func (a *aggregate) finish(b *builder, rsList []*replicaSet, configs []configCha
 
 func changeID(kind, ns, name string, n int64) string {
 	return kind + "/" + ns + "/" + name + "/" + itoa(n)
+}
+
+// workloadChangeID is a rollout's or rollback's ID. A Deployment's keeps the
+// shape it had before the other kinds had rollouts; any other kind is named.
+func workloadChangeID(change, ns, kind, name string, n int64) string {
+	if kind != "Deployment" {
+		name = kind + "/" + name
+	}
+	return changeID(change, ns, name, n)
+}
+
+// setConfigs files the ConfigMaps a workload's current template references.
+func (a *aggregate) setConfigs(key string, configs []string) {
+	set := make(map[string]bool, len(configs))
+	for _, c := range configs {
+		set[c] = true
+	}
+	a.workloadConfigs[key] = set
 }

@@ -286,6 +286,10 @@ func (h *clusterHost) DNSWindow(*http.Request, string, extension.DNSSpan) (exten
 	return extension.DNS{}, nil
 }
 
+func (h *clusterHost) VolumeFill(*http.Request, string, []extension.ClaimRef) (extension.VolumeFill, error) {
+	return extension.VolumeFill{State: extension.WindowNoPrometheus}, nil
+}
+
 func (h *clusterHost) Forward(context.Context, string, string, string, int) (extension.Tunnel, error) {
 	return extension.Tunnel{}, errors.New("no tunnel in this test")
 }
@@ -414,6 +418,7 @@ type extraCase struct {
 }
 
 func extraCases() []extraCase {
+	eventsNow := time.Now().UTC().Truncate(time.Second)
 	return []extraCase{{
 		name: "Redis", ext: redis.New(),
 		objects: perNamespace(func(ns, m string) []object {
@@ -593,12 +598,14 @@ func extraCases() []extraCase {
 		totals:  []string{"/?ns=" + seen, "/config?w=" + seen + "/Pod/api-" + seenMark + "&w=" + hidden + "/Pod/api-" + hiddenMark},
 		details: []string{"/workload/{ns}/Pod/api-{m}", "/brief/{ns}/api-{m}?kind=pods"},
 	}, {
-		name: "Event Intelligence", ext: events.New(),
+		// Both people are answered at one instant: an age read off the wall
+		// clock would differ when a second boundary falls between them.
+		name: "Event Intelligence", ext: events.NewAt(func() time.Time { return eventsNow }),
 		objects: append(namespaces(), perNamespace(func(ns, m string) []object {
 			// Enough Warnings to make the suggestion, each on a pod of the
 			// namespace, owned by a Deployment whose ReplicaSet and ConfigMap
 			// are the namespace's own and named with its mark.
-			now := time.Now().UTC()
+			now := eventsNow
 			objs := []object{
 				{"replicasets", map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet",
 					"metadata": map[string]any{"namespace": ns, "name": "web-" + m + "-7f9c8d6b5", "uid": ns + "-rs",
@@ -611,6 +618,18 @@ func extraCases() []extraCase {
 				{"configmaps", map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
 					"metadata": map[string]any{"namespace": ns, "name": "cfg-" + m, "creationTimestamp": "2026-11-01T00:00:00Z",
 						"managedFields": []any{map[string]any{"manager": "kubectl", "time": now.Add(-15 * time.Minute).Format(time.RFC3339)}}}}},
+				// A StatefulSet's rollout, named with the mark.
+				{"controllerrevisions", map[string]any{"apiVersion": "apps/v1", "kind": "ControllerRevision",
+					"metadata": map[string]any{"namespace": ns, "name": "db-" + m + "-5c9d7", "creationTimestamp": now.Add(-12 * time.Minute).Format(time.RFC3339),
+						"ownerReferences": []any{map[string]any{"kind": "StatefulSet", "name": "db-" + m, "controller": true}}},
+					"revision": int64(2),
+					"data": map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
+						"containers": []any{map[string]any{"name": "db", "image": "db:" + m}}}}}}}},
+				// An edit of a Service, named with the mark.
+				{"services", map[string]any{"apiVersion": "v1", "kind": "Service",
+					"metadata": map[string]any{"namespace": ns, "name": "svc-" + m, "creationTimestamp": "2026-11-01T00:00:00Z",
+						"managedFields": []any{map[string]any{"manager": "helm", "time": now.Add(-14 * time.Minute).Format(time.RFC3339)}}},
+					"spec": map[string]any{"selector": map[string]any{"app": "web-" + m}}}},
 			}
 			for i := 0; i < 25; i++ {
 				name := fmt.Sprintf("web-%s-7f9c8d6b5-p%d", m, i)
@@ -626,7 +645,7 @@ func extraCases() []extraCase {
 			}
 			return objs
 		})...),
-		paths:   []string{"/"},
+		paths:   []string{"/", "/column?kind=pods", "/column?kind=deployments", "/column?kind=replicasets"},
 		totals:  []string{"/?namespace=" + seen, "/?namespace=" + seen + "&window=3h"},
 		details: []string{"/object/deployments/{ns}/web-{m}", "/object/pods/{ns}/web-{m}-7f9c8d6b5-p0", "/line/pods/{ns}/web-{m}-7f9c8d6b5-p0", "/line/deployments/{ns}/web-{m}"},
 	}}
@@ -882,3 +901,7 @@ func differences(at string, a, b any, allowed []string) []string {
 }
 
 var indexes = regexp.MustCompile(`\[[0-9]+\]`)
+
+func (h *clusterHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

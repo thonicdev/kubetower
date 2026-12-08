@@ -205,7 +205,11 @@ func dnsSize(r DNSRead) int {
 	for _, pts := range r.Series.ByRcode {
 		points += len(pts)
 	}
-	return 16*points + 256*len(r.Pods) + 128*len(r.Upstreams) + 512 + len(r.Detail) + len(r.Partial)
+	size := 16*points + 256*len(r.Pods) + 128*len(r.Upstreams) + 512 + len(r.Detail) + len(r.Partial)
+	for _, z := range r.Zones {
+		size += 96 + len(z.Zone)
+	}
+	return size
 }
 
 // podSetKey names a set of pods: their names, nodes and addresses, hashed.

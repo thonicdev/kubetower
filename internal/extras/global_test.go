@@ -1,0 +1,311 @@
+package extras
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// One switch per extension, for every cluster, and the settings each kept
+// where they say: what this file holds, and the conversion of a file written
+// when everything was per cluster.
+
+const alpha, beta, gamma = "alpha", "beta", "gamma"
+
+func threeClusters() []string { return []string{alpha, beta, gamma} }
+
+// readDoc reads the file a store in dir wrote.
+func readDoc(t *testing.T, dir string) stored {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc stored
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// stateDir writes a state file into a fresh directory.
+func stateDir(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestOneSwitchServesEveryClusterIncludingOneAddedLater(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, threeClusters(), nil)
+	if err := s.Set(Alfa, true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Enabled(Alfa) || s.Enabled(Bravo) {
+		t.Fatalf("alfa %v, bravo %v", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	// A cluster the kubeconfig gains after the switch was set: the store has
+	// no cluster axis for the switch, so a restart with four is the same.
+	again := New(dir, append(threeClusters(), "delta-cluster"), nil)
+	if !again.Enabled(Alfa) {
+		t.Error("the switch did not survive a restart with a cluster added")
+	}
+	for _, row := range again.State("delta-cluster") {
+		if row.Key == Alfa && !row.On {
+			t.Error("a cluster added later does not see the switch")
+		}
+	}
+	doc := readDoc(t, dir)
+	if doc.Format != formatGlobal || !doc.Extensions[Alfa] || doc.On != nil {
+		t.Errorf("the file is %+v", doc)
+	}
+}
+
+func TestTurningOffIsWrittenAsAChoice(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, nil, nil)
+	if err := s.Set(Alfa, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(Alfa, false); err != nil {
+		t.Fatal(err)
+	}
+	if on, chosen := readDoc(t, dir).Extensions[Alfa]; on || !chosen {
+		t.Errorf("off is written as %v, chosen %v", on, chosen)
+	}
+}
+
+func TestSettingsAreKeptWhereTheySay(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir, threeClusters(), nil)
+	// echoColumn is kept for every cluster: written through alpha, read on
+	// gamma.
+	if err := s.SetSetting(alpha, Echo, echoColumn, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.Setting(gamma, Echo, echoColumn) || s.Setting("", Echo, echoColumn) {
+		t.Error("a setting for every cluster is not read on every cluster")
+	}
+	// echoCompact is per cluster: on alpha only.
+	if err := s.SetSetting(alpha, Echo, echoCompact, true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Setting(alpha, Echo, echoCompact) || s.Setting(beta, Echo, echoCompact) {
+		t.Error("a per-cluster setting leaked to another cluster")
+	}
+	if err := s.SetSetting("", Echo, echoCompact, true); err == nil {
+		t.Error("a per-cluster setting was written with no cluster")
+	}
+	// The same for lines of text.
+	if err := s.SetText(alpha, Foxtrot, foxtrotImage, "img@sha256:1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetText(beta, Foxtrot, foxtrotServer, "beta-server"); err != nil {
+		t.Fatal(err)
+	}
+	if s.Text(gamma, Foxtrot, foxtrotImage) != "img@sha256:1" || s.Text(alpha, Foxtrot, foxtrotServer) != "" ||
+		s.Text(beta, Foxtrot, foxtrotServer) != "beta-server" {
+		t.Error("text settings are not kept where they say")
+	}
+
+	doc := readDoc(t, dir)
+	if doc.Shared[Echo][echoColumn] || !doc.Settings[alpha][Echo][echoCompact] ||
+		doc.SharedTexts[Foxtrot][foxtrotImage] != "img@sha256:1" || doc.Texts[beta][Foxtrot][foxtrotServer] != "beta-server" {
+		t.Errorf("the file is %+v", doc)
+	}
+	if _, perCluster := doc.Settings[alpha][Echo][echoColumn]; perCluster {
+		t.Error("a setting for every cluster was written under a cluster")
+	}
+	if again := New(dir, nil, nil); again.Setting(beta, Echo, echoColumn) || !again.Setting(alpha, Echo, echoCompact) {
+		t.Error("the settings did not survive a restart")
+	}
+}
+
+// The conversion the issue asks for: on for one of three clusters gives On,
+// off everywhere gives Off, per-cluster settings stay as they were, a setting
+// for every cluster takes the first cluster's value in kubeconfig order, and a
+// second start changes nothing.
+func TestAPerClusterFileIsConvertedOnceAndReadBack(t *testing.T) {
+	dir := stateDir(t, `{"format":2,
+	  "on":{"alpha":{"alfa":false,"bravo":false},"beta":{"alfa":true},"gamma":{"bravo":false},"gone":{"zulu":true}},
+	  "settings":{"gamma":{"echo":{"list-column":true,"compact":true}},"beta":{"echo":{"list-column":false}},
+	              "gone":{"zulu":{"x":true}}},
+	  "texts":{"beta":{"foxtrot":{"server":"beta-server","image":"beta-img"}},"alpha":{"foxtrot":{"image":"alpha-img"}}}}`)
+	var said []string
+	logf := func(f string, a ...any) { said = append(said, f) }
+	// Kubeconfig order beta, gamma, alpha: beta set list-column first.
+	s := New(dir, []string{beta, gamma, alpha}, logf)
+	if !s.Enabled(Alfa) || s.Enabled(Bravo) {
+		t.Errorf("alfa %v (on for one of three), bravo %v (off everywhere)", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	if s.Setting(alpha, Echo, echoColumn) {
+		t.Error("list-column did not take beta's value, the first in kubeconfig order")
+	}
+	if !s.Setting(gamma, Echo, echoCompact) || s.Setting(beta, Echo, echoCompact) {
+		t.Error("a per-cluster setting was not kept as it was")
+	}
+	if s.Text(gamma, Foxtrot, foxtrotImage) != "beta-img" || s.Text(beta, Foxtrot, foxtrotServer) != "beta-server" {
+		t.Errorf("texts: image %q, server %q", s.Text(gamma, Foxtrot, foxtrotImage), s.Text(beta, Foxtrot, foxtrotServer))
+	}
+
+	doc := readDoc(t, dir)
+	if doc.Format != formatGlobal || doc.On != nil || !doc.Extensions[Alfa] || doc.Extensions[Bravo] ||
+		!doc.Extensions["zulu"] || !doc.Settings["gone"]["zulu"]["x"] {
+		t.Fatalf("the file was rewritten as %+v", doc)
+	}
+	if !strings.Contains(strings.Join(said, "\n"), "converted to one switch per extension") {
+		t.Errorf("the conversion was not said: %q", said)
+	}
+
+	// A second start finds the current format and leaves the file alone.
+	before, _ := os.ReadFile(filepath.Join(dir, FileName))
+	said = nil
+	again := New(dir, []string{alpha, beta, gamma}, logf)
+	after, _ := os.ReadFile(filepath.Join(dir, FileName))
+	if string(before) != string(after) || !again.Enabled(Alfa) || again.Setting(alpha, Echo, echoColumn) {
+		t.Error("a second start changed something")
+	}
+	if strings.Contains(strings.Join(said, "\n"), "converted") {
+		t.Error("a file in the current format was converted again")
+	}
+}
+
+func TestTheOldestFormatsGlobalSwitchBecomesOn(t *testing.T) {
+	dir := stateDir(t, `{"enabled":{"alfa":true,"bravo":false},"off":{"alpha":{"alfa":true}}}`)
+	s := New(dir, nil, nil)
+	if !s.Enabled(Alfa) || s.Enabled(Bravo) {
+		t.Errorf("alfa %v, bravo %v", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	if readDoc(t, dir).Format != formatGlobal {
+		t.Error("the oldest format was not rewritten")
+	}
+}
+
+func TestKTExtrasPinsGloballyPerExtension(t *testing.T) {
+	t.Setenv(EnvExtras, "alfa,bravo=off")
+	s := New(t.TempDir(), threeClusters(), nil)
+	if !s.Enabled(Alfa) || s.Enabled(Bravo) || !s.Pinned(Alfa) || !s.Pinned(Bravo) || s.Pinned(Charlie) {
+		t.Fatalf("alfa %v/%v, bravo %v/%v", s.Enabled(Alfa), s.Pinned(Alfa), s.Enabled(Bravo), s.Pinned(Bravo))
+	}
+	if err := s.Set(Bravo, true); !errors.Is(err, ErrPinned) {
+		t.Errorf("a pinned switch moved: %v", err)
+	}
+	if err := s.Set(Charlie, true); err != nil || !s.Enabled(Charlie) {
+		t.Errorf("an unpinned switch did not move: %v", err)
+	}
+}
+
+func TestUnderTheServerProfileTheChartsValuesAreTheSwitch(t *testing.T) {
+	t.Setenv(EnvExtras, "alfa,echo")
+	s := New(t.TempDir(), []string{"in-cluster"}, nil, InCluster())
+	if !s.Enabled(Alfa) || s.Enabled(Bravo) {
+		t.Fatalf("alfa %v, bravo %v", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	for _, key := range []string{Alfa, Bravo} {
+		if !s.Pinned(key) {
+			t.Errorf("%s's switch is not read-only", key)
+		}
+	}
+	if err := s.Set(Alfa, false); !errors.Is(err, ErrPinned) {
+		t.Errorf("Settings turned off what the values turn on: %v", err)
+	}
+	if err := s.Set(Bravo, true); !errors.Is(err, ErrNotInValues) {
+		t.Errorf("Settings turned on what the values do not name: %v", err)
+	}
+	// One person's `use` on one cluster does not reach a setting for every
+	// cluster; a per-cluster one is still theirs.
+	if err := s.SetSetting("in-cluster", Echo, echoColumn, false); !errors.Is(err, ErrSharedInCluster) {
+		t.Errorf("a setting for every cluster was written: %v", err)
+	}
+	if err := s.SetSetting("in-cluster", Echo, echoCompact, true); err != nil {
+		t.Errorf("a per-cluster setting was refused: %v", err)
+	}
+	for _, row := range s.State("in-cluster") {
+		switch row.Key {
+		case Alfa:
+			if !row.On || row.Note != InValues {
+				t.Errorf("alfa row %+v", row)
+			}
+		case Bravo:
+			if row.On || row.Allowed || row.Note != NotInValues {
+				t.Errorf("bravo row %+v", row)
+			}
+		}
+	}
+}
+
+// A conversion keeps the file as it was, once, so going back to a build that
+// reads only the per-cluster format has something to put back.
+func TestAConversionKeepsTheOriginalBesideIt(t *testing.T) {
+	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
+	dir := stateDir(t, original)
+	New(dir, threeClusters(), nil)
+	kept, err := os.ReadFile(filepath.Join(dir, BeforeGlobalName))
+	if err != nil || string(kept) != original {
+		t.Fatalf("the original kept as %q, %v", kept, err)
+	}
+	// A second conversion (here, the same file written back by hand) does not
+	// replace the first copy.
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"format":2,"on":{"beta":{"bravo":true}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	New(dir, threeClusters(), nil)
+	if again, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(again) != original {
+		t.Errorf("the copy was replaced with %q", again)
+	}
+}
+
+// A file this build cannot read is never written over at start-up; the first
+// switch pressed keeps it beside the new one.
+func TestAnUnreadableOrNewerFileIsKeptBeforeItIsReplaced(t *testing.T) {
+	for name, body := range map[string]string{
+		"unparsable": `{"format":3,"extensions":{"alfa":tru`,
+		"newer":      `{"format":9,"extensions":{"alfa":true},"future":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t, body)
+			var said []string
+			s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, f) })
+			if s.Enabled(Alfa) {
+				t.Error("a file this build cannot read turned something on")
+			}
+			if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != body {
+				t.Fatalf("the file was rewritten at start-up: %q", now)
+			}
+			if _, err := os.Stat(filepath.Join(dir, UnreadableName)); !os.IsNotExist(err) {
+				t.Fatalf("a copy was made before anything was pressed: %v", err)
+			}
+			if !strings.Contains(strings.Join(said, "\n"), "kept as") {
+				t.Errorf("nothing said where it will be kept: %q", said)
+			}
+			if err := s.Set(Bravo, true); err != nil {
+				t.Fatal(err)
+			}
+			if kept, _ := os.ReadFile(filepath.Join(dir, UnreadableName)); string(kept) != body {
+				t.Errorf("kept as %q", kept)
+			}
+			if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] {
+				t.Errorf("rewritten as %+v", doc)
+			}
+		})
+	}
+}
+
+// The oldest format's per-cluster off, on every cluster, is off.
+func TestTheOldestFormatsSwitchOffOnEveryClusterStaysOff(t *testing.T) {
+	dir := stateDir(t, `{"enabled":{"alfa":true,"bravo":true},
+	  "off":{"alpha":{"alfa":true,"bravo":true},"beta":{"alfa":true},"gamma":{"alfa":true}}}`)
+	s := New(dir, threeClusters(), nil)
+	if s.Enabled(Alfa) || !s.Enabled(Bravo) {
+		t.Errorf("alfa %v (off on all three), bravo %v (off on one)", s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+	if offEverywhere(map[string]map[string]bool{"x": {Alfa: true}}, Alfa, nil) {
+		t.Error("with no kubeconfig, every cluster is not known, and the switch was turned off")
+	}
+}

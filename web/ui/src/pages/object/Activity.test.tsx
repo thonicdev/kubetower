@@ -1,9 +1,13 @@
-import { fireEvent, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { lazy } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Extension } from '../../extension';
-import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
+import { createQueryClient } from '../../query/client';
+import { mountApp, renderWithClient, stubFetch, type StubRoutes } from '../../testing/harness';
+import { Activity } from './Activity';
+import type { ObjectIdentity } from './address';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -423,6 +427,48 @@ describe('an extension\'s Activity view', () => {
     expect(page().querySelectorAll('[data-activity="event"]')).toHaveLength(0);
     expect(page().querySelectorAll('[data-activity="change"]')).toHaveLength(2);
     expect(page().textContent).not.toContain('capped');
+  });
+
+  it('draws one line in its place when it fails to render, and keeps the changes (#223)', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const Broken = (): never => {
+      throw new Error('the view broke');
+    };
+    stubFetch(routes([EVENTS_TAB, CHANGES_TAB], { events: [backoff] }, onFor(['demo'])));
+    mountApp('/c/prod/pods/argo/api-0?tab=activity', [{ ...demo, activity: { kinds: ['pods'], Component: Broken } }]);
+
+    const line = await waitFor(() => {
+      const found = page().querySelector('[role="alert"]');
+      expect(found?.textContent).toBe('Its activity failed to render.');
+      return found as HTMLElement;
+    });
+    expect(line.getAttribute('title')).toBe('the view broke');
+    await waitFor(() => {
+      expect(page().querySelectorAll('[data-activity="change"]')).toHaveLength(2);
+    });
+    expect(strip()).toEqual(['Details', 'Activity']);
+    silence.mockRestore();
+  });
+
+  it('draws again on an object of another kind with the same name, after failing on one (#223)', () => {
+    // Rendered alone and given a new identity, as a link from one object to
+    // another does to a mounted Activity: the boundary's key, not a remount,
+    // is what lets the next object draw.
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const OnServices = ({ kind }: { kind: string }) => {
+      if (kind === 'pods') throw new Error('the view broke on a pod');
+      return <div data-testid="view">the view on {kind}</div>;
+    };
+    const at = (kind: string): ObjectIdentity => ({ cluster: 'prod', kind, namespace: 'argo', name: 'api-0' });
+    const draw = (kind: string) => (
+      <Activity identity={at(kind)} events={undefined} changes={false} place={{ cluster: 'prod', namespace: 'argo', chrome: 'page' }} view={OnServices} />
+    );
+    const { rerender } = renderWithClient(draw('pods'));
+    expect(screen.getByRole('alert').textContent).toBe('Its activity failed to render.');
+    rerender(<QueryClientProvider client={createQueryClient()}>{draw('services')}</QueryClientProvider>);
+    expect(screen.getByTestId('view').textContent).toBe('the view on services');
+    expect(screen.queryByRole('alert')).toBeNull();
+    silence.mockRestore();
   });
 
   it('leaves the core events as they are while the extension is off', async () => {

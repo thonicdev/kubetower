@@ -14,8 +14,9 @@ type toolsAnswer struct {
 	JCmd bool `json:"jcmd"`
 }
 
-// tools asks whether the container has jcmd, so the page can grey the buttons
-// that need it instead of letting a click end in no_jcmd. It runs `jcmd -l`,
+// tools asks whether the container has jcmd, for a client that asks before an
+// action; the JVM tab does not, since it runs nothing when it opens, and
+// learns the same from its first action's no_jcmd. It runs `jcmd -l`,
 // the same command and the same exec door as an inspection's first step:
 // reviewed as pods/exec for the person and recorded. A container with no jcmd
 // answers the no_jcmd problem; every other failure is the exec's own.

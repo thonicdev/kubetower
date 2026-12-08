@@ -40,6 +40,14 @@ func (s *Streamer) watch(ctx context.Context, req Request) (context.Context, fun
 		every = recheckEvery
 	}
 	stands := identity.StandingOf(ctx)
+	// Closed when the operator disconnects the cluster; never, for a Clients
+	// that cannot disconnect one.
+	var gone <-chan struct{}
+	if name, ok := s.clusters.Resolve(req.Cluster); ok {
+		if c, ok := s.clusters.(interface{ Gone(string) <-chan struct{} }); ok {
+			gone = c.Gone(name)
+		}
+	}
 	// Through safego, and a panic ends the follow as a no would: without this
 	// goroutine nobody re-checks it.
 	safego.Go("logs: re-checking a follow", func() error {
@@ -48,6 +56,12 @@ func (s *Streamer) watch(ctx context.Context, req Request) (context.Context, fun
 		for {
 			select {
 			case <-ctx.Done():
+				return nil
+			case <-gone:
+				s.logf("%s", identity.Line(ctx, "log stream for %s/%s ended: the cluster was disconnected",
+					req.Namespace, req.Pod))
+				cancel(&revoked{message: "the cluster was disconnected, so this log stream was closed; " +
+					"connect it again from the rail to follow it"})
 				return nil
 			case <-ticker.C:
 			}

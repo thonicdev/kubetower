@@ -6,12 +6,16 @@ import changelog from 'virtual:kubetower-changelog';
  *
  * A highlight is an entry of a release's `### Added`, or of its `### Fixed`
  * when it carries `<!-- highlight -->`. It is drawn as its bold lead (the
- * changelog's own short sentence) and at most MAX_HIGHLIGHTS per release. An
- * entry carrying `<!-- extra: <key> -->` introduces that extra: the dialog
- * draws it first, as a New extra line (#121), and it is kept before the cut to
- * MAX_HIGHLIGHTS, wherever the release lists it (#125). Its key is read in
- * lower case with `_` as `-`; `app/extras/changelog.test.ts` refuses a marker
- * naming no shipped extra.
+ * changelog's own short sentence), else as its first sentence, and at most
+ * MAX_HIGHLIGHTS per release. An Added entry carrying `<!-- extra: <key> -->`
+ * introduces that extra: the dialog draws it first, as a New extra line (#121),
+ * and it is kept before the cut to MAX_HIGHLIGHTS, wherever the release lists
+ * it (#125). The marker on a Fixed entry is ignored: that entry stays a fix, in
+ * its place. Its key is read in lower case with `_` as `-`;
+ * `app/extras/changelog.test.ts` refuses a marker naming no shipped extra.
+ *
+ * A marker is an HTML comment outside code: `<!--` inside a code span is text
+ * of the entry, never the start of a marker (#183).
  */
 
 /** One highlight: its bold lead, the section it came from (#107), and the
@@ -31,9 +35,7 @@ export const MAX_HIGHLIGHTS = 5;
 
 const HEADING = /^## +([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\s|$)/;
 const MARK = '<!-- highlight -->';
-const EXTRA = /<!--\s*extra:\s*([^\s>]+?)\s*-->/;
-/** Any HTML comment: a marker, never a word of the title. */
-const COMMENT = /<!--[\s\S]*?-->/g;
+const EXTRA = /^<!--\s*extra:\s*([^\s>]+?)\s*-->$/;
 
 /** The releases of a changelog, newest first as it lists them. */
 export function parseChangelog(text: string): Release[] {
@@ -43,12 +45,14 @@ export function parseChangelog(text: string): Release[] {
   let item: string[] | undefined;
   const close = (): void => {
     if (release === undefined || item === undefined) return;
-    const whole = item.join(' ');
+    const { text, markers } = markersOf(item.join(' '));
     item = undefined;
-    const counts = section === 'added' || (section === 'fixed' && whole.includes(MARK));
+    const counts = section === 'added' || (section === 'fixed' && markers.includes(MARK));
     if (!counts) return;
-    const title = titleOf(whole);
-    const extra = extraKey(whole);
+    const title = titleOf(text);
+    // Only an Added entry introduces an extra: a Fixed one marked so stays a
+    // fix, never promoted before an Added extra (#182).
+    const extra = section === 'added' ? extraKey(markers) : undefined;
     if (title !== '') {
       release.highlights.push({ title, kind: section === 'added' ? 'added' : 'fixed', ...(extra === undefined ? {} : { extra }) });
     }
@@ -93,15 +97,52 @@ export function parseChangelog(text: string): Release[] {
   return releases;
 }
 
-/** The key an entry's `<!-- extra: KEY -->` names, in lower case with `_` as `-`. */
-function extraKey(entry: string): string | undefined {
-  const key = EXTRA.exec(entry)?.[1];
-  return key === undefined ? undefined : key.toLowerCase().replaceAll('_', '-');
+/**
+ * An entry's markers, its HTML comments outside code spans, and its text
+ * without them. A code span is skipped whole, as CommonMark reads one: from a
+ * run of backticks to the next run of the same length.
+ */
+function markersOf(entry: string): { text: string; markers: string[] } {
+  const markers: string[] = [];
+  let text = '';
+  let at = 0;
+  while (at < entry.length) {
+    if (entry[at] === '`') {
+      const run = /^`+/.exec(entry.slice(at))?.[0] ?? '`';
+      const closing = new RegExp(`(?<!\`)\`{${String(run.length)}}(?!\`)`, 'g');
+      closing.lastIndex = at + run.length;
+      const end = closing.exec(entry);
+      const next = end === null ? at + run.length : end.index + run.length;
+      text += entry.slice(at, next);
+      at = next;
+      continue;
+    }
+    if (entry.startsWith('<!--', at)) {
+      const end = entry.indexOf('-->', at + 4);
+      if (end >= 0) {
+        markers.push(entry.slice(at, end + 3));
+        at = end + 3;
+        continue;
+      }
+    }
+    text += entry[at] ?? '';
+    at += 1;
+  }
+  return { text, markers };
 }
 
-/** An entry's short title: its bold lead, else its first sentence, as text. */
+/** The key an entry's `<!-- extra: KEY -->` names, in lower case with `_` as `-`. */
+function extraKey(markers: readonly string[]): string | undefined {
+  for (const marker of markers) {
+    const key = EXTRA.exec(marker)?.[1];
+    if (key !== undefined) return key.toLowerCase().replaceAll('_', '-');
+  }
+  return undefined;
+}
+
+/** An entry's short title, from its text without markers: its bold lead, else its first sentence, as text. */
 function titleOf(entry: string): string {
-  const text = entry.replace(COMMENT, '').trim();
+  const text = entry.trim();
   const bold = /^\*\*(.+?)\*\*/.exec(text);
   const lead = bold?.[1] ?? text.split(/(?<=\.)\s/)[0] ?? text;
   return plain(lead)
@@ -170,6 +211,16 @@ export function highlightsBetween(releases: readonly Release[], seen: string | u
     .filter((one) => seen === undefined || compareVersions(one.version, seen) > 0)
     .filter((one) => one.highlights.length > 0)
     .sort((a, b) => compareVersions(b.version, a.version));
+}
+
+/** Past this many releases at once, each shows JUMP_HIGHLIGHTS at most (#446). */
+export const LONG_JUMP = 2;
+export const JUMP_HIGHLIGHTS = 3;
+
+/** The releases an upgrade brings, each cut to JUMP_HIGHLIGHTS when they are more than LONG_JUMP. */
+export function forJump(releases: readonly Release[]): Release[] {
+  if (releases.length <= LONG_JUMP) return [...releases];
+  return releases.map((one) => ({ ...one, highlights: one.highlights.slice(0, JUMP_HIGHLIGHTS) }));
 }
 
 /** This build's changelog. */

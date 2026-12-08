@@ -270,6 +270,12 @@ func (m *Metrics) probeTransport(ctx context.Context, name string, client *clust
 	// The console's own tunnel, to its own monitoring backend: reviewed as the
 	// console whoever's page started the probe, because what it finds is held
 	// for every person (access.AsConsole).
+	//
+	// Opened on a cluster marked read-only (KT_READONLY_CLUSTERS) too, and on
+	// purpose: the one tunnel the marking allows. It only reads metrics from
+	// the backend discovery chose, so nothing sent through it can change the
+	// cluster; every other tunnel is refused there (internal/web's
+	// refuseReadOnly, internal/forward).
 	tunnel, err := m.tunnels.Open(access.AsConsole(ctx), name, target.Namespace, target.Service, target.Port)
 	if err != nil {
 		return "", nil, err
@@ -299,6 +305,12 @@ func (p *pathRefused) Error() string {
 
 func (p *pathRefused) Unwrap() error { return p.cause }
 
+// wrongPathAnswer says the query under a target's path was answered "not
+// here": a 404, or a 400 (VictoriaMetrics answers an unknown path so).
+func wrongPathAnswer(err error) bool {
+	return apierrors.IsNotFound(err) || apierrors.IsBadRequest(err)
+}
+
 // answers asks the health endpoint through get, each place in healthPaths with
 // a timeout of its own, so one that hangs leaves the next its time.
 //
@@ -321,6 +333,14 @@ func (p *PromTarget) answers(ctx context.Context, timeout time.Duration, get fun
 				return get(ctx, p.Path+endpointQuery, url.Values{"query": {"1"}})
 			})
 			if err != nil {
+				// Only an answer saying the path is not there - a 404, or a
+				// 400 such as VictoriaMetrics' "unsupported path" - is a wrong
+				// path. A 401, a 5xx or a timeout says nothing about the path:
+				// it is returned as itself, so the proxy's failure falls back
+				// to the port-forward (#156).
+				if !wrongPathAnswer(err) {
+					return nil, err
+				}
 				return nil, &pathRefused{path: p.Path, cause: err}
 			}
 		}
@@ -378,6 +398,10 @@ func (m *Metrics) OpenSession(ctx context.Context, name string) (*Session, error
 	// The session is shared by every person who reads a chart, so its tunnel
 	// is the console's own (access.AsConsole); what each of them is shown out of
 	// it is reviewed in internal/web.
+	//
+	// Opened on a cluster marked read-only as well, as the probe's: the panel's
+	// tunnels only read metrics, so they are the one exception to the marking
+	// refusing every tunnel.
 	tunnel, err := m.tunnels.Open(access.AsConsole(ctx), found.Cluster, found.Prometheus.Namespace, found.Prometheus.Service, found.Prometheus.Port)
 	if err != nil {
 		return nil, fmt.Errorf("reaching Prometheus on %s: %w", found.Cluster, err)
@@ -627,6 +651,17 @@ func (m *Metrics) retireIdle(name string, s *shared) bool {
 	delete(m.pool.live, name)
 	s.closed = true
 	return true
+}
+
+// Forget drops what discovery found for one cluster, so the next query looks
+// again. Its Prometheus session retires on its own once its tunnel has ended.
+func (m *Metrics) Forget(cluster string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.entries, cluster)
 }
 
 // Close releases every session this Metrics is holding.

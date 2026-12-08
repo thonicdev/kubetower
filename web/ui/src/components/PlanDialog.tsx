@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ActOutcome, ConfirmationPlan } from '../api';
-import { Dialog } from './Dialog';
+import { Dialog, dialogFoot } from './Dialog';
 import { btnDanger, btnPrimary, btnSecondary } from './buttons';
 import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
@@ -13,6 +13,25 @@ import { Icon } from './Icon';
  * or naming another set of targets. See "A plan that replaces this one".
  */
 export const PIN_CHANGED_HOLD_MS = 1500;
+
+/**
+ * How much sooner than the server a plan stops being offered here: the trip
+ * it took to arrive, so "Ask again" comes before the server would refuse the
+ * token, not after.
+ */
+export const PLAN_MARGIN_MS = 5000;
+
+/**
+ * How long a plan stays good once drawn: the life the server says it has
+ * (`expiresIn`, from `planLife` in internal/api/plans.go) less
+ * `PLAN_MARGIN_MS`. Undefined where the plan says none, and then the dialog
+ * counts nothing down. The server's figure and never a copy of it here: a copy
+ * stays two minutes when the server's life changes.
+ */
+export function planLifeMs(plan: ConfirmationPlan): number | undefined {
+  if (plan.expiresIn === undefined) return undefined;
+  return Math.max(0, plan.expiresIn * 1000 - PLAN_MARGIN_MS);
+}
 
 /**
  * What a plan asks the operator to agree to, as one string: the members
@@ -222,6 +241,7 @@ export function PlanDialog({
   onCancel,
   onApply,
   onAlternative,
+  onRenew,
   children,
 }: {
   title: string;
@@ -236,6 +256,11 @@ export function PlanDialog({
   /** `force` is the "Force delete" box, ticked; only ever true on a plan that
    *  says `forceable`. */
   onApply: (confirmed?: string, force?: boolean) => void;
+  /** Ask for a fresh plan in place of this one. Given, the dialog counts the
+   *  plan's life down (`planLifeMs`): once it has passed, the commit control
+   *  reads "Ask again" and calls this instead, so nothing is opened on a spent
+   *  plan. */
+  onRenew?: (() => void) | undefined;
   /** Preview the plan `facts.alternative` offers. */
   onAlternative?: (request: NonNullable<ConfirmationPlan['facts']['alternative']>['request']) => void;
   /** What the owner draws of the plan's own subject - an install's chart and
@@ -274,6 +299,33 @@ export function PlanDialog({
     const timer = setTimeout(() => setHeld(false), PIN_CHANGED_HOLD_MS);
     return () => clearTimeout(timer);
   }, [held, drawnPin]);
+
+  // The token of a plan that has outlived its life here (`planLifeMs`), when
+  // the owner can ask for a fresh one. Keyed on the token, so a fresh plan is
+  // live again. Counted from when this dialog first drew the plan, never from
+  // `expiresAt` against this browser's clock: a clock running a few minutes
+  // ahead would read every plan as spent and leave nothing to apply.
+  const [expiredToken, setExpiredToken] = useState<string | undefined>(undefined);
+  const renewable = onRenew !== undefined;
+  const life = planLifeMs(plan);
+  // When this dialog drew the plan, by this browser's clock. A timer does not
+  // run while a laptop sleeps, so the commit control reads the clock as well:
+  // a plan whose life passed in its sleep is asked for again, not applied.
+  const drawn = useRef<{ token: string; at: number } | undefined>(undefined);
+  useEffect(() => {
+    drawn.current = { token: plan.token, at: Date.now() };
+  }, [plan.token]);
+  useEffect(() => {
+    if (!renewable || life === undefined) return undefined;
+    const timer = setTimeout(() => setExpiredToken(plan.token), life);
+    return () => clearTimeout(timer);
+  }, [renewable, life, plan.token]);
+  const lapsed = (): boolean =>
+    renewable &&
+    life !== undefined &&
+    drawn.current?.token === plan.token &&
+    Date.now() - drawn.current.at >= life;
+  const expired = renewable && expiredToken === plan.token;
 
   const expected = gesture?.expected ?? '';
   // Whether the sentence is the server's one line about this object; see "One
@@ -437,21 +489,25 @@ export function PlanDialog({
           </p>
         )}
 
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${dialogFoot}`}>
           <button
             type="button"
             // The control that commits, named so a test can find it among the
             // dialog's own chrome: `Dialog` draws a Close in its header, so
             // "the button that is not Cancel" is two buttons.
             data-commit=""
-            disabled={pending || held || !satisfied}
-            onClick={() =>
-              onApply(gesture === undefined || gesture.kind === 'acknowledge' ? undefined : typed, force)
-            }
+            disabled={pending || (!expired && (held || !satisfied))}
+            onClick={() => {
+              if (expired) onRenew?.();
+              else if (lapsed()) setExpiredToken(plan.token);
+              else onApply(gesture === undefined || gesture.kind === 'acknowledge' ? undefined : typed, force);
+            }}
             title={
               pending
                 ? undefined
-                : held
+                : expired
+                  ? 'This plan expired'
+                  : held
                   ? 'The plan just changed: read it before confirming'
                   : satisfied
                     ? undefined
@@ -463,7 +519,7 @@ export function PlanDialog({
           >
             {/* The server's word. Never a word composed here, and **never
                 `facts.verb`**, which is the wire slug - see the header. */}
-            {pending ? 'Working…' : (facts.button ?? 'Apply')}
+            {pending ? 'Working…' : expired ? 'Ask again' : (facts.button ?? 'Apply')}
           </button>
           <button
             type="button"
@@ -590,7 +646,7 @@ function Outcome({
         </ul>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${dialogFoot}`}>
         <button
           type="button"
           data-dialog-focus

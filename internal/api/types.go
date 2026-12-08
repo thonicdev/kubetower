@@ -366,16 +366,15 @@ type Extension struct {
 	Summary string `json:"summary,omitempty"`
 	Needs   string `json:"needs,omitempty"`
 	Enabled bool   `json:"enabled"`
-	// Pinned: KT_EXTRAS decided Enabled, so nothing on the console changes it.
-	// On the desktop and in a container only: under the server profile
-	// KT_EXTRAS names what may be turned on and pins nothing.
+	// Enabled is the one switch, for every cluster.
+	// Pinned: the deployment decided Enabled, so nothing on the console
+	// changes it: KT_EXTRAS on the desktop and in a container, and every
+	// extension under the server profile, where the chart's values do.
 	Pinned bool `json:"pinned"`
-	// Writable is whether the person asking may turn it on or off on this
-	// cluster, and change its settings: the write is registered, nothing pins
-	// it, the chart's values allow it, and - under the server profile - the
-	// `use` verb on it was reviewed and allowed. The
-	// writes refuse whatever this says no to; it is the page's hint, not the
-	// gate. Always sent.
+	// Writable is whether the person asking may turn it on or off, and change
+	// its settings: the write is registered and nothing pins it. The writes
+	// refuse whatever this says no to; it is the page's hint, not the gate.
+	// Always sent.
 	Writable bool `json:"writable"`
 	// Locked says why Writable is false, as a word the page draws by: see
 	// the ExtensionLock constants. Empty when it is writable.
@@ -388,20 +387,42 @@ type Extension struct {
 	// one that offers none, so a client never has to tell absent from none.
 	Settings []ExtensionSetting `json:"settings"`
 	Nav      *Ref               `json:"nav,omitempty"`
+	// Unavailable is why the extension cannot run on this cluster, for the
+	// person asking: absent where it can. Asked whether it is on or off, so
+	// the tile says it before the switch is pressed.
+	Unavailable *ExtensionUnavailable `json:"unavailable,omitempty"`
 }
+
+// ExtensionUnavailable is why an extension cannot run on one cluster.
+type ExtensionUnavailable struct {
+	// Code is one of the Unavailable constants.
+	Code string `json:"code"`
+	// Reason names what is missing: the resource, or the permission.
+	Reason string `json:"reason"`
+}
+
+// Why an extension cannot run on one cluster (ExtensionUnavailable.Code).
+const (
+	// UnavailableNotServed: none of the resources a requirement names is
+	// served by the cluster (extension.Requirer).
+	UnavailableNotServed = "not_served"
+	// UnavailablePermission: under the server profile, the person may not
+	// `use` it on this cluster.
+	UnavailablePermission = "permission"
+	// UnavailableUnreviewable: under the server profile, whether the person
+	// may `use` it could not be reviewed.
+	UnavailableUnreviewable = "unreviewable"
+)
 
 // Why an extension's switch is not the person's to press (Extension.Locked).
 const (
-	// ExtensionPinned: KT_EXTRAS pins it, on the desktop or in a container.
-	// The page draws the button, disabled, as for values and unregistered.
+	// ExtensionPinned: KT_EXTRAS pins it, on the desktop or in a container,
+	// or the chart's values turn it on under the server profile. The page
+	// draws the button, disabled, as for values and unregistered.
 	ExtensionPinned = "pinned"
 	// ExtensionNotInValues: under the server profile, the chart's values do not
 	// name it. The page draws the button, disabled.
 	ExtensionNotInValues = "values"
-	// ExtensionNoUse: under the server profile, the `use` verb on it was not
-	// allowed for this person (denied, or the review could not be made). The
-	// page offers no button.
-	ExtensionNoUse = "use"
 	// ExtensionNoSwitch: the write is not registered here - several replicas,
 	// or the server profile with no state volume.
 	ExtensionNoSwitch = "unregistered"
@@ -420,7 +441,8 @@ type ExtensionSuggestion struct {
 	Absent bool `json:"absent,omitempty"`
 }
 
-// ExtensionSetting is one setting of one extension, on one cluster.
+// ExtensionSetting is one setting of one extension: for every cluster, or on
+// the cluster asked about where PerCluster says so.
 type ExtensionSetting struct {
 	Key     string `json:"key"`
 	Label   string `json:"label"`
@@ -443,6 +465,9 @@ type ExtensionSetting struct {
 	Env         string `json:"env,omitempty"`
 	// Options is what a "choice" setting accepts, in the order drawn.
 	Options []ExtensionOption `json:"options,omitempty"`
+	// PerCluster: the value is this cluster's, edited under the cluster
+	// picker; otherwise it is one value for every cluster.
+	PerCluster bool `json:"perCluster"`
 }
 
 // ExtensionOption is one value a choice setting accepts, and its words.
@@ -514,6 +539,25 @@ type KubeconfigShadow struct {
 	KeptFrom   string `json:"keptFrom,omitempty"`
 	ShadowedIn string `json:"shadowedIn,omitempty"`
 	Sentence   string `json:"sentence"`
+}
+
+// KubeconfigContext is one context as one kubeconfig file declares it, for
+// Settings › General's list. Every file's entries, in precedence order: the
+// entry in force first, then each one an earlier file shadows.
+type KubeconfigContext struct {
+	Name    string `json:"name"`
+	File    string `json:"file"`
+	Cluster string `json:"cluster,omitempty"`
+	User    string `json:"user,omitempty"`
+	// Server is the host and port of the cluster entry in force (a shadowed
+	// entry's own), empty when no file declares the cluster.
+	Server   string `json:"server,omitempty"`
+	Current  bool   `json:"current,omitempty"`
+	Shadowed bool   `json:"shadowed,omitempty"`
+	// Unreadable marks a file that could not be read: a row with no name,
+	// so a broken file is not silently missing from the list. The reason is
+	// not sent: a parse error may quote the file, credentials included.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 // SettingsInfo is the first-run information, a tab of the settings page rather
@@ -616,10 +660,10 @@ type UpdateInstall struct {
 	Phase string `json:"phase"`
 	// Enabled is the "Install updates automatically" setting (#122).
 	Enabled bool `json:"enabled"`
-	// When is when an automatic update installs: `quit` or `now`.
+	// When is always WhenQuit (#290): kept for the clients that read it.
 	When string `json:"when"`
 	// Password says installing asks for one (a .deb or .rpm): an automatic
-	// update stops at ready, for Install.
+	// update stops at ready, for Restart now.
 	Password bool `json:"password"`
 	// Supported says this installation can be updated from the console.
 	Supported bool `json:"supported"`
@@ -632,6 +676,9 @@ type UpdateInstall struct {
 	Reason       string `json:"reason,omitempty"`
 	// Folder holds the verified file, in the manual phase.
 	Folder string `json:"folder,omitempty"`
+	// HelperAlive: failed with an earlier helper still alive, which Download
+	// refuses until KubeTower restarts (#178).
+	HelperAlive bool `json:"helperAlive,omitempty"`
 	// Ends is what the restart closes for good.
 	Ends UpdateEnds `json:"ends"`
 }
@@ -643,11 +690,15 @@ type UpdateEnds struct {
 }
 
 // UpdateInstallWrite is the "Install updates automatically" setting's write:
-// on or off, and, when given, when it installs (`quit` or `now`).
+// on or off. When is what earlier clients sent (`quit` or `now`), accepted
+// and ignored (#290): automatic installs on quit.
 type UpdateInstallWrite struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	When    *string `json:"when,omitempty"`
 }
+
+// WhenQuit is UpdateInstall.When: an automatic update installs on quit.
+const WhenQuit = "quit"
 
 // RetentionChoice is one entry of the retention list.
 //

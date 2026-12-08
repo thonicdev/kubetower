@@ -81,6 +81,7 @@ on:
       - 'internal/edit/**'
       - 'internal/ekstoken/**'
       - 'internal/extras/**'
+      - 'internal/fieldpath/**'
       - 'internal/forward/**'
       - 'internal/health/**'
       - 'internal/helm/**'
@@ -91,6 +92,7 @@ on:
       - 'internal/kubeletstats/**'
       - 'internal/launch/**'
       - 'internal/logs/**'
+      - 'internal/mcp/**'
       - 'internal/metrics/**'
       - 'internal/nameplates/**'
       - 'internal/nodeshell/**'
@@ -285,6 +287,14 @@ jobs:
           printf '%s\n' "$word" | go run ./cmd/devpassword -env "$SMOKE/console.env"
           grep -q '^KT_PASSWORD_HASH=' "$SMOKE/console.env" || { echo "::error::devpassword wrote no KT_PASSWORD_HASH"; exit 1; }
 
+      # The switch of `kubetower mcp` on before the console starts, as a person
+      # turns it on in Settings: the step after the e2e drives it end to end.
+      - name: Turn the MCP server on in the console's state directory
+        run: |
+          set -eu
+          install -d -m 700 "$SMOKE/state"
+          printf '{"enabled":true}' > "$SMOKE/state/mcp.json"
+
       # Bound to loopback (the default, said here so it is not left to it), in a
       # fresh state directory, on the kind kubeconfig alone. --unattended: nobody
       # is in front of this machine. --no-window: open nothing. It runs in the
@@ -344,6 +354,19 @@ jobs:
           # search would find it there. Only those lines go.
           sed -i '/^::add-mask::/d' "$SMOKE/e2e.log"
           exit "$status"
+
+      # `kubetower mcp` started as an assistant starts it, over its standard
+      # input and output, against this console: list the clusters, read a
+      # resource, read the events, and one audit record each in the console's
+      # process log (test/mcpe2e).
+      - name: kubetower mcp, end to end
+        run: |
+          set -eu
+          set -a
+          . "$SMOKE/console.env"
+          set +a
+          export KT_E2E_BINARY="$RUNNER_TEMP/kubetower" KT_LISTEN="${CONSOLE#http://}"
+          go test -tags e2e -count=1 -v ./test/mcpe2e/
 
       # No secret in the uploaded evidence, checked rather than trusted: every file the upload below could
       # send, the inside of any zip among them, the report and both logs, for

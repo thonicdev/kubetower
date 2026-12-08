@@ -106,6 +106,11 @@ const EVERY_GLYPH: readonly IconName[] = [
   'info',
   'plus',
   'check',
+  // A debug container.
+  'debug',
+  // The kinds column's fold button, open and folded.
+  'panel-open',
+  'panel-closed',
 ];
 
 describe('the sheet carries every glyph a control can ask for', () => {
@@ -180,6 +185,19 @@ describe('an icon is a shape, and the label belongs to the control', () => {
   it('points at the symbol of the name it was given', () => {
     const { container } = render(<Icon name="trash" />);
     expect(container.querySelector('use')?.getAttribute('href')).toBe('#i-trash');
+  });
+
+  it('draws each glyph the sheet defines as itself, never as the fallback', () => {
+    for (const name of EVERY_GLYPH) {
+      const { container, unmount } = render(<Icon name={name} />);
+      expect(container.querySelector('use')?.getAttribute('href'), name).toBe(`#i-${name}`);
+      unmount();
+    }
+  });
+
+  it('draws the extra glyph for a name the sheet does not define', () => {
+    const { container } = render(<Icon name={'nonexistent' as IconName} />);
+    expect(container.querySelector('use')?.getAttribute('href')).toBe('#i-extra');
   });
 
   it('is hidden from the accessibility tree and is not a tab stop', () => {

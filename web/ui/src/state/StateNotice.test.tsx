@@ -42,7 +42,7 @@ describe('StateNotice', () => {
   });
 
   it('asks again about something not installed, rather than offering to retry a failure', () => {
-    // "Not installed" over "Try again" (#133 item 7): nothing failed.
+    // "Not installed" over "Try again": nothing failed.
     const reason = { code: 'unclassified' as const, message: 'No such kind here.', retryable: true };
     const { rerender } = render(<StateNotice state="absent" reason={reason} onRetry={() => {}} />);
     expect(screen.getByRole('button').textContent).toBe('Refresh');

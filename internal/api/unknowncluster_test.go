@@ -14,7 +14,6 @@ import (
 // whether the name arrives in the path or in the query.
 func TestAnUnknownClusterIsAnsweredWithTheConsolesSentence(t *testing.T) {
 	deps := Deps{Clusters: fakeClusters{}, Sessions: fakeSessions{}, Profile: fakeProfile{}}
-	deps.AllowOrigin = func(*http.Request, string) bool { return true }
 	mux := http.NewServeMux()
 	New(deps).Mount(mux)
 

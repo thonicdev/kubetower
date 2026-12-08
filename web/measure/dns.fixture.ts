@@ -1,4 +1,4 @@
-import type { Figures, Points, Series, Span, Stats, Upstream } from '../app/extras/dns/data';
+import type { Figures, Points, Series, Span, Stats, Upstream, Zone } from '../app/extras/dns/data';
 
 /**
  * DNS's fake cluster, for its preview picture (`extras.fixture.ts` names the
@@ -42,7 +42,23 @@ const now: Figures = { qps: 352, nxdomain: 0.087, servfail: 0.062, p50: 0.0005, 
 /** The upstream a Corefile zone forwards to and nothing answers: no series at all, so only the Corefile lists it. */
 const SILENT: Upstream = { to: '192.0.2.1:53', qps: 0, errQps: 0, p99: null, healthFailPs: 0, answers: false, zones: ['failing.test'] };
 
-function stats(span: Span, silent = false): Stats {
+/** The zones the Corefile serves: the cluster's own, the root, and one forwarded to the upstream that stopped answering. */
+const ZONES: Zone[] = [
+  { zone: 'cluster.local.', qps: 248, servfail: 0, p99: 0.0009 },
+  { zone: '.', qps: 71, servfail: 0.004, p99: 0.021 },
+  { zone: 'shop.internal.', qps: 24, servfail: 0.012, p99: 0.18 },
+  { zone: 'failing.test.', qps: 9, servfail: 1, p99: 1.95 },
+];
+
+/** Fifty zones drawn, of sixty-two: the quieter twelve are left out. */
+const MANY_ZONES: Zone[] = Array.from({ length: 50 }, (_, i) => ({
+  zone: i === 0 ? 'cluster.local.' : `tenant-${String(i).padStart(2, '0')}.shop.internal.`,
+  qps: Math.round((240 / (i + 1)) * 10) / 10,
+  servfail: i % 17 === 5 ? 0.031 : i % 23 === 9 ? 0.08 : 0,
+  p99: i % 11 === 3 ? 0.14 : 0.002 + i * 0.0004,
+}));
+
+function stats(span: Span, silent = false, many = false): Stats {
   return {
     state: 'read',
     span,
@@ -62,6 +78,8 @@ function stats(span: Span, silent = false): Stats {
       { to: '10.0.8.15:53', qps: 0, errQps: 0, p99: null, healthFailPs: 2.4, answers: false },
       ...(silent ? [SILENT] : []),
     ],
+    zones: many ? MANY_ZONES : ZONES,
+    ...(many ? { zonesLeftOut: 12 } : {}),
   };
 }
 
@@ -91,9 +109,29 @@ export const DNS_FORWARD_ANSWERS = (cluster: string): Readonly<Record<string, un
   [`${base(cluster)}stats?span=6h`]: stats('6h', true),
 });
 
+/** Sixty-two zones: the fifty busiest drawn, the table Partial. */
+export const DNS_MANY_ZONES_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}stats?span=15m`]: stats('15m', false, true),
+  [`${base(cluster)}stats?span=1h`]: stats('1h', false, true),
+  [`${base(cluster)}stats?span=6h`]: stats('6h', false, true),
+});
+
 /** The answer of a console whose person may not list the CoreDNS pods, and one whose read failed. */
 export const DNS_REFUSED = {
   status: 403,
   body: { code: 'list_forbidden', message: 'The cluster says you may not list the CoreDNS pods, so nothing about DNS can be shown.' },
 };
 export const DNS_FAILED = { status: 502, body: { code: 'read_failed', message: 'The DNS figures could not be read.' } };
+
+/** No Prometheus for the cluster, CoreDNS's pods found: the Pods list says so on each of them. */
+export const DNS_NO_PROMETHEUS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => {
+  const none = (span: Span): Stats => ({
+    state: 'no-prometheus',
+    span,
+    namespace: 'kube-system',
+    detail: 'No Prometheus was found for this cluster',
+    pods: ['4kx2m', '9tq7w', 'm2bzr'].map((tail) => ({ pod: `coredns-7d9f8b6c5d-${tail}`, figures: null })),
+    upstreams: [],
+  });
+  return { [`${base(cluster)}stats?span=15m`]: none('15m'), [`${base(cluster)}stats?span=1h`]: none('1h'), [`${base(cluster)}stats?span=6h`]: none('6h') };
+};

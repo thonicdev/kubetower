@@ -2,6 +2,7 @@ package argocd_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -384,5 +385,207 @@ func TestTheTabReadsAProjectKindAsThePageDoes(t *testing.T) {
 		if _, status, _ := askTracked(t, host, query); status != http.StatusNotFound {
 			t.Errorf("%s, which the page does not open: status %d, want 404", query, status)
 		}
+	}
+}
+
+// owned is an object of kind in guestbook, controlled by the given owner.
+func owned(kind, name, ownerAPI, ownerKind, owner string) unstructured.Unstructured {
+	controller := true
+	o := unstructured.Unstructured{Object: map[string]any{"kind": kind}}
+	o.SetNamespace("guestbook")
+	o.SetName(name)
+	if owner != "" {
+		o.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: ownerAPI, Kind: ownerKind, Name: owner, Controller: &controller}})
+	}
+	return o
+}
+
+func headedHost() *argoHost {
+	host := trackedHost()
+	host.discovery["v1"] = append(host.discovery["v1"], metav1.APIResource{Name: "pods", Kind: "Pod", Namespaced: true})
+	host.discovery["apps/v1"] = append(host.discovery["apps/v1"], metav1.APIResource{Name: "replicasets", Kind: "ReplicaSet", Namespaced: true})
+	host.discovery["batch/v1"] = []metav1.APIResource{{Name: "jobs", Kind: "Job", Namespaced: true}}
+	host.pages["replicasets"] = []unstructured.Unstructured{
+		owned("ReplicaSet", "guestbook-ui-7d9", "apps/v1", "Deployment", "guestbook-ui"),
+		owned("ReplicaSet", "other-5c4", "apps/v1", "Deployment", "other"),
+	}
+	host.pages["pods"] = []unstructured.Unstructured{
+		owned("Pod", "guestbook-ui-7d9-abc", "apps/v1", "ReplicaSet", "guestbook-ui-7d9"),
+		owned("Pod", "other-5c4-xyz", "apps/v1", "ReplicaSet", "other-5c4"),
+		owned("Pod", "bare", "", "", ""),
+	}
+	return host
+}
+
+// A Pod is never in an Application's list: its cell is its Deployment's,
+// named, from the lists read once - never a read per row.
+func TestAPodIsAnsweredByTheDeploymentAtTheTopOfItsChain(t *testing.T) {
+	host := headedHost()
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	if status != http.StatusOK {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	cell, ok := got["guestbook/guestbook-ui-7d9-abc"]
+	if len(got) != 1 || !ok {
+		t.Fatalf("got %+v, want guestbook-ui's Pod alone: the other Pod's Deployment and the bare Pod are not managed", got)
+	}
+	if cell.Text != "↑ Deployment · OutOfSync" || cell.Tone != "warn" {
+		t.Errorf("cell %+v, want the Deployment's OutOfSync", cell)
+	}
+	if !strings.Contains(cell.Hint, "Deployment guestbook/guestbook-ui") || !strings.Contains(cell.Hint, "Application argocd/guestbook") {
+		t.Errorf("hint %q, want the Deployment and the Application named", cell.Hint)
+	}
+	if cell.Href != "/c/a-cluster/deployments/guestbook/guestbook-ui?tab=x.argocd.sync" {
+		t.Errorf("href %q, want the Deployment's Argo CD tab", cell.Href)
+	}
+	reads := 0
+	for _, q := range host.queries {
+		if q.FieldSelector != "" || q.Namespace != "" {
+			t.Errorf("a per-object read %+v, want whole lists only", q)
+		}
+		reads++
+	}
+	if reads > 4 {
+		t.Errorf("%d lists read, want at most Applications, Pods, ReplicaSets and Jobs", reads)
+	}
+	for _, q := range host.queries {
+		if q.GVR.Group != "argoproj.io" && !q.Columns {
+			t.Errorf("%s read whole, want its metadata only", q.GVR.Resource)
+		}
+	}
+
+	host.queries = nil
+	body, _ = serveAt(t, host.multiHost, "/column?kind=replicasets")
+	for _, q := range host.queries {
+		if q.GVR.Resource == "jobs" || (q.GVR.Resource == "replicasets" && q.GVR.Group != "apps") {
+			t.Errorf("ReplicaSets read %s, want no owner list: a ReplicaSet's head is its own owner", q.GVR.Resource)
+		}
+	}
+	if n := len(host.queries); n > 2 {
+		t.Errorf("ReplicaSets: %d lists read, want the Applications and the ReplicaSets", n)
+	}
+	var sets map[string]argocd.ColumnCell
+	decode(t, body, &sets)
+	if c := sets["guestbook/guestbook-ui-7d9"]; len(sets) != 1 || c.Text != "↑ Deployment · OutOfSync" {
+		t.Errorf("replicasets %+v, want guestbook-ui's alone, as its Deployment's", sets)
+	}
+}
+
+// listing adds resources to the guestbook Application's list.
+func listing(t *testing.T, host *argoHost, extra ...map[string]any) {
+	t.Helper()
+	app := managing("OutOfSync")
+	resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
+	for _, one := range extra {
+		resources = append(resources, one)
+	}
+	if err := unstructured.SetNestedSlice(app.Object, resources, "status", "resources"); err != nil {
+		t.Fatal(err)
+	}
+	host.pages["applications"] = []unstructured.Unstructured{app}
+}
+
+// A Job or a Pod an Application names itself - a migration hook, a bare Pod -
+// keeps its own cell, prune included; a head above it still wins.
+func TestAJobAndAPodListedDirectlyKeepTheirOwnCell(t *testing.T) {
+	host := headedHost()
+	host.pages["jobs"] = []unstructured.Unstructured{owned("Job", "migrate", "", "", "")}
+	host.pages["pods"] = append(host.pages["pods"], owned("Pod", "debug", "", "", ""))
+	listing(t, host,
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "migrate", "status": "OutOfSync", "requiresPruning": true},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "debug", "status": "Synced"},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "guestbook-ui-7d9-abc", "status": "Synced"},
+	)
+	body, status := serveAt(t, host.multiHost, "/column?kind=jobs")
+	var jobs map[string]argocd.ColumnCell
+	decode(t, body, &jobs)
+	if c := jobs["guestbook/migrate"]; status != http.StatusOK || c.Text != "prune" || c.Href != "/c/a-cluster/jobs/guestbook/migrate?tab=x.argocd.sync" {
+		t.Errorf("status %d jobs %+v, want the Job's own prune cell", status, jobs)
+	}
+	body, _ = serveAt(t, host.multiHost, "/column?kind=pods")
+	var pods map[string]argocd.ColumnCell
+	decode(t, body, &pods)
+	if c := pods["guestbook/debug"]; c.Text != "Synced" || c.Href != "/c/a-cluster/pods/guestbook/debug?tab=x.argocd.sync" {
+		t.Errorf("debug %+v, want its own Synced", c)
+	}
+	if c := pods["guestbook/guestbook-ui-7d9-abc"]; c.Text != "↑ Deployment · OutOfSync" {
+		t.Errorf("guestbook-ui's Pod %+v, want its Deployment's cell over its own", c)
+	}
+}
+
+// An owner list that fails, refused or not, leaves blank only the rows whose
+// chain goes through it: a Pod listed directly keeps its cell, and the column
+// answers.
+func TestAnOwnerListThatFailsBlanksOnlyItsRows(t *testing.T) {
+	host := headedHost()
+	host.pages["pods"] = append(host.pages["pods"], owned("Pod", "debug", "", "", ""))
+	listing(t, host,
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "debug", "status": "Synced"},
+		map[string]any{"version": "v1", "kind": "Pod", "namespace": "guestbook", "name": "guestbook-ui-7d9-abc", "status": "Synced"},
+	)
+	host.listErr["replicasets"] = errors.New("connection reset")
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if status != http.StatusOK || len(got) != 1 || got["guestbook/debug"].Text != "Synced" {
+		t.Errorf("status %d got %+v, want 200 and the directly listed Pod alone: a Pod reached through an unread ReplicaSet is blank, not its own word", status, got)
+	}
+}
+
+// A Job's own prune is kept over its head's state: Argo CD would delete it.
+func TestAJobsOwnPruneIsKeptOverItsHead(t *testing.T) {
+	host := headedHost()
+	host.discovery["batch/v1"] = append(host.discovery["batch/v1"], metav1.APIResource{Name: "cronjobs", Kind: "CronJob", Namespaced: true})
+	host.pages["jobs"] = []unstructured.Unstructured{
+		owned("Job", "nightly-1", "batch/v1", "CronJob", "nightly"),
+		owned("Job", "nightly-2", "batch/v1", "CronJob", "nightly"),
+	}
+	listing(t, host,
+		map[string]any{"group": "batch", "version": "v1", "kind": "CronJob", "namespace": "guestbook", "name": "nightly", "status": "Synced"},
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "nightly-1", "status": "OutOfSync", "requiresPruning": true},
+		map[string]any{"group": "batch", "version": "v1", "kind": "Job", "namespace": "guestbook", "name": "nightly-2", "status": "Synced"},
+	)
+	body, _ := serveAt(t, host.multiHost, "/column?kind=jobs")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if c := got["guestbook/nightly-1"]; c.Text != "prune" {
+		t.Errorf("nightly-1 %+v, want its own prune", c)
+	}
+	if c := got["guestbook/nightly-2"]; c.Text != "↑ CronJob · Synced" {
+		t.Errorf("nightly-2 %+v, want its CronJob's Synced", c)
+	}
+
+	// Its Pods show the Job's prune, not the CronJob's Synced.
+	host.pages["pods"] = []unstructured.Unstructured{
+		owned("Pod", "nightly-1-abc", "batch/v1", "Job", "nightly-1"),
+		owned("Pod", "nightly-2-abc", "batch/v1", "Job", "nightly-2"),
+	}
+	body, _ = serveAt(t, host.multiHost, "/column?kind=pods")
+	var pods map[string]argocd.ColumnCell
+	decode(t, body, &pods)
+	if c := pods["guestbook/nightly-1-abc"]; c.Text != "↑ Job · prune" || c.Href != "/c/a-cluster/jobs/guestbook/nightly-1?tab=x.argocd.sync" {
+		t.Errorf("nightly-1's Pod %+v, want its Job's prune", c)
+	}
+	if c := pods["guestbook/nightly-2-abc"]; c.Text != "↑ CronJob · Synced" {
+		t.Errorf("nightly-2's Pod %+v, want the CronJob's Synced", c)
+	}
+}
+
+// A Pod whose ReplicaSets cannot be read is left blank, not refused: only the
+// Pods list itself refused is the list's 403.
+func TestAPodWhoseOwnersCannotBeReadIsBlank(t *testing.T) {
+	host := headedHost()
+	host.listErr["replicasets"] = forbidden("apps", "replicasets")
+	body, status := serveAt(t, host.multiHost, "/column?kind=pods")
+	var got map[string]argocd.ColumnCell
+	decode(t, body, &got)
+	if status != http.StatusOK || len(got) != 0 {
+		t.Errorf("status %d got %+v, want 200 and no cell", status, got)
+	}
+	host.listErr["pods"] = forbidden("", "pods")
+	if _, status := serveAt(t, host.multiHost, "/column?kind=pods"); status != http.StatusForbidden {
+		t.Errorf("pods refused: status %d, want 403", status)
 	}
 }

@@ -66,8 +66,7 @@ func runGestureAgainst(t *testing.T, confirmation *Confirmation, confirmed strin
 	t.Helper()
 	acts := &gestureActs{confirmation: confirmation}
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: acts,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: acts}).Mount(mux)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()

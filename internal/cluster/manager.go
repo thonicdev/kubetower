@@ -11,9 +11,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/client-go/dynamic"
@@ -52,6 +54,19 @@ type Manager struct {
 	// time.Now. A field so a test can move it.
 	now func() time.Time
 
+	// reloading makes ReloadIfChanged one at a time (reload.go).
+	reloading sync.Mutex
+	// generation numbers every client built, so a cache keyed by a client
+	// (MapperKey) misses once a context is re-pointed and its client rebuilt.
+	generation atomic.Uint64
+	// betweenReads, beforeApply and building are test hooks: inside read,
+	// after the files are read and before they are merged; in
+	// ReloadIfChanged, just before a read is applied; and in client, once the
+	// client is built and before it is cached. Nil outside tests.
+	betweenReads func()
+	beforeApply  func()
+	building     func()
+
 	mu  sync.RWMutex
 	raw *clientcmdapi.Config
 	// files is the kubeconfig files as raw was read from them, and pending a
@@ -65,6 +80,13 @@ type Manager struct {
 	// announced is which corrections to a context's connection have been
 	// logged, once per context and subject rather than per client.
 	announced map[string]bool
+	// disconnected is the contexts the operator disconnected, each with the
+	// channel Gone handed out and Disconnect closed; gone is the open channel
+	// of each connected context something has asked for; forgetters is what
+	// else holds something per context (connection.go).
+	disconnected map[string]chan struct{}
+	gone         map[string]chan struct{}
+	forgetters   []func(context string)
 }
 
 // clientKey is what a cached client is filed under: the context, and whether it
@@ -120,6 +142,17 @@ type Client struct {
 	// EKS is set when this context's token is signed in this process, and nil
 	// otherwise, including for an EKS context that fell back to the CLI.
 	EKS *EKSSigning
+
+	// generation is this client's number among those the manager built.
+	generation uint64
+}
+
+// MapperKey is what a cache of this cluster's API discovery is filed under:
+// the context and this client's generation. A context re-pointed at another
+// server gets a new client (Manager.apply drops it), so its kinds are
+// discovered again rather than served from the old server's (#153).
+func (c *Client) MapperKey() string {
+	return fmt.Sprintf("%s\x00%d", c.Context, c.generation)
 }
 
 // NewManager builds the manager over the files that make up the operator's
@@ -371,6 +404,12 @@ func (m *Manager) firstMention(subject, context string) bool {
 func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	key := clientKey{context: context, streaming: streaming}
 
+	// Before the cache: a disconnected context hands out no client, held or
+	// new, so nothing starts a credential plugin for it either.
+	if m.Disconnected(context) {
+		return nil, &DisconnectedError{Context: context}
+	}
+
 	m.mu.RLock()
 	existing, ok := m.clients[key]
 	m.mu.RUnlock()
@@ -454,13 +493,22 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 				context, spec.Cluster, spec.Region, profileNote(spec.Profile))
 		}
 	} else {
-		// Said once for the process when the separation is off on this host,
-		// not once per cluster.
-		if m.awsHome.Off != "" && m.firstMention("aws-cache", "") {
-			log.Printf("[kubetower] AWS credential caches are shared: %s", m.awsHome.Off)
+		// Said once for the process when no link can be made on this host; each
+		// context then says what that meant for it.
+		if m.awsHome.SSODir != "" && m.awsHome.NoLink != nil && m.firstMention("aws-cache", "") {
+			log.Printf("[kubetower] this host cannot create the symlink that shares the AWS SSO token "+
+				"cache (%v): contexts whose profile uses SSO keep the shared AWS credential cache. "+
+				"On Windows that is the symlink privilege; Developer Mode grants it", m.awsHome.NoLink)
 		}
 
-		if dir, changed, err := m.awsHome.separate(cfg, context); err != nil {
+		home := m.awsHome
+		home.OnNoLink = func(context string, why error) {
+			if m.firstMention("aws-sso-link", context) {
+				log.Printf("[kubetower] %s: its AWS home does not share the SSO token cache, "+
+					"which its profile does not use: %v", context, why)
+			}
+		}
+		if dir, changed, err := home.separate(cfg, context); err != nil {
 			// Not fatal: the shared cache is the CLI's own behavior, and refusing
 			// a client would make the cluster unreachable.
 			if m.firstMention("aws-cache", context) {
@@ -481,6 +529,9 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	access.Guard(cfg, context, func(format string, args ...any) {
 		log.Printf("[kubetower] "+format, args...)
 	})
+	// Outermost, after the guard: a client held from before a disconnect sends
+	// nothing while it lasts (connection.go).
+	m.disconnectGate(cfg, context)
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("building a client for %q: %w", context, err)
@@ -499,7 +550,10 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		Context: context, Config: cfg,
 		Clients: clientset, Dynamic: dyn, httpClient: httpClient,
 		discoveryTyped: discoveryTyped, discoveryDynamic: discoveryDynamic,
-		EKS: signing,
+		EKS: signing, generation: m.generation.Add(1),
+	}
+	if m.building != nil {
+		m.building()
 	}
 
 	m.mu.Lock()
@@ -508,7 +562,7 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		m.mu.Unlock()
 		return raced, nil
 	}
-	if !sameContext(snapshot, m.raw, context) {
+	if _, off := m.disconnected[context]; off || !sameContext(snapshot, m.raw, context) {
 		// The kubeconfig changed this context while it was being built: this
 		// request has its client, and the next one builds from the new entry.
 		m.mu.Unlock()
@@ -570,4 +624,43 @@ func (m *Manager) mintInProcess(cfg *rest.Config, context string) (*ekstoken.Pro
 		return nil, spec, false
 	}
 	return minter, spec, true
+}
+
+// Kubeconfig is the kubeconfig files the manager reads, in precedence order,
+// and re-reads when they change. Empty for the in-cluster source.
+func (m *Manager) Kubeconfig() Kubeconfig {
+	return slices.Clone(m.kubeconfig)
+}
+
+// errSurveyMismatch is each file's problem when the files the manager holds
+// do not line up with the paths it reads.
+const errSurveyMismatch = "not surveyed: the files held and the files read differ"
+
+// Survey is the survey of the kubeconfig the manager holds, file by file, with
+// each file that does not read now marked with its Problem.
+//
+// The contexts are those of the files as last applied, not as they are on
+// disk: a file that stops parsing keeps the contexts the manager kept
+// (ReloadIfChanged), its Problem set beside them, and a file emptied by a save
+// keeps them until the manager applies it. Empty for the in-cluster source.
+func (m *Manager) Survey() KubeconfigSurvey {
+	m.mu.RLock()
+	held := m.files
+	m.mu.RUnlock()
+	if len(held) != len(m.kubeconfig) {
+		// Never an empty kubeconfig: each file is one the list draws as not
+		// read, so a mismatch reads as the failure it is.
+		files := make([]KubeconfigFile, len(m.kubeconfig))
+		for i, path := range m.kubeconfig {
+			files[i] = KubeconfigFile{Path: path, Problem: errSurveyMismatch}
+		}
+		return KubeconfigSurvey{Files: files}
+	}
+	survey := m.kubeconfig.heldSurvey(held)
+	for i, path := range m.kubeconfig {
+		if problem := problemNow(path); problem != "" {
+			survey.Files[i].Problem = problem
+		}
+	}
+	return survey
 }

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatClock } from '@kubetower/ui';
 
 import type { Flows, Graph, NamespaceView, Overview, PodRow, PolicyRow, Verdict } from './data';
 import { netinspect } from './index';
@@ -59,7 +60,7 @@ function policy(i: number, over: Partial<PolicyRow> = {}): PolicyRow {
 const GRAPH: Graph = {
   scope: 'cluster',
   nodes: [
-    { id: 'ns:shop', label: 'shop', kind: 'namespace', namespace: 'shop', pods: 3, isolatedIn: 3, isolatedOut: 1, internal: 2 },
+    { id: 'ns:shop', label: 'shop', kind: 'namespace', namespace: 'shop', pods: 3, isolatedIn: 3, isolatedOut: 1, internal: 2, diagonal: 'inside' },
     { id: 'ns:ops', label: 'ops', kind: 'namespace', namespace: 'ops', pods: 1, isolatedIn: 0, isolatedOut: 0, internal: 0 },
   ],
   edges: [{ kind: 'allow', from: 'ns:ops', to: 'ns:shop', side: 'ingress', ports: ['9090/TCP'], policies: ['api-from-ops'], rules: 1 }],
@@ -88,6 +89,12 @@ function overview(over: Partial<Overview> = {}): Overview {
     cilium: { served: false, policies: 0, hostPolicies: 0, notEvaluated: [] },
     ...over,
   };
+}
+
+/** The text an element's aria-describedby points to. */
+function description(el: Element | null | undefined): string | undefined {
+  const id = el?.getAttribute('aria-describedby');
+  return id === null || id === undefined ? undefined : (document.getElementById(id)?.textContent ?? undefined);
 }
 
 describe('the Network Inspector page', () => {
@@ -209,7 +216,7 @@ describe('the Network Inspector page', () => {
       workloadsTotal: 2,
     };
     const flows: Flows = {
-      mode: 'observed', source: 'hubble', state: 'read', window: 300, read: 3, narrowed: false, truncated: false, forwarded: 30, dropped: 2, rows: [],
+      mode: 'observed', source: 'hubble', state: 'read', window: 300, live: false, read: 3, narrowed: false, truncated: false, forwarded: 30, dropped: 2, rows: [],
       edges: [
         { from: 'ns:ops', to: 'wl:shop/api', forwarded: 30, dropped: 2, ports: ['9090/TCP'], deniedBy: [] },
         { from: 'wl:shop/web', to: 'wl:shop/api', forwarded: 9, dropped: 0, ports: ['80/TCP'], deniedBy: [] },
@@ -356,7 +363,7 @@ describe('on a cluster of 5 000 pods and 1 000 policies', () => {
   it('draws bounded tables and reads once', async () => {
     const rows = Array.from({ length: 5000 }, (_, i) => pod(i));
     const policies = Array.from({ length: 1000 }, (_, i) => policy(i));
-    const nodes = Array.from({ length: 40 }, (_, i) => ({ id: `ns:n${String(i)}`, label: `n${String(i)}`, kind: 'namespace' as const, namespace: `n${String(i)}`, pods: 125, isolatedIn: 60, isolatedOut: 20, internal: 1 }));
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ id: `ns:n${String(i)}`, label: `n${String(i)}`, kind: 'namespace' as const, namespace: `n${String(i)}`, pods: 125, isolatedIn: 60, isolatedOut: 20, internal: 1, diagonal: 'inside' as const }));
     const edges = nodes.flatMap((a, i) => nodes.filter((_, j) => j !== i && (i + j) % 3 === 0).map((b) => ({ kind: 'allow' as const, from: a.id, to: b.id, side: 'ingress' as const, ports: ['8080/TCP'], policies: ['p'], rules: 2 })));
     const big = overview({
       summary: { pods: 5000, isolatedIn: 2400, isolatedOut: 800, open: 2600, hostNetwork: 0, policies: 1000, defaultDeny: 100, idle: 0 },
@@ -451,6 +458,7 @@ describe('observed traffic', () => {
     source: 'hubble',
     state: 'read',
     window: 300,
+    live: false,
     read: 3,
     narrowed: false,
     truncated: false,
@@ -485,6 +493,50 @@ describe('observed traffic', () => {
     fireEvent.click(document.querySelector('[data-flows]') as Element);
     await waitFor(() => expect(document.querySelector('[data-seen]')).toBeNull());
     expect(document.querySelector('[data-cell="ns:ops>ns:shop"]')?.getAttribute('data-state')).toBe('allowed');
+  });
+
+  it('marks a read the deadline cut, in orange with the reason on hover, and an ordinary one not', async () => {
+    stub({ [BASE]: overview(), [`${BASE}flows`]: flows({ partial: true }) });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const badge = document.querySelector('[data-flows="read"]');
+    expect(badge?.hasAttribute('data-flows-partial')).toBe(true);
+    expect(badge?.getAttribute('title')).toContain('partial');
+    expect(badge?.querySelector('span')?.className).toContain('text-warn');
+    expect(description(badge)).toContain('partial: a node did not answer in time');
+    // The description, and out of the reading order: not read again after the button.
+    expect(document.getElementById(badge?.getAttribute('aria-describedby') ?? '')?.hidden).toBe(true);
+    cleanup();
+    stub({ [BASE]: overview(), [`${BASE}flows`]: flows() });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const whole = document.querySelector('[data-flows="read"]');
+    expect(whole?.hasAttribute('data-flows-partial')).toBe(false);
+    expect(whole?.getAttribute('title')).not.toContain('partial');
+    expect(whole?.querySelector('span')?.className).toContain('text-muted');
+    expect(whole?.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('names the nodes Relay could not read, and those a period covers only in part, on hover and to a screen reader', async () => {
+    stub({
+      [BASE]: overview(),
+      [`${BASE}flows`]: flows({ partial: true, unavailable: ['node-a', 'node-b', 'node-c'], short: [{ node: 'node-d', from: '2026-03-11T09:57:00Z' }] }),
+    });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
+    const badge = document.querySelector('[data-flows="read"]');
+    const covered = `covered from ${formatClock('2026-03-11T09:57:00Z', { seconds: false })} on node-d`;
+    for (const said of [badge?.getAttribute('title'), description(badge)]) {
+      expect(said).toContain('partial: 3 nodes unavailable (node-a, node-b, node-c)');
+      expect(said).toContain(covered);
+      expect(said).not.toContain('in time');
+    }
+    expect(badge?.hasAttribute('data-flows-short')).toBe(true);
+    expect(badge?.querySelector('span')?.className).toContain('text-warn');
+    // The description is not drawn, and is not in the badge's name either,
+    // which would have it read twice: it sits beside the badge.
+    expect(badge?.querySelector('.sr-only')).toBeNull();
+    expect(badge?.textContent).not.toContain('unavailable');
   });
 
   it('draws a bounded table of 10 000 flow rows', async () => {

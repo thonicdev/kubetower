@@ -176,6 +176,10 @@ func (h *fakeHost) UsageWindow(*http.Request, string, string) (extension.Window,
 func (h *fakeHost) DNSWindow(*http.Request, string, extension.DNSSpan) (extension.DNS, error) {
 	return extension.DNS{}, nil
 }
+
+func (h *fakeHost) VolumeFill(*http.Request, string, []extension.ClaimRef) (extension.VolumeFill, error) {
+	return extension.VolumeFill{State: extension.WindowNoPrometheus}, nil
+}
 func (h *fakeHost) ForwardAsConsole(*http.Request, string, string, string, int) (extension.Tunnel, error) {
 	h.t.Error("Host.ForwardAsConsole was called")
 	return extension.Tunnel{}, errors.New("not used")
@@ -561,4 +565,8 @@ func problemOf(t *testing.T, rec *httptest.ResponseRecorder, status int, code st
 		t.Errorf("code %q, want %q (%s)", p.Code, code, p.Message)
 	}
 	return p
+}
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
 }

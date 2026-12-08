@@ -85,6 +85,9 @@ const (
 	stateForbidden   = "forbidden"
 	stateUnreadable  = "unreadable"
 	stateUnreachable = "unreachable"
+	// stateAbsent is a thing asked for that is not there: a debug session's pod,
+	// or its target container.
+	stateAbsent = "absent"
 
 	// codeVerbDenied is this console refusing, rather than the cluster: the
 	// read-only fence, or a profile with no local shell.
@@ -98,6 +101,26 @@ const (
 	// codeUnclassified is anything that went wrong opening a session where this
 	// package knows the sentence and not the category.
 	codeUnclassified = "unclassified"
+	// codeNoSuchObject goes with stateAbsent.
+	codeNoSuchObject = "no_such_object"
+	// codeContainerNotStarted is a debug container that will not start on its
+	// own: an image that cannot be pulled, or a container that ended.
+	codeContainerNotStarted = "container_not_started"
+	// codeTimeout is a debug container still not running at the wait's bound.
+	codeTimeout = "timeout"
+	// codeClusterDisconnected ends a stream whose cluster the operator
+	// disconnected from the rail.
+	codeClusterDisconnected = "cluster_disconnected"
+	// codeNoShell is a pod shell whose program the container runtime could not
+	// find in the image (notInImage): a distroless or scratch image, where the
+	// remedy is a container that has one (a debug container), not a retry.
+	codeNoShell = "no_shell"
+	// codePodSecurity is a debug container the API server refused because the
+	// namespace's Pod Security level forbids it, which no RBAC grant changes.
+	codePodSecurity = "pod_security"
+	// codeAdmissionDenied is a debug container an admission webhook refused: a
+	// policy engine's decision, in the namespace or cluster, not RBAC.
+	codeAdmissionDenied = "admission_denied"
 )
 
 // serverFrame is what the framed wire sends: one type for every frame kind, so
@@ -151,10 +174,18 @@ type stream struct {
 	// idle bound (watch.go). Pongs are not in it: the browser answers them on its
 	// own.
 	heard atomic.Uint64
+
+	// over is set once the remote command of an exec has ended on its own, as
+	// against the stream being closed under it (exec.go).
+	over atomic.Bool
 }
 
 // inputs is how many frames from the person pump has taken so far.
 func (s *stream) inputs() uint64 { return s.heard.Load() }
+
+// commandEnded is whether the exec on this stream ended on its own: a debug
+// session's shell that did is not stopped again.
+func (s *stream) commandEnded() bool { return s.over.Load() }
 
 // maxFrame is the largest message a terminal socket accepts from a browser.
 //

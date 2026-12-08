@@ -93,8 +93,8 @@ export type IconName =
   // as text (U+22EF), drawn as a shape on a row because a row's text is what
   // the operator reads, selects and copies, and the glyph is not part of it.
   | 'more'
-  // The menu's Extra heading and every extra under it. One shape for
-  // all of them, because the extension contract carries no icon of its own.
+  // The menu's Extra heading, and an extra that names no icon of its own
+  // (`Extension.icon`) or one the sheet does not define.
   | 'extra'
   // Log out, in the account menu and at the rail's foot.
   | 'logout'
@@ -113,7 +113,16 @@ export type IconName =
   // About an extra: a circled i.
   | 'info'
   // What's new: a release's Added and Fixed entries (#107).
-  | 'plus' | 'check';
+  | 'plus' | 'check'
+  // A debug container (#147): the drawer's Debug control, its Start, a debug
+  // tab's mark and an ephemeral container's badge. A bug, which is what a
+  // debugger is drawn as everywhere else, so it is recognized, not learned.
+  | 'debug'
+  // The kinds column's fold button (#252): a side panel, open with its pane
+  // filled and a chevron that folds it, folded with an empty pane and one that
+  // opens it.
+  | 'panel-open'
+  | 'panel-closed';
 
 /**
  * The sheet itself. Mounted **once**, by the Shell, above everything that draws
@@ -311,6 +320,19 @@ export function IconSprite(): ReactNode {
           there is one shape and the turn is what an eye follows. */}
       <symbol id="i-chevron" viewBox="0 0 24 24">
         <polyline points="9,5 16,12 9,19"/>
+      </symbol>
+
+      <symbol id="i-panel-open" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+        <path d="M3 6.5a2.5 2.5 0 0 1 2.5-2.5H9v16H5.5A2.5 2.5 0 0 1 3 17.5z" fill="currentColor" stroke="none" opacity="0.45"/>
+        <line x1="9" y1="4" x2="9" y2="20"/>
+        <polyline points="16,9 13,12 16,15"/>
+      </symbol>
+
+      <symbol id="i-panel-closed" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+        <line x1="9" y1="4" x2="9" y2="20"/>
+        <polyline points="13,9 16,12 13,15"/>
       </symbol>
 
       <symbol id="i-back" viewBox="0 0 24 24">
@@ -657,6 +679,18 @@ export function IconSprite(): ReactNode {
       <symbol id="i-check" viewBox="0 0 24 24">
         <polyline points="5,12.5 10,17.5 19,7"/>
       </symbol>
+
+      <symbol id="i-debug" viewBox="0 0 24 24">
+        <path d="M8 6.5a4 4 0 0 1 8 0"/>
+        <rect x="7" y="7" width="10" height="12" rx="5"/>
+        <line x1="12" y1="11" x2="12" y2="19"/>
+        <line x1="3" y1="13" x2="7" y2="13"/>
+        <line x1="17" y1="13" x2="21" y2="13"/>
+        <line x1="4" y1="7" x2="7" y2="9"/>
+        <line x1="20" y1="7" x2="17" y2="9"/>
+        <line x1="4" y1="19" x2="7" y2="17"/>
+        <line x1="20" y1="19" x2="17" y2="17"/>
+      </symbol>
       </defs>
     </svg>
   );
@@ -673,14 +707,104 @@ export function IconSprite(): ReactNode {
  * differently without losing the stroke rules - and cannot accidentally drop
  * them by passing a class of their own.
  */
+/** The names the sheet defines, as its `<symbol>`s do (`Icon.test.tsx` holds
+ *  the two together). */
+const DEFINED: ReadonlySet<string> = new Set([
+  'terminal',
+  'settings',
+  'logs',
+  'close',
+  'forward',
+  'stop',
+  'copy',
+  'external',
+  'claude',
+  'resource',
+  'volume',
+  'secret',
+  'config',
+  'node',
+  'refresh',
+  'edit',
+  'trash',
+  'evict',
+  'cordon',
+  'uncordon',
+  'drain',
+  'pause',
+  'play',
+  'trigger',
+  'scale',
+  'cpu',
+  'memory',
+  'network',
+  'disk',
+  'chevron',
+  'back',
+  'pod',
+  'deployment',
+  'replicaset',
+  'statefulset',
+  'daemonset',
+  'job',
+  'cronjob',
+  'service',
+  'ingress',
+  'endpoint',
+  'class',
+  'policy',
+  'access',
+  'quota',
+  'lease',
+  'webhook',
+  'account',
+  'role',
+  'binding',
+  'namespace',
+  'event',
+  'workloads',
+  'cluster',
+  'overview',
+  'search',
+  'filter',
+  'more',
+  'extra',
+  'logout',
+  'lock',
+  'star',
+  'starred',
+  'warning',
+  'certificate',
+  'delivery',
+  'database',
+  'globe',
+  'pulse',
+  'coffee',
+  'sliders',
+  'clock',
+  'topology',
+  'hourglass',
+  'layers',
+  'shield',
+  'info',
+  'plus',
+  'check',
+  'debug',
+  'panel-open',
+  'panel-closed',
+])
+
 export function Icon({ name, className = '' }: { name: IconName; className?: string }): ReactNode {
+  // A name the sheet lacks (a plain-JS extension, a cast past IconName) draws
+  // the generic extra glyph rather than an empty box.
+  const drawn = DEFINED.has(name) ? name : 'extra';
   return (
     <svg
       className={`size-[var(--icon)] shrink-0 fill-none stroke-current align-[-2px] [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2] ${className}`} // style-allow: a 2px baseline nudge, no step on the scale
       aria-hidden="true"
       focusable="false"
     >
-      <use href={`#i-${name}`} />
+      <use href={`#i-${drawn}`} />
     </svg>
   );
 }

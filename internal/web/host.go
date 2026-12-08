@@ -95,8 +95,13 @@ func (h host) client(_ *http.Request, name string) (*cluster.Client, error) {
 // console's own pod shell, `internal/terminal/exec.go`) or a tunnel to one of
 // its ports (the console's own forwards are refused there too,
 // internal/forward's refuseOnReadOnlyClusters). A cluster named in
-// KT_READONLY_CLUSTERS refuses both through every door, before anything is
-// counted, reviewed or sent.
+// KT_READONLY_CLUSTERS refuses both through every door an extension has,
+// before anything is counted, reviewed or sent.
+//
+// One tunnel is allowed there, and it does not pass here: the Prometheus
+// panel's (internal/metrics, its probe and its chart session). Those tunnels
+// only read metrics from the monitoring backend the console found, so nothing
+// sent through them can change the cluster.
 //
 // The refusal is recorded, and is the only record: the act attrs names, with
 // the decision access.ReadOnly and the outcome refused, carrying the note ctx
@@ -326,7 +331,7 @@ func (h host) list(r *http.Request, name string, q extension.ListQuery) (extensi
 // listedNowhere is the refusal for a person who may list a kind across every
 // namespace in none: the narrowed read drew no row, and the review of every
 // namespace said no. Drawn as an empty list that would read as the cluster
-// holding nothing (R5 §5), so it is answered as a refusal, as the console's
+// holding nothing, so it is answered as a refusal, as the console's
 // own lists do. Nil where the namespaces cannot be established, or the person
 // may list the kind somewhere: the narrowed, possibly empty page then stands.
 func (h host) listedNowhere(ctx context.Context, name string, client *cluster.Client, seen access.Visible) error {
@@ -551,10 +556,24 @@ func (h host) Forward(ctx context.Context, name, namespace, service string, port
 	if h.s == nil || h.s.tunnels == nil {
 		return extension.Tunnel{}, errors.New("this build has no port forwarder, so nothing inside a cluster can be reached")
 	}
+	resolved := name
 	if h.s.clusters != nil {
-		if _, ok := h.s.clusters.Resolve(name); !ok {
+		var ok bool
+		if resolved, ok = h.s.clusters.Resolve(name); !ok {
 			return extension.Tunnel{}, fmt.Errorf("%w: %q is not a context in the kubeconfig", extension.ErrUnknownCluster, name)
 		}
+	}
+	// A cluster in KT_READONLY_CLUSTERS opens no tunnel through this door
+	// either, as ForwardPod's: before it is counted, reviewed or dug. It is
+	// recorded as every tunnel is, a pod's portforward. No pod is chosen yet,
+	// so the pod's name stays empty rather than naming a pod that does not
+	// exist, and the Service the pod would be chosen from is the note's
+	// target.
+	noted := access.WithNote(ctx, access.Note{Extension: h.ext, Target: service})
+	attrs := access.Attributes{Verb: "create", Version: "v1", Resource: "pods", Subresource: "portforward",
+		Namespace: namespace}
+	if err := h.refuseReadOnly(noted, resolved, audit.PortForward, attrs, "opening a tunnel to a Service"); err != nil {
+		return extension.Tunnel{}, err
 	}
 	tunnel, err := h.s.tunnels.Open(ctx, name, namespace, service, port)
 	if err != nil {

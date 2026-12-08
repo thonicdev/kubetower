@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   previewClear,
   runClear,
+  useCapabilities,
   useSettingsNotKept,
   type ActOutcome,
   type ConfirmationPlan,
@@ -12,6 +13,8 @@ import { PlanDialog } from '../../components/PlanDialog';
 import { btnDanger, btnPrimary } from '../../components/buttons';
 import { focusRing, focusRingTight } from '../../focus';
 import { MonitoringTile } from './MonitoringTile';
+import { McpTile } from './McpTile';
+import { KubeconfigContexts } from './KubeconfigContexts';
 import { saveNodeShell, saveSettings, settingsKey, type Settings, type SettingsWrite } from './data';
 import { formatDay } from '../../components/instant';
 
@@ -38,6 +41,10 @@ import { formatDay } from '../../components/instant';
  */
 export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
   const notKept = useSettingsNotKept();
+  // The kubeconfig's contexts, where the console runs on the person's own
+  // files: its route is the local profile's, as the rail's connection menu.
+  const mode = useCapabilities().data?.mode;
+  const contexts = mode !== undefined && mode !== 'shared' ? <KubeconfigContexts /> : null;
   const keeps = notKept === null;
   // **No archive at all where the state directory does not survive a restart**,
   // as the deployment says - not the "this build has no archive" notice, which
@@ -50,6 +57,7 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
   if (settings.info.statePersistent === false) {
     return (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        {contexts}
         <NothingKept />
         {keeps ? <NodeShellForm settings={settings} /> : null}
         <MonitoringTile />
@@ -90,10 +98,12 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
   }
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      {contexts}
       <ArchiveForm settings={settings} />
       <ArchiveFacts settings={settings} canEmpty />
       <NodeShellForm settings={settings} />
       <MonitoringTile />
+      {mode === 'shared' ? null : <McpTile />}
     </div>
   );
 }

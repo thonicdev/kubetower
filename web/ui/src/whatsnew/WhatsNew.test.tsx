@@ -34,11 +34,16 @@ afterEach(() => {
 
 interface Console {
   sent: { method: string; path: string; body: unknown }[];
+  /** Every write's answer, so a test can wait for all of them to have arrived. */
+  answers: Promise<Response>[];
 }
 
 /** A signed-in console on `release`, the desktop (`seen` kept by the server) or a server one. */
-function console(release: string | undefined, where: { desktop: boolean; seen?: string; refuse?: boolean }): Console {
-  const out: Console = { sent: [] };
+function console(
+  release: string | undefined,
+  where: { desktop: boolean; seen?: string; refuse?: boolean; unread?: boolean; refuseAfterMs?: number },
+): Console {
+  const out: Console = { sent: [], answers: [] };
   let seen = where.seen;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url).split('?')[0] ?? '';
@@ -49,7 +54,16 @@ function console(release: string | undefined, where: { desktop: boolean; seen?: 
       out.sent.push({ method: init?.method ?? '', path, body });
       if (path === '/api/preferences/seen-version') {
         if (where.refuse === true) {
-          return json(500, { status: 500, title: 'Internal Server Error', code: 'not_saved', detail: 'state directory not writable' });
+          const refused = new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(new Response(JSON.stringify({ status: 500, title: 'Internal Server Error', code: 'not_saved', detail: 'state directory not writable' }), {
+                status: 500,
+                headers: { 'Content-Type': 'application/json' },
+              }));
+            }, where.refuseAfterMs ?? 0);
+          });
+          out.answers.push(refused);
+          return refused;
         }
         seen = (body as { version: string }).version;
       }
@@ -80,6 +94,7 @@ function console(release: string | undefined, where: { desktop: boolean; seen?: 
           ...(release === undefined ? {} : { release }),
         });
       case '/api/preferences':
+        if (where.unread === true) return json(500, { status: 500, title: 'Internal Server Error', code: 'unreadable', detail: 'state directory not readable' });
         return json(200, {
           rail: { barCount: 9, activeBar: 1, bars: [[]] },
           columns: { density: 'comfortable', kinds: {} },
@@ -215,6 +230,24 @@ describe("What's new", () => {
     expect(router.state.location.pathname).toBe('/c/prod');
   });
 
+  it.each([
+    ['0.2.0', ['0.6.0', '0.5.0', '0.4.0', '0.3.0'], 3],
+    ['0.4.0', ['0.6.0', '0.5.0'], 5],
+  ])('after an upgrade from %s, lists %j with %i highlights each (#446)', async (seen, versions, each) => {
+    const five = (version: string): Release => ({
+      version,
+      highlights: ['a', 'b', 'c', 'd', 'e'].map((title) => ({ title: `${version} ${title}`, kind: 'added' as const })),
+    });
+    replaceReleases(['0.6.0', '0.5.0', '0.4.0', '0.3.0', '0.2.0'].map(five));
+    localStorage.setItem('kubetower.seenVersion', seen);
+    console('0.6.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    const releases = [...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')];
+    expect(releases.map((one) => one.dataset['whatsNewRelease'])).toEqual(versions);
+    expect(releases.map((one) => one.querySelectorAll('[data-highlight]').length)).toEqual(versions.map(() => each));
+  });
+
   it("lists What's new under New and Fixed, a new extra first, with the changelog", async () => {
     localStorage.setItem('kubetower.seenVersion', '0.1.2');
     console('0.3.0', { desktop: false });
@@ -337,7 +370,9 @@ describe("What's new", () => {
     open.focus();
     fireEvent.click(open);
     const box = await shown('news');
-    expect([...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => one.dataset['highlight'])).toEqual(['added', 'added', 'fixed']);
+    // Every release with highlights, newest first (#446).
+    expect([...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')].map((one) => one.dataset['whatsNewRelease'])).toEqual(['0.3.0', '0.2.0']);
+    expect([...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => one.dataset['highlight'])).toEqual(['added', 'added', 'fixed', 'added']);
     await waitFor(() => {
       expect(dialog()?.contains(document.activeElement)).toBe(true);
     });
@@ -370,6 +405,85 @@ describe("What's new", () => {
     });
     // Inside a status region that was there before it, so it is announced.
     expect(box.querySelector('[data-whats-new-failed]')?.closest('[role="status"]')).not.toBeNull();
+  });
+
+  it('comes back saying so when the desktop could not keep it, its preferences never read, opened from Infos (#183)', async () => {
+    const c = console('0.3.0', { desktop: true, refuse: true, unread: true });
+    mountApp('/settings/infos');
+    fireEvent.click(await openButton());
+    await shown('news');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+    });
+    const box = await shown('news');
+    await waitFor(() => {
+      expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
+    });
+  });
+
+  /** Mounted, closed once, and back over "Not saved". */
+  async function notSaved(): Promise<{ c: ReturnType<typeof console>; first: ReturnType<typeof mountApp> }> {
+    // Refused late: a dialog brought back by a refused write comes back well
+    // after any fixed pause would have looked.
+    const c = console('0.3.0', { desktop: true, seen: '0.2.0', refuse: true, refuseAfterMs: 150 });
+    const first = mountApp('/');
+    await shown('news');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const box = await shown('news');
+    await waitFor(() => {
+      expect(box.querySelector('[data-whats-new-failed]')?.textContent).toBe('Not saved');
+    });
+    return { c, first };
+  }
+
+  /** Gone, and still gone once every write sent has been answered and handled. */
+  async function staysGone(c: Console): Promise<void> {
+    await waitFor(() => {
+      expect(content()).toBeNull();
+    });
+    await act(async () => {
+      await Promise.allSettled(c.answers);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(content()).toBeNull();
+  }
+
+  it('closes for this session when closed again over Not saved, with no second write', async () => {
+    const { c } = await notSaved();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await staysGone(c);
+    expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
+  it('closes for this session when Escape closes it again over Not saved', async () => {
+    const { c } = await notSaved();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await staysGone(c);
+    expect(c.sent.filter((one) => one.path === '/api/preferences/seen-version')).toHaveLength(1);
+  });
+
+  it('stays closed when the console is mounted again in the same session', async () => {
+    const { c, first } = await notSaved();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await staysGone(c);
+    first.view.unmount();
+    mountApp('/');
+    await settled();
+    expect(content()).toBeNull();
+  });
+
+  it('closes when another tab of this browser keeps the release (#183)', async () => {
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    await shown('welcome');
+    localStorage.setItem('kubetower.seenVersion', '0.3.0');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'kubetower.seenVersion', newValue: '0.3.0' }));
+    });
+    await waitFor(() => {
+      expect(content()).toBeNull();
+    });
   });
 });
 

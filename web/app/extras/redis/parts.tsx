@@ -79,7 +79,7 @@ export function ExternalTile({ door, to }: { door: External; to?: string }): Rea
  * A route's problem, drawn as the kind it is: **refused** (a right or a
  * credential said no - nothing to retry until somebody changes something),
  * **could not read** (a failure, worth another try) or **not here** (an
- * absence). R5 §5: the three send the reader to three different people.
+ * absence). The three send the reader to three different people.
  */
 export function ProblemNotice({ error, onRetry, compact = false }: { error: unknown; onRetry?: () => void; compact?: boolean }): ReactNode {
   if (!(error instanceof RedisProblem)) return <Failure error={error} onRetry={onRetry} />;

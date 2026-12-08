@@ -59,7 +59,14 @@ const MARK: Record<CollectorCheck['state'], { mark: string; tone: string; said: 
   denied: { mark: '✕', tone: 'text-bad', said: 'refused' },
   refused: { mark: '✕', tone: 'text-bad', said: 'refused' },
   failed: { mark: '✕', tone: 'text-bad', said: 'failed' },
+  // Not a failure: the marking holds, and nothing in Settings lifts it.
+  read_only: { mark: '⊘', tone: 'text-warn', said: 'read-only cluster' },
 };
+
+/** Whether a check was stopped by the cluster's read-only marking. */
+function readOnlyCheck(state: CollectorState): boolean {
+  return state.checks?.some((one) => one.state === 'read_only') === true;
+}
 
 const STEP: Record<CollectorCheck['step'], string> = {
   collector: 'Collector',
@@ -74,31 +81,49 @@ const SOURCE: Record<NonNullable<CollectorCheck['source']>, string> = {
   default: 'default',
 };
 
+/** A check's short value: what was looked for when the route names it, and
+ *  the outcome in a word or two unless it is plain ok. */
+export function checkValue(one: CollectorCheck): string {
+  const said = (MARK[one.state] ?? MARK.failed).said;
+  if (one.value === undefined || one.value === '') return said;
+  return one.state === 'ok' ? one.value : `${one.value} · ${said}`;
+}
+
 /**
- * Each step of finding and reading the collector, one line each
- *: found or not, its Secret found, refused (with the right
- * that is missing) or not needed, the collector reached, its token accepted.
- * Where a value came from - the environment, this cluster's setting or the
- * default - is said beside it.
+ * Each step of finding and reading the collector, one line each: a mark, the
+ * step, and a short value - the Service or Secret looked for, or the outcome
+ * in a word. The route's sentence is the row's tooltip, and read out to a
+ * screen reader. Where a value came from - the environment, this cluster's
+ * setting or the default - is said beside it.
  */
-export function CollectorChecks({ state }: { state: CollectorState }): ReactNode {
+export function CollectorChecks({ state, cluster }: { state: CollectorState; cluster?: string }): ReactNode {
   const checks = state.checks ?? [];
   if (checks.length === 0) return null;
   return (
     <ul className="flex flex-col gap-1 text-xs" data-collector-checks="">
       {checks.map((one, i) => {
         const mark = MARK[one.state] ?? MARK.failed;
+        const said = sentence(one.detail);
         return (
-          <li key={`${one.step}-${i}`} className="flex items-baseline gap-2" data-check={one.step} data-check-state={one.state}>
-            <span aria-hidden="true" className={`w-3 shrink-0 text-center ${mark.tone}`}>
+          <li
+            key={`${one.step}-${i}`}
+            className="flex items-baseline gap-2"
+            data-check={one.step}
+            data-check-state={one.state}
+            title={said === '' ? undefined : said}
+          >
+            <span
+              aria-hidden="true"
+              className={`w-3 shrink-0 text-center ${mark.tone}`}
+              data-check-mark=""
+              title={one.state === 'read_only' ? `Read-only cluster${cluster === undefined ? '' : `: ${cluster}`}` : undefined}
+            >
               {mark.mark}
             </span>
-            <span className="w-24 shrink-0 text-muted">
-              {STEP[one.step] ?? one.step}
-              <span className="sr-only">: {mark.said}</span>
-            </span>
+            <span className="w-24 shrink-0 text-muted">{STEP[one.step] ?? one.step}</span>
             <span className="min-w-0 flex-1 break-words">
-              {sentence(one.detail)}
+              <span data-check-value="">{checkValue(one)}</span>
+              {said === '' ? null : <span className="sr-only">: {said}</span>}
               {one.source === undefined ? null : (
                 <span className="ml-1 text-muted" data-check-source={one.source}>
                   ({SOURCE[one.source] ?? one.source})
@@ -111,6 +136,10 @@ export function CollectorChecks({ state }: { state: CollectorState }): ReactNode
     </ul>
   );
 }
+
+/** Where the collector is set, for the tooltip of the Settings link. */
+export const SETTINGS_TITLE =
+  "Where the collector and its token are: set there, with no restart. The deployment's KT_KUBECRON_COLLECTOR and KT_KUBECRON_TOKEN_SECRET, where set, win over it.";
 
 /**
  * What a collector that is not read needs from the person, under the sentence
@@ -132,46 +161,94 @@ export function CollectorHelp({ cluster, state }: { cluster: string; state: Coll
   if (state.state === 'ok') return null;
   return (
     <section data-collector-help={state.state} className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 p-4 text-sm">
-      <CollectorChecks state={state} />
-      <p className="text-xs text-muted">
-        Set where the collector and its token are in <SettingsLink cluster={cluster} />, with no restart. The
-        deployment&apos;s <code>KT_KUBECRON_COLLECTOR</code> and <code>KT_KUBECRON_TOKEN_SECRET</code>, where set, win
-        over it.
-      </p>
+      <CollectorChecks state={state} cluster={cluster} />
+      {/* A read-only cluster is not something Settings can change. */}
+      {readOnlyCheck(state) ? null : (
+        <p className="text-xs text-muted" data-collector-where="" title={SETTINGS_TITLE}>
+          <SettingsLink cluster={cluster} />
+          <span className="sr-only">: {SETTINGS_TITLE}</span>
+        </p>
+      )}
     </section>
   );
 }
 
-/** Why a collector is not read, in the route's words: one that is here, or
- *  KubeTower's own settings for it. Nothing for `ok` and `absent`, which the
- *  history line and the install panel say. `after` follows the sentence. */
-export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
-  const tail = after === undefined ? null : <>. {after}</>;
-  if (state.state === 'unusable') {
-    return (
-      <span className="text-warn">
-        The KubeCron collector could not be read: {state.detail}
-        {tail}
-      </span>
-    );
-  }
-  if (state.state === 'misconfigured') {
-    return (
-      <span className="text-warn">
-        KubeTower&apos;s KubeCron configuration is invalid: {state.detail}
-        {tail}
-      </span>
-    );
-  }
-  return null;
+/** A short label on screen, the route's sentence as its tooltip and read out
+ *  to a screen reader. */
+function Short({ label, why, tone, data }: { label: string; why: string; tone: string; data: Record<string, string> }): ReactNode {
+  return (
+    <span className={tone} title={why === '' ? undefined : why} {...data}>
+      {label}
+      {why === '' ? null : <span className="sr-only">: {why}</span>}
+    </span>
+  );
 }
 
-/** How the collector was reached, when the route says. */
+/**
+ * Why a collector is not read, as a short label: invalid settings, read-only,
+ * several (naming each labelled Service) or not read.
+ *
+ * One function for the KubeCron page's line and the Settings tile's headline:
+ * each once had its own chain, and the tile's lacked `several`, so the same
+ * cluster read "several · a/…, b/…" on one screen and "not read" on the other.
+ */
+export function notReadLabel(state: CollectorState): string {
+  if (state.state === 'misconfigured') return 'Collector: invalid settings';
+  if (readOnlyCheck(state)) return 'Collector: read-only cluster';
+  if (state.candidates !== undefined && state.candidates.length > 0) {
+    return `Collector: several · ${state.candidates.join(', ')}`;
+  }
+  return 'Collector: not read';
+}
+
+/** Why a collector is not read, as a short label (`notReadLabel`). The route's
+ *  words, and `after`, are its tooltip. Nothing for `ok` and `absent`, which
+ *  the history line and the install panel say. */
+export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
+  if (state.state !== 'unusable' && state.state !== 'misconfigured') return null;
+  const lead = state.state === 'misconfigured' ? "KubeTower's KubeCron configuration is invalid" : 'The KubeCron collector could not be read';
+  const why = [`${lead}: ${state.detail ?? ''}`, after].filter(Boolean).join('. ');
+  const label = notReadLabel(state);
+  const data: Record<string, string> = { 'data-collector-line': state.state };
+  if (readOnlyCheck(state)) data['data-collector-read-only'] = '';
+  return <Short label={label} why={why} tone="text-warn" data={data} />;
+}
+
+/** A value the route sent, or undefined where it sent none or an empty one. */
+export function given(value: string | undefined): string | undefined {
+  return value === undefined || value === '' ? undefined : value;
+}
+
+/**
+ * How the collector was reached, in short tokens: how it was found, the
+ * Service, and the token. Empty where the route said none of them.
+ *
+ * **An empty string is no value**, at every token: a `where` of `""` falls back
+ * to the collector check's value (`??` alone keeps the `""`), and a Secret
+ * whose value is `""` is no token rather than "token " with nothing after it.
+ */
+export function sourceTokens(state: CollectorState): string {
+  const step = (name: CollectorCheck['step']) => state.checks?.find((one) => one.step === name);
+  const where = given(state.where) ?? given(step('collector')?.value);
+  const secret = step('secret');
+  const value = given(secret?.value);
+  const token = secret?.state === 'skipped' ? 'no token' : value === undefined ? undefined : `token ${value}`;
+  const via = state.via === 'label' ? 'by label' : state.via === 'configuration' ? 'configured' : undefined;
+  return [via, where, token].filter((t): t is string => t !== undefined).join(' · ');
+}
+
+/** How the collector was reached, when the route says: short tokens on screen,
+ *  the route's sentence as their tooltip. Nothing where there is no token to
+ *  draw: a placeholder word on its own says nothing. */
 export function CollectorSource({ state, className }: { state: CollectorState; className?: string }): ReactNode {
   if (state.source === undefined || state.state === 'absent') return null;
+  const tokens = sourceTokens(state);
+  if (tokens === '') return null;
+  const why = sentence(state.source);
   return (
-    <p data-collector-source={state.via} className={className ?? 'text-xs text-muted'}>
-      {sentence(state.source)}
+    <p data-collector-source={state.via ?? ''} className={className ?? 'text-xs text-muted'} title={why}>
+      {tokens}
+      <span className="sr-only">: {why}</span>
     </p>
   );
 }

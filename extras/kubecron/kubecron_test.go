@@ -565,6 +565,14 @@ func TestTheStatusRouteSaysReachedAndRefused(t *testing.T) {
 			t.Errorf("%+v", out.Collector)
 		}
 	})
+	t.Run("on a read-only cluster", func(t *testing.T) {
+		h, _ := hostWithCollector(t)
+		h.forwardErr = extension.ErrReadOnly
+		out := read(t, h)
+		if c := checkOf(out.Collector.Checks, stepReach); out.Collector.State != "unusable" || c.State != checkReadOnly || !strings.Contains(c.Detail, "read-only") {
+			t.Errorf("%+v", out.Collector)
+		}
+	})
 }
 
 // A configuration that cannot be used is its own state, never "a collector is

@@ -165,8 +165,8 @@ var notAPersonsRead = map[string]string{
 	// the process-wide hold. A person is shown a figure beside a row their own
 	// list returned, or on the page of an object their own `get` allowed - the
 	// review is on the way out.
-	"internal/metrics/metrics.go Metrics.findPrometheus": "the console finding its own monitoring backend",
-	"internal/metrics/metrics.go restRaw":                "the console's monitoring backend, into a hold reviewed on the way out",
+	"internal/metrics/metrics.go listCandidates": "the console finding its own monitoring backend (findPrometheus, and the integration tests' VictoriaMetricsAlone)",
+	"internal/metrics/metrics.go restRaw":        "the console's monitoring backend, into a hold reviewed on the way out",
 	// The kubelet's stats, read per node into the usage hold behind the node
 	// and claim tables, and for an extension's Host.Usage - which is reviewed
 	// in internal/web before it reads.
@@ -184,6 +184,12 @@ var notAPersonsRead = map[string]string{
 	// and on the desktop only - the node shell is not registered under the
 	// server profile.
 	"internal/terminal/nodeshell.go Terminal.startNodeShell": "the node a node-shell write is built on, desktop only",
+	// The pod a debug container is added to, read to tell a missing pod and a
+	// target it does not declare from a cluster with no such subresource, and
+	// read again while the container starts. Part of that write, read only after
+	// the person was reviewed for it (`patch pods/ephemeralcontainers`) and for
+	// the shell (`create pods/exec`); it answers the session, never a page.
+	"internal/terminal/debug.go Terminal.startDebug": "the pod a debug-container write is built on, read only after the person is reviewed for the write",
 	// The desktop's port-forward manager asking whether the pod behind one of
 	// its own tunnels still exists, on a timer, to tear the tunnel down. It
 	// answers a yes or no to the console and shows a person nothing; the
@@ -193,7 +199,7 @@ var notAPersonsRead = map[string]string{
 	// out answers discovery and nothing else (access.DiscoveryOnly), and
 	// extras/boundary_test.go refuses k8s.io/client-go in an extra. What an
 	// extra reads goes through Host's doors: List, reviewed for the person, or
-	// ConfiguredSecret and ConfiguredService, read as the console (consoleReads).
+	// ConfiguredSecret and ConfiguredService, read as the console (consoleActs).
 }
 
 // TestEveryReadAsTheConsoleIsListed: AsConsole is the one way to read with the
@@ -216,10 +222,10 @@ func TestEveryReadAsTheConsoleIsListed(t *testing.T) {
 					if f := calleeOf(pkg.info, call); f != nil && f.FullName() == asConsole {
 						key := pkg.names[i] + " " + funcName(fn)
 						found[key] = true
-						if consoleReads[key] == "" {
+						if consoleActs[key] == "" {
 							t.Errorf("%s: %s reads as the console, which no list here names. A read made "+
 								"as the console is shown to nobody unreviewed only if what it fills is "+
-								"reviewed on the way out; say so in consoleReads", pkg.fset.Position(call.Pos()), key)
+								"reviewed on the way out; say so in consoleActs", pkg.fset.Position(call.Pos()), key)
 						}
 					}
 					return true
@@ -227,15 +233,17 @@ func TestEveryReadAsTheConsoleIsListed(t *testing.T) {
 			}
 		}
 	}
-	for key := range consoleReads {
+	for key := range consoleActs {
 		if !found[key] {
-			t.Errorf("consoleReads lists %q, which no longer calls AsConsole; remove it", key)
+			t.Errorf("consoleActs lists %q, which no longer calls AsConsole; remove it", key)
 		}
 	}
 }
 
-// consoleReads is every function that reads as the console, with its reason.
-var consoleReads = map[string]string{
+// consoleActs is every function that acts as the console, with its reason:
+// reads that fill what each person is then reviewed for, and the one stop
+// below.
+var consoleActs = map[string]string{
 	// The namespace dropdown's hold is shared by every person: filled as the
 	// console, and each person is reviewed for `list namespaces` before they
 	// are shown it (Server.mayListNamespaces).
@@ -278,12 +286,18 @@ var consoleReads = map[string]string{
 	// console's on the person's behalf; its value is never served, only sent
 	// to that backend.
 	"internal/web/hostconfigured.go host.asConsoleFor": "an extension's configured backend and its token, named by the configuration alone",
+	// The one write here, and it serves nobody anything: the stop of a debug
+	// container the console added for a person, made as the console only once
+	// their own stop was refused (the re-check ended their session after they
+	// lost pods/exec). It ends a shell, opens nothing and returns no output,
+	// and the record names the person it was for.
+	"internal/terminal/debug.go Terminal.stopDebug": "ending a debug container the console added, once its person's own stop is refused",
 }
 
 // TestEveryHousekeepingWriteIsListed: access.Housekeeping stamps a request
 // nobody was reviewed for, so the transport lets it go. Each use is named here
 // with the reason it cannot be anybody's write, and a new one fails until it is
-// - the same bargain as consoleReads, for the runtime half of the choke point.
+// - the same bargain as consoleActs, for the runtime half of the choke point.
 func TestEveryHousekeepingWriteIsListed(t *testing.T) {
 	found := map[string]bool{}
 	for _, pkg := range loadModule(t) {

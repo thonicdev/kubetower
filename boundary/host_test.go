@@ -132,6 +132,21 @@ func (h *recordingHost) DNSWindow(r *http.Request, cluster string, span extensio
 	return extension.DNS{State: extension.WindowNoPrometheus, Detail: "no Prometheus"}, nil
 }
 
+func (h *recordingHost) VolumeFill(r *http.Request, cluster string, claims []extension.ClaimRef) (extension.VolumeFill, error) {
+	h.note("VolumeFill")
+	out := extension.VolumeFill{State: extension.WindowRead, Engine: extension.EngineVictoriaMetrics, Complete: true}
+	for _, c := range claims {
+		out.Claims = append(out.Claims, extension.ClaimFill{ClaimRef: c, UsedBytes: 8 << 30, CapacityBytes: 10 << 30})
+	}
+	return out, nil
+}
+
+func (h *recordingHost) Tools(r *http.Request, cluster string, q extension.ToolQuery) (extension.ToolContainer, error) {
+	h.note("Tools")
+	return extension.ToolContainer{Image: q.Image, Target: q.Target, Planned: q.Plan, Stays: true,
+		User: 1000, Group: 1000, Budget: extension.ToolBudgets[q.Purpose]}, nil
+}
+
 func (h *recordingHost) Forward(ctx context.Context, cluster, namespace, service string, port int) (extension.Tunnel, error) {
 	h.note("Forward")
 	return extension.Tunnel{Addr: "127.0.0.1:0", Pod: "a-service-0", PodKnown: true,

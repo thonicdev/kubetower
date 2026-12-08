@@ -228,9 +228,10 @@ describe('the Helm list has the resource lists’ Columns menu', () => {
     await waitFor(() => {
       expect(headings()).not.toContain('Description');
     });
-    // Something is stored, so the `⋯` offers the way back.
-    fireEvent.click(screen.getByRole('button', { name: 'More table options' }));
+    // Something is stored, so the foot of Columns, still open, offers the way back.
     expect(screen.getByRole('button', { name: 'Reset columns' })).toBeTruthy();
+    // One layout for every cluster: no per-cluster switch.
+    expect(screen.queryByRole('button', { name: 'This cluster only' })).toBeNull();
   });
 
   it('keeps the arrangement in this browser where the console keeps none', async () => {

@@ -25,6 +25,12 @@
 // failed outcome write cannot refuse anything; the caller logs it and the act
 // stands.
 //
+// One act writes a single record, phase `once`: a request of `kubetower mcp`
+// (MCP), which can only read. It is written before the request is served and
+// refuses it when it cannot be, as an attempt does; there is no outcome
+// record, because a read changes nothing an outcome would have to answer for,
+// and the answer went to the person's own assistant, never anywhere else.
+//
 // A record never carries a manifest body, a Secret's value or an API server's
 // message: Record has no field a value could be put in.
 package audit
@@ -63,12 +69,19 @@ const (
 	// state that changes what every person of the cluster sees, reviewed as
 	// `use` on the extension. Change says what it changed.
 	Extension = "extension"
+	// MCP is one request of `kubetower mcp`, the person's own assistant
+	// reading through the console: one record (phase Once) naming the tool,
+	// the route's cluster and object, and whether it was let through. Never
+	// what it read.
+	MCP = "mcp"
 )
 
 // The two phases.
 const (
 	Attempt = "attempt"
 	Outcome = "outcome"
+	// Once is the single record of an act that only reads (Log.Once).
+	Once = "once"
 )
 
 // The outcomes.
@@ -117,6 +130,19 @@ type Record struct {
 	// console's own shells included: what a person types in a shell is theirs,
 	// and never recorded.
 	Command string `json:"command,omitempty"`
+	// Tool is the MCP tool a request of `kubetower mcp` was made for, in the
+	// tool's own name. Empty on every other act.
+	Tool string `json:"tool,omitempty"`
+	// Image, Target and Container are a debug container's, on the records of a
+	// debug session (the `patch pods/ephemeralcontainers` that adds it and the
+	// shell exec-ed into it): the image it runs, the container whose processes
+	// it joins (empty when none was named), and the name it was given, once it
+	// has one. Name is the pod's. Target alone is also the Service of a tunnel
+	// to a Service refused before any pod was chosen, whose Name is then empty.
+	// Empty on every other act.
+	Image     string `json:"image,omitempty"`
+	Target    string `json:"target,omitempty"`
+	Container string `json:"container,omitempty"`
 	// DryRun marks a request sent with `dryRun=All`. Recorded, because it is
 	// still a request made with the ServiceAccount's rights for a person, and
 	// without the flag `applied` would claim a change that did not happen.
@@ -270,6 +296,22 @@ func (l *Log) Begin(r Record) (*Pending, error) {
 	return &Pending{log: l, record: r}, nil
 }
 
+// Once writes the single record of an act that only reads (phase Once, its
+// Time and ID set here). An error means the read must not be made. On a nil
+// Log it writes nothing and never fails.
+func (l *Log) Once(r Record) error {
+	if l == nil {
+		return nil
+	}
+	id, err := l.id()
+	if err != nil {
+		return fmt.Errorf("no id for the audit record: %w", err)
+	}
+	r.ID = id
+	r.Phase = Once
+	return l.write(r)
+}
+
 // End writes the outcome record: the attempt's fields, the outcome, and a word
 // for why. An error is the record not written; the act stands and the caller
 // logs it.
@@ -354,12 +396,17 @@ const (
 	otherBound = 1024
 )
 
-// bound cuts every field to its bound.
+// bound cuts every field to its bound. Target, Container and Image are named
+// by whoever asked (a Service an extension tunnels to, a debug container's
+// target, name and image), so they are bounded too: Target and Container as
+// names, Image and Change as the rest.
 func (r *Record) bound() {
-	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb} {
+	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb,
+		&r.Target, &r.Container, &r.Tool} {
 		*field = cut(*field, nameBound)
 	}
-	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command} {
+	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command,
+		&r.Image, &r.Change} {
 		*field = cut(*field, otherBound)
 	}
 }

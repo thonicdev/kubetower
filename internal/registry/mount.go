@@ -185,6 +185,10 @@ func (unmountedHost) DNSWindow(*http.Request, string, extension.DNSSpan) (extens
 	return extension.DNS{}, errUnmounted
 }
 
+func (unmountedHost) VolumeFill(*http.Request, string, []extension.ClaimRef) (extension.VolumeFill, error) {
+	return extension.VolumeFill{}, errUnmounted
+}
+
 func (unmountedHost) Forward(context.Context, string, string, string, int) (extension.Tunnel, error) {
 	return extension.Tunnel{}, errUnmounted
 }
@@ -202,3 +206,7 @@ func (unmountedHost) RefreshApplication(*http.Request, string, string, string) e
 func (unmountedHost) Setting(*http.Request, string, string) string { return "" }
 
 func (unmountedHost) MayReadLogs(*http.Request, string, string) error { return errUnmounted }
+
+func (unmountedHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errUnmounted
+}

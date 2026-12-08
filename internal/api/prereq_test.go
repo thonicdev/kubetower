@@ -51,8 +51,7 @@ func newPrereqRig(t *testing.T) *prereqRig {
 	rig := &prereqRig{t: t, mux: http.NewServeMux(), backend: &countingPrereqs{},
 		now: time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)}
 	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}, Prereqs: rig.backend,
-		Now:         func() time.Time { return rig.now },
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(rig.mux)
+		Now: func() time.Time { return rig.now }}).Mount(rig.mux)
 	return rig
 }
 

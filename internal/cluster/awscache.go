@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -36,8 +38,10 @@ import (
 //     when the process environment does not already set them.
 //   - `~/.aws/sso/cache`, the SSO session token, which must stay shared for
 //     renewal and has **no environment variable**. The real directory is
-//     linked back into the new home; if the link cannot be made, nothing is
-//     redirected, rather than fixing the assume-role cache by breaking SSO.
+//     linked back into the new home. If the link cannot be made, a context
+//     whose profile signs in through SSO (ProfileUsesSSO) is not redirected,
+//     rather than fixing the assume-role cache by breaking SSO; any other
+//     context gets its home without the link, which it does not read.
 //
 // Not fixed: the SSO token cache uses the same unlocked writer, but it cannot
 // be separated without breaking renewal, and a token refresh is far rarer.
@@ -45,13 +49,41 @@ import (
 // The cost is one AssumeRole per context per token lifetime, where a shared
 // cache makes one per profile.
 
-// awsHomeDirName is the directory the per-context homes are created under,
-// inside os.TempDir().
+// awsHomeBase is the directory the per-context homes and the consoles' live
+// markers are created under: kubetower/aws in this account's cache directory
+// (PerUserCacheDir: ~/.cache, ~/Library/Caches, %LocalAppData%), the same on
+// every system, when no other account can change that directory or the
+// kubetower/ in it. Otherwise, a private directory of this account's
+// (PerUserDir): $XDG_RUNTIME_DIR/kubetower/aws when that is usable, otherwise
+// kubetower-aws-<uid> in os.TempDir. Either is read back before every use
+// (SecurePrivateDir): a base another account made, or could reach into, would
+// let it swap a home or read the role cache the AWS CLI keeps there.
 //
-// Temporary rather than the state directory: these are live STS credentials,
-// which should go away with the process, and a cache that starts empty cannot
-// start corrupt. A restart costs one AssumeRole per context in use.
-const awsHomeDirName = "kubetower-aws"
+// **Not the temporary directory where it can be helped**: temp cleaners
+// (macOS removes what sits untouched in $TMPDIR for 3 days, systemd-tmpfiles
+// ages /tmp after 10) would delete a running console's marker, so another
+// console's sweep would remove homes still in use, and would age a home a
+// long-lived client still holds. Nothing cleans the cache directory behind
+// the console's back; its own start-up sweep (SweepAWSHomes) removes a home a
+// week untouched.
+//
+// Not the state directory: a cache that starts empty cannot start corrupt,
+// and these are live STS credentials no other installation should inherit. A
+// restart costs one AssumeRole per context in use.
+func awsHomeBase() string {
+	if dir := PerUserCacheDir(); dir != "" {
+		// kubetower/ in between is read back too when it is there: one that is
+		// a link, another account's, or open to one could have aws/ renamed
+		// or swapped under it. When it is not there, SecurePrivateDir makes it
+		// 0700, and nobody else can make it first in a cache directory only
+		// this account can write to.
+		app := filepath.Join(dir, "kubetower")
+		if err := checkPrivateDir(app, os.Getuid()); err == nil || errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(app, "aws")
+		}
+	}
+	return PerUserDir(filepath.Join("kubetower", "aws"), "kubetower-aws")
+}
 
 // awsHomeKeyHexLen is how much of the context's digest goes in its directory
 // name. Twelve hex characters is 48 bits: no collision among a kubeconfig's
@@ -77,16 +109,26 @@ type awsHome struct {
 	// exists yet (linkSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials. Set only when the process environment does not already
-	// name them, since the exec plugin inherits it.
+	// ~/.aws/credentials, or the process environment's own value with its `~`
+	// expanded (AWSFileFor). Empty when the process environment names them
+	// otherwise, since the exec plugin inherits it.
 	ConfigFile      string
 	CredentialsFile string
-	// Off is why the separation is not happening at all, or empty when it is.
+	// NoLink is why this host cannot link the SSO token cache into a home at
+	// all, or nil when it can.
 	//
-	// **Decided once for the whole process**: the SSO link fails the same way
-	// for every context (a Windows host without the symlink privilege), so one
-	// probe and one sentence, and no per-context directory nothing will use.
-	Off string
+	// **Probed once for the whole process**: the link fails the same way for
+	// every context (a Windows host without the symlink privilege). A context
+	// whose profile uses SSO then keeps the shared cache, and the directory
+	// briefly made for it is removed; any other still gets its own home,
+	// without the link.
+	NoLink error
+	// OnNoLink, when set, is told about a context whose home went without the
+	// SSO link, and why. The caller says it once per context.
+	OnNoLink func(context string, why error)
+	// Getenv reads this process's environment, which the plugin inherits; nil
+	// is os.Getenv. A test replaces it.
+	Getenv func(string) string
 }
 
 // defaultAWSHome reads the machine.
@@ -102,23 +144,22 @@ func defaultAWSHome() awsHome {
 	// `aws sso login` has none at start, and the first login creates it later.
 	// separate() makes it, so that login is seen through the
 	// link instead of being missed until a restart.
-	h := awsHome{Base: filepath.Join(os.TempDir(), awsHomeDirName), SSODir: filepath.Join(aws, "sso")}
-	if info, err := os.Stat(h.SSODir); err == nil && info.IsDir() {
-		// Asked once, before any context: a private home without the SSO token
-		// cache authenticates nothing on an SSO profile, so without the link the
-		// whole mechanism is off.
-		if err := canSymlink(h.Base); err != nil {
-			h.Off = fmt.Sprintf("this host cannot create the symlink that shares the SSO token "+
-				"cache (%v), so every context keeps the shared AWS credential cache. On Windows "+
-				"that is the symlink privilege; Developer Mode grants it", err)
+	h := awsHome{Base: awsHomeBase(), SSODir: filepath.Join(aws, "sso")}
+	// Asked once, before any context, whether or not ~/.aws/sso exists yet: a
+	// profile that uses SSO but has never signed in still needs the link for
+	// its first `aws sso login` to be seen (#174). Not where there is no AWS
+	// configuration at all, so the base is not made for nothing.
+	// A base that fails its check is not probed: separate refuses it for each
+	// context, which then says why it keeps the shared cache.
+	if isDir(aws) || os.Getenv("AWS_CONFIG_FILE") != "" {
+		if SecurePrivateDir(h.Base, os.Getuid()) == nil {
+			if err := symlinkProbe(h.Base); err != nil {
+				h.NoLink = err
+			}
 		}
 	}
-	if os.Getenv("AWS_CONFIG_FILE") == "" {
-		h.ConfigFile = filepath.Join(aws, "config")
-	}
-	if os.Getenv("AWS_SHARED_CREDENTIALS_FILE") == "" {
-		h.CredentialsFile = filepath.Join(aws, "credentials")
-	}
+	h.ConfigFile = AWSFileFor("AWS_CONFIG_FILE", filepath.Join(aws, "config"), os.Getenv)
+	h.CredentialsFile = AWSFileFor("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(aws, "credentials"), os.Getenv)
 	return h
 }
 
@@ -143,29 +184,47 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	if hasEnv(cfg.ExecProvider.Env, "HOME") {
 		return "", false, nil
 	}
-	if h.Off != "" {
-		// Off was established and announced once at startup: not a per-cluster
-		// error.
-		return "", false, nil
-	}
 
+	// Read back before anything is written under it: a base that is a link,
+	// another account's, or open to one is never used, and the context keeps
+	// the shared cache.
+	if err := SecurePrivateDir(h.Base, os.Getuid()); err != nil {
+		return "", false, fmt.Errorf("the AWS homes' directory is refused: %w", err)
+	}
 	dir := filepath.Join(h.Base, awsHomeKey(context))
-	// 0700: these directories hold live credentials, and Base is under a
-	// world-writable temporary directory.
+	// 0700: these directories hold live credentials.
 	if err := os.MkdirAll(filepath.Join(dir, ".aws"), 0o700); err != nil {
 		return "", false, fmt.Errorf("making an AWS home for %q: %w", context, err)
 	}
-	if h.SSODir != "" {
-		// Before the environment is written: without the SSO cache the redirect
-		// must not happen.
-		if err := linkSSO(h.SSODir, filepath.Join(dir, ".aws", "sso")); err != nil {
-			// Remove the unused directory: nothing prunes this temporary tree.
+	// Touched each time it is handed out, so a start-up sweep reads it as in
+	// use (SweepAWSHomes).
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now)
+	var noLink error
+	switch {
+	case h.SSODir == "":
+	case h.NoLink != nil:
+		noLink = h.NoLink
+	default:
+		// Before the environment is written: an SSO profile is not redirected
+		// into a home without the session.
+		noLink = ShareSSO(h.SSODir, filepath.Join(dir, ".aws", "sso"))
+	}
+	if noLink != nil {
+		if sso, profile := AnyProfileUsesSSO(h.configFile(cfg.ExecProvider.Env), ekstoken.Profiles(cfg.ExecProvider, h.getenv)); sso {
+			// A home without the session authenticates nothing on this profile.
+			// Remove it: nothing else prunes it before a restart.
 			_ = os.RemoveAll(dir)
-			return "", false, fmt.Errorf("sharing the SSO token cache into the AWS home for %q: %w", context, err)
+			return "", false, fmt.Errorf("its profile %q uses AWS SSO and the SSO token cache could "+
+				"not be shared into its AWS home: %w", profile, noLink)
+		}
+		if h.OnNoLink != nil {
+			h.OnNoLink(context, noLink)
 		}
 	}
 
 	env := cfg.ExecProvider.Env
+	ExpandExecHomes(env)
 	// HOME for Unix, USERPROFILE because Windows' expanduser reads that.
 	env = addEnv(env, "HOME", dir)
 	env = addEnv(env, "USERPROFILE", dir)
@@ -177,7 +236,31 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	}
 	cfg.ExecProvider.Env = env
 
+	// And this console says it is running, for a console started after the
+	// base was first made here, whose sweep saw no base at all.
+	_ = markLive(h.Base, os.Getpid())
 	return dir, true, nil
+}
+
+func (h awsHome) getenv(name string) string {
+	if h.Getenv != nil {
+		return h.Getenv(name)
+	}
+	return os.Getenv(name)
+}
+
+// configFile is the AWS config the plugin will read: the exec block's own
+// AWS_CONFIG_FILE, then the one this home points it at, then the process's.
+func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
+	for _, v := range env {
+		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
+			return v.Value
+		}
+	}
+	if h.ConfigFile != "" {
+		return h.ConfigFile
+	}
+	return h.getenv("AWS_CONFIG_FILE")
 }
 
 // hasEnv reports whether an exec block already names a variable.
@@ -201,33 +284,6 @@ func addEnv(env []clientcmdapi.ExecEnvVar, name, value string) []clientcmdapi.Ex
 		return env
 	}
 	return append(env, clientcmdapi.ExecEnvVar{Name: name, Value: value})
-}
-
-// linkSSO links the operator's SSO token cache into a private home.
-//
-// When it does not exist yet, it is created, 0700 as the CLI makes it: the
-// first `aws sso login` then lands where the link points. When it cannot be
-// linked after being created here (a Windows host without the symlink
-// privilege), it is taken back out and the home goes without the link, which
-// is what such a host had before; the same failure on a directory that was
-// already there is an error, and nothing is redirected.
-func linkSSO(ssoDir, link string) error {
-	if isDir(ssoDir) {
-		return shareDirectory(ssoDir, link)
-	}
-	parent := filepath.Dir(ssoDir)
-	hadParent := isDir(parent)
-	if err := os.MkdirAll(ssoDir, 0o700); err != nil {
-		return fmt.Errorf("making the SSO token cache at %s: %w", ssoDir, err)
-	}
-	if err := shareDirectory(ssoDir, link); err != nil {
-		// Empty directories only: os.Remove refuses anything else.
-		_ = os.Remove(ssoDir)
-		if !hadParent {
-			_ = os.Remove(parent)
-		}
-	}
-	return nil
 }
 
 func isDir(path string) bool {
@@ -300,6 +356,9 @@ func safeDirName(name string) string {
 	return out
 }
 
+// symlinkProbe is canSymlink, replaced by a test.
+var symlinkProbe = canSymlink
+
 // canSymlink reports whether this host lets this process create a symlink,
 // by making one and removing it.
 //
@@ -311,7 +370,7 @@ func canSymlink(base string) error {
 	if base == "" {
 		return errors.New("no directory to test in")
 	}
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	if err := SecurePrivateDir(base, os.Getuid()); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(base, "symlink-probe-")

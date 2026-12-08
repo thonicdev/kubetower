@@ -138,6 +138,23 @@ describe("an extension's shortcut on Details", () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('draws one line in its dialog when the dialog fails to render, and keeps the object (#223)', async () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubFetch({ [PATH]: ok, '/api/c/prod/nav': menu('redis') });
+    const Window = (): never => {
+      throw new Error('the dialog broke');
+    };
+    mount(() => Promise.resolve(target), ['services'], Window);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open redis in Redis viewer' }));
+    const dialog = await screen.findByRole('dialog');
+    const line = await screen.findByRole('alert');
+    expect(dialog.querySelector('[data-shortcut-dialog]')?.contains(line)).toBe(true);
+    expect(line.getAttribute('title')).toBe('the dialog broke');
+    expect(screen.getByRole('tab', { name: 'Details' })).toBeDefined();
+    expect(document.querySelector('[data-shortcut="x.redis.deployment"]')).not.toBeNull();
+    silence.mockRestore();
+  });
+
   it('draws nothing when the extension says there is nowhere to go, or could not say', async () => {
     for (const resolve of [() => Promise.resolve(null), () => Promise.reject(new Error('the route failed'))]) {
       stubFetch({ [PATH]: ok, '/api/c/prod/nav': menu('redis') });

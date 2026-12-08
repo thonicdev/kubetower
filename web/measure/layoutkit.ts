@@ -34,7 +34,7 @@ import { type Page, type Request, type Route } from '@playwright/test';
  * | 15 | a last termination's message - a 176-character JSON line, a 4 KB tail with an unbroken token - scrolls the pod panel sideways nowhere at 1024 and 1280, closed is one line, opened is at most 192px tall; a terminated container's fifteen-line message costs its card one line closed, opens from the keyboard, and draws no escape |
  * | 16 | with the nameplate POST hung: a color picked in the tile's menu keeps the keyboard inside the menu through Tab and Shift+Tab, Reset says pending, and Escape still closes it; Save in the Customize dialog keeps the keyboard and says pending, and Escape still closes the dialog |
  * | 17 | the Pods list with filter chips, a `⋯` per row and its menus open scrolls sideways nowhere at 1024 and 1280, each `⋯` is inside its cell, and each menu is inside the window; the `⋯` shows on hover without moving anything, the menu's entries and its one red verb, a right-click opens at the pointer and the `⋯`, Shift+F10 and the menu key under the `⋯`, the browser's menu is never drawn over it, and a link in a row keeps its own |
- * | 18 | on the whole console at 1280 and 500, Kinds is inside the 56px rail, below Arrange and above Log out, and the top bar carries none, its breadcrumb starting at its padding |
+ * | 18 | on the whole console at 1280 and 500, Kinds is inside the 56px rail, below Arrange and above Log out, and the top bar carries none, its breadcrumb starting at its padding; Kinds draws an open panel, pressed, while the column is open and a folded one, unpressed, once it is folded, in the rail at 1280 and in the corner at 390, its glyph inside its box |
  * | 19 | at 1024 and 1280 with a drawer open every toolbar control is whole, left of the drawer and found at its center; a table wider than its panel fades at the cut and only while there is more; a cut heading or cell offers its whole text on hover and a whole one nothing, and no pill is cut |
  * | 20 | not geometry, but the one browser behavior jsdom cannot perform: a selection dragged over a following log pane, with more lines arriving than the pane draws, is what the platform's copy shortcut copies, and the pane follows again once it is let go |
  * | 21 | with a pod taller than the window open in the drawer, and as a page, over a forty-row list: the document never scrolls, and the only elements that do are the drawer's or page's tab panel and the list's own panel - at 1024, 1280, 1440 and 1920 wide and 600 to 1080 high |
@@ -103,6 +103,8 @@ export function detailPage(kind: string, name: string, namespace: string | undef
       tabs: [],
       sections: [],
       actions: kind === 'pods' ? POD_ACTIONS : [],
+      // A pod offers a debug container, so its arm carries the Shell menu (#147).
+      ...(kind === 'pods' ? { debug: { permitted: true } } : {}),
     },
   };
 }

@@ -2,44 +2,52 @@ import type { ReactNode } from 'react';
 import { useLocation } from 'react-router';
 
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { focusRingTight } from '../../focus';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { ExtraSwitch } from './extraParts';
-import { needsPerson, PHASES, useForgetRefusals, useUpdateInstall, waitsOn, type UpdateInstall } from './updateInstall';
+import { needsPerson, PHASES, useForgetRefusals, useUpdateInstall, type UpdateInstall } from './updateInstall';
 
 /**
  * The update's control, in the place it is drawn: the banner atop Settings and
  * Settings › Infos' version line (#48). One component, so the two always show
  * the same step:
  *
- *   idle        Download
+ *   idle        by hand, Download and restart; automatic, nothing (the
+ *               server downloads on its own)
  *   downloading a bar and the megabytes
  *   verifying   Verifying
- *   ready       Ready, then by hand what the restart ends and Restart to
- *               update; automatic (#122), On quit, the wait (open work or a
- *               password) and Restart now, or Install for a password
+ *   ready       Ready and the version, Password for a package, Restart now
  *   installing  Installing…, then Failed and Retry if the console is not back
  *               within INSTALL_TIMEOUT_MS
  *   failed      the reason, Retry
  *   manual      Not writable, Open folder on the verified file
  *   (any other) nothing
  *
- * Two clicks and never one: Download only fetches and verifies; Restart to
- * update is a second request, because it ends the terminals and port-forwards
- * it counts. Nothing is drawn where installing is not supported here.
+ * One click, and it says what it ends before it is clicked (#290): by hand,
+ * Download and restart asks the server for the whole of it, so a tab closed
+ * mid-download still ends in the install; automatic, the release waits ready
+ * for the quit, and Restart now installs it sooner. Either button carries the
+ * terminals and port-forwards the restart ends in its tooltip. Nothing is
+ * drawn where installing is not supported here.
  */
 export function UpdateControl({ prominent = false }: { prominent?: boolean }): ReactNode {
-  const { latest, install, offered, busy, timedOut, waitAgain, refused, download, restart, openFolder } =
+  const { latest, install, offered, busy, timedOut, waitAgain, refused, download, downloadAndRestart, restart, openFolder } =
     useUpdateInstall();
   if (install === undefined || !install.supported) return null;
   // A download in any state is drawn; idle only while a newer release exists.
   if (install.phase === 'idle' && !offered) return null;
   if (!PHASES.has(install.phase)) return null;
+  // Retry asks again for what the mode asks: by hand, the whole of it.
   const start = (): void => {
-    if (!busy) download.mutate();
+    if (busy) return;
+    if (install.enabled) download.mutate();
+    else downloadAndRestart.mutate();
   };
   const primary = prominent ? btnPrimary : btnSecondary;
+  const ends = endsText(install);
+  const closes = ends === undefined ? undefined : `Closes ${ends}`;
+  // By hand, Retry restarts too, so it says what it closes before the click.
+  const retryCloses = install.enabled ? undefined : closes;
 
   let step: ReactNode;
   switch (install.phase) {
@@ -55,10 +63,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
         </span>
       );
       break;
-    case 'ready': {
-      const auto = install.enabled;
-      const waits = waitsOn(install);
-      const ends = endsText(install);
+    case 'ready':
       step = (
         <>
           <span data-update-step="ready">
@@ -66,29 +71,9 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
               Ready {install.version}
             </Pill>
           </span>
-          {auto && waits === undefined && install.when === 'quit' ? (
-            <span data-update-on-quit="">
-              <Pill tone="info" title="Installed when KubeTower closes">
-                <span className="inline-flex items-center gap-1">
-                  <Icon name="clock" />
-                  On quit
-                </span>
-              </Pill>
-            </span>
-          ) : null}
-          {waits === 'open' && ends !== undefined ? (
-            <span data-update-waits="open">
-              <Pill tone="warn" title="Installs once these are closed">
-                <span className="inline-flex items-center gap-1">
-                  <Icon name="hourglass" />
-                  {ends}
-                </span>
-              </Pill>
-            </span>
-          ) : null}
-          {waits === 'password' ? (
-            <span data-update-waits="password">
-              <Pill tone="warn" title="Your password is asked on Install">
+          {install.password ? (
+            <span data-update-password="">
+              <Pill tone="warn" title="pkexec">
                 <span className="inline-flex items-center gap-1">
                   <Icon name="lock" />
                   Password
@@ -96,7 +81,6 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
               </Pill>
             </span>
           ) : null}
-          {auto ? null : <Ends install={install} />}
           {install.reason === undefined || install.reason === '' ? null : (
             <span className="min-w-0 max-w-full truncate text-bad" data-update-reason="" title={install.reason}>
               {install.reason}
@@ -104,20 +88,19 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           )}
           <button
             type="button"
-            className={!auto || waits === 'password' ? btnPrimary : btnSecondary}
+            className={btnPrimary}
             disabled={busy}
-            title={auto && ends !== undefined ? `Closes ${ends}` : undefined}
+            title={closes}
             onClick={() => {
               if (!busy) restart.mutate();
             }}
             data-update-restart=""
           >
-            {!auto ? 'Restart to update' : waits === 'password' ? 'Install' : 'Restart now'}
+            Restart now
           </button>
         </>
       );
       break;
-    }
     case 'installing':
       step = timedOut ? (
         <>
@@ -142,15 +125,20 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           <span className="min-w-0 truncate text-bad" data-update-step="failed" title={install.reason}>
             {install.reason === undefined || install.reason === '' ? 'Failed' : install.reason}
           </span>
-          <button
-            type="button"
-            className={btnSecondary}
-            disabled={busy}
-            onClick={start}
-            data-update-retry=""
-          >
-            Retry
-          </button>
+          {/* An earlier helper still alive: Download is refused until
+              KubeTower restarts, so a Retry would only fail (#178). */}
+          {install.helperAlive === true ? null : (
+            <button
+              type="button"
+              className={btnSecondary}
+              disabled={busy}
+              onClick={start}
+              title={retryCloses}
+              data-update-retry=""
+            >
+              Retry
+            </button>
+          )}
         </>
       );
       break;
@@ -174,6 +162,18 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           >
             Open folder
           </button>
+          {/* The way out once the folder can be written, or the file was put
+              in place by hand: download and check the folder again (#178). */}
+          <button
+            type="button"
+            className={btnSecondary}
+            disabled={busy}
+            onClick={start}
+            title={['Download again and check the folder', retryCloses].filter((line) => line !== undefined).join('\n')}
+            data-update-retry=""
+          >
+            Retry
+          </button>
         </>
       );
       break;
@@ -184,10 +184,10 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           className={primary}
           disabled={busy}
           onClick={start}
-          title={latest === undefined ? undefined : `KubeTower ${latest}`}
+          title={[latest === undefined ? undefined : `KubeTower ${latest}`, closes].filter((line) => line !== undefined).join('\n') || undefined}
           data-update-download=""
         >
-          Download
+          Download and restart
         </button>
       );
   }
@@ -249,21 +249,9 @@ function endsText(install: UpdateInstall): string | undefined {
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
-/** What the restart ends, as one warn badge; nothing when nothing is open. */
-function Ends({ install }: { install: UpdateInstall }): ReactNode {
-  const ends = endsText(install);
-  if (ends === undefined) return null;
-  return (
-    <span data-update-ends="">
-      <Pill tone="warn" title="Closed by the restart">
-        {ends}
-      </Pill>
-    </span>
-  );
-}
-
 /** Settings' banner: by hand, while a newer release can be installed or one is
- *  on its way; automatic (#122), only while it waits on a person. */
+ *  on its way; automatic (#290), once it is ready, failed or not writable.
+ *  Ready, the control says it all: Ready and the version, and Restart now. */
 export function UpdateBanner(): ReactNode {
   const { latest, install, offered } = useUpdateInstall();
   // The banner is on every Settings tab: it forgets a refusal for all of them.
@@ -278,8 +266,12 @@ export function UpdateBanner(): ReactNode {
       data-update-banner=""
       className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm"
     >
-      <span className="font-medium text-fg">Update available</span>
-      {version === undefined ? null : <Pill tone="info">{version}</Pill>}
+      {install.phase === 'ready' ? null : (
+        <>
+          <span className="font-medium text-fg">Update available</span>
+          {version === undefined ? null : <Pill tone="info">{version}</Pill>}
+        </>
+      )}
       <span className="ml-auto min-w-0 max-w-full">
         <UpdateControl prominent />
       </span>
@@ -287,16 +279,10 @@ export function UpdateBanner(): ReactNode {
   );
 }
 
-/** When an automatic update installs, as the two choices draw it. */
-const WHEN = [
-  { value: 'quit', label: 'On quit', title: 'Installed when KubeTower closes' },
-  { value: 'now', label: 'At once', title: 'Installed as soon as no terminal or forward is open' },
-] as const;
-
 /**
- * "Install updates automatically" (#122), where this console can install: a
- * switch, and when it installs - on quit (the default) or at once. Off, the
- * two choices are drawn but not offered, and Download stays by hand.
+ * "Install updates automatically" (#122, #290), where this console can
+ * install: the switch alone. On, the server downloads and the quit installs;
+ * off, Download and restart.
  */
 export function InstallUpdatesSetting(): ReactNode {
   const { install, allow } = useUpdateInstall();
@@ -307,32 +293,11 @@ export function InstallUpdatesSetting(): ReactNode {
       <ExtraSwitch
         on={on}
         label="Install updates automatically"
-        disabled={allow.isPending}
+        disabled={false}
+        pending={allow.isPending}
         onToggle={() => allow.mutate({ enabled: !on })}
       />
       <span>Install updates automatically</span>
-      <span role="radiogroup" aria-label="When" className={`inline-flex overflow-hidden rounded-md border border-line ${on ? '' : 'opacity-50'}`}>
-        {WHEN.map((choice) => {
-          const picked = install.when === choice.value;
-          return (
-            <button
-              key={choice.value}
-              type="button"
-              role="radio"
-              aria-checked={picked}
-              disabled={!on || allow.isPending}
-              title={choice.title}
-              onClick={() => {
-                if (!picked) allow.mutate({ enabled: true, when: choice.value });
-              }}
-              data-install-when={choice.value}
-              className={`px-2 py-0.5 disabled:cursor-not-allowed ${focusRingTight} ${picked ? 'bg-accent text-fg' : 'text-muted hover:text-fg'}`}
-            >
-              {choice.label}
-            </button>
-          );
-        })}
-      </span>
       {allow.error === null ? null : (
         <span className="text-bad" role="alert">
           {allow.error.message}

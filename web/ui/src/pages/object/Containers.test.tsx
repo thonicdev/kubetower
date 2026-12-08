@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { createQueryClient } from '../../query/client';
 import { stubFetch, type StubRoutes } from '../../testing/harness';
 import { Containers, ENV_FOLD_AFTER } from './Containers';
 import { resetEnvFolds } from './envFolds';
+import { KEPT_TITLE as KEPT } from '../../debug/debug';
 import { ObjectDetail } from './ObjectDetail';
 
 /**
@@ -1601,4 +1602,82 @@ describe('a long list is folded behind its count', () => {
     });
     return { container: view.container, redraw: (next) => view.rerender(panel(next)) };
   }
+});
+
+/**
+ * A pod's debug containers (#147): after the pod's own, marked as what they
+ * are, and said to stay - on each tile and at the heading.
+ */
+describe('ephemeral containers', () => {
+  const running = { state: 'running', ready: true, restarts: 0 } as NonNullable<PodContainer['status']>;
+
+  function draw(list: PodContainer[]): HTMLElement {
+    const view = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Containers cluster="prod" kind="pods" namespace="pay" name="api-0" containers={list} />
+      </QueryClientProvider>,
+    );
+    return view.container;
+  }
+
+  it('draws them after the others, with their target and the kept badge, and counts them at the heading', () => {
+    const container = draw([
+      { name: 'kt-debug-9q4mz', image: 'busybox:1.36', init: false, ephemeral: true, target: 'api', status: running },
+      { name: 'api', image: 'gcr.io/distroless/static', init: false, status: running },
+      { name: 'kt-debug-x1y2z', image: 'nicolaka/netshoot:v0.13', init: false, ephemeral: true, status: running },
+    ]);
+    const tiles = [...container.querySelectorAll('article[data-container]')];
+    expect(tiles.map((one) => one.getAttribute('data-container'))).toEqual(['api', 'kt-debug-9q4mz', 'kt-debug-x1y2z']);
+    expect(tiles[0]?.querySelector('[data-ephemeral-badges]')).toBeNull();
+
+    const targeted = tiles[1]?.querySelector('[data-ephemeral-badges]');
+    expect(targeted?.textContent).toContain('debug → api');
+    expect(targeted?.querySelector('[data-tone="info"] use')?.getAttribute('href')).toBe('#i-debug');
+    expect(targeted?.querySelector('[data-kept]')?.textContent).toBe('stays in pod');
+    expect(targeted?.querySelector('[data-kept] [title]')?.getAttribute('title')).toContain('until the pod is deleted');
+
+    const free = tiles[2]?.querySelector('[data-ephemeral-badges] [data-tone="info"]');
+    expect(free?.textContent).toBe('debug');
+
+    expect(container.querySelector('[data-ephemeral-count]')?.textContent).toBe('2 ephemeral');
+    expect(container.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-debug-9q4mz · busybox:1.36 · running\nkt-debug-x1y2z · nicolaka/netshoot:v0.13 · running\n' + KEPT,
+    );
+  });
+
+  it('counts one running, and two terminated with their reason', () => {
+    const one = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-tools-jvm-ab12c', image: 'ghcr.io/thonicdev/kubetower-tools@sha256:' + 'a'.repeat(64), init: false, ephemeral: true, target: 'api', status: running },
+    ]);
+    expect(one.querySelector('[data-ephemeral-count]')?.textContent).toBe('1 ephemeral');
+    cleanup();
+
+    const done = { state: 'terminated', ready: false, reason: 'Completed', exitCode: 0 } as NonNullable<PodContainer['status']>;
+    const two = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-debug-a', image: 'busybox:1.36', init: false, ephemeral: true, status: done },
+      { name: 'kt-debug-b', image: 'busybox:1.36', init: false, ephemeral: true, status: { ...done, reason: 'Error', exitCode: 1 } },
+    ]);
+    expect(two.querySelector('[data-ephemeral-count]')?.textContent).toBe('2 ephemeral');
+    expect(two.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-debug-a · busybox:1.36 · terminated (Completed)\nkt-debug-b · busybox:1.36 · terminated (Error)\n' + KEPT,
+    );
+  });
+
+  it('names a container the kubelet has not reported yet as unreported', () => {
+    const fresh = draw([
+      { name: 'api', image: 'shop/api:1', init: false, status: running },
+      { name: 'kt-tools-proc-k3j9w', image: 'busybox:1.37', init: false, ephemeral: true },
+    ]);
+    expect(fresh.querySelector('[data-ephemeral-count]')?.textContent).toBe('1 ephemeral');
+    expect(fresh.querySelector('[data-ephemeral-count] [title]')?.getAttribute('title')).toBe(
+      'kt-tools-proc-k3j9w · busybox:1.37 · unreported\n' + KEPT,
+    );
+  });
+
+  it('says nothing at the heading of a pod that has none', () => {
+    const container = draw([{ name: 'api', image: 'shop/api:1', init: false, status: running }]);
+    expect(container.querySelector('[data-ephemeral-count]')).toBeNull();
+  });
 });

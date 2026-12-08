@@ -276,6 +276,14 @@ type Auth struct {
 	launcherAddr string
 	challenges   handoffChallenges
 
+	// mcpOn is the Settings switch of `kubetower mcp`, read at every MCP code
+	// minted and spent (AllowMCP). Nil is off: no MCP code is ever minted.
+	mcpOn func() bool
+	// mcpOff is when the switch was last turned off (RevokeMCPSessions): an
+	// MCP session issued then or before is no session at all. Nil revokes
+	// nothing.
+	mcpOff func() time.Time
+
 	// refusals coalesces the refusal lines of the launch and handoff routes,
 	// which anything on loopback can provoke, and of refused sign-ins and
 	// single sign-on callbacks, per client (refusallog.go).
@@ -406,8 +414,9 @@ func (a *Auth) NamePolicy() string {
 // record in the session store (store.go): the same cookie shape, guard and
 // writer, with one more field. "2:issued:expiry:window|signature" and
 // "...:launch|signature" are shared-account sessions opened by a one-time
-// launch code for a native or a browser window (window.go); the literal word
-// can never be a store id.
+// launch code for a native or a browser window (window.go), and
+// "...:mcp|signature" one opened for `kubetower mcp` (handoff.go); the literal
+// word can never be a store id.
 //
 // Two stamps, because a sliding window needs the issue time: without it a
 // refresh is indistinguishable from an issue and nothing caps anything.
@@ -446,6 +455,14 @@ const (
 	// byWindow is a one-time code minted for a native window: the session
 	// identity.Who.Window marks.
 	byWindow
+	// byPage is a one-time code minted for a window showing one console page
+	// (IssuePageCode). A launch session in every other respect; its cookie is
+	// a session cookie (sessionCookie).
+	byPage
+	// byMCP is a one-time code handed to `kubetower mcp` (IssueMCPCode): the
+	// session identity.Who.MCP marks, held to reads by internal/mcp/mcpgate. A
+	// launch session in every other respect; its cookie is a session cookie.
+	byMCP
 )
 
 // window is whether the session is a native window's (identity.Who.Window).
@@ -516,6 +533,10 @@ func (a *Auth) mint(issued, now time.Time, sid string, opened openedBy) (string,
 		payload += ":" + windowMark
 	case opened == byLaunch:
 		payload += ":" + launchMark
+	case opened == byPage:
+		payload += ":" + pageMark
+	case opened == byMCP:
+		payload += ":" + mcpMark
 	}
 	return payload + "|" + a.signToken(payload, sid), c
 }
@@ -583,6 +604,10 @@ func (a *Auth) parseToken(token string) (claims, bool) {
 		opened, sid = byWindow, ""
 	case sid == launchMark:
 		opened, sid = byLaunch, ""
+	case sid == pageMark:
+		opened, sid = byPage, ""
+	case sid == mcpMark:
+		opened, sid = byMCP, ""
 	case sid != "" && !isSessionID(sid):
 		return claims{}, false
 	}
@@ -670,7 +695,7 @@ func (a *Auth) session(r *http.Request) (session, bool, error) {
 		return session{}, false, nil
 	}
 	c, ok := a.parseToken(cookie.Value)
-	if !ok {
+	if !ok || a.mcpRevoked(c) {
 		return session{}, false, nil
 	}
 	rec, ok, err := a.live(r.Context(), c, a.now())
@@ -715,7 +740,7 @@ func (a *Auth) refreshDue(c claims, now time.Time) bool {
 // HttpOnly or relaxed SameSite would silently downgrade a credential that
 // lives for weeks.
 func (a *Auth) sessionCookie(token string, c claims, now time.Time) *http.Cookie {
-	return &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     a.cfg.CookieName,
 		Value:    token,
 		Path:     "/",
@@ -731,6 +756,17 @@ func (a *Auth) sessionCookie(token string, c claims, now time.Time) *http.Cookie
 		// secureCookies.
 		Secure: a.secureCookies(),
 	}
+	// A console page window's session cookie carries no lifetime, so it is a
+	// session cookie: on Windows the page windows' web view profile is a
+	// directory on disk, where a MaxAge would keep the session past the
+	// window's process. The token still carries its deadline and the server
+	// refuses it past that, whatever the browser keeps.
+	//
+	// An MCP session's too: its client keeps it in memory and nowhere else.
+	if c.opened == byPage || c.opened == byMCP {
+		cookie.MaxAge = 0
+	}
+	return cookie
 }
 
 // secureCookies is whether the session's cookies carry Secure: where the
@@ -1107,7 +1143,8 @@ func (a *Auth) who(s session) (identity.Who, bool) {
 		if s.opened != byPassword {
 			method = identity.Launch
 		}
-		return identity.Who{Name: a.cfg.User, Method: method, Window: s.window()}, a.cfg.User != ""
+		return identity.Who{Name: a.cfg.User, Method: method, Window: s.window(), MCP: s.opened == byMCP},
+			a.cfg.User != ""
 	}
 	// The groups travel with the name because the review asserts both: a
 	// person reviewed without their groups, or with another session's, is

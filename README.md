@@ -12,17 +12,21 @@
 
 ![A deployment's drawer beside the list](docs/images/drawer.png)
 
+## Lists and columns
+
+A list's **Columns** menu shows and hides its columns and renames any of them (the pencil; an empty name is the column's own again). **Add column…** opens the fields of the kind's objects - names, types and on how many of up to 50 objects each is set, never a value - and draws the chosen field as its value, a count, whether it is set (`✓`, or `1/2` where only some containers have it) or one value per container; an object without the field reads `—`. A custom resource's printer columns come first, the `-o wide` ones included, one click each. The server reads the field on every list read, and refuses any path that could reach a Secret's `data` or `stringData`, and on every kind reads only fields, quoted keys, one index (`[0]`) and at most two wildcards (`[*]`, `.*`, or an equality filter `[?(@.type=="Ready")]` on fields and a string or number): no union, slice, other filter or recursive descent. A printer column outside that is drawn as before and not offered as a custom column. An extra's list column is offered in **Settings > Extra** and then shown, placed, sized and renamed like the others, under *Extra* in the menu. What is chosen is kept per kind: by the console on the desktop, in each browser under `--incluster`.
+
 ## Extras
 
-Optional pages for what only some clusters run. All are **off by default** and turned on per cluster in **Settings > Extra** (details in [`docs/EXTRAS.md`](docs/EXTRAS.md) and [`docs/EXTRAS-IN-A-CLUSTER.md`](docs/EXTRAS-IN-A-CLUSTER.md)).
+Optional pages for what only some clusters run. All are **off by default** and turned on, for every cluster, in **Settings > Extra** (details in [`docs/EXTRAS.md`](docs/EXTRAS.md) and [`docs/EXTRAS-IN-A-CLUSTER.md`](docs/EXTRAS-IN-A-CLUSTER.md)).
 
 | | Extra | What it adds |
 |---|---|---|
 | <img src="web/app/extras/argocd/assets/preview.png" alt="Argo CD (Delivery Center)" width="200"> | **Argo CD (Delivery Center)** | Argo CD Applications and Flux CD Kustomizations and HelmReleases: sync, health, history. |
 | <img src="web/app/extras/certmanager/assets/preview.png" alt="Cert Manager" width="200"> | **Cert Manager** | What expires soon, failing ACME orders and challenges, broken issuers. Read-only. |
-| <img src="web/app/extras/dns/assets/preview.png" alt="DNS" width="200"> | **DNS** | CoreDNS health from Prometheus: queries, NXDOMAIN and SERVFAIL share, latency, cache hits, per pod and per upstream. Read-only. |
+| <img src="web/app/extras/dns/assets/preview.png" alt="DNS" width="200"> | **DNS** | CoreDNS health from Prometheus: queries, NXDOMAIN and SERVFAIL share, latency, cache hits, per pod, per upstream and per zone. Read-only. |
 | <img src="web/app/extras/events/assets/preview.png" alt="Event Intelligence" width="200"> | **Event Intelligence** | Kubernetes Events deduplicated and grouped by cause, on a timeline under what changed just before: rollouts, ConfigMap edits, scaling, nodes. Read-only. |
-| <img src="web/app/extras/runtime/assets/preview.png" alt="Runtime Inspector" width="200"> | **Runtime Inspector** | Which pods run Java, Go, Node.js or Python, and how close a JVM's heap is to its memory limit; on demand, jcmd's tools and dumps, Go's pprof and Node.js's inspector. |
+| <img src="web/app/extras/runtime/assets/preview.png" alt="Runtime Inspector" width="200"> | **Runtime Inspector** | Which pods run Java, Go, Node.js or Python, and how close a JVM's heap is to its memory limit; on demand, jcmd's tools and dumps, Go's pprof and process view, and Node.js's inspector. |
 | <img src="web/app/extras/kubeadjust/assets/preview.png" alt="KubeAdjust" width="200"> | **KubeAdjust** | Right-sizing: do requests and limits fit real usage? Copy-only `kubectl` fixes. |
 | <img src="web/app/extras/kubecron/assets/preview.png" alt="KubeCron" width="200"> | **KubeCron** | Does each CronJob run when it should, and what did its past runs do. |
 | <img src="web/app/extras/netinspect/assets/preview.png" alt="Network Inspector" width="200"> | **Network Inspector** | Which NetworkPolicies select a pod, and whether one pod would reach another. Reads rules, never traffic. |
@@ -33,6 +37,10 @@ Optional pages for what only some clusters run. All are **off by default** and t
 | <img src="web/app/extras/storage/assets/preview.png" alt="Storage Inspector" width="200"> | **Storage Inspector** | Volumes, claims and storage classes: orphans, how full each claim is, the last snapshot. Read-only. |
 
 **Planned:** a general Database viewer (MySQL, MariaDB, MongoDB), on the model of the Redis viewer.
+
+## MCP server
+
+`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console: read-only, with your access, every call recorded. Off until turned on in **Settings > General**. [`docs/MCP.md`](docs/MCP.md) shows how to connect Claude Code, Claude Desktop or another client, step by step.
 
 ## Install
 
@@ -47,7 +55,7 @@ Download from the [Releases](https://github.com/thonicdev/kubetower/releases) pa
 
 Every file is listed in `checksums.txt`, signed with the project's Ed25519 key (`checksums.txt.sig`); see [`docs/INSTALL.md`](docs/INSTALL.md) for details and how to [check a download](docs/INSTALL.md#check-a-download) with OpenSSL.
 
-The desktop then updates itself from **Settings**: Download, verified against that signature, then Restart to update ([Updating](docs/INSTALL.md#updating)).
+The desktop then updates itself, verified against that signature: on its own, installed as it closes or on **Restart now**, or by hand with **Download and restart** in **Settings** ([Updating](docs/INSTALL.md#updating)).
 
 ### Unsigned builds
 

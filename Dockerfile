@@ -96,6 +96,9 @@ WORKDIR /src
 
 # Dependencies first, so a code change does not re-download the module graph.
 COPY go.mod go.sum ./
+# go.mod replaces go-webview2 with the patched copy in third_party/ (#84), and
+# `go mod download` reads a replacement directory: it must be there first.
+COPY third_party/ ./third_party/
 RUN go mod download
 
 COPY . .
@@ -215,7 +218,28 @@ RUN apk upgrade --no-cache \
 # that prevents. The mount point still has to exist in the image and be owned by
 # 100 — the bind mount underneath does not help, because the ownership Docker
 # copies onto a new volume is read from the image layer.
-RUN mkdir -p /home/kubetower/.aws/cli/cache /home/kubetower/.kube /home/kubetower/.claude \
+#
+# uid 100 and gid 101 are also what the chart's securityContext runs as, so they
+# stay. Alpine's own packages may take them first: since busybox 1.37.0-r32 the
+# `apk upgrade` above creates a `klogd` system account on exactly 100:101, for a
+# kernel log daemon this image never runs, owning no file. It is removed when,
+# and only when, it holds uid 100 or gid 101; a klogd on other ids is left in
+# place. Any other holder stops the build, naming itself, rather than
+# `addgroup: gid '101' in use`. Busybox's `deluser klogd` removes its group with
+# it; `delgroup` is for a klogd group on 101 with no klogd user.
+RUN set -eu; \
+    klogd=; \
+    for held in "$(awk -F: '$3 == 100 { print $1 }' /etc/passwd)" \
+                "$(awk -F: '$3 == 101 { print $1 }' /etc/group)"; do \
+        case "$held" in \
+            '') ;; \
+            klogd) klogd=held ;; \
+            *) echo "uid 100 or gid 101 is held by '$held'; the kubetower account needs both" >&2; exit 1 ;; \
+        esac; \
+    done; \
+    if [ -n "$klogd" ] && grep -q '^klogd:' /etc/passwd; then deluser klogd; fi; \
+    if [ -n "$klogd" ] && grep -q '^klogd:' /etc/group; then delgroup klogd; fi; \
+    mkdir -p /home/kubetower/.aws/cli/cache /home/kubetower/.kube /home/kubetower/.claude \
         /tmp/kubetower /var/lib/kubetower \
     && addgroup -g 101 -S kubetower \
     && adduser -u 100 -S -G kubetower -h /home/kubetower kubetower \

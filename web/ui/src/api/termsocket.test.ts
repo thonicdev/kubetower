@@ -87,6 +87,13 @@ describe('the address', () => {
       .toBe('/api/c/prod/ws/exec?namespace=default&pod=api-1');
   });
 
+  it('carries the plan alone on debug: the pod, the image and the target are the plan\'s', () => {
+    expect(channelPath({ channel: 'debug', cluster: 'prod', namespace: 'pay', pod: 'api-1', token: 'tok/1+' }))
+      .toBe('/api/c/prod/ws/debug?token=tok%2F1%2B');
+    expect(channelPath({ channel: 'debug', cluster: 'prod', namespace: 'pay', pod: 'api-1' }))
+      .toBe('/api/c/prod/ws/debug');
+  });
+
   it('encodes a cluster name, because a context name is whatever a KUBECONFIG says', () => {
     // `api/openapi.yaml` reserves the one-letter `c` segment for exactly this -
     // "a segment the cluster names never sits beside a segment this console

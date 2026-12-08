@@ -138,6 +138,18 @@ func (f fakeClusters) Probe(ctx context.Context, name string) (Cluster, *Failure
 	return Cluster{}, Fail(StateAbsent, CodeNoSuchKind, "no cluster called "+name)
 }
 
+// Connection answers the entry as the act leaves it: disconnected after a
+// disconnect, as List draws it after a connect or a reconnect.
+func (f fakeClusters) Connection(ctx context.Context, name string, act ConnectionAct) (Cluster, *Failure) {
+	entry, fail := f.Probe(ctx, name)
+	if fail != nil || act != ActDisconnect {
+		return entry, fail
+	}
+	off := Because(CodeClusterDisconnected, name+" is disconnected from this console").Retry(false)
+	entry.State, entry.Reason, entry.Remedy, entry.CheckedAt = StateUnreachable, &off, nil, nil
+	return entry, nil
+}
+
 // Nav carries both shapes a menu has, because the members test takes the union
 // across the groups: a complete group with its items, and the deferred heading
 // whose items are somewhere else entirely.
@@ -193,10 +205,15 @@ func (fakeClusters) Extensions(context.Context, string) ([]Extension, *Failure) 
 	// contract with its settings in it rather than as an empty list.
 	return []Extension{{
 		Key: "sample-extra", Label: "Sample", Summary: "A sample extension.", Needs: "nothing",
-		Enabled: true, Settings: []ExtensionSetting{{Key: "list-column", Label: "Show its column",
+		Enabled: true, Pinned: true, Locked: "pinned", Reason: "Pinned by KT_EXTRAS.",
+		Nav:         &Ref{Text: "Sample", Href: "/c/prod/x/sample-extra"},
+		Unavailable: &ExtensionUnavailable{Code: UnavailableNotServed, Reason: "samples.example.com is not served on this cluster."},
+		Settings: []ExtensionSetting{{Key: "list-column", Label: "Show its column",
 			Summary: "Off, the column is not drawn.", Kind: "bool", Value: true, Default: true}, {
 			Key: "collector", Label: "Collector", Summary: "Where it reads from.", Kind: "text",
-			Text: "ops/cron", Placeholder: "found by its label", Env: "KT_SAMPLE_COLLECTOR", Pinned: true}},
+			Text: "ops/cron", Placeholder: "found by its label", Env: "KT_SAMPLE_COLLECTOR", Pinned: true, PerCluster: true}, {
+			Key: "tool", Label: "Tool", Kind: "choice", Text: "auto", PerCluster: true,
+			Options: []ExtensionOption{{Value: "auto", Label: "Auto-detect"}}}},
 	}}, nil
 }
 
@@ -224,6 +241,13 @@ type fakeSettings struct{}
 // **`Archive` is an envelope and a zero one is not valid.** Left unset it
 // marshals as `{"state":""}`, which the response-conformance test refuses -
 // the envelope doing its job.
+func (fakeSettings) KubeconfigContexts() []KubeconfigContext {
+	return []KubeconfigContext{
+		{Name: "prod", File: "/home/u/.kube/config", Cluster: "prod", User: "admin", Server: "prod.example:6443", Current: true},
+		{Name: "prod", File: "/home/u/.kube/kind", Cluster: "prod", User: "kind", Server: "127.0.0.1:41234", Shadowed: true},
+	}
+}
+
 func (fakeSettings) Settings() Settings {
 	oldest := testMoment
 	checked := testMoment
@@ -285,7 +309,7 @@ func (fakeSettings) Settings() Settings {
 				Note:       "KubeTower 0.8.0 has been released. This build is 0.7.2.",
 				// Mid-download, so every member of the installer is measured.
 				Install: &UpdateInstall{
-					Phase: "downloading", Enabled: true, When: "now", Password: true, Supported: true, Installation: "linux-appimage",
+					Phase: "downloading", Enabled: true, When: "quit", Password: true, Supported: true, Installation: "linux-appimage",
 					Version: "0.8.0", Asset: "kubetower-0.8.0-x86_64.AppImage", Done: 400, Total: 1000,
 					Reason: "", Ends: UpdateEnds{Terminals: 2, Forwards: 1},
 				},
@@ -422,9 +446,19 @@ func (fakePrefs) Preferences() Preferences {
 		Columns: ColumnPreferences{
 			Density:             "compact",
 			WidthsAreDeliberate: true,
-			Kinds: map[string]KindColumns{"pods": {
-				Cells: []ColumnCell{{Column: "Name", Width: intPtr(240), Order: 0, Visible: boolPtr(true)}},
-			}},
+			Kinds: map[string]KindColumns{
+				"pods": {
+					Cells: []ColumnCell{{Column: "Name", Width: intPtr(240), Order: 0, Visible: boolPtr(true)}},
+				},
+				// A custom column renamed, and an extension's column placed.
+				"deployments": {
+					Cells: []ColumnCell{
+						{Column: "f:count:.spec.template.spec.containers[*].env", Order: 6, Label: "Env"},
+						{Column: "x.events.warnings", Order: 3, Visible: boolPtr(true)},
+					},
+					Fields: []ColumnField{{Render: "count", Path: ".spec.template.spec.containers[*].env"}},
+				},
+			},
 		},
 	}
 }
@@ -434,7 +468,7 @@ func (fakePrefs) SetRailAssign(string, int) error                   { return nil
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
 func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
-func (fakePrefs) SetRailHidden(string, bool) error                  { return nil }
+func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
 func (fakePrefs) SetColumnOrder(string, string, int) error          { return nil }
@@ -443,6 +477,15 @@ func (fakePrefs) SetColumnVisible(string, string, bool) error       { return nil
 func (fakePrefs) SetColumnDensity(string) error                     { return nil }
 func (fakePrefs) SetSeenVersion(string) error                       { return nil }
 func (fakePrefs) ResetColumns(string, string) error                 { return nil }
+func (fakePrefs) AddColumnField(string, string, string) error       { return nil }
+func (fakePrefs) RemoveColumnField(string, string) error            { return nil }
+func (fakePrefs) SetColumnLabel(string, string, string) error       { return nil }
+func (fakePrefs) ExportColumns() ([]byte, error) {
+	return []byte(`{"format":"kubetower.columns/v1","kinds":{"deployments":{"hidden":["Image"]}}}`), nil
+}
+func (fakePrefs) ImportColumns(_ []byte, apply bool) (ColumnImport, error) {
+	return ColumnImport{Changes: []ColumnChange{{Kind: "deployments", What: "replace"}}, Applied: apply}, nil
+}
 
 // fakeKindPrefs keeps one person's choices, a favorite on one cluster.
 type fakeKindPrefs struct{}
@@ -480,6 +523,22 @@ func (fakeReads) Namespaces(context.Context, string) (NamespaceReading, *Failure
 // this response. A member dropped from here fails that test, which is the
 // point: a member declared in the contract and missing from the Go struct would
 // otherwise go unnoticed.
+// Fields answers a Deployment's tree with a field set on some objects only, and
+// the first cells of the one previewed.
+func (fakeReads) Fields(_ context.Context, q FieldsQuery) (FieldTree, *Failure) {
+	return FieldTree{
+		Kind: q.Kind, Sampled: 6, Of: 6,
+		Fields: []FieldNode{{Name: "spec", Path: ".spec", Type: "object", Seen: 6, Children: []FieldNode{
+			{Name: "replicas", Path: ".spec.replicas", Type: "integer", Seen: 6},
+			{Name: "containers", Path: ".spec.template.spec.containers", Type: "array", Seen: 6, Children: []FieldNode{
+				{Name: "readinessProbe", Path: ".spec.template.spec.containers[*].readinessProbe", Type: "object", Seen: 4},
+			}},
+		}}},
+		PrinterColumns: []PrinterColumn{{Name: "Issuer", JSONPath: ".spec.issuerRef.name", Type: "string", Priority: 1}},
+		Preview:        []FieldPreview{{Name: "ledger-api", Namespace: "payments", Text: "IfNotPresent"}},
+	}, nil
+}
+
 func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failure) {
 	unmeasured := Because(CodeNotInstalled, "no metrics source is installed")
 	// The "+": permitted in the one namespace in view, and
@@ -507,6 +566,10 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 				Width: nil, Role: RoleOther, Secondary: true},
 			{Key: "cpu-4", Label: "CPU", Visible: true, Order: 4, Width: intPtr(90),
 				Align: "end", Role: RoleOther, Gauged: true},
+			// A custom column, renamed (#232).
+			{Key: "f:present:.spec.containers[*].readinessProbe", Label: "Readiness", Visible: true, Order: 5,
+				Width: nil, Sortable: boolPtr(false), Role: RoleOther, Original: "readinessProbe",
+				Field: &ColumnField{Render: "present", Path: ".spec.containers[*].readinessProbe"}},
 		},
 		Rows: []Row{{
 			ID: "default/api-1", Name: "api-1", Namespace: "default",
@@ -524,6 +587,8 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 				// Measured, so it draws a bar.
 				"cpu-4": {Text: "1163m", Reading: &measured,
 					Gauge: &Gauge{Percent: 72, Tone: "warn"}},
+				"f:present:.spec.containers[*].readinessProbe": {Text: "1/2", Tone: "warn",
+					Hint: "app: ✓\nenvoy: —"},
 			},
 		}, {
 			ID: "default/api-2", Name: "api-2", Namespace: "default",
@@ -778,6 +843,18 @@ func (fakeReads) GetResource(context.Context, ObjectRef) (DetailPage, *Failure) 
 				},
 				Status: &ContainerStatus{State: ContainerRunning, Ready: true, Restarts: 2},
 			},
+			// A debug container added since, after the app containers: marked, with
+			// the container whose processes it joined.
+			{
+				Name: "kt-debug-x7k2p", Image: "busybox:1.36", Ephemeral: true, Target: "api",
+				Command: []string{"sh"},
+				Probes: []ContainerProbe{
+					{Kind: "liveness", State: ProbeAbsent},
+					{Kind: "readiness", State: ProbeAbsent},
+					{Kind: "startup", State: ProbeAbsent},
+				},
+				Status: &ContainerStatus{State: ContainerRunning, Ready: false},
+			},
 		},
 		EnvNote: "2 of 5 envFrom imports were not read: this panel stops after 3.",
 		Certificates: &CertificateSet{
@@ -847,6 +924,9 @@ func (fakeReads) GetResource(context.Context, ObjectRef) (DetailPage, *Failure) 
 		// members: the person may and the console's ServiceAccount may not.
 		Shell: &ShellOffer{Permitted: false, Reason: ptrTo(Because(CodeVerbDenied,
 			"you may, but this console may not: its ServiceAccount is not granted create on pods/exec in default"))},
+		// Debug on a read-only cluster: refused with the marking's sentence.
+		Debug: &ShellOffer{Permitted: false, Reason: ptrTo(Because(CodeVerbDenied,
+			"prod is marked read-only in KT_READONLY_CLUSTERS; changes are refused there"))},
 	}, nil
 }
 
@@ -1353,6 +1433,17 @@ func (fakeActs) PreviewNodeShell(_ context.Context, _ string, req NodeShellReque
 	}, nil
 }
 
+func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (PlanFacts, error) {
+	if req.Pod == "" || req.Image == "" {
+		return PlanFacts{}, fmt.Errorf("%w: pod and image are required", ErrInvalid)
+	}
+	return PlanFacts{
+		Verb: "debug", Targets: []PlanTarget{{Kind: "pods", Namespace: req.Namespace, Name: req.Pod}},
+		Count: 1, Destructive: true,
+		Confirmation: &Confirmation{Kind: "acknowledge"},
+	}, nil
+}
+
 type fakeDock struct{}
 
 func (fakeDock) OpenDesktopTerminal(DesktopTerminalRequest) (TerminalSession, error) {
@@ -1474,17 +1565,21 @@ func (fakeInstaller) UpdateInstall() UpdateInstall {
 	return UpdateInstall{Phase: "idle", Enabled: true, When: "quit", Supported: true, Installation: "linux-appimage"}
 }
 
-func (f fakeInstaller) SetInstallUpdates(on bool, when string) (UpdateInstall, error) {
+func (f fakeInstaller) SetInstallUpdates(on bool) (UpdateInstall, error) {
 	out := f.UpdateInstall()
 	out.Enabled = on
-	if when != "" {
-		out.When = when
-	}
 	return out, nil
 }
 
 func (f fakeInstaller) DownloadUpdate() (UpdateInstall, error) {
 	out := f.UpdateInstall()
+	out.Phase, out.Version, out.Asset, out.Total = "downloading", "0.1.3", "kubetower-0.1.3-x86_64.AppImage", 1000
+	return out, nil
+}
+
+func (f fakeInstaller) DownloadAndRestartUpdate() (UpdateInstall, error) {
+	out := f.UpdateInstall()
+	out.Enabled = false
 	out.Phase, out.Version, out.Asset, out.Total = "downloading", "0.1.3", "kubetower-0.1.3-x86_64.AppImage", 1000
 	return out, nil
 }
@@ -1508,6 +1603,8 @@ func (fakeToolWindows) Available() bool { return true }
 
 func (fakeToolWindows) OpenToolWindow(string, string, string, bool) error { return nil }
 
+func (fakeToolWindows) OpenConsolePage(string) error { return nil }
+
 // fakeMetricsSources carries every member of MetricsSource, for the member
 // test that reads them out of the contract.
 type fakeMetricsSources struct{}
@@ -1528,4 +1625,14 @@ func (f fakeMetricsSources) SaveMetricsSource(ctx context.Context, cluster, sour
 	saved := true
 	out.Persisted, out.Note = &saved, "saved"
 	return out, nil
+}
+
+// fakeMCP is the switch of `kubetower mcp` on a desktop.
+type fakeMCP struct{ on bool }
+
+func (f *fakeMCP) MCPSettings() MCPSettings { return MCPSettings{Available: true, Enabled: f.on} }
+
+func (f *fakeMCP) SetMCPEnabled(on bool) (MCPSettings, error) {
+	f.on = on
+	return f.MCPSettings(), nil
 }

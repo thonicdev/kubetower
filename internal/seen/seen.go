@@ -18,12 +18,15 @@ import (
 // FileName is the file in the state directory.
 const FileName = "seen.json"
 
-// Pattern is a release version, MAJOR.MINOR.PATCH[-pre] with no `v`: the
-// tag rule of release.yml, which cmd/ktbuild stamps into the binary. It is the
+// Pattern is a release version, MAJOR.MINOR.PATCH[-pre] with no `v`, its
+// pre-release dot-separated identifiers, none empty (`rc..1` and `rc.` are
+// refused): the tag rule of release.yml, which cmd/ktbuild stamps into the
+// binary, without the empty identifier that rule still lets through. It is the
 // one shape every keeper of a release checks - this store, the API's write,
-// cmd/ktbuild - so a stamped release is always one the store accepts.
+// cmd/ktbuild - so a stamped release is always one the store accepts, and a tag
+// with an empty identifier fails the build rather than being stamped.
 // api/openapi.yaml and the console's own memory copy it, and tests pin both.
-const Pattern = `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`
+const Pattern = `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$`
 
 var release = regexp.MustCompile(Pattern)
 

@@ -46,6 +46,7 @@ const (
 	planManifest  planKind = "manifest"
 	planCreate    planKind = "create"
 	planNodeShell planKind = "nodeshell"
+	planDebug     planKind = "debug"
 	planClear     planKind = "clear"
 	planPrereq    planKind = "prereq"
 )
@@ -64,6 +65,7 @@ type plan struct {
 	bulk     *BulkRequest
 	data     *DataWrite
 	manifest *ManifestWrite
+	debug    *DebugRequest
 	clear    string
 	// prereq is the key of the prerequisite a planPrereq installs.
 	prereq string
@@ -235,13 +237,14 @@ type planRecord struct {
 	Bulk                  *BulkRequest   `json:"bulk,omitempty"`
 	Data                  *DataWrite     `json:"data,omitempty"`
 	Manifest              *ManifestWrite `json:"manifest,omitempty"`
+	Debug                 *DebugRequest  `json:"debug,omitempty"`
 	Clear                 string         `json:"clear,omitempty"`
 	Prereq                string         `json:"prereq,omitempty"`
 }
 
 func recordOf(p *plan) planRecord {
 	r := planRecord{Kind: p.kind, Cluster: p.cluster, ExpiresAt: p.expiresAt, Facts: p.facts,
-		Action: p.action, Bulk: p.bulk, Data: p.data, Manifest: p.manifest, Clear: p.clear, Prereq: p.prereq}
+		Action: p.action, Bulk: p.bulk, Data: p.data, Manifest: p.manifest, Debug: p.debug, Clear: p.clear, Prereq: p.prereq}
 	if p.action != nil {
 		r.ActionPrecondition, r.ActionStage = p.action.Precondition, p.action.Stage
 		r.ActionPreconditionUID = p.action.PreconditionUID
@@ -251,7 +254,7 @@ func recordOf(p *plan) planRecord {
 
 func (r planRecord) plan() *plan {
 	p := &plan{kind: r.Kind, cluster: r.Cluster, expiresAt: r.ExpiresAt, facts: r.Facts,
-		action: r.Action, bulk: r.Bulk, data: r.Data, manifest: r.Manifest, clear: r.Clear, prereq: r.Prereq}
+		action: r.Action, bulk: r.Bulk, data: r.Data, manifest: r.Manifest, debug: r.Debug, clear: r.Clear, prereq: r.Prereq}
 	if p.action != nil {
 		p.action.Precondition, p.action.Stage = r.ActionPrecondition, r.ActionStage
 		p.action.PreconditionUID = r.ActionPreconditionUID
@@ -366,13 +369,17 @@ func (a *API) planFrom(ctx context.Context, p *plan) (ConfirmationPlan, error) {
 	out := ConfirmationPlan{
 		Token:     token,
 		ExpiresAt: p.expiresAt,
+		ExpiresIn: int(planLife / time.Second),
 		Facts:     p.facts,
 		Sentence:  strPtr(sentenceFor(p.facts)),
 	}
-	if p.kind == planNodeShell {
-		// Escaped: an EKS context is an ARN holding `/`. net/http decodes it once
-		// on the way back in.
+	// Escaped: an EKS context is an ARN holding `/`. net/http decodes it once
+	// on the way back in.
+	switch p.kind {
+	case planNodeShell:
 		out.Channel = "/api" + ClusterPath(p.cluster) + "/ws/nodeshell"
+	case planDebug:
+		out.Channel = "/api" + ClusterPath(p.cluster) + "/ws/debug"
 	}
 	return out, nil
 }

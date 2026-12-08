@@ -2225,7 +2225,7 @@ describe('the column is shown or hidden, and the choice is the person’s', () =
     });
     expect(menu().dataset['hidden']).toBe('');
     expect(kinds().getAttribute('aria-expanded')).toBe('false');
-    expect(kinds().getAttribute('title')).toBe('Show the kinds column (Ctrl+B)');
+    expect(kinds().getAttribute('title')).toBe('Show kinds (Ctrl+B)');
     expect(localStorage.getItem('kubetower.menu.mode')).toBe('hidden');
 
     fireEvent.click(kinds());

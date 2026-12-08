@@ -187,7 +187,7 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 		// be written, or the held answer changed): said as a refusal, not as a shell
 		// that ended.
 		t.logf("%s", identity.Line(r.Context(), "exec refused on %q %s/%s: %v", name, namespace, pod, err))
-		stream.refuse(stateUnreadable, codeUnclassified, fmt.Sprintf("the shell was not opened: %v", err))
+		stream.refuse(execRefusal(err))
 		return
 	}
 	// `exec` terminates, so an exit is expected (api/websocket.md). streamExec says
@@ -203,6 +203,30 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 // a multi-line error would staircase off the pane. The length is not capped: a
 // pane wraps and scrolls, and the sentence an admission webhook or a kubelet
 // writes is what the operator needs whole.
+
+// execRefusal is the framed refusal for a shell that was not opened: no_shell
+// where the runtime said the program is not in the image, unclassified for
+// anything else.
+func execRefusal(err error) (state, code, message string) {
+	if notInImage(err) {
+		return stateUnreadable, codeNoShell, "the shell was not opened: " + textutil.FirstLine(err.Error())
+	}
+	return stateUnreadable, codeUnclassified, fmt.Sprintf("the shell was not opened: %v", err)
+}
+
+// noShellMessage is the sentence for a shell whose program is not in the
+// image, naming the program and the container so the pane says which.
+func noShellMessage(target execTarget, err error) string {
+	program := "the shell"
+	if len(target.command) > 0 {
+		program = target.command[0]
+	}
+	where := "this container's image"
+	if target.container != "" {
+		where = "the image of container " + target.container
+	}
+	return program + " is not in " + where + ": " + textutil.FirstLine(err.Error())
+}
 
 type execTarget struct {
 	cluster   string
@@ -329,9 +353,22 @@ func (t *Terminal) streamExec(ctx context.Context, s *stream, target execTarget)
 	go func() {
 		<-done
 		var status utilexec.CodeExitError
+		// The command ended on its own, whatever it said: neither the browser
+		// leaving nor the console canceling.
+		if streamErr == nil || notInImage(streamErr) || errors.As(streamErr, &status) {
+			s.over.Store(true)
+		}
 		switch {
 		case streamErr == nil:
 			s.ended(nil)
+		case notInImage(streamErr):
+			// The shell program is not in the image. It surfaces here, after the
+			// door opened, since the runtime only says so once the stream has been
+			// asked for: its own branchable code, because the remedy is another
+			// container rather than another try. Ahead of the exit status, which a
+			// runtime may also report (126, 127) for the same failure: the sentence
+			// is the more precise of the two.
+			s.refuse(stateUnreadable, codeNoShell, noShellMessage(target, streamErr))
 		case errors.As(streamErr, &status):
 			code := status.ExitStatus()
 			s.ended(&code)
@@ -368,6 +405,36 @@ func (t *Terminal) streamExec(ctx context.Context, s *stream, target execTarget)
 		return nil
 	}
 	return streamErr
+}
+
+// runCommand runs one command in a container with no stdin and no terminal,
+// its output discarded, and returns when it has ended: the debug session's
+// stop. Reached only from inside Perform's door, as streamExec is.
+func (t *Terminal) runCommand(ctx context.Context, clusterName, namespace, pod, container string, command []string) error {
+	client, err := t.clusters.Client(clusterName)
+	if err != nil {
+		return err
+	}
+	req := client.Clients.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(pod).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: container,
+			Command:   command,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+	open := t.openExec
+	if open == nil {
+		open = newExecutor
+	}
+	executor, err := open(cluster.StreamingConfig(client.Config), req.URL())
+	if err != nil {
+		return err
+	}
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: io.Discard, Stderr: io.Discard})
 }
 
 // errBrowserGone is what a write parked in the exec's stdin pipe returns once

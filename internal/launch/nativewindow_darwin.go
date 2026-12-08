@@ -425,6 +425,9 @@ func drawNativeWindow(url string, feed windowSources) bool {
 	// saved frame, and centering afterwards would move it back to the middle.
 	state.window.Send(sel("center"))
 	state.window.Send(sel("setFrameAutosaveName:"), nsString("KubeTowerMainWindow"))
+	// Then inside the screen's usable area (#441): the opening size, or the
+	// frame remembered from a larger screen, can be taller than a 13-inch one.
+	fitOnScreen(state.window)
 	// Dark, explicitly: the console is dark only (theme.css has `color-scheme:
 	// dark` and no light palette), so following the system would put a light
 	// title bar above a #0d1117 page. One line, so that it goes the day the
@@ -817,7 +820,9 @@ func registerClasses() {
 	//
 	//   - The operator closed a tool window: it is forgotten and reported, and
 	//     its tunnel follows (toolWindows.closed).
-	//   - A new window from a tool's page goes to the default browser.
+	//   - A new window from a tool's page goes to the default browser; a
+	//     console page window's for the console's own origin is refused
+	//     (newWindowHandOut).
 	//   - A main-frame navigation keeps to the tunnel (toolNavigation); a
 	//     download is canceled.
 	toolDelegateClass, registerErr = objc.RegisterClass(
@@ -827,8 +832,18 @@ func registerClasses() {
 			}},
 			{
 				Cmd: sel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
-				Fn: func(_ objc.ID, _ objc.SEL, _, _, action, _ objc.ID) objc.ID {
-					handOutOfToolWindow(action)
+				Fn: func(_ objc.ID, _ objc.SEL, webView, _, action, _ objc.ID) objc.ID {
+					var window objc.ID
+					if w, ok := macToolWindows.byWeb[webView]; ok {
+						window = w.window
+						// A console page window's request for the console's
+						// own origin is refused, as a navigation to it is.
+						if target := actionURL(action); !newWindowHandOut(w.origin, w.page, target) {
+							log.Printf("[kubetower] a console page window's request for a new window on %s was refused", loggableURL(target))
+							return 0
+						}
+					}
+					handOutOfToolWindow(window, action)
 					return 0
 				},
 			},
@@ -853,8 +868,11 @@ func registerClasses() {
 // thread asked to run the queue, through the same door as refreshNativeWindow.
 type darwinToolHost struct{}
 
-func (darwinToolHost) openToolWindow(id int, target toolWindowTarget) {
+// openToolWindow queues the window and answers at once: a window that could
+// not be drawn is refused from the main thread (toolWindows.refused).
+func (darwinToolHost) openToolWindow(id int, target toolWindowTarget) error {
 	queueToolWindowOp(toolWindowOp{id: id, target: target})
+	return nil
 }
 
 func (darwinToolHost) closeToolWindow(id int) {
@@ -884,9 +902,15 @@ func queueToolWindowOp(op toolWindowOp) {
 
 // macToolWindow is one drawn window.
 type macToolWindow struct {
-	id      int
-	origin  string
+	id     int
+	origin string
+	// page is the console page it keeps to, nil for a tool (#321). Its
+	// profile is its own already: each window takes a new non-persistent
+	// data store.
+	page    *consolePageAt
 	webView objc.ID
+	// window carries the hand-out question's sheet (#84).
+	window objc.ID
 }
 
 // macToolWindows is every drawn tool window, by window and by web view. Main
@@ -921,14 +945,14 @@ func drawToolWindow(id int, target toolWindowTarget) {
 	tools := macToolWindows.tools
 	if tools == nil || hot.toolDelegate == 0 || hot.wkWebView == 0 {
 		if tools != nil {
-			tools.closed(id)
+			tools.refused(id)
 		}
 		return
 	}
 	nsurl := objc.ID(hot.nsURL).Send(hot.urlWithString, nsStringHot(target.URL))
 	if nsurl == 0 {
 		log.Printf("[kubetower] the tool window for %s was not drawn: the address does not parse", loggableURL(target.URL))
-		tools.closed(id)
+		tools.refused(id)
 		return
 	}
 	configuration := objc.ID(hot.wkWebViewConfiguration).Send(hot.alloc).Send(hot.init)
@@ -951,8 +975,9 @@ func drawToolWindow(id int, target toolWindowTarget) {
 	window.Send(hot.setAppearance, hot.darkAppearance)
 	window.Send(hot.setDelegate, hot.toolDelegate)
 	window.Send(hot.center)
+	fitOnScreen(window)
 
-	w := &macToolWindow{id: id, origin: target.Origin, webView: webView}
+	w := &macToolWindow{id: id, origin: target.Origin, page: target.Page, webView: webView, window: window}
 	macToolWindows.byWindow[window] = w
 	macToolWindows.byWeb[webView] = w
 	webView.Send(hot.loadRequest, objc.ID(hot.nsURLRequest).Send(hot.requestWithURL, nsurl))
@@ -967,6 +992,10 @@ func toolWindowWillClose(window objc.ID) {
 	w, ok := macToolWindows.byWindow[window]
 	if !ok {
 		return
+	}
+	// Its hand-out question goes with it, answered by nobody (#84).
+	if handOutAsking.closed(uintptr(window)) && handOutAlert != 0 {
+		window.Send(hot.endSheet, handOutAlert.Send(hot.window), modalResponseCancel)
 	}
 	delete(macToolWindows.byWindow, window)
 	delete(macToolWindows.byWeb, w.webView)
@@ -992,12 +1021,12 @@ func decideToolNavigation(webView, action objc.ID) uintptr {
 		return policyCancel
 	}
 	target := actionURL(action)
-	allow, handOut := toolNavigation(w.origin, target)
+	allow, handOut := navigationOf(w.origin, w.page, target)
 	if allow {
 		return policyAllow
 	}
 	if handOut {
-		handOutOfToolWindow(action)
+		handOutOfToolWindow(w.window, action)
 	}
 	return policyCancel
 }
@@ -1009,17 +1038,62 @@ const (
 	navigationTypeFormSubmitted = 1
 )
 
-// handOutOfToolWindow opens the action's address in the default browser if
-// toolHandOuts allows it, and logs why not otherwise.
-func handOutOfToolWindow(action objc.ID) {
+// handOutOfToolWindow asks, in a sheet on the tool window, before opening the
+// action's address in the default browser (#84), if toolHandOuts allows it,
+// and logs why not otherwise. WebKit cannot tell a person's click from a
+// script's a.click() after a click elsewhere, so the person confirms.
+//
+// A sheet, not runModal, for the reason askBeforeQuitting gives: this is a
+// navigation callback.
+func handOutOfToolWindow(window, action objc.ID) {
 	target := actionURL(action)
 	kind := objc.Send[int](action, hot.navigationType)
 	user := (kind == navigationTypeLinkActivated || kind == navigationTypeFormSubmitted) && personMadeIt()
+	// Before the budget: a link refused here spends none of it.
+	if window == 0 {
+		log.Printf("[kubetower] a tool window's link was not opened in the browser: its window is not known")
+		return
+	}
+	if handOutAsking.busy() {
+		log.Printf("[kubetower] a tool window's link was not opened in the browser: another is being asked about")
+		return
+	}
 	if ok, why := toolHandOuts.allow(target, user, time.Now()); !ok {
 		log.Printf("[kubetower] a tool window's link was not opened in the browser: %s", why)
 		return
 	}
-	openOutside(target)
+	handOutAsking.ask(target, uintptr(window))
+	message, detail := handOutQuestion(target)
+	if handOutAlert != 0 {
+		handOutAlert.Send(hot.release)
+	}
+	alert := objc.ID(hot.nsAlert).Send(hot.alloc).Send(hot.init)
+	alert.Send(hot.setMessageText, nsStringHot(message))
+	alert.Send(hot.setInformativeText, nsStringHot(detail))
+	// Cancel first: the first button is NSAlert's default, Return. A page
+	// script's a.click() right after the person typed in a field passes the
+	// gesture check, and their next Return would otherwise open the browser
+	// (#84). Open in browser takes a click, with no key at all.
+	alert.Send(hot.addButtonWithTitle, nsStringHot(cancelButton))
+	open := alert.Send(hot.addButtonWithTitle, nsStringHot(openInBrowserButton))
+	open.Send(hot.setKeyEquivalent, nsStringHot(""))
+	handOutAlert = alert
+	alert.Send(hot.beginSheet, window, hot.handOutAnswer)
+}
+
+// handOutAsking is the open hand-out question, and handOutAlert its NSAlert,
+// owned and released when the next is made. Main thread only.
+var (
+	handOutAsking handOutAsk
+	handOutAlert  objc.ID
+)
+
+// answerHandOut is the hand-out sheet's completion handler: Open in browser
+// opens the address, Cancel, Escape or the window closing opens nothing.
+func answerHandOut(_ objc.Block, response int) {
+	if target, open := handOutAsking.answer(response == alertSecondButtonReturn); open {
+		openOutside(target)
+	}
 }
 
 // personMadeIt says whether AppKit's current event is a click or a key press
@@ -1589,6 +1663,7 @@ var hot struct {
 	processInfo, beginActivity, endActivity             objc.SEL
 	setAlertStyle, setMessageText, setInformativeText   objc.SEL
 	addButtonWithTitle, beginSheet                      objc.SEL
+	setKeyEquivalent, endSheet, window                  objc.SEL
 	notices, noticeClicked, isActive                    objc.SEL
 	performAfterDelay, cancelPrevious                   objc.SEL
 	mainBundle, bundleIdentifier, bundlePath            objc.SEL
@@ -1607,6 +1682,7 @@ var hot struct {
 	activityReason                                      objc.ID // activityReason, as an NSString
 	aboutOptions                                        objc.ID // aboutPanel(), as the panel's NSDictionary
 	quitAnswer                                          objc.Block
+	handOutAnswer                                       objc.Block
 
 	// The tool windows (#65): drawn and closed from kubeTowerToolWindows:.
 	toolWindows, object, nonPersistentDataStore           objc.SEL
@@ -1618,8 +1694,11 @@ var hot struct {
 	systemUptime                                          objc.SEL
 	wkWebViewConfiguration, wkWebsiteDataStore, wkWebView objc.Class
 	nsWindow, nsURLRequest                                objc.Class
-	darkAppearance                                        objc.ID // NSAppearanceNameDarkAqua
-	toolDelegate                                          objc.ID // a KubeTowerToolDelegate, for every tool window
+	// fitOnScreen, for the main window and each tool window (#441).
+	screen, mainScreen, visibleFrame, frame, setFrameDisplay objc.SEL
+	nsScreen                                                 objc.Class
+	darkAppearance                                           objc.ID // NSAppearanceNameDarkAqua
+	toolDelegate                                             objc.ID // a KubeTowerToolDelegate, for every tool window
 }
 
 // warmHotPath fills hot before the window is on screen, so before any callback
@@ -1681,6 +1760,9 @@ func warmHotPath() {
 	hot.setInformativeText = sel("setInformativeText:")
 	hot.addButtonWithTitle = sel("addButtonWithTitle:")
 	hot.beginSheet = sel("beginSheetModalForWindow:completionHandler:")
+	hot.setKeyEquivalent = sel("setKeyEquivalent:")
+	hot.endSheet = sel("endSheet:returnCode:")
+	hot.window = sel("window")
 	hot.notices = sel("kubeTowerNotices:")
 	hot.noticeClicked = sel("kubeTowerNoticeClicked:")
 	hot.isActive = sel("isActive")
@@ -1727,6 +1809,10 @@ func warmHotPath() {
 	if hot.quitAnswer == 0 {
 		hot.quitAnswer = objc.NewBlock(answerQuitQuestion)
 	}
+	// The tool windows' hand-out question (#84), likewise.
+	if hot.handOutAnswer == 0 {
+		hot.handOutAnswer = objc.NewBlock(answerHandOut)
+	}
 	// The notification center's two completion handlers, likewise.
 	if hot.noticeAuthorized == 0 {
 		hot.noticeAuthorized = objc.NewBlock(answerNoticeAuthorization)
@@ -1761,6 +1847,12 @@ func warmHotPath() {
 	hot.wkWebView = objc.GetClass("WKWebView")
 	hot.nsWindow = objc.GetClass("NSWindow")
 	hot.nsURLRequest = objc.GetClass("NSURLRequest")
+	hot.screen = sel("screen")
+	hot.mainScreen = sel("mainScreen")
+	hot.visibleFrame = sel("visibleFrame")
+	hot.frame = sel("frame")
+	hot.setFrameDisplay = sel("setFrame:display:")
+	hot.nsScreen = objc.GetClass("NSScreen")
 	if hot.darkAppearance == 0 {
 		hot.darkAppearance = class("NSAppearance").Send(sel("appearanceNamed:"), nsString("NSAppearanceNameDarkAqua")).Send(sel("retain"))
 	}
@@ -1996,4 +2088,32 @@ func addItem(menu objc.ID, title, action, key string, modifiers uint, target obj
 
 func addSeparator(menu objc.ID) {
 	menu.Send(sel("addItem:"), class("NSMenuItem").Send(sel("separatorItem")))
+}
+
+// fitOnScreen moves and shrinks a window into its screen's visibleFrame
+// (fitWindow). Reading the screen is the only struct AppKit returns here, so
+// a failure is logged and the window kept as it is, never a launch stopped.
+func fitOnScreen(window objc.ID) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[kubetower] the window was not fitted to the screen: %v", r)
+		}
+	}()
+	screen := window.Send(hot.screen)
+	if screen == 0 {
+		screen = objc.ID(hot.nsScreen).Send(hot.mainScreen)
+	}
+	if screen == 0 {
+		return
+	}
+	usable := objc.Send[nsRect](screen, hot.visibleFrame)
+	frame := objc.Send[nsRect](window, hot.frame)
+	was := screenRect{X: frame.Origin.X, Y: frame.Origin.Y, W: frame.Size.Width, H: frame.Size.Height}
+	fit := fitWindow(was, screenRect{X: usable.Origin.X, Y: usable.Origin.Y, W: usable.Size.Width, H: usable.Size.Height})
+	if fit == was {
+		return
+	}
+	window.Send(hot.setFrameDisplay,
+		nsRect{Origin: nsPoint{X: fit.X, Y: fit.Y}, Size: nsSize{Width: fit.W, Height: fit.H}}, true)
+	log.Printf("[kubetower] the window was fitted to the screen: %.0fx%.0f", fit.W, fit.H)
 }

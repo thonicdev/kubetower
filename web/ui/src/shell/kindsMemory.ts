@@ -23,7 +23,7 @@
  *
  * `useKindsChoice` answers `ready: false` while the capabilities, or the
  * server's copy, have not answered. The column hides nothing then: a choice
- * nobody has read is not a choice to hide anything by (R5 §5, an unknown is
+ * nobody has read is not a choice to hide anything by (an unknown is
  * never a zero).
  */
 import { useSyncExternalStore } from 'react';

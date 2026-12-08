@@ -331,13 +331,13 @@ func TestTheTilesReadPodStatesNotEvents(t *testing.T) {
 }
 
 func TestARefusedSecondaryReadIsMarkedNeverEmpty(t *testing.T) {
-	for _, resource := range []string{"nodes", "configmaps", "replicasets", "pods"} {
+	for _, resource := range []string{"nodes", "configmaps", "replicasets", "controllerrevisions", "pods"} {
 		t.Run(resource, func(t *testing.T) {
 			h := rolloutCluster(t, testNow.Add(-20*time.Minute), testNow.Add(-15*time.Minute))
 			h.denied[resource] = true
 			r := page(t, newExt(), h, "/")
 			s := map[string]Section{"nodes": r.Sources.Nodes, "configmaps": r.Sources.ConfigMaps,
-				"replicasets": r.Sources.ReplicaSets, "pods": r.Sources.Pods}
+				"replicasets": r.Sources.ReplicaSets, "controllerrevisions": r.Sources.ControllerRevisions, "pods": r.Sources.Pods}
 			for name, sec := range s {
 				want := StateRead
 				if name == resource {

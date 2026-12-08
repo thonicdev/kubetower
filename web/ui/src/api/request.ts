@@ -137,6 +137,8 @@ function messageOf(body: unknown): string | undefined {
 export interface Downloaded {
   blob: Blob;
   filename: string;
+  /** The answer's headers, for what rides beside the file. */
+  headers?: Headers;
 }
 
 /**
@@ -171,7 +173,7 @@ export async function download(path: string, fallback: string, options: { method
   } catch (cause) {
     throw new ApiError(0, cause instanceof Error ? cause.message : 'the download broke off');
   }
-  return { blob, filename: filenameOf(response.headers.get('Content-Disposition')) ?? fallback };
+  return { blob, filename: filenameOf(response.headers.get('Content-Disposition')) ?? fallback, headers: response.headers };
 }
 
 /** The `filename` of a `Content-Disposition`, kept to a plain file name. */

@@ -18,16 +18,19 @@ import { useKindsChoice } from '../../shell/kindsMemory';
 import { useShellIfPresent } from '../../shell/ShellContext';
 import { ExtraPreview } from './ExtraPreview';
 import { ExtraSettingsModal } from './ExtraSettingsModal';
-import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, useExtraReread, WriteFailure } from './extraParts';
+import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBadge, useExtraReread, WriteFailure } from './extraParts';
 
 /**
  * Extra: one card per extension the build carries (`extras.Catalogue()`,
- * nothing it does not carry), for one cluster.
+ * nothing it does not carry). The switch is one for every cluster; the picked
+ * cluster is what the Unavailable badge and the per-cluster settings are
+ * about.
  *
  * **A card**: the extra's glyph (`Extension.icon`), its name and one line of
- * purpose, the On/Off switch, a row of badges (On or Off for the cluster,
- * pinned, its component absent, Suggested, locked, the tools it works with),
- * and two buttons side by side, Edit and About. Detail goes in tooltips.
+ * purpose, the On/Off switch, a row of badges (On or Off, Unavailable on the
+ * picked cluster with what is missing in its tooltip, pinned, its component
+ * absent, Suggested, the tools it works with), and two buttons side by side,
+ * Edit and About. Detail goes in tooltips.
  *
  * **Every extension is off until it is turned on, on every profile, and every
  * one is listed**. The server says, per row, whether the person looking may
@@ -39,7 +42,6 @@ import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, useExtraRerea
  *   draws what the console keeps, never what was pressed.
  * - **`values`**, **`pinned`**, **`unregistered`**: the switch, disabled, at
  *   its state, and the server's reason on one line under the badges.
- * - **`use`** (no `use` permission on the cluster): no switch, and the reason.
  *
  * **Edit** opens `ExtraSettingsModal` (switch, settings, columns, status, with
  * Save and Cancel). **About** opens `ExtraPreview`: what the extra does, reads
@@ -86,7 +88,7 @@ export function ExtraTab({
     <section className="flex flex-col gap-3" data-extras="">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-base font-medium">Extra pages</h2>
-        <span data-extras-count="" title={`${on} of ${items.length} on for this cluster`}>
+        <span data-extras-count="" title={`${on} of ${items.length} on, for every cluster`}>
           <Pill neutral="muted">
             {on}/{items.length} on
           </Pill>
@@ -97,7 +99,9 @@ export function ExtraTab({
       <TileGrid label="Extensions">
         {ordered.map((item) => (
           <ExtensionCard
-            key={item.key}
+            // By cluster too: a write pending or refused on one cluster's
+            // card stays with that cluster when another is picked.
+            key={`${cluster}/${item.key}`}
             cluster={cluster}
             item={item}
             own={own(item.key)}
@@ -212,9 +216,9 @@ export function absentLast(items: readonly ExtensionInfo[], absent: ReadonlyMap<
 }
 
 /**
- * Which cluster the cards are about, beside them so the switch's blast radius
- * is always visible. With several clusters the choice is the rail's icons
- * (`Rail.tsx`), which are always drawn then, so there is no second control.
+ * Which cluster the Unavailable badges and the per-cluster settings are
+ * about. With several clusters the choice is the rail's icons (`Rail.tsx`),
+ * which are always drawn then, so there is no second control.
  */
 function ClusterPicker({ cluster, clusters }: { cluster: string; clusters: readonly Cluster[] }): ReactNode {
   const known = clusters.find((one) => one.name === cluster);
@@ -264,6 +268,8 @@ function ExtensionCard({
   const writable = item.writable;
   const { shownDisabled, reason } = lockState(item);
   const reasonId = useId();
+  // A pin's reason is the pinned badge's tooltip, not a line under every tile.
+  const pinReason = item.pinned && item.locked === 'pinned' ? reason : undefined;
   const failed = toggle.error;
   const summary = item.summary === undefined || item.summary === '' ? undefined : item.summary;
   const tools = badgesOf(own);
@@ -290,10 +296,11 @@ function ExtensionCard({
             </p>
           )}
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-extra-badges="">
-            <StateBadge on={item.enabled} cluster={cluster} />
+            <StateBadge on={item.enabled} />
+            <UnavailableBadge item={item} cluster={cluster} />
             {item.pinned ? (
-              <span data-extra-pinned="">
-                <Pill neutral="muted" title="Set by the deployment (KT_EXTRAS)">
+              <span data-extra-pinned="" id={pinReason === undefined ? undefined : reasonId}>
+                <Pill neutral="muted" title={pinReason ?? 'Set by the deployment (KT_EXTRAS)'}>
                   pinned
                 </Pill>
               </span>
@@ -337,15 +344,16 @@ function ExtensionCard({
         {writable || shownDisabled ? (
           <ExtraSwitch
             on={item.enabled}
-            label={`${item.label}, cluster ${cluster}`}
-            disabled={toggle.isPending || !writable}
+            label={item.label}
+            disabled={!writable}
+            pending={toggle.isPending}
             onToggle={() => toggle.mutate(!item.enabled)}
             describedBy={reason === undefined ? undefined : reasonId}
           />
         ) : null}
       </div>
 
-      {reason === undefined ? null : (
+      {reason === undefined || pinReason !== undefined ? null : (
         <p id={reasonId} className="flex min-w-0 items-center gap-1.5 text-xs text-muted" data-extra-reason={item.locked ?? ''}>
           <Icon name="lock" />
           <span className="truncate" title={reason}>

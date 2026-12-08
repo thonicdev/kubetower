@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { compareVersions, highlightsBetween, MAX_HIGHLIGHTS, parseChangelog, RELEASES } from './changelog';
+import { compareVersions, forJump, highlightsBetween, JUMP_HIGHLIGHTS, MAX_HIGHLIGHTS, parseChangelog, RELEASES, type Release } from './changelog';
 import { RELEASE } from './seenMemory';
 
 const SAMPLE = `# Changelog
@@ -76,6 +76,18 @@ describe('the changelog', () => {
     ]);
   });
 
+  it('reads `<!--` inside code as text, never as a marker (#183)', () => {
+    const [one] = parseChangelog(
+      '## 1.0.0\n\n### Added\n\n- **Writes `<!-- extra: storage -->` markers**\n- Reads `<!--` in a template. More. <!-- extra: views -->\n\n' +
+        '### Fixed\n\n- **Documents `<!-- highlight -->`.**\n- Keeps ``a `<!--` b`` whole. <!-- highlight -->\n',
+    );
+    expect(one?.highlights).toEqual([
+      { title: 'Reads <!-- in a template', kind: 'added', extra: 'views' },
+      { title: 'Writes <!-- extra: storage --> markers', kind: 'added' },
+      { title: 'Keeps a <!-- b whole', kind: 'fixed' },
+    ]);
+  });
+
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
     const plain = ['One', 'Two', 'Three', 'Four', 'Five'].map((word) => `- **${word}.**`).join('\n');
     const [one] = parseChangelog(`## 1.0.0\n\n### Added\n\n${plain}\n- **Storage Inspector** <!-- extra: storage -->\n`);
@@ -88,6 +100,27 @@ describe('the changelog', () => {
     ]);
   });
 
+  it('never promotes a Fixed entry marked as an extra and a highlight, nor lets it push an Added extra out (#182)', () => {
+    const added = ['One', 'Two', 'Three', 'Four'].map((word) => `- **${word}.**`).join('\n');
+    const [one] = parseChangelog(
+      `## 1.0.0\n\n### Added\n\n${added}\n- **Storage Inspector** <!-- extra: storage -->\n\n` +
+        '### Fixed\n\n- **Redis tile fixed** <!-- extra: redis --> <!-- highlight -->\n',
+    );
+    expect(one?.highlights.map((highlight) => [highlight.title, highlight.kind, highlight.extra])).toEqual([
+      ['Storage Inspector', 'added', 'storage'],
+      ['One', 'added', undefined],
+      ['Two', 'added', undefined],
+      ['Three', 'added', undefined],
+      ['Four', 'added', undefined],
+    ]);
+    // With room, the fix is drawn as a fix, in its place.
+    const [few] = parseChangelog('## 1.0.0\n\n### Added\n\n- **One.**\n\n### Fixed\n\n- **Redis tile fixed** <!-- extra: redis --> <!-- highlight -->\n');
+    expect(few?.highlights).toEqual([
+      { title: 'One', kind: 'added' },
+      { title: 'Redis tile fixed', kind: 'fixed' },
+    ]);
+  });
+
   it('reads an extra key in lower case, with _ as - (#125)', () => {
     const [one] = parseChangelog('## 1.0.0\n\n### Added\n\n- **Saved views** <!--extra:Saved_Views-->\n');
     expect(one?.highlights).toEqual([{ title: 'Saved views', kind: 'added', extra: 'saved-views' }]);
@@ -97,6 +130,23 @@ describe('the changelog', () => {
     expect(releases[0]?.highlights).toHaveLength(MAX_HIGHLIGHTS);
     expect(releases[0]?.highlights[0]?.title).toBe('Saved views');
     expect(releases[0]?.highlights.map((one) => one.title)).not.toContain('Six, past the limit');
+  });
+
+  it('cuts each release to JUMP_HIGHLIGHTS past a jump of two releases, in its order (#446)', () => {
+    const five = (version: string): Release => ({
+      version,
+      highlights: ['a', 'b', 'c', 'd', 'e'].map((title, at) => ({ title: `${version} ${title}`, kind: at < 4 ? 'added' : 'fixed' })),
+    });
+    const all = ['0.6.0', '0.5.0', '0.4.0', '0.3.1', '0.3.0', '0.2.2', '0.2.1', '0.2.0'].map(five);
+    const long = forJump(highlightsBetween(all, '0.2.0', '0.6.0'));
+    expect(long.map((one) => one.version)).toEqual(['0.6.0', '0.5.0', '0.4.0', '0.3.1', '0.3.0', '0.2.2', '0.2.1']);
+    expect(long.map((one) => one.highlights.length)).toEqual(Array.from({ length: 7 }, () => JUMP_HIGHLIGHTS));
+    expect(long[0]?.highlights.map((one) => one.title)).toEqual(['0.6.0 a', '0.6.0 b', '0.6.0 c']);
+    const short = forJump(highlightsBetween(all, '0.4.0', '0.6.0'));
+    expect(short.map((one) => one.version)).toEqual(['0.6.0', '0.5.0']);
+    expect(short.map((one) => one.highlights.length)).toEqual([MAX_HIGHLIGHTS, MAX_HIGHLIGHTS]);
+    // The changelog itself is not cut.
+    expect(all[0]?.highlights).toHaveLength(MAX_HIGHLIGHTS);
   });
 
   it('aggregates every release since the one seen, newest first, and only those with highlights', () => {
@@ -144,5 +194,10 @@ describe('the release pattern', () => {
     while (!existsSync(join(root, 'go.mod')) && dirname(root) !== root) root = dirname(root);
     const contract = readFileSync(join(root, 'api', 'openapi.yaml'), 'utf8');
     expect(contract).toContain(`pattern: '${RELEASE.source}'`);
+  });
+
+  it('refuses an empty pre-release identifier, and keeps every dotted one (#183)', () => {
+    for (const bad of ['0.2.0-rc..1', '0.2.0-rc.', '0.2.0-.rc', '0.2.0-', 'v0.2.0', '0.2']) expect(RELEASE.test(bad), bad).toBe(false);
+    for (const good of ['0.2.0', '0.2.0-rc.1', '0.2.0-rc.1.2', '0.2.0-1']) expect(RELEASE.test(good), good).toBe(true);
   });
 });

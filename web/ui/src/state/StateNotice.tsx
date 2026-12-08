@@ -190,8 +190,8 @@ export function StateNotice({ state, reason, onRetry, compact = false, title: he
       {/* Bordered, like the console's other small controls. */}
       {retry !== undefined ? (
         <button type="button" onClick={retry} className={`mt-2 ${btnSecondary}`}>
-          {/* "Not installed" over "Try again" read as a failure to retry
-              (#133 item 7). Nothing failed: whether it is installed is read
+          {/* "Not installed" over "Try again" read as a failure to retry.
+              Nothing failed: whether it is installed is read
               again, the console's Refresh. */}
           {state === 'absent' ? 'Refresh' : 'Try again'}
         </button>
@@ -233,7 +233,7 @@ export function isGoneProblem(error: unknown, codes: readonly string[]): boolean
  * One short line for an object that is not there any more ("Pod no longer
  * exists"): no status, no problem code. The route's sentence rides in `title`
  * for anyone who hovers. It is `absent`, never the `Failure` that a request
- * that could not be answered gets (R5 §5).
+ * that could not be answered gets.
  */
 export function GoneNotice({ what, detail }: { what: string; detail?: string | undefined }): ReactNode {
   return (

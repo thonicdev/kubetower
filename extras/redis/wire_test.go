@@ -324,7 +324,7 @@ func TestNoPasswordIsSentWhenTheTunnelCannotNameItsPod(t *testing.T) {
 }
 
 // The three credential answers stay three, and a refusal stays apart from a
-// failure (R5 §5): the person may not read the Secret (a refusal, 403), the
+// failure: the person may not read the Secret (a refusal, 403), the
 // console could not review the read (a failure, 503), the pod names nothing (a
 // refusal, 409), the password found was refused by the server (a refusal, 409,
 // naming the Secret and never the value).

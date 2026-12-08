@@ -57,121 +57,22 @@ func (s *Server) refuseExtraOff(w http.ResponseWriter, r *http.Request, key stri
 			extraLabel(key)), http.StatusNotFound)
 		return true
 	}
-	if s.extras.Pinned(key) && !s.extras.Enabled(key) {
-		// The deployment's environment decided, and it is named as such: where
-		// the deployment sets it, not a file or a page that may not exist.
-		http.Error(w, fmt.Sprintf("%s is not enabled on this KubeTower: it is turned off by %s "+
-			"%s, which the console cannot change while it runs. "+
-			"Change %s where the deployment sets it and restart KubeTower.",
-			extraLabel(key), extras.EnvExtras, extras.WhereSet, extras.EnvExtras), http.StatusNotFound)
-		return true
-	}
-
-	// **Ticked nowhere at all**, asked before the cluster and deliberately so.
-	//
-	// This is the one question left that does not need a cluster, and asking it
-	// here is what keeps the guard working on a Server built as a literal — which
-	// this package's tests do on purpose, and which has no cluster manager.
-	// Without it the `s.clusters == nil` escape below would let every extra
-	// through: a guard that answers "fine" when it cannot decide is worse than no
-	// guard.
-	//
-	// It is also the more useful sentence for a person who has never used
-	// the page: "you have not ticked this anywhere" says the page exists, where
-	// "not on this cluster" implies they had it somewhere.
 	if !s.extras.Enabled(key) {
-		http.Error(w, fmt.Sprintf("%s is not turned on for any cluster yet. %s",
-			extraLabel(key), s.howToTurnOn(s.apiClusterSegment(r), key)),
-			http.StatusNotFound)
-		return true
-	}
-
-	// Then the cluster. Resolved through the manager rather than compared as a
-	// string: what arrives here may be the `--` spelling or a percent-encoded ARN, and the store is keyed on the canonical name because
-	// that is what the Settings page writes.
-	//
-	// s.clusters is nil on a Server built as a literal. Checked rather than
-	// assumed: an invariant true of `New` and false of every fixture only holds
-	// where it is not exercised.
-	if s.clusters == nil {
-		return false
-	}
-	name, ok := s.clusters.Resolve(requestCluster(r))
-	if !ok {
-		// **Refused here, before the extra's handler**, with the sentence an
-		// extra's own page and the console's API answer the case with. Left to
-		// the handler, a cluster that does not resolve would reach an extra's
-		// route unreviewed (refuseExtraUnused has no cluster to ask about), and
-		// "every route of an extra is reviewed" would rest on each extra
-		// resolving the cluster before reading anything. In the API's shape and
-		// code, so a page reads one answer for a cluster that is not there.
-		api.UnknownCluster(w, requestCluster(r))
-		return true
-	}
-	if s.extras.EnabledOn(name, key) {
-		return false
-	}
-
-	// On somewhere, and not here: the ordinary refusal, and it names the axis
-	// so a person who remembers ticking the page knows why it is missing.
-	http.Error(w, fmt.Sprintf("%s is not turned on for this cluster. It is on elsewhere, and "+
-		"a switch reaches only the cluster it is made on. %s", extraLabel(key),
-		s.howToTurnOn(api.ClusterSegment(name), key)), http.StatusNotFound)
-	return true
-}
-
-// refuseExtraUnused answers a request for an extra that is on for this
-// cluster from a person who may not use it, and reports whether it did. It is
-// asked after refuseExtraOff, so an extra that is off is never reviewed and
-// stays the 404 it is.
-//
-// **Under the server profile only.** "May use extra X" is the verb `use` on
-// `extras.kubetower.dev/<key>`, reviewed by SubjectAccessReview for the person
-// the request carries, through the gate like every other question - the same
-// question the switch asks (extensionLocks, useOrRefuse). On the desktop and in
-// a container the person is the kubeconfig's identity, the console's one
-// user, and nothing is asked.
-//
-// 403 rather than 404 here, and deliberately the other way round from
-// refuseExtraOff: the page is on for this cluster and the person is the one
-// thing missing, so the answer names the permission to ask for. A review that
-// could not be made refuses too, as the 503 it is: nobody said no, and nothing
-// is relaxed for it.
-func (s *Server) refuseExtraUnused(w http.ResponseWriter, r *http.Request, key string) bool {
-	if !s.inCluster {
-		return false
-	}
-	cluster := requestCluster(r)
-	if s.clusters != nil {
-		name, ok := s.clusters.Resolve(cluster)
-		if !ok {
-			// refuseExtraOff answers this first; refused here too, so the
-			// review is never skipped for a cluster nobody can name.
-			api.UnknownCluster(w, cluster)
+		if s.extras.Pinned(key) && !s.inCluster {
+			// The deployment's environment decided, and it is named as such:
+			// where the deployment sets it, not a file or a page that may not
+			// exist.
+			http.Error(w, fmt.Sprintf("%s is not enabled on this KubeTower: it is turned off by %s "+
+				"%s, which the console cannot change while it runs. "+
+				"Change %s where the deployment sets it and restart KubeTower.",
+				extraLabel(key), extras.EnvExtras, extras.WhereSet, extras.EnvExtras), http.StatusNotFound)
 			return true
 		}
-		cluster = name
+		http.Error(w, fmt.Sprintf("%s is turned off. %s",
+			extraLabel(key), s.howToTurnOn(s.apiClusterSegment(r), key)), http.StatusNotFound)
+		return true
 	}
-	answers, _ := s.reviewUse(r.Context(), cluster, []string{key})
-	answer := answers[0]
-	switch {
-	case answer.Allowed():
-		return false
-	case answer.Decision == access.Unreviewable:
-		api.WriteProblem(w, http.StatusServiceUnavailable, api.ProblemAccessUnreviewable,
-			"Access could not be reviewed", fmt.Sprintf("Whether you may use %s on this cluster could not be reviewed: %s",
-				extraLabel(key), firstLine(answer.Reason)))
-	case s.gate.RefusesTheConsole(answer):
-		// The shared password account is reviewed as the console's own
-		// ServiceAccount (a self review), so the grant missing is the
-		// ServiceAccount's, which an administrator gives - not the person's.
-		api.WriteProblem(w, http.StatusForbidden, api.ProblemRBACDenied, "Refused", consoleMayNotUse(extraLabel(key), key))
-	default:
-		api.WriteProblem(w, http.StatusForbidden, api.ProblemRBACDenied, "Refused",
-			fmt.Sprintf("You may not use %s on this cluster: it needs the verb use on %s/%s, granted by a ClusterRole.",
-				extraLabel(key), UseGroup, extras.Canonical(key)))
-	}
-	return true
+	return false
 }
 
 // consoleMayNotUse is the refusal of `use` on the extra key, labeled label,
@@ -179,7 +80,7 @@ func (s *Server) refuseExtraUnused(w http.ResponseWriter, r *http.Request, key s
 // the shared password account is reviewed as the console itself (a self
 // review), so the grant missing is the ServiceAccount's, which an
 // administrator gives - not the person's. One sentence for the route
-// (refuseExtraUnused) and the switch (extensionLocks), so the two cannot say
+// (refuseExtraUnavailable) and the listing (availability), so the two cannot say
 // it differently.
 func consoleMayNotUse(label, key string) string {
 	return fmt.Sprintf("This console's ServiceAccount, which the shared account acts with, may not use %s on "+
@@ -187,44 +88,36 @@ func consoleMayNotUse(label, key string) string {
 		"An administrator grants it to the console.", label, UseGroup, extras.Canonical(key))
 }
 
-// extrasInMenu is which of the extras on for cluster the menu draws for the
-// person ctx carries: the same question refuseExtraUnused asks at the route,
-// so the menu never offers a link to its own refusal. Under the server profile
-// every extra that is on is reviewed for `use` in one ReviewAll, and one that
-// is denied or could not be reviewed is left out; elsewhere every extra that is
-// on is drawn.
+// extrasInMenu is which of the extras that are on the menu draws on cluster
+// for the person ctx carries: the same question refuseExtraUnavailable asks at
+// the route, so the menu never offers a link to its own refusal. An extension
+// that cannot run there is left out.
 //
-// **Left out for two different reasons, and the second is said.** A denial is
-// the person's answer and leaves nothing to tell. A review that could not be
-// made is nobody's answer: drawn as a bare absence, a person holding `use`
+// **Left out for different reasons, and one is said.** A resource not served
+// and a denial are answers, and leave nothing to tell. A review that could not
+// be made is nobody's answer: drawn as a bare absence, a person holding `use`
 // under a failed review would get the menu of a person refused it - an empty
-// answer and a failed one rendered alike (R5 §5). The note is the Extra
-// heading's sentence for it, so the heading stays, with no link, and says the
-// review could not be made.
+// answer and a failed one rendered alike. The note is the Extra heading's
+// sentence for it, so the heading stays, with no link, and says the review
+// could not be made.
 func (s *Server) extrasInMenu(ctx context.Context, cluster string) (func(string) bool, string) {
 	on := map[string]bool{}
 	var keys []string
 	for _, e := range extras.Catalogue() {
-		if !s.extras.EnabledOn(cluster, e.Key) {
-			continue
+		if s.extras.Enabled(e.Key) {
+			keys = append(keys, e.Key)
 		}
-		on[e.Key] = true
-		keys = append(keys, e.Key)
 	}
 	var unreviewed []string
 	reason := ""
-	if s.inCluster && len(keys) > 0 {
-		answers, _ := s.reviewUse(ctx, cluster, keys)
-		for i, answer := range answers {
-			if answer.Allowed() {
-				continue
-			}
-			on[keys[i]] = false
-			if answer.Decision == access.Unreviewable {
-				unreviewed = append(unreviewed, extraLabel(keys[i]))
-				if reason == "" {
-					reason = firstLine(answer.Reason)
-				}
+	for i, why := range s.availability(ctx, cluster, keys) {
+		switch why.code {
+		case "":
+			on[keys[i]] = true
+		case api.UnavailableUnreviewable:
+			unreviewed = append(unreviewed, extraLabel(keys[i]))
+			if reason == "" {
+				reason = why.cause
 			}
 		}
 	}
@@ -316,7 +209,14 @@ func (s *Server) reviewUse(ctx context.Context, cluster string, keys []string) (
 	}
 	for j, answer := range s.gate.ReviewAll(ctx, cluster, again) {
 		i := of[j]
-		if answer.Allowed() && !answers[i].Allowed() {
+		switch {
+		case answers[i].Allowed():
+		case answer.Allowed():
+			answers[i], asked[i] = answer, again[j]
+		case answer.Decision == access.Unreviewable:
+			// A grant under the old key may exist and could not be read:
+			// neither a yes nor a no, so 503, never 403, and nothing
+			// granted (#157).
 			answers[i], asked[i] = answer, again[j]
 		}
 	}
@@ -326,68 +226,36 @@ func (s *Server) reviewUse(ctx context.Context, cluster string, keys []string) (
 // lock is why one extension's switch is not the person's to press, or none.
 type lock struct{ locked, reason string }
 
-// extensionLocks answers, for each row of the store's State on one cluster and
-// in the same order, why the person asking may not turn it on or off and
-// change its settings there - or nothing, where they may. The listing's `writable` and the suggestion banner both
-// read it; the writes refuse on their own (useOrRefuse, the store).
+// extensionLocks answers, for each row of the store's State and in the same
+// order, why the person asking may not turn it on or off and change its
+// settings - or nothing, where they may. The listing's `writable` and the
+// suggestion banner both read it; the writes refuse on their own (the store).
 //
-// **`use` is reviewed under the server profile only**, all rows in one
-// ReviewAll, held a minute by the gate like every answer. On the desktop and
-// in a container the person is the kubeconfig's identity, the one user of
-// the console, and the switch is not reviewed there: the store's own
-// refusals - a pin - are all there is.
-func (s *Server) extensionLocks(ctx context.Context, cluster string, states []extras.State) []lock {
+// No review: the switch is one for every cluster, and under the server profile
+// the chart's values hold it (pinned), so no person's `use` moves it.
+func (s *Server) extensionLocks(states []extras.State) []lock {
 	out := make([]lock, len(states))
-	var asked []int
-	var questions []string
 	for i, state := range states {
 		switch {
 		case !s.extensionSwitch():
 			out[i] = lock{api.ExtensionNoSwitch, s.noSwitchReason()}
-		case state.Pinned:
-			out[i] = lock{api.ExtensionPinned, state.Note}
 		case !state.Allowed:
 			out[i] = lock{api.ExtensionNotInValues, extras.NotInValues}
-		case s.inCluster:
-			asked = append(asked, i)
-			questions = append(questions, state.Key)
+		case state.Pinned:
+			out[i] = lock{api.ExtensionPinned, state.Note}
 		}
-	}
-	if len(questions) == 0 {
-		return out
-	}
-	answers, _ := s.reviewUse(ctx, cluster, questions)
-	for j, answer := range answers {
-		if answer.Allowed() {
-			continue
-		}
-		i := asked[j]
-		var why string
-		switch {
-		case answer.Decision == access.Unreviewable:
-			why = fmt.Sprintf("Whether you may turn %s on or off could not be reviewed: %s",
-				states[i].Label, firstLine(answer.Reason))
-		case s.gate.RefusesTheConsole(answer):
-			// The shared password account, reviewed as the console itself: the
-			// grant missing is the ServiceAccount's, said as the route says it.
-			why = consoleMayNotUse(states[i].Label, states[i].Key)
-		default:
-			why = fmt.Sprintf("You may not turn %s on or off on this cluster: it needs the verb use on "+
-				"%s/%s, granted by a ClusterRole.", states[i].Label, UseGroup, states[i].Key)
-		}
-		out[i] = lock{api.ExtensionNoUse, why}
 	}
 	return out
 }
 
-// noSwitchReason is the sentence for a console with no per-cluster write.
+// noSwitchReason is the sentence for a console with no settings write.
 func (s *Server) noSwitchReason() string {
 	if s.replicated {
-		return "This console runs as several replicas, which have no per-cluster switch: " +
-			"extras are turned on with one replica and its state volume."
+		return "This console runs as several replicas: the chart's values (" + extras.EnvExtras +
+			") turn extras on, and nothing here can change them."
 	}
-	return "This console keeps no state volume (KT_STATE_PERSISTENT=false), so a choice made " +
-		"here would be lost at the next restart: extras are turned on with one replica and its state volume."
+	return "This console keeps no state volume (KT_STATE_PERSISTENT=false): the chart's values (" +
+		extras.EnvExtras + ") turn extras on, and nothing here can change them."
 }
 
 // useOrRefuse runs one write to the extras store about key on cluster -
@@ -404,8 +272,10 @@ func (s *Server) useOrRefuse(ctx context.Context, cluster, key, change string, w
 	}
 	// Administered as the question that allows it, so a grant on the name the
 	// extra was published under writes as it reads.
-	_, granted := s.reviewUse(ctx, cluster, []string{key})
-	_, err := s.gate.Administer(ctx, cluster, granted[0], change, func() (bool, error) {
+	// Reviewed once: the answer reviewUse read is the one the write is
+	// recorded under (#157).
+	answers, granted := s.reviewUse(ctx, cluster, []string{key})
+	_, err := s.gate.AdministerAnswered(ctx, cluster, granted[0], answers[0], change, func() (bool, error) {
 		err := write()
 		// A choice in effect that could not be written down was applied.
 		return err == nil || errors.Is(err, statefile.ErrNotSaved), err

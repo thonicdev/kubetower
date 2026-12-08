@@ -98,7 +98,7 @@ func TestTheGraphDrawsTheRules(t *testing.T) {
 		t.Fatalf("cluster edges: %+v", cluster.Edges)
 	}
 	for _, n := range cluster.Nodes {
-		if n.ID == "ns:shop" && n.Internal != 1 {
+		if n.ID == "ns:shop" && (n.Internal != 1 || n.Diagonal != diagInside) {
 			t.Errorf("shop's rule between its own pods is drawn on its node, got %+v", n)
 		}
 	}
@@ -201,7 +201,7 @@ func TestEveryListingIsCapped(t *testing.T) {
 	}
 }
 
-// R5 §5: refused for the person, failed, and empty are three answers.
+// Refused for the person, failed, and empty are three answers.
 func TestRefusedFailedAndEmptyAreThreeAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

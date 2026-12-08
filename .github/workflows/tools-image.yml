@@ -1,0 +1,320 @@
+# The kubetower-tools image (tools/Dockerfile): what the Runtime Inspector's
+# tool container runs. Two jobs:
+#
+#   check     on a pull request touching tools/ or this file, and before every
+#             publish: builds linux/amd64 and linux/arm64, runs amd64's three
+#             binaries, reads every binary's ELF machine on both, lists every
+#             file of every layer, and scans each with trivy. Pushes nothing,
+#             holds no write scope.
+#   publish   only by hand (`gh workflow run tools-image -f push=true`), and
+#             only from main: builds both platforms again and pushes them by
+#             digest - no tag - then scans the pushed digest, and only once it
+#             is clean signs it with cosign (keyless, this workflow's OIDC
+#             identity) and attests its SLSA provenance. The digest is in the
+#             job summary; the console pins it in
+#             extras/runtimeinspect/toolsimage.go, by a pull request of its own.
+#
+# No emulation, on any job: every RUN of tools/Dockerfile runs on the build
+# platform, and the target's binaries are only copied, so buildx assembles
+# arm64 without QEMU and leaves no binfmt handler on the runner. The check
+# job compares the runner's binfmt handlers before and after, and fails on
+# any it added.
+#
+# The package is linked to this repository and takes its visibility: pushed
+# from a public repository, it is public from its first push. Publishing is
+# therefore the workflow_dispatch itself, a person's act, and nothing else.
+#
+# trivy reads package metadata, and these three binaries are static and carry
+# none: a scan that finds nothing to read says so ("Supported files for
+# scanner(s) not found") rather than clean, and the summary keeps that line.
+
+name: tools-image
+
+on:
+  pull_request:
+    paths: ['tools/**', '.github/workflows/tools-image.yml']
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push to ghcr.io by digest, then sign and attest
+        type: boolean
+        default: false
+
+permissions: {}
+
+# bash -eo pipefail on every step: a scan piped into tee fails the step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: tools-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: build both platforms, run, list and scan
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # The pool's runners share one docker daemon: the image and the container
+    # are this run's, attempt's and platform's own.
+    env:
+      TOOLS_IMAGE: kubetower-tools:check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+      TOOLS_CONTAINER: kt-tools-check-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Note the runner's binfmt handlers
+        run: |
+          set -eu
+          ls /proc/sys/fs/binfmt_misc 2>/dev/null | sort > "$RUNNER_TEMP/binfmt.before" || true
+          echo "binfmt handlers: $(tr '\n' ' ' < "$RUNNER_TEMP/binfmt.before")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: tools
+          platforms: ${{ matrix.platform }}
+          push: false
+          load: true
+          tags: ${{ env.TOOLS_IMAGE }}
+      - name: Run the three binaries
+        if: matrix.platform == 'linux/amd64'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -eu
+          run() { docker run --rm --pull never --platform "$PLATFORM" --memory=256m "$TOOLS_IMAGE" -c "$1"; }
+          # Each answer captured whole, then matched: under pipefail a grep -q
+          # that stops reading early, or jattach's usage exit, would fail it.
+          usage=$(run 'jattach || true')
+          grep -q '^jattach 2\.' <<<"$usage"
+          grep -q '^py-spy 0\.' <<<"$(run 'py-spy --version')"
+          grep -qx 65532 <<<"$(run 'id -u')"
+          grep -q 'GPL-2.0-only' <<<"$(run 'sleep 0 && timeout 5 nice -n 19 cat /licenses/THIRD_PARTY_NOTICES.txt')"
+          echo "ok   jattach, py-spy, uid 65532, the busybox applets and the notices on $PLATFORM"
+      - name: Read each binary's ELF machine, and its sha256
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -eu
+          case "$PLATFORM" in linux/amd64) want=62;; linux/arm64) want=183;; esac
+          fs=$(mktemp -d "$RUNNER_TEMP/fs.XXXXXX")
+          docker create --pull never --name "$TOOLS_CONTAINER" --platform "$PLATFORM" "$TOOLS_IMAGE" >/dev/null
+          docker export "$TOOLS_CONTAINER" | tar -xf - -C "$fs" bin licenses/source
+          docker rm "$TOOLS_CONTAINER" >/dev/null
+          for b in busybox jattach py-spy; do
+            got=$(python3 -c 'import sys,struct;h=open(sys.argv[1],"rb").read(20);assert h[:4]==b"\x7fELF";print(struct.unpack("<H",h[18:20])[0])' "$fs/bin/$b")
+            [ "$got" = "$want" ] || { echo "::error::$b is ELF machine $got, not $want, on $PLATFORM"; exit 1; }
+            echo "ok   $PLATFORM $b machine $got sha256 $(sha256sum "$fs/bin/$b" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          # busybox's and inferno's sources are the ones the labels name, byte for byte.
+          want_src=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.busybox.source.sha256"}}' "$TOOLS_IMAGE")
+          echo "$want_src  $fs/licenses/source/busybox/busybox-1.37.0.tar.bz2" | sha256sum -c -
+          echo "ok   $PLATFORM busybox source sha256 $want_src" | tee -a "$GITHUB_STEP_SUMMARY"
+          want_inferno=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.inferno.source.sha256"}}' "$TOOLS_IMAGE")
+          echo "$want_inferno  $fs/licenses/source/inferno/inferno-0.12.6.crate" | sha256sum -c -
+          echo "ok   $PLATFORM inferno source sha256 $want_inferno" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The image's directories are read-only: give them back before removing.
+          chmod -R u+w "$fs" && rm -rf "$fs"
+      - name: List every file of every layer
+        run: |
+          set -eu
+          out=$(mktemp -d "$RUNNER_TEMP/layers.XXXXXX")
+          docker save "$TOOLS_IMAGE" -o "$out/img.tar"
+          mkdir "$out/x" && tar -xf "$out/img.tar" -C "$out/x"
+          cd "$out/x"
+          for layer in $(python3 -c 'import json,os
+          d=lambda x: os.path.join("blobs",*x.split(":"))
+          i=json.load(open("index.json"))["manifests"][0]["digest"]
+          m=json.load(open(d(i)))
+          m=json.load(open(d(m["manifests"][0]["digest"]))) if "manifests" in m else m
+          print(" ".join(d(l["digest"]) for l in m["layers"]))'); do
+            echo "layer $layer"
+            tar -tvf "$layer"
+          done | tee "$out/listing" >> "$GITHUB_STEP_SUMMARY"
+          cat "$out/listing"
+          # Five layers, each listed: an empty listing fails rather than passes.
+          [ "$(grep -c '^layer ' "$out/listing")" -eq 5 ] || { echo "::error::not the five layers"; exit 1; }
+          # Nothing outside bin, licenses and tmp.
+          if grep -vE '^layer |[0-9] (bin|licenses|tmp)(/[^ ]*)?( -> busybox)?$' "$out/listing"; then
+            echo "::error::a file outside bin, licenses and tmp"; exit 1
+          fi
+          # Nothing setuid or setgid.
+          if { for l in blobs/sha256/*; do tar -tvf "$l" 2>/dev/null || true; done; } | grep -E '^-..[sS]|^-.....[sS]'; then
+            echo "::error::a setuid or setgid file is in the image"; exit 1
+          fi
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          image-ref: ${{ env.TOOLS_IMAGE }}
+          scanners: vuln,secret,license
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+      - name: Remove this job's image and container
+        if: always()
+        run: |
+          docker rm -f "$TOOLS_CONTAINER" >/dev/null 2>&1 || true
+          docker rmi "$TOOLS_IMAGE" >/dev/null 2>&1 || true
+          echo "removed $TOOLS_IMAGE"
+      - name: No binfmt handler added
+        if: always()
+        run: |
+          set -eu
+          ls /proc/sys/fs/binfmt_misc 2>/dev/null | sort > "$RUNNER_TEMP/binfmt.after" || true
+          added=$(comm -13 "$RUNNER_TEMP/binfmt.before" "$RUNNER_TEMP/binfmt.after")
+          [ -z "$added" ] || { echo "::error::binfmt handlers added: $added"; exit 1; }
+          echo "ok   no binfmt handler added"
+
+  publish:
+    name: push by digest, scan, sign and attest
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.push && github.ref == 'refs/heads/main'
+    # The pool, as every job here; the write scope is this job's alone.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The push to ghcr.io, cosign's keyless identity, and the attestation.
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The registry credential lives in a docker config of this job's own,
+      # made before buildx creates its builder there: every tool after it -
+      # buildx, trivy, cosign, the attestation - reads it through
+      # DOCKER_CONFIG, and the last step removes the builder, then the config.
+      - name: Name the image, and log in under this job's own config
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "name=ghcr.io/$owner/kubetower-tools" >> "$GITHUB_OUTPUT"
+          cfg=$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")
+          { echo "KT_DOCKER_CONFIG=$cfg"; echo "DOCKER_CONFIG=$cfg"; } >> "$GITHUB_ENV"
+          printf '%s' "$TOKEN" | docker --config "$cfg" login ghcr.io --username "$ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          cleanup: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Reproducible: every timestamp the build writes is the commit's, so two
+      # publishes of one commit push the same digest.
+      - name: Take the commit's time as the build's
+        id: epoch
+        run: echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+
+      # By digest, no tag: what a cluster runs is named by its content only.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.epoch.outputs.epoch }}
+        with:
+          context: tools
+          builder: ${{ steps.buildx.outputs.name }}
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true
+
+      # The pushed digest, each platform, before anything signs it. The action
+      # is pinned by commit, as release.yml's; trivy reads the registry
+      # credential through DOCKER_CONFIG, and no image is handed it.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+          scanners: vuln,secret,license
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_IMAGE_SRC: remote
+        with:
+          image-ref: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+          scanners: vuln,secret,license
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+
+      - name: Sign the digest (cosign, keyless)
+        env:
+          REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+        # --recursive: the index and each platform's manifest, so a verifier
+        # handed a platform digest finds its signature too.
+        run: cosign sign --yes --recursive "$REF"
+
+      # The attestation reads its registry credential from $HOME/.docker/
+      # config.json only, never DOCKER_CONFIG. It gets a HOME of its own holding
+      # a copy of this job's config, never the runner's own ~/.docker, which
+      # outlives the job on a pool runner; the last step removes it.
+      - name: Give the attestation this job's credential
+        id: attest-home
+        run: |
+          set -eu
+          home=$(mktemp -d "$RUNNER_TEMP/attest-home.XXXXXX")
+          echo "KT_ATTEST_HOME=$home" >> "$GITHUB_ENV"
+          mkdir -m 700 "$home/.docker"
+          install -m 600 "$KT_DOCKER_CONFIG/config.json" "$home/.docker/config.json"
+          grep -q '"ghcr.io"' "$home/.docker/config.json" || { echo "::error::no ghcr.io credential in the job's config"; exit 1; }
+          echo "home=$home" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        env:
+          HOME: ${{ steps.attest-home.outputs.home }}
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Say the digest
+        env:
+          REF: ${{ steps.image.outputs.name }}@${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### $REF"
+            echo
+            echo "cosign verify $REF --certificate-identity 'https://github.com/${GITHUB_REPOSITORY}/.github/workflows/tools-image.yml@refs/heads/main' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo
+            echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the builder, log out, and remove the credential
+        if: always()
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+        run: |
+          if [ -n "${KT_ATTEST_HOME:-}" ]; then
+            rm -rf "$KT_ATTEST_HOME"
+            if [ -e "$KT_ATTEST_HOME" ]; then echo "::error::$KT_ATTEST_HOME is still there"; exit 1; fi
+            echo "removed $KT_ATTEST_HOME"
+          fi
+          [ -n "${KT_DOCKER_CONFIG:-}" ] || exit 0
+          if [ -n "$BUILDER" ]; then
+            docker --config "$KT_DOCKER_CONFIG" buildx rm --force "$BUILDER" || echo "::warning::builder $BUILDER not removed"
+          fi
+          docker --config "$KT_DOCKER_CONFIG" logout ghcr.io || true
+          rm -rf "$KT_DOCKER_CONFIG"
+          if [ -e "$KT_DOCKER_CONFIG" ]; then echo "::error::$KT_DOCKER_CONFIG is still there"; exit 1; fi
+          echo "removed $KT_DOCKER_CONFIG"

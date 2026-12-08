@@ -40,10 +40,12 @@ const (
 	echoCompact = "compact"
 )
 
-// The fixture text setting of Foxtrot, and its variable.
+// The fixture text settings of Foxtrot: one per cluster with its variable,
+// and one for every cluster.
 const (
 	foxtrotServer = "server"
 	foxtrotEnv    = "KT_FOXTROT_SERVER"
+	foxtrotImage  = "image"
 )
 
 // TestMain registers the fixture catalog once, before any test runs.
@@ -61,23 +63,24 @@ func TestMain(m *testing.M) {
 		Extra{Key: Delta, Label: "Delta", Summary: "The fourth fixture page.", Needs: "nothing",
 			Legacy: []string{legacyDelta}},
 		Extra{Key: Echo, Label: "Echo viewer", Summary: "The fifth fixture page.", Needs: "nothing",
-			// The one fixture with settings (extension.Configurable): one on by
-			// default and one off, so a test can tell a default from a choice
-			// in both directions.
+			// The one fixture with checkboxes (extension.Configurable): one on
+			// by default and kept for every cluster, one off and kept per
+			// cluster, so a test can tell a default from a choice in both
+			// directions and a scope from the other.
 			Settings: []Setting{
 				{Key: echoColumn, Label: "Show the Echo column", Default: true},
-				{Key: echoCompact, Label: "Compact", Default: false},
+				{Key: echoCompact, Label: "Compact", Default: false, PerCluster: true},
 			}},
 		Extra{Key: Foxtrot, Label: "Foxtrot viewer", Summary: "The sixth fixture page.", Needs: "nothing",
 			// The fixture with a line of text: a variable that decides it, and
 			// a check that refuses one word.
 			Settings: []Setting{{Key: foxtrotServer, Label: "Server", Text: true, Placeholder: "found by itself",
-				Env: foxtrotEnv, Check: func(v string) error {
+				Env: foxtrotEnv, PerCluster: true, Check: func(v string) error {
 					if v == "refused" {
 						return errors.New("that word is refused")
 					}
 					return nil
-				}}}},
+				}}, {Key: foxtrotImage, Label: "Image", Text: true}}},
 	)
 	os.Exit(m.Run())
 }

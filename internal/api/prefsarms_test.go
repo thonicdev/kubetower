@@ -184,7 +184,6 @@ func runArms(t *testing.T, cases []armCase) {
 			mux := http.NewServeMux()
 			New(Deps{
 				Sessions: fakeSessions{}, Profile: fakeProfile{}, Prefs: prefs,
-				AllowOrigin: func(*http.Request, string) bool { return true },
 			}).Mount(mux)
 
 			request := httptest.NewRequest(http.MethodPost, one.path, strings.NewReader(one.body))

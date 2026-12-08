@@ -245,6 +245,10 @@ func (h *fakeHost) DNSWindow(*http.Request, string, extension.DNSSpan) (extensio
 	return extension.DNS{}, nil
 }
 
+func (h *fakeHost) VolumeFill(*http.Request, string, []extension.ClaimRef) (extension.VolumeFill, error) {
+	return extension.VolumeFill{State: extension.WindowNoPrometheus}, nil
+}
+
 func (h *fakeHost) Usage(_ *http.Request, _ string, nodes []string) (extension.Usage, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -461,4 +465,8 @@ func (h *fakeHost) ConfiguredSecret(*http.Request, string, string, string, strin
 func (h *fakeHost) ConfiguredService(*http.Request, string, string, string) (corev1.Service, error) {
 	h.t.Error("Host.ConfiguredService was called: this extra reads no configured Service")
 	return corev1.Service{}, extension.ErrNotConfigured
+}
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
 }

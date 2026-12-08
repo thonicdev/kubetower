@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,30 +28,28 @@ func waitPlans(t *testing.T, rec *recorder, n int) []Plan {
 	return plans(rec)
 }
 
-func nothingOpen() (int, int) { return 0, 0 }
-
 // The automatic update downloads what the check found, once per release, and
-// asks nothing while the setting is off or nothing newer is known (#122).
+// asks nothing while the setting is off or nothing newer is known (#122). A
+// change of the setting lets it try that release again (#290).
 func TestTheAutomaticUpdateDownloadsTheNewerReleaseOnce(t *testing.T) {
 	f := newFake(t)
-	ctx := context.Background()
 	off := f.updater(t.TempDir(), &recorder{}, nil)
-	if _, err := off.Set(false, ""); err != nil {
+	if _, err := off.Set(false); err != nil {
 		t.Fatal(err)
 	}
-	off.autoStep(ctx, func() string { return "0.1.3" }, nothingOpen)
+	off.autoStep(func() string { return "0.1.3" })
 	if s := off.Status(); s.Phase != Idle {
 		t.Fatalf("off, it downloaded: %+v", s)
 	}
 
 	u := f.updater(t.TempDir(), &recorder{}, nil)
 	for _, latest := range []string{"", "0.1.2", "0.1.1"} {
-		u.autoStep(ctx, func() string { return latest }, nothingOpen)
+		u.autoStep(func() string { return latest })
 		if s := u.Status(); s.Phase != Idle {
 			t.Fatalf("latest %q started %+v", latest, s)
 		}
 	}
-	u.autoStep(ctx, func() string { return "0.1.3" }, nothingOpen)
+	u.autoStep(func() string { return "0.1.3" })
 	if s := settle(t, u); s.Phase != Ready || s.Version != "0.1.3" {
 		t.Fatalf("%+v", s)
 	}
@@ -58,82 +57,78 @@ func TestTheAutomaticUpdateDownloadsTheNewerReleaseOnce(t *testing.T) {
 	// A failed download is not repeated for the same release.
 	f.badSig = true
 	bad := f.updater(t.TempDir(), &recorder{}, nil)
-	bad.autoStep(ctx, func() string { return "0.1.3" }, nothingOpen)
+	bad.autoStep(func() string { return "0.1.3" })
 	if s := settle(t, bad); s.Phase != Failed {
 		t.Fatalf("%+v", s)
 	}
 	f.mu.Lock()
 	asked := len(f.hits)
 	f.mu.Unlock()
-	bad.autoStep(ctx, func() string { return "0.1.3" }, nothingOpen)
+	bad.autoStep(func() string { return "0.1.3" })
 	f.mu.Lock()
 	again := len(f.hits)
 	f.mu.Unlock()
 	if s := bad.Status(); s.Phase != Failed || again != asked {
 		t.Fatalf("retried the same release: %+v, %d then %d requests", s, asked, again)
 	}
+
+	// The setting changed - off and on again - is a person acting: the same
+	// release is tried once more.
+	f.badSig = false
+	for _, on := range []bool{false, true} {
+		if _, err := bad.Set(on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bad.autoStep(func() string { return "0.1.3" })
+	if s := settle(t, bad); s.Phase != Ready || s.Version != "0.1.3" {
+		t.Fatalf("not tried again after the setting changed: %+v", s)
+	}
 }
 
-// Now: installed once nothing a restart would close is open, and once per
-// release; never with a password, and never on quit's setting.
-func TestNowInstallsOnceNothingIsOpen(t *testing.T) {
+// Automatic, a verified release waits for the quit or for Restart now (#290):
+// however many looks the loop takes with nothing open, it never installs, and
+// the quit does.
+func TestAReadyReleaseInstallsOnlyOnQuitOrRestartNow(t *testing.T) {
 	f := newFake(t)
-	ctx := context.Background()
-	ready := func(rec *recorder, over func(*Options), when string) *Updater {
-		u := f.updater(t.TempDir(), rec, over)
-		if _, err := u.Set(true, when); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := u.Download(); err != nil {
-			t.Fatal(err)
-		}
-		if s := settle(t, u); s.Phase != Ready {
-			t.Fatalf("%+v", s)
-		}
-		return u
-	}
-	latest := func() string { return "0.1.3" }
-
 	rec := &recorder{}
-	u := ready(rec, nil, WhenNow)
-	u.autoStep(ctx, latest, func() (int, int) { return 1, 0 })
-	u.autoStep(ctx, latest, func() (int, int) { return 0, 2 })
-	if n := len(plans(rec)); n != 0 {
-		t.Fatalf("installed with a terminal or a forward open: %d", n)
+	u := f.updater(t.TempDir(), rec, nil)
+	u.autoStep(func() string { return "0.1.3" })
+	if s := settle(t, u); s.Phase != Ready || !s.Enabled {
+		t.Fatalf("%+v", s)
 	}
-	u.autoStep(ctx, latest, nothingOpen)
-	if got := waitPlans(t, rec, 1); len(got) != 1 || got[0].Quit {
+	for range 3 {
+		u.autoStep(func() string { return "0.1.3" })
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(plans(rec)); n != 0 {
+		t.Fatalf("the loop installed %d times", n)
+	}
+	if s := u.Status(); s.Phase != Ready {
+		t.Fatalf("not left ready: %+v", s)
+	}
+	if !u.InstallOnQuit(context.Background()) {
+		t.Fatalf("not installed on quit: %+v", u.Status())
+	}
+	if got := plans(rec); len(got) != 1 || !got[0].Quit {
 		t.Fatalf("%+v", got)
 	}
-	// Back to ready (an install that did not finish): not tried again unasked.
-	u.mu.Lock()
-	u.status.Phase = Ready
-	u.mu.Unlock()
-	u.autoStep(ctx, latest, nothingOpen)
-	time.Sleep(50 * time.Millisecond)
-	if n := len(plans(rec)); n != 1 {
-		t.Fatalf("installed %d times", n)
-	}
 
-	// A package's install asks for a password: drawn ready, never started.
-	deb := f.updater(t.TempDir(), rec, func(o *Options) { o.Installation.Kind = LinuxDeb })
-	if _, err := deb.Set(true, WhenNow); err != nil {
+	// Restart now, the other way: installed at once, KubeTower restarting.
+	now := &recorder{}
+	v := f.updater(t.TempDir(), now, nil)
+	v.autoStep(func() string { return "0.1.3" })
+	settle(t, v)
+	if _, err := v.Install(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	deb.mu.Lock()
-	deb.status.Phase, deb.status.Version = Ready, "0.1.3"
-	deb.mu.Unlock()
-	for _, u := range []*Updater{deb, ready(rec, nil, WhenQuit)} {
-		u.autoStep(ctx, latest, nothingOpen)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if n := len(plans(rec)); n != 1 {
-		t.Fatalf("installed with a password or on quit's setting: %d", n)
+	if got := waitPlans(t, now, 1); len(got) != 1 || got[0].Quit {
+		t.Fatalf("%+v", got)
 	}
 }
 
 // On quit: the verified update is installed with Quit set, synchronously, and
-// only where the setting says on quit and no password is needed.
+// only where automatic updates are on and no password is needed.
 func TestOnQuitInstallsTheReadyUpdateAndStartsNothing(t *testing.T) {
 	f := newFake(t)
 	ctx := context.Background()
@@ -155,8 +150,7 @@ func TestOnQuitInstallsTheReadyUpdateAndStartsNothing(t *testing.T) {
 	}
 
 	for name, set := range map[string]func(*Updater){
-		"off": func(u *Updater) { _, _ = u.Set(false, "") },
-		"now": func(u *Updater) { _, _ = u.Set(true, WhenNow) },
+		"off": func(u *Updater) { _, _ = u.Set(false) },
 	} {
 		other := &recorder{}
 		v := f.updater(t.TempDir(), other, nil)
@@ -217,6 +211,103 @@ func TestANotWritableFolderIsTheManualPhaseBeforeAnyQuit(t *testing.T) {
 	}
 }
 
+// The manual phase is shown only once updater.json holds it: a caller that
+// sees Manual and goes on (a test removing its folder, a quit) leaves no write
+// of updater.json running behind it.
+func TestTheManualPhaseIsShownAfterUpdaterJSONHoldsIt(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	u := f.updater(dir, &recorder{}, func(o *Options) { o.Writable = func() bool { return false } })
+	u.saving.Lock()
+	if _, err := u.Download(); err != nil {
+		u.saving.Unlock()
+		t.Fatal(err)
+	}
+	// The install log says the folder was found not writable, before the
+	// write of updater.json, which waits here.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, installLog))
+		if strings.Contains(string(raw), "not writable") {
+			break
+		}
+		if time.Now().After(deadline) {
+			u.saving.Unlock()
+			t.Fatalf("the download never found the folder: %+v", u.Status())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// The line is written in the same locked section that, before the fix,
+	// also showed Manual: Status, which takes that lock, now answers for after
+	// it, with no wait.
+	shown := u.Status()
+	u.saving.Unlock()
+	if shown.Phase == Manual {
+		t.Fatalf("manual shown before updater.json was written: %+v", shown)
+	}
+	if s := settle(t, u); s.Phase != Manual {
+		t.Fatalf("%+v", s)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, settingsFile)); !strings.Contains(string(raw), `"manualVersion":"0.1.3"`) {
+		t.Fatalf("manual shown, updater.json is %s", raw)
+	}
+}
+
+// A person's download clears the kept manual phase in updater.json before it
+// fetches anything: the clearing write never outlives the download. That write
+// is made to fail here, so its log line marks when it ran among the requests.
+func TestADownloadClearsTheKeptManualPhaseBeforeItFetches(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	notWritable := func(o *Options) { o.Writable = func() bool { return false } }
+	first := f.updater(dir, &recorder{}, notWritable)
+	if _, err := first.Download(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, first); s.Phase != Manual {
+		t.Fatalf("%+v", s)
+	}
+	waitSaved(t, dir, `"manualVersion":"0.1.3"`)
+	next := f.updater(dir, &recorder{}, func(o *Options) {
+		notWritable(o)
+		o.Logf = func(format string, args ...any) {
+			f.mu.Lock()
+			f.hits = append(f.hits, "log: "+fmt.Sprintf(format, args...))
+			f.mu.Unlock()
+		}
+	})
+	// updater.json, read by New, becomes a folder no file can replace.
+	settings := filepath.Join(dir, settingsFile)
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(settings, "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	asked := len(f.hits)
+	f.mu.Unlock()
+	if _, err := next.Download(); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, next)
+	f.mu.Lock()
+	events := append([]string(nil), f.hits[asked:]...)
+	f.mu.Unlock()
+	cleared, fetched := -1, -1
+	for i, e := range events {
+		if cleared < 0 && strings.Contains(e, "updater.json could not be cleared") {
+			cleared = i
+		}
+		if fetched < 0 && !strings.HasPrefix(e, "log: ") {
+			fetched = i
+		}
+	}
+	if cleared < 0 || fetched < 0 || cleared > fetched {
+		t.Fatalf("the clearing write did not run before the first request: %q", events)
+	}
+}
+
 // A failure at quit is kept: the next start says it, the automatic update
 // neither downloads that release again nor tries it, and a person's download
 // clears it.
@@ -234,12 +325,26 @@ func TestAFailedInstallOnQuitIsKeptAndNotRepeated(t *testing.T) {
 	f.mu.Lock()
 	asked := len(f.hits)
 	f.mu.Unlock()
-	next.autoStep(context.Background(), func() string { return "0.1.3" }, nothingOpen)
+	next.autoStep(func() string { return "0.1.3" })
 	f.mu.Lock()
 	again := len(f.hits)
 	f.mu.Unlock()
 	if again != asked || next.Status().Phase != Failed {
 		t.Fatalf("downloaded again: %d then %d requests, %+v", asked, again, next.Status())
+	}
+	// A change of the setting frees the loop's guard, not this (#290): the
+	// release stays held until a person downloads it.
+	for _, on := range []bool{false, true} {
+		if _, err := next.Set(on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next.autoStep(func() string { return "0.1.3" })
+	f.mu.Lock()
+	again = len(f.hits)
+	f.mu.Unlock()
+	if again != asked || next.Status().Phase != Failed {
+		t.Fatalf("downloaded again after the setting changed: %d then %d requests, %+v", asked, again, next.Status())
 	}
 	// Retry, by a person: the failure is forgotten.
 	if _, err := next.Download(); err != nil {
@@ -319,25 +424,6 @@ func TestOnQuitIsBounded(t *testing.T) {
 	}
 }
 
-// A switch to off, or to on quit, just before the automatic install starts
-// is honored: the conditions are checked again under the lock that starts it.
-func TestTheAutomaticInstallChecksTheSettingAgain(t *testing.T) {
-	f := newFake(t)
-	rec := &recorder{}
-	u := readyOn(t, f, t.TempDir(), rec, nil)
-	if _, err := u.Set(true, WhenNow); err != nil {
-		t.Fatal(err)
-	}
-	u.autoStep(context.Background(), func() string { return "0.1.3" }, func() (int, int) {
-		_, _ = u.Set(false, "")
-		return 0, 0
-	})
-	time.Sleep(50 * time.Millisecond)
-	if n := len(plans(rec)); n != 0 {
-		t.Fatalf("installed after the switch went off: %d", n)
-	}
-}
-
 // A helper that could not be stopped keeps its file (#106): no automatic
 // download removes it.
 func TestNoAutomaticDownloadBesideAHelperStillAlive(t *testing.T) {
@@ -346,7 +432,7 @@ func TestNoAutomaticDownloadBesideAHelperStillAlive(t *testing.T) {
 	u.mu.Lock()
 	u.status.Phase, u.status.Reason = Failed, errHelperAlive.Error()
 	u.mu.Unlock()
-	u.autoStep(context.Background(), func() string { return "0.1.3" }, nothingOpen)
+	u.autoStep(func() string { return "0.1.3" })
 	if s := u.Status(); s.Phase != Failed || s.Reason != errHelperAlive.Error() {
 		t.Fatalf("%+v", s)
 	}
@@ -359,7 +445,7 @@ func TestByHandTheFolderIsFoundByInstallAndOnQuitSettlesIt(t *testing.T) {
 	f := newFake(t)
 	rec := &recorder{}
 	u := f.updater(t.TempDir(), rec, func(o *Options) { o.Writable = func() bool { return false } })
-	if _, err := u.Set(false, ""); err != nil {
+	if _, err := u.Set(false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := u.Download(); err != nil {
@@ -368,7 +454,7 @@ func TestByHandTheFolderIsFoundByInstallAndOnQuitSettlesIt(t *testing.T) {
 	if s := settle(t, u); s.Phase != Ready {
 		t.Fatalf("by hand: %+v", s)
 	}
-	if _, err := u.Set(true, WhenQuit); err != nil {
+	if _, err := u.Set(true); err != nil {
 		t.Fatal(err)
 	}
 	if u.InstallOnQuit(context.Background()) || len(plans(rec)) != 0 {
@@ -439,44 +525,235 @@ func TestTheSettingOnDiskIsTheLastOne(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			when := WhenQuit
-			if i%2 == 0 {
-				when = WhenNow
-			}
-			_, _ = u.Set(i%3 == 0, when)
+			_, _ = u.Set(i%3 == 0)
 		}()
 	}
 	wg.Wait()
 	want := u.Status()
-	if got := f.updater(dir, &recorder{}, nil).Status(); got.Enabled != want.Enabled || got.When != want.When {
-		t.Fatalf("on disk %v/%s, in memory %v/%s", got.Enabled, got.When, want.Enabled, want.When)
+	if got := f.updater(dir, &recorder{}, nil).Status(); got.Enabled != want.Enabled {
+		t.Fatalf("on disk %v, in memory %v", got.Enabled, want.Enabled)
 	}
 }
 
-// At once, turned on after a download by hand: the folder is settled before
-// the install starts, and one that cannot be written is the manual phase, with
-// no installer run (on macOS, no disk image opened unasked).
-func TestAtOnceSettlesTheFolderBeforeInstalling(t *testing.T) {
+// A folder found not writable is kept for the next start (#178): it
+// says the manual phase again, with the folder, and the automatic update does
+// not download that release once more at every start. A person's download
+// clears it, and a release this build is not older than, or a folder gone,
+// is not said.
+func TestTheManualPhaseIsKeptForTheNextStart(t *testing.T) {
 	f := newFake(t)
-	rec := &recorder{}
-	writable := true
-	u := f.updater(t.TempDir(), rec, func(o *Options) { o.Writable = func() bool { return writable } })
-	if _, err := u.Set(false, WhenNow); err != nil {
-		t.Fatal(err)
-	}
+	dir := t.TempDir()
+	notWritable := func(o *Options) { o.Writable = func() bool { return false } }
+	u := f.updater(dir, &recorder{}, notWritable)
 	if _, err := u.Download(); err != nil {
 		t.Fatal(err)
 	}
+	first := settle(t, u)
+	if first.Phase != Manual || first.Folder == "" {
+		t.Fatalf("first start: %+v", first)
+	}
+	waitSaved(t, dir, `"manualVersion":"0.1.3"`)
+
+	next := f.updater(dir, &recorder{}, notWritable)
+	s := next.Status()
+	if s.Phase != Manual || s.Version != "0.1.3" || s.Folder != first.Folder {
+		t.Fatalf("next start: %+v, want the manual phase of 0.1.3 in %s", s, first.Folder)
+	}
+	fetched := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return strings.Count(strings.Join(f.hits, "\n"), "/dl/"+f.asset)
+	}
+	downloads := fetched()
+	next.autoStep(func() string { return "0.1.3" })
+	if fetched() != downloads {
+		t.Error("the automatic update downloaded the release found not writable again")
+	}
+
+	// The release now runs: nothing to say.
+	if s := f.updater(dir, &recorder{}, func(o *Options) { notWritable(o); o.Version = "0.1.3" }).Status(); s.Phase == Manual {
+		t.Errorf("0.1.3 runs it: %+v", s)
+	}
+	// Its folder gone: nothing to open, so nothing said.
+	if err := os.RemoveAll(first.Folder); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.updater(dir, &recorder{}, notWritable).Status(); s.Phase == Manual {
+		t.Errorf("folder gone: %+v", s)
+	}
+	// A person's download, into a folder now writable, clears what was kept.
+	last := f.updater(dir, &recorder{}, func(o *Options) { o.Writable = func() bool { return true } })
+	if _, err := last.Download(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, last); s.Phase != Ready {
+		t.Fatalf("after a download by hand: %+v", s)
+	}
+	last.mu.Lock()
+	kept := last.held.ManualVersion
+	last.mu.Unlock()
+	if kept != "" {
+		t.Errorf("after a download by hand, %q is still kept as not writable", kept)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, settingsFile))
+		if !strings.Contains(string(raw), "manualVersion") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("updater.json still keeps it: %s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitSaved waits until updater.json in dir holds want: the settings are
+// written on a goroutine of their own.
+func waitSaved(t *testing.T, dir, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, settingsFile))
+		if strings.Contains(string(raw), want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("updater.json is %s, want it to hold %s", raw, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A release kept as manual from an earlier start does not hold back a newer
+// one: the automatic update downloads it as from Idle (#178), and the older
+// release is no longer said.
+func TestANewerReleasePassesTheOneKeptAsManual(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	notWritable := func(o *Options) { o.Writable = func() bool { return false } }
+	u := f.updater(dir, &recorder{}, notWritable)
+	if _, err := u.Download(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, u); s.Phase != Manual || s.Version != "0.1.3" {
+		t.Fatalf("first start: %+v", s)
+	}
+	waitSaved(t, dir, `"manualVersion":"0.1.3"`)
+
+	next := f.updater(dir, &recorder{}, notWritable)
+	if s := next.Status(); s.Phase != Manual || s.Version != "0.1.3" {
+		t.Fatalf("next start: %+v", s)
+	}
+	f.mu.Lock()
+	f.tag, f.asset = "v0.1.9", "kubetower_0.1.9_linux_amd64.tar.gz"
+	f.mu.Unlock()
+	next.autoStep(func() string { return "0.1.9" })
+	if s := settle(t, next); s.Version != "0.1.9" {
+		t.Fatalf("0.1.9 published while 0.1.3 is kept as manual: %+v", s)
+	}
+}
+
+// By hand, Download and restart is one click (#290): the server installs as
+// soon as the file is verified, with nothing more asked of the page, and a
+// download alone still stops at ready.
+func TestDownloadAndRestartInstallsOnceVerified(t *testing.T) {
+	f := newFake(t)
+	rec := &recorder{}
+	u := f.updater(t.TempDir(), rec, nil)
+	if _, err := u.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	s, err := u.DownloadAndRestart()
+	if err != nil || s.Phase != Downloading {
+		t.Fatalf("%+v %v", s, err)
+	}
+	got := waitPlans(t, rec, 1)
+	if len(got) != 1 || got[0].Quit || got[0].Version != "0.1.3" {
+		t.Fatalf("%+v", got)
+	}
+	if s := u.Status(); s.Phase != Installing {
+		t.Fatalf("%+v", s)
+	}
+
+	alone := &recorder{}
+	v := f.updater(t.TempDir(), alone, nil)
+	if _, err := v.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Download(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, v); s.Phase != Ready {
+		t.Fatalf("%+v", s)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(plans(alone)); n != 0 {
+		t.Fatalf("a download alone installed %d times", n)
+	}
+}
+
+// Download and restart stops short of the install at a failed verify, a
+// folder that cannot be written and a helper still alive, each drawn as the
+// download alone would draw it.
+func TestDownloadAndRestartStopsWhereNothingCanBeInstalled(t *testing.T) {
+	f := newFake(t)
+	f.badSig = true
+	rec := &recorder{}
+	bad := f.updater(t.TempDir(), rec, nil)
+	if _, err := bad.DownloadAndRestart(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, bad); s.Phase != Failed || s.Reason == "" {
+		t.Fatalf("a failed verify: %+v", s)
+	}
+	f.badSig = false
+
+	// By hand: the folder is settled before the install, as automatic does.
+	locked := f.updater(t.TempDir(), rec, func(o *Options) { o.Writable = func() bool { return false } })
+	if _, err := locked.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := locked.DownloadAndRestart(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, locked); s.Phase != Manual || s.Folder == "" {
+		t.Fatalf("not writable: %+v", s)
+	}
+
+	alive := f.updater(t.TempDir(), rec, nil)
+	alive.mu.Lock()
+	alive.status.Phase, alive.status.Reason = Failed, errHelperAlive.Error()
+	alive.mu.Unlock()
+	if _, err := alive.DownloadAndRestart(); !errors.Is(err, ErrHelperAlive) {
+		t.Fatalf("beside a helper still alive: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(plans(rec)); n != 0 {
+		t.Fatalf("installed %d times", n)
+	}
+}
+
+// The intent belongs to the download that was asked with it: a failed one
+// drops it, and the next download, by the loop or by Retry, stops at ready.
+func TestDownloadAndRestartIsForgottenWithItsDownload(t *testing.T) {
+	f := newFake(t)
+	f.badSig = true
+	rec := &recorder{}
+	u := f.updater(t.TempDir(), rec, nil)
+	if _, err := u.DownloadAndRestart(); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, u); s.Phase != Failed {
+		t.Fatalf("%+v", s)
+	}
+	f.badSig = false
+	u.autoStep(func() string { return "0.1.3" })
 	if s := settle(t, u); s.Phase != Ready {
 		t.Fatalf("%+v", s)
 	}
-	writable = false
-	if _, err := u.Set(true, WhenNow); err != nil {
-		t.Fatal(err)
-	}
-	u.autoStep(context.Background(), func() string { return "0.1.3" }, nothingOpen)
 	time.Sleep(50 * time.Millisecond)
-	if s := u.Status(); s.Phase != Manual || s.Folder == "" || len(plans(rec)) != 0 {
-		t.Fatalf("%+v, %d installs", s, len(plans(rec)))
+	if n := len(plans(rec)); n != 0 {
+		t.Fatalf("the loop's download installed %d times", n)
 	}
 }

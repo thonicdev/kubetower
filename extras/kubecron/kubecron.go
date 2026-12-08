@@ -95,6 +95,7 @@ func (KubeCron) Legacy() []string { return []string{legacyKey} }
 func (KubeCron) Settings() []extension.Setting {
 	return []extension.Setting{{
 		Key:         SettingCollector,
+		PerCluster:  true,
 		Label:       "Collector",
 		Summary:     "The collector's Service, as namespace/service. Empty: the one Service labeled " + collectorLabel + ".",
 		Text:        true,
@@ -103,6 +104,7 @@ func (KubeCron) Settings() []extension.Setting {
 		Check:       checkCollector,
 	}, {
 		Key:         SettingTokenSecret,
+		PerCluster:  true,
 		Label:       "Token Secret",
 		Summary:     "The Secret holding the collector's token (key " + TokenKey + "), always read in the collector's own namespace.",
 		Text:        true,
@@ -187,6 +189,9 @@ func (k KubeCron) openSession(r *http.Request, h extension.Host, cluster string)
 		return nil, state, noop
 	}
 	tunnel, err := h.ForwardAsConsole(r, cluster, ref.Namespace, ref.Service, ref.Port)
+	if errors.Is(err, extension.ErrReadOnly) {
+		return fail(stepReach, checkReadOnly, "the cluster is marked read-only, so no port-forward to the collector at "+ref.Where()+" is opened")
+	}
 	if err != nil {
 		return fail(stepReach, checkFailed, "a port-forward to the collector at "+ref.Where()+" could not be opened: "+shortError(err))
 	}

@@ -253,9 +253,14 @@ func TestAnInstancePodLeadsToItsCluster(t *testing.T) {
 	}
 }
 
-func TestEveryRouteIsAGet(t *testing.T) {
+// This extra changes nothing: every route is a GET, but for a table's page,
+// a read whose cursor rides in a POST body so that a key's values never
+// reach an address (page.go), and a statement, read-only, whose text rides
+// in one too (statement.go).
+func TestEveryRouteIsAGetButTheRowsRead(t *testing.T) {
+	posts := map[string]bool{"/clusters/{namespace}/{name}/tables/{schema}/{table}": true, "/clusters/{namespace}/{name}/statement": true}
 	for _, rt := range testExtra().Routes(newHost()) {
-		if rt.Method != http.MethodGet {
+		if rt.Method != http.MethodGet && !(rt.Method == http.MethodPost && posts[rt.Pattern]) {
 			t.Fatalf("%s %s: this extra changes nothing, every route is a GET", rt.Method, rt.Pattern)
 		}
 	}

@@ -27,7 +27,12 @@ var snapshotCRDs = map[string]extension.CRD{
 	ClassesKind:   {Group: "snapshot.storage.k8s.io", Version: "v1", Plural: "volumesnapshotclasses", Kind: "VolumeSnapshotClass"},
 }
 
-type fakeRegistry struct{ served map[string]extension.CRD }
+// fakeRegistry serves the kinds in served; a kind in failed is a lookup that
+// failed rather than a kind the cluster does not serve.
+type fakeRegistry struct {
+	served map[string]extension.CRD
+	failed map[string]error
+}
 
 func (f fakeRegistry) All(context.Context) ([]extension.CRD, error) {
 	var out []extension.CRD
@@ -38,6 +43,9 @@ func (f fakeRegistry) All(context.Context) ([]extension.CRD, error) {
 }
 
 func (f fakeRegistry) Lookup(_ context.Context, kind string) (extension.CRD, error) {
+	if err := f.failed[kind]; err != nil {
+		return extension.CRD{}, err
+	}
 	c, ok := f.served[kind]
 	if !ok {
 		return extension.CRD{}, extension.ErrUnknownKind
@@ -60,11 +68,20 @@ type fakeHost struct {
 	silent map[string]error
 	asked  [][]string
 	listed []extension.ListQuery
+	// fill is the metrics backend's answer to VolumeFill (#91); fillErr its
+	// refusal; filled the claims it was asked.
+	fill    extension.VolumeFill
+	fillErr error
+	filled  [][]extension.ClaimRef
+	// hold, when set, keeps every List waiting until it is closed, so that
+	// requests made together are in flight together.
+	hold chan struct{}
 }
 
 func newHost() *fakeHost {
 	return &fakeHost{registry: fakeRegistry{served: snapshotCRDs}, objects: map[string][]unstructured.Unstructured{},
-		listErr: map[string]error{}, volumes: map[string]map[string]extension.FS{}, silent: map[string]error{}}
+		listErr: map[string]error{}, volumes: map[string]map[string]extension.FS{}, silent: map[string]error{},
+		fill: extension.VolumeFill{State: extension.WindowNoPrometheus, Detail: "no Prometheus"}}
 }
 
 func (h *fakeHost) add(resource string, objs ...unstructured.Unstructured) {
@@ -93,7 +110,11 @@ func (h *fakeHost) Definitions(*http.Request, string) (extension.CRDRegistry, er
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
 	h.mu.Lock()
 	h.listed = append(h.listed, q)
+	hold := h.hold
 	h.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	if q.GVR.Group == "" && q.GVR.Resource == "secrets" {
 		return extension.Page{}, extension.ErrSecretsNotListed
 	}
@@ -174,6 +195,12 @@ func (h *fakeHost) UsageWindow(*http.Request, string, string) (extension.Window,
 }
 func (h *fakeHost) DNSWindow(*http.Request, string, extension.DNSSpan) (extension.DNS, error) {
 	return extension.DNS{}, errors.New("not used")
+}
+func (h *fakeHost) VolumeFill(_ *http.Request, _ string, claims []extension.ClaimRef) (extension.VolumeFill, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.filled = append(h.filled, claims)
+	return h.fill, h.fillErr
 }
 func (h *fakeHost) ForwardAsConsole(*http.Request, string, string, string, int) (extension.Tunnel, error) {
 	return extension.Tunnel{}, errors.New("this extra opens no tunnel")
@@ -312,6 +339,36 @@ func serve(t testing.TB, h extension.Host, target string) *httptest.ResponseReco
 	return rec
 }
 
+// serveAs sends target through the routes of s, as the person whose session
+// cookie is person (none when empty).
+func serveAs(t testing.TB, s Storage, h extension.Host, target, person string) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	for _, route := range s.Routes(h) {
+		mux.Handle(route.Method+" /x/{cluster}/"+Key+route.Pattern, route.Handler)
+	}
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	if person != "" {
+		req.AddCookie(&http.Cookie{Name: extension.SessionCookie, Value: person})
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+// listsOf is how many List calls asked for resource.
+func (h *fakeHost) listsOf(resource string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, q := range h.listed {
+		if q.GVR.Resource == resource {
+			n++
+		}
+	}
+	return n
+}
+
 func decode[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -333,3 +390,7 @@ func at(t testing.TB) {
 }
 
 const gi = int64(1) << 30
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

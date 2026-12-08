@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/registry"
 )
@@ -114,6 +116,37 @@ func (suggestingFixture) Suggest(r *http.Request, _ extension.Host, _ string) (s
 // is reported absent, not silent.
 func (suggestingFixture) Component() string { return "charlie" }
 
+// fixtureRequiringKey is the fixture that needs a resource not every cluster
+// serves (extension.Requirer): the Gateway API's gateways, which apiServer
+// serves only with gatewayAPI set.
+const (
+	fixtureRequiringKey = "delta"
+	fixtureRequired     = "gateways.gateway.networking.k8s.io"
+)
+
+type requiringFixture struct{ fixtureExtension }
+
+func (requiringFixture) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{{Group: "gateway.networking.k8s.io", Resource: "gateways"}}}}
+}
+
+// fixturePerClusterKey is the fixture whose one setting is kept per cluster
+// (extension.Setting.PerCluster): the only kind of setting a person holding
+// `use` may change under the server profile.
+const (
+	fixturePerClusterKey     = "echo"
+	fixturePerClusterSetting = "wide-rows"
+)
+
+type perClusterFixture struct{ fixtureExtension }
+
+func (perClusterFixture) Settings() []extension.Setting {
+	return []extension.Setting{{
+		Key: fixturePerClusterSetting, Label: "Draw the rows wide",
+		Summary: "Off, the rows are drawn narrow.", Default: true, PerCluster: true,
+	}}
+}
+
 // TestMain registers the fixture extensions once, before any test runs.
 //
 // Process-wide and additive by design — nothing in the product unregisters a
@@ -124,6 +157,8 @@ func TestMain(m *testing.M) {
 		fixtureExtension{key: fixtureKey, label: fixtureLabel, legacy: []string{fixtureLegacyKey}},
 		configurableFixture{fixtureExtension{key: fixtureOtherKey, label: "Bravo Center"}},
 		suggestingFixture{fixtureExtension{key: fixtureSuggestingKey, label: "Charlie viewer"}},
+		requiringFixture{fixtureExtension{key: fixtureRequiringKey, label: "Delta Gateways"}},
+		perClusterFixture{fixtureExtension{key: fixturePerClusterKey, label: "Echo Center"}},
 	); err != nil {
 		fmt.Fprintln(os.Stderr, "registering the fixture extensions:", err)
 		os.Exit(1)

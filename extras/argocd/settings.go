@@ -48,6 +48,7 @@ func (Delivery) Settings() []extension.Setting {
 		Default: false,
 	}, {
 		Key:         SettingTool,
+		PerCluster:  true,
 		Label:       "Tool",
 		Summary:     "Auto-detect draws what is installed.",
 		Text:        true,
@@ -60,6 +61,7 @@ func (Delivery) Settings() []extension.Setting {
 		},
 	}, {
 		Key:         SettingArgoURL,
+		PerCluster:  true,
 		Label:       "Argo CD URL",
 		Summary:     "Where Argo CD's own UI is. Set, each Application gets an Open in Argo CD link.",
 		Text:        true,
@@ -67,6 +69,7 @@ func (Delivery) Settings() []extension.Setting {
 		Check:       checkURL,
 	}, {
 		Key:         SettingFluxURL,
+		PerCluster:  true,
 		Label:       "Flux (Weave GitOps) URL",
 		Summary:     "Where the Weave GitOps UI is. Set, each Kustomization and HelmRelease gets an Open in Flux link.",
 		Text:        true,

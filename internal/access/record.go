@@ -93,6 +93,7 @@ func (g *Gate) Record(ctx context.Context, act, cluster string, attrs Attributes
 	}
 	if n, ok := ctx.Value(noteKey{}).(Note); ok {
 		r.Extension, r.Command = n.Extension, n.Command
+		r.Image, r.Target, r.Container = n.Image, n.Target, n.Container
 	}
 	if actingAsConsole(ctx) {
 		r.AttributeToConsole(ctx)
@@ -111,6 +112,12 @@ type Note struct {
 	// Command is the argv of a command run in a pod, as recorded. Never a
 	// secret: whatever is here is written to the audit log.
 	Command string
+	// Image, Target and Container describe a debug container being added: its
+	// image, the container it targets, and its own name (audit.Record). Target
+	// alone is the Service of a refused tunnel to a Service, no pod chosen.
+	Image     string
+	Target    string
+	Container string
 }
 
 type noteKey struct{}
@@ -302,7 +309,14 @@ func FailureWord(err error) string {
 // could not be written down is applied, and the record says so.
 func (g *Gate) Administer(ctx context.Context, cluster string, attrs Attributes, change string,
 	do func() (applied bool, err error)) (Answer, error) {
-	answer := g.Review(ctx, cluster, attrs)
+	return g.AdministerAnswered(ctx, cluster, attrs, g.Review(ctx, cluster, attrs), change, do)
+}
+
+// AdministerAnswered is Administer for a caller that has already reviewed
+// attrs and holds the answer: the write is recorded and done on it, with no
+// second review (#157).
+func (g *Gate) AdministerAnswered(ctx context.Context, cluster string, attrs Attributes, answer Answer, change string,
+	do func() (applied bool, err error)) (Answer, error) {
 	r := g.Record(ctx, audit.Extension, cluster, attrs, answer.Decision)
 	r.Change = change
 	pending, unrecorded := g.Begin(ctx, r)
