@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
+
 ### Added
 
 - **The Runtime Inspector's Python tab reads stacks and draws a flame graph.**
@@ -44,17 +46,15 @@ dialog draws it first, as a New extra line.
   that opens the console's tunnel and becomes a link to the default browser,
   with no separate ↗. A CNPG table has no ⧉ in the desktop application: it
   stays in its dialog. The desktop draws no window of its own beside the
-  console's any more.
-
+  console's any more. <!-- highlight -->
 - **A password of digits after a user name with a dot no longer shows.**
   `https://first.last:1234/x@git.example.com/r.git` kept `first.last:1234`
   in the Delivery Center and `kubetower mcp`. Digits after a colon, then a
   `/`, `?` or `#` and an `@`, are now read as a password after any name but
   `localhost` or an IPv4 address: such an address with a port and an `@` in
   its path, query or fragment, `http://gitea.example.com:3000/u@p`, shows
-  from its `@` on, as
-  `http://gitea:3000/u@p` already did. Reading a long text with many
-  addresses no longer takes time growing with its square.
+  from its `@` on, as `http://gitea:3000/u@p` already did. Reading a long
+  text with many addresses no longer takes time growing with its square.
 
 ## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
 
