@@ -383,3 +383,58 @@ func TestARecordIsConfirmedBoundedAndFollowsChildren(t *testing.T) {
 		t.Error("the record script does not bound its rate and duration")
 	}
 }
+
+// A record cut at the output bound, or before its @@rc by the deadline, is a
+// record that could not be read: its JSON is never read as py-spy's error,
+// whatever a file name in it says ("interpreter" reads as unsupported).
+func TestACutRecordIsUnreadableNotARefusal(t *testing.T) {
+	cut := "@@record 1\n{\"shared\":{\"frames\":[{\"name\":\"run\",\"file\":\"/usr/lib/python3/interpreter.py\""
+	for _, res := range []extension.ExecResult{
+		{Stdout: []byte(cut), Truncated: true},
+		{Stdout: []byte(cut)},
+	} {
+		h, key := pyspyHost(t)
+		h.execs[key(40*time.Second, "sh", "-c", pyspyRecordScript, "sh", "10", "50", "1", "children")] = execAnswer{res: res}
+		rec := post(t, h, pyRecordPath+"?seconds=10&confirm=word", "")
+		if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeRecordUnreadable) {
+			t.Errorf("a record cut (truncated %v) answered %d %s", res.Truncated, rec.Code, rec.Body.String())
+		}
+		if larger := strings.Contains(rec.Body.String(), "larger than the console reads"); larger != res.Truncated {
+			t.Errorf("a record cut (truncated %v) says %s", res.Truncated, rec.Body.String())
+		}
+	}
+}
+
+// A dump cut before its end is a process py-spy's answer did not reach whole,
+// never one it refused; and a process past the cut is one more than was read.
+func TestACutDumpIsNeitherARefusalNorTheLastProcess(t *testing.T) {
+	h, key := pyspyHost(t)
+	h.execs[key(pyspyStacksTimeout, "sh", "-c", pyspyStacksScript, "sh", "1", "14", "15")] = execAnswer{res: extension.ExecResult{
+		Stdout:    []byte("@@dump 1\n[]\n@@rc 0\n@@dump 14\n[{\"pid\":14,\"frames\":[{\"name\":\"run\",\"filename\":\"/usr/lib/python3/interpreter.py\""),
+		Truncated: true,
+	}}
+	rec := post(t, h, pyStacksPath, "")
+	got := decode[pyStacksAnswer](t, rec)
+	if rec.Code != http.StatusOK || len(got.Processes) != 2 || !got.More {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	if p := got.Processes[1]; p.PID != 14 || p.Problem != CodeExecFailed {
+		t.Errorf("the cut process read as %+v", p)
+	}
+	h.execs[key(pyspyStacksTimeout, "sh", "-c", pyspyStacksScript, "sh", "1", "14", "15")] = execAnswer{res: extension.ExecResult{
+		Stdout: []byte("@@dump 1\n[]\n@@rc 0\n@@dump 14\n[]\n@@rc 0\n"),
+	}}
+	if got := decode[pyStacksAnswer](t, post(t, h, pyStacksPath, "")); !got.More {
+		t.Errorf("a process the deadline left unread is not said: %+v", got)
+	}
+}
+
+// Two threads with the same frames, one holding the GIL, are two rows.
+func TestTheGILSplitsAStack(t *testing.T) {
+	body := `[{"pid":1,"thread_id":1,"active":true,"owns_gil":true,"frames":[{"name":"run","filename":"/a.py","short_filename":"a.py","line":3}]},` +
+		`{"pid":1,"thread_id":2,"active":true,"owns_gil":false,"frames":[{"name":"run","filename":"/a.py","short_filename":"a.py","line":3}]}]`
+	out := readDumps([]pyspySection{{pid: 1, body: body}}, nil)
+	if len(out.Groups) != 2 || out.Threads != 2 {
+		t.Errorf("groups %+v", out.Groups)
+	}
+}

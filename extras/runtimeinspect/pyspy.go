@@ -331,10 +331,17 @@ func readDumps(sections []pyspySection, parents map[int]int) pyStacksAnswer {
 	for _, s := range sections {
 		d := PyDumped{PID: s.pid, Parent: parents[s.pid]}
 		var threads []pyspyThread
-		if s.rc != 0 {
+		switch {
+		case s.rc == -1:
+			// Cut before its @@rc, by the output bound or the deadline: what
+			// it holds is part of an answer, never an error py-spy said.
+			d.Problem, d.Detail = CodeExecFailed, "py-spy's answer was cut before its end"
+		case s.rc != 0:
 			d.Problem, d.Detail = pyspyProblem(s.body)
-		} else if err := json.Unmarshal([]byte(jsonPart(s.body)), &threads); err != nil {
-			d.Problem, d.Detail = CodeExecFailed, "py-spy's answer could not be read: "+err.Error()
+		default:
+			if err := json.Unmarshal([]byte(jsonPart(s.body)), &threads); err != nil {
+				d.Problem, d.Detail = CodeExecFailed, "py-spy's answer could not be read: "+err.Error()
+			}
 		}
 		d.Threads = len(threads)
 		out.Processes = append(out.Processes, d)
@@ -706,8 +713,11 @@ func (JVM) pythonStacks(h extension.Host) http.Handler {
 		for _, p := range found.processes {
 			parents[p.pid] = p.parent
 		}
-		out := readDumps(parsePyspySections(string(res.Stdout), "@@dump"), parents)
-		out.More, out.Scope = more || res.Truncated, found.scope
+		sections := parsePyspySections(string(res.Stdout), "@@dump")
+		out := readDumps(sections, parents)
+		// A process the output bound or the deadline left unreached is one
+		// more than was read, not one with nothing to say.
+		out.More, out.Scope = more || res.Truncated || len(sections) < len(pids), found.scope
 		// Not one process read: the refusal is the answer.
 		if out.Threads == 0 && len(out.Processes) > 0 && out.Processes[0].Problem != "" {
 			writePyspyProblem(w, out.Processes[0].Problem, out.Processes[0].Detail, found.scope)
@@ -760,6 +770,12 @@ func (JVM) pythonRecord(h extension.Host) http.Handler {
 			writePyspyExecFailure(w, run.t.cluster, err)
 			return
 		}
+		// Before its sections: a record cut at the output bound has no @@rc,
+		// and its JSON is not an error py-spy said.
+		if res.Truncated {
+			writeProblem(w, http.StatusBadGateway, CodeRecordUnreadable, "py-spy's record was larger than the console reads.", nil)
+			return
+		}
 		sections := parsePyspySections(string(res.Stdout), "@@record")
 		if len(sections) != 1 {
 			writeProblem(w, http.StatusBadGateway, CodeRecordUnreadable, "py-spy's record could not be read.",
@@ -767,13 +783,13 @@ func (JVM) pythonRecord(h extension.Host) http.Handler {
 			return
 		}
 		s := sections[0]
+		if s.rc == -1 {
+			writeProblem(w, http.StatusBadGateway, CodeRecordUnreadable, "py-spy's record was cut before its end.", nil)
+			return
+		}
 		if s.rc != 0 {
 			code, detail := pyspyProblem(s.body)
 			writePyspyProblem(w, code, detail, found.scope)
-			return
-		}
-		if res.Truncated {
-			writeProblem(w, http.StatusBadGateway, CodeRecordUnreadable, "py-spy's record was larger than the console reads.", nil)
 			return
 		}
 		out, err := readRecord(s.body)
