@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/updater"
 )
@@ -87,10 +86,10 @@ type SetupInfo struct {
 	// OpenWork counts the terminals and port-forwards a restart would end.
 	OpenWork func() (terminals, forwards int)
 
-	// ConsolePages opens a console page in the default browser, signed in
-	// (#460), on a desktop that can draw a native window. Nil elsewhere: the
-	// route is then not registered and `capabilities.nativeWindow` is false.
-	ConsolePages api.ConsolePages
+	// NativeWindow is whether the desktop's own native window is drawn, on a
+	// desktop that can draw one. Nil elsewhere: `capabilities.nativeWindow`
+	// is then false.
+	NativeWindow NativeWindow
 }
 
 // UpdateInstaller is internal/updater.Updater, as the Settings page drives it.
@@ -116,4 +115,11 @@ type UpdateReport struct {
 	Note      string
 	// Checking is whether a request is in flight now.
 	Checking bool
+}
+
+// NativeWindow is the desktop's own native window: Drawn is whether it is
+// drawn now. Its session is told so (`capabilities.nativeWindow`), and the
+// pages hide what only opens in a browser of its own: a CNPG table's ⧉ (#460).
+type NativeWindow interface {
+	Drawn() bool
 }

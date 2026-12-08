@@ -109,13 +109,6 @@ type Forward struct {
 	OpenedAt *time.Time `json:"openedAt,omitempty"`
 }
 
-// PageWindowRequest opens one console page in the default browser, signed in
-// (openPageWindow).
-type PageWindowRequest struct {
-	// Path is the page's absolute path and query on this console.
-	Path string `json:"path"`
-}
-
 // ForwardRequest opens one.
 type ForwardRequest struct {
 	Cluster   string `json:"cluster"`

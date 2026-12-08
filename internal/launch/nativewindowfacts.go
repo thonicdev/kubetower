@@ -42,9 +42,9 @@ type windowSources struct {
 	Update func() update.Report
 	// Clusters is the console's own cluster list (`web.Server.Clusters`).
 	Clusters func(context.Context) ([]api.Cluster, *api.Failure)
-	// Pages opens a console page in the browser while the native window is
-	// drawn (#460), which attaches to it. Nil where none can open.
-	Pages *consolePages
+	// Drawn is told when the native window is drawn and when it closes (#460).
+	// Nil where none can be drawn.
+	Drawn *windowDrawn
 }
 
 func countOf(source func() int) int {

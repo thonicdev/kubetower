@@ -23,6 +23,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/internal/health"
 	"github.com/thonicdev/kubetower/internal/hotbars"
+	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/nameplates"
 	"github.com/thonicdev/kubetower/internal/nodeshell"
 	"github.com/thonicdev/kubetower/internal/overview"
@@ -66,7 +67,6 @@ func (s *Server) mountAPI(mux *http.ServeMux) {
 		Settings:       apiSettings{s},
 		Updates:        s.updateCheck(),
 		Installer:      s.updateInstaller(),
-		ConsolePages:   s.consolePages(),
 		Prefs:          apiPrefs{s},
 		KindPrefs:      apiKindPrefs{s},
 		Reads:          apiReads{s},
@@ -284,7 +284,7 @@ type apiProfile struct{ s *Server }
 // Nothing here is the cluster's answer about the person: whether Shell is
 // drawn on a pod is that pod's page's (DetailPage.shell, access.go), since one
 // question about every namespace answered no to a person granted some of them.
-func (p apiProfile) Capabilities(_ *http.Request) api.Capabilities {
+func (p apiProfile) Capabilities(r *http.Request) api.Capabilities {
 	s := p.s
 	caps := api.Capabilities{
 		Mode: "container",
@@ -368,9 +368,13 @@ func (p apiProfile) Capabilities(_ *http.Request) api.Capabilities {
 		caps.PortForwardLimit = limited.Limit()
 	}
 	// Asked on every read: the native window is drawn after the server
-	// starts, and a page in the browser fallback has none.
-	if pages := s.consolePages(); pages != nil {
-		caps.NativeWindow = pages.Available()
+	// starts, and a page in the browser fallback has none. Only the native
+	// window's own session is told: a browser on the same desktop is another
+	// session, where a CNPG table's ⧉ opens a tab.
+	if window := s.nativeWindow(); window != nil && r != nil {
+		if who, ok := identity.From(r.Context()); ok && who.Window {
+			caps.NativeWindow = window.Drawn()
+		}
 	}
 	caps.ReadOnly = p.readOnly()
 	return caps
@@ -1226,12 +1230,12 @@ func (i apiInstaller) OpenUpdateFolder() (api.UpdateInstall, error) {
 	return updateInstallOf(i.s, status), nil
 }
 
-// consolePages is SetupInfo.ConsolePages, nil under the server profile.
-func (s *Server) consolePages() api.ConsolePages {
-	if s.setup.ConsolePages == nil || s.inCluster || s.replicated {
+// nativeWindow is SetupInfo.NativeWindow, nil under the server profile.
+func (s *Server) nativeWindow() NativeWindow {
+	if s.setup.NativeWindow == nil || s.inCluster || s.replicated {
 		return nil
 	}
-	return s.setup.ConsolePages
+	return s.setup.NativeWindow
 }
 
 // updateInstaller is api.Deps.Installer: nil, as an interface, where nothing

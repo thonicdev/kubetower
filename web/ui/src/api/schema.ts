@@ -2108,26 +2108,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/window": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open one page of this console in the default browser, signed in.
-         * @description From the desktop's native window, whose session the default browser does not share: one page of this console from an allow-list (today a CNPG table alone, `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`), opened in the default browser and signed in through a one-time code bound to that page. The code is written in an owner-only local page that forwards to the sign-in, and the browser is handed that page, never the code. Registered only where the desktop can draw a native window; answered 409 while the console is not in it (`capabilities.nativeWindow` false), where the page opens in a tab of the browser the console is in.
-         */
-        post: operations["openPageWindow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2344,7 +2324,7 @@ export interface components {
              * @default false
              */
             replicated: boolean;
-            /** @description The console is in the desktop's own native window, whose session the default browser does not share: a console page opens there signed in through `openPageWindow`. False in a browser, under the server profile, and on Linux. */
+            /** @description This session is the desktop's own native window, drawn now: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
             nativeWindow?: boolean;
             /** @description Live forwards permitted. Process-wide, or per identity in a shared profile. */
             portForwardLimit?: number;
@@ -5225,10 +5205,6 @@ export interface components {
             /** @description Whether this console will open a forward on this port, **answered by the server rather than derived from `protocol` by a client**. A rule written twice is a rule that will disagree with itself, and the client's copy is the one that would say yes to something the server then refuses. False, with `reason` saying so, on a cluster marked read-only where this console opens the forward itself (`capabilities.portForward` true): `openForward` refuses it there. Under the server profile the marking leaves it unchanged, because the command is run on the viewer's machine. */
             forwardable?: boolean;
             reason?: components["schemas"]["Reason"];
-        };
-        PageWindowRequest: {
-            /** @description The page's absolute path and query on this console, from the allow-list. Never an address: anything else is refused. */
-            path: string;
         };
         ForwardRequest: {
             cluster: string;
@@ -8350,34 +8326,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    openPageWindow: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PageWindowRequest"];
-            };
-        };
-        responses: {
-            /** @description The browser is opening the page. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            409: components["responses"]["Conflict"];
         };
     };
 }

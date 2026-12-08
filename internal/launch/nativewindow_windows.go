@@ -199,9 +199,9 @@ func drawNativeWindow(url string, feed windowSources, toasts bool) bool {
 	}
 
 	// From here on a console page opens in the browser, signed in (#460).
-	if feed.Pages != nil {
-		feed.Pages.attach(true)
-		defer feed.Pages.attach(false)
+	if feed.Drawn != nil {
+		feed.Drawn.attach(true)
+		defer feed.Drawn.attach(false)
 	}
 
 	defer windowStop.hold(view)()

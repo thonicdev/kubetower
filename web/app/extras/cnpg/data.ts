@@ -286,7 +286,7 @@ export const podPath = (cluster: string, namespace: string, name: string) =>
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 
-/** The console's address of one table, alone in a window of its own (`/w/c/…`). */
+/** The console's address of one table, alone on a page of its own (`/w/c/…`). */
 export const tableHref = (cluster: string, namespace: string, name: string, at: { database: string; schema: string; table: string }) =>
   `/w${clusterHref(cluster, namespace, name)}/table?${new URLSearchParams({ db: at.database, schema: at.schema, table: at.table }).toString()}`;
 

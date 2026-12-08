@@ -468,14 +468,14 @@ func drawNativeWindow(url string, feed windowSources) bool {
 	// was published before is applied now.
 	applyWindowFacts()
 	// From here on a console page opens in the browser, signed in (#460).
-	if feed.Pages != nil {
-		feed.Pages.attach(true)
+	if feed.Drawn != nil {
+		feed.Drawn.attach(true)
 	}
 
 	log.Printf("[kubetower] opened %s in a native window. Closing it stops KubeTower", loggableURL(url))
 	state.app.Send(sel("run"))
-	if feed.Pages != nil {
-		feed.Pages.attach(false)
+	if feed.Drawn != nil {
+		feed.Drawn.attach(false)
 	}
 	interruptTarget.Store(0)
 	notices.enabled.Store(false)

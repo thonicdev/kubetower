@@ -377,7 +377,7 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 			LogStreams: ui.OpenLogStreams,
 			Update:     p.updates.Report,
 			Clusters:   ui.Clusters,
-			Pages:      w.pages,
+			Drawn:      w.drawn,
 		}
 		if runtime.GOOS == "darwin" {
 			go watchWindowFacts(windowDone, feed, windowWatchEvery, refreshNativeWindow)
@@ -391,12 +391,6 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		// the Windows one are handed the same address. See windowMint for why
 		// this follows the launch offer and not the password.
 		mint := windowMint(front, inCluster)
-		// A console page opened in the browser (#321, #460) signs in the same
-		// way, with a code bound to its page; nowhere a launch code cannot be
-		// minted.
-		if mint != nil {
-			w.pages.pagesFor("http://"+dialAddress(bound), front.IssuePageCode)
-		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		closed := openWindow(openCtx, bound, mint, feed)
 		cancel()
@@ -1030,9 +1024,9 @@ type workers struct {
 	shells        *terminal.Terminal
 	forwards      web.Forwards
 	countForwards func() int
-	// pages opens a console page in the browser, signed in, from the
-	// native window (#460): nil where no native window can be drawn.
-	pages    *consolePages
+	// drawn is whether the native window is drawn (#460): nil where none
+	// can be.
+	drawn    *windowDrawn
 	archives web.Archives
 	feeds    web.Recorders
 	probe    *health.Health
@@ -1121,7 +1115,7 @@ func startWorkers(ctx context.Context, p *profile, inCluster bool, undo *cleanup
 	return &workers{
 		shells:   shells,
 		forwards: forwards, countForwards: countForwards,
-		pages:    startConsolePages(clusters.Known),
+		drawn:    startWindowDrawn(),
 		archives: archives, feeds: feeds, probe: probe,
 	}, nil
 }
@@ -1325,9 +1319,9 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 			},
 			// The download and install (#47, #290), and what the restart ends.
 			Installer: setupInstaller(p.installer),
-			// A console page in the browser, signed in (#460), where a
-			// native window can be drawn. A nil interface otherwise.
-			ConsolePages: setupConsolePages(w.pages),
+			// Whether the native window is drawn (#460), where one can be.
+			// A nil interface otherwise.
+			NativeWindow: setupNativeWindow(w.drawn),
 			OpenWork:     openWorkOf(w),
 			// The kubeconfig files, in precedence order, as they were read at
 			// **startup** and not as they are now.

@@ -21,7 +21,6 @@ import type {
   FieldTree,
   Forward,
   ForwardRequest,
-  PageWindowRequest,
   ListPage,
   LogPage,
   LoginRequest,
@@ -1290,9 +1289,3 @@ export function closeForward(id: string): Promise<void> {
   return request<void>(url('/api/forwards/{id}', { id }), { method: 'DELETE' });
 }
 
-/** Open one page of this console, from the desktop's allow-list, in the
- *  default browser, signed in. Only where `capabilities.nativeWindow` is
- *  true. */
-export function openPageWindow(body: PageWindowRequest): Promise<void> {
-  return request<void>('/api/window', { method: 'POST', body });
-}

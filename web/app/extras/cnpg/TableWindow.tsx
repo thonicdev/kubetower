@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, openPageWindow, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { CnpgProblem, SQL_OFF, checkStatement, getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort, type StatementAnswer } from './data';
@@ -23,14 +23,8 @@ interface At {
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
-  // From the desktop's native window the page opens in the default browser,
-  // signed in; elsewhere, or when it refuses, a tab of this browser.
+  // The desktop's native window has no tab to open the page in (#460).
   const inWindow = useCapabilities().data?.nativeWindow === true;
-  const openWindow = (e: MouseEvent): void => {
-    if (!inWindow) return;
-    e.preventDefault();
-    openPageWindow({ path: href }).catch(() => window.open(href, '_blank', 'noopener'));
-  };
   return (
     <Dialog title={`${at.name} · ${at.database} · ${at.schema}.${at.table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
       <div
@@ -40,9 +34,11 @@ export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): R
         <Workspace
           at={at}
           extra={
-            <a href={href} target="_blank" rel="noopener" onClick={openWindow} className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
-              <span aria-hidden="true">⧉</span>
-            </a>
+            inWindow ? undefined : (
+              <a href={href} target="_blank" rel="noopener" className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
+                <span aria-hidden="true">⧉</span>
+              </a>
+            )
           }
         />
       </div>

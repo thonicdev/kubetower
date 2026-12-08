@@ -260,4 +260,3 @@ export type LogPage = Schemas['LogPage'];
  *  would be a second answer to the same question. */
 export type Forward = Schemas['Forward'];
 export type ForwardRequest = Schemas['ForwardRequest'];
-export type PageWindowRequest = Schemas['PageWindowRequest'];

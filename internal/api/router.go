@@ -336,11 +336,6 @@ func (a *API) routes() {
 		m.HandleFunc("GET /api/forwards", a.listForwards)
 		m.HandleFunc("POST /api/forwards", a.guard(a.openForward))
 		m.HandleFunc("DELETE /api/forwards/{id}", a.guard(a.closeForward))
-		// One console page, signed in, in the default browser (#321, #460):
-		// only where a native window can be drawn.
-		if a.deps.ConsolePages != nil {
-			m.HandleFunc("POST /api/window", a.guard(a.openPageWindow))
-		}
 	}
 
 	// The socket channels are registered without a method and depend on the

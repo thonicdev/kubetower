@@ -3282,36 +3282,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
-  /api/window:
-    post:
-      operationId: openPageWindow
-      tags: [dock]
-      summary: Open one page of this console in the default browser, signed in.
-      description: >-
-        From the desktop's native window, whose session the default browser
-        does not share: one page of this console from an allow-list (today a
-        CNPG table alone,
-        `/w/c/{cluster}/x/cnpg/clusters/{namespace}/{name}/table?db=&schema=&table=`),
-        opened in the default browser and signed in through a one-time code
-        bound to that page. The code is written in an owner-only local page
-        that forwards to the sign-in, and the browser is handed that page,
-        never the code. Registered only where the desktop can draw a native
-        window; answered 409 while the console is not in it
-        (`capabilities.nativeWindow` false), where the page opens in a tab of
-        the browser the console is in.
-      parameters:
-        - $ref: '#/components/parameters/RequestMarker'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PageWindowRequest' }
-      responses:
-        '204': { description: The browser is opening the page. }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '409': { $ref: '#/components/responses/Conflict' }
-
 components:
   # The session is an HttpOnly, SameSite=Lax, same-origin cookie. Declared
   # here rather than described only in prose so a generated client knows to send
@@ -4168,10 +4138,10 @@ components:
         nativeWindow:
           type: boolean
           description: >-
-            The console is in the desktop's own native window, whose session the
-            default browser does not share: a console page opens there signed in
-            through `openPageWindow`. False in a browser, under the server
-            profile, and on Linux.
+            This session is the desktop's own native window, drawn now: what
+            would open in a browser of its own, such as a CNPG table's own page,
+            is not offered there. False in a browser, under the server profile,
+            and on Linux.
         portForwardLimit:
           type: integer
           description: Live forwards permitted. Process-wide, or per identity in a shared profile.
@@ -9962,18 +9932,6 @@ components:
         reason:
           $ref: '#/components/schemas/Reason'
 
-    PageWindowRequest:
-      type: object
-      additionalProperties: false
-      required: [path]
-      properties:
-        path:
-          type: string
-          minLength: 1
-          maxLength: 1024
-          description: >-
-            The page's absolute path and query on this console, from the
-            allow-list. Never an address: anything else is refused.
     ForwardRequest:
       type: object
       additionalProperties: false

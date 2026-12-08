@@ -234,25 +234,6 @@ func (a *API) closeForward(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
-// openPageWindow opens one console page, from the desktop's allow-list, in the
-// default browser, signed in. The route exists only where
-// a.deps.ConsolePages is set; the page itself is checked there.
-func (a *API) openPageWindow(w http.ResponseWriter, r *http.Request) {
-	var body PageWindowRequest
-	if !decode(w, r, maxBody, &body) {
-		return
-	}
-	if body.Path == "" || len(body.Path) > 1024 {
-		badRequest(w, "path is an absolute path of at most 1024 bytes")
-		return
-	}
-	if err := a.deps.ConsolePages.OpenConsolePage(body.Path); err != nil {
-		fail(w, err)
-		return
-	}
-	writeNoContent(w)
-}
-
 // sseWriteWait bounds each write and flush of a log stream to the browser.
 const sseWriteWait = 10 * time.Second
 
