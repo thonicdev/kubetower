@@ -135,6 +135,67 @@ function navOf(cluster: string): unknown {
   };
 }
 
+/** Marks a route answered with an empty 204, as the server answers a write. */
+export const NO_CONTENT = Symbol('no content');
+
+/** Settings as a desktop install reads them, with no update to offer. */
+const SETTINGS = {
+  general: { archiveEnabled: true, captureLogs: false, retentionDays: 7 },
+  retentionChoices: [
+    { days: 1, label: '1 day' },
+    { days: 7, label: '7 days' },
+    { days: 30, label: '30 days' },
+  ],
+  archive: { state: 'ok', data: { path: '/state/archive', bytes: 4194304, days: 6, writesRefused: false, note: '' } },
+  nodeShell: { enabled: true, available: true, image: 'alpine:3.24', defaultImage: 'alpine:3.24' },
+  info: {
+    statePath: '/home/user/.local/state/kubetower',
+    statePersistent: true,
+    kubeconfigFiles: ['/home/user/.kube/config'],
+    listenAddress: '127.0.0.1:5823',
+    withoutPassword: true,
+    version: 'kubetower 0.4.0 (2026-09-15, linux/amd64)',
+    development: false,
+    repositoryUrl: 'https://github.com/thonicdev/kubetower',
+    documentationUrl: 'https://thonicdev.github.io/kubetower-site/docs/',
+  },
+};
+
+/** Every kind in the menu holds something, so the menu hides none. */
+const OCCUPANCY = {
+  state: 'ok',
+  data: {
+    kinds: Object.fromEntries(
+      ['pods', 'deployments', 'statefulsets', 'daemonsets', 'jobs', 'cronjobs', 'services', 'ingresses', 'configmaps', 'secrets', 'nodes', 'namespaces', 'events'].map(
+        (slug) => [slug, { state: 'some' }],
+      ),
+    ),
+  },
+};
+
+const NAMESPACES = {
+  state: 'ok',
+  items: ['checkout', 'data', 'observability', 'payments', 'reporting', 'search'].map((name) => ({ name })),
+};
+
+/**
+ * The reads the shell makes around any page, which the older scenes leave
+ * unanswered: the settings, the first icon written back, and per cluster the
+ * menu's occupancy, the namespace list and the extras it suggests (none).
+ */
+export function shellReads(clusters: readonly string[]): Record<string, unknown> {
+  const answers: Record<string, unknown> = {
+    '/api/settings': SETTINGS,
+    '/api/preferences/rail/nameplate': NO_CONTENT,
+  };
+  for (const cluster of clusters) {
+    answers[`/api/c/${cluster}/nav/occupancy`] = OCCUPANCY;
+    answers[`/api/c/${cluster}/namespaces`] = NAMESPACES;
+    answers[`/api/c/${cluster}/extensions/suggestions`] = { state: 'empty', items: [] };
+  }
+  return answers;
+}
+
 /** What every scene of the fleet answers: the shell's reads, each cluster's
  *  menu, extras and overview, and the rail holding all six in one bar. */
 function fleetAnswers(clusters: readonly unknown[]): Record<string, unknown> {
@@ -148,6 +209,7 @@ function fleetAnswers(clusters: readonly unknown[]): Record<string, unknown> {
     },
     // The home reads the machine's notices from here; none.
     '/api/health': { state: 'ok', data: { checks: [] } },
+    ...shellReads(FLEET.map((cluster) => cluster.name)),
   };
   for (const cluster of FLEET) {
     answers[`/api/c/${cluster.name}/overview`] = overviewOf(cluster);

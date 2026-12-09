@@ -102,13 +102,17 @@ try {
       locale: 'en-US',
     });
     const page = await context.newPage();
-    // A route the fixture does not answer is a 404 from the harness's shim,
-    // whether or not the page draws it.
-    const unanswered = [];
-    page.on('response', (response) => {
-      const path = new URL(response.url()).pathname;
-      if (response.status() >= 400 && (path.startsWith('/api/') || path.startsWith('/x/'))) unanswered.push(`${String(response.status())} ${path}`);
-    });
+    // A page that threw, or a request that never completed, is not the page
+    // the picture is for. Routes the fixture does not answer are noted by the
+    // harness's own shims (`recordMiss`), since nothing they answer goes over
+    // the network for a listener here to see.
+    const broken = [];
+    page.on('pageerror', (error) => broken.push(`page error: ${error.message.split('\n')[0]}`));
+    page.on('requestfailed', (request) => broken.push(`request failed: ${request.method()} ${request.url()} (${request.failure()?.errorText ?? '?'})`));
+    const problems = async () => {
+      const misses = await page.evaluate(() => window.__fixtureMisses ?? []);
+      return [...broken, ...misses.map((miss) => `no fixture for ${miss}`)];
+    };
     await page.clock.setFixedTime(new Date(shot.clock));
     try {
       await page.goto(`${HARNESS}/?scene=${shot.scene}`);
@@ -125,7 +129,8 @@ try {
       await context.close();
       continue;
     }
-    const wrong = (await page.evaluate(drawnWrong, shot.alert ?? null)) ?? (unanswered.length > 0 ? `no fixture for ${unanswered.join(', ')}` : undefined);
+    const before = await problems();
+    const wrong = (await page.evaluate(drawnWrong, shot.alert ?? null)) ?? (before.length > 0 ? before.join('; ') : undefined);
     if (wrong !== undefined) {
       console.error(`${shot.file} (${shot.scene}): ${wrong}`);
       failed = true;
@@ -146,6 +151,14 @@ try {
     }
     if (!settled) {
       console.error(`${shot.file} (${shot.scene}): still changing after 5 s`);
+      failed = true;
+      await context.close();
+      continue;
+    }
+    // Asked for while the picture settled, too.
+    const after = await problems();
+    if (after.length > 0) {
+      console.error(`${shot.file} (${shot.scene}): ${after.join('; ')}`);
       failed = true;
       await context.close();
       continue;

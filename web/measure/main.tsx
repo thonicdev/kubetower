@@ -89,8 +89,10 @@ import {
   SITE_PODS_ANSWERS,
   SITE_PODS_PATH,
   SITE_REACHABILITY_ANSWERS,
+  NO_CONTENT,
+  shellReads,
 } from './site.fixture';
-import { answerLogs, answerTerminals, type LogLine, type Transcripts } from './sockets';
+import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
@@ -726,9 +728,13 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
     // console escapes the ARN's `/` and `:` into its address.
     const body = answers[decodeURIComponent(url.pathname)];
     const headers = { 'Content-Type': 'application/json' };
+    // A write the console sends on its own (a first icon) is answered as the
+    // server does, with no body.
+    if (body === NO_CONTENT) return Promise.resolve(new Response(null, { status: 204 }));
     if (body === undefined) {
+      recordMiss(`${init?.method ?? 'GET'} ${url.pathname}`);
       return Promise.resolve(
-        new Response(JSON.stringify({ state: 'absent', reason: { code: 'absent', message: `no fixture for ${url.pathname}` } }), {
+        new Response(JSON.stringify({ state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${url.pathname}` } }), {
           status: 404,
           headers: { 'Content-Type': 'application/problem+json' },
         }),
@@ -1635,6 +1641,10 @@ const CONSOLES: Readonly<
   'site-assistant': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_ASSISTANT_TERMINALS, dock: 400 },
   'site-pod-shell': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_POD_SHELL_TERMINALS, dock: 400 },
   'site-logs': { at: SITE_PODS_PATH, answers: SITE_LOG_ANSWERS, logs: { lines: SITE_LOG_LINES, container: SITE_POD.containers[0] ?? '' }, dock: 340 },
+  // The overview and the in-cluster console as their scenes draw them, with
+  // the shell's own reads answered too.
+  'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
+  'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
@@ -1786,6 +1796,7 @@ function answerExtra(answers: Readonly<Record<string, ExtraAnswer>>): void {
     const answer = answers[url.pathname + url.search];
     const headers = { 'Content-Type': 'application/json' };
     if (answer === undefined) {
+      recordMiss(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`);
       return Promise.resolve(
         new Response(JSON.stringify({ code: 'absent', message: `no fixture for ${url.pathname}${url.search}` }), { status: 404, headers }),
       );

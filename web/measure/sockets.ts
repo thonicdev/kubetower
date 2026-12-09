@@ -30,6 +30,16 @@ export interface LogLine {
   readonly text: string;
 }
 
+/**
+ * Notes a request the fixture had no answer for, where the screenshot script
+ * and the site spec read it back (`window.__fixtureMisses`): a page drawn from
+ * a refusal is not the page the picture is for.
+ */
+export function recordMiss(what: string): void {
+  const page = window as { __fixtureMisses?: string[] };
+  (page.__fixtureMisses ??= []).push(what);
+}
+
 function base64(text: string): string {
   let binary = '';
   for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
@@ -59,13 +69,14 @@ export function answerTerminals(transcripts: Transcripts): void {
       super();
       this.url = String(url);
       const transcript = transcripts[channelOf(this.url)];
+      if (transcript === undefined) recordMiss(`WS ${new URL(this.url).pathname}`);
       setTimeout(() => {
         if (this.readyState !== 0) return;
         this.readyState = 1;
         this.onopen?.(new Event('open'));
         const frame =
           transcript === undefined
-            ? { type: 'state', state: 'absent', reason: { code: 'absent', message: `no fixture for ${new URL(this.url).pathname}` } }
+            ? { type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${new URL(this.url).pathname}` } }
             : { type: 'data', stream: 'stdout', data: base64(transcript) };
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }));
       }, 0);
@@ -97,13 +108,14 @@ export function answerLogs(lines: readonly LogLine[], container: string): void {
     constructor(url: string | URL) {
       super();
       this.url = String(url);
+      if (lines.length === 0) recordMiss(`SSE ${this.url}`);
       setTimeout(() => {
         if (this.readyState === 2) return;
         this.readyState = 1;
         this.onopen?.(new Event('open'));
         const events =
           lines.length === 0
-            ? [{ type: 'state', state: 'absent', reason: { code: 'absent', message: `no fixture for ${this.url}` } }]
+            ? [{ type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${this.url}` } }]
             : lines.map((line) => ({ type: 'line', at: line.at, container, text: line.text }));
         for (const event of events) {
           if (this.readyState === 2) return;

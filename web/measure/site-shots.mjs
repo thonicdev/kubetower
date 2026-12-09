@@ -40,7 +40,7 @@ async function settle(page) {
 }
 
 export const SITE_SHOTS = [
-  { file: 'overview.png', scene: 'overview', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4', 'text=Cluster totals over the last 6 hours'] },
+  { file: 'overview.png', scene: 'site-overview', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4', 'text=Cluster totals over the last 6 hours'] },
   { file: 'drawer.png', scene: 'site-drawer', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=checkout-api-config'], layout: true },
   {
     file: 'logs.png',
@@ -86,6 +86,6 @@ export const SITE_SHOTS = [
       await settle(page);
     },
   },
-  { file: 'in-cluster.png', scene: 'in-cluster', viewport: CARD, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4'], layout: true },
+  { file: 'in-cluster.png', scene: 'site-in-cluster', viewport: CARD, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4'], layout: true },
   { file: 'delivery-center.png', scene: 'extra-argocd', viewport: CARD, clock: EXTRAS_CLOCK, ready: ['[data-argo-project] [data-app]', '[data-argo-catalogue]'] },
 ];
