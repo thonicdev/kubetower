@@ -2,7 +2,6 @@ package launch
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,25 +13,19 @@ import (
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 )
 
 // The desktop console and `kubetower mcp` both act; the audit view lists each
 // act under its person, tool and cluster, the MCP calls marked as such, newest
-// first, read back from the process log's two generations.
+// first by the time each began - not by where its records sit in the file: the
+// window's records reach it through a queue, behind the MCP records written
+// at once - read back from the audit file's two generations.
 func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, logFileName)
-	file, err := openLogFile(path, logSizeCap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = file.Close() })
-	restore := log.Writer()
-	t.Cleanup(func() { log.SetOutput(restore) })
-	log.SetOutput(file)
-	log.Printf("[kubetower] logging to %s", path)
+	dir := startedIn(t)
+	path := filepath.Join(dir, auditFileName)
 
 	// A delete from the console's window.
 	window := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, Window: true})
@@ -43,7 +36,6 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 		Namespace: "shop", Name: "api-1"}, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	log.Printf(`write: cluster="kind-dev" kind=pods namespace=shop name=api-1 action=delete decision=allowed outcome=applied who="operator" via=launch`)
 
 	// Two calls of `kubetower mcp`, through the gate the process puts in front
 	// of its API.
@@ -59,7 +51,7 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 		served.ServeHTTP(httptest.NewRecorder(), req)
 	}
 
-	// The desktop's own records reach the log from the sink's goroutine.
+	// The desktop's own records reach the file from the sink's goroutine.
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		raw, _ := os.ReadFile(path)
@@ -67,13 +59,13 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the window's act never reached the log:\n%s", raw)
+			t.Fatalf("the window's act never reached the audit file:\n%s", raw)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// The first act lands in the generation set aside.
-	_ = file.Close()
+	// The first two records land in the generation set aside.
+	forgetAuditFile()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +78,7 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trail := auditTrail{dir: func() string { return dir }}.AuditTrail(context.Background())
+	trail := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }}.AuditTrail(context.Background())
 	if trail.State != api.AuditKept || trail.Truncated {
 		t.Fatalf("the trail is %s (%s), truncated %v; want kept", trail.State, trail.Reason, trail.Truncated)
 	}
@@ -130,30 +122,51 @@ func splitAfterFirstRecords(raw []byte, n int) [2][]byte {
 	return [2][]byte{raw, nil}
 }
 
-// A console that has written no log yet has an empty trail, which is not an
-// unreadable one; a log that cannot be read is said, with why.
+// A console whose audit file is open and holds nothing yet has an empty
+// trail, which is not an unreadable one; a file that cannot be read is said,
+// with why.
 func TestAnEmptyTrailIsNotAnUnreadableOne(t *testing.T) {
-	empty := auditTrail{dir: t.TempDir}.AuditTrail(context.Background())
+	open := func() error { return nil }
+	empty := auditTrail{dir: t.TempDir, opened: open}.AuditTrail(context.Background())
 	if empty.State != api.AuditKept || len(empty.Acts) != 0 {
-		t.Errorf("no log at all answered %+v, want kept and empty", empty)
+		t.Errorf("no record at all answered %+v, want kept and empty", empty)
 	}
 
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, logFileName), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, auditFileName+".1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	broken := auditTrail{dir: func() string { return dir }}.AuditTrail(context.Background())
+	broken := auditTrail{dir: func() string { return dir }, opened: open}.AuditTrail(context.Background())
 	if broken.State != api.AuditUnreadable || broken.Reason == "" || len(broken.Acts) != 0 {
-		t.Errorf("a log that cannot be read answered %+v, want unreadable with a reason", broken)
+		t.Errorf("a file that cannot be read answered %+v, want unreadable with a reason", broken)
 	}
 }
 
 // Under the server profile the records left on stdout: the answer says so and
 // lists nothing, whatever the state directory holds.
 func TestTheServerProfileSaysItsRecordsWentToStdout(t *testing.T) {
-	trail := auditTrail{inCluster: true, dir: func() string { t.Fatal("the server profile read a log"); return "" }}.
+	trail := auditTrail{inCluster: true, dir: func() string { t.Fatal("the server profile read a file"); return "" },
+		opened: func() error { t.Fatal("the server profile asked after a file"); return nil }}.
 		AuditTrail(context.Background())
 	if trail.State != api.AuditStdout || len(trail.Acts) != 0 {
 		t.Errorf("the server profile answered %+v, want stdout and no acts", trail)
+	}
+}
+
+// An outcome whose attempt is no longer kept is answered as only that, not
+// as an attempt and its outcome.
+func TestAnOutcomeWithoutItsAttemptSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		entry audit.Entry
+		want  string
+	}{
+		{audit.Entry{Record: audit.Record{Phase: audit.Outcome}, Joined: true}, api.AuditBoth},
+		{audit.Entry{Record: audit.Record{Phase: audit.Outcome}}, api.AuditOutcome},
+		{audit.Entry{Record: audit.Record{Phase: audit.Attempt}}, api.AuditAttempt},
+		{audit.Entry{Record: audit.Record{Phase: audit.Once}}, api.AuditOnce},
+	} {
+		if got := auditAct(tc.entry).Recorded; got != tc.want {
+			t.Errorf("%s (joined %v) is recorded %q, want %q", tc.entry.Phase, tc.entry.Joined, got, tc.want)
+		}
 	}
 }

@@ -11,8 +11,9 @@ type AuditTrail struct {
 	// State says where the records are, and tells an empty trail from one that
 	// could not be read:
 	//
-	//   - `kept`: read back from this console's log. Acts may be empty.
-	//   - `unreadable`: the log is there and could not be read. Reason says why.
+	//   - `kept`: read back from this console's audit file. Acts may be empty.
+	//   - `unreadable`: the file could not be opened when the console started,
+	//     or could not be read now. Reason says why.
 	//   - `stdout`: the server profile, whose records go to standard output and
 	//     leave the pod as they are written; this process cannot read them back,
 	//     so Acts is empty whatever was recorded.
@@ -49,13 +50,15 @@ const (
 // names it (internal/audit), but Source, Ended and Recorded.
 type AuditAct struct {
 	ID string `json:"id"`
-	// Time is when the act began: its attempt, or its single record.
+	// Time is when the act began: its attempt, or its single record; its
+	// outcome's when only that is kept.
 	Time string `json:"time"`
 	// Ended is when its outcome was recorded. Empty while there is none.
 	Ended string `json:"ended,omitempty"`
 	// Recorded is which records were found: `once` for a read of
 	// `kubetower mcp`, `both` for an attempt and its outcome, `attempt` for an
-	// attempt with no outcome yet - a request that was sent.
+	// attempt with no outcome yet - a request that was sent - and `outcome` for
+	// an outcome whose attempt is no longer kept, when Time is the outcome's.
 	Recorded string `json:"recorded"`
 	// Source is where the act came from: the console's pages, or
 	// `kubetower mcp`.
@@ -91,6 +94,7 @@ const (
 	AuditOnce    = "once"
 	AuditBoth    = "both"
 	AuditAttempt = "attempt"
+	AuditOutcome = "outcome"
 )
 
 // AuditReader reads the trail back.

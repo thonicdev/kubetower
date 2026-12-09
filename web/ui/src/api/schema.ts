@@ -740,7 +740,7 @@ export interface paths {
         };
         /**
          * The acts the console's audit records tell of, newest first.
-         * @description Each act is its attempt and outcome records joined on their id, or the single record of a read made by `kubetower mcp`. On the desktop the records are read back from the console's log (`kubetower.log` and the one previous generation it keeps), the console's own acts and those of `kubetower mcp` alike; `state` is `kept`, and `acts` may be empty. `unreadable` is a log that could not be read, with `reason`. Under the `shared` profile the records go to standard output, which this process cannot read back: `state` is `stdout` and `acts` is empty. At most 2000 acts, the newest; `truncated` says older ones were left out. A record never holds a manifest body, a Secret's value or an API server's message, so neither does an act. Not enveloped: the console's own state.
+         * @description Each act is its attempt and outcome records joined on their id, or the single record of a read made by `kubetower mcp`. On the desktop the records are read back from the console's audit file (`audit.log`, which nothing else writes to, and the one previous generation it keeps), the console's own acts and those of `kubetower mcp` alike; `state` is `kept`, and `acts` may be empty. `unreadable` is a file that could not be opened at start or read now, with `reason`. Under the `shared` profile the records go to standard output, which this process cannot read back: `state` is `stdout` and `acts` is empty. At most 2000 acts, the newest; `truncated` says older ones were left out. A record never holds a manifest body, a Secret's value or an API server's message, so neither does an act. Not enveloped: the console's own state.
          */
         get: operations["getAuditTrail"];
         put?: never;
@@ -2824,7 +2824,7 @@ export interface components {
         };
         AuditTrail: {
             /**
-             * @description `kept`: read back from the console's log. `unreadable`: the log could not be read (`reason` says why). `stdout`: the `shared` profile, whose records leave the pod on standard output and are not read back.
+             * @description `kept`: read back from the console's audit file. `unreadable`: the file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose records leave the pod on standard output and are not read back.
              * @enum {string}
              */
             state: "kept" | "unreadable" | "stdout";
@@ -2837,7 +2837,7 @@ export interface components {
             id: string;
             /**
              * Format: date-time
-             * @description When the act began.
+             * @description When the act began; when its outcome was recorded where only that is kept.
              */
             time: string;
             /**
@@ -2846,10 +2846,10 @@ export interface components {
              */
             ended?: string;
             /**
-             * @description `once`: a read of `kubetower mcp`, one record. `both`: an attempt and its outcome. `attempt`: no outcome yet, a request that was sent.
+             * @description `once`: a read of `kubetower mcp`, one record. `both`: an attempt and its outcome. `attempt`: no outcome yet, a request that was sent. `outcome`: an outcome whose attempt is no longer kept.
              * @enum {string}
              */
-            recorded: "once" | "both" | "attempt";
+            recorded: "once" | "both" | "attempt" | "outcome";
             /**
              * @description `mcp` for an act made for a session of `kubetower mcp` (its records carry `"mcp":true`), `console` for one made from the console's pages.
              * @enum {string}

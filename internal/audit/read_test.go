@@ -3,9 +3,11 @@ package audit_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
@@ -87,34 +89,70 @@ func record(id, phase, at string) audit.Record {
 	return audit.Record{ID: id, Phase: phase, Time: at, Act: audit.Write, Cluster: "prod", Decision: "allowed"}
 }
 
+// at is a record's time, second s of one minute.
+func at(s int) string {
+	return time.Date(2026, 12, 9, 10, 0, s, 0, time.UTC).Format(time.RFC3339Nano)
+}
+
 // Each attempt is joined to its outcome; an attempt with no outcome stays one;
-// an outcome whose attempt was not read stands for the act; newest first.
+// an outcome whose attempt was not read stands for the act, and says so;
+// newest first.
 func TestJoinMakesOneActOfAnAttemptAndItsOutcome(t *testing.T) {
-	ended := record("b", audit.Outcome, "t4")
+	ended := record("b", audit.Outcome, at(4))
 	ended.Outcome, ended.Reason = audit.Failed, "Conflict"
-	orphan := record("z", audit.Outcome, "t0")
+	orphan := record("z", audit.Outcome, at(0))
 	orphan.Outcome = audit.Applied
 	acts := audit.Join([]audit.Record{
 		orphan,
-		record("a", audit.Attempt, "t1"),
-		record("b", audit.Attempt, "t2"),
-		record("c", audit.Once, "t3"),
+		record("a", audit.Attempt, at(1)),
+		record("b", audit.Attempt, at(2)),
+		record("c", audit.Once, at(3)),
 		ended,
 	})
 	if len(acts) != 4 {
 		t.Fatalf("%d acts, want 4: %+v", len(acts), acts)
 	}
-	want := []struct{ id, phase, time, ended, outcome, reason string }{
-		{"c", audit.Once, "t3", "", "", ""},
-		{"b", audit.Outcome, "t2", "t4", audit.Failed, "Conflict"},
-		{"a", audit.Attempt, "t1", "", "", ""},
-		{"z", audit.Outcome, "t0", "t0", audit.Applied, ""},
+	want := []struct {
+		id, phase, time, ended, outcome, reason string
+		joined                                  bool
+	}{
+		{"c", audit.Once, at(3), "", "", "", false},
+		{"b", audit.Outcome, at(2), at(4), audit.Failed, "Conflict", true},
+		{"a", audit.Attempt, at(1), "", "", "", false},
+		{"z", audit.Outcome, at(0), at(0), audit.Applied, "", false},
 	}
 	for i, w := range want {
 		got := acts[i]
 		if got.ID != w.id || got.Phase != w.phase || got.Time != w.time || got.Ended != w.ended ||
-			got.Outcome != w.outcome || got.Reason != w.reason {
+			got.Outcome != w.outcome || got.Reason != w.reason || got.Joined != w.joined {
 			t.Errorf("act %d is %+v, want %+v", i, got, w)
 		}
+	}
+}
+
+// Acts are ordered by when they began, not by where their records were
+// written: the desktop's own records are written through a queue, behind
+// records of later acts written at once. Acts that began at the same instant
+// stay newest written first; times in other zones and with fewer digits
+// compare as instants, not as text.
+func TestJoinOrdersActsByTheirTimeNotByTheirPlace(t *testing.T) {
+	queued := record("q", audit.Attempt, at(1))
+	queuedEnd := record("q", audit.Outcome, at(5))
+	queuedEnd.Outcome = audit.Applied
+	acts := audit.Join([]audit.Record{
+		record("m1", audit.Once, at(2)),
+		record("m2", audit.Once, "2026-12-09T11:00:03+01:00"),
+		record("t1", audit.Once, at(4)),
+		record("t2", audit.Once, at(4)),
+		queued,
+		queuedEnd,
+		record("early", audit.Once, "2026-12-09T10:00:00.5Z"),
+	})
+	var got []string
+	for _, act := range acts {
+		got = append(got, act.ID)
+	}
+	if want := []string{"t2", "t1", "m2", "m1", "q", "early"}; !slices.Equal(got, want) {
+		t.Fatalf("acts in order %v, want %v", got, want)
 	}
 }

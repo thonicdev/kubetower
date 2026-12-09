@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
  *
  * - the acts are drawn, the page draws no sideways scroll, and the MCP filter
  *   keeps the calls of `kubetower mcp` only;
- * - an empty trail, an unreadable log and the server profile's standard
+ * - an empty trail, an unreadable audit file and the server profile's standard
  *   output each draw one line, and only the unreadable one in the bad tone.
  */
 

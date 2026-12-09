@@ -273,20 +273,22 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 
 ## The record of each call
 
-Each call is written to KubeTower's log before its answer is returned, and a
-call that cannot be recorded is refused. A record holds who called (`who`),
+Each call is written to KubeTower's audit file before its answer is returned,
+and a call that cannot be recorded is refused. A record holds who called (`who`),
 the tool (`tool`), the cluster and object, and the decision (`allowed`, or why
 it was refused). It never holds what was read, a log line or an SQL statement.
 Every record made for the assistant's session, these and the reveals of a
 credential above, carries `"mcp":true`; a record made for a window never does.
 
-The records are in `kubetower.log`, in KubeTower's data folder (`~/.kubetower`,
-`%USERPROFILE%\.kubetower` on Windows, or `KT_STATE_DIR`), one JSON line each
-among the other lines. On macOS and Linux:
+The records are in `audit.log`, in KubeTower's data folder (`~/.kubetower`,
+`%USERPROFILE%\.kubetower` on Windows, or `KT_STATE_DIR`), one JSON line each,
+beside `kubetower.log`; nothing else is written to that file. Past 8 MiB it is
+set aside as `audit.log.1`, and the one before that is deleted. On macOS and
+Linux:
 
 ```sh
-grep '"act":"mcp"' ~/.kubetower/kubetower.log
-grep '"act":"reveal".*"mcp":true' ~/.kubetower/kubetower.log
+grep '"act":"mcp"' ~/.kubetower/audit.log
+grep '"act":"reveal".*"mcp":true' ~/.kubetower/audit.log
 ```
 
 Settings › Audit lists them, beside the acts of KubeTower's own pages, newest

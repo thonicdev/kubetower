@@ -1,13 +1,15 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +22,7 @@ import (
 )
 
 // The server profile writes its audit records to stdout and says so at start;
-// the desktop writes them to its process log, silently, and a record it cannot
+// the desktop writes them to its audit file, silently, and a record it cannot
 // write there refuses nothing.
 func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 	var said []string
@@ -39,14 +41,10 @@ func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 	}
 }
 
-// The desktop's record goes to the process log, and a log that fails every
+// The desktop's record goes to its audit file, and a file that fails every
 // write refuses no act and does not break.
-func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
-	kept := &lockedLog{}
-	restore := log.Writer()
-	t.Cleanup(func() { log.SetOutput(restore) })
-
-	log.SetOutput(kept)
+func TestTheDesktopRecordsToItsAuditFileAndNeverRefuses(t *testing.T) {
+	dir := startedIn(t)
 	records, closeRecords := auditLog(false, nil)
 	t.Cleanup(closeRecords)
 	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: records})
@@ -54,9 +52,25 @@ func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
 	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("the desktop refused an act: %v", err)
 	}
-	kept.waitFor(t, `"phase":"attempt","act":"write","cluster":"prod"`, `"outcome":"applied"`)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, auditFileName))
+		if strings.Contains(string(raw), `"phase":"attempt","act":"write","cluster":"prod"`) &&
+			strings.Contains(string(raw), `"outcome":"applied"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the audit file holds %q, want the attempt and its outcome", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, logFileName)); strings.Contains(string(raw), `"phase":`) {
+		t.Errorf("a record reached the process log:\n%s", raw)
+	}
 
-	log.SetOutput(brokenSink{})
+	auditFiles.mu.Lock()
+	auditFiles.file, auditFiles.err = nil, errors.New("audit.log could not be opened: disk full")
+	auditFiles.mu.Unlock()
 	for range 2 {
 		if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 			t.Fatalf("a desktop act was refused because its record could not be written: %v", err)
@@ -100,7 +114,7 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 	}
 
 	close(stalled.release)
-	stalled.out.waitFor(t, "records were dropped while the log did not take them")
+	stalled.out.waitFor(t, "records were dropped while the file did not take them")
 	// Every record is either in the log or counted as dropped, and the queue's
 	// four, at least, waited rather than being dropped.
 	var dropped, records int
@@ -151,6 +165,39 @@ func TestClosingTheDesktopSinkWritesOutTheQueueAndEndsItsWriter(t *testing.T) {
 		t.Error("a record taken after Close reached the log")
 	}
 }
+
+// Records dropped and then no further record: the count is said as soon as
+// the queue has been written out, and on Close, not left for a record that
+// may never come. A drop needs a full queue, so it is followed by a record
+// except in one race - counted while the writer had just taken the last
+// queued record - which the writer below stands in for.
+func TestDroppedRecordsAreSaidWithoutAFurtherRecord(t *testing.T) {
+	var sink *desktopSink
+	out := &lockedLog{}
+	racing := writerFunc(func(p []byte) (int, error) {
+		if bytes.HasPrefix(p, []byte("record")) {
+			sink.dropped.Add(2) // dropped while this, the last record, was written
+		}
+		return out.Write(p)
+	})
+	sink = newDesktopSink(racing, 4)
+	t.Cleanup(sink.Close)
+	_, _ = fmt.Fprintf(sink, "record 0\n")
+	out.waitFor(t, "record 0\naudit: 2 records were dropped")
+
+	// Counted with nothing queued at all: Close says it.
+	closing := &lockedLog{}
+	quiet := newDesktopSink(closing, 4)
+	quiet.dropped.Add(3)
+	quiet.Close()
+	if got := closing.String(); got != "audit: 3 records were dropped while the file did not take them\n" {
+		t.Errorf("Close left %q, want the count of records dropped", got)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // lockedLog is a log a test reads while another goroutine writes it.
 type lockedLog struct {

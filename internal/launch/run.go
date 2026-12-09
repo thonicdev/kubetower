@@ -626,6 +626,15 @@ func startLog(o runOptions) (window bool, windowWhy string) {
 	if path, _ := logToFile(); path != "" {
 		log.Printf("[kubetower] logging to %s", path)
 	}
+	// The desktop's audit records, in a file of their own (auditfile.go). A
+	// failure is said here and answered by the audit view as unreadable.
+	if !o.inCluster {
+		if path, err := openAuditFile(statefile.Dir()); err != nil {
+			log.Printf("[kubetower] audit: %v", err)
+		} else {
+			log.Printf("[kubetower] audit records go to %s", path)
+		}
+	}
 
 	// A launch with no console and no flags is a double-click, and it must open
 	// something.
@@ -1361,7 +1370,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 		// The audit view's records, read back from the log beside the state
 		// on the desktop; under the server profile they went to stdout. See
 		// auditview.go.
-		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir},
+		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir, opened: auditFileState},
 		Hotbars:    p.bars,
 		Columns:    p.cols,
 		Nameplates: p.plates,
@@ -2654,7 +2663,7 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 }
 
 // auditLog is where the audit records go: **stdout, under the server profile,
-// and the process log on the desktop.**
+// and a file of their own on the desktop.**
 //
 // Stdout because it is the one channel of a container that leaves the pod as
 // it is written - the kubelet keeps it outside this process's reach, and the
@@ -2664,15 +2673,17 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 // Under the server profile the only other things this binary prints there are
 // `--version` and the usage, which exit before this is reached.
 //
-// The process log on the desktop: one operator, acting with their own
-// kubeconfig, so the API server's own audit already names them, and the
-// records are there for the console's audit view to read back (auditview.go),
-// beside those of `kubetower mcp` (mcpAuditLog). Not stdout: the Windows
-// build's stdout under `-H windowsgui` is a handle whose every write fails.
+// `audit.log` in the state directory on the desktop (auditfile.go): one
+// operator, acting with their own kubeconfig, so the API server's own audit
+// already names them, and the records are there for the console's audit view
+// to read back (auditview.go), beside those of `kubetower mcp` (mcpAuditLog).
+// A file nothing else writes to, so no other text can be read back as a
+// record. Not stdout: the Windows build's stdout under `-H windowsgui` is a
+// handle whose every write fails.
 // **And never refusing, never waiting**: a record the desktop cannot write
 // is lost, not a refusal, as the human `write:` line beside it always was. The
 // sink takes every record at once into a bounded queue that one goroutine
-// drains into the log (desktopSink), so a stalled disk neither holds an act
+// drains into the file (desktopSink), so a stalled disk neither holds an act
 // nor breaks the log, and a record past the queue is counted and said.
 //
 // Said once at start under the server profile, so an operator looking for the
@@ -2683,7 +2694,7 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 // nothing.
 func auditLog(inCluster bool, logf func(string, ...any)) (*audit.Log, func()) {
 	if !inCluster {
-		sink := newDesktopSink(processLog{}, desktopQueue)
+		sink := newDesktopSink(auditFile{}, desktopQueue)
 		return audit.New(sink), sink.Close
 	}
 	if logf != nil {
@@ -2694,14 +2705,15 @@ func auditLog(inCluster bool, logf func(string, ...any)) (*audit.Log, func()) {
 	return audit.New(os.Stdout), func() {}
 }
 
-// desktopQueue is how many desktop records may wait for the log: far more
+// desktopQueue is how many desktop records may wait for the file: far more
 // than a person makes while a working disk takes one line.
 const desktopQueue = 1024
 
 // desktopSink takes every record at once, whatever becomes of it: the
 // desktop's records never refuse an act and never hold one. Records go to w
 // in the order taken, from one goroutine; one taken while the queue is full
-// is dropped, and the next line written says how many were.
+// is dropped, and a line says how many were as soon as the queue has been
+// written out, and on Close.
 //
 // Close writes out what is queued and ends that goroutine: Run calls it on
 // the way out (profile.closeAudit), so a returned Run leaves nothing running.
@@ -2717,12 +2729,19 @@ type desktopSink struct {
 func newDesktopSink(w io.Writer, depth int) *desktopSink {
 	s := &desktopSink{lines: make(chan []byte, depth), done: make(chan struct{})}
 	safego.Go("audit: the desktop's records", func() error {
-		for line := range s.lines {
+		said := func() {
 			if n := s.dropped.Swap(0); n > 0 {
-				_, _ = fmt.Fprintf(w, "audit: %d records were dropped while the log did not take them\n", n)
+				_, _ = fmt.Fprintf(w, "audit: %d records were dropped while the file did not take them\n", n)
 			}
-			_, _ = w.Write(line)
 		}
+		for line := range s.lines {
+			said()
+			_, _ = w.Write(line)
+			if len(s.lines) == 0 {
+				said()
+			}
+		}
+		said()
 		return nil
 	}, func(error) { close(s.done) })
 	return s
@@ -2757,7 +2776,7 @@ func (s *desktopSink) Close() {
 	}
 }
 
-// desktopCloseWait is how long Close waits for the queue to reach the log.
+// desktopCloseWait is how long Close waits for the queue to reach the file.
 const desktopCloseWait = 5 * time.Second
 
 // sharePerPerson is one person's share of a ceiling: the share under the server

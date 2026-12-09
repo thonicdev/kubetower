@@ -211,7 +211,7 @@ func (r *Record) AttributeToConsole(ctx context.Context) {
 //
 // The zero value is not usable. A nil *Log writes nothing and never fails.
 // Whether a profile may run without one is internal/access's decision; the
-// desktop keeps one on its process log, behind a sink that never fails
+// desktop keeps one in a file of its own, behind a sink that never fails
 // (internal/launch, auditLog), because stdout is a NULL handle on Windows
 // under `-H windowsgui` and a failing sink would refuse every write.
 type Log struct {

@@ -7,17 +7,18 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"sort"
 	"time"
 )
 
 // Reading the records back, for the console's audit view.
 //
-// The records share their sink with other lines on the desktop, where they go
-// to the process log, so a reader picks out the lines that are records and
-// passes over the rest. A line is taken for a record only when it is one whole
-// JSON object in the shape write produces: it begins with the record's first
-// field, carries an id of newID's shape, a phase, an act and a time. Anything
-// else, a record cut by a full disk included, is not a record.
+// The desktop keeps its records in a file nothing else writes to, so every
+// whole line there is one write produced. A reader still checks each: a line
+// is taken for a record only when it is one whole JSON object in the shape
+// write produces: it begins with the record's first field, carries an id of
+// newID's shape, a phase, an act and a time. Anything else - a line cut by a
+// full disk, a note of records dropped - is passed over.
 
 // recordPrefix is how every line write produces begins: Time is Record's first
 // field.
@@ -96,17 +97,21 @@ func parse(line []byte) (Record, bool) {
 // only reads. Time is when the act began; Ended when its outcome was written,
 // empty while there is none.
 //
-// Phase says which records were found: Once for a read, Outcome when both an
-// attempt and its outcome were (or only the outcome, whose attempt was in a
-// generation of the log no longer kept), Attempt when no outcome was. An
-// attempt with no outcome is a request that was sent.
+// Phase says which records were found: Once for a read, Attempt when no
+// outcome was (a request that was sent), Outcome when the outcome was - with
+// Joined when its attempt was too, and without it when the attempt was in a
+// generation of the file no longer kept, when Time is the outcome's.
 type Entry struct {
 	Record
-	Ended string
+	Ended  string
+	Joined bool
 }
 
-// Join is records as acts, newest first: each attempt joined to its outcome on
-// their id. records are in the order they were written.
+// Join is records as acts, newest first by the time each began: each attempt
+// joined to its outcome on their id. records are in the order they were
+// written, which is not the order of their times: the desktop's own records
+// reach the file through a queue, behind records written at once. Acts that
+// began at the same instant stay newest written first.
 func Join(records []Record) []Entry {
 	at := map[string]int{}
 	var acts []Entry
@@ -114,7 +119,7 @@ func Join(records []Record) []Entry {
 		i, seen := at[r.ID]
 		switch {
 		case seen && r.Phase == Outcome && acts[i].Phase == Attempt:
-			acts[i].Phase = Outcome
+			acts[i].Phase, acts[i].Joined = Outcome, true
 			acts[i].Outcome, acts[i].Reason = r.Outcome, r.Reason
 			acts[i].Ended = r.Time
 		case seen:
@@ -133,5 +138,11 @@ func Join(records []Record) []Entry {
 	for i, j := 0, len(acts)-1; i < j; i, j = i+1, j-1 {
 		acts[i], acts[j] = acts[j], acts[i]
 	}
+	began := make(map[string]time.Time, len(acts))
+	for _, act := range acts {
+		// parse took only records whose time parses.
+		began[act.ID], _ = time.Parse(time.RFC3339Nano, act.Time)
+	}
+	sort.SliceStable(acts, func(i, j int) bool { return began[acts[i].ID].After(began[acts[j].ID]) })
 	return acts
 }

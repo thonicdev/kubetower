@@ -89,5 +89,5 @@ const ACTS: Act[] = [
 
 export const AUDIT_KEPT = { state: 'kept', acts: ACTS, truncated: false };
 export const AUDIT_EMPTY = { state: 'kept', acts: [], truncated: false };
-export const AUDIT_UNREADABLE = { state: 'unreadable', reason: 'kubetower.log could not be read: input/output error', acts: [], truncated: false };
+export const AUDIT_UNREADABLE = { state: 'unreadable', reason: 'audit.log could not be read: input/output error', acts: [], truncated: false };
 export const AUDIT_STDOUT = { state: 'stdout', acts: [], truncated: false };
