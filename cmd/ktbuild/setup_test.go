@@ -249,3 +249,48 @@ func TestEveryDialogOfTheSetupHasASilentAnswer(t *testing.T) {
 		t.Fatalf("%s has no MessageBox, so this checked nothing", setupScript)
 	}
 }
+
+// #465: the console's update runs this setup silently with /D= the folder it
+// runs from. Two refusals there changed nothing and the old build started
+// again: kubetower.exe held by another process (a `kubetower mcp`, a second
+// instance), and a folder whose spelling differs from the registry's. An
+// install renames a held executable aside, as `--install` does, and accepts a
+// folder that already holds a setup's install; the uninstall never renames.
+func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
+	script := readScript(t)
+	start := strings.Index(script, "!macro CLOSE_RUNNING UN")
+	end := strings.Index(script[start:], "!macroend")
+	if start < 0 || end < 0 {
+		t.Fatal("no CLOSE_RUNNING macro")
+	}
+	macro := script[start : start+end]
+	guard := strings.Index(macro, `!if "${UN}" == ""`)
+	rename := strings.Index(macro, `Rename "$R9\${EXE}" $R6`)
+	box := strings.Index(macro, "MessageBox ")
+	if guard < 0 || rename < guard || box < rename {
+		t.Errorf("closeRunning must rename aside, for an install only, before it asks: guard %d, rename %d, box %d", guard, rename, box)
+	}
+	for _, want := range []string{`StrCpy $R6 "$R9\${EXE}.old"`, `${If} ${Silent}`, "Sleep 500"} {
+		if !strings.Contains(macro, want) {
+			t.Errorf("closeRunning lacks %q", want)
+		}
+	}
+	fstart := strings.Index(script, "Function checkFolder")
+	fend := strings.Index(script[fstart:], "FunctionEnd")
+	check := script[fstart : fstart+fend]
+	own := strings.Index(check, `${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"`)
+	if own < 0 || own > strings.Index(check, "MessageBox ") {
+		t.Errorf("checkFolder must accept a folder holding a setup's install before it asks")
+	}
+	// Every place that removes the aside removes the numbered ones too, by
+	// name (no wildcard delete: internal/launch's TestTheSetupDeletesOnlyWhatItInstalled).
+	if n := strings.Count(script, "Call deleteAside"); n < 3 {
+		t.Errorf("%d calls of deleteAside, want closeRunning, the move and the install", n)
+	}
+	if !strings.Contains(script, "Call un.deleteAside") {
+		t.Errorf("the uninstall leaves the set-aside executables")
+	}
+	if strings.Contains(script, `Delete "$INSTDIR\${EXE}.old"`) || strings.Contains(script, `Delete "$0\${EXE}.old"`) {
+		t.Errorf("a removal still names only ${EXE}.old")
+	}
+}

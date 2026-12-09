@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheSetupRunsSilentlyAfterExitThenStartsKubeTower(t *testing.T) {
@@ -259,5 +260,67 @@ func TestTheZipSwapRetriesTheMove(t *testing.T) {
 	}
 	if strings.Index(got, loop) > strings.Index(got, "Move-Item") || strings.Index(got, "Move-Item") > strings.Index(got, "Start-Process") {
 		t.Error("the move is not inside the loop, or the start comes before it")
+	}
+}
+
+// #465: a running `kubetower mcp`, or a second instance, holds the old
+// executable, so it cannot be replaced; it can be renamed. When the move over
+// it fails, the old one is renamed aside to kubetower.exe.old and the new one
+// takes the name; a second move that fails puts the old one back, and a swap
+// that never happened says so in the log.
+func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
+	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
+	aside := "Move-Item -LiteralPath 'D:\\tools\\kubetower.exe' -Destination 'D:\\tools\\kubetower.exe.old' -ErrorAction Stop"
+	over := "Move-Item -LiteralPath 'D:\\tools\\.kubetower-update-1.exe' -Destination 'D:\\tools\\kubetower.exe' -ErrorAction Stop"
+	back := "Move-Item -LiteralPath 'D:\\tools\\kubetower.exe.old' -Destination 'D:\\tools\\kubetower.exe' -ErrorAction SilentlyContinue"
+	for _, want := range []string{aside, over, back, "set aside", "not moved: the old executable is still in place"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the swap lacks %q:\n%s", want, got)
+		}
+	}
+	// In that order: aside, then over, then (on failure) back.
+	if a, o, b := strings.Index(got, aside), strings.Index(got, over), strings.Index(got, back); !(a < o && o < b) {
+		t.Errorf("aside %d, over %d, back %d: out of order\n%s", a, o, b, got)
+	}
+	// The restart still follows, whatever happened.
+	if !strings.HasSuffix(got, "Start-Process -FilePath 'D:\\tools\\kubetower.exe' } catch { L ('restart failed: ' + $_.Exception.Message) }") {
+		t.Errorf("the swap does not end with the restart:\n%s", got)
+	}
+}
+
+// The names set aside are swept at start, beside the executable only.
+func TestTheAsideNamesAreTheSetupsAndInstalls(t *testing.T) {
+	if got := asidePattern(`C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`); got != "kubetower.exe*.old" {
+		t.Fatalf("got %q", got)
+	}
+	for _, kind := range []Kind{WindowsSetup, WindowsZip} {
+		if _, ok := sweepers[kind]; !ok && runtime.GOOS == "windows" {
+			t.Errorf("no start-up sweep for %s", kind)
+		}
+	}
+}
+
+// The sweep removes the executables set aside, old enough, and nothing else.
+func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kubetower.exe")
+	old := time.Now().Add(-2 * sweepAge)
+	for _, name := range []string{"kubetower.exe", "kubetower.exe.old", "kubetower.exe.3.old", "notes.old"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sweepBeside(exe, asidePattern(exe))
+	var left []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if strings.Join(left, ",") != "kubetower.exe,notes.old" {
+		t.Fatalf("left %v", left)
 	}
 }

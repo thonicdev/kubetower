@@ -112,16 +112,34 @@ const moveAttempts = 10
 
 // swapScript waits for pid, moves the new executable over the old one, then
 // starts it. The new file was written beside the old one, on its volume.
+//
+// A file a running process holds cannot be replaced, but it can be renamed:
+// when the move over it fails, the old executable is renamed aside
+// (`kubetower.exe.old`, the name `--install` and the setup use, swept by the
+// next start) and the new one takes its name, so a `kubetower mcp` an
+// assistant keeps running, or a second instance, no longer stops the update
+// (#465). A second move that fails puts the old file back.
 func swapScript(pid int, next, exe string, args []string, log string, restart bool) string {
 	// The move is tried moveAttempts times, half a second apart: just after
 	// KubeTower exits, an antivirus or the indexer may still hold the old
 	// executable (#178).
+	aside := exe + ".old"
 	return psLog(log) + fmt.Sprintf("L %s; Wait-Process -Id %d -ErrorAction SilentlyContinue; "+
 		"L %s; $moved = $false; for ($try = 1; $try -le %d -and -not $moved; $try++) { "+
 		"try { Move-Item -LiteralPath %s -Destination %s -Force -ErrorAction Stop; $moved = $true; L 'moved' } "+
-		"catch { L ('move failed (try ' + $try + '): ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 } }",
+		"catch { L ('move failed (try ' + $try + '): ' + $_.Exception.Message); "+
+		"try { Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue; "+
+		"Move-Item -LiteralPath %s -Destination %s -ErrorAction Stop; "+
+		"try { Move-Item -LiteralPath %s -Destination %s -ErrorAction Stop; $moved = $true; L 'moved; the old executable was in use and is set aside' } "+
+		"catch { Move-Item -LiteralPath %s -Destination %s -ErrorAction SilentlyContinue; throw } } "+
+		"catch { L ('not moved aside (try ' + $try + '): ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 } } }",
 		psQuote(fmt.Sprintf("waiting for KubeTower (pid %d) to exit", pid)), pid,
-		psQuote("KubeTower exited; moving "+next+" over "+exe), moveAttempts, psQuote(next), psQuote(exe)) +
+		psQuote("KubeTower exited; moving "+next+" over "+exe), moveAttempts, psQuote(next), psQuote(exe),
+		psQuote(aside),
+		psQuote(exe), psQuote(aside),
+		psQuote(next), psQuote(exe),
+		psQuote(aside), psQuote(exe)) +
+		"; if (-not $moved) { L 'not moved: the old executable is still in place' }" +
 		startScript(exe, args, restart)
 }
 
@@ -144,4 +162,16 @@ func handOver(plan Plan, script string, stopping, quitting func(string) error) e
 		return quitting(script)
 	}
 	return stopping(script)
+}
+
+// asidePattern matches the names an update or the setup renames a running
+// executable to: `kubetower.exe.old`, and `kubetower.exe.<n>.old` where that
+// name was taken too.
+func asidePattern(exe string) string {
+	return windowsBase(exe) + "*.old"
+}
+
+// windowsBase is the last element of a Windows path, on any platform.
+func windowsBase(path string) string {
+	return path[strings.LastIndexAny(path, `\/`)+1:]
 }

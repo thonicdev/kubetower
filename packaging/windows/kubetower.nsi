@@ -137,25 +137,78 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 ; KubeTower running
 ; ---------------------------------------------------------------------------
 
-; The running executable cannot be replaced or deleted, so it is deleted first
-; and the person is asked to close KubeTower when that fails, rather than the
-; install failing half-way. The folder is $R9, so an upgrade that moves can
-; ask about the old folder too. Silent (`/S`), the answer is Cancel: the
-; install stops with exit code 2 and nothing changed, and nothing waits for a
-; click.
+; The running executable cannot be deleted, so it is deleted first and, for
+; an install, renamed aside when that fails: Windows lets a running program's
+; file be renamed, and the process holding it - KubeTower itself, a
+; `kubetower mcp` an assistant keeps running, a second instance - goes on with
+; the old code while the new file takes the name. `--install` does the same
+; (internal/launch, replaceExecutable), with the same `.old` name, swept by the
+; next install. The uninstall never renames: it must not leave a program
+; running from a folder it removes.
 ;
-; A delete that fails is the whole test, so something else holding the file -
-; an antivirus scan, an indexer - reads as KubeTower running. The prompt says
-; so, and Retry once it has let go is the answer.
+; Silent (`/S`, the console's own update), each attempt is tried again for ten
+; seconds: just after KubeTower exits an antivirus or the indexer may still
+; hold the file for a moment. Only then is the person asked to close
+; KubeTower; silent, the answer is Cancel, the install stops with exit code 2
+; and nothing changed. The console's update reads that exit code from its
+; install log and says it (internal/updater).
+; The names an executable is set aside to, in $R9, each by its exact name:
+; `.old`, then `.1.old` to `.9.old` where that one was still held.
+!define ASIDE_SLOTS 10
+!macro DELETE_ASIDE UN
+  Function ${UN}deleteAside
+    Delete "$R9\${EXE}.old"
+    StrCpy $R5 1
+    ${Do}
+      Delete "$R9\${EXE}.$R5.old"
+      IntOp $R5 $R5 + 1
+    ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+  FunctionEnd
+!macroend
+!insertmacro DELETE_ASIDE ""
+!insertmacro DELETE_ASIDE "un."
+
 !macro CLOSE_RUNNING UN
   Function ${UN}closeRunning
+    StrCpy $R8 0
     retry:
     ClearErrors
     Delete "$R9\${EXE}"
-    ${If} ${Errors}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R9\${EXE} cannot be replaced: KubeTower is running, or another program (an antivirus scan, for instance) holds the file.$\r$\n$\r$\nClose KubeTower, then click Retry." /SD IDCANCEL IDRETRY retry
-      Abort "KubeTower is still running. Nothing was changed."
+    ${IfNot} ${Errors}
+      Return
     ${EndIf}
+    !if "${UN}" == ""
+      ; An aside an earlier update left, when nothing holds it any more.
+      Call deleteAside
+      StrCpy $R7 0
+      aside:
+      ${If} $R7 == 0
+        StrCpy $R6 "$R9\${EXE}.old"
+      ${Else}
+        StrCpy $R6 "$R9\${EXE}.$R7.old"
+      ${EndIf}
+      ${IfNot} ${FileExists} $R6
+        ClearErrors
+        Rename "$R9\${EXE}" $R6
+        ${IfNot} ${Errors}
+          DetailPrint "$R9\${EXE} is in use: renamed to $R6, removed by a later install."
+          Return
+        ${EndIf}
+      ${EndIf}
+      ; That name is held too (an older aside still running): the next one.
+      IntOp $R7 $R7 + 1
+      ${If} $R7 < ${ASIDE_SLOTS}
+        Goto aside
+      ${EndIf}
+    !endif
+    ${If} ${Silent}
+    ${AndIf} $R8 < 20
+      IntOp $R8 $R8 + 1
+      Sleep 500
+      Goto retry
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R9\${EXE} cannot be replaced: KubeTower is running, or another program (an antivirus scan, for instance) holds the file.$\r$\n$\r$\nClose KubeTower, then click Retry." /SD IDCANCEL IDRETRY retry
+    Abort "KubeTower is still running. Nothing was changed."
   FunctionEnd
 !macroend
 !insertmacro CLOSE_RUNNING ""
@@ -166,7 +219,11 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 ; ---------------------------------------------------------------------------
 
 ; A folder is accepted when it is KubeTower's registered install (an upgrade),
-; or does not exist yet, or is empty. Anything else - Downloads, a profile, a
+; or holds a setup's install (kubetower.exe beside uninstall.exe, as
+; internal/updater detects one), or does not exist yet, or is empty. The second
+; is the console's own update: it passes `/D=` the folder it runs from, spelled
+; as Windows gave it to the process, which need not match the registry's
+; spelling (a junction, a short name, a profile moved since). Anything else - Downloads, a profile, a
 ; tools folder typed by hand or passed with /D= - is somebody's, and the files
 ; named like KubeTower's in it would be overwritten now and deleted on
 ; uninstall. So the person is asked, with No as the default; silent, the
@@ -178,6 +235,11 @@ Function checkFolder
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   ${If} $0 != ""
   ${AndIf} $0 == $INSTDIR
+    StrCpy $FolderChecked $INSTDIR
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+  ${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
     StrCpy $FolderChecked $INSTDIR
     Return
   ${EndIf}
@@ -224,7 +286,7 @@ Section "KubeTower" SecApp
   ${AndIf} ${FileExists} "$0\${EXE}"
     StrCpy $R9 $0
     Call closeRunning
-    Delete "$0\${EXE}.old"
+    Call deleteAside
     ; LICENSE and the rest were installed only by a setup, which leaves its
     ; uninstaller beside them; `--install` copied the executable alone.
     ${If} ${FileExists} "$0\${UNINSTALLER}"
@@ -237,8 +299,10 @@ Section "KubeTower" SecApp
   ${EndIf}
 
   SetOutPath "$INSTDIR"
-  ; What the binary's own install left when it replaced a running copy.
-  Delete "$INSTDIR\${EXE}.old"
+  ; What the binary's own install, or closeRunning above, set aside, once
+  ; nothing holds it.
+  StrCpy $R9 $INSTDIR
+  Call deleteAside
 
   File "${EXE}"
   File "LICENSE"
@@ -309,7 +373,7 @@ Section "un.KubeTower" UnSecApp
   ; The names the install wrote, and only those. The notices file only where
   ; this build installed one: a development build carries none, and a file of
   ; that name in the folder is then not this install's.
-  Delete "$INSTDIR\${EXE}.old"
+  Call un.deleteAside
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\LICENSING.md"
   !ifdef NOTICES
