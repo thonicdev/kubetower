@@ -1408,9 +1408,12 @@ once. Repeated here only where the threat model adds something:
 >
 > **What the record does not cover**: a tunnel's close (the outcome is whether
 > it opened), the node shell's clean-up of its own pods (housekeeping, §5.2),
-> an exec refused for the session ceiling rather than by the review, and the
-> desktop, which keeps no record - one operator on their own kubeconfig, whose
-> stdout under `-H windowsgui` fails every write. **Not checked on a bench**:
+> and an exec refused for the session ceiling rather than by the review. The
+> desktop writes the same records to its process log instead of stdout, whose
+> every write fails under `-H windowsgui`, and a record it cannot write there
+> refuses nothing - one operator on their own kubeconfig; its Settings › Audit
+> reads them back. Under this profile the records are not read back: they left
+> on stdout, and Settings › Audit says so. **Not checked on a bench**:
 > that the deployment's log collection reads the container's stdout. JSON lines
 > on stdout is what every common collector reads by default; whether *this*
 > cluster's does is the operator's to confirm.

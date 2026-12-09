@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,15 +18,16 @@ import (
 	"github.com/thonicdev/kubetower/internal/health"
 )
 
-// The server profile writes its audit records to stdout and says so at start; the
-// desktop keeps none, because its stdout under `-H windowsgui` fails every
-// write and a failed record refuses the act.
-func TestOnlyTheServerProfileKeepsAnAuditLog(t *testing.T) {
+// The server profile writes its audit records to stdout and says so at start;
+// the desktop writes them to its process log, silently, and a record it cannot
+// write there refuses nothing.
+func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 	var said []string
 	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 
-	if auditLog(false, logf) != nil || len(said) != 0 {
-		t.Errorf("the desktop keeps an audit log, or talks about one: %v", said)
+	desktop := auditLog(false, logf)
+	if desktop == nil || len(said) != 0 {
+		t.Fatalf("the desktop keeps no audit log, or talks about one: %v", said)
 	}
 	if auditLog(true, logf) == nil {
 		t.Fatal("the server profile keeps no audit log, so its gate refuses every act")
@@ -35,16 +37,44 @@ func TestOnlyTheServerProfileKeepsAnAuditLog(t *testing.T) {
 	}
 }
 
-// The wiring, not only the log: the process's gate is handed it under the
-// server profile - without it, that gate refuses every act - and none on the
-// desktop.
-func TestTheProcessGateWritesTheLogUnderTheServerProfile(t *testing.T) {
+// The desktop's record goes to the process log, and a log that fails every
+// write refuses no act and does not break.
+func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
+	var kept strings.Builder
+	restore := log.Writer()
+	t.Cleanup(func() { log.SetOutput(restore) })
+
+	log.SetOutput(&kept)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: auditLog(false, nil)})
+	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
+	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("the desktop refused an act: %v", err)
+	}
+	if !strings.Contains(kept.String(), `"phase":"attempt","act":"write","cluster":"prod"`) ||
+		!strings.Contains(kept.String(), `"outcome":"applied"`) {
+		t.Fatalf("the process log does not hold the act's two records:\n%s", kept.String())
+	}
+
+	log.SetOutput(brokenSink{})
+	for range 2 {
+		if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+			t.Fatalf("a desktop act was refused because its record could not be written: %v", err)
+		}
+	}
+	if err := gate.AuditBroken(); err != nil {
+		t.Errorf("the desktop's audit log broke on a failed write: %v", err)
+	}
+}
+
+// The wiring, not only the log: the process's gate is handed one on both
+// profiles - without it, the server profile's gate refuses every act.
+func TestTheProcessGateWritesTheLogOnBothProfiles(t *testing.T) {
 	quiet := func(string, ...any) {}
 	if !processGate(nil, true, quiet).Audited() {
 		t.Error("the server profile's gate keeps no audit log")
 	}
-	if processGate(nil, false, quiet).Audited() {
-		t.Error("the desktop's gate keeps an audit log")
+	if !processGate(nil, false, quiet).Audited() {
+		t.Error("the desktop's gate keeps no audit log, so the audit view lists none of its acts")
 	}
 }
 

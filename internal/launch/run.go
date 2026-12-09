@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -841,8 +842,9 @@ func openProfile(inCluster bool) (*profile, error) {
 	// revoked (its minute is the revocation delay). See internal/access.
 	//
 	// **And the one audit log, which the gate writes** (internal/audit):
-	// two records per act, to stdout, the attempt before the request is sent
-	// and refusing it when it cannot be written. See auditLog.
+	// two records per act, the attempt before the request is sent: to stdout
+	// under the server profile, refusing the act when it cannot be written,
+	// and to the process log on the desktop, never refusing. See auditLog.
 	gate := processGate(clusters, inCluster, logf)
 
 	// The read-only guardrail, resolved against the kubeconfig and announced.
@@ -2635,7 +2637,7 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 }
 
 // auditLog is where the audit records go: **stdout, under the server profile,
-// and nowhere on the desktop.**
+// and the process log on the desktop.**
 //
 // Stdout because it is the one channel of a container that leaves the pod as
 // it is written - the kubelet keeps it outside this process's reach, and the
@@ -2645,16 +2647,21 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 // Under the server profile the only other things this binary prints there are
 // `--version` and the usage, which exit before this is reached.
 //
-// Nowhere on the desktop: one operator, acting with their own kubeconfig, so
-// the API server's own audit already names them; and the Windows build's stdout
-// under `-H windowsgui` is a handle whose every write fails, which would refuse
-// every write the desktop makes. The gate keeps no record there, and the human
-// `write:` lines in the process log are the record there.
+// The process log on the desktop: one operator, acting with their own
+// kubeconfig, so the API server's own audit already names them, and the
+// records are there for the console's audit view to read back (auditview.go),
+// beside those of `kubetower mcp` (mcpAuditLog). Not stdout: the Windows
+// build's stdout under `-H windowsgui` is a handle whose every write fails.
+// **And never refusing**: a record the desktop cannot write is lost, not a
+// refusal, as the human `write:` line beside it always was. The sink answers
+// every write as taken (bestEffort), and a write waits as long as that line's
+// log.Printf would (desktopRecordWait), so the log never breaks.
 //
-// Said once at start, so an operator looking for the record knows where it is.
+// Said once at start under the server profile, so an operator looking for the
+// record knows where it is.
 func auditLog(inCluster bool, logf func(string, ...any)) *audit.Log {
 	if !inCluster {
-		return nil
+		return audit.NewWithTimeout(bestEffort{processLog{}}, desktopRecordWait)
 	}
 	if logf != nil {
 		logf("audit records go to stdout, one JSON object per line: an attempt before each write, exec, " +
@@ -2662,6 +2669,20 @@ func auditLog(inCluster bool, logf func(string, ...any)) *audit.Log {
 			"written is refused")
 	}
 	return audit.New(os.Stdout)
+}
+
+// desktopRecordWait is how long a desktop record may take to reach the log
+// before audit.Log gives up on it for good: far beyond any write a working
+// disk makes, so the desktop's records wait on the file as its log lines do.
+const desktopRecordWait = 24 * time.Hour
+
+// bestEffort takes every write as written, whatever became of it: the
+// desktop's records never refuse an act.
+type bestEffort struct{ w io.Writer }
+
+func (b bestEffort) Write(p []byte) (int, error) {
+	_, _ = b.w.Write(p)
+	return len(p), nil
 }
 
 // sharePerPerson is one person's share of a ceiling: the share under the server
