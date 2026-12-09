@@ -15,3 +15,7 @@ ui/dist/
 # (scripts/third-party-notices.ts) outside dist/ so that it is not embedded.
 # Generated, like dist.
 build/
+
+# `pnpm shots:site`'s pictures, for the website's repository: generated, never
+# committed here.
+site-shots/
