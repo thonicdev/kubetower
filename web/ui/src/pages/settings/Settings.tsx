@@ -9,6 +9,7 @@ import { useKeyLayer } from '../../keyboard/useKeyLayer';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { useNoteSettingsScroll, useSettingsBack } from '../../shell/settingsOrigin';
 import { CLUSTER_PARAM, useExtraTab, useSettings, type ExtraTab as ExtraTabState } from './data';
+import { AuditTab } from './AuditTab';
 import { ColumnsTab } from './ColumnsTab';
 import { ExtraTab } from './ExtraTab';
 import { GeneralTab } from './GeneralTab';
@@ -42,7 +43,8 @@ import { UpdateBanner } from './UpdateControl';
  * form label must not sit a screen away from its control, and that is each
  * tab's job: General lays its sections out as cards in a grid
  * that adds a column as the screen widens, so a section is never wider than a
- * card, Extra draws its tiles the same way, and Infos is one small card.
+ * card, Extra draws its tiles the same way, Audit is one table of the console's
+ * audit records (`AuditTab.tsx`), and Infos is one small card.
  *
  * ## The way back
  *
@@ -73,6 +75,7 @@ const TABS = [
   { key: 'general', label: 'General' },
   { key: 'extra', label: 'Extra' },
   { key: 'columns', label: 'Columns' },
+  { key: 'audit', label: 'Audit' },
   { key: 'infos', label: 'Infos' },
 ] as const;
 
@@ -226,6 +229,8 @@ function Tab({
       );
     case 'columns':
       return <ColumnsTab cluster={cluster} />;
+    case 'audit':
+      return <AuditTab />;
     case 'infos':
       return <InfosTab info={settings.info} />;
     default:

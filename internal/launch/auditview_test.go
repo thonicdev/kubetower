@@ -1,0 +1,142 @@
+package launch
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/access/accesstest"
+	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/identity"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
+)
+
+// The desktop console and `kubetower mcp` both act; the audit view lists each
+// act under its person, tool and cluster, the MCP calls marked as such, newest
+// first, read back from the process log's two generations.
+func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, logFileName)
+	file, err := openLogFile(path, logSizeCap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	restore := log.Writer()
+	t.Cleanup(func() { log.SetOutput(restore) })
+	log.SetOutput(file)
+	log.Printf("[kubetower] logging to %s", path)
+
+	// A delete from the console's window.
+	window := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, Window: true})
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: auditLog(false, nil)})
+	if _, err := gate.Perform(window, "kind-dev", access.Attributes{Verb: "delete", Version: "v1", Resource: "pods",
+		Namespace: "shop", Name: "api-1"}, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	log.Printf(`write: cluster="kind-dev" kind=pods namespace=shop name=api-1 action=delete decision=allowed outcome=applied who="operator" via=launch`)
+
+	// Two calls of `kubetower mcp`, through the gate the process puts in front
+	// of its API.
+	mcp := mcpgate.New(func() bool { return true }, mcpAuditLog(false), nil)
+	served := mcp.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	for _, call := range []struct{ tool, target string }{
+		{"list_resources", "/api/c/prod/r/pods?namespace=payments"},
+		{"get_logs", "/api/c/staging/logs?namespace=web&name=front-1&follow=false&tailLines=50"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, call.target, nil)
+		req.Header.Set(mcpgate.ToolHeader, call.tool)
+		req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+		served.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	// The first act lands in the generation set aside.
+	_ = file.Close()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := splitAfterFirstRecords(raw, 2)
+	if err := os.WriteFile(path+".1", lines[0], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, lines[1], 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	trail := auditTrail{dir: func() string { return dir }}.AuditTrail(context.Background())
+	if trail.State != api.AuditKept || trail.Truncated {
+		t.Fatalf("the trail is %s (%s), truncated %v; want kept", trail.State, trail.Reason, trail.Truncated)
+	}
+	type row struct{ source, act, who, tool, cluster, recorded, outcome string }
+	want := []row{
+		{api.AuditFromMCP, "mcp", "operator", "get_logs", "staging", api.AuditOnce, ""},
+		{api.AuditFromMCP, "mcp", "operator", "list_resources", "prod", api.AuditOnce, ""},
+		{api.AuditFromConsole, "write", "operator", "", "kind-dev", api.AuditBoth, "applied"},
+	}
+	if len(trail.Acts) != len(want) {
+		t.Fatalf("%d acts, want %d: %+v", len(trail.Acts), len(want), trail.Acts)
+	}
+	for i, w := range want {
+		a := trail.Acts[i]
+		got := row{a.Source, a.Act, a.Who, a.Tool, a.Cluster, a.Recorded, a.Outcome}
+		if got != w {
+			t.Errorf("act %d is %+v, want %+v", i, got, w)
+		}
+	}
+	if a := trail.Acts[2]; a.Verb != "delete" || a.Namespace != "shop" || a.Name != "api-1" || a.Via != identity.Launch || a.Decision != "allowed" {
+		t.Errorf("the console's act lost its object or decision: %+v", a)
+	}
+}
+
+// splitAfterFirstRecords cuts raw after its n-th line that begins a JSON
+// object.
+func splitAfterFirstRecords(raw []byte, n int) [2][]byte {
+	seen, start := 0, 0
+	for i, b := range raw {
+		if b != '\n' {
+			continue
+		}
+		if raw[start] == '{' {
+			seen++
+		}
+		start = i + 1
+		if seen == n {
+			return [2][]byte{raw[:start], raw[start:]}
+		}
+	}
+	return [2][]byte{raw, nil}
+}
+
+// A console that has written no log yet has an empty trail, which is not an
+// unreadable one; a log that cannot be read is said, with why.
+func TestAnEmptyTrailIsNotAnUnreadableOne(t *testing.T) {
+	empty := auditTrail{dir: t.TempDir}.AuditTrail(context.Background())
+	if empty.State != api.AuditKept || len(empty.Acts) != 0 {
+		t.Errorf("no log at all answered %+v, want kept and empty", empty)
+	}
+
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, logFileName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	broken := auditTrail{dir: func() string { return dir }}.AuditTrail(context.Background())
+	if broken.State != api.AuditUnreadable || broken.Reason == "" || len(broken.Acts) != 0 {
+		t.Errorf("a log that cannot be read answered %+v, want unreadable with a reason", broken)
+	}
+}
+
+// Under the server profile the records left on stdout: the answer says so and
+// lists nothing, whatever the state directory holds.
+func TestTheServerProfileSaysItsRecordsWentToStdout(t *testing.T) {
+	trail := auditTrail{inCluster: true, dir: func() string { t.Fatal("the server profile read a log"); return "" }}.
+		AuditTrail(context.Background())
+	if trail.State != api.AuditStdout || len(trail.Acts) != 0 {
+		t.Errorf("the server profile answered %+v, want stdout and no acts", trail)
+	}
+}

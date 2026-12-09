@@ -1,0 +1,200 @@
+import { fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { mountApp } from '../../testing/harness';
+import { ANY, choices, filterActs, person, when } from './AuditTab';
+import type { AuditAct } from './data';
+
+/**
+ * Settings › Audit: the acts of the console's audit records, newest first,
+ * filtered by source, person, tool and cluster; and its three other answers,
+ * each drawn its own way.
+ */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+});
+
+const SESSION = { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' };
+const SETTINGS = {
+  general: {},
+  archive: { state: 'absent', reason: { code: 'not_installed', message: 'no archive' } },
+  nodeShell: { enabled: false, available: false },
+  info: { statePath: '/state', statePersistent: true, kubeconfigFiles: [], listenAddress: '127.0.0.1:5823', withoutPassword: true, version: 'kubetower test', development: false },
+};
+
+/** One act; `outcome: undefined` is an act with no outcome. */
+function act(id: string, part: { [K in keyof AuditAct]?: AuditAct[K] | undefined }): AuditAct {
+  const whole: Record<string, unknown> = {
+    id,
+    time: '2026-12-09T10:00:00Z',
+    recorded: 'both',
+    source: 'console',
+    act: 'write',
+    who: 'operator',
+    via: 'launch',
+    cluster: 'prod',
+    verb: 'delete',
+    resource: 'pods',
+    namespace: 'shop',
+    name: 'api-1',
+    decision: 'allowed',
+    outcome: 'applied',
+    ...part,
+  };
+  for (const key of Object.keys(whole)) if (whole[key] === undefined) delete whole[key];
+  return whole as unknown as AuditAct;
+}
+
+const ACTS: AuditAct[] = [
+  act('m2', { source: 'mcp', act: 'mcp', recorded: 'once', tool: 'get_logs', cluster: 'staging', verb: 'get', resource: 'pods', subresource: 'log', namespace: 'web', name: 'front-1', outcome: undefined }),
+  act('m1', { source: 'mcp', act: 'mcp', recorded: 'once', tool: 'list_resources', verb: 'list', name: '', outcome: undefined }),
+  act('m0', { source: 'mcp', act: 'mcp', recorded: 'once', tool: 'list_resources', cluster: 'staging', verb: 'list', name: '', decision: 'mcp_off', outcome: 'refused', reason: 'mcp_off' }),
+  act('c2', { verb: 'patch', resource: 'deployments', group: 'apps', name: 'api', recorded: 'attempt', outcome: undefined }),
+  act('c1', { who: 'alice@example.com', via: 'sso', decision: 'denied', outcome: 'refused' }),
+];
+
+/** Answers the page's reads; `audit` is GET /api/audit. */
+function serve(audit: { status: number; body: unknown }): void {
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+    const path = decodeURIComponent(raw.split('?')[0] ?? raw);
+    const json = (status: number, body: unknown) =>
+      Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } }));
+    if (path === '/api/audit') return json(audit.status, audit.body);
+    const reads: Record<string, unknown> = {
+      '/api/session': SESSION,
+      '/api/settings': SETTINGS,
+      '/api/clusters': { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] },
+    };
+    const read = reads[path];
+    return read === undefined ? json(404, { status: 404, title: 'Not Found', detail: `no stub for ${path}` }) : json(200, read);
+  });
+}
+
+function rows(): string[] {
+  return [...document.querySelectorAll<HTMLElement>('[data-audit-act]')].map((row) => row.dataset['auditAct'] ?? '');
+}
+
+function pick(name: string, value: string): void {
+  const select = document.querySelector<HTMLSelectElement>(`select[name="audit-${name}"]`);
+  if (select === null) throw new Error(`no ${name} filter`);
+  fireEvent.change(select, { target: { value } });
+}
+
+describe('the audit tab', () => {
+  it('lists every act newest first, each under its person, tool and cluster', async () => {
+    serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(rows()).toEqual(['m2', 'm1', 'm0', 'c2', 'c1']);
+    });
+    const call = document.querySelector('[data-audit-act="m2"]');
+    expect(call?.getAttribute('data-source')).toBe('mcp');
+    expect(call?.textContent).toContain('get_logs');
+    expect(call?.textContent).toContain('staging');
+    expect(call?.textContent).toContain('operator');
+    expect(call?.querySelector('[data-audit-how="mcp"]')).not.toBeNull();
+    expect(call?.querySelector('[data-audit-outcome="read"]')).not.toBeNull();
+    expect(document.querySelector('[data-audit-act="c2"] [data-audit-outcome="sent"]')).not.toBeNull();
+    expect(document.querySelector('[data-audit-act="c1"] [data-audit-decision="denied"]')).not.toBeNull();
+    expect(document.querySelector('[data-audit-act="c1"] [data-audit-how="sso"]')).not.toBeNull();
+    // No sentence under the title: labels, values and badges only.
+    expect(document.querySelector('[data-audit="kept"] > p')).toBeNull();
+  });
+
+  it('keeps only the calls of kubetower mcp under the MCP filter, then narrows by tool and cluster', async () => {
+    serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toHaveLength(5);
+    });
+
+    fireEvent.click(document.querySelector('[data-audit-source="mcp"]') as HTMLElement);
+    await waitFor(() => {
+      expect(rows()).toEqual(['m2', 'm1', 'm0']);
+    });
+    expect(document.querySelector('[data-audit-source="mcp"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    pick('tool', 'list_resources');
+    await waitFor(() => {
+      expect(rows()).toEqual(['m1', 'm0']);
+    });
+    pick('cluster', 'staging');
+    await waitFor(() => {
+      expect(rows()).toEqual(['m0']);
+    });
+    expect(document.querySelector('[data-audit-count]')?.textContent).toBe('1 / 5');
+
+    fireEvent.click(document.querySelector('[data-audit-source="console"]') as HTMLElement);
+    await waitFor(() => {
+      expect(rows()).toEqual([]);
+    });
+    expect(document.querySelector('[data-audit-none]')).not.toBeNull();
+  });
+
+  it('narrows by person', async () => {
+    serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toHaveLength(5);
+    });
+    pick('who', 'alice@example.com');
+    await waitFor(() => {
+      expect(rows()).toEqual(['c1']);
+    });
+  });
+
+  it('draws an empty trail, an unreadable one, a failed read and the server profile four ways', async () => {
+    const answers: [unknown, number, string][] = [
+      [{ state: 'kept', acts: [], truncated: false }, 200, 'empty'],
+      [{ state: 'unreadable', reason: 'kubetower.log could not be read: input/output error', acts: [], truncated: false }, 200, 'unreadable'],
+      [{ status: 500, title: 'Internal Server Error', detail: 'boom' }, 500, 'unreadable'],
+      [{ state: 'stdout', acts: [], truncated: false }, 200, 'stdout'],
+    ];
+    for (const [body, status, want] of answers) {
+      serve({ status, body });
+      const app = mountApp('/settings/audit');
+      await waitFor(() => {
+        expect(document.querySelector(`[data-audit="${want}"]`)).not.toBeNull();
+      });
+      expect(document.querySelectorAll('[data-audit]')).toHaveLength(1);
+      expect(rows()).toEqual([]);
+      const lines = document.querySelectorAll('[data-audit] p');
+      expect(lines).toHaveLength(1);
+      if (want === 'unreadable') {
+        expect(document.querySelector('[data-audit] [role="alert"], [data-audit][role="alert"]')).not.toBeNull();
+        expect(lines[0]?.className).toContain('text-bad');
+      } else {
+        expect(lines[0]?.className).not.toContain('text-bad');
+      }
+      if (status === 200 && want === 'unreadable') {
+        expect(lines[0]?.getAttribute('title')).toContain('input/output error');
+      }
+      app.view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('the audit filters', () => {
+  it('file a console act made for a person under that person', () => {
+    const own = act('x', { who: '', via: 'console', onBehalfOf: 'alice@example.com' });
+    expect(person(own)).toBe('alice@example.com');
+    expect(filterActs([own], { ...ANY, who: 'alice@example.com' })).toHaveLength(1);
+  });
+
+  it('offer each value once, sorted, and none that is empty', () => {
+    expect(choices(ACTS, (a) => a.tool)).toEqual(['get_logs', 'list_resources']);
+    expect(choices(ACTS, (a) => a.cluster)).toEqual(['prod', 'staging']);
+  });
+
+  it('write the time alone today and the date before it otherwise', () => {
+    const now = new Date(2026, 11, 9, 18, 0, 0);
+    expect(when(new Date(2026, 11, 9, 9, 5, 7).toISOString(), now)).toEqual({ day: '', time: '09:05:07' });
+    expect(when(new Date(2026, 11, 8, 23, 59, 1).toISOString(), now)).toEqual({ day: '2026-12-08', time: '23:59:01' });
+  });
+});

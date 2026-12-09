@@ -218,6 +218,12 @@ func (a *API) routes() {
 		m.HandleFunc("GET /api/settings/mcp", a.getMCPSettings)
 		m.HandleFunc("PUT /api/settings/mcp", a.guard(a.setMCPSettings))
 	}
+	// The audit view's records, on every profile: under the server profile
+	// the answer says they went to standard output, where this process cannot
+	// read them back.
+	if a.deps.Audit != nil {
+		m.HandleFunc("GET /api/audit", a.getAuditTrail)
+	}
 	m.HandleFunc("GET /api/health", a.getHealth)
 	if a.deps.MetricsSources != nil {
 		m.HandleFunc("GET /api/c/{cluster}/metrics/source", a.getMetricsSource)

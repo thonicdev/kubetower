@@ -288,3 +288,7 @@ among the other lines. On macOS and Linux:
 grep '"act":"mcp"' ~/.kubetower/kubetower.log
 grep '"act":"reveal".*"mcp":true' ~/.kubetower/kubetower.log
 ```
+
+Settings › Audit lists them, beside the acts of KubeTower's own pages, newest
+first: filter by source (**MCP** keeps the assistant's calls only), by
+person, by tool and by cluster.

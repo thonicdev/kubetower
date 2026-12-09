@@ -134,6 +134,9 @@ type Deps struct {
 	// unregistered; under the server profile it answers that the switch is
 	// not available, and refuses its write.
 	MCP MCPSwitch
+	// Audit reads the console's audit records back for its audit view. Nil
+	// leaves the route unregistered.
+	Audit AuditReader
 
 	// Now is the clock, held here so the plan store's expiry can be tested at
 	// its boundaries rather than by waiting.

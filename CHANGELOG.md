@@ -13,6 +13,20 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **Settings › Audit lists what was done, and by whom.** The acts of the
+  console's audit records, newest first: the time, the person and how they
+  came (a sign-in method, or `kubetower mcp`), the act or the MCP tool, the
+  cluster and the object, the decision and the outcome. Filters by source
+  (the console's pages or `kubetower mcp`), by person, by tool and by
+  cluster. On the desktop the records are read back from `kubetower.log` and
+  its previous generation, and the desktop now writes the records of its own
+  writes, shells, port-forwards and reveals there too, never refusing an act
+  whose record it cannot write. Under the server profile the records still
+  go to standard output, which the console does not read back, and the tab
+  says so. `GET /api/audit` answers the same list.
+
 ## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
 
 ### Added

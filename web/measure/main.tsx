@@ -75,6 +75,7 @@ import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
+import { AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
 /**
@@ -1386,6 +1387,12 @@ const CONSOLES: Readonly<
     at: '/settings/general',
     answers: { ...KUBECONFIG_ANSWERS, '/api/settings/mcp': { available: true, enabled: true } },
   },
+  // Settings › Audit (#448): a desktop's acts and its `kubetower mcp` calls,
+  // then an empty trail, an unreadable log and the server profile's stdout.
+  'settings-audit': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_KEPT } },
+  'settings-audit-empty': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_EMPTY } },
+  'settings-audit-unreadable': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_UNREADABLE } },
+  'settings-audit-stdout': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_STDOUT } },
   // Welcome and What's new (#80): a first visit, an upgrade across two
   // releases with highlights, and a release with nothing notable.
   ...Object.fromEntries(

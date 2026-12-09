@@ -1346,6 +1346,10 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 		// writes are (api.Deps' `kept`).
 		MetricsSources: newMetricsSources(measure, p.sources, p.promTarget,
 			p.sources != nil && p.statePersistent && !p.replicas.Several, clusters),
+		// The audit view's records, read back from the log beside the state
+		// on the desktop; under the server profile they went to stdout. See
+		// auditview.go.
+		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir},
 		Hotbars:    p.bars,
 		Columns:    p.cols,
 		Nameplates: p.plates,

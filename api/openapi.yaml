@@ -1349,6 +1349,31 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/audit:
+    get:
+      operationId: getAuditTrail
+      tags: [session]
+      summary: The acts the console's audit records tell of, newest first.
+      description: >-
+        Each act is its attempt and outcome records joined on their id, or the
+        single record of a read made by `kubetower mcp`. On the desktop the
+        records are read back from the console's log (`kubetower.log` and the one
+        previous generation it keeps), the console's own acts and those of
+        `kubetower mcp` alike; `state` is `kept`, and `acts` may be empty.
+        `unreadable` is a log that could not be read, with `reason`. Under the
+        `shared` profile the records go to standard output, which this process
+        cannot read back: `state` is `stdout` and `acts` is empty. At most 2000
+        acts, the newest; `truncated` says older ones were left out. A record
+        never holds a manifest body, a Secret's value or an API server's message,
+        so neither does an act. Not enveloped: the console's own state.
+      responses:
+        '200':
+          description: The trail.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditTrail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   /api/health:
     get:
       operationId: getHealth
@@ -5084,6 +5109,68 @@ components:
           maximum: 3650
           description: One of `Settings.retentionChoices`. See there for why it is a choice.
 
+    AuditTrail:
+      type: object
+      additionalProperties: false
+      required: [state, acts, truncated]
+      properties:
+        state:
+          type: string
+          enum: [kept, unreadable, stdout]
+          description: >-
+            `kept`: read back from the console's log. `unreadable`: the log could
+            not be read (`reason` says why). `stdout`: the `shared` profile, whose
+            records leave the pod on standard output and are not read back.
+        reason: { type: string, maxLength: 4096 }
+        acts:
+          type: array
+          maxItems: 2000
+          items: { $ref: '#/components/schemas/AuditAct' }
+        truncated: { type: boolean }
+    AuditAct:
+      type: object
+      additionalProperties: false
+      required: [id, time, recorded, source, act, who, via, cluster, verb, resource, namespace, name, decision]
+      description: >-
+        One act. Every field is its records' (`docs/MCP.md`, the threat model's
+        audit section), but `source`, `ended` and `recorded`.
+      properties:
+        id: { type: string, maxLength: 64 }
+        time: { type: string, format: date-time, description: 'When the act began.' }
+        ended: { type: string, format: date-time, description: 'When its outcome was recorded.' }
+        recorded:
+          type: string
+          enum: [once, both, attempt]
+          description: >-
+            `once`: a read of `kubetower mcp`, one record. `both`: an attempt and
+            its outcome. `attempt`: no outcome yet, a request that was sent.
+        source:
+          type: string
+          enum: [console, mcp]
+          description: >-
+            `mcp` for an act made for a session of `kubetower mcp` (its records
+            carry `"mcp":true`), `console` for one made from the console's pages.
+        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension or mcp.' }
+        who: { type: string, maxLength: 2048 }
+        via: { type: string, maxLength: 64 }
+        onBehalfOf: { type: string, maxLength: 2048 }
+        tool: { type: string, maxLength: 512, description: 'The MCP tool, on an act of `kubetower mcp`.' }
+        cluster: { type: string, maxLength: 2048 }
+        verb: { type: string, maxLength: 512 }
+        group: { type: string, maxLength: 512 }
+        resource: { type: string, maxLength: 512 }
+        subresource: { type: string, maxLength: 512 }
+        namespace: { type: string, maxLength: 512 }
+        name: { type: string, maxLength: 512 }
+        key: { type: string, maxLength: 512, description: 'The key a reveal named. Never its value.' }
+        extension: { type: string, maxLength: 512 }
+        change: { type: string, maxLength: 2048 }
+        target: { type: string, maxLength: 512 }
+        dryRun: { type: boolean }
+        force: { type: boolean }
+        decision: { type: string, maxLength: 2048 }
+        outcome: { type: string, enum: [applied, refused, failed] }
+        reason: { type: string, maxLength: 2048 }
     MCPSettings:
       type: object
       additionalProperties: false
