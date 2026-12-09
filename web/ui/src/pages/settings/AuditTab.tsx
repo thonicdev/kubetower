@@ -12,8 +12,8 @@ import { useAuditTrail, type AuditAct } from './data';
  * `kubetower mcp`), by person, by tool and by cluster.
  *
  * Four answers, each drawn its own way, so an empty trail never reads as one
- * that could not be read: the acts; none recorded (muted); the log unreadable
- * (the bad tone, the reason in the tooltip); and the server profile, whose
+ * that could not be read: the acts; none recorded (muted); the audit file
+ * unreadable (the bad tone, the reason in the tooltip); and the server profile, whose
  * records leave on standard output and are not read back here.
  */
 export function AuditTab(): ReactNode {
@@ -87,6 +87,12 @@ export function filterActs(acts: readonly AuditAct[], filter: AuditFilter): Audi
   );
 }
 
+/** How many acts a source button would show: the other filters held, the
+ *  source set to `source`. */
+export function sourceCount(acts: readonly AuditAct[], filter: AuditFilter, source: AuditFilter['source']): number {
+  return filterActs(acts, { ...filter, source }).length;
+}
+
 /** The person an act is filed under: who asked, or for an act the console
  *  made for itself, the person whose request caused it. */
 export function person(act: AuditAct): string {
@@ -115,8 +121,7 @@ function AuditList({ acts, truncated }: { acts: readonly AuditAct[]; truncated: 
   const set = (part: Partial<AuditFilter>): void => {
     setFilter((was) => ({ ...was, ...part }));
   };
-  const count = (key: AuditFilter['source']): number =>
-    key === '' ? acts.length : acts.filter((act) => act.source === key).length;
+  const count = (key: AuditFilter['source']): number => sourceCount(acts, filter, key);
   return (
     <section data-audit="kept" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel p-3 text-sm">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -137,7 +142,9 @@ function AuditList({ acts, truncated }: { acts: readonly AuditAct[]; truncated: 
                 }`}
               >
                 {one.label}
-                <span className="tabular-nums text-muted">{count(one.key)}</span>
+                <span data-audit-source-count="" className="tabular-nums text-muted">
+                  {count(one.key)}
+                </span>
               </button>
             );
           })}

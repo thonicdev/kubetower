@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
-import { ANY, choices, filterActs, person, when } from './AuditTab';
+import { ANY, choices, filterActs, person, sourceCount, when } from './AuditTab';
 import type { AuditAct } from './data';
 
 /**
@@ -78,6 +78,10 @@ function rows(): string[] {
   return [...document.querySelectorAll<HTMLElement>('[data-audit-act]')].map((row) => row.dataset['auditAct'] ?? '');
 }
 
+function sourceCounts(): string[] {
+  return [...document.querySelectorAll('[data-audit-source-count]')].map((count) => count.textContent);
+}
+
 function pick(name: string, value: string): void {
   const select = document.querySelector<HTMLSelectElement>(`select[name="audit-${name}"]`);
   if (select === null) throw new Error(`no ${name} filter`);
@@ -142,16 +146,19 @@ describe('the audit tab', () => {
     await waitFor(() => {
       expect(rows()).toHaveLength(5);
     });
+    expect(sourceCounts()).toEqual(['5', '2', '3']);
     pick('who', 'alice@example.com');
     await waitFor(() => {
       expect(rows()).toEqual(['c1']);
     });
+    // Each source counts what it would show with the other filters held.
+    expect(sourceCounts()).toEqual(['1', '1', '0']);
   });
 
   it('draws an empty trail, an unreadable one, a failed read and the server profile four ways', async () => {
     const answers: [unknown, number, string][] = [
       [{ state: 'kept', acts: [], truncated: false }, 200, 'empty'],
-      [{ state: 'unreadable', reason: 'kubetower.log could not be read: input/output error', acts: [], truncated: false }, 200, 'unreadable'],
+      [{ state: 'unreadable', reason: 'audit.log could not be read: input/output error', acts: [], truncated: false }, 200, 'unreadable'],
       [{ status: 500, title: 'Internal Server Error', detail: 'boom' }, 500, 'unreadable'],
       [{ state: 'stdout', acts: [], truncated: false }, 200, 'stdout'],
     ];
@@ -181,6 +188,14 @@ describe('the audit tab', () => {
 });
 
 describe('the audit filters', () => {
+  it('count each source with the person, tool and cluster filters held', () => {
+    const filter = { ...ANY, tool: 'list_resources', source: 'console' as const };
+    expect(sourceCount(ACTS, filter, '')).toBe(2);
+    expect(sourceCount(ACTS, filter, 'mcp')).toBe(2);
+    expect(sourceCount(ACTS, filter, 'console')).toBe(0);
+    expect(sourceCount(ACTS, { ...ANY, cluster: 'staging' }, 'mcp')).toBe(2);
+  });
+
   it('file a console act made for a person under that person', () => {
     const own = act('x', { who: '', via: 'console', onBehalfOf: 'alice@example.com' });
     expect(person(own)).toBe('alice@example.com');
