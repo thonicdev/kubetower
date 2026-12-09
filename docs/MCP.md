@@ -291,4 +291,5 @@ grep '"act":"reveal".*"mcp":true' ~/.kubetower/kubetower.log
 
 Settings › Audit lists them, beside the acts of KubeTower's own pages, newest
 first: filter by source (**MCP** keeps the assistant's calls only), by
-person, by tool and by cluster.
+person, by tool and by cluster. The assistant cannot read them: its request
+for them is refused 403 `mcp_read_only`, and recorded.

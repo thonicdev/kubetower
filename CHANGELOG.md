@@ -25,7 +25,9 @@ dialog draws it first, as a New extra line.
   writes, shells, port-forwards and reveals there too, never refusing an act
   whose record it cannot write. Under the server profile the records still
   go to standard output, which the console does not read back, and the tab
-  says so. `GET /api/audit` answers the same list.
+  says so. `GET /api/audit` answers the same list; a `kubetower mcp` session
+  is refused it (403 `mcp_read_only`). A desktop record waits in a bounded
+  queue for the log, so a stalled disk holds no act.
 
 ## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
 

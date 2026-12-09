@@ -20,7 +20,9 @@
 //     and run no command. Those on CredentialRoutes also use a credential to
 //     reach a backend, through a tunnel or a call outside the console. An
 //     extension's other GETs are refused, as is any address whose
-//     segments step up or aside (`..`, `.`, an escaped slash). The one POST let
+//     segments step up or aside (`..`, `.`, an escaped slash). The audit
+//     records (`/api/audit`) are refused too: the person reads them in
+//     Settings, their assistant never does. The one POST let
 //     through is CloudNativePG's statement route (SQLRoute), which runs one
 //     read-only statement and refuses any other itself. Its record names the
 //     database the body asks for (Target), never the statement.
@@ -269,6 +271,9 @@ func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, re
 	if reveals(r) {
 		return api.ProblemMCPReadOnly, "kubetower mcp never reads a masked value", release
 	}
+	if auditTrail(r) {
+		return api.ProblemMCPReadOnly, "kubetower mcp never reads the audit records", release
+	}
 	if !statement && !readable(r) {
 		return api.ProblemMCPReadOnly, "kubetower mcp reads the console's API only", release
 	}
@@ -403,6 +408,20 @@ func reveals(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// auditTrail is the audit view's route, `/api/audit`, and anything under it:
+// what the person did, the assistant's own calls included, is theirs to read
+// in Settings, never their assistant's. Empty segments are passed over, so a
+// doubled slash does not step around it.
+func auditTrail(r *http.Request) bool {
+	var parts []string
+	for _, part := range segments(r) {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return len(parts) >= 2 && parts[0] == "api" && parts[1] == "audit"
 }
 
 // readable is an address an MCP session may read: under `/api/`, or one of
