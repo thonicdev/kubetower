@@ -26,11 +26,12 @@ func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 	var said []string
 	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 
-	desktop := auditLog(false, logf)
+	desktop, closeDesktop := auditLog(false, logf)
+	t.Cleanup(closeDesktop)
 	if desktop == nil || len(said) != 0 {
 		t.Fatalf("the desktop keeps no audit log, or talks about one: %v", said)
 	}
-	if auditLog(true, logf) == nil {
+	if server, _ := auditLog(true, logf); server == nil {
 		t.Fatal("the server profile keeps no audit log, so its gate refuses every act")
 	}
 	if len(said) != 1 || !strings.Contains(said[0], "stdout") || !strings.Contains(said[0], "refused") {
@@ -46,7 +47,9 @@ func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(restore) })
 
 	log.SetOutput(kept)
-	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: auditLog(false, nil)})
+	records, closeRecords := auditLog(false, nil)
+	t.Cleanup(closeRecords)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: records})
 	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
 	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("the desktop refused an act: %v", err)
@@ -69,7 +72,9 @@ func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
 // the count is said and the records that waited follow, in order.
 func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 	stalled := &stalledLog{release: make(chan struct{})}
-	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(newDesktopSink(stalled, 4))})
+	sink := newDesktopSink(stalled, 4)
+	t.Cleanup(sink.Close)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(sink)})
 	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
 
 	done := make(chan error, 1)
@@ -118,6 +123,32 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 	if dropped+records != 40 || records < 1+4 || dropped == 0 {
 		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 5 or more kept:\n%s",
 			records, dropped, stalled.out.String())
+	}
+}
+
+// Close writes out what is queued, ends the writer, and drops what comes
+// after: a returned Run leaves no goroutine behind.
+func TestClosingTheDesktopSinkWritesOutTheQueueAndEndsItsWriter(t *testing.T) {
+	out := &lockedLog{}
+	sink := newDesktopSink(out, 8)
+	for i := range 3 {
+		_, _ = fmt.Fprintf(sink, "record %d\n", i)
+	}
+	sink.Close()
+	if got := out.String(); got != "record 0\nrecord 1\nrecord 2\n" {
+		t.Fatalf("Close left %q in the log, want the three queued records", got)
+	}
+	select {
+	case <-sink.done:
+	default:
+		t.Fatal("the writer is still running after Close")
+	}
+	if n, err := sink.Write([]byte("late\n")); n != 5 || err != nil {
+		t.Errorf("a write after Close answered %d, %v", n, err)
+	}
+	sink.Close()
+	if strings.Contains(out.String(), "late") {
+		t.Error("a record taken after Close reached the log")
 	}
 }
 
@@ -179,10 +210,14 @@ func (s *stalledLog) Write(p []byte) (int, error) {
 // profiles - without it, the server profile's gate refuses every act.
 func TestTheProcessGateWritesTheLogOnBothProfiles(t *testing.T) {
 	quiet := func(string, ...any) {}
-	if !processGate(nil, true, quiet).Audited() {
+	server, closeServer := processGate(nil, true, quiet)
+	desktop, closeDesktop := processGate(nil, false, quiet)
+	t.Cleanup(closeServer)
+	t.Cleanup(closeDesktop)
+	if !server.Audited() {
 		t.Error("the server profile's gate keeps no audit log")
 	}
-	if !processGate(nil, false, quiet).Audited() {
+	if !desktop.Audited() {
 		t.Error("the desktop's gate keeps no audit log, so the audit view lists none of its acts")
 	}
 }

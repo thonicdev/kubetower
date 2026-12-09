@@ -36,7 +36,9 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 
 	// A delete from the console's window.
 	window := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, Window: true})
-	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: auditLog(false, nil)})
+	records, closeRecords := auditLog(false, nil)
+	t.Cleanup(closeRecords)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: records})
 	if _, err := gate.Perform(window, "kind-dev", access.Attributes{Verb: "delete", Version: "v1", Resource: "pods",
 		Namespace: "shop", Name: "api-1"}, func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
