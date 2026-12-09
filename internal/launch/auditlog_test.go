@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,20 +41,17 @@ func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 // The desktop's record goes to the process log, and a log that fails every
 // write refuses no act and does not break.
 func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
-	var kept strings.Builder
+	kept := &lockedLog{}
 	restore := log.Writer()
 	t.Cleanup(func() { log.SetOutput(restore) })
 
-	log.SetOutput(&kept)
+	log.SetOutput(kept)
 	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: auditLog(false, nil)})
 	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
 	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("the desktop refused an act: %v", err)
 	}
-	if !strings.Contains(kept.String(), `"phase":"attempt","act":"write","cluster":"prod"`) ||
-		!strings.Contains(kept.String(), `"outcome":"applied"`) {
-		t.Fatalf("the process log does not hold the act's two records:\n%s", kept.String())
-	}
+	kept.waitFor(t, `"phase":"attempt","act":"write","cluster":"prod"`, `"outcome":"applied"`)
 
 	log.SetOutput(brokenSink{})
 	for range 2 {
@@ -64,6 +62,117 @@ func TestTheDesktopRecordsToTheProcessLogAndNeverRefuses(t *testing.T) {
 	if err := gate.AuditBroken(); err != nil {
 		t.Errorf("the desktop's audit log broke on a failed write: %v", err)
 	}
+}
+
+// A log that stops taking lines holds no act and breaks nothing: the records
+// past the queue are dropped and counted, and once the log takes lines again
+// the count is said and the records that waited follow, in order.
+func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
+	stalled := &stalledLog{release: make(chan struct{})}
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(newDesktopSink(stalled, 4))})
+	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
+
+	done := make(chan error, 1)
+	go func() {
+		for range 20 {
+			if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a desktop act was refused behind a stalled log: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("twenty desktop acts waited on a stalled log")
+	}
+	if err := gate.AuditBroken(); err != nil {
+		t.Errorf("a stalled log broke the desktop's audit log: %v", err)
+	}
+
+	close(stalled.release)
+	stalled.out.waitFor(t, "records were dropped while the log did not take them")
+	// Every record is either in the log or counted as dropped, and the queue's
+	// four, at least, waited rather than being dropped.
+	var dropped, records int
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		dropped, records = 0, 0
+		for _, line := range strings.Split(strings.TrimSpace(stalled.out.String()), "\n") {
+			var n int
+			if _, err := fmt.Sscanf(line, "audit: %d records were dropped", &n); err == nil {
+				dropped += n
+			} else if strings.HasPrefix(line, `{"time":`) {
+				records++
+			}
+		}
+		if dropped+records == 40 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if dropped+records != 40 || records < 1+4 || dropped == 0 {
+		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 5 or more kept:\n%s",
+			records, dropped, stalled.out.String())
+	}
+}
+
+// lockedLog is a log a test reads while another goroutine writes it.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// waitFor waits until the log holds every one of want, for at most 5s.
+func (l *lockedLog) waitFor(t *testing.T, want ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		all := true
+		for _, w := range want {
+			all = all && strings.Contains(l.String(), w)
+		}
+		if all {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the log never held %q:\n%s", want, l.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// stalledLog takes its first line and then blocks every write until release
+// is closed.
+type stalledLog struct {
+	release chan struct{}
+	out     lockedLog
+	first   sync.Once
+}
+
+func (s *stalledLog) Write(p []byte) (int, error) {
+	waited := true
+	s.first.Do(func() { waited = false })
+	if waited {
+		<-s.release
+	}
+	return s.out.Write(p)
 }
 
 // The wiring, not only the log: the process's gate is handed one on both

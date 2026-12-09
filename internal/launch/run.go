@@ -17,6 +17,7 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -32,6 +33,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -2656,16 +2658,17 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 // records are there for the console's audit view to read back (auditview.go),
 // beside those of `kubetower mcp` (mcpAuditLog). Not stdout: the Windows
 // build's stdout under `-H windowsgui` is a handle whose every write fails.
-// **And never refusing**: a record the desktop cannot write is lost, not a
-// refusal, as the human `write:` line beside it always was. The sink answers
-// every write as taken (bestEffort), and a write waits as long as that line's
-// log.Printf would (desktopRecordWait), so the log never breaks.
+// **And never refusing, never waiting**: a record the desktop cannot write
+// is lost, not a refusal, as the human `write:` line beside it always was. The
+// sink takes every record at once into a bounded queue that one goroutine
+// drains into the log (desktopSink), so a stalled disk neither holds an act
+// nor breaks the log, and a record past the queue is counted and said.
 //
 // Said once at start under the server profile, so an operator looking for the
 // record knows where it is.
 func auditLog(inCluster bool, logf func(string, ...any)) *audit.Log {
 	if !inCluster {
-		return audit.NewWithTimeout(bestEffort{processLog{}}, desktopRecordWait)
+		return audit.New(newDesktopSink(processLog{}, desktopQueue))
 	}
 	if logf != nil {
 		logf("audit records go to stdout, one JSON object per line: an attempt before each write, exec, " +
@@ -2675,17 +2678,42 @@ func auditLog(inCluster bool, logf func(string, ...any)) *audit.Log {
 	return audit.New(os.Stdout)
 }
 
-// desktopRecordWait is how long a desktop record may take to reach the log
-// before audit.Log gives up on it for good: far beyond any write a working
-// disk makes, so the desktop's records wait on the file as its log lines do.
-const desktopRecordWait = 24 * time.Hour
+// desktopQueue is how many desktop records may wait for the log: far more
+// than a person makes while a working disk takes one line.
+const desktopQueue = 1024
 
-// bestEffort takes every write as written, whatever became of it: the
-// desktop's records never refuse an act.
-type bestEffort struct{ w io.Writer }
+// desktopSink takes every record at once, whatever becomes of it: the
+// desktop's records never refuse an act and never hold one. Records go to w
+// in the order taken, from one goroutine; one taken while the queue is full
+// is dropped, and the next line written says how many were.
+//
+// The goroutine lives as long as the process, like the log it writes: the
+// desktop builds one sink (auditLog, from processGate).
+type desktopSink struct {
+	lines   chan []byte
+	dropped atomic.Int64
+}
 
-func (b bestEffort) Write(p []byte) (int, error) {
-	_, _ = b.w.Write(p)
+func newDesktopSink(w io.Writer, depth int) *desktopSink {
+	s := &desktopSink{lines: make(chan []byte, depth)}
+	safego.Go("audit: the desktop's records", func() error {
+		for line := range s.lines {
+			if n := s.dropped.Swap(0); n > 0 {
+				_, _ = fmt.Fprintf(w, "audit: %d records were dropped while the log did not take them\n", n)
+			}
+			_, _ = w.Write(line)
+		}
+		return nil
+	}, nil)
+	return s
+}
+
+func (s *desktopSink) Write(p []byte) (int, error) {
+	select {
+	case s.lines <- bytes.Clone(p):
+	default:
+		s.dropped.Add(1)
+	}
 	return len(p), nil
 }
 

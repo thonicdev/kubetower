@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -53,6 +55,19 @@ func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
 		req.Header.Set(mcpgate.ToolHeader, call.tool)
 		req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
 		served.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	// The desktop's own records reach the log from the sink's goroutine.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(path)
+		if strings.Contains(string(raw), `"outcome":"applied"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the window's act never reached the log:\n%s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// The first act lands in the generation set aside.
