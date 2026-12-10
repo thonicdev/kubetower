@@ -35,8 +35,8 @@ const EnvImage = "KT_NODE_SHELL_IMAGE"
 
 // DefaultImage is what a node shell runs when nobody has said otherwise.
 //
-// alpine:3.24 is what this repository's Dockerfile builds from (ARG
-// ALPINE_VERSION=3.24), so it is known to exist; it has `/bin/sh`, the whole
+// alpine:3.25 is what this repository's Dockerfile builds from (ARG
+// ALPINE_VERSION=3.25), so it is known to exist; it has `/bin/sh`, the whole
 // requirement (the pod sleeps and the shell is exec-ed into it), plus `apk` for
 // installing a tool on the spot. A default should be an image whose provenance
 // an operator can verify at a glance, hence not a toolbox image.
@@ -48,7 +48,7 @@ const EnvImage = "KT_NODE_SHELL_IMAGE"
 // The tag stays in front for the reader and for Renovate, which moves both
 // together; `TestTheDefaultImageIsTheDockerfilesAlpine` holds the tag to the
 // Dockerfile's `ALPINE_VERSION`.
-const DefaultImage = "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+const DefaultImage = "alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 
 // Settings is the whole of what this package remembers.
 type Settings struct {
