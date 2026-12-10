@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   attribution:
-    name: R1 - no machine attribution
+    name: attribution - no machine attribution
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
     # Every job has a timeout: without one a hung job holds a runner
     # for GitHub's default of six hours.
@@ -100,7 +100,7 @@ jobs:
           fi
 
   commits:
-    name: R2 - conventional commits
+    name: conventional commits
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -127,7 +127,7 @@ jobs:
           npx commitlint --from "$from" --to HEAD --verbose
 
   pr-title:
-    name: R2 - conventional PR title
+    name: conventional PR title
     # A push has no pull request, so this job has no subject at all. Without
     # the guard it lints an empty string and fails on every direct commit.
     if: github.event_name == 'pull_request'
