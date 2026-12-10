@@ -218,28 +218,49 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 ; The install folder
 ; ---------------------------------------------------------------------------
 
+; sameFolder sets $R0 to 1 when $R1 and $R2 name the same existing folder,
+; however each is spelled: the same text (case aside), or the same 8.3 short
+; form. Long names and short names map one to one, so a short /D= of the
+; registered install compares equal and no other folder does. An empty $R1
+; (nothing registered) is never the same.
+Function sameFolder
+  StrCpy $R0 0
+  ${If} $R1 == ""
+    Return
+  ${EndIf}
+  ${If} $R1 == $R2
+    StrCpy $R0 1
+    Return
+  ${EndIf}
+  ClearErrors
+  GetFullPathName /SHORT $R3 $R1
+  GetFullPathName /SHORT $R4 $R2
+  ${IfNot} ${Errors}
+  ${AndIf} $R3 != ""
+  ${AndIf} $R3 == $R4
+    StrCpy $R0 1
+  ${EndIf}
+FunctionEnd
+
 ; A folder is accepted when it is KubeTower's registered install (an upgrade),
-; or holds a setup's install (kubetower.exe beside uninstall.exe, as
-; internal/updater detects one), or does not exist yet, or is empty. The second
-; is the console's own update: it passes `/D=` the folder it runs from, spelled
-; as Windows gave it to the process, which need not match the registry's
-; spelling (a junction, a short name, a profile moved since). Anything else - Downloads, a profile, a
-; tools folder typed by hand or passed with /D= - is somebody's, and the files
-; named like KubeTower's in it would be overwritten now and deleted on
-; uninstall. So the person is asked, with No as the default; silent, the
-; answer is No and the install stops with exit code 2.
+; or does not exist yet, or is empty. The registered install is recognised
+; however it is spelled (sameFolder): the console's own update passes `/D=` the
+; folder it runs from as Windows gave it to the process, which may be its 8.3
+; short name. Anything else - Downloads, a profile, a tools folder typed by
+; hand or passed with /D=, a folder where the portable zip sits beside another
+; product's uninstall.exe - is somebody's, and the files named like
+; KubeTower's in it would be overwritten now and deleted on uninstall. So the
+; person is asked, with No as the default; silent, the answer is No and the
+; install stops with exit code 2. A registered install reached through a
+; junction is not recognised, and is asked about.
 Function checkFolder
   ${If} $FolderChecked == $INSTDIR
     Return
   ${EndIf}
-  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
-  ${If} $0 != ""
-  ${AndIf} $0 == $INSTDIR
-    StrCpy $FolderChecked $INSTDIR
-    Return
-  ${EndIf}
-  ${If} ${FileExists} "$INSTDIR\${EXE}"
-  ${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
+  ReadRegStr $R1 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  StrCpy $R2 $INSTDIR
+  Call sameFolder
+  ${If} $R0 == 1
     StrCpy $FolderChecked $INSTDIR
     Return
   ${EndIf}
@@ -281,8 +302,11 @@ Section "KubeTower" SecApp
   ; uses, so it is neither orphaned without an uninstaller nor left running.
   ; The Apps & features row and the shortcuts are rewritten below.
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  StrCpy $R1 $0
+  StrCpy $R2 $INSTDIR
+  Call sameFolder
   ${If} $0 != ""
-  ${AndIf} $0 != $INSTDIR
+  ${AndIf} $R0 != 1
   ${AndIf} ${FileExists} "$0\${EXE}"
     StrCpy $R9 $0
     Call closeRunning

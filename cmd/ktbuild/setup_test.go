@@ -278,9 +278,32 @@ func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
 	fstart := strings.Index(script, "Function checkFolder")
 	fend := strings.Index(script[fstart:], "FunctionEnd")
 	check := script[fstart : fstart+fend]
-	own := strings.Index(check, `${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"`)
+	// The registered install is recognised however /D= spells it (its 8.3
+	// short form), and nothing else is: a folder holding kubetower.exe beside
+	// some uninstall.exe may be another product's (the portable zip unpacked
+	// next to it), and silently writing there would replace its uninstaller.
+	own := strings.Index(check, "Call sameFolder")
 	if own < 0 || own > strings.Index(check, "MessageBox ") {
-		t.Errorf("checkFolder must accept a folder holding a setup's install before it asks")
+		t.Errorf("checkFolder must recognise the registered install, however spelled, before it asks")
+	}
+	if strings.Contains(check, `${FileExists} "$INSTDIR\${UNINSTALLER}"`) {
+		t.Errorf("checkFolder accepts any folder with an uninstall.exe: it may be another product's")
+	}
+	sstart := strings.Index(script, "Function sameFolder")
+	if sstart < 0 {
+		t.Fatal("no sameFolder")
+	}
+	same := script[sstart : sstart+strings.Index(script[sstart:], "FunctionEnd")]
+	for _, want := range []string{"GetFullPathName /SHORT $R3 $R1", "GetFullPathName /SHORT $R4 $R2", "${AndIf} $R3 == $R4", `${If} $R1 == ""`} {
+		if !strings.Contains(same, want) {
+			t.Errorf("sameFolder lacks %q", want)
+		}
+	}
+	// The move of a registered install elsewhere uses the same comparison, so
+	// a short /D= of that same install is not taken for a move out of it.
+	section := script[strings.Index(script, `Section "KubeTower" SecApp`):]
+	if m := strings.Index(section, "${AndIf} $R0 != 1"); m < 0 || strings.LastIndex(section[:m], "Call sameFolder") < 0 {
+		t.Errorf("the move block does not compare folders through sameFolder")
 	}
 	// Every place that removes the aside removes the numbered ones too, by
 	// name (no wildcard delete: internal/launch's TestTheSetupDeletesOnlyWhatItInstalled).

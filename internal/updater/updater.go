@@ -139,6 +139,18 @@ func sweepBeside(path string, patterns ...string) {
 	}
 }
 
+// sweepAside removes the executables an update or the setup set aside beside
+// path (asideNames), once nothing holds them: regular files of those exact
+// names only, never a folder and never a pattern. One still running fails to
+// go, and is tried again at the next start.
+func sweepAside(path string) {
+	for _, name := range asideNames(path) {
+		if info, err := os.Lstat(name); err == nil && info.Mode().IsRegular() {
+			_ = os.Remove(name)
+		}
+	}
+}
+
 // stampedTemp makes a folder like os.MkdirTemp, its creation time in its
 // name after prefix (`<prefix><unix seconds>-<random>`). On macOS a folder's
 // own mtime is not when it was made: a mount point shows the mounted volume's

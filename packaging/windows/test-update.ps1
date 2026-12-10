@@ -13,7 +13,10 @@
 #   2. runs the new setup the same way: exit code 0, the new version in place,
 #      the holder still running on the old file set aside;
 #   3. runs it again with /D= the folder's short (8.3) name, where Windows
-#      gives one: the same install, accepted.
+#      gives one: the same install, accepted;
+#   4. runs it with /D= a folder holding kubetower.exe beside another
+#      product's uninstall.exe (the portable zip unpacked there): refused,
+#      exit code 2, that uninstall.exe and the registry untouched.
 #
 # It installs KubeTower for the current user (HKCU, Start-menu shortcut): run
 # it on a CI runner or in Windows Sandbox, never on a machine whose KubeTower
@@ -61,6 +64,7 @@ function Version-Of($path) {
 }
 
 $holder = $null
+$other = $null
 try {
   Check ((Run-Setup $OldSetup $dir) -eq 0) "the old release installs into $dir"
   $oldVersion = Version-Of $exe
@@ -104,6 +108,17 @@ try {
   } else {
     Write-Host "skip no short name on this volume, the folder's spelling case is not tested"
   }
+
+  $other = Join-Path $env:TEMP ('KubeTower Update Test other ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  New-Item -ItemType Directory -Path $other | Out-Null
+  Copy-Item -LiteralPath (Join-Path $dir 'kubetower.exe') -Destination $other
+  $theirs = Join-Path $other 'uninstall.exe'
+  Set-Content -LiteralPath $theirs -Value 'another product' -NoNewline
+  $code = Run-Setup $NewSetup $other
+  Check ($code -eq 2) "the new setup with /D= a folder beside another product's uninstall.exe: exit code $code (2: refused)"
+  Check ((Get-Content -LiteralPath $theirs -Raw) -eq 'another product') "that product's uninstall.exe is untouched"
+  $loc = (Get-ItemProperty $key).InstallLocation
+  Check (($loc -eq $dir) -or ($loc -eq $short)) "the registry still names the install folder: $loc"
 }
 finally {
   if ($holder -and -not $holder.HasExited) {
@@ -115,6 +130,7 @@ finally {
     Start-Process -FilePath $un -ArgumentList '/S', ('_?=' + $dir) -Wait | Out-Null
   }
   Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+  if ($other) { Remove-Item -LiteralPath $other -Recurse -Force -ErrorAction SilentlyContinue }
   Remove-Item -Path $key -Recurse -Force -ErrorAction SilentlyContinue
 }
 
