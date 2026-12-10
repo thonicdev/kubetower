@@ -73,6 +73,26 @@ import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
+import {
+  SITE_ASSISTANT_TERMINALS,
+  SITE_CLUSTERS_ANSWERS,
+  SITE_DRAWER_ANSWERS,
+  SITE_DRAWER_PATH,
+  SITE_EKS_NODES_ANSWERS,
+  SITE_EKS_NODES_PATH,
+  SITE_HELM_ANSWERS,
+  SITE_HELM_PATH,
+  SITE_LOG_ANSWERS,
+  SITE_LOG_LINES,
+  SITE_POD,
+  SITE_POD_SHELL_TERMINALS,
+  SITE_PODS_ANSWERS,
+  SITE_PODS_PATH,
+  SITE_REACHABILITY_ANSWERS,
+  NO_CONTENT,
+  shellReads,
+} from './site.fixture';
+import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
@@ -108,7 +128,8 @@ import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
  *    proves is that the **stylesheet and the components** lay out correctly for
  *    the shape given; it proves nothing about the shape being current.
  * 2. **Anything behind authentication, a cluster or a live socket.** No sign-in,
- *    no websocket, no metrics. `e2e/smoke.spec.ts` is the path that signs in to
+ *    no websocket, no metrics. The website's dock scenes replay a fixed
+ *    transcript through a stand-in socket (`sockets.ts`); nothing is live. `e2e/smoke.spec.ts` is the path that signs in to
  *    a running console, and it is deliberately a different path.
  * 3. **Color, contrast and legibility.** `theme.css` already records the case:
  *    a trough measured level and was invisible, and *"geometry and legibility are
@@ -707,9 +728,13 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
     // console escapes the ARN's `/` and `:` into its address.
     const body = answers[decodeURIComponent(url.pathname)];
     const headers = { 'Content-Type': 'application/json' };
+    // A write the console sends on its own (a first icon) is answered as the
+    // server does, with no body.
+    if (body === NO_CONTENT) return Promise.resolve(new Response(null, { status: 204 }));
     if (body === undefined) {
+      recordMiss(`${init?.method ?? 'GET'} ${url.pathname}`);
       return Promise.resolve(
-        new Response(JSON.stringify({ state: 'absent', reason: { code: 'absent', message: `no fixture for ${url.pathname}` } }), {
+        new Response(JSON.stringify({ state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${url.pathname}` } }), {
           status: 404,
           headers: { 'Content-Type': 'application/problem+json' },
         }),
@@ -1323,9 +1348,21 @@ function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
 }
 
 /** A console scene may carry extras (`extensions`) and what their routes
- *  under `/x/` answer (`extra`, by path and query). */
+ *  under `/x/` answer (`extra`, by path and query), and what its terminals
+ *  print and its log follows (`terminals`, `logs`: `sockets.ts`). */
 const CONSOLES: Readonly<
-  Record<string, { at: string; answers: Readonly<Record<string, unknown>>; extensions?: readonly Extension[]; extra?: Readonly<Record<string, ExtraAnswer>> }>
+  Record<
+    string,
+    {
+      at: string;
+      answers: Readonly<Record<string, unknown>>;
+      extensions?: readonly Extension[];
+      extra?: Readonly<Record<string, ExtraAnswer>>;
+      terminals?: Transcripts;
+      logs?: { lines: readonly LogLine[]; container: string };
+      dock?: number;
+    }
+  >
 > = {
   overview: { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_ANSWERS },
   // Settings › General's Monitoring tile: `settings-monitoring-<case>` on the
@@ -1590,6 +1627,24 @@ const CONSOLES: Readonly<
     extensions: [eventsExtra],
     extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
+  // The website's pictures (`shot-site.mjs`, data in `site.fixture.ts`):
+  // the Clusters page, all reachable and with one down; an EKS cluster's
+  // Nodes; a Helm release; the Pods page, arranged, and with a shell, an
+  // assistant's session or a log open in the dock.
+  'site-clusters': { at: '/', answers: SITE_CLUSTERS_ANSWERS },
+  'site-reachability': { at: '/', answers: SITE_REACHABILITY_ANSWERS },
+  'site-eks-nodes': { at: SITE_EKS_NODES_PATH, answers: SITE_EKS_NODES_ANSWERS },
+  'site-helm-release': { at: SITE_HELM_PATH, answers: SITE_HELM_ANSWERS },
+  'site-pods': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS },
+  'site-drawer': { at: SITE_DRAWER_PATH, answers: SITE_DRAWER_ANSWERS },
+  // The dock opened at a height of its own, so a transcript is whole.
+  'site-assistant': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_ASSISTANT_TERMINALS, dock: 400 },
+  'site-pod-shell': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_POD_SHELL_TERMINALS, dock: 400 },
+  'site-logs': { at: SITE_PODS_PATH, answers: SITE_LOG_ANSWERS, logs: { lines: SITE_LOG_LINES, container: SITE_POD.containers[0] ?? '' }, dock: 340 },
+  // The overview and the in-cluster console as their scenes draw them, with
+  // the shell's own reads answered too.
+  'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
+  'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
@@ -1601,6 +1656,10 @@ const CONSOLES: Readonly<
 const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
+if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);
+if (consoleScene?.logs !== undefined) answerLogs(consoleScene.logs.lines, consoleScene.logs.container);
+// The height a person dragged the dock to, kept as the console keeps it.
+if (consoleScene?.dock !== undefined) localStorage.setItem('kubetower.dock.height', String(consoleScene.dock));
 if (scene.startsWith('columns-')) {
   // The list reads and the field trees answer from their parameters, as the
   // server projects `?field=` and arranges `?extra=` (#232).
@@ -1737,6 +1796,7 @@ function answerExtra(answers: Readonly<Record<string, ExtraAnswer>>): void {
     const answer = answers[url.pathname + url.search];
     const headers = { 'Content-Type': 'application/json' };
     if (answer === undefined) {
+      recordMiss(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`);
       return Promise.resolve(
         new Response(JSON.stringify({ code: 'absent', message: `no fixture for ${url.pathname}${url.search}` }), { status: 404, headers }),
       );
