@@ -260,7 +260,7 @@ jobs:
       # reaches it, so this cannot quietly go missing again.
       - name: start valkey on the host network
         env:
-          VALKEY_IMAGE: valkey/valkey:9.2.1-alpine3.24@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+          VALKEY_IMAGE: valkey/valkey:9.2.1-alpine3.24@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
         run: |
           # A hosted runner's name has spaces ("GitHub Actions 1000002868"),
           # which a container name refuses: keep only what docker allows.
@@ -375,11 +375,12 @@ jobs:
           fi
           # One exception, the Postgres (CNPG) extra's SQL door: pgx's
           # connection package and what it links, nothing else of pgx (no
-          # pool). pgconn itself imports pgtype since pgx 5.9. That only
+          # pool). pgconn itself imports pgtype since pgx 5.9, and pgtype
+          # internal/pgdatetime since pgx 5.13. That only
           # extras/cnpg imports it is
           # extras/redis/driver_test.go, a Go test run above.
           if go list -deps ./cmd/kubetower | grep -E 'pgx' \
-             | grep -vxE 'github.com/jackc/pgx/v5/(pgconn|pgconn/ctxwatch|pgconn/internal/bgreader|pgproto3|pgtype|internal/iobufpool|internal/pgio)'; then
+             | grep -vxE 'github.com/jackc/pgx/v5/(pgconn|pgconn/ctxwatch|pgconn/internal/bgreader|pgproto3|pgtype|internal/iobufpool|internal/pgdatetime|internal/pgio)'; then
             echo "FAIL a part of pgx other than pgconn reaches cmd/kubetower"; exit 1
           fi
           echo "ok   no database driver in cmd/kubetower's graph but pgconn"

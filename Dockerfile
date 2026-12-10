@@ -30,10 +30,10 @@
 # silently when Docker Hub repoints the floating tag.
 #
 # The Alpine release decides the kubectl version, and internal/terminal's skew
-# check warns when kubectl is minors away from the cluster: Alpine 3.24 ships
-# kubectl 1.36, matching the Kubernetes release the console targets.
-ARG GO_VERSION=1.27-alpine3.24
-ARG ALPINE_VERSION=3.24
+# check warns when kubectl is minors away from the cluster: Alpine 3.25 ships
+# kubectl 1.37, matching the Kubernetes release the console targets.
+ARG GO_VERSION=1.27-alpine3.25
+ARG ALPINE_VERSION=3.25
 
 # ---------------------------------------------------------------------------
 # The console itself.
@@ -184,7 +184,7 @@ FROM alpine:${ALPINE_VERSION} AS runtime
 # The Alpine aws-cli package, not the installer from AWS: the official v2 build
 # is glibc-only and this is musl, and presents as `aws: not found` inside a container where /usr/local/bin/aws exists.
 # `apk upgrade` before `apk add`, and it is the difference between a green
-# vulnerability scan and a red one. The `alpine:3.24` tag is rebuilt far less
+# vulnerability scan and a red one. The `alpine:3.25` tag is rebuilt far less
 # often than its package index moves, so a base image pulled today ships
 # yesterday's openssl while the fix sits in the index the very next line reads.
 # Upgrading costs one layer and removes the whole class - but only when the
