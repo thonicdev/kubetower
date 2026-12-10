@@ -72,24 +72,18 @@ func mcpOn(sw api.MCPSwitch) func() bool {
 }
 
 // mcpAuditLog is where the records of `kubetower mcp`'s requests go: the
-// process log on the desktop, one JSON object per line among its other lines.
-// The desktop has no audit sink of its own (auditLog says why), and the
-// process log is where its record of writes is already kept. Its file never
-// fails a write (logfile.go), so a record that cannot be written there refuses
-// the read rather than passing silently. Nowhere under the server profile,
-// where no MCP session is ever handed.
+// desktop's audit file (auditfile.go), where the records of the console's own
+// acts go too (auditLog), and where the audit view reads them back
+// (auditview.go). Unlike those, a record of `kubetower mcp` refuses the read it
+// is about when it cannot be written: the file was not opened, or a write to
+// it failed. Nowhere under the server profile, where no MCP session is ever
+// handed.
 func mcpAuditLog(inCluster bool) *audit.Log {
 	if inCluster {
 		return nil
 	}
-	return audit.New(processLog{})
+	return audit.New(auditFile{})
 }
-
-// processLog writes to wherever the standard logger writes now: the log file
-// once startLog has pointed it there.
-type processLog struct{}
-
-func (processLog) Write(p []byte) (int, error) { return log.Writer().Write(p) }
 
 // runMCP is `kubetower mcp`: the MCP server on this process's standard input
 // and output, until the assistant that started it closes them.

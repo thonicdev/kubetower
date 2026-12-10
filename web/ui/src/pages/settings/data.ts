@@ -252,3 +252,17 @@ export function useMCPSettings(): UseQueryResult<MCPSettings> {
 export function saveMCPEnabled(enabled: boolean): Promise<MCPSettings> {
   return request<MCPSettings>(path('/api/settings/mcp'), { method: 'PUT', body: { enabled } });
 }
+
+export type AuditTrail = Schemas['AuditTrail'];
+export type AuditAct = Schemas['AuditAct'];
+
+export const auditKey = ['audit'] as const;
+
+/** The acts the console's audit records tell of, newest first. */
+export function useAuditTrail(): UseQueryResult<AuditTrail> {
+  return useQuery({
+    queryKey: auditKey,
+    queryFn: ({ signal }) => request<AuditTrail>(path('/api/audit'), { signal }),
+    staleTime: 10_000,
+  });
+}

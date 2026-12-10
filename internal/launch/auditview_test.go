@@ -1,0 +1,172 @@
+package launch
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/access/accesstest"
+	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/identity"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
+)
+
+// The desktop console and `kubetower mcp` both act; the audit view lists each
+// act under its person, tool and cluster, the MCP calls marked as such, newest
+// first by the time each began - not by where its records sit in the file: the
+// window's records reach it through a queue, behind the MCP records written
+// at once - read back from the audit file's two generations.
+func TestTheAuditViewListsTheDesktopsActsAndTheMCPCalls(t *testing.T) {
+	dir := startedIn(t)
+	path := filepath.Join(dir, auditFileName)
+
+	// A delete from the console's window.
+	window := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, Window: true})
+	records, closeRecords := auditLog(false, nil)
+	t.Cleanup(closeRecords)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: records})
+	if _, err := gate.Perform(window, "kind-dev", access.Attributes{Verb: "delete", Version: "v1", Resource: "pods",
+		Namespace: "shop", Name: "api-1"}, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two calls of `kubetower mcp`, through the gate the process puts in front
+	// of its API.
+	mcp := mcpgate.New(func() bool { return true }, mcpAuditLog(false), nil)
+	served := mcp.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	for _, call := range []struct{ tool, target string }{
+		{"list_resources", "/api/c/prod/r/pods?namespace=payments"},
+		{"get_logs", "/api/c/staging/logs?namespace=web&name=front-1&follow=false&tailLines=50"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, call.target, nil)
+		req.Header.Set(mcpgate.ToolHeader, call.tool)
+		req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+		served.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	// The desktop's own records reach the file from the sink's goroutine.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(path)
+		if strings.Contains(string(raw), `"outcome":"applied"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the window's act never reached the audit file:\n%s", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The first two records land in the generation set aside.
+	forgetAuditFile()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := splitAfterFirstRecords(raw, 2)
+	if err := os.WriteFile(path+".1", lines[0], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, lines[1], 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	trail := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }}.AuditTrail(context.Background())
+	if trail.State != api.AuditKept || trail.Truncated {
+		t.Fatalf("the trail is %s (%s), truncated %v; want kept", trail.State, trail.Reason, trail.Truncated)
+	}
+	type row struct{ source, act, who, tool, cluster, recorded, outcome string }
+	want := []row{
+		{api.AuditFromMCP, "mcp", "operator", "get_logs", "staging", api.AuditOnce, ""},
+		{api.AuditFromMCP, "mcp", "operator", "list_resources", "prod", api.AuditOnce, ""},
+		{api.AuditFromConsole, "write", "operator", "", "kind-dev", api.AuditBoth, "applied"},
+	}
+	if len(trail.Acts) != len(want) {
+		t.Fatalf("%d acts, want %d: %+v", len(trail.Acts), len(want), trail.Acts)
+	}
+	for i, w := range want {
+		a := trail.Acts[i]
+		got := row{a.Source, a.Act, a.Who, a.Tool, a.Cluster, a.Recorded, a.Outcome}
+		if got != w {
+			t.Errorf("act %d is %+v, want %+v", i, got, w)
+		}
+	}
+	if a := trail.Acts[2]; a.Verb != "delete" || a.Namespace != "shop" || a.Name != "api-1" || a.Via != identity.Launch || a.Decision != "allowed" {
+		t.Errorf("the console's act lost its object or decision: %+v", a)
+	}
+}
+
+// splitAfterFirstRecords cuts raw after its n-th line that begins a JSON
+// object.
+func splitAfterFirstRecords(raw []byte, n int) [2][]byte {
+	seen, start := 0, 0
+	for i, b := range raw {
+		if b != '\n' {
+			continue
+		}
+		if raw[start] == '{' {
+			seen++
+		}
+		start = i + 1
+		if seen == n {
+			return [2][]byte{raw[:start], raw[start:]}
+		}
+	}
+	return [2][]byte{raw, nil}
+}
+
+// A console whose audit file is open and holds nothing yet has an empty
+// trail, which is not an unreadable one; a file that cannot be read is said,
+// with why.
+func TestAnEmptyTrailIsNotAnUnreadableOne(t *testing.T) {
+	open := func() error { return nil }
+	empty := auditTrail{dir: t.TempDir, opened: open}.AuditTrail(context.Background())
+	if empty.State != api.AuditKept || len(empty.Acts) != 0 {
+		t.Errorf("no record at all answered %+v, want kept and empty", empty)
+	}
+
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, auditFileName+".1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	broken := auditTrail{dir: func() string { return dir }, opened: open}.AuditTrail(context.Background())
+	if broken.State != api.AuditUnreadable || broken.Reason == "" || len(broken.Acts) != 0 {
+		t.Errorf("a file that cannot be read answered %+v, want unreadable with a reason", broken)
+	}
+}
+
+// Under the server profile the records left on stdout: the answer says so and
+// lists nothing, whatever the state directory holds.
+func TestTheServerProfileSaysItsRecordsWentToStdout(t *testing.T) {
+	trail := auditTrail{inCluster: true, dir: func() string { t.Fatal("the server profile read a file"); return "" },
+		opened: func() error { t.Fatal("the server profile asked after a file"); return nil }}.
+		AuditTrail(context.Background())
+	if trail.State != api.AuditStdout || len(trail.Acts) != 0 {
+		t.Errorf("the server profile answered %+v, want stdout and no acts", trail)
+	}
+}
+
+// An outcome whose attempt is no longer kept is answered as only that, not
+// as an attempt and its outcome.
+func TestAnOutcomeWithoutItsAttemptSaysSo(t *testing.T) {
+	for _, tc := range []struct {
+		entry audit.Entry
+		want  string
+	}{
+		{audit.Entry{Record: audit.Record{Phase: audit.Outcome}, Joined: true}, api.AuditBoth},
+		{audit.Entry{Record: audit.Record{Phase: audit.Outcome}}, api.AuditOutcome},
+		{audit.Entry{Record: audit.Record{Phase: audit.Attempt}}, api.AuditAttempt},
+		{audit.Entry{Record: audit.Record{Phase: audit.Once}}, api.AuditOnce},
+	} {
+		if got := auditAct(tc.entry).Recorded; got != tc.want {
+			t.Errorf("%s (joined %v) is recorded %q, want %q", tc.entry.Phase, tc.entry.Joined, got, tc.want)
+		}
+	}
+}

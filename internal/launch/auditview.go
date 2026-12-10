@@ -1,0 +1,173 @@
+package launch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/audit"
+)
+
+// auditTrail is the audit view's reader: the records this console wrote, read
+// back where it can read them.
+//
+//   - **The desktop** writes them to its audit file (auditLog, mcpAuditLog,
+//     auditfile.go), which nothing else writes to, so they are read back from
+//     that file and the one previous generation it keeps. A file that could
+//     not be opened at start is answered unreadable: the records went nowhere,
+//     which is not the same answer as none.
+//   - **The server profile** writes them to stdout, which leaves the pod as it
+//     is written and which this process cannot read back. Its answer says so
+//     and lists nothing: an empty list there would read as "nothing was done".
+type auditTrail struct {
+	inCluster bool
+	// dir is the state directory, where the audit file is.
+	dir func() string
+	// opened is nil while the audit file is open, and why not otherwise
+	// (auditFileState).
+	opened func() error
+}
+
+func (t auditTrail) AuditTrail(_ context.Context) api.AuditTrail {
+	if t.inCluster {
+		return api.AuditTrail{State: api.AuditStdout}
+	}
+	if err := t.opened(); err != nil {
+		return api.AuditTrail{State: api.AuditUnreadable, Reason: err.Error()}
+	}
+	records, err := readGenerations(filepath.Join(t.dir(), auditFileName))
+	if err != nil {
+		return api.AuditTrail{State: api.AuditUnreadable, Reason: err.Error()}
+	}
+	acts := audit.Join(records)
+	trail := api.AuditTrail{State: api.AuditKept, Acts: make([]api.AuditAct, 0, min(len(acts), api.AuditLimit))}
+	if len(acts) > api.AuditLimit {
+		acts, trail.Truncated = acts[:api.AuditLimit], true
+	}
+	for _, act := range acts {
+		trail.Acts = append(trail.Acts, auditAct(act))
+	}
+	return trail
+}
+
+// readTries is how many times a read is begun again when the file was set
+// aside while it was being opened.
+const readTries = 3
+
+// readGenerations is the records in the file at path and its previous
+// generation, previous first: records are joined in the order written.
+//
+// Both are opened before either is read, and then still have to be the files
+// at those names: a file set aside between the two opens would otherwise move
+// its records to the name already opened, and the answer would miss them.
+// When it was, the read begins again; an open file keeps its records whatever
+// becomes of its name, so what is read after that check is one consistent
+// pair. Still moving after readTries, it is an error rather than a partial
+// answer.
+func readGenerations(path string) ([]audit.Record, error) {
+	names := []string{path + ".1", path}
+	for range readTries {
+		files, err := openAll(names)
+		if err != nil {
+			return nil, err
+		}
+		if !stillAt(names, files) {
+			closeAll(files)
+			continue
+		}
+		var records []audit.Record
+		for i, file := range files {
+			if file == nil {
+				continue
+			}
+			read, err := audit.Read(file)
+			if err != nil {
+				closeAll(files)
+				return nil, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
+			}
+			records = append(records, read...)
+		}
+		closeAll(files)
+		return records, nil
+	}
+	return nil, fmt.Errorf("%s was being set aside on every read", filepath.Base(path))
+}
+
+// openAll opens each name in turn; a file that is not there is nil, a
+// generation not written yet.
+func openAll(names []string) ([]*os.File, error) {
+	files := make([]*os.File, len(names))
+	for i, name := range names {
+		file, err := os.Open(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			closeAll(files)
+			// The cause without the path: the file's name says which.
+			var at *fs.PathError
+			if errors.As(err, &at) {
+				err = at.Err
+			}
+			return nil, fmt.Errorf("%s could not be opened: %w", filepath.Base(name), err)
+		}
+		files[i] = file
+	}
+	return files, nil
+}
+
+// stillAt is whether each name still names the file opened under it, or is
+// still absent where none was.
+func stillAt(names []string, files []*os.File) bool {
+	for i, name := range names {
+		now, err := os.Stat(name)
+		if files[i] == nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				return false
+			}
+			continue
+		}
+		opened, statErr := files[i].Stat()
+		if err != nil || statErr != nil || !os.SameFile(now, opened) {
+			return false
+		}
+	}
+	return true
+}
+
+func closeAll(files []*os.File) {
+	for _, file := range files {
+		if file != nil {
+			_ = file.Close()
+		}
+	}
+}
+
+// auditAct is one act as the API answers it.
+func auditAct(e audit.Entry) api.AuditAct {
+	recorded := api.AuditBoth
+	switch {
+	case e.Phase == audit.Once:
+		recorded = api.AuditOnce
+	case e.Phase == audit.Attempt:
+		recorded = api.AuditAttempt
+	case !e.Joined:
+		recorded = api.AuditOutcome
+	}
+	source := api.AuditFromConsole
+	if e.MCP || e.Act == audit.MCP {
+		source = api.AuditFromMCP
+	}
+	return api.AuditAct{
+		ID: e.ID, Time: e.Time, Ended: e.Ended, Recorded: recorded, Source: source, Act: e.Act,
+		Who: e.Who, Via: e.Via, OnBehalfOf: e.OnBehalfOf, Tool: e.Tool,
+		Cluster: e.Cluster, Verb: e.Verb, Group: e.Group, Resource: e.Resource, Subresource: e.Subresource,
+		Namespace: e.Namespace, Name: e.Name, Key: e.Key, Extension: e.Extension, Change: e.Change, Target: e.Target,
+		DryRun: e.DryRun, Force: e.Force,
+		Decision: e.Decision, Outcome: e.Outcome, Reason: e.Reason,
+	}
+}

@@ -1618,6 +1618,21 @@ func (f fakeMetricsSources) SaveMetricsSource(ctx context.Context, cluster, sour
 	return out, nil
 }
 
+// fakeAudit is a desktop's trail: one act of its window and one read of
+// `kubetower mcp`.
+type fakeAudit struct{}
+
+func (fakeAudit) AuditTrail(context.Context) AuditTrail {
+	return AuditTrail{State: AuditKept, Acts: []AuditAct{
+		{ID: "9b1f0c2d3e4f5a6b7c8d9e0f1a2b3c4d", Time: "2026-12-09T10:02:00.5Z", Recorded: AuditOnce, Source: AuditFromMCP,
+			Act: "mcp", Who: "operator", Via: "launch", Tool: "list_resources", Cluster: "prod", Verb: "list",
+			Resource: "pods", Namespace: "shop", Decision: "allowed"},
+		{ID: "0a1b2c3d4e5f60718293a4b5c6d7e8f9", Time: "2026-12-09T10:01:00Z", Ended: "2026-12-09T10:01:00.2Z",
+			Recorded: AuditBoth, Source: AuditFromConsole, Act: "write", Who: "operator", Via: "launch", Cluster: "prod",
+			Verb: "delete", Resource: "pods", Namespace: "shop", Name: "api-1", Decision: "allowed", Outcome: "applied"},
+	}}
+}
+
 // fakeMCP is the switch of `kubetower mcp` on a desktop.
 type fakeMCP struct{ on bool }
 

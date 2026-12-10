@@ -1,13 +1,17 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,17 +21,19 @@ import (
 	"github.com/thonicdev/kubetower/internal/health"
 )
 
-// The server profile writes its audit records to stdout and says so at start; the
-// desktop keeps none, because its stdout under `-H windowsgui` fails every
-// write and a failed record refuses the act.
-func TestOnlyTheServerProfileKeepsAnAuditLog(t *testing.T) {
+// The server profile writes its audit records to stdout and says so at start;
+// the desktop writes them to its audit file, silently, and a record it cannot
+// write there refuses nothing.
+func TestBothProfilesKeepAnAuditLog(t *testing.T) {
 	var said []string
 	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
 
-	if auditLog(false, logf) != nil || len(said) != 0 {
-		t.Errorf("the desktop keeps an audit log, or talks about one: %v", said)
+	desktop, closeDesktop := auditLog(false, logf)
+	t.Cleanup(closeDesktop)
+	if desktop == nil || len(said) != 0 {
+		t.Fatalf("the desktop keeps no audit log, or talks about one: %v", said)
 	}
-	if auditLog(true, logf) == nil {
+	if server, _ := auditLog(true, logf); server == nil {
 		t.Fatal("the server profile keeps no audit log, so its gate refuses every act")
 	}
 	if len(said) != 1 || !strings.Contains(said[0], "stdout") || !strings.Contains(said[0], "refused") {
@@ -35,16 +41,231 @@ func TestOnlyTheServerProfileKeepsAnAuditLog(t *testing.T) {
 	}
 }
 
-// The wiring, not only the log: the process's gate is handed it under the
-// server profile - without it, that gate refuses every act - and none on the
-// desktop.
-func TestTheProcessGateWritesTheLogUnderTheServerProfile(t *testing.T) {
+// The desktop's record goes to its audit file, and a file that fails every
+// write refuses no act and does not break.
+func TestTheDesktopRecordsToItsAuditFileAndNeverRefuses(t *testing.T) {
+	dir := startedIn(t)
+	records, closeRecords := auditLog(false, nil)
+	t.Cleanup(closeRecords)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: records})
+	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
+	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("the desktop refused an act: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		raw, _ := os.ReadFile(filepath.Join(dir, auditFileName))
+		if strings.Contains(string(raw), `"phase":"attempt","act":"write","cluster":"prod"`) &&
+			strings.Contains(string(raw), `"outcome":"applied"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the audit file holds %q, want the attempt and its outcome", raw)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, logFileName)); strings.Contains(string(raw), `"phase":`) {
+		t.Errorf("a record reached the process log:\n%s", raw)
+	}
+
+	auditFiles.mu.Lock()
+	auditFiles.file, auditFiles.err = nil, errors.New("audit.log could not be opened: disk full")
+	auditFiles.mu.Unlock()
+	for range 2 {
+		if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+			t.Fatalf("a desktop act was refused because its record could not be written: %v", err)
+		}
+	}
+	if err := gate.AuditBroken(); err != nil {
+		t.Errorf("the desktop's audit log broke on a failed write: %v", err)
+	}
+}
+
+// A log that stops taking lines holds no act and breaks nothing: the records
+// past the queue are dropped and counted, and once the log takes lines again
+// the count is said and the records that waited follow, in order.
+func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
+	stalled := &stalledLog{release: make(chan struct{})}
+	sink := newDesktopSink(stalled, 4)
+	t.Cleanup(sink.Close)
+	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(sink)})
+	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
+
+	done := make(chan error, 1)
+	go func() {
+		for range 20 {
+			if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a desktop act was refused behind a stalled log: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("twenty desktop acts waited on a stalled log")
+	}
+	if err := gate.AuditBroken(); err != nil {
+		t.Errorf("a stalled log broke the desktop's audit log: %v", err)
+	}
+
+	close(stalled.release)
+	stalled.out.waitFor(t, "records were dropped while the file did not take them")
+	// Every record is either in the log or counted as dropped, and the queue's
+	// four, at least, waited rather than being dropped.
+	var dropped, records int
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		dropped, records = 0, 0
+		for _, line := range strings.Split(strings.TrimSpace(stalled.out.String()), "\n") {
+			var n int
+			if _, err := fmt.Sscanf(line, "audit: %d records were dropped", &n); err == nil {
+				dropped += n
+			} else if strings.HasPrefix(line, `{"time":`) {
+				records++
+			}
+		}
+		if dropped+records == 40 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if dropped+records != 40 || records < 1+4 || dropped == 0 {
+		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 5 or more kept:\n%s",
+			records, dropped, stalled.out.String())
+	}
+}
+
+// Close writes out what is queued, ends the writer, and drops what comes
+// after: a returned Run leaves no goroutine behind.
+func TestClosingTheDesktopSinkWritesOutTheQueueAndEndsItsWriter(t *testing.T) {
+	out := &lockedLog{}
+	sink := newDesktopSink(out, 8)
+	for i := range 3 {
+		_, _ = fmt.Fprintf(sink, "record %d\n", i)
+	}
+	sink.Close()
+	if got := out.String(); got != "record 0\nrecord 1\nrecord 2\n" {
+		t.Fatalf("Close left %q in the log, want the three queued records", got)
+	}
+	select {
+	case <-sink.done:
+	default:
+		t.Fatal("the writer is still running after Close")
+	}
+	if n, err := sink.Write([]byte("late\n")); n != 5 || err != nil {
+		t.Errorf("a write after Close answered %d, %v", n, err)
+	}
+	sink.Close()
+	if strings.Contains(out.String(), "late") {
+		t.Error("a record taken after Close reached the log")
+	}
+}
+
+// Records dropped and then no further record: the count is said as soon as
+// the queue has been written out, and on Close, not left for a record that
+// may never come. A drop needs a full queue, so it is followed by a record
+// except in one race - counted while the writer had just taken the last
+// queued record - which the writer below stands in for.
+func TestDroppedRecordsAreSaidWithoutAFurtherRecord(t *testing.T) {
+	var sink *desktopSink
+	out := &lockedLog{}
+	racing := writerFunc(func(p []byte) (int, error) {
+		if bytes.HasPrefix(p, []byte("record")) {
+			sink.dropped.Add(2) // dropped while this, the last record, was written
+		}
+		return out.Write(p)
+	})
+	sink = newDesktopSink(racing, 4)
+	t.Cleanup(sink.Close)
+	_, _ = fmt.Fprintf(sink, "record 0\n")
+	out.waitFor(t, "record 0\naudit: 2 records were dropped")
+
+	// Counted with nothing queued at all: Close says it.
+	closing := &lockedLog{}
+	quiet := newDesktopSink(closing, 4)
+	quiet.dropped.Add(3)
+	quiet.Close()
+	if got := closing.String(); got != "audit: 3 records were dropped while the file did not take them\n" {
+		t.Errorf("Close left %q, want the count of records dropped", got)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// lockedLog is a log a test reads while another goroutine writes it.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// waitFor waits until the log holds every one of want, for at most 5s.
+func (l *lockedLog) waitFor(t *testing.T, want ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		all := true
+		for _, w := range want {
+			all = all && strings.Contains(l.String(), w)
+		}
+		if all {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the log never held %q:\n%s", want, l.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// stalledLog takes its first line and then blocks every write until release
+// is closed.
+type stalledLog struct {
+	release chan struct{}
+	out     lockedLog
+	first   sync.Once
+}
+
+func (s *stalledLog) Write(p []byte) (int, error) {
+	waited := true
+	s.first.Do(func() { waited = false })
+	if waited {
+		<-s.release
+	}
+	return s.out.Write(p)
+}
+
+// The wiring, not only the log: the process's gate is handed one on both
+// profiles - without it, the server profile's gate refuses every act.
+func TestTheProcessGateWritesTheLogOnBothProfiles(t *testing.T) {
 	quiet := func(string, ...any) {}
-	if !processGate(nil, true, quiet).Audited() {
+	server, closeServer := processGate(nil, true, quiet)
+	desktop, closeDesktop := processGate(nil, false, quiet)
+	t.Cleanup(closeServer)
+	t.Cleanup(closeDesktop)
+	if !server.Audited() {
 		t.Error("the server profile's gate keeps no audit log")
 	}
-	if processGate(nil, false, quiet).Audited() {
-		t.Error("the desktop's gate keeps an audit log")
+	if !desktop.Audited() {
+		t.Error("the desktop's gate keeps no audit log, so the audit view lists none of its acts")
 	}
 }
 

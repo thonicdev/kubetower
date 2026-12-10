@@ -204,6 +204,37 @@ func TestAnMCPSessionNeverReadsAMaskedValue(t *testing.T) {
 	}
 }
 
+// The audit records are the person's to read in Settings, never their
+// assistant's: refused, recorded as refused, never an empty answer; and a
+// window still reads them.
+func TestAnMCPSessionNeverReadsTheAuditRecords(t *testing.T) {
+	h := newHarness()
+	for _, target := range []string{"/api/audit", "/api/audit/", "//api//audit", "/api/%61udit", "/api/audit?source=mcp"} {
+		rec := h.do(mcpSession, http.MethodGet, target, http.Header{ToolHeader: {"get_audit"}})
+		if rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("%s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	if rec := h.do(mcpSession, http.MethodHead, "/api/audit", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("HEAD /api/audit answered %d; want 403", rec.Code)
+	}
+	if h.reached != 0 {
+		t.Fatalf("the audit records reached an MCP session %d times", h.reached)
+	}
+	records := h.lines(t)
+	if len(records) != 6 {
+		t.Fatalf("%d records for 6 refused reads; want 6", len(records))
+	}
+	for _, r := range records {
+		if r.Outcome != audit.Refused || r.Decision != string(api.ProblemMCPReadOnly) {
+			t.Errorf("a refused audit read was recorded as %s / %s", r.Decision, r.Outcome)
+		}
+	}
+	if rec := h.do(windowSession, http.MethodGet, "/api/audit", nil); rec.Code != http.StatusTeapot {
+		t.Errorf("a window's read of the audit records answered %d", rec.Code)
+	}
+}
+
 // An MCP session reads the extensions' listed read views, and no other
 // address of theirs: not a route that tunnels, runs or reveals, not a write,
 // not a step aside out of a listed pattern, and nothing outside /api/ and /x/.

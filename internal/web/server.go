@@ -66,6 +66,9 @@ type Options struct {
 	// MCP is the Settings switch of `kubetower mcp`. Nil leaves its routes
 	// unregistered.
 	MCP api.MCPSwitch
+	// Audit reads the audit records back for the console's audit view. Nil
+	// leaves its route unregistered.
+	Audit api.AuditReader
 	// Tunnels opens a local address onto a Service inside a cluster. Nil is
 	// valid and means `extension.Host.Forward` answers with a sentence rather
 	// than an address — a page that reaches a workload on a build with no
@@ -378,6 +381,8 @@ type Server struct {
 	metricsSources api.MetricsSources
 	// mcp is Options.MCP.
 	mcp api.MCPSwitch
+	// audit is Options.Audit.
+	audit api.AuditReader
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -606,6 +611,7 @@ func New(opts Options) (*Server, error) {
 		series:         opts.Series,
 		metricsSources: opts.MetricsSources,
 		mcp:            opts.MCP,
+		audit:          opts.Audit,
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),
 		claude:         opts.Terminal,
