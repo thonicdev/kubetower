@@ -1,15 +1,15 @@
 kubetower-tools holds three programs, each under its own licence. Their texts
 are in /licenses.
 
-busybox 1.37.0 - GPL-2.0-only - /licenses/busybox.txt
-  The binary of the docker.io/library/busybox:1.37.0-musl image, statically
+busybox 1.38.0 - GPL-2.0-only - /licenses/busybox.txt
+  The binary of the docker.io/library/busybox:1.38.0-musl image, statically
   linked with musl libc (MIT, /licenses/musl.txt).
   Corresponding source, in this image under /licenses/source/busybox/:
-    busybox-1.37.0.tar.bz2  sha256 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
-      (https://busybox.net/downloads/busybox-1.37.0.tar.bz2)
+    busybox-1.38.0.tar.bz2  sha256 34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
+      (https://busybox.net/downloads/busybox-1.38.0.tar.bz2)
     Dockerfile.builder and patches/: the build that made the binary, its
       .config included, from https://github.com/docker-library/busybox at
-      commit 5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc (latest-1/musl).
+      commit 5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc (latest/musl).
 
 jattach 2.2 - Apache-2.0 - /licenses/jattach.txt
   https://github.com/jattach/jattach/releases/tag/v2.2
