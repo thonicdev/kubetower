@@ -248,7 +248,7 @@ func TestTheWindowsHelperFollowsTheMoment(t *testing.T) {
 // stops at the first success, and the start follows it.
 func TestTheZipSwapRetriesTheMove(t *testing.T) {
 	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
-	loop := fmt.Sprintf("for ($try = 1; $try -le %d -and -not $moved; $try++)", moveAttempts)
+	loop := fmt.Sprintf("for ($try = 1; $try -le %d -and -not $moved -and -not $stuck; $try++)", moveAttempts)
 	for _, want := range []string{"$moved = $false;", loop, "$moved = $true;", "Start-Sleep -Milliseconds 500"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the script lacks %q:\n%s", want, got)
@@ -259,5 +259,84 @@ func TestTheZipSwapRetriesTheMove(t *testing.T) {
 	}
 	if strings.Index(got, loop) > strings.Index(got, "Move-Item") || strings.Index(got, "Move-Item") > strings.Index(got, "Start-Process") {
 		t.Error("the move is not inside the loop, or the start comes before it")
+	}
+}
+
+// #465: a running `kubetower mcp`, or a second instance, holds the old
+// executable, so it cannot be replaced; it can be renamed. When the move over
+// it fails, the old one is renamed aside to the first free aside name and the
+// new one takes the name; a second move that fails puts the old one back, a
+// put-back that fails ends the loop (a later try would remove the only old
+// copy), and a swap that never happened says so in the log.
+func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
+	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
+	slots := "foreach ($n in @('D:\\tools\\kubetower.exe.old','D:\\tools\\kubetower.exe.1.old',"
+	aside := "Move-Item -LiteralPath 'D:\\tools\\kubetower.exe' -Destination $aside -ErrorAction Stop"
+	over := "Move-Item -LiteralPath 'D:\\tools\\.kubetower-update-1.exe' -Destination 'D:\\tools\\kubetower.exe' -ErrorAction Stop"
+	back := "Move-Item -LiteralPath $aside -Destination 'D:\\tools\\kubetower.exe' -ErrorAction Stop"
+	stuck := "catch { $stuck = $true; L ('not moved: the old executable is set aside as '"
+	for _, want := range []string{slots, "'D:\\tools\\kubetower.exe.9.old')", aside, over, back, stuck,
+		"set aside as ", "-and -not $stuck; $try++)", "not moved: the old executable is still in place"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the swap lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "kubetower.exe.10.old") {
+		t.Errorf("more aside names than the setup's %d:\n%s", asideSlots, got)
+	}
+	// In that order: pick a name, aside, then over, then (on failure) back.
+	if n, a, o, b := strings.Index(got, slots), strings.Index(got, aside), strings.Index(got, over), strings.Index(got, back); !(n < a && a < o && o < b) {
+		t.Errorf("names %d, aside %d, over %d, back %d: out of order\n%s", n, a, o, b, got)
+	}
+	// The restart still follows, whatever happened.
+	if !strings.HasSuffix(got, "Start-Process -FilePath 'D:\\tools\\kubetower.exe' } catch { L ('restart failed: ' + $_.Exception.Message) }") {
+		t.Errorf("the swap does not end with the restart:\n%s", got)
+	}
+}
+
+// The names set aside are the setup's ten, swept at start, beside the
+// executable only.
+func TestTheAsideNamesAreTheSetupsAndInstalls(t *testing.T) {
+	names := asideNames(`C:\P\kubetower.exe`)
+	if len(names) != asideSlots || names[0] != `C:\P\kubetower.exe.old` || names[1] != `C:\P\kubetower.exe.1.old` ||
+		names[asideSlots-1] != `C:\P\kubetower.exe.9.old` {
+		t.Fatalf("got %q", names)
+	}
+	nsi, err := os.ReadFile(filepath.Join("..", "..", "packaging", "windows", "kubetower.nsi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("!define ASIDE_SLOTS %d\n", asideSlots); !strings.Contains(string(nsi), want) {
+		t.Errorf("the setup does not define %q", want)
+	}
+	for _, kind := range []Kind{WindowsSetup, WindowsZip} {
+		if _, ok := sweepers[kind]; !ok && runtime.GOOS == "windows" {
+			t.Errorf("no start-up sweep for %s", kind)
+		}
+	}
+}
+
+// The sweep removes the executables set aside, by their exact names, files
+// only: a user's look-alike file or folder stays.
+func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "kubetower.exe")
+	for _, name := range []string{"kubetower.exe", "kubetower.exe.old", "kubetower.exe.3.old", "kubetower.exe.9.old",
+		"kubetower.exe.10.old", "kubetower.exe.backup.old", "notes.old"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "kubetower.exe.1.old", "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sweepAside(exe)
+	var left []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if got := strings.Join(left, ","); got != "kubetower.exe,kubetower.exe.1.old,kubetower.exe.10.old,kubetower.exe.backup.old,notes.old" {
+		t.Fatalf("left %v", got)
 	}
 }
