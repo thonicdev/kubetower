@@ -8,7 +8,7 @@ The image the Runtime Inspector's tool container runs. Built by
 
 | Tool | Version | Licence |
 |---|---|---|
-| busybox (static, musl) | 1.37.0 | GPL-2.0-only, source in `/licenses/source/busybox/` |
+| busybox (static, musl) | 1.38.0 | GPL-2.0-only, source in `/licenses/source/busybox/` |
 | jattach | 2.2 | Apache-2.0 |
 | py-spy | 0.4.4 | MIT; its crates under MIT where they offer it, else Zlib, Unicode-3.0 or CDDL-1.0 (`/licenses/py-spy-crates.txt`; inferno's source in `/licenses/source/inferno/`) |
 

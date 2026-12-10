@@ -8,7 +8,7 @@
 #
 #   docker buildx build --platform linux/amd64,linux/arm64 --memory=1g tools/
 
-ARG BUSYBOX=docker.io/library/busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+ARG BUSYBOX=docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
 
 # busybox for the target platform: copied, never run, so no emulation.
 FROM ${BUSYBOX} AS busybox
@@ -27,19 +27,17 @@ ADD --checksum=sha256:a91503bfd625a8ebb304f02ebfe34dd8a5e9873043e6e39138d310840c
     https://github.com/benfred/py-spy/releases/download/v0.4.4/py_spy-0.4.4-py2.py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl /dl/py-spy-arm64.whl
 # busybox's corresponding source, shipped in the image (GPL-2.0 section 3(a)):
 # the release tarball, and the build docker-library ran for this digest - its
-# Dockerfile.builder, which writes the .config, and its three patches - at
+# Dockerfile.builder, which writes the .config, and its two patches - at
 # commit 5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc.
 ARG BB_BUILD=https://raw.githubusercontent.com/docker-library/busybox/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc
-ADD --checksum=sha256:3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4 \
-    https://busybox.net/downloads/busybox-1.37.0.tar.bz2 /src/busybox-1.37.0.tar.bz2
-ADD --checksum=sha256:c1aaf7ad7b643e00c25c83878d06165ba0580cbda805cfa76eb2752e72f5cfef \
-    ${BB_BUILD}/latest-1/musl/Dockerfile.builder /src/Dockerfile.builder
+ADD --checksum=sha256:34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2 \
+    https://busybox.net/downloads/busybox-1.38.0.tar.bz2 /src/busybox-1.38.0.tar.bz2
+ADD --checksum=sha256:8ddbc291cbd1edf35a63d6c4a324cd8e85d9959c526315bea393f0a4a4965430 \
+    ${BB_BUILD}/latest/musl/Dockerfile.builder /src/Dockerfile.builder
 ADD --checksum=sha256:8451446ee0c7128f3eaca0322f113dadc11d1c05f616f6543a77908648f50785 \
     ${BB_BUILD}/.patches/no-cbq.patch /src/patches/no-cbq.patch
-ADD --checksum=sha256:02a518720e0a3dc451fc005187a32cd4b06513f5d6e0cccc432fd9ad7728bc07 \
-    ${BB_BUILD}/.patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86-1.37.patch /src/patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86-1.37.patch
-ADD --checksum=sha256:9fc31a72297d1e8950ada8e88033daef684f5744a3b589a38597dbdcc1a7fd39 \
-    ${BB_BUILD}/.patches/sha1_process_block64_shaNI-musl.patch /src/patches/sha1_process_block64_shaNI-musl.patch
+ADD --checksum=sha256:2371dab4d540b155ca248702a104b27b47844ed9dad31cdabef6d07dcb7c193f \
+    ${BB_BUILD}/.patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86.patch /src/patches/hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x86.patch
 # inferno, a crate py-spy links statically, is under CDDL-1.0: its source
 # ships too, the crate as crates.io serves it.
 ADD --checksum=sha256:90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8 \
@@ -68,11 +66,11 @@ COPY THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 # musl, and py-spy's crates, each under MIT where it offers MIT
 # (/licenses/py-spy-crates.txt).
 LABEL org.opencontainers.image.licenses="GPL-2.0-only AND Apache-2.0 AND MIT AND Zlib AND Unicode-3.0 AND CDDL-1.0" \
-      org.thonicdev.kubetower-tools.busybox.source="/licenses/source/busybox/busybox-1.37.0.tar.bz2" \
-      org.thonicdev.kubetower-tools.busybox.source.sha256="3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4" \
+      org.thonicdev.kubetower-tools.busybox.source="/licenses/source/busybox/busybox-1.38.0.tar.bz2" \
+      org.thonicdev.kubetower-tools.busybox.source.sha256="34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2" \
       org.thonicdev.kubetower-tools.inferno.source="/licenses/source/inferno/inferno-0.12.6.crate" \
       org.thonicdev.kubetower-tools.inferno.source.sha256="90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8" \
-      org.thonicdev.kubetower-tools.busybox.build="https://github.com/docker-library/busybox/tree/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc/latest-1/musl"
+      org.thonicdev.kubetower-tools.busybox.build="https://github.com/docker-library/busybox/tree/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc/latest/musl"
 ENV PATH=/bin
 USER 65532:65532
 ENTRYPOINT ["/bin/sh"]

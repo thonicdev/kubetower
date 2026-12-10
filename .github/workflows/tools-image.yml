@@ -116,7 +116,7 @@ jobs:
           done
           # busybox's and inferno's sources are the ones the labels name, byte for byte.
           want_src=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.busybox.source.sha256"}}' "$TOOLS_IMAGE")
-          echo "$want_src  $fs/licenses/source/busybox/busybox-1.37.0.tar.bz2" | sha256sum -c -
+          echo "$want_src  $fs/licenses/source/busybox/busybox-1.38.0.tar.bz2" | sha256sum -c -
           echo "ok   $PLATFORM busybox source sha256 $want_src" | tee -a "$GITHUB_STEP_SUMMARY"
           want_inferno=$(docker image inspect --format '{{index .Config.Labels "org.thonicdev.kubetower-tools.inferno.source.sha256"}}' "$TOOLS_IMAGE")
           echo "$want_inferno  $fs/licenses/source/inferno/inferno-0.12.6.crate" | sha256sum -c -
