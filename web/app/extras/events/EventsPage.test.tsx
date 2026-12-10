@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,7 +92,7 @@ function answer(causes: Cause[], over: Partial<Answer> = {}): Answer {
     causes,
     changes: [ROLLOUT],
     pods: [{ namespace: 'shop', name: 'api-1', crashLoop: true, oomKilled: false }],
-    sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+    sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
     truncated: false,
     complete: true,
     ...over,
@@ -422,7 +422,7 @@ describe('Event Intelligence', () => {
           failedScheduling: { count: 0, state: 'denied' },
           objectsTouched: { count: 0, state: 'denied' },
         },
-        sources: { events: refused, replicasets: READ, pods: refused, configmaps: READ, nodes: READ },
+        sources: { events: refused, replicasets: READ, controllerrevisions: READ, pods: refused, configmaps: READ, nodes: READ },
       }),
     );
     mount();
@@ -432,6 +432,62 @@ describe('Event Intelligence', () => {
     expect(tile('crashLoop').textContent).toContain('failed');
     expect(document.querySelector('[data-source="Events"]')?.textContent).toBe('Events: refused');
     expect(document.querySelector('[data-none]')).toBeNull();
+  });
+
+  it('says each refused read of the edits, and still draws the rest', async () => {
+    const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
+    const base = { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ };
+    for (const [source, word] of [
+      ['horizontalpodautoscalers', 'HPAs'],
+      ['poddisruptionbudgets', 'PDBs'],
+      ['networkpolicies', 'NetworkPolicies'],
+      ['ingresses', 'Ingresses'],
+      ['services', 'Services'],
+    ] as const) {
+      stub(answer([backoff], { sources: { ...base, [source]: refused } }));
+      mount();
+      await screen.findByText(`${word}: refused`);
+      expect(document.querySelector(`[data-source="${word}"]`)?.getAttribute('title')).toBe(refused.note);
+      expect(document.querySelectorAll('[data-source]')).toHaveLength(1);
+      expect(tile('warnings').textContent).toContain('10');
+      cleanup();
+    }
+  });
+
+  it('draws an edit that concerns a workload, or whose workloads are partial, and leaves out one that concerns none', async () => {
+    const edit = (name: string, over: Partial<Change>): Change => ({
+      id: `edit/shop/Service/${name}/1`,
+      kind: 'edit',
+      objectKind: 'Service',
+      namespace: 'shop',
+      name,
+      time: at(10),
+      referenced: false,
+      ...over,
+    });
+    const concerns = edit('api', { targets: ['Deployment/api'], targetCount: 1, referenced: true });
+    const partial = edit('gateway', { targetsPartial: true, referenced: true, time: at(8) });
+    const none = edit('orphan', { time: at(6) });
+    stub(answer([backoff], { changes: [ROLLOUT, concerns, partial, none] }));
+    mount();
+    await findCause(/BackOff/);
+    const drawn = [...document.querySelectorAll('[data-change]')].map((c) => c.getAttribute('data-change'));
+    expect(drawn).toContain(concerns.id);
+    expect(drawn).toContain(partial.id);
+    expect(drawn).not.toContain(none.id);
+    const mark = document.querySelector<HTMLElement>(`[data-change="${partial.id}"]`);
+    expect(mark?.getAttribute('data-kind')).toBe('edit');
+    expect(mark?.getAttribute('aria-label')).toBe('service gateway');
+    expect(mark?.getAttribute('title')).toContain('(partial)');
+  });
+
+  it('says a refused controllerrevisions read, and still draws the rest', async () => {
+    const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
+    stub(answer([], { sources: { events: READ, replicasets: READ, controllerrevisions: refused, pods: READ, configmaps: READ, nodes: READ } }));
+    mount();
+    await screen.findByText('ControllerRevisions: refused');
+    expect(document.querySelector('[data-source="ControllerRevisions"]')?.getAttribute('title')).toBe(refused.note);
+    expect(tile('warnings').textContent).toContain('10');
   });
 
   it('reads an empty answer over a read source as none', async () => {

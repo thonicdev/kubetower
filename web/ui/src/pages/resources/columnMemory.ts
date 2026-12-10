@@ -80,7 +80,23 @@ export interface KindMemory {
   /** Key to hidden: `true` hidden on purpose, `false` shown on purpose. Absent
    *  is the column's own default. */
   readonly hidden?: Readonly<Record<string, boolean>>;
+  /** Key to the person's heading for it (#232); absent is the column's own. */
+  readonly labels?: Readonly<Record<string, string>>;
+  /** The custom columns, `{render, path}`, in the order added (#232): what the
+   *  list read is asked for. A reset keeps them, and their headings. */
+  readonly fields?: readonly RememberedField[];
 }
+
+export interface RememberedField {
+  readonly render: string;
+  readonly path: string;
+}
+
+/** A custom column's key, `f:<render>:<path>`, as the server names it. */
+export const FIELD_PREFIX = 'f:';
+
+/** The server's bound on one heading, `columns.MaxLabel`. */
+export const MAX_LABEL = 64;
 
 export interface ColumnMemory {
   readonly density?: 'comfortable' | 'compact';
@@ -207,9 +223,69 @@ export function rememberShown(
   commitKind(kind, { ...entry, hidden });
 }
 
-/** Reset: forget this kind's arrangement. Density is every table's and stays. */
+/** Reset: forget this kind's arrangement. Density is every table's and stays,
+ *  and so are the custom columns and their headings, as on the server. */
 export function forgetColumns(kind: string): void {
-  commitKind(kind, {});
+  const entry = latest().kinds[kind] ?? {};
+  const labels = Object.fromEntries(
+    Object.entries(entry.labels ?? {}).filter(([key]) => key.startsWith(FIELD_PREFIX)),
+  );
+  commitKind(kind, { ...(entry.fields === undefined ? {} : { fields: entry.fields }), labels });
+}
+
+/** Rename one column; `undefined`, an empty heading or its own is its own. */
+export function rememberLabel(kind: string, column: string, label: string | undefined, own?: string): void {
+  const entry = latest().kinds[kind] ?? {};
+  const labels: Record<string, string> = { ...entry.labels };
+  const trimmed = clampLabel(label);
+  if (trimmed === '' || trimmed === own) delete labels[column];
+  else labels[column] = trimmed;
+  commitKind(kind, { ...entry, labels });
+}
+
+/**
+ * Keep a custom column, with its heading, drawn before Age where this browser
+ * has arranged the table (`ageKey`); an unarranged one draws it there by the
+ * server's order. Adding one the kind already has changes its heading only.
+ */
+export function rememberField(kind: string, field: RememberedField, label: string, ageKey?: string): void {
+  const entry = latest().kinds[kind] ?? {};
+  const key = `${FIELD_PREFIX}${field.render}:${field.path}`;
+  const fields = [...(entry.fields ?? [])];
+  let order = entry.order;
+  if (!fields.some((one) => one.render === field.render && one.path === field.path)) {
+    fields.push({ render: field.render, path: field.path });
+    if (order !== undefined && order.length > 0) {
+      const kept = order.filter((one) => one !== key);
+      const at = ageKey === undefined ? -1 : kept.indexOf(ageKey);
+      kept.splice(at < 0 ? kept.length : at, 0, key);
+      order = kept;
+    }
+  }
+  const labels: Record<string, string> = { ...entry.labels };
+  const trimmed = clampLabel(label);
+  if (trimmed === '') delete labels[key];
+  else labels[key] = trimmed;
+  commitKind(kind, { ...entry, ...(order === undefined ? {} : { order }), fields, labels });
+}
+
+/** Forget a custom column and everything kept against it. */
+export function forgetField(kind: string, key: string): void {
+  const entry = latest().kinds[kind] ?? {};
+  const without = <T,>(record: Readonly<Record<string, T>> | undefined): Record<string, T> =>
+    Object.fromEntries(Object.entries(record ?? {}).filter(([one]) => one !== key));
+  commitKind(kind, {
+    ...entry,
+    fields: (entry.fields ?? []).filter((one) => `${FIELD_PREFIX}${one.render}:${one.path}` !== key),
+    ...(entry.order === undefined ? {} : { order: entry.order.filter((one) => one !== key) }),
+    widths: without(entry.widths),
+    hidden: without(entry.hidden),
+    labels: without(entry.labels),
+  });
+}
+
+function clampLabel(label: string | undefined): string {
+  return [...(label ?? '').trim().replace(/\s+/g, ' ')].slice(0, MAX_LABEL).join('');
 }
 
 export function rememberDensity(density: 'comfortable' | 'compact'): void {
@@ -225,7 +301,10 @@ export function rememberDensity(density: 'comfortable' | 'compact'): void {
  */
 export function withRemembered<P extends ArrangedColumns>(page: P, kind: string, memory: ColumnMemory): P {
   const entry = memory.kinds[kind];
-  if (entry === undefined) return { ...page, columnsCustomised: false };
+  if (entry === undefined || !arranged(entry)) {
+    const labelled = entry === undefined ? page : { ...page, columns: page.columns.map((column) => labelled1(column, entry)) };
+    return { ...labelled, columnsCustomised: false };
+  }
 
   const rank = new Map<string, number>();
   if (entry.order !== undefined && entry.order.length > 0) {
@@ -245,7 +324,7 @@ export function withRemembered<P extends ArrangedColumns>(page: P, kind: string,
       const hidden = entry.hidden?.[column.key];
       const width = entry.widths?.[column.key];
       return {
-        ...column,
+        ...labelled1(column, entry),
         // A column the server says cannot be hidden is drawn whatever was
         // remembered against it.
         visible: hidden === undefined || column.lockedNote !== undefined ? column.visible : !hidden,
@@ -254,6 +333,24 @@ export function withRemembered<P extends ArrangedColumns>(page: P, kind: string,
       };
     }),
   };
+}
+
+/** A column with the heading this browser gave it, its own kept as `original`. */
+function labelled1<C extends ArrangedColumns['columns'][number]>(column: C, entry: KindMemory): C {
+  const label = entry.labels?.[column.key];
+  if (label === undefined || label === column.label) return column;
+  return { ...column, label, original: column.original ?? column.label };
+}
+
+/** Whether this kind holds something a reset forgets: not its custom columns,
+ *  nor their headings. */
+function arranged(entry: KindMemory): boolean {
+  return (
+    (entry.order?.length ?? 0) > 0 ||
+    Object.keys(entry.widths ?? {}).length > 0 ||
+    Object.keys(entry.hidden ?? {}).length > 0 ||
+    Object.keys(entry.labels ?? {}).some((key) => !key.startsWith(FIELD_PREFIX))
+  );
 }
 
 function clampWidth(width: number | null): number | undefined {
@@ -265,7 +362,9 @@ function empty(entry: KindMemory): boolean {
   return (
     (entry.order?.length ?? 0) === 0 &&
     Object.keys(entry.widths ?? {}).length === 0 &&
-    Object.keys(entry.hidden ?? {}).length === 0
+    Object.keys(entry.hidden ?? {}).length === 0 &&
+    Object.keys(entry.labels ?? {}).length === 0 &&
+    (entry.fields?.length ?? 0) === 0
   );
 }
 
@@ -317,6 +416,8 @@ function parse(value: unknown): ColumnMemory {
           : {}),
         ...(isRecord(raw.widths) ? { widths: numbers(raw.widths) } : {}),
         ...(isRecord(raw.hidden) ? { hidden: booleans(raw.hidden) } : {}),
+        ...(isRecord(raw.labels) ? { labels: strings(raw.labels) } : {}),
+        ...(Array.isArray(raw.fields) ? { fields: fieldsOf(raw.fields) } : {}),
       };
       if (!empty(entry)) kinds[kind] = entry;
     }
@@ -339,6 +440,24 @@ function booleans(record: Record<string, unknown>): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   for (const [key, hidden] of Object.entries(record)) {
     if (typeof hidden === 'boolean') out[key] = hidden;
+  }
+  return out;
+}
+
+function strings(record: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, label] of Object.entries(record)) {
+    if (typeof label === 'string' && label !== '') out[key] = clampLabel(label);
+  }
+  return out;
+}
+
+function fieldsOf(values: readonly unknown[]): RememberedField[] {
+  const out: RememberedField[] = [];
+  for (const value of values) {
+    if (isRecord(value) && typeof value.render === 'string' && typeof value.path === 'string') {
+      out.push({ render: value.render, path: value.path });
+    }
   }
   return out;
 }

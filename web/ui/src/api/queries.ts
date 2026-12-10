@@ -29,6 +29,7 @@ import {
   getSession,
   getSignInMethods,
   listClusters,
+  listKubeconfigContexts,
   listExtensions,
   listForwards,
   listNamespaces,
@@ -41,6 +42,7 @@ import { ApiError } from './errors';
 import type {
   Capabilities,
   Cluster,
+  KubeconfigContext,
   DetailPage,
   ListPage,
   ManifestPanel,
@@ -74,6 +76,8 @@ export const queryKeys = {
   signInMethods: ['signInMethods'] as const,
   capabilities: ['capabilities'] as const,
   clusters: ['clusters'] as const,
+  /** The kubeconfig's contexts, as the manager holds them. */
+  kubeconfigContexts: ['kubeconfigContexts'] as const,
   preferences: ['preferences'] as const,
   /** The port-forwards this process holds. Process state, not a cluster read,
    *  so no cluster in the key: one list, read by every Ports panel, and one
@@ -97,8 +101,8 @@ export const queryKeys = {
    *  cluster's discovery answered in two calls. */
   navGroup: (cluster: string, group: string) => ['nav', cluster, group] as const,
   namespaces: (cluster: string) => ['namespaces', cluster] as const,
-  resourceList: (cluster: string, kind: string, namespace: string, selector: string, search: string, filter = '') =>
-    ['resources', cluster, kind, namespace, selector, search, filter] as const,
+  resourceList: (cluster: string, kind: string, namespace: string, selector: string, search: string, filter = '', field = '', extra = '') =>
+    ['resources', cluster, kind, namespace, selector, search, filter, field, extra] as const,
   /** Everything read for one kind on one cluster, whatever the filter. What a
    *  column preference write invalidates: the arrangement is a property of the
    *  kind, so the filtered and unfiltered entries are both stale. */
@@ -570,6 +574,17 @@ function mayPass(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
+export function useKubeconfigContexts(enabled: boolean): UseQueryResult<ListResult<KubeconfigContext>> {
+  return useQuery({
+    queryKey: queryKeys.kubeconfigContexts,
+    queryFn: ({ signal }) => listKubeconfigContexts(signal),
+    // Read again while the page is open, as the rail follows the kubeconfig:
+    // a context added, removed or made current shows here too.
+    refetchInterval: 5_000,
+    enabled,
+  });
+}
+
 export function useClusters(): UseQueryResult<ListResult<Cluster>> {
   return useQuery(clustersQuery());
 }
@@ -781,8 +796,12 @@ export function resourceListQuery(cluster: string, kind: string, params: ListRes
   // The filters, canonicalized for the namespace's reason: the same choices in
   // another order are the same question.
   const filter = filtersKey(params.filter ?? []);
+  // The custom columns in the order they are drawn after one another, and the
+  // extensions' columns: either changes what the answer holds (#232).
+  const field = (params.field ?? []).join('\n');
+  const extra = [...(params.extra ?? [])].sort().join('\n');
   return queryOptions({
-    queryKey: queryKeys.resourceList(cluster, kind, namespace, selector, search, filter),
+    queryKey: queryKeys.resourceList(cluster, kind, namespace, selector, search, filter, field, extra),
     queryFn: ({ signal }) => listResources(cluster, kind, params, signal),
     /*
       **The interval is the kind's, and it is read out of the answer.**
@@ -832,11 +851,12 @@ export function listRefreshMs(answer: ValueResult<ListPage> | undefined): number
  *
  * The four leading members of `queryKeys.resourceList`, read by position because
  * that is the key's shape: `['resources', cluster, kind, namespace, selector,
- * search, filter]`. A key of any other shape is never the same list. A filter
- * chosen in the filter control narrows the same list, as a search does.
+ * search, filter, field, extra]`. A key of any other shape is never the same
+ * list. A filter chosen in the filter control narrows the same list, as a
+ * search does, and a custom column added draws over the same rows.
  */
 export function sameListAsked(one: QueryKey, other: QueryKey): boolean {
-  if (one.length !== 7 || other.length !== 7) return false;
+  if (one.length !== 9 || other.length !== 9) return false;
   return one[0] === 'resources' && other[0] === 'resources' &&
     one[1] === other[1] && one[2] === other[2] && one[3] === other[3];
 }
@@ -845,11 +865,14 @@ export function useResourceList(
   cluster: string | undefined,
   kind: string | undefined,
   params: ListResourcesParams = {},
+  /** False while the custom columns to ask for are not known yet, so the list
+   *  is read once with them rather than once without and again with. */
+  ready = true,
 ): UseQueryResult<ValueResult<ListPage>> {
   const options = resourceListQuery(cluster ?? '', kind ?? '', params);
   return useQuery({
     ...options,
-    enabled: cluster !== undefined && kind !== undefined,
+    enabled: cluster !== undefined && kind !== undefined && ready,
     /*
       **The previous rows stay on screen while only the filter changed.**
 

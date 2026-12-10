@@ -116,17 +116,22 @@ func (a *aggregate) view(f *objectFilter) Response {
 }
 
 // changesFor is the changes of one workload: its rollouts, rollbacks and
-// scaling, the ConfigMaps it references, and the given nodes'.
+// scaling, the ConfigMaps it references, the edits that concern it, and the
+// given nodes'.
 func (a *aggregate) changesFor(wk, wn string, nodes map[string]bool) []Change {
 	var out []Change
 	for _, c := range a.changes {
 		switch c.Kind {
 		case ChangeConfig:
-			if wk == "Deployment" && a.deployConfigs[a.namespace+"/"+wn][c.Name] {
+			if a.workloadConfigs[workloadKey(a.namespace, wk, wn)][c.Name] {
 				out = append(out, c)
 			}
 		case ChangeNodeAdded, ChangeNodeNotRead:
 			if nodes[c.Name] {
+				out = append(out, c)
+			}
+		case ChangeEdit:
+			if a.concerns(&c, a.namespace, wk, wn) {
 				out = append(out, c)
 			}
 		default:
@@ -143,7 +148,11 @@ func (a *aggregate) line(kind, ns, name string) Line {
 	f := &objectFilter{kind: kind, name: name}
 	out := Line{Kind: kind, Namespace: ns, Name: name, GeneratedAt: a.built, Complete: a.complete, Note: a.note,
 		Sources: map[string]Section{"events": a.sources.Events, "replicasets": a.sources.ReplicaSets,
-			"pods": a.sources.Pods, "configmaps": a.sources.ConfigMaps, "nodes": a.sources.Nodes}}
+			"controllerrevisions": a.sources.ControllerRevisions, "pods": a.sources.Pods,
+			"configmaps": a.sources.ConfigMaps, "nodes": a.sources.Nodes,
+			"horizontalpodautoscalers": a.sources.HPAs, "poddisruptionbudgets": a.sources.PDBs,
+			"networkpolicies": a.sources.NetworkPolicies, "ingresses": a.sources.Ingresses,
+			"services": a.sources.Services}}
 	nodes := map[string]bool{}
 	for _, g := range a.groups {
 		if !f.matchGroup(g) {

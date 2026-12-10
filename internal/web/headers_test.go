@@ -11,9 +11,12 @@ import (
 
 // Tests of the security headers and the Content-Security-Policy.
 //
-// TestTheHashesCome… reads the policy independently of asRendered: a test that
-// reads the policy through asRendered is circular by construction, and a test
-// that can only agree with the code it tests is not a guard.
+// No test here hashes the login page independently of asRendered: both hash
+// tests derive its expected hash through asRendered, so on that page they agree
+// with it by construction. What stands outside it is the bundle's shell, hashed
+// as its bytes are written (TestThePolicyNamesEveryInlineScriptThisProcessServes),
+// and the escaper's rewrite, checked on a synthetic body
+// (TestTheHashesMatchHowEachDocumentIsServed).
 
 func through(t *testing.T, host string) http.Header {
 	t.Helper()

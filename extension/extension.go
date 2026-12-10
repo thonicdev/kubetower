@@ -23,7 +23,7 @@
 //     person on its way out, and a page reaching past that review would, in
 //     server mode, read another user's objects.
 //   - **No gate query.** The core mounts an extension's routes itself, behind
-//     the per-cluster gate, so an extension cannot forget to check it — and
+//     the gate (on, and available on the cluster), so an extension cannot forget to check it — and
 //     therefore never needs to ask. A page that could ask is a page that can get
 //     the answer wrong and contradict the gate that mounted it.
 //   - **No template or rendering surface.** An extension renders its own
@@ -49,7 +49,7 @@ import (
 // what the page *does*, which is what keeps them removable one at a time.
 type Extension interface {
 	// Key is stable and is three things at once: the last segment of the page's
-	// URL, the key its per-cluster switch is persisted under, and the name
+	// URL, the key its switch is persisted under, and the name
 	// KT_EXTRAS uses. A bookmark and a stored state file both carry it, so it is
 	// not free to change — see Legacy for what to do when it changes anyway.
 	Key() string
@@ -72,7 +72,7 @@ type Extension interface {
 	// and that reads as the feature having been removed.
 	Legacy() []string
 	// Routes is what to mount. The console mounts them itself, behind the
-	// per-cluster gate, so a route that is off answers 404 whether or not the
+	// gate, so a route that is off or unavailable answers 404 whether or not the
 	// extension remembered to ask.
 	//
 	// **Routes must be pure: it lists, and does nothing else.** It may be
@@ -262,6 +262,12 @@ type Host interface {
 	//     backend stays reviewed for them by other means - the objects it is
 	//     about through List, a log through MayReadLogs.
 	//
+	// A request of a `kubetower mcp` session is refused before anything is
+	// reviewed or read, except on the routes the console lists for it
+	// (mcpgate.CredentialRoutes): there the value is used inside the console
+	// to reach the backend, reviewed and recorded as above, and never handed
+	// to the session.
+	//
 	// Refusals and absences are classifiable with errors.Is: ErrNotConfigured,
 	// ErrRevealDenied (the console may not read it), ErrRevealUnreviewed,
 	// ErrNoSuchSecret, ErrNoSuchKey and ErrUnknownCluster. Anything else is a
@@ -396,7 +402,7 @@ type Host interface {
 
 	// DNSWindow is CoreDNS's own metrics over span, from the cluster's
 	// Prometheus: queries per second, the NXDOMAIN and SERVFAIL shares, p50 and
-	// p99, the cache hit rate, per pod and per upstream.
+	// p99, the cache hit rate, per pod, per upstream and per zone.
 	//
 	// **Narrow and typed, never PromQL**, for the reason UsageWindow gives:
 	// Prometheus has no RBAC. The core runs fixed queries, selected by the IPs
@@ -469,7 +475,8 @@ type Host interface {
 	//
 	// On the desktop the console's credentials are the kubeconfig's, the
 	// person's own, so it reaches what Forward would. An unknown cluster is
-	// ErrUnknownCluster, wrapped.
+	// ErrUnknownCluster, wrapped; a cluster marked read-only is ErrReadOnly, as
+	// for Forward.
 	ForwardAsConsole(r *http.Request, cluster, namespace, service string, port int) (Tunnel, error)
 
 	// Forward opens a local address that reaches something inside a cluster, and
@@ -501,8 +508,47 @@ type Host interface {
 	// refusal of any of the three is classifiable with errors.Is: ErrDenied when
 	// the cluster says no, ErrUnreviewable when the console could not ask - a
 	// context with nobody in it is refused that way under the server profile.
-	// An unknown cluster is ErrUnknownCluster, wrapped.
+	// An unknown cluster is ErrUnknownCluster, wrapped. A cluster marked
+	// read-only (KT_READONLY_CLUSTERS) opens nothing: ErrReadOnly, before the
+	// tunnel is counted, reviewed or dug, and only the refusal is recorded.
 	Forward(ctx context.Context, cluster, namespace, service string, port int) (Tunnel, error)
+
+	// Tools adds a tool container next to one container of a pod, or reuses
+	// one already running there, and answers its name for Exec.
+	//
+	// The Runtime Inspector reads processes whose image carries none of the
+	// tools it needs: a JVM with no jcmd, a Go binary with no pprof, a Python
+	// interpreter. A tool container is an ephemeral container from a pinned
+	// image (ToolQuery.Image), sharing the target's process namespace
+	// (`targetContainerName`), so the tools see the target's processes and the
+	// workload is neither restarted nor changed:
+	//
+	//   - **one change, which cannot be undone**: an ephemeral container is
+	//     never removed, only stopped, and stays in the pod's spec until the
+	//     pod is recreated (ToolContainer.Stays). A page asks with Plan first,
+	//     shows the plan, and asks again only behind ConfirmToken;
+	//   - **bounded**: it runs `sleep` for ToolQuery.Life and stops by itself;
+	//     it is reused while it has MinToolReuse left, so one session adds at
+	//     most one; and since it cannot carry resources, it is refused
+	//     (ErrLowHeadroom) when the pod has less memory left than the
+	//     purpose's budget and ToolMargin;
+	//   - **the least it needs**: the target's own user and group (root for
+	//     ToolsPython, whose capability a non-root process loses at exec),
+	//     every capability dropped but the purpose's (ToolBudgets), no privilege
+	//     escalation, the runtime's default seccomp profile, so ToolsProc and
+	//     ToolsJVM pass the restricted Pod Security level on a non-root target;
+	//   - **reviewed for the person** as `patch pods/ephemeralcontainers` and
+	//     `create pods/exec` on the pod, both before anything is changed: a
+	//     container nobody may exec into is a change made for nothing;
+	//     recorded with the image, the target and the container; refused on a
+	//     cluster marked read-only (ErrReadOnly) before anything is asked.
+	//
+	// Refusals are classifiable with errors.Is: ErrDenied, ErrUnreviewable,
+	// ErrReadOnly, ErrPodSecurity, ErrAdmissionDenied, ErrToolsNotSupported,
+	// ErrUserUnknown, ErrLowHeadroom, ErrToolsImage, ErrNoSuchTarget,
+	// ErrToolsNotStarted and ErrUnknownCluster. Anything else is a cluster
+	// that did not answer.
+	Tools(r *http.Request, cluster string, q ToolQuery) (ToolContainer, error)
 
 	// Setting is the value of one of this extension's text settings
 	// (Configurable, Setting.Text) on cluster, as it is kept now: empty where

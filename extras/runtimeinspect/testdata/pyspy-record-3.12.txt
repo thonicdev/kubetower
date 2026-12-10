@@ -1,0 +1,7 @@
+@@record 1
+py-spy> Sampling process 50 times a second for 3 seconds. Press Control-C to exit.
+
+{"$schema":"https://www.speedscope.app/file-format-schema.json","profiles":[{"type":"sampled","name":"Thread 14 \"worker\"","unit":"seconds","startValue":0.0,"endValue":0.4,"samples":[[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0],[4,3,2,1,0]],"weights":[0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02]}],"shared":{"frames":[{"name":"leaf","file":"<string>","line":3,"col":null},{"name":"work","file":"<string>","line":6,"col":null},{"name":"Thread.run","file":"/usr/local/lib/python3.12/threading.py","line":1012,"col":null},{"name":"Thread._bootstrap_inner","file":"/usr/local/lib/python3.12/threading.py","line":1075,"col":null},{"name":"Thread._bootstrap","file":"/usr/local/lib/python3.12/threading.py","line":1032,"col":null}]},"activeProfileIndex":null,"exporter":"py-spy@0.4.4","name":"py-spy profile"}
+py-spy> Wrote speedscope file to '/dev/stdout'. Samples: 20 Errors: 0
+py-spy> Visit https://www.speedscope.app/ to view
+@@rc 0

@@ -61,6 +61,18 @@ function inside(reading: Awaited<ReturnType<typeof measure>>, width: number): vo
 }
 
 for (const width of [1280, 420, 390]) {
+  test(`Settings › Infos opens every release, newest first, at ${String(width)}px (#446)`, async ({ page }) => {
+    await open(page, 'console-whats-new-failed', width);
+    await page.locator('[data-whats-new-open]').click();
+    await page.waitForSelector('[role="dialog"] [data-whats-new="news"]');
+    await expect(page.locator('[data-whats-new-release]')).toHaveCount(2);
+    expect(await page.$$eval('[data-whats-new-release]', (all) => all.map((one) => one.getAttribute('data-whats-new-release')))).toEqual([
+      '0.3.0',
+      '0.2.0',
+    ]);
+    inside(await measure(page), width);
+  });
+
   test(`welcome draws its cards inside the dialog, at ${String(width)}px`, async ({ page }) => {
     await open(page, 'console-whats-new-welcome', width);
     await page.waitForSelector('[role="dialog"] [data-whats-new="welcome"]');

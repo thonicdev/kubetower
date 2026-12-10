@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/updater"
 )
@@ -87,17 +86,18 @@ type SetupInfo struct {
 	// OpenWork counts the terminals and port-forwards a restart would end.
 	OpenWork func() (terminals, forwards int)
 
-	// ToolWindows draws a forward's flow UI in a desktop window (#65), on a
-	// desktop that can draw a native window. Nil elsewhere: the route is then
-	// not registered and `capabilities.toolWindow` is false.
-	ToolWindows api.ToolWindows
+	// NativeWindow is whether the desktop's own native window is drawn, on a
+	// desktop that can draw one. Nil elsewhere: `capabilities.nativeWindow`
+	// is then false.
+	NativeWindow NativeWindow
 }
 
 // UpdateInstaller is internal/updater.Updater, as the Settings page drives it.
 type UpdateInstaller interface {
 	Status() updater.Status
-	Set(on bool, when string) (updater.Status, error)
+	Set(on bool) (updater.Status, error)
 	Download() (updater.Status, error)
+	DownloadAndRestart() (updater.Status, error)
 	Install(ctx context.Context) (updater.Status, error)
 	OpenFolder() (updater.Status, error)
 }
@@ -115,4 +115,11 @@ type UpdateReport struct {
 	Note      string
 	// Checking is whether a request is in flight now.
 	Checking bool
+}
+
+// NativeWindow is the desktop's own native window: Drawn is whether it is
+// drawn now. Its session is told so (`capabilities.nativeWindow`), and the
+// pages hide what only opens in a browser of its own: a CNPG table's ⧉ (#460).
+type NativeWindow interface {
+	Drawn() bool
 }

@@ -31,7 +31,6 @@ func revealStatus(t *testing.T, query url.Values) (int, int) {
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: revealCounting{asked: &asked},
 		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
 	}).Mount(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/c/prod/env?"+query.Encode(), nil))

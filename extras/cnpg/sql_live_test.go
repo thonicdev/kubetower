@@ -167,3 +167,48 @@ func TestLivePagesFollow(t *testing.T) {
 		}
 	}
 }
+
+// The rows route's own statements, against Postgres: the owner check, what
+// another role holds, and a narrowed read.
+func TestLiveTheRowsStatementsRun(t *testing.T) {
+	addr := os.Getenv("KT_TEST_POSTGRES")
+	if addr == "" {
+		t.Skip("KT_TEST_POSTGRES names no Postgres")
+	}
+	ctx := context.Background()
+	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
+	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
+	q, err := dialPostgres(ctx, addr, cred, insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	for _, statement := range []string{sqlTrust, sqlForeign, sqlUnreadable} {
+		if err := q.query(ctx, statement, nil, func([]column, [][]byte) error { return nil }); err != nil {
+			t.Errorf("%s: %v", statement, err)
+		}
+	}
+	// Every read of the request in one snapshot, read-only, names resolved
+	// in pg_catalog.
+	var settings []string
+	if err := q.query(ctx, `SELECT pg_catalog.current_setting('transaction_isolation'), pg_catalog.current_setting('transaction_read_only'), pg_catalog.current_setting('search_path')`, nil,
+		func(_ []column, row [][]byte) error {
+			for _, v := range row {
+				settings = append(settings, string(v))
+			}
+			return nil
+		}); err != nil || strings.Join(settings, "|") != "repeatable read|on|pg_catalog, pg_temp" {
+		t.Errorf("the transaction: %q, %v", settings, err)
+	}
+	from := quoteIdent("pg_catalog") + "." + quoteIdent("pg_class")
+	n, err := narrowing(from, map[string]string{"relname": "name", "relpages": "integer"},
+		[]filterAsk{{Column: "relname", Op: "starts", Value: "pg_"}, {Column: "relpages", Op: "ge", Value: "0"}}, sortAsk{Column: "relname", Desc: true}, nil, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statement, args := narrowedStatement([]string{`left(("relname")::text, 513)`}, from, n, pageCursor{Start: 5})
+	got := 0
+	if err := q.query(ctx, statement, args, func(_ []column, row [][]byte) error { got++; return nil }); err != nil || got == 0 {
+		t.Errorf("a narrowed read: %d rows, %v\n%s %v", got, err, statement, args)
+	}
+}

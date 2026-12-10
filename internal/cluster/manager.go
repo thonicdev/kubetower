@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -79,6 +80,13 @@ type Manager struct {
 	// announced is which corrections to a context's connection have been
 	// logged, once per context and subject rather than per client.
 	announced map[string]bool
+	// disconnected is the contexts the operator disconnected, each with the
+	// channel Gone handed out and Disconnect closed; gone is the open channel
+	// of each connected context something has asked for; forgetters is what
+	// else holds something per context (connection.go).
+	disconnected map[string]chan struct{}
+	gone         map[string]chan struct{}
+	forgetters   []func(context string)
 }
 
 // clientKey is what a cached client is filed under: the context, and whether it
@@ -396,6 +404,12 @@ func (m *Manager) firstMention(subject, context string) bool {
 func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	key := clientKey{context: context, streaming: streaming}
 
+	// Before the cache: a disconnected context hands out no client, held or
+	// new, so nothing starts a credential plugin for it either.
+	if m.Disconnected(context) {
+		return nil, &DisconnectedError{Context: context}
+	}
+
 	m.mu.RLock()
 	existing, ok := m.clients[key]
 	m.mu.RUnlock()
@@ -515,6 +529,9 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	access.Guard(cfg, context, func(format string, args ...any) {
 		log.Printf("[kubetower] "+format, args...)
 	})
+	// Outermost, after the guard: a client held from before a disconnect sends
+	// nothing while it lasts (connection.go).
+	m.disconnectGate(cfg, context)
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("building a client for %q: %w", context, err)
@@ -545,7 +562,7 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		m.mu.Unlock()
 		return raced, nil
 	}
-	if !sameContext(snapshot, m.raw, context) {
+	if _, off := m.disconnected[context]; off || !sameContext(snapshot, m.raw, context) {
 		// The kubeconfig changed this context while it was being built: this
 		// request has its client, and the next one builds from the new entry.
 		m.mu.Unlock()
@@ -607,4 +624,43 @@ func (m *Manager) mintInProcess(cfg *rest.Config, context string) (*ekstoken.Pro
 		return nil, spec, false
 	}
 	return minter, spec, true
+}
+
+// Kubeconfig is the kubeconfig files the manager reads, in precedence order,
+// and re-reads when they change. Empty for the in-cluster source.
+func (m *Manager) Kubeconfig() Kubeconfig {
+	return slices.Clone(m.kubeconfig)
+}
+
+// errSurveyMismatch is each file's problem when the files the manager holds
+// do not line up with the paths it reads.
+const errSurveyMismatch = "not surveyed: the files held and the files read differ"
+
+// Survey is the survey of the kubeconfig the manager holds, file by file, with
+// each file that does not read now marked with its Problem.
+//
+// The contexts are those of the files as last applied, not as they are on
+// disk: a file that stops parsing keeps the contexts the manager kept
+// (ReloadIfChanged), its Problem set beside them, and a file emptied by a save
+// keeps them until the manager applies it. Empty for the in-cluster source.
+func (m *Manager) Survey() KubeconfigSurvey {
+	m.mu.RLock()
+	held := m.files
+	m.mu.RUnlock()
+	if len(held) != len(m.kubeconfig) {
+		// Never an empty kubeconfig: each file is one the list draws as not
+		// read, so a mismatch reads as the failure it is.
+		files := make([]KubeconfigFile, len(m.kubeconfig))
+		for i, path := range m.kubeconfig {
+			files[i] = KubeconfigFile{Path: path, Problem: errSurveyMismatch}
+		}
+		return KubeconfigSurvey{Files: files}
+	}
+	survey := m.kubeconfig.heldSurvey(held)
+	for i, path := range m.kubeconfig {
+		if problem := problemNow(path); problem != "" {
+			survey.Files[i].Problem = problem
+		}
+	}
+	return survey
 }

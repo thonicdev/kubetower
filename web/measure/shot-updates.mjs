@@ -1,4 +1,4 @@
-// Pictures of Settings › Infos' update (#48, #122), drawn by the harness's
+// Pictures of Settings › Infos' update (#48, #122, #290), drawn by the harness's
 // `console-update-*` scenes (`main.tsx`, data in `update.fixture.ts`), at 1280
 // and 390 px, in the dark theme.
 //
@@ -20,7 +20,7 @@ if (out === undefined) {
   console.error('usage: node measure/shot-updates.mjs <out-dir> [scene ...]');
   process.exit(2);
 }
-const scenes = asked.length > 0 ? asked : ['console-update-ready', 'console-update-auto-quit', 'console-update-auto-open', 'console-update-auto-password'];
+const scenes = asked.length > 0 ? asked : ['console-update-idle', 'console-update-auto-ready', 'console-update-auto-failed', 'console-update-auto-password'];
 const VIEWPORTS = [
   { name: '1280', width: 1280, height: 800 },
   { name: '390', width: 390, height: 844 },

@@ -34,6 +34,7 @@ export type Capabilities = Schemas['Capabilities'];
 
 // Clusters, navigation, extensions.
 export type Cluster = Schemas['Cluster'];
+export type KubeconfigContext = Schemas['KubeconfigContext'];
 export type ClusterColour = Schemas['ClusterColour'];
 export type Ref = Schemas['Ref'];
 export type NavGroup = Schemas['NavGroup'];
@@ -78,6 +79,13 @@ export type RailBarWrite = Schemas['RailBarWrite'];
  */
 export type ListPage = Schemas['ListPage'];
 export type Column = Schemas['Column'];
+export type ColumnField = Schemas['ColumnField'];
+export type ColumnImport = Schemas['ColumnImport'];
+export type ColumnChange = Schemas['ColumnChange'];
+export type KindColumns = Schemas['KindColumns'];
+export type FieldTree = Schemas['FieldTree'];
+export type FieldNode = Schemas['FieldNode'];
+export type PrinterColumn = Schemas['PrinterColumn'];
 export type Row = Schemas['Row'];
 export type Cell = Schemas['Cell'];
 export type Reading = Schemas['Reading'];
@@ -252,5 +260,3 @@ export type LogPage = Schemas['LogPage'];
  *  would be a second answer to the same question. */
 export type Forward = Schemas['Forward'];
 export type ForwardRequest = Schemas['ForwardRequest'];
-/** A forward's flow UI in a window of the desktop's own (#65). */
-export type ForwardWindowRequest = Schemas['ForwardWindowRequest'];

@@ -126,6 +126,24 @@ describe('one instance', () => {
     expect(header).toContain('Valkey 8.0.1');
     expect(header).toContain('reachable');
     expect(document.querySelector('h1')?.getAttribute('title')).toContain('the port is named tcp-redis');
+    // Neither clients nor replicas when the server did not say them.
+    expect(document.querySelector('[data-fact="clients"]')).toBeNull();
+    expect(document.querySelector('[data-fact="replicas"]')).toBeNull();
+  });
+
+  it("puts the server's connected clients and a primary's replicas on the strip", async () => {
+    stub({
+      [ROUTE]: {
+        body: answer({
+          server: { engine: 'Redis', version: '7.4.2', mode: 'standalone', databases: 16, role: 'primary', replicas: 2 },
+          overview: { keys: 42, usedMemory: '1.0 MiB', clients: 37, keyspace: [{ index: 0, keys: 42, expires: 3 }] },
+        }),
+      },
+    });
+    mount('x/redis/cache/redis-master/6379');
+    expect(await screen.findByText('session:1')).toBeTruthy();
+    expect(document.querySelector('[data-fact="clients"]')?.textContent).toBe('clients37');
+    expect(document.querySelector('[data-fact="replicas"]')?.textContent).toBe('replicas2');
   });
 
   it('says a scan that is not done is a sample, and an empty round is not an empty database', async () => {

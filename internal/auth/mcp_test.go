@@ -1,0 +1,161 @@
+package auth
+
+// `kubetower mcp` is handed its session through the same handoff as a second
+// launch, with a kind of its own, and only while its Settings switch is on.
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// mcpInstance is a live instance whose MCP switch is on.
+func mcpInstance(t *testing.T) (string, *Auth, *atomic.Bool) {
+	t.Helper()
+	srv, a := liveInstance(t, testLauncher)
+	on := &atomic.Bool{}
+	on.Store(true)
+	a.AllowMCP(on.Load)
+	return addrOf(srv), a, on
+}
+
+func TestKubetowerMCPIsHandedASessionMarkedAsItsOwn(t *testing.T) {
+	addr, a, _ := mcpInstance(t)
+	code, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second)
+	if err != nil {
+		t.Fatalf("the MCP handoff failed: %v", err)
+	}
+	rec := arrive(t, a, code, loopback)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" {
+		t.Fatalf("the MCP code answered %d to %q; want 302 to /", rec.Code, rec.Header().Get("Location"))
+	}
+	cookie := sessionCookieOf(a, rec)
+	if cookie == nil {
+		t.Fatal("the MCP code opened no session")
+	}
+	if cookie.MaxAge != 0 {
+		t.Errorf("the MCP session cookie carries a lifetime (%d); it is a session cookie", cookie.MaxAge)
+	}
+	who, ok := whoBehind(t, a, cookie)
+	if !ok || !who.MCP || who.Window {
+		t.Fatalf("the guard reads %+v (%v); want an MCP session that is not a window's", who, ok)
+	}
+}
+
+func TestAWindowsSessionIsNotAnMCPSession(t *testing.T) {
+	addr, a, _ := mcpInstance(t)
+	code, err := RequestHandoff(context.Background(), testLauncher, addr, true, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	who, ok := whoBehind(t, a, sessionCookieOf(a, arrive(t, a, code, loopback)))
+	if !ok || who.MCP || !who.Window {
+		t.Fatalf("a native window's session reads %+v", who)
+	}
+}
+
+func TestNoMCPSessionIsHandedWhileTheSwitchIsOff(t *testing.T) {
+	addr, a, on := mcpInstance(t)
+	on.Store(false)
+	if _, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second); !errors.Is(err, ErrMCPOff) {
+		t.Fatalf("the handoff answered %v; want ErrMCPOff", err)
+	}
+	if _, err := a.IssueMCPCode(); !errors.Is(err, ErrMCPOff) {
+		t.Fatalf("IssueMCPCode answered %v; want ErrMCPOff", err)
+	}
+	// A window is still handed one: the switch is the MCP server's alone.
+	if _, err := RequestHandoff(context.Background(), testLauncher, addr, false, 5*time.Second); err != nil {
+		t.Fatalf("a browser window's handoff failed with the MCP switch off: %v", err)
+	}
+}
+
+func TestAnMCPCodeSpentAfterTheSwitchWentOffOpensNothing(t *testing.T) {
+	addr, a, on := mcpInstance(t)
+	code, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on.Store(false)
+	rec := arrive(t, a, code, loopback)
+	if rec.Header().Get("Location") != LoginPath || sessionCookieOf(a, rec) != nil {
+		t.Fatalf("a code spent with the switch off answered %d to %q with a cookie %v",
+			rec.Code, rec.Header().Get("Location"), sessionCookieOf(a, rec) != nil)
+	}
+}
+
+func TestAnInstanceWithNoSwitchNeverMintsAnMCPCode(t *testing.T) {
+	_, a := liveInstance(t, testLauncher)
+	if _, err := a.IssueMCPCode(); !errors.Is(err, ErrMCPOff) {
+		t.Fatalf("an instance never told of a switch minted an MCP code (%v)", err)
+	}
+}
+
+func TestAProveAskingForTwoKindsIsRefused(t *testing.T) {
+	a := handingOff(t)
+	a.AllowMCP(func() bool { return true })
+	server := challenge(t, a, clientNonce)
+	header := "v2.prove." + clientNonce + "." + server + "." +
+		handoffMAC(testLauncher, "client", testAddr, clientNonce, server, kindMCP)
+	if rec := step(t, a, http.MethodPost, header, loopback, "?native=1&kind=mcp"); rec.Code != http.StatusForbidden {
+		t.Fatalf("a prove naming a native window and the MCP server answered %d; want 403", rec.Code)
+	}
+}
+
+func TestAnMCPProveIsBoundToItsKind(t *testing.T) {
+	a := handingOff(t)
+	a.AllowMCP(func() bool { return true })
+	// A browser window's MAC, sent as an MCP prove: refused.
+	server := challenge(t, a, clientNonce)
+	if rec := step(t, a, http.MethodPost, prove(testLauncher, testAddr, clientNonce, server, false), loopback,
+		"?kind=mcp"); rec.Code != http.StatusForbidden {
+		t.Fatalf("a window's MAC under kind=mcp answered %d; want 403", rec.Code)
+	}
+}
+
+// Turning the switch off revokes every MCP session handed out before: on again,
+// the old cookie is no session, a window's session is untouched, and a fresh
+// handoff opens a new one.
+func TestTurningTheSwitchOffRevokesEveryMCPSessionForGood(t *testing.T) {
+	addr, a, on := mcpInstance(t)
+	var off atomic.Value
+	off.Store(time.Time{})
+	a.RevokeMCPSessions(func() time.Time { return off.Load().(time.Time) })
+	handed := func() *http.Cookie {
+		t.Helper()
+		code, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sessionCookieOf(a, arrive(t, a, code, loopback))
+	}
+	old := handed()
+	code, err := RequestHandoff(context.Background(), testLauncher, addr, true, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := sessionCookieOf(a, arrive(t, a, code, loopback))
+	if _, ok := whoBehind(t, a, old); !ok {
+		t.Fatal("an MCP session was refused before the switch was ever turned off")
+	}
+
+	// Off, then on again.
+	on.Store(false)
+	at := time.Now()
+	off.Store(at)
+	on.Store(true)
+
+	if who, ok := whoBehind(t, a, old); ok {
+		t.Fatalf("an MCP cookie from before the switch went off still reads %+v once it is on again", who)
+	}
+	if who, ok := whoBehind(t, a, window); !ok || !who.Window {
+		t.Fatalf("a window's session reads %+v (%v) after the MCP switch went off and on", who, ok)
+	}
+	// A token's stamps are whole seconds: the next second's handoff is a new session.
+	time.Sleep(time.Until(at.Truncate(time.Second).Add(time.Second)))
+	if who, ok := whoBehind(t, a, handed()); !ok || !who.MCP {
+		t.Fatalf("a fresh MCP session after the switch went on again reads %+v (%v)", who, ok)
+	}
+}

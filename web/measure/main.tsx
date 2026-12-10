@@ -30,21 +30,25 @@ import { Rail } from '../ui/src/shell/Rail';
 import type { Extension } from '../ui/src/extension';
 import { extras } from '../app/extras';
 import { events as eventsExtra } from '../app/extras/events';
+import { dns } from '../app/extras/dns';
 import { pending } from '../app/extras/pending';
 import { security } from '../app/extras/security';
+import { argocd } from '../app/extras/argocd';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
-import { ACTIVITY_EXTRA, activityAnswers, activityPath } from './events.fixture';
+import { ACTIVITY_EXTRA, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
 import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
+import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
+  drawerFailedAnswers,
   debugAnswers,
   CLUSTER_ROLES_PATH,
   DEPLOYMENTS_PATH,
@@ -59,15 +63,17 @@ import {
   POD_IMAGE_PAGE,
   podImageAnswers,
   podsAnswers,
+  podsWithCoreDNSAnswers,
   podsLongStatusAnswers,
   podsManyAnswers,
   podsTallAnswers,
 } from './pods.fixture';
+import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
 import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
-import { SETTINGS_EXTRA_ITEMS } from './settings.fixture';
+import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
@@ -1269,6 +1275,53 @@ function withDiscovery(answers: Readonly<Record<string, unknown>>, discovery: { 
   return { ...answers, [path]: { ...nav, data: { ...nav.data, discovery } }, [`${path}/occupancy`]: occupancy };
 }
 
+/** Settings › General on the desktop, its answers: the kubeconfig's
+ *  contexts, one hidden and disconnected, one shadowed by an earlier file. */
+const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  ...updateSettings(UPDATE_STEPS.idle),
+  '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop' },
+  '/api/clusters': {
+    state: 'ok',
+    items: [
+      { name: OVERVIEW_CLUSTER, label: 'Prod EU West', initials: 'PE', colour: 'violet', state: 'ok', order: 0 },
+      { name: 'staging', label: 'Staging', initials: 'ST', colour: 'green-pale', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'dial tcp 10.0.4.12:6443: i/o timeout' }, order: 1 },
+      { name: 'docker-desktop', label: 'Docker Desktop', initials: 'DD', colour: 'teal', state: 'unreachable', reason: { code: 'cluster_disconnected', message: 'disconnected from the rail' }, hidden: true, order: 2 },
+    ],
+  },
+  '/api/kubeconfig/contexts': {
+    state: 'ok',
+    items: [
+      { name: OVERVIEW_CLUSTER, file: '/home/user/.kube/config', cluster: OVERVIEW_CLUSTER, user: 'admin', server: 'api.prod-eu-west.example:6443', current: true },
+      { name: 'staging', file: '/home/user/.kube/config', cluster: 'staging', user: 'admin', server: 'api.staging.example:6443' },
+      { name: 'docker-desktop', file: '/home/user/.kube/docker.yaml', cluster: 'docker-desktop', user: 'docker-desktop', server: 'kubernetes.docker.internal:6443' },
+      { name: 'staging', file: '/home/user/.kube/old.yaml', cluster: 'staging', user: 'ops', server: '10.0.4.12:6443', shadowed: true },
+      { name: '', file: '/home/user/.kube/broken.yaml', unreadable: true },
+    ],
+  },
+};
+
+/** Settings › General with `n` kubeconfigs, one context each: the first in force. */
+function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
+  const names = ['prod-eu-west', 'staging', 'docker-desktop', 'dev-paris', 'qa-lyon', 'prod-us-east', 'sandbox', 'perf-lab', 'edge-nantes', 'ci-runners', 'data-platform', 'legacy-ovh'];
+  const items = names.slice(0, n).map((name, i) => ({
+    name,
+    file: i === 0 ? '/home/user/.kube/config' : `/home/user/.kube/${name}.yaml`,
+    cluster: name,
+    user: 'admin',
+    server: `api.${name}.example:6443`,
+    ...(i === 0 ? { current: true } : {}),
+  }));
+  return {
+    ...KUBECONFIG_ANSWERS,
+    '/api/clusters': {
+      state: 'ok',
+      items: items.map((c, i) => ({ name: c.name, label: c.name, initials: c.name.slice(0, 2).toUpperCase(), colour: 'violet', state: 'ok', order: i })),
+    },
+    '/api/kubeconfig/contexts': { state: 'ok', items },
+  };
+}
+
 /** A console scene may carry extras (`extensions`) and what their routes
  *  under `/x/` answer (`extra`, by path and query). */
 const CONSOLES: Readonly<
@@ -1317,6 +1370,22 @@ const CONSOLES: Readonly<
       { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
+  // Settings › General on the desktop: the kubeconfig's contexts, one hidden
+  // and disconnected, one shadowed by an earlier file.
+  'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  // The list with three kubeconfigs, and with twelve: capped at about five
+  // rows, scrolling, with a search field past five entries (#450).
+  'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },
+  'settings-kubeconfig-12': { at: '/settings/general', answers: kubeconfigAnswers(12) },
+  // The same page with the MCP server's switch, off and on (#422).
+  'settings-mcp-off': {
+    at: '/settings/general',
+    answers: { ...KUBECONFIG_ANSWERS, '/api/settings/mcp': { available: true, enabled: false } },
+  },
+  'settings-mcp-on': {
+    at: '/settings/general',
+    answers: { ...KUBECONFIG_ANSWERS, '/api/settings/mcp': { available: true, enabled: true } },
+  },
   // Welcome and What's new (#80): a first visit, an upgrade across two
   // releases with highlights, and a release with nothing notable.
   ...Object.fromEntries(
@@ -1432,6 +1501,8 @@ const CONSOLES: Readonly<
   'console-debug-shell': { at: debugPath(), answers: debugAnswers(false, true) },
   'console-drawer-services': { at: drawerPath('services'), answers: drawerAnswers() },
   'console-drawer-secrets': { at: drawerPath('secrets'), answers: drawerAnswers() },
+  // The pod's drawer failing to render: one line and its × (#223).
+  'console-drawer-failed': { at: drawerPath('pods'), answers: drawerFailedAnswers() },
   // Two more lists with short headings over short values, for the headings'
   // width at 900px.
   'console-deployments': { at: DEPLOYMENTS_PATH, answers: listsAnswers() },
@@ -1442,6 +1513,37 @@ const CONSOLES: Readonly<
     answers: withExtraOn(podsAnswers(false), 'security', 'Security Center'),
     extensions: [security],
     extra: { [`/x/${OVERVIEW_CLUSTER}/security/cells?kind=pods`]: securityPodCells(OVERVIEW_CLUSTER) },
+  },
+  // The Pods list with Delivery Center's column on: each pod answered by the
+  // Deployment or StatefulSet at the top of its chain.
+  'console-pods-argocd': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: {
+      ...withExtraOn(podsAnswers(false), 'argocd', 'Delivery Center'),
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: {
+        state: 'ok',
+        items: SETTINGS_EXTRA_ITEMS.filter((item) => item.key === 'argocd').map((item) => ({
+          ...item,
+          settings: item.settings.map((one) => (one.key === 'list-column' ? { ...one, value: true } : one)),
+        })),
+      },
+    },
+    extensions: [argocd],
+    extra: { [`/x/${OVERVIEW_CLUSTER}/argocd/column?kind=pods`]: ARGOCD_POD_CELLS },
+  },
+  // The Pods list with DNS on: its QPS and SERVFAIL % columns, on CoreDNS's pods only.
+  'console-pods-dns': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    extensions: [dns],
+    extra: DNS_ANSWERS(OVERVIEW_CLUSTER),
+  },
+  // The same list where the cluster has no Prometheus: each CoreDNS pod says so.
+  'console-pods-dns-no-prometheus': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    extensions: [dns],
+    extra: DNS_NO_PROMETHEUS_ANSWERS(OVERVIEW_CLUSTER),
   },
   // The Activity tab of a crash-looping pod, with Event Intelligence off and on.
   'console-activity-off': {
@@ -1463,6 +1565,31 @@ const CONSOLES: Readonly<
     extensions: [storage],
     extra: { [`/x/${OVERVIEW_CLUSTER}/storage/`]: STORAGE_OVERVIEW },
   },
+  // The Pods and Deployments lists with Event Intelligence on: its Events
+  // column, once ticked; unticked, the lists as they were.
+  'console-pods-events': {
+    at: PODS_PATH,
+    answers: withExtraOn(podsAnswers(false), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
+  'console-deployments-events': {
+    at: DEPLOYMENTS_PATH,
+    answers: withExtraOn(listsAnswers(), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
+  // Custom columns (#232): the Deployments list and its Columns menu and field
+  // picker, a CRD's printer columns, and Event Intelligence's Events column in
+  // the menu's Extra group, placed after Ready.
+  'columns-deployments': { at: DEPLOYMENTS_PATH, answers: columnsAnswers() },
+  'columns-certificates': { at: CERTIFICATES_PATH, answers: columnsAnswers() },
+  'columns-deployments-extra': {
+    at: DEPLOYMENTS_PATH,
+    answers: withExtraOn(columnsAnswers(), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: EVENTS_COLUMN_ANSWERS(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
@@ -1474,6 +1601,27 @@ const CONSOLES: Readonly<
 const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
+if (scene.startsWith('columns-')) {
+  // The list reads and the field trees answer from their parameters, as the
+  // server projects `?field=` and arranges `?extra=` (#232).
+  const fixed = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
+    const body = columnsAnswer(url);
+    if (body === undefined) return fixed(input, init);
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  };
+}
+if (scene === 'columns-deployments-extra' && localStorage.getItem('kubetower.extracolumns') === null) {
+  // Ticked in Settings › Extra, and dragged after Ready, in this browser.
+  localStorage.setItem('kubetower.extracolumns', JSON.stringify({ 'events/warnings': true }));
+  localStorage.setItem(
+    'kubetower.columns',
+    JSON.stringify({
+      kinds: { deployments: { order: ['name-0', 'namespace-1', 'ready-2', 'x.events.warnings', 'up-to-date-3', 'available-4', 'image-5', 'age-6'] } },
+    }),
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* The Redis viewer's key panel - a hash with a very long field name          */
@@ -1621,6 +1769,8 @@ function ExtraScene({ extensionKey, at, tab, shortcut }: { extensionKey: string 
   const [router] = useState(() =>
     createMemoryRouter(
       [
+        // An extension's windows, alone (`at` starting with `/w/`).
+        { path: 'w/c/:cluster', children: extension.windows ?? [] },
         {
           path: 'c/:cluster',
           children:
@@ -1668,7 +1818,9 @@ function ExtraScene({ extensionKey, at, tab, shortcut }: { extensionKey: string 
         // A scene may open the page on a question of its own (`at`).
         initialEntries: [
           Tab === undefined && shortcut === undefined
-            ? `/c/${EXTRA_CLUSTER}/${at ?? extension.nav.path}`
+            ? at?.startsWith('/w/') === true
+              ? at
+              : `/c/${EXTRA_CLUSTER}/${at ?? extension.nav.path}`
             : `/c/${EXTRA_CLUSTER}/`,
         ],
       },

@@ -20,6 +20,12 @@ const CHANGES: Change[] = [
   { id: 'node-added//node-4/0', kind: 'node-added', objectKind: 'Node', name: 'node-4', time: at(41), referenced: true },
   { id: 'rollback/shop/web/3', kind: 'rollback', objectKind: 'Deployment', namespace: 'shop', name: 'web', time: at(50), revision: 3, referenced: true },
   { id: 'node-notready//node-2/0', kind: 'node-notready', objectKind: 'Node', name: 'node-2', time: at(8), referenced: true },
+  { id: 'rollout/shop/StatefulSet/cart-db/4', kind: 'rollout', objectKind: 'StatefulSet', namespace: 'shop', name: 'cart-db', time: at(36), revision: 4, imagesBefore: ['postgres:16.3'], imagesAfter: ['postgres:16.4'], referenced: true },
+  { id: 'rollout/monitoring/DaemonSet/node-exporter/12', kind: 'rollout', objectKind: 'DaemonSet', namespace: 'monitoring', name: 'node-exporter', time: at(46), revision: 12, imagesBefore: ['prom/node-exporter:1.8.1'], imagesAfter: ['prom/node-exporter:1.8.2'], referenced: true },
+  { id: 'edit/payments/NetworkPolicy/payments-egress/0', kind: 'edit', objectKind: 'NetworkPolicy', namespace: 'payments', name: 'payments-egress', time: at(26), manager: 'kubectl-edit', targets: ['Deployment/payments-worker'], targetCount: 1, referenced: true },
+  { id: 'edit/shop/HorizontalPodAutoscaler/checkout-api/0', kind: 'edit', objectKind: 'HorizontalPodAutoscaler', namespace: 'shop', name: 'checkout-api', time: at(18), manager: 'argocd-controller', targets: ['Deployment/checkout-api'], targetCount: 1, referenced: true },
+  { id: 'edit/shop/Ingress/storefront/0', kind: 'edit', objectKind: 'Ingress', namespace: 'shop', name: 'storefront', time: at(54), manager: 'argocd-controller', targets: ['Deployment/web', 'Deployment/checkout-api'], targetCount: 2, referenced: true },
+  { id: 'edit/shop/Service/legacy-gateway/0', kind: 'edit', objectKind: 'Service', namespace: 'shop', name: 'legacy-gateway', time: at(5), manager: 'helm', targetsPartial: true, referenced: true },
 ];
 
 function groups(kind: string, namespace: string, prefix: string, n: number, per: number, firstAgo: number, lastAgo: number, message: string, over: Partial<ObjectGroup> = {}): ObjectGroup[] {
@@ -61,6 +67,8 @@ const CAUSES: Cause[] = [
   cause('Unhealthy', 'Warning', 'Readiness probe failed: HTTP probe failed with statuscode: *', groups('Pod', 'shop', 'checkout-api', 6, 12, 14, 2, 'Readiness probe failed: HTTP probe failed with statuscode: 503', { workloadKind: 'Deployment', workloadName: 'checkout-api', since: 'config/shop/checkout-config/0' }).map((g, i) => ({ ...g, name: `checkout-api-6f9c-r${String(i)}w` })), { since: 'config/shop/checkout-config/0' }),
   cause('NodeNotReady', 'Warning', 'Node node-2 status is now: NodeNotReady', [{ kind: 'Node', namespace: '', name: 'node-2', count: 1, firstSeen: at(8), lastSeen: at(8), message: 'Node node-2 status is now: NodeNotReady', since: 'node-notready//node-2/0' }], { since: 'node-notready//node-2/0' }),
   cause('FailedMount', 'Warning', 'MountVolume.SetUp failed for volume "config" : configmap "*" not found', groups('Pod', 'shop', 'web', 2, 4, 52, 49, 'MountVolume.SetUp failed for volume "config" : configmap "web-config" not found', { workloadKind: 'Deployment', workloadName: 'web', since: 'rollback/shop/web/3' }), { since: 'rollback/shop/web/3' }),
+  cause('Unhealthy', 'Warning', 'Startup probe failed: dial tcp *:5432: connect: connection refused', groups('Pod', 'shop', 'cart-db', 2, 7, 34, 29, 'Startup probe failed: dial tcp 10.42.1.17:5432: connect: connection refused', { workloadKind: 'StatefulSet', workloadName: 'cart-db', node: 'node-1', since: 'rollout/shop/StatefulSet/cart-db/4' }).map((g, i) => ({ ...g, name: `cart-db-${String(i)}` })), { since: 'rollout/shop/StatefulSet/cart-db/4' }),
+  cause('Unhealthy', 'Warning', 'Liveness probe failed: Get "http://*:8080/healthz": dial tcp *:8080: i/o timeout', groups('Pod', 'payments', 'payments-worker', 4, 6, 24, 9, 'Liveness probe failed: Get "http://10.42.2.31:8080/healthz": dial tcp 10.42.2.31:8080: i/o timeout', { workloadKind: 'Deployment', workloadName: 'payments-worker', since: 'edit/payments/NetworkPolicy/payments-egress/0' }).map((g, i) => ({ ...g, name: `payments-worker-5b7d-l${String(i)}v` })), { since: 'edit/payments/NetworkPolicy/payments-egress/0' }),
   cause('Pulled', 'Normal', 'Successfully pulled image "shop/checkout-api:*" in *', groups('Pod', 'shop', 'checkout-api', 8, 1, 14, 12, 'Successfully pulled image "shop/checkout-api:2.14.0" in 1.2s', { workloadKind: 'Deployment', workloadName: 'checkout-api' })),
   cause('Scheduled', 'Normal', 'Successfully assigned */* to *', groups('Pod', 'payments', 'payments-worker', 3, 1, 28, 27, 'Successfully assigned payments/payments-worker to node-4', { workloadKind: 'Deployment', workloadName: 'payments-worker' })),
 ];
@@ -88,7 +96,7 @@ export const EVENTS_PAGE: Answer = {
     ...CAUSES[0]!.groups.map((g) => ({ namespace: g.namespace, name: g.name, crashLoop: true, oomKilled: false, workloadKind: 'Deployment', workloadName: 'checkout-api' })),
     ...CAUSES[2]!.groups.map((g) => ({ namespace: g.namespace, name: g.name, crashLoop: false, oomKilled: true, workloadKind: 'Deployment', workloadName: 'checkout-api' })),
   ],
-  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
   truncated: false,
   complete: true,
 };
@@ -137,7 +145,7 @@ export const EVENTS_CHECKOUT_LINE: Line = {
   lastChange: CHANGES[0]!,
   lastChangeAgeSeconds: 14 * 60,
   generatedAt: EVENTS_PAGE.generatedAt,
-  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
   complete: true,
 };
 
@@ -277,4 +285,64 @@ export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, un
   [`${base(cluster)}?window=1h`]: EVENTS_LONG_PAGE,
   [`${base(cluster)}?window=15m`]: EVENTS_LONG_PAGE,
   [`${base(cluster)}?window=3h`]: EVENTS_LONG_PAGE,
+});
+
+/* -------------------------------------------------------------------------- */
+/* The Events column on the Pods and Deployments lists (pods.fixture's rows)  */
+/* -------------------------------------------------------------------------- */
+
+const LEDGER_ROLLOUT: Change = {
+  id: 'rollout/payments/ledger-api/14',
+  kind: 'rollout',
+  objectKind: 'Deployment',
+  namespace: 'payments',
+  name: 'ledger-api',
+  time: at(18),
+  revision: 14,
+  imagesBefore: ['ghcr.io/example/ledger-api:1.14.1'],
+  imagesAfter: ['ghcr.io/example/ledger-api:1.14.2'],
+  referenced: false,
+};
+
+const STOREFRONT_CONFIG: Change = {
+  id: 'config/shop-prod/storefront-config/1',
+  kind: 'config',
+  objectKind: 'ConfigMap',
+  namespace: 'shop-prod',
+  name: 'storefront-config',
+  time: at(6),
+  manager: 'kubectl-edit',
+  referenced: true,
+};
+
+const entry = (warnings: number, change: Change | null) => ({
+  state: 'read' as 'read' | 'unreadable' | 'partial',
+  warnings,
+  lastChange: change,
+  lastChangeAgeSeconds: change === null ? null : Math.round((NOW - Date.parse(change.time)) / 1000),
+});
+
+const column = (kind: string, objects: Record<string, ReturnType<typeof entry>>) => ({
+  kind,
+  generatedAt: new Date(NOW).toISOString(),
+  objects,
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
+  truncated: false,
+  complete: true,
+});
+
+/** `GET /column?kind=` for the Pods and Deployments lists of `pods.fixture.ts`. */
+export const EVENTS_COLUMN_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}column?kind=pods`]: column('pods', {
+    'observability/prometheus-0': entry(0, null),
+    'payments/ledger-api-7d9f8b6c4-x2k9p': entry(12, LEDGER_ROLLOUT),
+    'payments/ledger-api-7d9f8b6c4-qw4tz': entry(3, LEDGER_ROLLOUT),
+    // A namespace whose Events the person may not list: "?", never a 0.
+    'argocd/argocd-application-controller-0': { ...entry(0, null), state: 'unreadable' },
+    'shop-prod/storefront-web-6f8d7c9b5-lm2xr': entry(1, STOREFRONT_CONFIG),
+  }),
+  [`${base(cluster)}column?kind=deployments`]: column('deployments', {
+    'payments/ledger-api': entry(17, LEDGER_ROLLOUT),
+    'shop-prod/storefront-web': entry(1, STOREFRONT_CONFIG),
+  }),
 });

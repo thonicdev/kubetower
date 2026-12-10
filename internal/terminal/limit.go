@@ -205,16 +205,27 @@ func (t *Terminal) Close() {
 		t.live.Wait()
 		close(done)
 	}()
+	wait := closeWait
+	if t.closeWaitFor > 0 {
+		wait = t.closeWaitFor
+	}
 	select {
 	case <-done:
-	case <-time.After(closeWait):
+	case <-time.After(wait):
+		// A debug container's stop may take up to its own deadline, and one cut
+		// short leaves the container running: wait for the debug sessions, and
+		// only those, a stop that starts late included. A stuck terminal beside
+		// them does not hold this wait.
+		if t.debugging.idleWithin(done, debugStopTimeout) {
+			return
+		}
 		t.openMu.Lock()
 		left := 0
 		for _, held := range t.open {
 			left += len(held)
 		}
 		t.openMu.Unlock()
-		t.logf("terminal: %d of %d session(s) had not finished cleaning up %s after shutdown", left, len(streams), closeWait)
+		t.logf("terminal: %d of %d session(s) had not finished cleaning up %s after shutdown", left, len(streams), wait)
 	}
 }
 
@@ -271,4 +282,57 @@ func (l *sessionLimit) live() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.n
+}
+
+// inFlight counts what Close must wait for past closeWait, and says when the
+// count reaches zero. The zero value is ready.
+type inFlight struct {
+	mu   sync.Mutex
+	n    int
+	idle chan struct{} // closed while n is zero; nil until the first begin
+}
+
+func (f *inFlight) begin() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.n == 0 {
+		f.idle = make(chan struct{})
+	}
+	f.n++
+}
+
+func (f *inFlight) end() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.n--
+	if f.n == 0 {
+		close(f.idle)
+	}
+}
+
+// idleWithin waits until nothing is in flight or done closes, for at most
+// within, and answers whether done closed: every session ended.
+func (f *inFlight) idleWithin(done <-chan struct{}, within time.Duration) bool {
+	f.mu.Lock()
+	idle := f.idle
+	if f.n == 0 {
+		idle = nil
+	}
+	f.mu.Unlock()
+	if idle == nil {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+	select {
+	case <-done:
+		return true
+	case <-idle:
+		return false
+	case <-time.After(within):
+		return false
+	}
 }

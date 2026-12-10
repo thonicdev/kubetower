@@ -8,12 +8,13 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
   # Every change reaches main through a pull request, and this plan cannot
-  # enforce that: branch protection answers 403 here. So that rule is
+  # enforce that: branch protection answers 403 here. So the pull request is
   # discipline, and a direct push would otherwise arrive with no check at all -
   # which is the one case where an unenforced rule looks enforced. It runs
-  # after the commit rather than before it; that is what the gap costs.
+  # after the commit rather than before it; that is what the gap costs. A
+  # release branch takes changes the same way, and is checked the same way.
   push:
-    branches: [main]
+    branches: [main, 'release-*']
 
 # A pull request's newer push cancels its older run; anything else is grouped
 # by commit and never canceled (ci.yml says why). The same lines in every
@@ -69,7 +70,7 @@ jobs:
         run: |
           if git log --format='%B' "$FROM..HEAD" \
              | grep -inE 'co-authored-by:.*(claude|anthropic)|generated with .*claude'; then
-            echo "::error::attribution - machine attribution in a commit message"
+            echo "::error::machine attribution in a commit message"
             exit 1
           fi
           echo "no machine attribution in any commit message"
@@ -94,7 +95,7 @@ jobs:
           who=$(git log --format='%an <%ae>%n%cn <%ce>' "$FROM..HEAD" | sort -u)
           printf '%s\n' "$who"
           if printf '%s\n' "$who" | grep -inE '(claude|anthropic)'; then
-            echo "::error::attribution - a machine is named as author or committer"
+            echo "::error::a machine is named as author or committer"
             exit 1
           fi
 

@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from '@playwright/test';
 
+import { drawnWrong } from './shot-alert.mjs';
+
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HARNESS = 'http://127.0.0.1:5847';
 const VIEWPORT = { width: 1280, height: 800 };
@@ -36,8 +38,7 @@ const CLOCK = new Date('2026-03-11T09:40:00Z');
 
 /**
  * What says each page is drawn, beyond "nothing is reading": the part of the
- * page that arrives last. Redis's tiles say their engine only once probed, and
- * probing is the person's gesture, so the script presses Probe all.
+ * page that arrives last.
  */
 const EXTRAS = {
   argocd: { ready: ['[data-argo-project] [data-app]', '[data-argo-catalogue]'] },
@@ -49,21 +50,7 @@ const EXTRAS = {
   events: { ready: ['[data-timeline] [data-strip]', '[data-cause]'] },
   certmanager: { ready: ['[data-strip]', 'table tbody tr'] },
   dns: { ready: ['[data-dns] [data-tile]', '[data-bar]'] },
-  redis: {
-    ready: ['[data-deployment]'],
-    async act(page) {
-      await page.click('[data-probe-each]');
-      await page.waitForSelector('[data-probe-each], [data-probe-stop]', { state: 'detached', timeout: 15_000 });
-      // The pointer is left where the button was, over whatever took its
-      // place: moved to the empty foot of the page, so no hover is drawn.
-      await page.mouse.move(VIEWPORT.width - 2, VIEWPORT.height - 2);
-      // The header is redrawn when Probe all goes, and a few of its pixels
-      // came out a shade apart from one run to the next: one resize repaints
-      // the whole page from scratch.
-      await page.setViewportSize({ width: VIEWPORT.width, height: VIEWPORT.height + 1 });
-      await page.setViewportSize(VIEWPORT);
-    },
-  },
+  redis: { ready: ['[data-deployment] [data-ring]'] },
   cnpg: { ready: ['[data-cluster-card]'] },
   security: { ready: ['[data-workload-row]', '[data-namespaces] [data-ns]'] },
   storage: { ready: ['[data-level-strip]', 'table tbody tr'] },
@@ -74,7 +61,9 @@ const EXTRAS = {
  * `extras.fixture.ts` and the file under `app/extras/<key>/assets/` it is
  * written to, taken when that extra is. Optional: what says that scene is
  * drawn (`ready`, the extra's own by default), a taller viewport (`height`),
- * and one element to photograph alone (`element`, a tab as its panel draws it).
+ * one element to photograph alone (`element`, a tab as its panel draws it),
+ * and the one alert the scene draws on purpose (`alert`, a selector): any
+ * other `[role="alert"]` still fails the shot.
  */
 const MORE = {
   // The Certificate tab of an Ingress with two certificates, issuance chains drawn.
@@ -85,6 +74,8 @@ const MORE = {
     { scene: 'extra-storage-claim-tab', file: 'claim-tab.png', ready: ['[data-storage-claim] [data-snapshot]'], element: '[data-shot]' },
     { scene: 'console-overview-storage', file: 'overview-tile.png', ready: ['[data-extra-tile="storage"]'], element: '[data-extra-tiles]' },
   ],
+  // The Pods list with DNS's two columns ticked, CoreDNS's pods among the others.
+  dns: [{ scene: 'console-pods-dns', file: 'column.png', ready: ['text=SERVFAIL %'], viewport: { width: 1760, height: 420 }, columns: ['dns/qps', 'dns/servfail'] }],
   // The Argo CD tab of an OutOfSync Deployment, alone.
   argocd: [{ scene: 'extra-argocd-tab', file: 'tab.png', ready: ['[data-argo-verdict]'], element: '[data-shot]' }],
   // One namespace's suggestions, with the commands opened.
@@ -208,9 +199,12 @@ const MORE = {
     { scene: 'extra-netinspect-service', file: 'service.png', ready: ['[data-backends]', '[data-policy-copy]'], height: 1500 },
     { scene: 'extra-netinspect-pod', file: 'pod.png' },
   ],
-  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width.
+  // The Activity tab of a crash-looping pod, with the extra on, at a panel's width;
+  // then the Pods list's Events column.
   events: [
     { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 900 } },
+    // The Pods list with the Events column ticked in Settings > Extra.
+    { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'], element: 'main' },
   ],
   // The pod view again at the width of a pod's panel, where its tab draws it.
   pending: [
@@ -239,7 +233,7 @@ const MORE = {
     },
   ],
   cnpg: [
-    { scene: 'extra-cnpg-cluster', file: 'cluster.png', ready: ['[data-members]', '[data-backup-timeline]'], height: 1180 },
+    { scene: 'extra-cnpg-cluster', file: 'cluster.png', ready: ['[data-members]', '[data-backup-timeline]', '[data-commands]'], height: 1400 },
     // The topology once Read lag is pressed: each edge carries the replay lag, and the table the three lags.
     {
       scene: 'extra-cnpg-cluster',
@@ -277,6 +271,43 @@ const MORE = {
         await page.click('[data-connect]');
         await page.click('[data-table="public.orders"]');
         await page.waitForSelector('[data-rows="public.orders"] tbody tr', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
+    // The table page's SQL tab: a statement run, then one Postgres refused, then SQL off.
+    {
+      scene: 'extra-cnpg-sql',
+      file: 'sql.png',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        await page.fill('[data-statement]', 'SELECT status, count(*) AS orders, sum(total) AS revenue, max(created_at) AS last_order\nFROM public.orders\nGROUP BY status\nORDER BY orders DESC');
+        await page.click('[data-run]');
+        await page.waitForSelector('[data-sql-result]', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
+    {
+      scene: 'extra-cnpg-sql-error',
+      file: 'sql-error.png',
+      alert: '[data-sql-error="statement_failed"]',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        // "totl" at character 22, where the fixture's error places it.
+        await page.fill('[data-statement]', 'SELECT status,\n  sum(totl) AS revenue\nFROM public.orders\nGROUP BY status');
+        await page.click('[data-run]');
+        await page.waitForSelector('[data-sql-error] [data-sql-position]', { timeout: 15_000 });
+        await page.mouse.move(2, 2);
+      },
+    },
+    {
+      scene: 'extra-cnpg-sql-off',
+      file: 'sql-off.png',
+      ready: ['[data-table-page] [data-window-rows] tbody tr'],
+      async act(page) {
+        await page.click('[data-table-view="sql"]');
+        await page.waitForSelector('[data-sql-off]', { timeout: 15_000 });
         await page.mouse.move(2, 2);
       },
     },
@@ -390,12 +421,7 @@ try {
       undefined,
       { timeout: 15_000 },
     );
-    const wrong = await page.evaluate(() => {
-      const alert = document.querySelector('[role="alert"]');
-      if (alert !== null) return `a failure is drawn: ${alert.textContent ?? ''}`;
-      const missing = /no fixture for \S+/.exec(document.body.innerText);
-      return missing === null ? undefined : missing[0];
-    });
+    const wrong = await page.evaluate(drawnWrong, shot.alert ?? null);
     if (wrong !== undefined) {
       console.error(`${scene}: ${wrong}`);
       failed = true;

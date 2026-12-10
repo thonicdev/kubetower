@@ -68,6 +68,10 @@ const (
 	// code opened: the shared account, reached through the application.
 	launchMark = "launch"
 
+	// mcpMark is the same field for a session `kubetower mcp` opened with a
+	// code handed to it (IssueMCPCode): identity.Who.MCP.
+	mcpMark = "mcp"
+
 	// launchCodeBytes is the code's entropy: 256 bits, the size of every other
 	// secret this package draws.
 	launchCodeBytes = 32
@@ -84,6 +88,8 @@ type launchCodes struct {
 type launchCode struct {
 	lapses time.Time
 	native bool
+	// mcp marks a code minted for `kubetower mcp` (IssueMCPCode).
+	mcp bool
 }
 
 // IssueLaunchCode mints a single-use code for one window opening, which
@@ -91,6 +97,49 @@ type launchCode struct {
 // window's (identity.Who.Window). Refused where the shared account does not
 // exist, since the session would be that account's.
 func (a *Auth) IssueLaunchCode(native bool) (string, error) {
+	return a.issueLaunchCode(launchCode{native: native})
+}
+
+// ErrMCPOff is an MCP code asked for, or presented, while the Settings switch
+// of `kubetower mcp` is off.
+var ErrMCPOff = errors.New("the MCP server is off in Settings")
+
+// AllowMCP installs the Settings switch of `kubetower mcp`, read whenever an
+// MCP code is minted or spent. Called once, before serving, on the desktop.
+func (a *Auth) AllowMCP(on func() bool) { a.mcpOn = on }
+
+// RevokeMCPSessions installs when the Settings switch of `kubetower mcp` was
+// last turned off, the zero time for never. Every MCP session issued at or
+// before that second is refused as no session at all, so turning the switch
+// off revokes every credential handed out before, and turning it on again
+// brings none back. Called once, before serving, on the desktop.
+func (a *Auth) RevokeMCPSessions(off func() time.Time) { a.mcpOff = off }
+
+// mcpRevoked is whether c is an MCP session the switch revoked: issued no
+// later than the second it was last turned off. A token's stamps are whole
+// seconds, so a session issued in that same second is refused too.
+func (a *Auth) mcpRevoked(c claims) bool {
+	if c.opened != byMCP || a.mcpOff == nil {
+		return false
+	}
+	off := a.mcpOff()
+	return !off.IsZero() && !c.issued.After(off.Truncate(time.Second))
+}
+
+// mcpAllowed is whether the switch is installed and on.
+func (a *Auth) mcpAllowed() bool { return a.mcpOn != nil && a.mcpOn() }
+
+// IssueMCPCode mints a single-use code, as IssueLaunchCode does, for
+// `kubetower mcp`: the session it opens is the shared account's, marked
+// identity.Who.MCP. Refused with ErrMCPOff while the switch is off.
+func (a *Auth) IssueMCPCode() (string, error) {
+	if !a.mcpAllowed() {
+		return "", ErrMCPOff
+	}
+	return a.issueLaunchCode(launchCode{mcp: true})
+}
+
+func (a *Auth) issueLaunchCode(c launchCode) (string, error) {
 	if !a.OffersLaunch() {
 		return "", errors.New("auth: no launch code here: not the desktop, or the shared account does not exist")
 	}
@@ -110,7 +159,8 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 	if a.launch.codes == nil {
 		a.launch.codes = map[[sha256.Size]byte]launchCode{}
 	}
-	a.launch.codes[sha256.Sum256([]byte(code))] = launchCode{lapses: now.Add(launchCodeLife), native: native}
+	c.lapses = now.Add(launchCodeLife)
+	a.launch.codes[sha256.Sum256([]byte(code))] = c
 	return code, nil
 }
 
@@ -124,14 +174,14 @@ func (l *launchCodes) prune(now time.Time) {
 }
 
 // spendLaunchCode reports whether code is one this process minted, unspent and
-// not lapsed, and spends it if so; and whether it was minted for a native
-// window.
+// not lapsed, and spends it if so, answering what was minted with it: whether
+// for a native window or `kubetower mcp`, and the page it lands on.
 //
 // The lookup is by SHA-256 digest, so what an attacker could time is the
 // comparison of a hash they cannot steer towards a match.
-func (a *Auth) spendLaunchCode(code string) (ok, native bool) {
+func (a *Auth) spendLaunchCode(code string) (launchCode, bool) {
 	if code == "" {
-		return false, false
+		return launchCode{}, false
 	}
 	digest := sha256.Sum256([]byte(code))
 	now := a.now()
@@ -140,10 +190,10 @@ func (a *Auth) spendLaunchCode(code string) (ok, native bool) {
 	a.launch.prune(now)
 	c, ok := a.launch.codes[digest]
 	if !ok {
-		return false, false
+		return launchCode{}, false
 	}
 	delete(a.launch.codes, digest)
-	return true, c.native
+	return c, true
 }
 
 // LaunchSignIn is `GET /auth/launch?code=…`: the native window's arrival.
@@ -171,10 +221,17 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	// Spent before the address is checked, so a code presented from the
 	// wrong place is gone too: the window lands on the sign-in page and says
 	// so, rather than racing whoever held its secret.
-	ok, native := a.spendLaunchCode(r.URL.Query().Get(LaunchCodeParam))
+	spent, ok := a.spendLaunchCode(r.URL.Query().Get(LaunchCodeParam))
+	native := spent.native
 	if ok && !fromLoopback(r) {
 		a.refusals.say(a.now(), "launch-remote", "[auth] a window's one-time code was presented from %s, "+
 			"which is not this machine; it is spent and no session was opened", r.RemoteAddr)
+		ok = false
+	}
+	// An MCP code spent after the switch was turned off opens nothing: the
+	// switch ends every MCP session at once, and one still on its way in.
+	if ok && spent.mcp && !a.mcpAllowed() {
+		a.refusals.say(a.now(), "launch-mcp", "[auth] an MCP sign-in was refused: the MCP server is off in Settings")
 		ok = false
 	}
 	if !ok {
@@ -186,12 +243,17 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 
 	now := a.now()
 	opened := byLaunch
-	if native {
+	switch {
+	case spent.mcp:
+		opened = byMCP
+	case native:
 		opened = byWindow
 	}
 	token, c := a.mint(now, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))
-	if native {
+	if spent.mcp {
+		log.Printf("[auth] kubetower mcp signed in with a one-time code (%s)", a.cfg.User)
+	} else if native {
 		log.Printf("[auth] a native window signed in with a one-time code (%s)", a.cfg.User)
 	} else {
 		log.Printf("[auth] a browser window this process opened signed in with a one-time code (%s)", a.cfg.User)

@@ -177,6 +177,38 @@ func TestAConsoleActNamesTheConsoleAndThePersonItWasFor(t *testing.T) {
 	}
 }
 
+// An act made for a session of `kubetower mcp` says so, whether it is the
+// person's or the console's on their behalf; a window's never does.
+func TestAnActForAnMCPSessionIsMarked(t *testing.T) {
+	mcp := identity.With(context.Background(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true})
+	for _, c := range []struct {
+		what    string
+		ctx     context.Context
+		console bool
+		want    bool
+	}{
+		{"mcp", mcp, false, true},
+		{"mcp, the console's act", mcp, true, true},
+		{"sso", alice(), false, false},
+		{"sso, the console's act", alice(), true, false},
+		{"nobody", context.Background(), false, false},
+		{"nobody, the console's act", context.Background(), true, false},
+	} {
+		var out bytes.Buffer
+		r := deletion(context.Background())
+		r.MCP = true // a stale mark never survives attribution
+		if c.console {
+			r.AttributeToConsole(c.ctx)
+		} else {
+			r.Attribute(c.ctx)
+		}
+		_, _ = audit.New(&out).Begin(r)
+		if got := lines(t, out.String())[0]["mcp"] == true; got != c.want {
+			t.Errorf("%s: mcp %v, want %v: %s", c.what, got, c.want, out.String())
+		}
+	}
+}
+
 // A field a person chose is cut at its bound and says so, so one request
 // cannot write a record a container runtime splits into partial lines.
 func TestAFieldIsCutAtItsBound(t *testing.T) {
@@ -198,6 +230,53 @@ func TestAFieldIsCutAtItsBound(t *testing.T) {
 	who, _ := got[0]["who"].(string)
 	if !strings.Contains(who, "…[+") || !utf8.ValidString(who) {
 		t.Errorf("the user name was not cut on a rune boundary with a marker")
+	}
+}
+
+// A cut that falls inside a multi-byte rune steps back to the rune's start, so
+// the record holds valid UTF-8 rather than a stray lead byte. The bound is
+// placed in the middle of a 3-byte rune ("€" over bytes 252 to 254, the name's
+// bound being 253), and the bytes written are read before any decoding:
+// encoding/json writes a broken byte as U+FFFD, so a decoded value is valid
+// UTF-8 whether the cut was rune-safe or not.
+func TestACutInsideARuneStepsBackToItsStart(t *testing.T) {
+	var out bytes.Buffer
+	r := deletion(alice())
+	r.Name = strings.Repeat("a", 252) + "€" + strings.Repeat("b", 10)
+	_, _ = audit.New(&out).Begin(r)
+
+	raw := out.Bytes()
+	if !utf8.Valid(raw) || bytes.ContainsRune(raw, utf8.RuneError) || bytes.Contains(raw, []byte(`\ufffd`)) {
+		t.Fatalf("the record holds a broken rune: %s", raw)
+	}
+	got := lines(t, out.String())
+	// 13 bytes dropped: the whole "€" and the ten after it.
+	if want := strings.Repeat("a", 252) + "…[+13 bytes]"; got[0]["name"] != want {
+		t.Errorf("name = %q, want %q", got[0]["name"], want)
+	}
+}
+
+// The fields an extension or a person names beyond the resource - a refused
+// tunnel's Service (Target), a debug container's name and image, a change -
+// are cut at their bounds too.
+func TestTheNamedFieldsAreCutAtTheirBounds(t *testing.T) {
+	var out bytes.Buffer
+	r := deletion(alice())
+	r.Target = strings.Repeat("s", 1<<20)
+	r.Container = strings.Repeat("c", 1<<20)
+	r.Image = strings.Repeat("i", 1<<20)
+	r.Change = strings.Repeat("x", 1<<20)
+	_, _ = audit.New(&out).Begin(r)
+
+	if n := out.Len(); n > 8192 {
+		t.Fatalf("a record with megabyte names is %d bytes", n)
+	}
+	got := lines(t, out.String())
+	for field, bound := range map[string]int{"target": 253, "container": 253, "image": 1024, "change": 1024} {
+		value, _ := got[0][field].(string)
+		if len(value) > bound+32 || !strings.HasSuffix(value, " bytes]") {
+			t.Errorf("%s was not cut at %d with a marker: %d bytes", field, bound, len(value))
+		}
 	}
 }
 

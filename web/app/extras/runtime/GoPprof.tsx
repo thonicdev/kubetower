@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Failure, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
 
-import { PPROF_SECONDS, goroutines, pprofDownload, pprofQuery, type GoroutineGroup, type Goroutines, type PprofDownload } from './data';
+import { GoProcessSection } from './GoProcess';
+import { PPROF_SECONDS, READ_ONLY_TITLE, goroutines, pprofDownload, pprofQuery, type GoroutineGroup, type Goroutines, type PprofDownload } from './data';
 
 /**
  * Go's diagnostics on a pod's Go tab, read from net/http/pprof through a
@@ -32,12 +33,14 @@ function save(file: Downloaded): void {
 type Run = { status: 'idle' } | { status: 'running'; what: string } | { status: 'failed'; error: unknown };
 
 export function GoPprof({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
-  const state = useQuery(pprofQuery(cluster, namespace, name, container, readOnly));
+  // On a read-only cluster the probe is not even asked: it opens a tunnel.
+  const state = useQuery({ ...pprofQuery(cluster, namespace, name, container, readOnly), enabled: !readOnly });
   const [run, setRun] = useState<Run>({ status: 'idle' });
   const [dump, setDump] = useState<Goroutines | undefined>(undefined);
   const [cpu, setCpu] = useState<number>(PPROF_SECONDS.profile[1]);
   const [trace, setTrace] = useState<number>(PPROF_SECONDS.trace[0]);
 
+  if (readOnly) return <ReadOnlyActions />;
   if (state.data === undefined) {
     return state.isError ? <Failure error={state.error} onRetry={() => void state.refetch()} /> : <Pending what="pprof" />;
   }
@@ -74,7 +77,7 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           <Pill tone="ok">reachable</Pill>
         ) : (
           <span data-pprof-unreachable="">
-            <Pill tone="warn" title={detail === undefined ? undefined : `${detail}. Serve net/http/pprof on this port.`}>
+            <Pill tone="warn" title={`${detail === undefined ? '' : `${detail}. `}Goroutines and the Go heap need a pprof endpoint.`}>
               unreachable
             </Pill>
           </span>
@@ -83,6 +86,10 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           Check again
         </button>
       </div>
+      {reachable ? null : (
+        <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} auto />
+      )}
+      {reachable ? (
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-pprof-goroutines="" className={btnPrimary} disabled={off} onClick={() => void readGoroutines()}>
           {busy && run.what === 'goroutines' ? 'Reading…' : 'Goroutines'}
@@ -103,8 +110,33 @@ export function GoPprof({ cluster, namespace, name, container, readOnly }: { clu
           <Seconds label="Trace seconds" options={PPROF_SECONDS.trace} value={trace} onChange={setTrace} disabled={off} />
         </span>
       </div>
+      ) : null}
       {run.status === 'failed' ? <Failure error={run.error} onRetry={() => setRun({ status: 'idle' })} /> : null}
       {dump === undefined ? null : <GoroutineView dump={dump} filename={`${name}-${container}-goroutines.txt`} />}
+      {reachable ? <GoProcessSection cluster={cluster} namespace={namespace} name={name} container={container} /> : null}
+    </section>
+  );
+}
+
+/** The tab's actions on a read-only cluster: each disabled, the reason in its
+ *  tooltip. Every one would open a tunnel to the pod, so none is sent. */
+function ReadOnlyActions(): ReactNode {
+  return (
+    <section data-pprof="" data-pprof-read-only="" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" data-pprof-goroutines="" className={btnPrimary} disabled title={READ_ONLY_TITLE}>
+          Goroutines
+        </button>
+        <button type="button" data-pprof-heap="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          Heap profile
+        </button>
+        <button type="button" data-pprof-cpu="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          CPU profile
+        </button>
+        <button type="button" data-pprof-trace="" className={btnSecondary} disabled title={READ_ONLY_TITLE}>
+          Trace
+        </button>
+      </div>
     </section>
   );
 }

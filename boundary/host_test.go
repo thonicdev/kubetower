@@ -141,6 +141,12 @@ func (h *recordingHost) VolumeFill(r *http.Request, cluster string, claims []ext
 	return out, nil
 }
 
+func (h *recordingHost) Tools(r *http.Request, cluster string, q extension.ToolQuery) (extension.ToolContainer, error) {
+	h.note("Tools")
+	return extension.ToolContainer{Image: q.Image, Target: q.Target, Planned: q.Plan, Stays: true,
+		User: 1000, Group: 1000, Budget: extension.ToolBudgets[q.Purpose]}, nil
+}
+
 func (h *recordingHost) Forward(ctx context.Context, cluster, namespace, service string, port int) (extension.Tunnel, error) {
 	h.note("Forward")
 	return extension.Tunnel{Addr: "127.0.0.1:0", Pod: "a-service-0", PodKnown: true,

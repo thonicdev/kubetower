@@ -2,15 +2,19 @@ package web
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/edit"
+	"github.com/thonicdev/kubetower/internal/identity"
 )
 
 // Asking the cluster whether the person behind a request may do what a page
@@ -571,6 +575,13 @@ func worse(a, b verdict) verdict {
 // name. A nil failure means allowed; located is false when the kind could not be
 // resolved, so nothing was reviewed and there is no act to record.
 func (s *Server) mayReveal(ctx context.Context, q api.EnvQuery, scope api.Scope) (where edit.Location, located bool, decision access.Decision, fail *api.Failure) {
+	// A session of `kubetower mcp` never reads a masked value. internal/mcp/mcpgate
+	// refuses the reveal routes before they are reached; this holds if a route
+	// that reveals is added without it. The reveals an MCP session's request
+	// may cause are an extension's, never the console's routes: mcpCredential.
+	if mcpSession(ctx) {
+		return edit.Location{}, false, access.Denied, api.Forbidden(errMCPReveal.Error()).Within(scope)
+	}
 	where, err := editResolver{objects: s.objects}.Locate(ctx, q.Cluster, q.Kind)
 	if err != nil {
 		return edit.Location{}, false, access.Unreviewable, stateOf(err, scope)
@@ -596,4 +607,19 @@ func revealVerdict(ctx context.Context, gate *access.Gate, where edit.Location, 
 		return access.Denied, api.Forbidden(refused).Within(scope)
 	}
 	return access.Unreviewable, api.Fail(api.StateUnreadable, api.CodeAccessUnreviewable, refused).Within(scope).Retryable()
+}
+
+// errMCPReveal is a reveal asked for by a session of `kubetower mcp`, outside
+// the routes it may use a credential on (mcpCredential, hostreveal.go).
+var errMCPReveal = errors.New("kubetower mcp never reads a masked value")
+
+// errMCPExec is a command or a tool container asked for by a session of
+// `kubetower mcp`: it runs nothing in a container and adds none, whatever
+// route asks. Classified as a refusal (extension.ErrDenied).
+var errMCPExec = fmt.Errorf("%w: kubetower mcp runs no command and adds no container", extension.ErrDenied)
+
+// mcpSession is whether ctx is a request of `kubetower mcp` (identity.Who.MCP).
+func mcpSession(ctx context.Context) bool {
+	who, ok := identity.From(ctx)
+	return ok && who.MCP
 }

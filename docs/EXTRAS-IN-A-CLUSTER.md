@@ -37,9 +37,10 @@ desktop.
    `use` opens the page, and a Role in a namespace decides what the page can
    reach there.
 
-Turning an extra on per cluster needs one replica and its state volume
-(`replicaCount: 1` and persistence): the choice is kept in the state directory.
-With several replicas the switch is withheld and only the values decide.
+In a cluster the chart's values are the switch: an extra is on when `extras`
+names it, for every cluster the console reaches, and Settings › Extra draws
+each switch read-only. Whether a person sees it on a cluster is still that
+cluster's answer: `use`, and what the extra reads being served there.
 
 ---
 
@@ -131,9 +132,34 @@ Kubernetes gates above decide who may connect, not which tables they see.
 |---|---|---|
 | Pods | for the person | to the namespaces where they may `list pods` |
 | Live CPU and memory (metrics-server) | for the person | the same namespaces |
-| `jcmd` in a container | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Memory history (Prometheus) | the console's, through fixed queries | to the namespaces where they may `list pods`, the pod read first by name |
+| JVM: `jcmd`, the performance file | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| JVM: the one `SIGQUIT` that opens a closed attach socket | for the person | the same `create pods/exec`; sent only where the cluster's **JVM attach signal** setting is on (off by default) and the person confirmed it |
+| Go: pprof's goroutines and heap | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
+| Go: the process from `/proc` | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Python: the processes | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Python: the application's metrics (`prometheus_client`) | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
+| Python: stacks and the flame graph (py-spy) | for the person | `create pods/exec` on that pod, by name, recorded in the audit log, in a tool container of purpose `python` |
+| Node.js: the process, and opening its inspector | for the person | `create pods/exec` on that pod, by name, recorded in the audit log |
+| Node.js: the inspector's reads | for the person | `create pods/portforward` on that pod, by name, recorded in the audit log |
+| A tool container beside a container with no shell or no JDK | for the person | `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod, by name, both recorded; added only on a confirmed click |
 
-Nothing is read with the console's rights.
+A tool container runs the kubetower-tools image, pinned by digest, as the
+target container's user and group (root for `python`, whose `CAP_SYS_PTRACE` a
+process of another user loses when it starts), with every capability dropped
+but its purpose's, no privilege escalation and the runtime's default seccomp
+profile.
+It stays in the pod until the pod is deleted: Kubernetes cannot remove an
+ephemeral container. The namespace's Pod Security level decides which purpose
+it admits:
+
+| Purpose | Used by | Added | Pod Security level it passes |
+|---|---|---|---|
+| `proc` | Go, a container with no shell | nothing | `restricted` on a non-root target; `baseline` on a root one |
+| `jvm` | JVM, an image with no JDK | nothing | `restricted` on a non-root target; `baseline` on a root one |
+| `python` | Python (py-spy) | `CAP_SYS_PTRACE` | `privileged` only |
+
+A level that refuses it is answered `pod_security`, and nothing is added.
 
 ### KubeAdjust (`kubeadjust`)
 
@@ -210,8 +236,9 @@ Nothing is read with the console's rights.
 
 ### What Settings › Extra holds
 
-Per extra, on each cluster: whether it is on, who may turn it on (`use`,
-with the reason when the person may not), and its settings. Two extras have
+Per extra: whether the chart's values turn it on, whether it is unavailable
+on the picked cluster (no `use`, or what it reads not served, with the reason),
+and its settings. Two extras have
 settings: Argo CD's list column, and KubeCron's collector and token Secret.
 Argo CD's token Secret, argocd-server's Service and its certificate name are
 read from the environment only, and are not listed there. No extra has a
@@ -254,9 +281,6 @@ rbac:
   # It reads an instance's password from the Secret its pod is started with.
   readSecrets: true
 
-# Turning the Redis viewer on per cluster keeps the choice in the state
-# directory: one replica, with persistence.
-replicaCount: 1
 ```
 
 `rbac.exec` and `rbac.readSecrets` widen what the console's ServiceAccount may

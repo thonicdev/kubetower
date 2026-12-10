@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
 // A terminal on the operator's own desktop, instead of one drawn in the
@@ -89,17 +91,9 @@ func (t *Terminal) openDesktop(req localRequest) error {
 	if !localTerminalSupported() {
 		return ErrLocalTerminalUnsupported
 	}
-	if strings.TrimSpace(req.Cluster) == "" {
-		return errors.New("no cluster")
-	}
-	// Resolved rather than trusted: a context name reaches a command line from
-	// here.
-	name, ok := t.clusters.Resolve(req.Cluster)
-	if !ok {
-		return fmt.Errorf("no cluster called %q in the kubeconfig", req.Cluster)
-	}
-	if t.opts.ReadOnly != nil && t.opts.ReadOnly(name) {
-		return ErrLocalTerminalReadOnly
+	name, err := t.desktopCluster(req.Cluster)
+	if err != nil {
+		return err
 	}
 
 	// Before making a new one, so a machine that opens these all day does not
@@ -137,6 +131,32 @@ func (t *Terminal) openDesktop(req localRequest) error {
 
 	t.logf("opened a desktop terminal on %s (%s)", name, workdir)
 	return nil
+}
+
+// desktopCluster is the context a desktop terminal may be opened on, or why
+// not. Every refusal comes before a session kubeconfig is written: the window
+// is the operator's own shell, and its first kubectl would reach the cluster
+// and start its credential plugin.
+func (t *Terminal) desktopCluster(asked string) (string, error) {
+	if strings.TrimSpace(asked) == "" {
+		return "", errors.New("no cluster")
+	}
+	// Resolved rather than trusted: a context name reaches a command line from
+	// here.
+	name, ok := t.clusters.Resolve(asked)
+	if !ok {
+		return "", fmt.Errorf("no cluster called %q in the kubeconfig", asked)
+	}
+	if t.opts.ReadOnly != nil && t.opts.ReadOnly(name) {
+		return "", ErrLocalTerminalReadOnly
+	}
+	// A disconnected cluster is sent nothing until Connect, and this window
+	// would send it the first request. cluster.ErrDisconnected to errors.Is,
+	// which the console answers `cluster_disconnected`.
+	if t.clusters.Disconnected(name) {
+		return "", &cluster.DisconnectedError{Context: name}
+	}
+	return name, nil
 }
 
 // sweepLocal removes desktop sessions older than the TTL. Failures are

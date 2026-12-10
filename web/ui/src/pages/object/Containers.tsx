@@ -170,11 +170,11 @@ export function Containers({
       <h3 className="mb-1 flex items-center gap-2 text-xs font-medium text-muted uppercase">
         Containers
         {ephemeral.length === 0 ? null : (
-          // A pod carrying debug containers says so at the heading, before any
-          // tile: they stay until the pod is deleted.
+          // A pod carrying ephemeral containers says so at the heading, before
+          // any tile: they stay until the pod is deleted.
           <span data-ephemeral-count="" className="normal-case">
-            <Pill tone="info" title={KEPT_TITLE}>
-              {`${String(ephemeral.length)} debug`}
+            <Pill tone="info" title={ephemeralTitle(ephemeral)}>
+              {`${String(ephemeral.length)} ephemeral`}
             </Pill>
           </span>
         )}
@@ -196,6 +196,16 @@ export function Containers({
       )}
     </section>
   );
+}
+
+/** One line per ephemeral container - its name, image and state - then why they stay. */
+export function ephemeralTitle(ephemeral: readonly PodContainer[]): string {
+  const lines = ephemeral.map((one) => {
+    const state = one.status?.state ?? 'unreported';
+    const reason = one.status?.reason === undefined || one.status.reason === '' ? '' : ` (${one.status.reason})`;
+    return `${one.name} · ${one.image} · ${state}${reason}`;
+  });
+  return [...lines, KEPT_TITLE].join('\n');
 }
 
 /** The object a container belongs to, as a fold's memory addresses it. */

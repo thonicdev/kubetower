@@ -15,6 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 )
 
 // listSegments refuses a ListQuery whose group, version, resource or namespace
@@ -65,6 +66,10 @@ const noKey = "NoSuchKey"
 // Only an Allowed answer reads, on both profiles: a review that could not be
 // made refuses even on the desktop. The value goes nowhere but the return: not in
 // the record, the process line or an error.
+//
+// A session of `kubetower mcp` reveals nothing, except on the routes it may
+// use a credential on (mcpCredential), where the value goes to the backend the
+// route reaches and nowhere else.
 func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (string, error) {
 	if h.ext == "" {
 		return "", errors.New("Reveal is answered only to a mounted extension, so the reveal can name who asked; " +
@@ -73,6 +78,9 @@ func (h host) Reveal(r *http.Request, name, namespace, secret, key string) (stri
 	if strings.TrimSpace(namespace) == "" || strings.TrimSpace(secret) == "" || key == "" {
 		return "", fmt.Errorf("a reveal names one key of one Secret in one namespace; asked for key %q of %q in %q",
 			key, secret, namespace)
+	}
+	if mcpSession(r.Context()) && !mcpCredential(h.ext, r) {
+		return "", errMCPReveal
 	}
 	client, err := h.client(r, name)
 	if err != nil {
@@ -150,7 +158,8 @@ func refusedReveal(refused *access.Refused) error {
 
 // revealSaid writes the process log's line for one reveal through Host.Reveal, in
 // revealLine's `reveal:` shape with the extension's key, so one grep finds every
-// reveal. Names and words only, escaped and ended by identity.Line.
+// reveal. Names and words only, escaped and ended by identity.Line, and
+// `mcp=true` for a reveal made for a session of `kubetower mcp`.
 type revealSaid struct {
 	ctx     context.Context
 	s       *Server
@@ -169,8 +178,23 @@ func (r revealSaid) line(decision access.Decision, outcome, reason string) {
 	if r.console {
 		line += " via=console"
 	}
+	if mcpSession(r.ctx) {
+		line += " mcp=true"
+	}
 	if reason != "" {
 		line += " reason=" + reason
 	}
 	r.s.log("%s", identity.Line(r.ctx, "%s", line))
+}
+
+// mcpCredential is whether an extension may read a credential for a session
+// of `kubetower mcp`: on mcpgate.CredentialRoutes, a route of that extension
+// at its method, and nowhere else. The route uses the value inside the console
+// to reach its backend (Postgres, Argo CD's API, the KubeCron collector): the
+// answer the session reads is never the value, and nothing writes one to a
+// record, a log or an error. Each read is still reviewed and recorded as a
+// reveal, as for any other request. Decided 2026-12-07: everything an
+// extension reads but a command run in a container.
+func mcpCredential(ext string, r *http.Request) bool {
+	return mcpgate.UsesCredential(ext, r)
 }

@@ -11,7 +11,8 @@
 #
 # THE ORDER, each step a job of its own:
 #
-#   verify    the tag names a version, its commit is on main, and that commit
+#   verify    the tag names a version, its commit is on main or on the
+#             release branch of its minor (release-0.3 for 0.3.1), and that commit
 #             already has a green ci run (its Go and front-end jobs) and a green
 #             security run (govulncheck). Reads only.
 #   archives  the console, the five archives (Windows amd64; Linux and macOS
@@ -75,7 +76,7 @@ concurrency:
 
 jobs:
   verify:
-    name: the tag is a version on main, and its commit passed ci
+    name: the tag is a version on main or its release branch, and its commit passed ci
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON_RELEASE && fromJSON(vars.RUNS_ON_RELEASE) || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -144,7 +145,12 @@ jobs:
           fi
           echo "ok   $f"
 
-      # **What is built is a tag, and the tag is on main.** Every change goes
+      # **What is built is a tag, and the tag is on main** - or, for a patch
+      # cut after main moved on to the next minor, on that minor's release
+      # branch, `release-MAJOR.MINOR`, which takes changes through pull
+      # requests as main does. The branch is named from the tag only once the
+      # tag is held to bare semver, so a tag reaches one branch and no other:
+      # 0.3.1 is checked against release-0.3 and never release-0.4. Every change goes
       # through a pull request, and the jobs below hold `packages: write` and
       # `contents: write`: without this, a version tag pushed on any commit - a
       # branch nobody reviewed, a local experiment - built and pushed a
@@ -166,7 +172,7 @@ jobs:
       # the check, and nothing in a file can stop that - tag protection is a
       # ruleset, which this plan does not offer. What this stops is a tag
       # put on the wrong commit, and a name that runs code.
-      - name: The tag names a version, and its commit is on main
+      - name: The tag names a version, and its commit is on main or its release branch
         id: tag
         shell: bash
         env:
@@ -213,14 +219,33 @@ jobs:
             echo "::error::checked out $head, but $tag is $want"
             exit 1
           fi
+          # The branches a tag may be on. cmd/ktbuild's workflow tests run this
+          # block, from here to the line that writes the tag.
           git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            echo "::error::$tag is on $head, which is not on main - a release is cut from reviewed code only"
-            exit 1
+          core="${tag%%-*}"
+          line="release-${core%.*}"
+          if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            on=main
+          else
+            # A branch that is not there is a refusal; an origin that cannot
+            # be asked is an error of its own, never read as "not there".
+            rc=0
+            git ls-remote --exit-code --heads origin "refs/heads/$line" > /dev/null || rc=$?
+            case "$rc" in
+              0) git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line" ;;
+              2) ;;
+              *) echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1 ;;
+            esac
+            if [ "$rc" = 0 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
+              on=$line
+            else
+              echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
+              exit 1
+            fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$head" >> "$GITHUB_OUTPUT"
-          echo "$tag is $head, on main"
+          echo "$tag is $head, on $on"
 
       # **A tag only releases a commit that was proved, not one that merely
       # merged**. This workflow builds every target, the setup, the disk

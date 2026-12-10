@@ -318,3 +318,39 @@ func TestALaunchSessionSaysSoInTheSessionAndThePasswordOneDoesNot(t *testing.T) 
 		}
 	}
 }
+
+// A browser window's launch keeps a lasting cookie.
+func TestALaunchCookieKeepsItsLifetime(t *testing.T) {
+	a := testAuth(t)
+	code, err := a.IssueLaunchCode(false)
+	if err != nil {
+		t.Fatalf("IssueLaunchCode: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, LaunchPath+"?"+LaunchCodeParam+"="+code, nil)
+	req.RemoteAddr = loopback
+	rec := httptest.NewRecorder()
+	a.LaunchSignIn(rec, req)
+	cookie := sessionCookieOf(a, rec)
+	if cookie == nil || cookie.MaxAge <= 0 {
+		t.Fatalf("a launch cookie %+v; want one with a MaxAge", cookie)
+	}
+}
+
+// A console page session from an earlier version, its token marked "page", is
+// no session at all now: nothing mints one any more (#460).
+func TestAnEarlierConsolePageSessionIsNoSession(t *testing.T) {
+	a := testAuth(t)
+	now := time.Now()
+	launch, _ := a.mint(now, now, "", byLaunch)
+	payload, _, _ := strings.Cut(launch, "|")
+	page := strings.TrimSuffix(payload, ":"+launchMark) + ":page"
+	if page == payload+":page" {
+		t.Fatalf("a launch payload %q holds no launch mark", payload)
+	}
+	if _, ok := a.parseToken(page + "|" + a.signToken(page, "")); ok {
+		t.Error("a token marked as a console page's session still opens a session")
+	}
+	if _, ok := a.parseToken(payload + "|" + a.signToken(payload, "")); !ok {
+		t.Error("the launch token it was made from does not verify: the test proves nothing")
+	}
+}

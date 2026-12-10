@@ -3,13 +3,16 @@ import type { ReactNode } from 'react';
 import type { ListPage, useNamespaces } from '../../api';
 import { ColumnMenu } from '../../components/ColumnMenu';
 import { FilterBox } from '../../components/FilterBox';
+import { Icon } from '../../components/Icon';
 import { DroppedFilters, FilterChips, FilterMenu } from '../../components/FilterMenu';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { TableMenu } from '../../components/TableMenu';
+import { fieldOf, isExtraKey } from './customColumns';
 import type { ContributedColumn } from './extensionColumns';
 import { filterColumnsOf, type FilterChip } from './filterChips';
 import { FILTER_SYNTAX } from './filterText';
 import { sameChosen, toggledChosen } from './listFilters';
+import { unreadRows } from './unread';
 import type { useColumnControls } from './useColumnControls';
 import type { useDroppedFilters } from './useDroppedFilters';
 import type { ListFilters } from './useListFilters';
@@ -18,7 +21,7 @@ type Columns = ReturnType<typeof useColumnControls>;
 
 /**
  * The list's heading row: the kind's name, the namespace it is narrowed to,
- * the count, then the filters, Columns and the `⋯` at the far right, and the
+ * the count, then the filters, Columns and Compact rows at the far right, and the
  * server's notes about what the table holds under them.
  */
 export function ListToolbar({
@@ -40,6 +43,9 @@ export function ListToolbar({
   onReset,
   onDensity,
   contributed = [],
+  onAddColumn,
+  onRemoveField,
+  onRename,
 }: {
   title: string | undefined;
   kind: string | undefined;
@@ -73,8 +79,21 @@ export function ListToolbar({
   onDensity: Columns['onDensity'];
   /** The columns extensions add to this list, offered in the filter control. */
   contributed?: readonly ContributedColumn[];
+  /** Opens the field picker (#232). */
+  onAddColumn?: (() => void) | undefined;
+  onRemoveField?: Columns['onRemoveField'] | undefined;
+  onRename?: Columns['onRename'] | undefined;
 }): ReactNode {
   const filterColumns = filterColumnsOf(page, chosen, shown?.columns, contributed);
+  // An extension's column is in the menu once the extension has answered for
+  // it: before, it has no name to show.
+  const contributedOf = (key: string): ContributedColumn | undefined => contributed.find((one) => one.id === key);
+  const menuColumns = (shown?.columns ?? []).filter((column) => !isExtraKey(column.key) || contributedOf(column.key) !== undefined);
+  // Counted on the columns the table draws. Under the server profile `shown`
+  // is the page's columns rearranged from this browser's column memory, and a
+  // custom field hidden here is still read and sent visible: counted on the
+  // raw page, its unread cells would say partial with no hourglass on screen.
+  const unread = unreadRows(page, shown?.columns ?? page?.columns);
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
@@ -107,11 +126,27 @@ export function ListToolbar({
       <p aria-live="polite" className="text-xs text-muted">
         {page === undefined ? '' : `${String(page.rows.length)} listed`}
       </p>
+      {/* Rows whose custom columns the read stopped before: the list is
+          partial, said in the access note's tone, the reason on hover. */}
+      {unread.count > 0 && page !== undefined ? (
+        <span
+          data-note="unread"
+          className="inline-flex items-center gap-1 text-xs text-warn"
+          title={`${String(unread.count)} / ${String(page.rows.length)}: ${unread.why}`}
+        >
+          <Icon name="hourglass" />
+          partial
+          <span className="sr-only">
+            {' '}
+            {String(unread.count)} / {String(page.rows.length)}: {unread.why}
+          </span>
+        </span>
+      ) : null}
 
       {/*
         **`min-w-0` and `max-w-full`, and the search box gives way.** At 1024px
         with a drawer open the page is about 360px wide; a group that stayed
-        its full width there would run Columns and the `⋯` on under the
+        its full width there would run Columns and Compact rows on under the
         drawer. Held to the line: what does not fit wraps onto a line of its
         own, the field gives way where even that is too narrow (`FilterBox`),
         and every button is drawn whole.
@@ -149,7 +184,7 @@ export function ListToolbar({
             placeholder says what the box is.
           */}
           {/* The field, the funnel and Columns are one segmented control: no
-              gap between them. The `⋯` is a separate control and keeps its gap. */}
+              gap between them. Compact rows is a separate control and keeps its gap. */}
           <div className="flex min-w-0 items-center">
             <FilterBox
               name="filter"
@@ -182,9 +217,30 @@ export function ListToolbar({
 
             {shown === undefined ? null : (
               <ColumnMenu
-                columns={shown.columns}
-                labelOf={(column) => column.label}
+                columns={menuColumns}
+                labelOf={(column) =>
+                  isExtraKey(column.key) && column.label === '' ? (contributedOf(column.key)?.label ?? column.key) : column.label
+                }
                 onShow={onShow}
+                onAdd={onAddColumn}
+                onRename={onRename}
+                onRemove={onRemoveField}
+                pathOf={(column) => fieldOf(column)?.path}
+                originalOf={(column) => {
+                  // A custom column's heading is part of the column: no way back.
+                  if (fieldOf(column) !== undefined) return undefined;
+                  if (isExtraKey(column.key)) {
+                    const own = contributedOf(column.key)?.label;
+                    return column.label !== '' && column.label !== own ? own : undefined;
+                  }
+                  return column.original;
+                }}
+                extraOf={(column) => {
+                  const from = isExtraKey(column.key) ? contributedOf(column.key) : undefined;
+                  return from === undefined ? undefined : { origin: from.origin ?? from.extension, icon: from.icon };
+                }}
+                onReset={onReset}
+                arranged={shown.columnsCustomised === true}
                 /*
                   **Whether anything is stored is the server's answer, not an
                   inference from the payload.** `ListPage.columnsCustomised` says
@@ -206,18 +262,12 @@ export function ListToolbar({
           </div>
 
           {/*
-            The `⋯`, at the far end, holding what is done **to** the table rather
-            than read from it. Drawn whether or not the page has answered: the
-            row height is a console preference, so there is something to set even
-            while a cluster is being asked, and a control that disappears while a
-            list loads is one a person learns not to reach for.
+            The density toggle, drawn whether or not the page has answered: the
+            row height is a console preference, so there is something to set
+            even while a cluster is being asked. Reset is at the foot of
+            Columns, drawn only on a table that has been arranged.
           */}
-          <TableMenu
-            compact={compact}
-            onDensity={onDensity}
-            onReset={onReset}
-            arranged={shown?.columnsCustomised === true}
-          />
+          <TableMenu compact={compact} onDensity={onDensity} />
         </div>
       </div>
 

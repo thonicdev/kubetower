@@ -1,6 +1,6 @@
 /**
  * The one box of every control in a list's toolbar and of a resource panel's
- * header: the search field, Filter, Columns, the `⋯`, and the panel's
+ * header: the search field, Filter, Columns, Compact rows, and the panel's
  * open and close buttons. A fixed height and one type size, so they measure
  * the same whatever they hold (a word, a glyph, an icon).
  *

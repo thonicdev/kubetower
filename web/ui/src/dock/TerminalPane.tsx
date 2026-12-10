@@ -7,6 +7,7 @@ import { btnPrimary, btnSecondary } from '../components/buttons';
 import { Icon } from '../components/Icon';
 import { PaneDebug } from '../debug/PaneDebug';
 import { rememberNoShell } from '../debug/noShellMemory';
+import { useDebugStart } from '../debug/useDebugStart';
 import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { useLiveHandle } from '../live/useLiveHandle';
@@ -20,6 +21,7 @@ import {
   onTerminalKey,
   type Gate,
 } from './terminalClipboard';
+import { optionArrow } from './terminalKeys';
 import type { Tab } from './tabs';
 
 /**
@@ -117,25 +119,43 @@ export function TerminalPane({ tab }: { tab: Tab }): ReactNode {
  */
 function Dormant({ tab }: { tab: Tab }): ReactNode {
   const { dispatch } = useDock();
+  // The agreed plan opens a new tab with its token in place of this one,
+  // which holds none.
+  const debug = useDebugStart(undefined, tab.id);
   if (tab.kind === 'debug') {
     /*
       **A debug tab asks again, and says what asking costs.** Its session
       added a container to the pod; a new one adds another, and neither can be
       removed. So the state, and Start with that on its tooltip - the same
-      gesture as the form's, never a reconnect.
+      gesture as the form's, through the same plan and confirmation, never a
+      reconnect.
     */
+    const { namespace, name: pod, image, target } = tab;
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-start gap-2 px-3 py-2 text-xs">
         <p className="text-muted">— ended with the reload —</p>
         <button
           type="button"
           className={btnSecondary}
-          title={`Add another debug container to ${tab.name ?? 'the pod'}${tab.image === undefined ? '' : ` from ${tab.image}`}`}
-          onClick={() => dispatch({ type: 'wake', id: tab.id })}
+          disabled={debug.pending || namespace === undefined || pod === undefined || image === undefined}
+          title={`Add another debug container to ${pod ?? 'the pod'}${image === undefined ? '' : ` from ${image}`}`}
+          onClick={() => {
+            if (namespace === undefined || pod === undefined || image === undefined) return;
+            debug.start(
+              { cluster: tab.cluster, namespace, pod },
+              { image, ...(target === undefined || target === '' ? {} : { target }) },
+            );
+          }}
         >
           <Icon name="debug" />
           Start again
         </button>
+        {debug.failure === null ? null : (
+          <span role="alert" className="text-bad">
+            {debug.failure}
+          </span>
+        )}
+        {debug.dialog}
       </div>
     );
   }
@@ -165,12 +185,52 @@ function Dormant({ tab }: { tab: Tab }): ReactNode {
   );
 }
 
+/**
+ * Ask again, on a debug tab whose plan had expired: a fresh plan for the same
+ * pod, image and target, through the same confirmation, and the tab it opens
+ * in place of this one. Never a reconnect, as the dormant tab's Start again is
+ * not: adding a container is a change to the pod.
+ */
+function DebugAskAgain({ tab }: { tab: Tab }): ReactNode {
+  const debug = useDebugStart(undefined, tab.id);
+  const { namespace, name: pod, image, target } = tab;
+  if (namespace === undefined || pod === undefined || image === undefined) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={btnSecondary}
+        data-ask-again=""
+        disabled={debug.pending}
+        title={`Add a debug container to ${pod} from ${image}`}
+        onClick={() => {
+          debug.start({ cluster: tab.cluster, namespace, pod }, { image, ...(target === undefined || target === '' ? {} : { target }) });
+        }}
+      >
+        Ask again
+      </button>
+      {debug.failure === null ? null : (
+        <span role="alert" className="text-xs text-bad">
+          {debug.failure}
+        </span>
+      )}
+      {debug.dialog}
+    </>
+  );
+}
+
 function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
   const { dispatch } = useDock();
   const host = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad: boolean; title?: string } | null>(null);
   // A pod shell refused with `no_shell`: the pane offers Debug (`PaneDebug`).
   const [noShell, setNoShell] = useState(false);
+  // A debug tab refused for a plan that had expired: the pane offers to ask
+  // again (`DebugAskAgain`).
+  const [planExpired, setPlanExpired] = useState(false);
+  // When the socket was asked for, by this browser's clock: compared with
+  // `planLapses`, whether the server read a plan already spent.
+  const sentAt = useRef<number | null>(null);
   // Whether the server said anything at all - a byte or a frame. A debug
   // session closed before either was refused before the upgrade (a read-only
   // cluster answers 403 there), which a close cannot say but this can narrow.
@@ -302,6 +362,28 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
     // whether the server was reached - so the sentence names what is knowable and
     // claims no cause. A refusal would have arrived as a frame or as an HTTP
     // status before the upgrade; this is neither.
+    //
+    // **One cause it can name: a plan past its life.** The server refuses an
+    // expired plan with a 403 the browser never shows. A debug tab whose socket
+    // was asked for once its plan was surely spent (`planLapses`: when the plan
+    // arrived plus the life it said it had, on this browser's clock, never
+    // earlier than the server's own expiry) and that closed before any answer
+    // was refused for that. It says so, and offers to ask again. A socket asked
+    // for before that moment and closed after it was refused for something
+    // else, and gets the generic sentence.
+    if (
+      tab.kind === 'debug' &&
+      !heard.current &&
+      tab.planLapses !== undefined &&
+      sentAt.current !== null &&
+      sentAt.current >= tab.planLapses
+    ) {
+      setNote((was) => was ?? { text: 'plan expired', bad: true, title: 'The plan had expired before the session opened' });
+      setPlanExpired(true);
+      hold(null);
+      dispatch({ type: 'ended', id: tab.id });
+      return;
+    }
     setNote(
       (was) =>
         was ??
@@ -316,7 +398,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
     );
     hold(null);
     dispatch({ type: 'ended', id: tab.id });
-  }, [dispatch, hold, tab.id, tab.kind]);
+  }, [dispatch, hold, tab.id, tab.kind, tab.planLapses]);
 
   const latest = useRef({ onState, onExit, onClosed });
   useEffect(() => {
@@ -450,6 +532,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
         });
         const fit = new FitAddon();
         term.loadAddon(fit);
+        sentAt.current = Date.now();
         const socket = openTerminalSocket(
           {
             channel,
@@ -465,10 +548,6 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             ...(tab.name === undefined ? {} : { name: tab.name }),
             ...(tab.token === undefined ? {} : { token: tab.token }),
             ...(tab.session === undefined ? {} : { session: tab.session }),
-            // A debug session's image and target; `channelPath` sends them on
-            // `debug` only, so an exec tab's image stays in the browser.
-            ...(tab.image === undefined ? {} : { image: tab.image }),
-            ...(tab.target === undefined ? {} : { target: tab.target }),
           },
           {
             onData: (bytes) => {
@@ -496,6 +575,8 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             }
             return false;
           }
+          // ⌥+← and ⌥+→ move by word on a Mac, as in Terminal.app.
+          if (optionArrow(term, event)) return false;
           return onTerminalKey(term, event, browserClipboard, setHint);
         });
         live = { term, fit, socket };
@@ -561,6 +642,7 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
             — {note.text} —
           </p>
           {noShell ? <PaneDebug tab={tab} /> : null}
+          {planExpired ? <DebugAskAgain tab={tab} /> : null}
         </div>
       )}
       {held !== null && (

@@ -576,7 +576,20 @@ verb and the same held answers:
   pod is sent none (`extras/redis/session.go`). The routes that dial are POSTs,
   so a cross-site link - a GET with the session cookie under `SameSite=Lax` -
   cannot make the console dial an instance or record a reveal in the person's
-  name.
+  name. Every extension route, a GET included, also refuses a request the
+  browser says another site started (`Sec-Fetch-Site` other than `same-origin`
+  or `none`) or that carries a foreign `Origin` (`api.RefuseForged`): the
+  CloudNativePG SQL and lag reads and Argo CD's object read are GETs that open a
+  tunnel, run `psql` or read a configured Secret. A browser that sends neither
+  header is held by the Origin check alone. Sign-out goes through the same
+  check, so a sign-out started from another site, a sibling subdomain or
+  another port of the same host included, is refused too: `same-site` is not
+  accepted, since an application the console forwards to 127.0.0.1 shares its
+  site.
+  The core's three reveals - a Helm release's values and notes, and one
+  masked value on `/env` - are GETs recorded in the person's audit trail, and
+  meet the same refusal, so a link on another site cannot record a reveal in
+  the person's name.
 - **A hostile extra.** The guard holds honest code to the contract - the
   core's own and an extra's - and turns a mistake into a refusal. It is not a
   boundary against an extra that means harm: one is compiled into this
@@ -806,8 +819,12 @@ Event Intelligence and the Storage Inspector hold what one read came to
 (`extension.ReadCache`): 45 s and 60 s, keyed by cluster, **person** and scope,
 the person being the hash of the session cookie. A read was reviewed for the
 person who made it and is never served to another; a request with no session is
-read on its own and never held, and so is a Storage read one of whose parts failed or
-whose request left. The hold adds to §5.4's delay: a removed
+read on its own and never held, and so is a Storage read whose request left, or one of
+whose parts failed this time: a section, the StatefulSets, a kubelet asked for the fill
+(timed out, or only some answered), or the snapshot classes or contents list. A part cut
+by a cap, a kind the cluster does not serve and a part refused are still held: the next
+read would answer the same. An expired answer is dropped the next time the cache is
+looked up, whichever key is asked. The hold adds to §5.4's delay: a removed
 `RoleBinding` can go on showing those two pages' answers for up to their time to
 live after the gate's own entry expires.
 
@@ -1033,7 +1050,7 @@ built (§8.3).
 
   **What several replicas do not share, and so do not offer**, decided at
   registration rather than refused in a handler: the preference writes, the
-  per-cluster extension switches and the settings writes, each a file in one
+  extension switches and the settings writes, each a file in one
   pod's state directory; port-forwards, each a listener in one pod; and the
   archive, which would be two halves. `KT_REPLICATED` is how the deployment
   says there are several, and the process refuses to start without the store,
@@ -1197,7 +1214,7 @@ feature, and it would need its own pass of this document.
 
 The console's own state — rail order, hidden clusters, column widths and
 densities, nameplates, hotbars, the drawer, the archive's settings, and which
-additive pages are ticked per cluster — lives under one `KT_STATE_DIR`
+additive pages are on — lives under one `KT_STATE_DIR`
 (`internal/statefile/statefile.go`), written by one process, with no notion of
 who asked. `grep -c 'HandleFunc("POST /api/preferences' internal/api/router.go`
 → **12** preference writes.
@@ -1212,18 +1229,20 @@ Three different answers are needed and they are not the same question:
   `--incluster` neither `PUT /api/settings` nor `POST /api/settings/clear` is
   registered: the deployment's `KT_ARCHIVE_*` decides the archive's settings,
   and a person who must empty the archive is an operator with the volume.
-- **Shared, and load-bearing.** Which additive pages are ticked per cluster
-  (`on[cluster][extra]`; a new context starts with nothing enabled, on every
-  profile). This is a per-cluster fact, not a per-person one, and it stays
-  shared. **It has an administrative role behind it**: under `--incluster` the
-  write is registered with one replica and its state volume, reviewed as the
-  verb `use` on `extras.kubetower.dev/<key>` for the person signed in, refused
-  without it, and recorded in the audit log (act `extension`, with `change`
-  saying on, off or which setting, and what it was); the chart's values
-  (`KT_EXTRAS`) say which extras may be turned on at all. An extra's own
-  settings are written on the same terms. **The same `use` reaches an extra
-  that is on**: under `--incluster` every route of an extra is reviewed for it
-  after the per-cluster switch, so a person without it is answered 403
+- **Shared, and load-bearing.** Which additive pages are on (`extensions[extra]`,
+  one switch for every cluster; a new console starts with nothing enabled, on
+  every profile). This is not a per-person fact, and it stays shared. **Under
+  `--incluster` it is the deployment's**: the chart's values (`KT_EXTRAS`) are
+  the switch, every switch is drawn read-only and its write refused, because
+  one person's `use` on one cluster cannot reach every person and cluster a
+  global switch changes. A setting kept for every cluster is refused on the
+  same ground (`KT_EXTRA_SETTINGS` decides it); a setting kept for one cluster
+  is written with one replica and its state volume, reviewed as the verb `use`
+  on `extras.kubetower.dev/<key>` for the person signed in, refused without
+  it, and recorded in the audit log (act `extension`, with `change` saying
+  which setting, and what it was). **The same `use` reaches an extra that is
+  on**: under `--incluster` every route of an extra is reviewed for it after
+  the switch, so a person without it is answered 403
   `rbac_denied` naming the permission (503 `access_unreviewable` where the
   review could not be made), and the menu leaves the extra out for them. The
   route is the control, the menu the courtesy; the shared password account is
@@ -1349,7 +1368,12 @@ once. Repeated here only where the threat model adds something:
 > the process log and changes nothing, because the request has been made. An
 > attempt with no outcome is an act whose end was not recorded, and a reader
 > must assume the request was sent. A reveal is recorded the same way, its `key`
-> named and the attempt written before the value is read. A Helm release's
+> named and the attempt written before the value is read. **An act made for a
+> session of `kubetower mcp`** carries `mcp: true` on its records, and a reveal's
+> `reveal:` line carries `mcp=true`: the reveal of a credential a route uses
+> for the assistant (CloudNativePG, Argo CD, KubeCron) is told from one made for
+> a window by the record alone, not by matching times with the `act: mcp`
+> record. A Helm release's
 > supplied values are such a reveal: the release page carries only whether there
 > are any, and `GET .../helm/{namespace}/{name}/values` reviews and records
 > `get secrets/sh.helm.release.v1.<name>.v<revision>`, key `values`. Its
@@ -1359,7 +1383,8 @@ once. Repeated here only where the threat model adds something:
 > every act. **A debug container** is recorded as the write it is (`patch
 > pods/ephemeralcontainers`, on the pod) with its `image`, its `target` and the
 > `container` name it was given, and the shell opened in it as an `exec`
-> carrying the same three; a cluster in `KT_READONLY_CLUSTERS` refuses it before
+> carrying the same three, as is the exec that ends that shell when the session
+> closes other than by `exit`; a cluster in `KT_READONLY_CLUSTERS` refuses it before
 > anything is sent, recorded with decision `read_only`.
 >
 > **A write that fails, comes back short, or has not returned within five
@@ -1523,7 +1548,7 @@ The addresses below are the ones the binary registers.
 | Local shell, socket (`/api/c/{cluster}/ws/terminal`) | **absent** | channel not registered — `Offers` is false for the profile | router walk |
 | Pod exec, `/kt-api/exec` | **absent** | route not registered — it goes with the other two, and §9.2 says why | `TestTheServerProfileMountsNoShellUpgrade` |
 | Pod exec, socket (`/api/c/{cluster}/ws/exec`) | **present**, reviewed for the person as `create pods/exec` on that pod; **Shell drawn only where the review says yes** | the review (§5), and the API server's own refusal of the ServiceAccount's `pods/exec`; the control is drawn from the pod's page (`DetailPage.shell`, `internal/web/access.go`) | `TestExecIsNotDrawnWhereTheChannelIsNotRegistered`, `TestTheReviewAsksTheAPIServerAboutThePerson` |
-| Debug container, socket (`/api/c/{cluster}/ws/debug`) | **present** wherever exec is, reviewed for the person as `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod before anything is added; refused before the upgrade, with its record, on a cluster in `KT_READONLY_CLUSTERS`; **Debug drawn only where both reviews say yes** | the two reviews (§5), the PATCH through `Gate.Perform` and the shell through the exec path, and the API server's own refusal of the ServiceAccount's `pods/ephemeralcontainers`; the control is drawn from the pod's page (`DetailPage.debug`, `internal/web/access.go`) | `TestBothDebugReviewsAreAskedAndARefusalIsRecorded`, `TestADebugOnAReadOnlyClusterIsRefusedWithNoCall`, `TestTheDebugOfferIsReviewedOnBothQuestions` |
+| Debug container, socket (`/api/c/{cluster}/ws/debug`) | **present** wherever exec is, **opened only with an agreed plan** (`POST .../debug/preview`; the pod, image and target read out of the plan, never the URL), reviewed for the person as `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod before anything is added; refused before the upgrade, with its record, on a cluster in `KT_READONLY_CLUSTERS`; the container has no stdin and no terminal, so `pods/attach` gives nobody a way in, and its process ends with the session; **Debug drawn only where both reviews say yes** | the two reviews (§5), the PATCH through `Gate.Perform` and the shell through the exec path, and the API server's own refusal of the ServiceAccount's `pods/ephemeralcontainers`; the control is drawn from the pod's page (`DetailPage.debug`, `internal/web/access.go`) | `TestBothDebugReviewsAreAskedAndARefusalIsRecorded`, `TestADebugOnAReadOnlyClusterIsRefusedWithNoCall`, `TestTheDebugOfferIsReviewedOnBothQuestions`, `TestTheDebugChannelSpendsItsPlanOnceAndReadsTheContainerFromIt`, `TestTheDebugPatchAddsOneContainerWithNothingToAttachTo`, `TestClosingADebugSessionEndsItsContainer` |
 | Node shell, socket (`/api/c/{cluster}/ws/nodeshell`), its preview and its setting | **absent** | channel not registered — `Offers` is false for the profile; the preview and the setting follow it | `TestTheNodeShellPreviewAndSettingFollowTheChannel` |
 | Assistant control (`/api/ws/assistant`, and `/kt-api/claude`) | **absent** (§10) | neither route registered | router walk |
 | Port-forward (`/api/forwards`, all three operations) | **absent**, and the page shows the `kubectl port-forward` command instead (§7.3, option 1) | routes not registered — `if !a.deps.InCluster`, `internal/api/router.go` | router walk, `TestTheServerProfileSaysShowTheCommandForPortForward` |
@@ -1597,7 +1622,7 @@ the less useful one.
 |---|---|
 | First user: one operator on their own cluster, or a team? Decides how far per-identity isolation goes | the operator. **§7, §8 and §11 are all sized by this answer** |
 | Is the assistant absent, or replaced by something using the viewer's own credentials? | **Answered: absent**, revisitable (§10) |
-| Which additive pages a deployment offers | **Answered: there is one image and it carries every one of them, every page off until somebody turns it on.** The chart's `extras` value reaches the console as `KT_EXTRAS` and names the pages this installation *may* turn on; a person holding `use` on one turns it on per cluster in Settings → Extra, reviewed and recorded (§11). One replica and its state volume: with several replicas, or none, the per-cluster write is not registered and every page stays off. An extra's own settings are changed on the same terms; `KT_EXTRA_SETTINGS`, rendered by the chart, pins one for every cluster |
+| Which additive pages a deployment offers | **Answered: there is one image and it carries every one of them, every page off until somebody turns it on.** The chart's `extras` value reaches the console as `KT_EXTRAS` and names the pages this installation *may* turn on; in a cluster those pages are on, for every cluster the console reaches, and Settings → Extra draws each switch read-only. A person sees one on a cluster where they hold `use` on it and what it reads is served (§11). An extra's settings kept for one cluster are changed by a person holding `use`, reviewed and recorded, with one replica and its state volume; `KT_EXTRA_SETTINGS`, rendered by the chart, decides the ones kept for every cluster |
 | Port-forward: off, proxied, or honest (§7.3) | **Answered: off, with the `kubectl port-forward` command shown instead** (§7.3) |
 | Archive: off, filtered, or namespace-scoped under `--incluster` (§6.2) | the operator — it is a retention decision, not a cache detail |
 | Per-person preferences kept by the server (§11) | the console |

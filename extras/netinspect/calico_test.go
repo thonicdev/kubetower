@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/goleak"
 	"google.golang.org/protobuf/encoding/protowire"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -194,6 +195,7 @@ type fakeGoldmane struct {
 	status string
 	block  chan struct{} // when set, the call waits here for the client to go
 	gone   chan struct{} // closed when a blocked call saw its client go
+	once   sync.Once
 	server *httptest.Server
 	peers  int // calls that presented a verified client certificate
 }
@@ -224,7 +226,7 @@ func startGoldmane(t *testing.T, ca authority, serverCA authority, flows ...gmFl
 			w.(http.Flusher).Flush()
 			select {
 			case <-r.Context().Done():
-				close(fg.gone)
+				fg.once.Do(func() { close(fg.gone) })
 			case <-block:
 			}
 			return
@@ -611,6 +613,19 @@ func TestCancellingTheRequestClosesTheCall(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("Goldmane never saw its client go: the call was not closed")
 	}
+	// Cancelled at any point, from the handshake to the open stream, the call
+	// leaves no connection behind once it returns.
+	before := goleak.IgnoreCurrent()
+	for i := range 40 {
+		ctx, cancel := context.WithCancel(context.Background())
+		stop := time.AfterFunc(time.Duration(i%20)*time.Millisecond, cancel)
+		if _, _, err := listGoldmane(ctx, fg.addr(), cfg, flowCap, flowWindow, ""); err == nil {
+			t.Error("a canceled call answered")
+		}
+		stop.Stop()
+		cancel()
+	}
+	goleak.VerifyNone(t, before)
 }
 
 // A message over the ceiling is not read.
@@ -800,5 +815,17 @@ func TestGoldmaneIsAskedTheWindowAndTheNamespace(t *testing.T) {
 	}
 	if since, ns := asked(1); since != -900 || ns != "shop" {
 		t.Errorf("shop read asked from %d, namespace %q; want -900 and shop", since, ns)
+	}
+	// Goldmane keeps an hour, so the periods stand for it: a live read is its
+	// five minutes, said as a period and not as live.
+	got := flowsOf(t, s.fakeHost, "?ns=shop&window=live")
+	if got.Live || got.Window != 300 || got.State != flowsRead {
+		t.Fatalf("live read of Goldmane: live %v, window %d (%s)", got.Live, got.Window, got.State)
+	}
+	if since, ns := asked(2); since != -300 || ns != "shop" {
+		t.Errorf("live read asked Goldmane from %d, namespace %q; want -300 and shop", since, ns)
+	}
+	if want := time.Unix(recent, 0).UTC().Format(time.RFC3339); got.Oldest != want {
+		t.Errorf("oldest %q, want %q", got.Oldest, want)
 	}
 }

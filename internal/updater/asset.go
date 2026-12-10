@@ -1,6 +1,8 @@
 // Package updater downloads, verifies and installs a newer KubeTower release
-// on the desktop (#45). It acts only on the operator's two clicks, Download and
-// Restart to update, and only where internal/update found a newer release.
+// on the desktop (#45). It downloads on its own only where the operator left
+// "Install updates automatically" on, installs only on quit or on a click
+// (Restart now, Download and restart, #290), and only where internal/update
+// found a newer release.
 //
 // Nothing is trusted that the release's signed checksums.txt does not vouch
 // for (internal/releasesig): the signature is checked first, then the asset's

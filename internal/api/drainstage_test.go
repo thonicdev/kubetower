@@ -72,8 +72,7 @@ func (d *drainActs) RunAction(_ context.Context, _ string, req ActionRequest, _ 
 
 func drainMux(acts *drainActs) (*http.ServeMux, func(path, body string) *httptest.ResponseRecorder) {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: acts,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: acts}).Mount(mux)
 	post := func(path, body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))

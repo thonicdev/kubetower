@@ -87,6 +87,7 @@ func Register(exts ...extension.Extension) error {
 		label    string
 		legacy   []string
 		settings []extras.Setting
+		requires []extras.Requirement
 	}
 	candidates := make([]candidate, 0, len(exts))
 	for _, e := range exts {
@@ -105,6 +106,10 @@ func Register(exts ...extension.Extension) error {
 		if err != nil {
 			return fmt.Errorf("extension %q: %w", key, err)
 		}
+		requires, err := requiresOf(e)
+		if err != nil {
+			return fmt.Errorf("extension %q: %w", key, err)
+		}
 		if err := checkRoutes(key, e); err != nil {
 			return err
 		}
@@ -118,7 +123,8 @@ func Register(exts ...extension.Extension) error {
 					key, old)
 			}
 		}
-		candidates = append(candidates, candidate{e: e, key: key, label: e.Label(), legacy: olds, settings: settings})
+		candidates = append(candidates, candidate{e: e, key: key, label: e.Label(), legacy: olds, settings: settings,
+			requires: requires})
 	}
 
 	mu.Lock()
@@ -173,6 +179,7 @@ func Register(exts ...extension.Extension) error {
 			Needs:    c.e.Needs(),
 			Legacy:   c.legacy,
 			Settings: c.settings,
+			Requires: c.requires,
 		})
 	}
 	return nil
@@ -218,7 +225,34 @@ func settingsOf(e extension.Extension) ([]extras.Setting, error) {
 		}
 		seen[one.Key] = true
 		out = append(out, extras.Setting{Key: one.Key, Label: one.Label, Summary: one.Summary, Default: one.Default,
-			Text: one.Text, Placeholder: one.Placeholder, Choices: choicesOf(one.Choices), Env: one.Env, Check: one.Check})
+			Text: one.Text, Placeholder: one.Placeholder, Choices: choicesOf(one.Choices), Env: one.Env, Check: one.Check,
+			PerCluster: one.PerCluster})
+	}
+	return out, nil
+}
+
+// requiresOf copies what an extension requires of a cluster (extension.Requirer),
+// refusing a requirement with no alternative, which could never hold, and one
+// naming no resource, which discovery cannot answer.
+func requiresOf(e extension.Extension) ([]extras.Requirement, error) {
+	requirer, ok := e.(extension.Requirer)
+	if !ok {
+		return nil, nil
+	}
+	declared := requirer.Requires()
+	out := make([]extras.Requirement, 0, len(declared))
+	for i, one := range declared {
+		if len(one.Any) == 0 {
+			return nil, fmt.Errorf("requirement %d names no resource, so it could never hold", i+1)
+		}
+		req := extras.Requirement{}
+		for _, gr := range one.Any {
+			if strings.TrimSpace(gr.Resource) == "" || strings.ToLower(gr.Resource) != gr.Resource {
+				return nil, fmt.Errorf("requirement %d names %q, which is not a resource's plural name", i+1, gr.Resource)
+			}
+			req.Any = append(req.Any, extras.GroupResource{Group: gr.Group, Resource: gr.Resource})
+		}
+		out = append(out, req)
 	}
 	return out, nil
 }

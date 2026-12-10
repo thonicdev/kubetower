@@ -237,7 +237,12 @@ func (f *fake) updater(dir string, rec *recorder, over func(*Options)) *Updater 
 	if over != nil {
 		over(&o)
 	}
-	return New(o)
+	u := New(o)
+	// Cleanups run last first: the updater's goroutines have ended before
+	// any folder made, or package variable swapped, before this call is undone.
+	// A test makes its folders and swaps first.
+	f.t.Cleanup(u.stopAndWait)
+	return u
 }
 
 func settle(t *testing.T, u *Updater) Status {
@@ -367,17 +372,16 @@ func TestADevelopmentBuildIsNeverUpdated(t *testing.T) {
 	}
 }
 
-// "Install updates automatically" (#122): on and on quit by default; off, a
-// download by hand still works; both are kept for the next start; an unknown
-// moment is refused and changes nothing.
+// "Install updates automatically" (#122): on by default; off, a download by
+// hand still works; the setting is kept for the next start.
 func TestTheAutomaticSettingIsKeptAndOffStaysByHand(t *testing.T) {
 	f := newFake(t)
 	dir := t.TempDir()
 	u := f.updater(dir, &recorder{}, nil)
-	if s := u.Status(); !s.Enabled || s.When != WhenQuit || s.Password {
+	if s := u.Status(); !s.Enabled || s.Password {
 		t.Fatalf("defaults: %+v", s)
 	}
-	if s, err := u.Set(false, WhenNow); err != nil || s.Enabled || s.When != WhenNow {
+	if s, err := u.Set(false); err != nil || s.Enabled {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if _, err := u.Download(); err != nil {
@@ -387,26 +391,57 @@ func TestTheAutomaticSettingIsKeptAndOffStaysByHand(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	// Read back by a new process.
-	if again := f.updater(dir, &recorder{}, nil).Status(); again.Enabled || again.When != WhenNow {
+	if again := f.updater(dir, &recorder{}, nil).Status(); again.Enabled {
 		t.Errorf("not kept across a restart: %+v", again)
 	}
-	// An empty moment keeps the one set; an unknown one is refused.
-	if s, err := u.Set(true, ""); err != nil || !s.Enabled || s.When != WhenNow {
+	if s, err := u.Set(true); err != nil || !s.Enabled {
 		t.Fatalf("%+v %v", s, err)
 	}
-	if s, err := u.Set(false, "later"); !errors.Is(err, ErrWhen) || !s.Enabled {
-		t.Fatalf("an unknown moment: %+v %v", s, err)
-	}
-	if again := f.updater(dir, &recorder{}, nil).Status(); !again.Enabled || again.When != WhenNow {
-		t.Errorf("the refused write was kept: %+v", again)
+	if again := f.updater(dir, &recorder{}, nil).Status(); !again.Enabled {
+		t.Errorf("not kept across a restart: %+v", again)
 	}
 	// The name the manual setting had: off before is off now.
 	old := t.TempDir()
 	if err := os.WriteFile(filepath.Join(old, settingsFile), []byte(`{"installUpdates":false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if s := f.updater(old, &recorder{}, nil).Status(); s.Enabled || s.When != WhenQuit {
+	if s := f.updater(old, &recorder{}, nil).Status(); s.Enabled {
 		t.Errorf("an older setting off: %+v", s)
+	}
+}
+
+// An updater.json from a build that offered "at once" (#122) reads as on quit
+// (#290): the loop never installs, the quit does, and the moment is dropped
+// from the file, so an older build started again does not restart at once.
+func TestAnOldAtOnceSettingReadsAsOnQuit(t *testing.T) {
+	f := newFake(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"installUpdates":true,"installWhen":"now"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	u := f.updater(dir, rec, nil)
+	if s := u.Status(); !s.Enabled {
+		t.Fatalf("%+v", s)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, settingsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "installWhen") || !strings.Contains(string(raw), `"installUpdates":true`) {
+		t.Errorf("updater.json is %s, want the moment dropped and the switch kept", raw)
+	}
+	u.autoStep(func() string { return "0.1.3" })
+	if s := settle(t, u); s.Phase != Ready {
+		t.Fatalf("%+v", s)
+	}
+	u.autoStep(func() string { return "0.1.3" })
+	time.Sleep(50 * time.Millisecond)
+	if n := len(plans(rec)); n != 0 {
+		t.Fatalf("installed at once: %d", n)
+	}
+	if !u.InstallOnQuit(context.Background()) || len(plans(rec)) != 1 {
+		t.Fatalf("not installed on quit: %+v", u.Status())
 	}
 }
 
@@ -474,6 +509,7 @@ func TestAFailingInstallerSaysWhy(t *testing.T) {
 
 func TestTheRealHostsAreHTTPSOnGitHubOnly(t *testing.T) {
 	u := New(Options{Dir: t.TempDir()})
+	t.Cleanup(u.stopAndWait)
 	for raw, ok := range map[string]bool{
 		"https://github.com/thonicdev/kubetower/releases/download/0.1.3/x": true,
 		"https://objects.githubusercontent.com/x":                          true,
@@ -604,5 +640,38 @@ func TestInstalledNotRestartedIsLogged(t *testing.T) {
 			t.Fatalf("the install log does not say it: %s", raw)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A stopped updater ends its exit wait at once and acts on nothing: no
+// goroutine of it outlives the test that made it, however long ExitWait is.
+func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
+	f := newFake(t)
+	was := abandonHelper
+	t.Cleanup(func() { abandonHelper = was })
+	abandoned := make(chan struct{}, 1)
+	abandonHelper = func() error { abandoned <- struct{}{}; return nil }
+	staged := filepath.Join(t.TempDir(), "install-1", "kubetower")
+	// Longer than the wait below, short enough that a wait that ignores the
+	// stop fails with its message rather than the test binary's timeout.
+	u := f.updater(t.TempDir(), &recorder{}, func(o *Options) { o.ExitWait = 10 * time.Second })
+	u.mu.Lock()
+	u.status.Phase = Installing
+	u.mu.Unlock()
+	u.awaitExit(staged)
+	stopped := make(chan struct{})
+	go func() { u.stopAndWait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stopAndWait did not end the exit wait")
+	}
+	select {
+	case <-abandoned:
+		t.Fatal("the stopped wait stopped the helper")
+	default:
+	}
+	if s := u.Status(); s.Phase != Installing {
+		t.Fatalf("the stopped wait changed the phase: %+v", s)
 	}
 }

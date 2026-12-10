@@ -62,6 +62,7 @@ func (s *Server) builtInKind(d resources.Descriptor) listKind {
 				Within:     ask.within,
 				Sort:       ask.order.sort,
 				Descending: ask.order.descending,
+				Project:    ask.project,
 			}, s.usageFor(ctx, client.Context, d.Kind, ask.namespace))
 		},
 	}
@@ -82,7 +83,7 @@ func (s *Server) customKind(d customresources.Definition) listKind {
 		fetch: func(ctx context.Context, client *cluster.Client, ask listAsk) (resources.Table, error) {
 			// `within` too, as for a built-in kind, so a selection's filter offers only its
 			// own rows' values.
-			table, err := s.custom.List(ctx, s.gate, client, slug, ask.namespace, ask.within, ask.selector, ask.search, ask.filters)
+			table, err := s.custom.ListProjected(ctx, s.gate, client, slug, ask.namespace, ask.within, ask.selector, ask.search, ask.filters, ask.project)
 			if err != nil {
 				return resources.Table{}, err
 			}

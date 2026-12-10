@@ -225,22 +225,25 @@ export interface PodAnswer {
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
 const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'not_instance', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied']);
-const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'secret_denied', 'secret_unreviewed', 'tunnel_refused', 'pod_unknown', 'exec_forbidden', 'exec_unreviewed', 'read_only', 'database_denied', 'bad_filter', 'superuser_refused', 'not_owner', 'foreign_code', 'invisible_name', 'not_a_read']);
+const ABSENT_SQL = new Set(['no_credential', 'no_such_table', 'no_such_database', 'sql_unavailable']);
 
 export class CnpgProblem extends Error {
   readonly status: number;
   readonly code: string;
   readonly kind: ProblemKind;
   readonly detail: string | undefined;
+  /** Where in a statement Postgres placed its error: a character, from 1. */
+  readonly position: number | undefined;
 
-  constructor(status: number, code: string, message: string, detail?: string) {
+  constructor(status: number, code: string, message: string, detail?: string, position?: number) {
     super(message);
     this.name = 'CnpgProblem';
     this.status = status;
     this.code = code;
     this.kind = ABSENT.has(code) || ABSENT_SQL.has(code) ? 'absent' : REFUSED.has(code) ? 'refusal' : 'failure';
     this.detail = detail;
+    this.position = position;
   }
 }
 
@@ -255,6 +258,7 @@ interface ProblemBody {
   code?: unknown;
   message?: unknown;
   detail?: unknown;
+  position?: unknown;
 }
 
 /** An error as the pages draw it: the route's problem when there is one. */
@@ -265,7 +269,8 @@ export function said(error: unknown): unknown {
   if (!(error instanceof ApiError) || error instanceof NotJsonError || error instanceof EnvelopeError) return error;
   const body = error.body as ProblemBody | undefined;
   if (typeof body?.code !== 'string' || typeof body.message !== 'string') return error;
-  return new CnpgProblem(error.status, body.code, body.message, typeof body.detail === 'string' && body.detail !== '' ? body.detail : undefined);
+  const position = typeof body.position === 'number' && Number.isInteger(body.position) && body.position > 0 ? body.position : undefined;
+  return new CnpgProblem(error.status, body.code, body.message, typeof body.detail === 'string' && body.detail !== '' ? body.detail : undefined, position);
 }
 
 const base = (cluster: string) => `/x/${encodeURIComponent(cluster)}/${KEY}/`;
@@ -280,6 +285,10 @@ export const podPath = (cluster: string, namespace: string, name: string) =>
 /** The console's address of a cluster's page. */
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+
+/** The console's address of one table, alone on a page of its own (`/w/c/…`). */
+export const tableHref = (cluster: string, namespace: string, name: string, at: { database: string; schema: string; table: string }) =>
+  `/w${clusterHref(cluster, namespace, name)}/table?${new URLSearchParams({ db: at.database, schema: at.schema, table: at.table }).toString()}`;
 
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
@@ -362,11 +371,15 @@ export interface TableRow {
 
 export interface Tables {
   database: string;
-  /** The databases the application user may connect to, `database` among them. */
+  /** The databases the user may connect to and those the cluster's Database resources declare, `database` among them. */
   databases?: string[];
+  /** The role the database was read as, never a superuser. */
+  role?: string;
   verified: boolean;
   schemas: string[];
   tables: TableRow[];
+  /** Tables and views that exist and the role may not select from. */
+  unreadable?: number;
   complete: boolean;
 }
 
@@ -383,10 +396,17 @@ export interface Cell {
  *  table without one, by offset for a view (capped). */
 export type PageKey = 'primary' | 'ctid' | 'offset';
 
+/** A column: its name and its type as Postgres spells it. */
+export interface Column {
+  name: string;
+  type: string;
+  primary?: boolean;
+}
+
 export interface Rows {
   schema: string;
   table: string;
-  columns: { name: string; type: string; primary?: boolean }[];
+  columns: Column[];
   rows: Cell[][];
   verified: boolean;
   columnsTotal: number;
@@ -399,6 +419,30 @@ export interface Rows {
   start?: number;
   /** The page stopped short of 100 rows to stay under 4 MiB. */
   bounded?: boolean;
+  /** Filters or a sort narrowed the read: its pages follow an offset. */
+  filtered?: boolean;
+}
+
+/** One filter on a column of a table, as the server reads it (`extras/cnpg/filter.go`). */
+export type FilterOp = 'eq' | 'ne' | 'lt' | 'gt' | 'le' | 'ge' | 'contains' | 'starts' | 'null' | 'notnull';
+export interface Filter {
+  column: string;
+  op: FilterOp;
+  value?: string;
+}
+export interface Sort {
+  column: string;
+  desc?: boolean;
+}
+
+/** A table's page, its reading: where it starts, and how it is narrowed. */
+export interface PageAsk {
+  database: string;
+  schema: string;
+  table: string;
+  cursor: string;
+  filters?: readonly Filter[];
+  sort?: Sort;
 }
 
 const sqlBase = (cluster: string, namespace: string, name: string) => `${clusterPath(cluster, namespace, name)}`;
@@ -419,11 +463,55 @@ export function getRows(
   cluster: string,
   namespace: string,
   name: string,
-  page: { database: string; schema: string; table: string; cursor: string },
+  page: PageAsk,
   signal?: AbortSignal,
 ): Promise<Rows> {
   const path = `${sqlBase(cluster, namespace, name)}/tables/${encodeURIComponent(page.schema)}/${encodeURIComponent(page.table)}`;
-  return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', { database: page.database, cursor: page.cursor });
+  const body = {
+    database: page.database,
+    cursor: page.cursor,
+    ...(page.filters === undefined || page.filters.length === 0 ? {} : { filters: page.filters }),
+    ...(page.sort === undefined ? {} : { sort: page.sort }),
+  };
+  return read<Rows>(path, signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a table', body);
+}
+
+// --- one read-only statement (`extras/cnpg/statement.go`) --------------------------
+
+/** What one statement answered: at most 1,000 rows, cut shorter to stay
+ *  under 4 MiB; `more` when the statement had rows past the cap. */
+export interface StatementAnswer {
+  database: string;
+  /** The role the statement ran as: the database's owner, never a superuser. */
+  role: string;
+  verified: boolean;
+  /** Postgres' command tag, with its row count: `SELECT 5` for a read. */
+  command: string;
+  columns: Column[];
+  rows: Cell[][];
+  more: boolean;
+  /** Cut short of 1,000 rows by the 4 MiB cap. */
+  clipped?: boolean;
+}
+
+/** The statement route's own answer that SQL is off for this database (a
+ *  server older than 16, or one with its own casts, domains or operators),
+ *  the rows still readable. A refusal the rows route also gives is off too.
+ *  A statement the guard refuses is `not_a_read`; Postgres' own error is
+ *  `statement_failed`, with a `position` when Postgres placed it. */
+export const SQL_OFF: ReadonlySet<string> = new Set(['sql_unavailable']);
+
+const statementPath = (cluster: string, namespace: string, name: string) => `${sqlBase(cluster, namespace, name)}/statement`;
+
+/** Whether this database takes a statement: `{ available: true }`, or the
+ *  refusal a statement would get, before one is written. */
+export function checkStatement(cluster: string, namespace: string, name: string, database: string, signal?: AbortSignal): Promise<{ available: boolean }> {
+  const query = database === '' ? '' : `?db=${encodeURIComponent(database)}`;
+  return read<{ available: boolean }>(`${statementPath(cluster, namespace, name)}${query}`, signal, (b) => b.available === true, 'a statement check');
+}
+
+export function runStatement(cluster: string, namespace: string, name: string, database: string, statement: string, signal?: AbortSignal): Promise<StatementAnswer> {
+  return read<StatementAnswer>(statementPath(cluster, namespace, name), signal, (b) => Array.isArray(b.rows) && Array.isArray(b.columns), 'a statement', { database, statement });
 }
 
 // --- replication lag (`extras/cnpg/lag.go`) -----------------------------------------
@@ -466,9 +554,9 @@ export function tablesQuery(cluster: string, namespace: string, name: string, da
   });
 }
 
-export function rowsQuery(cluster: string, namespace: string, name: string, page: { database: string; schema: string; table: string; cursor: string }) {
+export function rowsQuery(cluster: string, namespace: string, name: string, page: PageAsk) {
   return queryOptions({
-    queryKey: [KEY, 'rows', cluster, namespace, name, page.database, page.schema, page.table, page.cursor] as const,
+    queryKey: [KEY, 'rows', cluster, namespace, name, page.database, page.schema, page.table, page.cursor, JSON.stringify(page.filters ?? []), JSON.stringify(page.sort ?? null)] as const,
     queryFn: ({ signal }) => getRows(cluster, namespace, name, page, signal),
     ...ONCE,
     gcTime: 60_000,

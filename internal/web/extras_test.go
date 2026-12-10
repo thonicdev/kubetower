@@ -81,72 +81,52 @@ func TestTheRefusalNamesTheExtraAndWhereToTurnItOn(t *testing.T) {
 	}
 }
 
-// On one cluster and not on this one: the refusal names this cluster's own
-// switch, with the context name percent-encoded as the API takes it, and not
-// a Settings tab.
-func TestARefusalOnOneClusterNamesThatClustersSwitch(t *testing.T) {
+// **One switch, every cluster**: an extension turned on on the desktop is let
+// through on every cluster, whichever one the switch was pressed under. There
+// is no "on elsewhere, not here" any more.
+func TestAnExtensionTurnedOnIsLetThroughOnEveryCluster(t *testing.T) {
 	t.Setenv(extras.EnvExtras, "")
 	const here = "arn:aws:eks:eu-west-1:1/prod one"
 	server := navFixture(t, here)
 	server.extras = extras.New(t.TempDir(), []string{here, "staging"}, nil)
-	if err := server.extras.SetOn("staging", fixtureKey, true); err != nil {
-		t.Fatalf("turning the fixture on elsewhere: %v", err)
+	if err := server.extras.Set(fixtureKey, true); err != nil {
+		t.Fatalf("turning the fixture on: %v", err)
 	}
+
+	for _, cluster := range []string{here, "staging"} {
+		rec := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/x/any/"+fixtureKey+"/", nil)
+		request.SetPathValue("cluster", cluster)
+		if server.refuseExtraOff(rec, request, fixtureKey) {
+			t.Errorf("an extension that is on was refused on %q: %d %q", cluster, rec.Code, firstLine(rec.Body.String()))
+		}
+	}
+}
+
+// A replicated console registers no switch write, so its refusal must not
+// name one; under the server profile the chart's values turn extras on, so the
+// refusal says that instead: name it in KT_EXTRAS and redeploy.
+func TestAReplicatedConsolesRefusalNamesNoWriteItDoesNotRegister(t *testing.T) {
+	t.Setenv(extras.EnvExtras, "")
+	const here = "prod"
+
+	server := navFixture(t, here)
+	server.replicated = true
+	server.extras = extras.New(t.TempDir(), []string{here, "staging"}, nil)
 
 	rec := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/x/any/"+fixtureKey+"/", nil)
 	request.SetPathValue("cluster", here)
 	if !server.refuseExtraOff(rec, request, fixtureKey) {
-		t.Fatal("refuseExtraOff let an extra through on a cluster it is off on")
+		t.Fatal("refuseExtraOff let an extra through that is off")
 	}
 	body := rec.Body.String()
 
-	for _, want := range []string{
-		"for this cluster",
-		"PUT /api/c/arn:aws:eks:eu-west-1:1%2Fprod%20one/extensions/" + fixtureKey,
-		extras.EnvExtras + "=" + fixtureKey,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the refusal does not say %q: %q", want, firstLine(body))
-		}
+	if strings.Contains(body, "PUT ") || strings.Contains(body, "/extensions/") {
+		t.Errorf("a replicated console names a write it does not register: %q", firstLine(body))
 	}
-	if strings.Contains(body, "Tick") {
-		t.Errorf("the refusal names a tick that does not exist: %q", firstLine(body))
-	}
-}
-
-// A replicated console registers no per-cluster write, so its refusal must not
-// name one; and KT_EXTRAS pins nothing in a cluster, so the refusal
-// says what it takes instead: one replica. Both refusals end with the same
-// sentence; both are checked.
-func TestAReplicatedConsolesRefusalNamesNoWriteItDoesNotRegister(t *testing.T) {
-	t.Setenv(extras.EnvExtras, "")
-	const here = "prod"
-
-	for name, onElsewhere := range map[string]bool{"off everywhere": false, "on elsewhere": true} {
-		server := navFixture(t, here)
-		server.replicated = true
-		server.extras = extras.New(t.TempDir(), []string{here, "staging"}, nil)
-		if onElsewhere {
-			if err := server.extras.SetOn("staging", fixtureKey, true); err != nil {
-				t.Fatalf("turning the fixture on elsewhere: %v", err)
-			}
-		}
-
-		rec := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, "/x/any/"+fixtureKey+"/", nil)
-		request.SetPathValue("cluster", here)
-		if !server.refuseExtraOff(rec, request, fixtureKey) {
-			t.Fatalf("%s: refuseExtraOff let an extra through that is off here", name)
-		}
-		body := rec.Body.String()
-
-		if strings.Contains(body, "PUT ") || strings.Contains(body, "/extensions/") {
-			t.Errorf("%s: a replicated console names a write it does not register: %q", name, firstLine(body))
-		}
-		if !strings.Contains(body, "one replica") {
-			t.Errorf("%s: the refusal does not say one replica is what it takes: %q", name, firstLine(body))
-		}
+	if !strings.Contains(body, extras.EnvExtras+"="+fixtureKey) || !strings.Contains(body, "redeploy") {
+		t.Errorf("the refusal does not say the chart's values turn it on: %q", firstLine(body))
 	}
 }
 
@@ -256,23 +236,21 @@ func TestEveryRefusalEndsInTheSharedSentence(t *testing.T) {
 					replicated, want, firstLine(rec.Body.String()))
 			}
 
-			// On elsewhere and not here: this cluster, as the API spells it.
+			// Off, asked on a cluster the console knows: that cluster, as the
+			// API spells it.
 			server := navFixture(t, here)
 			server.replicated = replicated
 			server.inCluster = tc.inCluster
 			server.setup.StateEphemeral = tc.ephemeral
 			server.extras = extras.New(t.TempDir(), []string{here, "staging"}, nil)
-			if err := server.extras.SetOn("staging", fixtureKey, true); err != nil {
-				t.Fatalf("turning the fixture on elsewhere: %v", err)
-			}
 			rec = httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodGet, "/x/any/"+fixtureKey+"/", nil)
 			request.SetPathValue("cluster", here)
 			if !server.refuseExtraOff(rec, request, fixtureKey) {
-				t.Fatal("refuseExtraOff let an extra through on a cluster it is off on")
+				t.Fatal("refuseExtraOff let an extra through that is off")
 			}
 			if want := extras.HowToTurnOn(url.PathEscape(here), fixtureKey, profile); !strings.Contains(rec.Body.String(), want) {
-				t.Errorf("replicated=%v, on elsewhere: the refusal does not end in HowToTurnOn's sentence\n  %q\nit says\n  %q",
+				t.Errorf("replicated=%v, asked on a cluster: the refusal does not end in HowToTurnOn's sentence\n  %q\nit says\n  %q",
 					replicated, want, firstLine(rec.Body.String()))
 			}
 		})
@@ -290,31 +268,30 @@ func TestEveryRefusalEndsInTheSharedSentence(t *testing.T) {
 	}
 }
 
-// The server profile registers the per-cluster switch, behind the `use`
-// permission and the chart's values: its refusal
-// names the write, who may make it, and the values - never KT_EXTRAS as a pin,
-// which it is not there.
-func TestTheServerProfilesRefusalNamesTheReviewedSwitch(t *testing.T) {
+// Under the server profile the chart's values are the switch: the refusal
+// of an extension they do not name says to name it in KT_EXTRAS and redeploy,
+// and never offers the console's write, which moves nothing there.
+func TestTheServerProfilesRefusalNamesTheChartsValues(t *testing.T) {
 	t.Setenv(extras.EnvExtras, "")
 	const here = "prod"
 	server := navFixture(t, here)
 	server.inCluster = true
-	server.extras = extras.New(t.TempDir(), []string{here}, nil)
+	server.extras = extras.New(t.TempDir(), []string{here}, nil, extras.InCluster())
 
 	rec := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/x/any/"+fixtureKey+"/", nil)
 	request.SetPathValue("cluster", here)
 	if !server.refuseExtraOff(rec, request, fixtureKey) {
-		t.Fatal("refuseExtraOff let an extra through that is off")
+		t.Fatal("refuseExtraOff let an extra through that the values do not name")
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"PUT /api/c/" + here + "/extensions/" + fixtureKey, "use on " + UseGroup + "/" + fixtureKey, "chart's values"} {
+	for _, want := range []string{"chart's values", extras.EnvExtras + "=" + fixtureKey, "redeploy"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the refusal does not say %q: %q", want, body)
 		}
 	}
-	if strings.Contains(body, extras.EnvExtras+"="+fixtureKey) {
-		t.Errorf("the refusal offers %s=%s as a pin, which it is not under the server profile: %q", extras.EnvExtras, fixtureKey, body)
+	if strings.Contains(body, "PUT ") || strings.Contains(body, "Settings > Extra") {
+		t.Errorf("the refusal offers the console's switch, which the values hold under the server profile: %q", body)
 	}
 }
 
@@ -329,7 +306,7 @@ func TestAnExtensionRouteIsHeldToTheMutationGuardAndTheOriginCheck(t *testing.T)
 	const here = "prod"
 	server := navFixture(t, here)
 	server.extras = extras.New(t.TempDir(), []string{here}, nil)
-	if err := server.extras.SetOn(here, fixtureKey, true); err != nil {
+	if err := server.extras.Set(fixtureKey, true); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
@@ -445,7 +422,7 @@ func TestOnlyAnExtensionThatCouldBeTurnedOnHereIsAskedForASuggestion(t *testing.
 			server := navFixture(t, here)
 			server.extras = extras.New(t.TempDir(), []string{here}, nil)
 			if tc.turnOn {
-				if err := server.extras.SetOn(here, fixtureSuggestingKey, true); err != nil {
+				if err := server.extras.Set(fixtureSuggestingKey, true); err != nil {
 					t.Fatal(err)
 				}
 			}

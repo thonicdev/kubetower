@@ -11,7 +11,6 @@ func metricsSourceMux(deps Deps) *http.ServeMux {
 	mux := http.NewServeMux()
 	deps.Sessions, deps.Profile, deps.Clusters = fakeSessions{}, fakeProfile{}, fakeClusters{}
 	deps.MetricsSources = fakeMetricsSources{}
-	deps.AllowOrigin = func(*http.Request, string) bool { return true }
 	New(deps).Mount(mux)
 	return mux
 }
@@ -54,8 +53,7 @@ func TestAMetricsSourceThatIsNotATargetIsABadRequest(t *testing.T) {
 
 func TestNoMetricsLayerRegistersNoSourceRoute(t *testing.T) {
 	mux := http.NewServeMux()
-	New(Deps{Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{}}).Mount(mux)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/c/prod/metrics/source", nil))
 	if rec.Code == http.StatusOK {

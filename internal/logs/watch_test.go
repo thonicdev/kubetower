@@ -139,6 +139,41 @@ func TestTheFramedFollowEndsOnARefusedEvent(t *testing.T) {
 	}
 }
 
+// The same end, reached while the stream is still being opened: the API never
+// answers the log request, so the sign-in ends before anything was read. Under
+// load the test above can land here too.
+func TestAFollowEndedBeforeItsStreamOpensSaysSo(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	}))
+	t.Cleanup(server.Close)
+	s := New(newFakeClients(t, server.URL, 0), accesstest.Allow(), nil, nil)
+	s.recheckEvery = 5 * time.Millisecond
+	stands := standing(true)
+	go func() {
+		<-asked
+		stands.Store(false)
+	}()
+
+	ctx, cancel := context.WithTimeout(asAlice(context.Background(), stands), 5*time.Second)
+	defer cancel()
+	var events []Event
+	err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(e Event) error { events = append(events, e); return nil })
+	if err != nil {
+		t.Fatalf("a follow ended before its stream opened returned %v, want its end said as an event", err)
+	}
+	if len(events) != 1 || events[0].Kind != EventRefused || !strings.Contains(events[0].Text, "sign-in") {
+		t.Errorf("the follow said %+v, want one refused event naming the sign-in", events)
+	}
+}
+
 func standing(ok bool) *atomic.Bool {
 	var b atomic.Bool
 	b.Store(ok)

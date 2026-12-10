@@ -356,3 +356,94 @@ func TestSameContextTellsAMovedContextFromAnUnchangedOne(t *testing.T) {
 		t.Fatal("sameContext does not tell a moved context from an unchanged one")
 	}
 }
+
+// surveyNames is a survey's contexts and the files that do not read now.
+func surveyNames(s KubeconfigSurvey) []string {
+	var out []string
+	for _, c := range s.Contexts {
+		out = append(out, c.Name)
+	}
+	for _, f := range s.Files {
+		if f.Problem != "" {
+			out = append(out, "unreadable")
+		}
+	}
+	return out
+}
+
+// The manager's survey is the kubeconfig it holds: a file that stops parsing
+// keeps the contexts the manager kept, beside the file's problem.
+func TestTheSurveyOfABrokenFileKeepsTheContextsTheManagerKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	twoContexts(t, path, "alpha", "https://beta.invalid")
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("apiVersion: v1\nkind: Config\ncontexts: {{\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ReloadIfChanged(); err == nil {
+		t.Fatal("a file that does not parse was read")
+	}
+	if got := surveyNames(m.Survey()); !slices.Equal(got, []string{"alpha", "beta", "unreadable"}) {
+		t.Errorf("survey %v, want alpha and beta beside the unreadable file", got)
+	}
+}
+
+// An emptied file is held back in the survey as in the manager: its contexts
+// stay until the manager applies the empty file, then go.
+func TestTheSurveyOfAnEmptiedFileFollowsTheHoldBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	twoContexts(t, path, "alpha", "https://beta.invalid")
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, _ := m.ReloadIfChanged(); changed {
+		t.Fatal("an emptied file was applied at once")
+	}
+	if got := surveyNames(m.Survey()); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("survey %v while the empty file is held back, want alpha and beta", got)
+	}
+	now = now.Add(settleFor + time.Second)
+	if changed, err := m.ReloadIfChanged(); !changed || err != nil {
+		t.Fatalf("the empty file that lasted: changed=%v err=%v", changed, err)
+	}
+	if got := surveyNames(m.Survey()); len(got) != 0 {
+		t.Errorf("survey %v once the empty file is applied, want nothing", got)
+	}
+}
+
+// Files held that do not line up with the paths read answer as a failure, file
+// by file, never as an empty kubeconfig.
+func TestASurveyOfMismatchedFilesFailsEveryFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	twoContexts(t, path, "alpha", "https://beta.invalid")
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(t.TempDir(), "second")
+	m.kubeconfig = append(m.kubeconfig, second)
+	survey := m.Survey()
+	if len(survey.Contexts) != 0 {
+		t.Errorf("contexts %v from files that do not line up", survey.Contexts)
+	}
+	if len(survey.Files) != 2 {
+		t.Fatalf("files %+v, want both paths", survey.Files)
+	}
+	for i, want := range []string{path, second} {
+		if f := survey.Files[i]; f.Path != want || f.Problem == "" {
+			t.Errorf("file %d: %+v, want %s with a problem", i, f, want)
+		}
+	}
+	if got := surveyNames(survey); !slices.Equal(got, []string{"unreadable", "unreadable"}) {
+		t.Errorf("survey %v, want two unreadable files", got)
+	}
+}

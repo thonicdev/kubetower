@@ -39,13 +39,17 @@ func (h *readOnlyHost) ExecStream(*http.Request, string, extension.ExecQuery, io
 	return extension.ExecStreamResult{}, h.refuse("running a command in a pod")
 }
 
+func (h *readOnlyHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, h.refuse("adding a tool container to a pod")
+}
+
 func (h *readOnlyHost) ForwardPod(*http.Request, string, string, string, int) (extension.Tunnel, error) {
 	return extension.Tunnel{}, h.refuse("opening a tunnel to a pod")
 }
 
 // Every route that runs a command in a container or opens a tunnel to it -
 // the jcmd tools, the JVM inspection and dumps, pprof, the Node inspector and
-// its snapshot, the Python processes and metrics - answers a read-only cluster with read_only in one line, opens
+// its snapshot, the Python processes and metrics, the performance file, the Go process, the tool container - answers a read-only cluster with read_only in one line, opens
 // no tunnel, reaches no pprof, and leaves a refusal as the only trace.
 func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 	srv, asked := pprofServer(t, true)
@@ -63,7 +67,7 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 		n++
 		container := "jvm"
 		switch {
-		case strings.Contains(r.Pattern, "/pprof"):
+		case strings.Contains(r.Pattern, "/pprof"), strings.HasSuffix(r.Pattern, "/goproc"):
 			container = "go"
 		case strings.Contains(r.Pattern, "/node"):
 			container = "web"
@@ -72,7 +76,7 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 		}
 		fill := strings.NewReplacer("{namespace}", "shop", "{name}", "mix-0", "{container}", container,
 			"{profile}", "heap", "{read}", "heapsnapshot")
-		path := "/x/kind/runtime" + fill.Replace(r.Pattern) + "?confirm=confirm&pid=1&seconds=30&tool=flags&key=k"
+		path := "/x/kind/runtime" + fill.Replace(r.Pattern) + "?confirm=confirm&pid=1&seconds=30&tool=flags&key=k&purpose=jvm"
 		t.Run(r.Pattern, func(t *testing.T) {
 			before := len(h.refused)
 			body := `{"confirmed":true}`
@@ -96,8 +100,8 @@ func TestAReadOnlyClusterRefusesEveryDiagnostic(t *testing.T) {
 			}
 		})
 	}
-	if n != 15 {
-		t.Errorf("%d routes under a container, want 15", n)
+	if n != 20 {
+		t.Errorf("%d routes under a container, want 20", n)
 	}
 	if len(h.opened) != 0 || len(h.ran) != 0 || len(*asked) != 0 {
 		t.Errorf("a read-only cluster opened %v, ran %v, asked pprof %v", h.opened, h.ran, *asked)

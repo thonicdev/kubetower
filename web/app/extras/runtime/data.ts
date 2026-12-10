@@ -462,7 +462,7 @@ export interface Marker {
 }
 
 export interface MemoryBar {
-  source: 'nmt' | 'jvm';
+  source: 'nmt' | 'jvm' | 'hsperfdata';
   track: Figure;
   segments: Segment[];
   markers: Marker[];
@@ -564,8 +564,12 @@ function refusedHere(cluster: string, readOnly: boolean): InspectProblem | undef
 /** The tooltip of a button that runs jcmd in a container that has none. */
 export const NO_JDK_TITLE = 'No JDK tools in this container';
 
-/** `POST .../{container}/tools`: whether jcmd is in the container. A container
- *  without it answers the `no_jcmd` problem instead. */
+/** The tooltip of a button that would run something in a container, or open a
+ *  tunnel to it, on a read-only cluster: disabled, so nothing is sent. */
+export const READ_ONLY_TITLE = 'Read-only cluster: nothing is run in a container and no tunnel is opened';
+
+/** What an action learned of the container's jcmd: `false` once one answered
+ *  `no_jcmd`. */
 export interface Tools {
   jcmd: boolean;
 }
@@ -574,32 +578,10 @@ export function toolsKey(cluster: string, namespace: string, name: string, conta
   return [KEY, 'tools', cluster, namespace, name, container, readOnly] as const;
 }
 
-/** The probe: runs `jcmd -l` once for a container, then is remembered. */
-export function toolsQuery(cluster: string, namespace: string, name: string, container: string, readOnly: boolean) {
-  return queryOptions({
-    queryKey: toolsKey(cluster, namespace, name, container, readOnly),
-    queryFn: async ({ signal }): Promise<Tools> => {
-      const refused = refusedHere(cluster, readOnly);
-      if (refused !== undefined) throw refused;
-      try {
-        // A POST: it runs jcmd in the container, which a link from another
-        // site must not reach (#82).
-        return await request<Tools>(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/tools`, { method: 'POST', signal });
-      } catch (error) {
-        throw problemOf(error);
-      }
-    },
-    staleTime: 5 * 60_000,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-}
-
 /**
  * Whether the container is known to have no JDK tools, and a way to say so
- * when an action finds out first. Only an answer of `no_jcmd` counts: a probe
- * that is pending, refused or failed leaves the buttons as they were.
+ * when an action finds out. Nothing is asked when the tab opens: jcmd runs on
+ * a click only, and the first click that answers `no_jcmd` greys the rest.
  */
 export function useJdkTools(
   cluster: string,
@@ -610,12 +592,12 @@ export function useJdkTools(
 ): { noJdk: boolean; offTitle: string; attachOff: string | undefined; markNoJdk: (error?: unknown) => void } {
   const client = useQueryClient();
   const enabled = container !== '';
-  const query = useQuery({ ...toolsQuery(cluster, namespace, name, container, readOnly), enabled });
+  // Never fetched, only set by markNoJdk.
+  const query = useQuery<Tools>({ queryKey: toolsKey(cluster, namespace, name, container, readOnly), queryFn: skipToken, staleTime: Infinity });
   // What an action learned: the JVM refuses the attach. Never fetched, only set.
   const attach = useQuery({ queryKey: attachKey(cluster, namespace, name, container), queryFn: skipToken, staleTime: Infinity });
   const attachOff = typeof attach.data === 'string' ? attach.data : undefined;
-  const noJdk =
-    enabled && (query.data?.jcmd === false || (query.error instanceof InspectProblem && query.error.code === 'no_jcmd'));
+  const noJdk = enabled && query.data?.jcmd === false;
   return {
     noJdk: noJdk || attachOff !== undefined,
     offTitle: noJdk ? NO_JDK_TITLE : (attachOff ?? NO_JDK_TITLE),
@@ -648,6 +630,33 @@ function inspectPath(cluster: string, namespace: string, name: string, container
   return `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/inspect`;
 }
 
+/**
+ * How an action reaches the JVM: `via` `tools`, from the tool container beside
+ * it, through jattach; `signal`, the person confirmed the attach signal.
+ */
+export interface Reach {
+  via?: 'tools';
+  signal?: boolean;
+}
+
+/** The problem an attach answers when it would send SIGQUIT and the person has not confirmed it. */
+export function asksSignal(error: unknown): error is InspectProblem {
+  return error instanceof InspectProblem && error.code === 'confirm_signal';
+}
+
+function reached(path: string, query: URLSearchParams, reach: Reach | undefined): string {
+  if (reach?.via !== undefined) query.set('via', reach.via);
+  if (reach?.signal === true) query.set('signal', CONFIRM_WORD);
+  const q = query.toString();
+  return q === '' ? path : `${path}?${q}`;
+}
+
+function pidQuery(pid: number | undefined): URLSearchParams {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  return query;
+}
+
 /** Runs the inspection: jcmd in `container`, on the person's click only. */
 export async function inspect(
   cluster: string,
@@ -655,16 +664,190 @@ export async function inspect(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<Inspection> {
-  const path = inspectPath(cluster, namespace, name, container);
+  const path = reached(inspectPath(cluster, namespace, name, container), pidQuery(pid), reach);
   let body: Inspection;
   try {
-    body = await request<Inspection>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+    body = await request<Inspection>(path, { method: 'POST' });
   } catch (error) {
     throw problemOf(error);
   }
   if (body.state !== 'inspected' && body.state !== 'choose') {
     throw new EnvelopeError('The Runtime Inspector answered without saying what it ran', body);
+  }
+  return body;
+}
+
+/** One generation of the heap, from the performance file. */
+export interface PerfGeneration {
+  name: string;
+  used: Figure;
+  committed: Figure;
+  max: Figure;
+}
+
+/** The counters of the performance file other than the heap's and the GC's;
+ *  null where the file did not have one. */
+export interface PerfRuntime {
+  threadsLive: number | null;
+  threadsPeak: number | null;
+  threadsDaemon: number | null;
+  classesLoaded: number | null;
+  classesUnloaded: number | null;
+  compileSeconds: number | null;
+  safepoints: number | null;
+  safepointSeconds: number | null;
+  uptime: number | null;
+  /** The uptime is the application and safepoint times added (JDK 25), a little short. */
+  uptimeEstimated?: boolean;
+  generations: PerfGeneration[];
+}
+
+/** `POST /pod/{namespace}/{name}/{container}/perfdata`: the JVM read from its
+ *  performance file, with no jcmd and no signal (`perfdata.go`). */
+export interface PerfReading {
+  cluster: string;
+  namespace: string;
+  pod: string;
+  container: string;
+  /** `choose`: several JVMs have a file, listed in `pids`. */
+  state: 'read' | 'choose';
+  pids?: number[];
+  pid?: number;
+  source: 'hsperfdata';
+  /** `tools`: read from a tool container beside the container. */
+  via?: 'tools';
+  /** Read from a tool container in a pod sharing its processes: the JVM may be another container's. */
+  sharedProcesses?: boolean;
+  /** The other JVMs found with no performance file. */
+  noFile?: number[];
+  policy?: string;
+  memory?: MemoryBar;
+  gc?: GCWork;
+  runtime?: PerfRuntime;
+}
+
+/**
+ * Reads the JVM's performance file: two commands, a listing and a cat, in the
+ * container or, `via` `tools`, in the tool container running beside it.
+ */
+export async function readPerf(
+  cluster: string,
+  namespace: string,
+  name: string,
+  container: string,
+  pid?: number,
+  via?: 'tools',
+): Promise<PerfReading> {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  if (via !== undefined) query.set('via', via);
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/perfdata`;
+  let body: PerfReading;
+  try {
+    body = await request<PerfReading>(query.size === 0 ? path : `${path}?${query.toString()}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (body.state !== 'read' && body.state !== 'choose') {
+    throw new EnvelopeError('The Runtime Inspector answered without saying what it read', body);
+  }
+  return body;
+}
+
+// --- A Go process read from /proc (`goproc.go`) ------------------------------------
+
+/** A limit: null is unlimited. */
+export interface GoProcLimit {
+  soft: number | null;
+  hard: number | null;
+}
+
+/** `POST …/goproc`: one process read from /proc, with its binary's build. */
+export interface GoProcess {
+  pid: number;
+  ppid: number;
+  comm: string;
+  exe: string;
+  state?: string;
+  threads: number;
+  threadStates: Record<string, number>;
+  threadsTruncated?: boolean;
+  memory: {
+    rss: number | null;
+    hwm: number | null;
+    virtual: number | null;
+    pss: number | null;
+    pssAnon: number | null;
+    pssFile: number | null;
+    anonymous: number | null;
+    privateDirty: number | null;
+    privateClean: number | null;
+    sharedDirty: number | null;
+    sharedClean: number | null;
+    swap: number | null;
+  };
+  fds: { total: number; files: number; sockets: number; pipes: number; anon: number; truncated?: boolean };
+  sockets: { proto: string; local: string; remote: string; state: string }[];
+  socketsTruncated?: boolean;
+  limits: { openFiles: GoProcLimit | null; addressSpace: GoProcLimit | null };
+  cpu: {
+    userSeconds: number | null;
+    systemSeconds: number | null;
+    runSeconds: number | null;
+    waitSeconds: number | null;
+    voluntary: number | null;
+    involuntary: number | null;
+  };
+  startedAt?: string;
+}
+
+export interface GoModule {
+  path: string;
+  version: string;
+}
+
+/** What the binary says it was built with: `unknown` with a reason where it could not be read. */
+export interface GoBuild {
+  state: 'read' | 'unknown';
+  reason?: string;
+  version?: string;
+  path?: string;
+  main?: GoModule;
+  deps: GoModule[];
+  depsTruncated?: boolean;
+}
+
+export interface GoProcReading {
+  state: 'read' | 'choose';
+  via?: string;
+  processes: { pid: number; comm: string; exe: string }[];
+  process?: GoProcess;
+  build?: GoBuild;
+  sharedProcesses?: boolean;
+}
+
+export async function readGoProcess(
+  cluster: string,
+  namespace: string,
+  name: string,
+  container: string,
+  pid?: number,
+  via?: 'tools',
+): Promise<GoProcReading> {
+  const query = new URLSearchParams();
+  if (pid !== undefined) query.set('pid', String(pid));
+  if (via !== undefined) query.set('via', via);
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/goproc`;
+  let body: GoProcReading;
+  try {
+    body = await request<GoProcReading>(query.size === 0 ? path : `${path}?${query.toString()}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if ((body.state !== 'read' && body.state !== 'choose') || !Array.isArray(body.processes)) {
+    throw new EnvelopeError('The Runtime Inspector answered without saying what it read', body);
   }
   return body;
 }
@@ -767,6 +950,8 @@ export interface ThreadDump {
   outputCut?: boolean;
   /** What Thread.print printed, for the download. */
   raw?: string;
+  /** The safepoint time the dump took; absent where it could not be read. */
+  pauseSeconds?: number;
   notes: string[];
 }
 
@@ -777,11 +962,12 @@ export async function threadDump(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<ThreadDump> {
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/threads`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/threads`, pidQuery(pid), reach);
   let body: ThreadDump;
   try {
-    body = await request<ThreadDump>(pid === undefined ? path : `${path}?pid=${String(pid)}`, { method: 'POST' });
+    body = await request<ThreadDump>(path, { method: 'POST' });
   } catch (error) {
     throw problemOf(error);
   }
@@ -797,7 +983,20 @@ export async function threadDump(
 export const CONFIRM_WORD = 'confirm';
 
 /** What a heap dump answered: the file, or the JVMs to choose from. */
-export type HeapDumpAnswer = { state: 'file'; file: Downloaded } | { state: 'choose'; jvms: { pid: number; mainClass: string }[] };
+export type HeapDumpAnswer =
+  | { state: 'file'; file: Downloaded; pauseSeconds?: number | undefined }
+  | { state: 'choose'; jvms: { pid: number; mainClass: string }[] };
+
+/** The header a heap dump's pause rides in (`pause.go`). */
+export const PAUSE_HEADER = 'X-Pause-Seconds';
+
+/** The pause a download's header says, or undefined. */
+export function pauseOf(file: Downloaded): number | undefined {
+  const raw = file.headers?.get(PAUSE_HEADER);
+  if (raw === null || raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
 
 /** Takes a heap dump of the JVM in `container` and downloads it, once confirmed. */
 export async function heapDump(
@@ -806,12 +1005,14 @@ export async function heapDump(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<HeapDumpAnswer> {
   const query = new URLSearchParams({ confirm: CONFIRM_WORD });
   if (pid !== undefined) query.set('pid', String(pid));
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/heapdump?${query.toString()}`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/heapdump`, query, reach);
   try {
-    return { state: 'file', file: await download(path, `${name}-${container}.hprof`) };
+    const file = await download(path, `${name}-${container}.hprof`);
+    return { state: 'file', file, pauseSeconds: pauseOf(file) };
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       const body = error.body as { state?: unknown; jvms?: unknown } | undefined;
@@ -838,10 +1039,11 @@ export async function flightRecording(
   seconds: RecordingSeconds,
   pid?: number,
   signal?: AbortSignal,
+  reach?: Reach,
 ): Promise<HeapDumpAnswer> {
   const query = new URLSearchParams({ confirm: CONFIRM_WORD, seconds: String(seconds) });
   if (pid !== undefined) query.set('pid', String(pid));
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/recording?${query.toString()}`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/recording`, query, reach);
   try {
     return { state: 'file', file: await download(path, `${name}-${container}.jfr`, signal === undefined ? {} : { signal }) };
   } catch (error) {
@@ -948,6 +1150,8 @@ export interface ClassHistogram {
   cut?: boolean;
   /** jcmd's output reached the exec's limit: the totals are short. */
   outputCut?: boolean;
+  /** The safepoint time the count took, its full GC included. */
+  pauseSeconds?: number;
 }
 
 /**
@@ -961,11 +1165,12 @@ export async function classHistogram(
   name: string,
   container: string,
   pid?: number,
+  reach?: Reach,
 ): Promise<ClassHistogram> {
-  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/histogram`;
+  const path = reached(`${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/histogram`, pidQuery(pid), reach);
   let body: ClassHistogram;
   try {
-    body = await request<ClassHistogram>(pid === undefined ? path : `${path}?pid=${String(pid)}`, {
+    body = await request<ClassHistogram>(path, {
       method: 'POST',
       body: { confirmed: true },
     });
@@ -1069,6 +1274,8 @@ export async function pprofDownload(
 
 /** `GET …/{container}/node`: the inspector's port and whether it answers. */
 export interface NodeState {
+  /** Where the inspector listens or would, `host:port`. */
+  address: string;
   port: number;
   source: 'command' | 'env' | 'default';
   started: boolean;
@@ -1225,8 +1432,8 @@ const ONCE = {
   staleTime: 30_000,
   gcTime: 60_000,
   retry: false,
-  // Each read runs an audited command or opens an audited tunnel: once when
-  // the tab opens, and on Refresh, never because the window came back.
+  // Each read runs an audited command or opens an audited tunnel: on a click
+  // of Read or Check, never because the tab opened or the window came back.
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
@@ -1266,4 +1473,142 @@ export function pythonMetricsQuery(cluster: string, namespace: string, name: str
     },
     ...ONCE,
   });
+}
+
+// --- py-spy's stacks and flame graph (`pyspy.go`) -------------------------------
+
+/** One frame of a Python stack, innermost first. */
+export interface PyFrame {
+  name: string;
+  /** The file as py-spy shortens it; `path` is the whole of it. */
+  file: string;
+  path: string;
+  line: number;
+}
+
+/** Threads, across the processes read, with equal stacks in the same state. */
+export interface PyStackGroup {
+  count: number;
+  active: boolean;
+  ownsGil: boolean;
+  threads: string[];
+  pids: number[];
+  frames: PyFrame[];
+}
+
+/** One process a stacks read reached; `problem` is set when py-spy could not read it. */
+export interface PyDumped {
+  pid: number;
+  parent: number;
+  threads: number;
+  problem?: string;
+  detail?: string;
+}
+
+export interface PyStacks {
+  processes: PyDumped[];
+  groups: PyStackGroup[];
+  threads: number;
+  /** More Python processes than were read. */
+  more: boolean;
+  /** The node's kernel.yama.ptrace_scope, '' when unread. */
+  scope: string;
+}
+
+/** One frame of the flame graph: `total` samples on the stack, `self` innermost. */
+export interface FlameNode {
+  name: string;
+  file?: string;
+  line?: number;
+  total: number;
+  self: number;
+  children?: FlameNode[];
+}
+
+export interface PyRecord {
+  pid: number;
+  seconds: number;
+  rate: number;
+  subprocesses: boolean;
+  samples: number;
+  errors: number;
+  threads: number;
+  root: FlameNode;
+  /** Samples whose frames were too small to draw. */
+  left: number;
+}
+
+/** The seconds a flame graph may record: the route refuses any other. */
+export const PYSPY_SECONDS = [10, 30, 60] as const;
+export type PyspySeconds = (typeof PYSPY_SECONDS)[number];
+
+/** Dumps every Python process of `container` from its tool container; `needs_tools` when none runs. */
+export async function pythonStacks(cluster: string, namespace: string, name: string, container: string): Promise<PyStacks> {
+  let body: PyStacks;
+  try {
+    // A POST: it runs an audited command (#82).
+    body = await request<PyStacks>(`${pythonPath(cluster, namespace, name, container)}/stacks`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (!Array.isArray(body.groups) || !Array.isArray(body.processes)) throw new EnvelopeError('The Runtime Inspector answered without the stacks', body);
+  return body;
+}
+
+/** Samples the first Python process of `container` for `seconds`, once confirmed. */
+export async function pythonRecord(cluster: string, namespace: string, name: string, container: string, seconds: PyspySeconds): Promise<PyRecord> {
+  const query = new URLSearchParams({ confirm: CONFIRM_WORD, seconds: String(seconds) });
+  let body: PyRecord;
+  try {
+    body = await request<PyRecord>(`${pythonPath(cluster, namespace, name, container)}/record?${query.toString()}`, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (typeof body.root !== 'object' || typeof body.samples !== 'number') throw new EnvelopeError('The Runtime Inspector answered without the record', body);
+  return body;
+}
+
+// --- the tool container (`toolbox.go`) -----------------------------------------
+
+/** A tool container's plan, or the container once added or reused. */
+export interface ToolboxPlan {
+  name?: string;
+  image: string;
+  target: string;
+  purpose: string;
+  reused: boolean;
+  planned: boolean;
+  /** Null in a plan when the target's user is known only by running `id`. */
+  user: number | null;
+  group: number | null;
+  capabilities: string[];
+  until: string;
+  /** The pod's memory left under its limit; null when it has none or it is unknown. */
+  headroomMiB: number | null;
+  budgetMiB: number;
+  stays: boolean;
+}
+
+/** Asks what adding a tool container beside `container` would do: nothing is added. */
+export async function planTools(cluster: string, namespace: string, name: string, container: string, purpose: string): Promise<ToolboxPlan> {
+  return toolbox(cluster, namespace, name, container, new URLSearchParams({ purpose }));
+}
+
+/** Adds the tool container, or reuses a running one: on the person's confirmed click only. */
+export async function addTools(cluster: string, namespace: string, name: string, container: string, purpose: string): Promise<ToolboxPlan> {
+  return toolbox(cluster, namespace, name, container, new URLSearchParams({ purpose, confirm: CONFIRM_WORD }));
+}
+
+async function toolbox(cluster: string, namespace: string, name: string, container: string, query: URLSearchParams): Promise<ToolboxPlan> {
+  const path = `${podPath(cluster, namespace, name)}/${encodeURIComponent(container)}/toolbox?${query.toString()}`;
+  let body: ToolboxPlan;
+  try {
+    body = await request<ToolboxPlan>(path, { method: 'POST' });
+  } catch (error) {
+    throw problemOf(error);
+  }
+  if (typeof body.image !== 'string' || typeof body.until !== 'string') {
+    throw new EnvelopeError('The Runtime Inspector answered without the tool container', body);
+  }
+  return body;
 }

@@ -2,19 +2,24 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Failure, HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, formatInstant, headCell } from '@kubetower/ui';
 
-import { pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type PythonProcess } from './data';
+import { PythonFlame, PythonStacks } from './PySpy';
+import { READ_ONLY_TITLE, pythonMetricsQuery, pythonProcessesQuery, type PythonMetrics, type PythonProcess } from './data';
 
 /**
  * Python's diagnostics on a pod's Python tab (`python.go`), with nothing
- * installed in the pod and no ptrace: the container's Python processes read
- * out of /proc by a fixed script, and the application's own prometheus_client
- * series, through a tunnel, where it serves them. No signal reaches the
- * process; no stack is read.
+ * installed in the pod: the container's Python processes read out of /proc
+ * by a fixed script, the threads' stacks and a flame graph read by py-spy from
+ * a tool container beside it (`PySpy.tsx`), and the application's own
+ * prometheus_client series, through a tunnel, where it serves them. No signal
+ * reaches the process. Nothing runs when the tab opens: each on its button's
+ * click.
  */
 export function PythonPanel({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
   return (
     <div data-python="" className="flex flex-col gap-4">
       <Processes cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
+      <PythonStacks cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
+      <PythonFlame cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
       <Metrics cluster={cluster} namespace={namespace} name={name} container={container} readOnly={readOnly} />
     </div>
   );
@@ -26,7 +31,8 @@ const READER_TITLE: Readonly<Record<string, string>> = {
 };
 
 function Processes({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
-  const read = useQuery(pythonProcessesQuery(cluster, namespace, name, container, readOnly));
+  const read = useQuery({ ...pythonProcessesQuery(cluster, namespace, name, container, readOnly), enabled: false });
+  const idle = read.data === undefined && !read.isError && !read.isFetching;
   return (
     <section data-python-processes="" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -44,11 +50,18 @@ function Processes({ cluster, namespace, name, container, readOnly }: { cluster:
             {read.data.truncated ? <Pill tone="warn">truncated</Pill> : null}
           </>
         )}
-        <button type="button" className={`ml-auto ${btnSecondary}`} onClick={() => void read.refetch()} disabled={read.isFetching}>
-          Refresh
+        <button
+          type="button"
+          data-python-read=""
+          className={`ml-auto ${btnSecondary}`}
+          title={readOnly ? READ_ONLY_TITLE : `Runs a fixed script in container ${container} (pods/exec, recorded in the audit log)`}
+          onClick={() => void read.refetch()}
+          disabled={readOnly || read.isFetching}
+        >
+          {idle ? 'Read' : 'Refresh'}
         </button>
       </div>
-      {read.data === undefined ? (
+      {idle ? null : read.data === undefined ? (
         read.isError ? (
           <Failure error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -117,7 +130,8 @@ const SOURCE_TITLE: Readonly<Record<string, string>> = {
 };
 
 function Metrics({ cluster, namespace, name, container, readOnly }: { cluster: string; namespace: string; name: string; container: string; readOnly: boolean }): ReactNode {
-  const state = useQuery(pythonMetricsQuery(cluster, namespace, name, container, readOnly));
+  const state = useQuery({ ...pythonMetricsQuery(cluster, namespace, name, container, readOnly), enabled: false });
+  const idle = state.data === undefined && !state.isError && !state.isFetching;
   return (
     <section data-python-metrics="" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -138,11 +152,18 @@ function Metrics({ cluster, namespace, name, container, readOnly }: { cluster: s
             )}
           </>
         )}
-        <button type="button" className={`ml-auto ${btnSecondary}`} onClick={() => void state.refetch()} disabled={state.isFetching}>
-          Check again
+        <button
+          type="button"
+          data-python-check=""
+          className={`ml-auto ${btnSecondary}`}
+          title={readOnly ? READ_ONLY_TITLE : 'Reads /metrics through a tunnel to the pod (pods/portforward, recorded in the audit log)'}
+          onClick={() => void state.refetch()}
+          disabled={readOnly || state.isFetching}
+        >
+          {idle ? 'Check' : 'Check again'}
         </button>
       </div>
-      {state.data === undefined ? (
+      {idle ? null : state.data === undefined ? (
         state.isError ? (
           <Failure error={state.error} onRetry={() => void state.refetch()} />
         ) : (

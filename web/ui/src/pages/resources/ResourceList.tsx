@@ -1,5 +1,5 @@
 import type { ListPage } from '../../api';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 
 import { ApiError, isFailedState, useNamespaces } from '../../api';
@@ -12,6 +12,8 @@ import { ValueView } from '../../state/Result';
 import { PANEL_BOX } from '../../state/StateNotice';
 import { useObjectAct } from '../object/useObjectAct';
 import { CreateObject } from './CreateObject';
+import { fieldParam, useCustomFields } from './customColumns';
+import { FieldPicker } from './FieldPicker';
 import { EmptyList } from './EmptyList';
 import { useExtensionColumns } from './extensionColumns';
 import { chipsOf, narrowByExtensionColumns } from './filterChips';
@@ -104,10 +106,15 @@ export function ResourceList(): ReactNode {
   const filters = useListFilters();
   const { namespaces, setNamespaces, chosen, rewrite } = filters;
 
+  // The custom columns this kind has, sent on every read, and the extensions'
+  // columns offered here, arranged by the server with its own (#232).
+  const custom = useCustomFields(kind);
+  const [picking, setPicking] = useState(false);
   const { query, answer, page, standingIn, answered, answersFilter, namespaced } = useListQuery(
     cluster,
     kind,
     filters,
+    { field: custom.fields.map(fieldParam), extra: contributed.offered ?? [], ready: custom.ready },
   );
 
   /*
@@ -152,7 +159,7 @@ export function ResourceList(): ReactNode {
      plan dialog, the act, the re-reads - and not a copy of it. */
   const rowAct = useObjectAct();
 
-  const { arranged, shown, compact, onShow, onReset, onDensity, onResize, onPlace } =
+  const { arranged, shown, compact, onShow, onReset, onDensity, onResize, onPlace, onAddField, onRemoveField, onRename } =
     useColumnControls(cluster, kind, page);
 
   const { droppedHere, dismissDropped } = useDroppedFilters(cluster, kind, page, standingIn, filters, contributed);
@@ -199,7 +206,31 @@ export function ResourceList(): ReactNode {
         onReset={onReset}
         onDensity={onDensity}
         contributed={contributed}
+        onAddColumn={
+          cluster === undefined || kind === undefined || page === undefined
+            ? undefined
+            : () => {
+                setPicking(true);
+              }
+        }
+        onRemoveField={onRemoveField}
+        onRename={onRename}
       />
+
+      {picking && cluster !== undefined && kind !== undefined ? (
+        <FieldPicker
+          cluster={cluster}
+          kind={kind}
+          label={title ?? kind}
+          namespaces={namespaces}
+          existing={new Set((shown?.columns ?? []).map((column) => column.key))}
+          secret={page === undefined ? undefined : page.kind === 'secrets'}
+          onAdd={onAddField}
+          onClose={() => {
+            setPicking(false);
+          }}
+        />
+      ) : null}
 
       <ListNotes page={page} gone={gone} failure={rowAct.failure} />
 

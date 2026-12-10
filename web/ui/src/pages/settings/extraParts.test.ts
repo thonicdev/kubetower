@@ -12,12 +12,6 @@ describe('lockState', () => {
     expect(lockState(row({ writable: true }))).toEqual({ shownDisabled: false, reason: undefined });
   });
 
-  it('a row locked for want of `use` offers no button, so it is not drawn disabled', () => {
-    const state = lockState(row({ locked: 'use', reason: 'You do not hold use on this extension.' }));
-    expect(state.shownDisabled).toBe(false);
-    expect(state.reason).toBe('You do not hold use on this extension.');
-  });
-
   it('a row pinned by the deployment is drawn disabled, with its reason', () => {
     expect(lockState(row({ pinned: true, locked: 'pinned', reason: 'Pinned by KT_EXTRAS.' }))).toEqual({
       shownDisabled: true,

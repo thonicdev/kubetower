@@ -114,8 +114,8 @@ func TestConcurrentDisplaysShareOneRead(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if n := len(prom.queries()); n != 14 {
-		t.Errorf("fifty displays asked %d queries, want one read of 14", n)
+	if n := len(prom.queries()); n != 15 {
+		t.Errorf("fifty displays asked %d queries, want one read of 15", n)
 	}
 }
 

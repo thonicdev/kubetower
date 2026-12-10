@@ -43,7 +43,7 @@ func (g registry) Lookup(_ context.Context, kind string) (extension.CRD, error) 
 // every kind the operator serves
 func allServed() map[string]bool {
 	return map[string]bool{ClusterKind: true, BackupKind: true, ScheduledKind: true, PoolerKind: true,
-		DatabaseKind: true, PublicationKind: true, SubscriptionKind: true}
+		DatabaseKind: true, DatabaseRoleKind: true, PublicationKind: true, SubscriptionKind: true}
 }
 
 // fakeHost is extension.Host with what this extra uses made real: List
@@ -286,4 +286,8 @@ func (h *fakeHost) ConfiguredSecret(*http.Request, string, string, string, strin
 
 func (h *fakeHost) ConfiguredService(*http.Request, string, string, string) (corev1.Service, error) {
 	return corev1.Service{}, extension.ErrNotConfigured
+}
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
 }

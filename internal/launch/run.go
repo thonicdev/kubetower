@@ -63,6 +63,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/kindprefs"
 	"github.com/thonicdev/kubetower/internal/logs"
+	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 	"github.com/thonicdev/kubetower/internal/metrics"
 	"github.com/thonicdev/kubetower/internal/nameplates"
 	"github.com/thonicdev/kubetower/internal/recorder"
@@ -151,6 +152,12 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	if answered {
 		return err
 	}
+	// `kubetower mcp` serves the person's assistant on standard input and
+	// output and reads through the console already running; it starts nothing
+	// of its own, and writes no log file. See mcp.go.
+	if o.mcp {
+		return runMCP(ctx, os.Stdin, os.Stdout)
+	}
 	inCluster := o.inCluster
 
 	// `--bundle=DIR`, `--install` and `--uninstall` answer and leave, before the
@@ -187,6 +194,17 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		}
 		return nil
 	}
+
+	// This console's live marker under the AWS homes, written by the sweep in
+	// openClusters (cluster.SweepAWSHomes) or by the first home it hands out,
+	// is taken back out on the way out, whichever way Run returns. Left for a
+	// later sweep, a marker whose pid the system has reused would skip every
+	// sweep while that process runs.
+	defer func() {
+		if err := cluster.UnmarkAWSHomes(); err != nil {
+			log.Printf("[kubetower] removing this console's AWS homes marker: %v", err)
+		}
+	}()
 
 	// The profile: the state directory's version note, the update checker, the
 	// clusters and the one gate in front of them, the stores, and whether this
@@ -313,13 +331,12 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 		p.updates.Check(ctx)
 		p.updates.Watch(ctx, update.RecheckEvery)
 	}()
-	// "Install updates automatically" (#122): downloads what the check found
-	// and, set to install now, installs once nothing a restart closes is open.
-	// On quit is quit's own step, below.
+	// "Install updates automatically" (#122): downloads and verifies what the
+	// check found. Installing is quit's own step, below, or a person's
+	// Restart now (#290).
 	if p.installer != nil {
-		open := openWorkOf(w)
 		safego.Go("update: automatic", func() error {
-			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) }, open)
+			p.installer.Auto(ctx, updater.AutoEvery, func() string { return newerOf(p.updates.Report()) })
 			return nil
 		}, nil)
 	}
@@ -360,15 +377,7 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 			LogStreams: ui.OpenLogStreams,
 			Update:     p.updates.Report,
 			Clusters:   ui.Clusters,
-			Tools:      w.tools,
-		}
-		// The tool windows close with their tunnel or their cluster (#65),
-		// for as long as the native window can hold them.
-		if w.tools != nil {
-			safego.Go("tool windows: closing with their tunnel or cluster", func() error {
-				w.tools.watch(windowDone, toolWindowSweepEvery)
-				return nil
-			}, nil)
+			Drawn:      w.drawn,
 		}
 		if runtime.GOOS == "darwin" {
 			go watchWindowFacts(windowDone, feed, windowWatchEvery, refreshNativeWindow)
@@ -474,6 +483,9 @@ type runOptions struct {
 	// routes are all there — asserted rather than assumed, in
 	// internal/launch/profileroutes_test.go.
 	inCluster bool
+	// mcp is `kubetower mcp`: the MCP server on standard input and output,
+	// reading through the console already running (mcp.go).
+	mcp bool
 }
 
 // readRunOptions reads the command line into runOptions. answered is true when
@@ -494,6 +506,11 @@ func readRunOptions(args []string, bundle fs.FS) (o runOptions, answered bool, e
 			return o, true, printNotices(os.Stdout, bundle)
 		case "--app", "-app", "app":
 			o.window = true
+		case "mcp":
+			// `kubetower mcp`: the read-only MCP server a person's own
+			// assistant starts. Nothing else on the line applies to it.
+			o.mcp = true
+			return o, false, nil
 		case "open", "--open", "-open":
 			// `kubetower open`: a signed-in window, on
 			// the instance already running when there is one - see handOff -
@@ -790,7 +807,7 @@ func openProfile(inCluster bool) (*profile, error) {
 		Dir:         statefile.Dir(),
 		Logf:        logf,
 	})
-	// The two clicks after "a newer release exists": on the desktop only, for
+	// The update after "a newer release exists": on the desktop only, for
 	// the installation this binary was started from (internal/updater).
 	var installer *updater.Updater
 	if !inCluster && !cluster.InContainer() {
@@ -867,7 +884,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	})
 
 	// The stores in the state directory. See openPreferences.
-	bars, cols, plates, xtra := openPreferences(clusters, inCluster)
+	bars, cols, plates, xtra := openRail(clusters, inCluster)
 
 	// Several replicas, and the store they share - read before anything that
 	// depends on whether this process is one of several. See replicas.go for
@@ -884,7 +901,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	// After the replicas, because one of several has no per-cluster switch to
 	// name. Through extrasStartupLine, whose test holds the profile's polarity;
 	// openprofile_test.go holds this call.
-	log.Printf("[kubetower] extras enabled: %s", extrasStartupLine(xtra, clusters.Contexts(),
+	log.Printf("[kubetower] extras enabled: %s", extrasStartupLine(xtra,
 		inCluster, replicas.Several, statePersistent))
 	if pinned := xtra.PinnedSettings(); len(pinned) > 0 {
 		// Said once at start-up, beside the extras: KT_EXTRA_SETTINGS decides
@@ -935,7 +952,14 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// come in, per kind. The same state directory and the same bargain — without
 	// a volume under it the file goes with the container, and "my column widths
 	// reset" is otherwise diagnosed by guesswork.
-	cols := columns.New(columns.Dir(), logf)
+	//
+	// Not read under the server profile: the web server keeps the columns in
+	// memory there and never reads this file, so reading it would only log a
+	// fold of per-cluster layouts that nothing uses.
+	cols := columns.New("", nil)
+	if !inCluster {
+		cols = columns.New(columns.Dir(), logf)
+	}
 	if cols.Path() != "" {
 		log.Printf("[kubetower] column layouts remembered in %s", cols.Path())
 	}
@@ -964,12 +988,10 @@ func openPreferences(clusters *cluster.Manager, inCluster bool) (*hotbars.Store,
 	// off (or, under the server profile, does not name it), and nobody having
 	// turned it on — and the log line plus the settings page are what separate
 	// them.
-	// The cluster list is passed for one reason: converting a state file in the
-	// older format, where a page was on globally and clusters were subtracted
-	// from it. "On everywhere" is only nameable from the kubeconfig, so without
-	// this list an existing file would read as nothing ticked — which is six
-	// pages taken away from an operator at a restart they did not connect to it.
-	// See extras.Store.migrate.
+	// The cluster list is passed for converting a state file in a per-cluster
+	// format (extras.Store.migrate): its order decides which cluster's value a
+	// setting kept for every cluster takes, and the oldest format's per-cluster
+	// "off" turns an extension off only where it covers every cluster.
 	xtra := extras.New(extras.Dir(), clusters.Contexts(), logf, extrasOptions(inCluster)...)
 	if xtra.Path() != "" {
 		log.Printf("[kubetower] extras remembered in %s", xtra.Path())
@@ -1002,9 +1024,9 @@ type workers struct {
 	shells        *terminal.Terminal
 	forwards      web.Forwards
 	countForwards func() int
-	// tools is the desktop's tool windows (#65): nil where no native window
-	// can be drawn or there are no forwards.
-	tools    *toolWindows
+	// drawn is whether the native window is drawn (#460): nil where none
+	// can be.
+	drawn    *windowDrawn
 	archives web.Archives
 	feeds    web.Recorders
 	probe    *health.Health
@@ -1093,7 +1115,7 @@ func startWorkers(ctx context.Context, p *profile, inCluster bool, undo *cleanup
 	return &workers{
 		shells:   shells,
 		forwards: forwards, countForwards: countForwards,
-		tools:    startToolWindows(forwards, clusters.Known),
+		drawn:    startWindowDrawn(),
 		archives: archives, feeds: feeds, probe: probe,
 	}, nil
 }
@@ -1295,12 +1317,12 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 			CheckUpdates: func(ctx context.Context) web.UpdateReport {
 				return webUpdateReport(updates.CheckNow(ctx), updates.Checking())
 			},
-			// Download, then Restart to update (#47), and what the restart ends.
+			// The download and install (#47, #290), and what the restart ends.
 			Installer: setupInstaller(p.installer),
-			// A forward's flow UI in a window of its own (#65), where a
-			// native window can be drawn. A nil interface otherwise.
-			ToolWindows: setupToolWindows(w.tools),
-			OpenWork:    openWorkOf(w),
+			// Whether the native window is drawn (#460), where one can be.
+			// A nil interface otherwise.
+			NativeWindow: setupNativeWindow(w.drawn),
+			OpenWork:     openWorkOf(w),
 			// The kubeconfig files, in precedence order, as they were read at
 			// **startup** and not as they are now.
 			//
@@ -1416,6 +1438,10 @@ func wireEntryGate(ctx context.Context, front *auth.Auth, shared sharedstate.Sto
 			}
 		}
 	}
+	// **The switch of `kubetower mcp`**, which reaches this console through the
+	// same handoff: available exactly where the handoff is, off until the
+	// person turns it on. See mcp.go.
+	opts.MCP = wireMCP(front)
 	// The sealed store, when there is one, is the plan store's too: a preview
 	// and its confirmation are two requests, and two replicas may answer them.
 	opts.Shared = shared
@@ -1548,7 +1574,12 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 	// Inside the guard, Standing gives every request a way to ask later whether
 	// its sign-in still stands, which an open pod exec or log follow does while
 	// it runs: those are authenticated once, at the upgrade.
-	mountOuter(outer, front.Middleware(front.Standing(mux)), ui.NoticesHandler(), inCluster)
+	//
+	// **And inside both, the gate that holds a session of `kubetower mcp` to
+	// reads** (internal/mcp/mcpgate), in front of every route, so nothing
+	// registered later escapes it.
+	gate := mcpgate.New(mcpOn(opts.MCP), mcpAuditLog(inCluster), logf)
+	mountOuter(outer, front.Middleware(front.Standing(gate.Wrap(mux))), ui.NoticesHandler(), inCluster)
 	return ui, outer, nil
 }
 
@@ -2443,8 +2474,8 @@ func extrasOptions(inCluster bool) []extras.Option {
 // (readStatePersistent's answer, as openProfile read it). openProfile logs it
 // and passes nothing a test does not control, so the test of this function
 // holds the line as the console prints it.
-func extrasStartupLine(store *extras.Store, contexts []string, inCluster, several, statePersistent bool) string {
-	return extrasSummary(store, contexts, extrasStartupProfile(inCluster, several, statePersistent))
+func extrasStartupLine(store *extras.Store, inCluster, several, statePersistent bool) string {
+	return extrasSummary(store, extrasStartupProfile(inCluster, several, statePersistent))
 }
 
 // extrasStartupProfile is the profile the start-up line names. It takes
@@ -2456,34 +2487,25 @@ func extrasStartupProfile(inCluster, several, statePersistent bool) extras.Profi
 	return extras.ProfileOf(inCluster, several, !statePersistent)
 }
 
-// extrasSummary is the startup line naming which extra pages are on, and where.
-//
-// **It counts clusters**: a page is ticked per cluster, so a page's name alone
-// is not an answer — on which of fourteen? — and the honest summary is the page
-// with the number of contexts behind it.
+// extrasSummary is the startup line naming which extra pages are on, for
+// every cluster, and which the deployment decided.
 //
 // It still says how to change the answer when it is "none", because "none" with
 // nothing after it reads like a fault rather than the default this deliberately
 // is - in extras.HowToTurnOn's words, the same the refusal in internal/web ends
 // with.
-func extrasSummary(store *extras.Store, contexts []string, profile extras.Profile) string {
+func extrasSummary(store *extras.Store, profile extras.Profile) string {
 	var on []string
 	for _, e := range extras.Catalogue() {
-		count := 0
-		for _, context := range contexts {
-			if store.EnabledOn(context, e.Key) {
-				count++
-			}
-		}
-		if count == 0 {
+		if !store.Enabled(e.Key) {
 			continue
 		}
-		label := fmt.Sprintf("%s (%d/%d)", e.Label, count, len(contexts))
+		label := e.Label
 		if store.Pinned(e.Key) {
-			// Which of the two sources decided matters more here than anywhere
-			// else: an operator looking at a page they cannot turn off needs to
-			// be sent to the deployment's KT_EXTRAS, not to a per-cluster switch.
-			label = e.Label + " (" + extras.EnvExtras + ")"
+			// Which source decided matters more here than anywhere else: an
+			// operator looking at a page they cannot turn off needs to be sent
+			// to the deployment's KT_EXTRAS, not to a switch.
+			label += " (" + extras.EnvExtras + ")"
 		}
 		on = append(on, label)
 	}

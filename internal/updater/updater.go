@@ -42,12 +42,11 @@ const (
 // Status is what the Settings page is told.
 type Status struct {
 	Phase Phase `json:"phase"`
-	// Enabled is the operator's "Install updates automatically" setting (#122):
-	// a newer release is downloaded and verified on its own, and installed at
-	// the moment When names. Off, Download and Install stay by hand.
+	// Enabled is the operator's "Install updates automatically" setting
+	// (#122, #290): a newer release is downloaded and verified on its own, and
+	// installed as KubeTower quits, or sooner on Restart now. Off, one
+	// Download and restart does the whole of it, by hand.
 	Enabled bool `json:"enabled"`
-	// When is when an automatic update installs: WhenQuit or WhenNow.
-	When string `json:"when"`
 	// Password says installing asks for one (a .deb or .rpm, through pkexec):
 	// never asked unprompted, so an automatic update stops at ready.
 	Password bool `json:"password"`
@@ -86,17 +85,6 @@ type Plan struct {
 	Quit bool
 }
 
-// When an automatic update installs (#122).
-const (
-	// WhenQuit: as KubeTower quits, so nothing open is interrupted. The default.
-	WhenQuit = "quit"
-	// WhenNow: as soon as no terminal and no port-forward is open.
-	WhenNow = "now"
-)
-
-// ValidWhen says when is one of WhenQuit and WhenNow.
-func ValidWhen(when string) bool { return when == WhenQuit || when == WhenNow }
-
 // Installer replaces the running KubeTower with plan.File and restarts it.
 // On success it does not return: the process exits.
 type Installer func(ctx context.Context, plan Plan) error
@@ -110,8 +98,6 @@ var (
 	// KubeTower exits; no download or install starts beside it, for a new one
 	// would remove the files it is to move into place (#154).
 	ErrHelperAlive = errors.New("an earlier update's helper is still waiting; quit KubeTower and start it again first")
-	// ErrWhen: when an automatic update installs is neither on quit nor now.
-	ErrWhen = errors.New(`when must be "quit" or "now"`)
 	// ErrNotReady: Install was asked before a verified download.
 	ErrNotReady = errors.New("no verified update is ready")
 	// ErrNotNewer: the release is not newer than this build.
@@ -288,29 +274,70 @@ type Updater struct {
 	mu      sync.Mutex
 	status  Status
 	planned Plan
-	// downloaded and installed are the versions the automatic update last
-	// started a download and an install of: each is tried once, and a failure
-	// waits for a person or a newer release rather than repeating (#122).
-	autoDownloaded, autoInstalled string
+	// autoDownloaded is the version the automatic update last started a
+	// download of: tried once, and a failure waits for a person, a newer
+	// release or a change of the setting rather than repeating (#122, #290).
+	autoDownloaded string
+	// thenRestart is Download and restart's intent (#290), held here rather
+	// than in the page: the install follows the verified download even when
+	// the tab that asked for it has closed.
+	thenRestart bool
 	// held is updater.json as last read or written.
 	held settings
 	// saving serializes the writes of updater.json: each writes held as it
 	// stands when the write runs, so a later setting is never overwritten by
 	// an earlier one landing after it.
 	saving sync.Mutex
+
+	// bg counts the goroutines the updater starts (download, install, the
+	// exit wait, the sweep); stop ends the exit wait early. Only tests stop
+	// an updater (stopAndWait): in the console it lives as long as the process.
+	bgMu    sync.Mutex
+	bg      sync.WaitGroup
+	stop    chan struct{}
+	stopped bool
 }
 
-// New reads the "Install updates automatically" setting (on unless turned
-// off) and when it installs (on quit unless set otherwise).
+// spawn runs f on its own goroutine through safego.Go, counted in u.bg until
+// done has run. After stopAndWait nothing new starts.
+func (u *Updater) spawn(what string, f func() error, done func(error)) {
+	u.bgMu.Lock()
+	defer u.bgMu.Unlock()
+	if u.stopped {
+		return
+	}
+	u.bg.Add(1)
+	safego.Go(what, f, func(err error) {
+		defer u.bg.Done()
+		if done != nil {
+			done(err)
+		}
+	})
+}
+
+// stopAndWait ends the exit wait at once, without acting, starts nothing
+// more, and waits for every goroutine the updater started. For tests: no
+// goroutine of an updater outlives the test that made it.
+func (u *Updater) stopAndWait() {
+	u.bgMu.Lock()
+	if !u.stopped {
+		u.stopped = true
+		close(u.stop)
+	}
+	u.bgMu.Unlock()
+	u.bg.Wait()
+}
+
+// New reads the "Install updates automatically" setting: on unless turned
+// off.
 func New(o Options) *Updater {
-	u := &Updater{o: o}
+	u := &Updater{o: o, stop: make(chan struct{})}
 	_, supported := AssetName("0.0.0", o.GOOS, o.GOARCH, o.Installation.Kind)
 	held := u.readSettings()
 	u.held = held
 	u.status = Status{
 		Phase:        Idle,
 		Enabled:      held.on(),
-		When:         held.when(),
 		Password:     o.Installation.Kind == LinuxDeb || o.Installation.Kind == LinuxRPM,
 		Supported:    supported && u.installer() != nil && u.canInstall(),
 		Installation: o.Installation.Kind,
@@ -318,14 +345,25 @@ func New(o Options) *Updater {
 	// A release handed over at the last quit that this build is older than
 	// did not get installed (a setup that failed after the exit): it is kept
 	// as failed on quit, as a failure seen at the quit itself is.
+	settle := false
 	if held.InstalledOnQuit != "" {
 		if update.IsNewer(held.InstalledOnQuit, o.Version) {
 			held.FailedOnQuit, held.FailedReason = held.InstalledOnQuit, errNotInstalledOnQuit.Error()
 		}
 		held.InstalledOnQuit = ""
+		settle = true
+	}
+	// The moment an earlier build let the operator choose (#122) is gone
+	// (#290): automatic installs on quit. It is dropped from the file, so an
+	// older build started again reads on quit too, never at once.
+	if held.InstallWhen != "" {
+		held.InstallWhen = ""
+		settle = true
+	}
+	if settle {
 		u.held = held
 		if err := u.saveSettings(); err != nil {
-			u.logf("update: the last quit's install could not be settled: %s", textutil.FirstLine(err.Error()))
+			u.logf("update: updater.json could not be settled: %s", textutil.FirstLine(err.Error()))
 		}
 	}
 	// A release that could not be installed at the last quit is said, and
@@ -343,7 +381,7 @@ func New(o Options) *Updater {
 	}
 	if sweep := sweepers[o.Installation.Kind]; sweep != nil && o.Install == nil && o.Installation.Path != "" {
 		path := o.Installation.Path
-		safego.Go("update sweep", func() error { sweep(path); return nil }, nil)
+		u.spawn("update sweep", func() error { sweep(path); return nil }, nil)
 	}
 	return u
 }
@@ -357,20 +395,15 @@ func (u *Updater) Status() Status {
 	return s
 }
 
-// Set writes the "Install updates automatically" setting and, when it is not
-// empty, when it installs. Turning it off keeps a download: Install stays by
-// hand. An unknown when is ErrWhen, and nothing is written.
-func (u *Updater) Set(on bool, when string) (Status, error) {
-	if when != "" && !ValidWhen(when) {
-		return u.Status(), ErrWhen
-	}
+// Set writes the "Install updates automatically" setting. Turning it off
+// keeps a download: Restart now stays offered. Either way the automatic
+// update may try again a release it tried once (#290); a release that failed
+// on quit stays held until a person downloads it.
+func (u *Updater) Set(on bool) (Status, error) {
 	u.mu.Lock()
-	if when == "" {
-		when = u.status.When
-	}
-	u.held.InstallUpdates, u.held.InstallWhen = &on, when
+	u.held.InstallUpdates = &on
 	u.status.Enabled = on
-	u.status.When = when
+	u.autoDownloaded = ""
 	out := u.status
 	u.mu.Unlock()
 	return out, u.saveSettings()
@@ -406,6 +439,18 @@ func (u *Updater) failedOnQuit(version, reason string) {
 // Download starts fetching and verifying the latest release's asset. It
 // returns at once; Status follows it.
 func (u *Updater) Download() (Status, error) {
+	return u.start(false)
+}
+
+// DownloadAndRestart is Download, then Install as soon as the file is
+// verified (#290): one click by hand. A failed verify is failed, a folder that
+// cannot be written is the manual phase, and neither installs.
+func (u *Updater) DownloadAndRestart() (Status, error) {
+	return u.start(true)
+}
+
+// start is Download; thenRestart is kept for download to act on.
+func (u *Updater) start(thenRestart bool) (Status, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	switch {
@@ -420,13 +465,24 @@ func (u *Updater) Download() (Status, error) {
 	}
 	u.forget()
 	u.status.Phase = Downloading
+	u.thenRestart = thenRestart
 	// InstalledOnQuit needs nothing here: New settles it at every start.
-	if u.held.FailedOnQuit != "" || u.held.ManualVersion != "" {
+	clear := u.held.FailedOnQuit != "" || u.held.ManualVersion != ""
+	if clear {
 		u.held.FailedOnQuit, u.held.FailedReason = "", ""
 		u.held.ManualVersion, u.held.ManualFolder = "", ""
-		safego.Go("update settings", u.saveSettings, nil)
 	}
-	safego.Go("update download", func() error { u.download(); return nil }, func(err error) {
+	u.spawn("update download", func() error {
+		// Written by the download itself, before it settles: no write of
+		// updater.json outlives the phase it leads to.
+		if clear {
+			if err := u.saveSettings(); err != nil {
+				u.logf("update: updater.json could not be cleared: %s", textutil.FirstLine(err.Error()))
+			}
+		}
+		u.download()
+		return nil
+	}, func(err error) {
 		// Only a panic gets here: download reports its own failures.
 		if err != nil {
 			u.fail(textutil.FirstLine(err.Error()))
@@ -438,15 +494,8 @@ func (u *Updater) Download() (Status, error) {
 // Install hands the verified file to the platform's installer. It checks the
 // file's hash and the version again first: the file sat on disk since.
 func (u *Updater) Install(ctx context.Context) (Status, error) {
-	return u.install(ctx, nil)
-}
-
-// install is Install; still, when given, is checked against the status under
-// the same lock that starts the install: the automatic update's own
-// conditions, so a switch turned off a moment before is honored (#122).
-func (u *Updater) install(ctx context.Context, still func(Status) bool) (Status, error) {
 	u.mu.Lock()
-	if u.status.Phase != Ready || (still != nil && !still(u.status)) {
+	if u.status.Phase != Ready {
 		defer u.mu.Unlock()
 		return u.status, ErrNotReady
 	}
@@ -472,7 +521,7 @@ func (u *Updater) install(ctx context.Context, still func(Status) bool) (Status,
 	u.step("staged %s", staged)
 	useLog(plan.Log)
 	install := u.installer()
-	safego.Go("update install", func() error {
+	u.spawn("update install", func() error {
 		return install(context.WithoutCancel(ctx), plan)
 	}, func(err error) {
 		switch {
@@ -511,8 +560,12 @@ func (u *Updater) awaitExit(staged string) {
 	if wait <= 0 {
 		wait = ExitWait
 	}
-	safego.Go("update exit wait", func() error {
-		time.Sleep(wait)
+	u.spawn("update exit wait", func() error {
+		select {
+		case <-time.After(wait):
+		case <-u.stop:
+			return nil
+		}
 		if u.Status().Phase != Installing {
 			return nil
 		}
@@ -651,21 +704,25 @@ func (u *Updater) manual(file string, err error) {
 		u.o.Logf("update: %s", textutil.FirstLine(err.Error()))
 	}
 	u.step("not writable: the verified file waits in %s", filepath.Dir(file))
-	u.status.Phase = Manual
-	u.status.Folder = filepath.Dir(file)
-	u.status.Reason = ""
-	keep := u.status.Version != "" && (u.held.ManualVersion != u.status.Version || u.held.ManualFolder != u.status.Folder)
+	folder := filepath.Dir(file)
+	keep := u.status.Version != "" && (u.held.ManualVersion != u.status.Version || u.held.ManualFolder != folder)
 	if keep {
-		u.held.ManualVersion, u.held.ManualFolder = u.status.Version, u.status.Folder
+		u.held.ManualVersion, u.held.ManualFolder = u.status.Version, folder
 	}
 	u.mu.Unlock()
-	// Written before manual returns, off the lock saveSettings takes: never a
-	// write left running past the update's own work.
+	// Written before the phase is shown, off the lock saveSettings takes:
+	// whoever sees Manual finds it in updater.json, and no write is left
+	// running past the update's own work.
 	if keep {
 		if err := u.saveSettings(); err != nil {
 			u.logf("update: the manual phase could not be kept: %s", textutil.FirstLine(err.Error()))
 		}
 	}
+	u.mu.Lock()
+	u.status.Phase = Manual
+	u.status.Folder = folder
+	u.status.Reason = ""
+	u.mu.Unlock()
 }
 
 // isDir says path is an existing folder.
@@ -713,6 +770,10 @@ func (u *Updater) download() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
 	plan, err := u.fetch(ctx)
+	u.mu.Lock()
+	restart := u.thenRestart
+	u.thenRestart = false
+	u.mu.Unlock()
 	if err != nil {
 		_ = os.RemoveAll(filepath.Join(u.dir(), workDir))
 		u.fail(textutil.FirstLine(err.Error()))
@@ -723,17 +784,26 @@ func (u *Updater) download() {
 	u.status.Version = plan.Version
 	u.status.Done = u.status.Total
 	u.mu.Unlock()
-	// Automatic: settled while KubeTower runs, not at quit - a folder it
-	// cannot write to is the manual phase (Open folder) now, never a silent
-	// failure as it closes. By hand, Install finds it, as before (macOS then
-	// opens the disk image for the person who clicked).
-	if u.Status().Enabled && !u.writable() {
+	// Automatic, or about to restart: settled before anything installs - a
+	// folder it cannot write to is the manual phase (Open folder) now, never a
+	// silent failure as it closes. A download alone by hand leaves it to
+	// Install, as before (macOS then opens the disk image for the person who
+	// clicked).
+	if (restart || u.Status().Enabled) && !u.writable() {
 		u.manual(plan.File, fmt.Errorf("%w: %s", ErrNotWritable, filepath.Dir(u.o.Installation.Path)))
 		return
 	}
 	u.mu.Lock()
 	u.status.Phase = Ready
 	u.mu.Unlock()
+	if !restart {
+		return
+	}
+	// Download and restart: the person asked for the restart with the click,
+	// a password included (pkexec asks it now).
+	if _, err := u.Install(ctx); err != nil {
+		u.logf("update: the install after the download did not start: %s", textutil.FirstLine(err.Error()))
+	}
 }
 
 // writable says the installer can put the new build where this one is: the
@@ -1001,8 +1071,10 @@ func (u *Updater) dir() string {
 // setting had: an operator who turned installing off keeps it off, now as
 // "not automatically".
 type settings struct {
-	InstallUpdates *bool  `json:"installUpdates,omitempty"`
-	InstallWhen    string `json:"installWhen,omitempty"`
+	InstallUpdates *bool `json:"installUpdates,omitempty"`
+	// InstallWhen is the moment earlier builds kept ("quit" or "now", #122).
+	// Read only to be dropped: New removes it from the file (#290).
+	InstallWhen string `json:"installWhen,omitempty"`
 	// FailedOnQuit is the release an install at quit did not put in place,
 	// and FailedReason why: kept until a person downloads again.
 	FailedOnQuit string `json:"failedOnQuit,omitempty"`
@@ -1021,14 +1093,6 @@ type settings struct {
 
 // on is the automatic setting: on unless turned off.
 func (s settings) on() bool { return s.InstallUpdates == nil || *s.InstallUpdates }
-
-// when is when it installs: on quit unless set to a known other.
-func (s settings) when() string {
-	if ValidWhen(s.InstallWhen) {
-		return s.InstallWhen
-	}
-	return WhenQuit
-}
 
 // readSettings reads updater.json; missing or unreadable is the defaults.
 func (u *Updater) readSettings() settings {

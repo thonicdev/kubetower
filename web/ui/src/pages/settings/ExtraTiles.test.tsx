@@ -32,7 +32,7 @@ const items: ExtensionInfo[] = [
   row('b', 'beta'),
   row('kubecron', 'KubeCron', {
     enabled: true,
-    settings: [{ key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool' }],
+    settings: [{ key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool', perCluster: false }],
   }),
   row('c', 'Alpha'),
 ];
@@ -138,12 +138,12 @@ describe("an extra's settings window", () => {
     });
     return sent;
   };
-  const text = { key: 'argocd-url', label: 'Argo CD URL', kind: 'text', value: false, default: false, text: 'https://a.example', placeholder: 'https://argocd' } satisfies ExtensionInfo['settings'][number];
+  const text = { key: 'argocd-url', label: 'Argo CD URL', kind: 'text', perCluster: false, value: false, default: false, text: 'https://a.example', placeholder: 'https://argocd' } satisfies ExtensionInfo['settings'][number];
   const choice = {
-    key: 'tool', label: 'Tool', kind: 'choice', value: false, default: false, text: 'argocd', placeholder: 'Auto-detect',
+    key: 'tool', label: 'Tool', kind: 'choice', perCluster: false, value: false, default: false, text: 'argocd', placeholder: 'Auto-detect',
     options: [{ value: 'auto', label: 'Auto-detect' }, { value: 'argocd', label: 'Argo CD' }],
   } satisfies ExtensionInfo['settings'][number];
-  const delivery = row('argocd', 'Delivery Center', { enabled: true, settings: [choice, text, { key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool' }] });
+  const delivery = row('argocd', 'Delivery Center', { enabled: true, settings: [choice, text, { key: 'checks', label: 'Run the checks', value: true, default: true, kind: 'bool', perCluster: false }] });
   const save = (): HTMLButtonElement => modal().querySelector('button[type="submit"]') as HTMLButtonElement;
   const url = (): HTMLInputElement => modal().querySelector('[data-extra-setting="argocd-url"] input') as HTMLInputElement;
 
@@ -284,6 +284,33 @@ describe("an extra's settings window", () => {
     fireEvent.click(edit('argocd'));
     expect(modal().querySelector('[data-extra-setting="argocd-url"]')?.textContent).toContain('KT_ARGOCD_URL');
     expect(modal().querySelector('[data-extra-setting="argocd-url"] input')).toBeNull();
+  });
+});
+
+describe("an extra's status in its window", () => {
+  it('draws one line in its place when it fails to render, and keeps the window (#223)', () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const Broken = (): never => {
+      throw new Error('the status broke');
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <KeyboardStack>
+            <ShellProvider extensions={[{ key: 'kubecron', nav: { label: 'KubeCron', path: 'x/kubecron' }, routes: [], SettingsStatus: Broken }]}>
+              <ExtraTab cluster="prod" clusters={[]} items={items} />
+            </ShellProvider>
+          </KeyboardStack>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(edit('kubecron'));
+    const line = modal().querySelector('[role="alert"]');
+    expect(line?.textContent).toBe('Its status failed to render.');
+    expect(line?.getAttribute('title')).toBe('the status broke');
+    expect(modal().querySelector('h2')?.textContent).toBe('KubeCron');
+    expect(modal().querySelector('[data-extra-setting="checks"]')).not.toBeNull();
+    silence.mockRestore();
   });
 });
 
@@ -561,7 +588,7 @@ describe('a card across writes and clusters (#155)', () => {
     land();
     // The listing read again has it on.
     view.rerender(tree(items.map((one) => (one.key === 'c' ? { ...one, enabled: true } : one)), 'prod', client));
-    await waitFor(() => expect(tile('c').querySelector('[data-extra-switch-said]')?.textContent).toBe('Alpha, cluster prod: on'));
+    await waitFor(() => expect(tile('c').querySelector('[data-extra-switch-said]')?.textContent).toBe('Alpha: on'));
     expect(button().hasAttribute('aria-disabled')).toBe(false);
     expect(document.activeElement).toBe(button());
   });
@@ -576,7 +603,7 @@ describe('a card across writes and clusters (#155)', () => {
     fireEvent.click(tile('c').querySelector('[role="switch"]') as Element);
     await waitFor(() => expect(tile('c').querySelector('[data-extra-failure]')).not.toBeNull());
     view.rerender(tree(items, 'staging', client));
-    await waitFor(() => expect(tile('c').querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('Alpha, cluster staging'));
+    await waitFor(() => expect(tile('c').querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('Alpha'));
     expect(tile('c').querySelector('[data-extra-failure]')).toBeNull();
   });
 

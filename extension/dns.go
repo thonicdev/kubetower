@@ -112,16 +112,42 @@ type DNSUpstream struct {
 	Answers bool
 }
 
+// DNSMaxZones is how many zones DNS.Zones holds at most.
+const DNSMaxZones = 50
+
+// DNSZone is one zone CoreDNS serves, over the last rate window: its queries
+// per second, the share of its answers that were SERVFAIL, and its p99.
+// HasShares and HasLatency are false when the window held nothing to compute
+// them from.
+type DNSZone struct {
+	Zone       string // as CoreDNS labels it, "cluster.local." or "."
+	QPS        float64
+	ServFail   float64
+	P99        float64 // seconds
+	HasShares  bool
+	HasLatency bool
+}
+
 // DNS is CoreDNS's own metrics over a span, from the cluster's Prometheus.
 type DNS struct {
 	State WindowState
 	// Detail is a short reason for every state, and for DNSWindow's read the
 	// window and step it covers.
-	Detail    string
-	Now       DNSFigures
-	Series    DNSSeries
-	Pods      []DNSPod      // sorted by name
+	Detail string
+	Now    DNSFigures
+	Series DNSSeries
+	// Pods is sorted by name. Outside WindowRead it still names the pods
+	// found, unscraped, so a list can say why their figures are missing.
+	Pods      []DNSPod
 	Upstreams []DNSUpstream // sorted by address
+	// Zones are the busiest zones, at most DNSMaxZones, busiest first;
+	// ZonesLeftOut counts the others, which were not read.
+	Zones        []DNSZone
+	ZonesLeftOut int
+	// ZonesFailed is why the zones could not be read when only their query
+	// failed, empty otherwise: an empty Zones with a reason here is a failure,
+	// not a cluster with no zones.
+	ZonesFailed string
 	// Version is CoreDNS's version when every pod agrees, else empty.
 	Version string
 	// Namespace is where the CoreDNS pods were found.

@@ -13,6 +13,505 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
+
+### Added
+
+- **The Runtime Inspector's Python tab reads stacks and draws a flame graph.**
+  py-spy, from a tool container of purpose `python` beside the container,
+  added behind its plan on the first click: Stacks dumps every Python process
+  of the container (at most 16, gunicorn workers included), threads with equal
+  stacks and state on one row, running ones first; Flame graph samples the
+  first Python process and its Python children for 10, 30 or 60 seconds,
+  confirmed, at 50 samples a second, frames under 0.2 % left out, and a click
+  on a frame zooms to it. Always `--nonblocking`: the process is never paused.
+  That tool container runs as root with `SYS_PTRACE` only, whatever user the
+  target runs as: a non-root container loses the capability when py-spy starts,
+  and a node at `ptrace_scope` 1 refuses py-spy even a process of its own user.
+  A namespace that enforces Pod Security `baseline` or `restricted` refuses
+  it, and the tab names the level; a node at `ptrace_scope` 3 is named too
+  (#454).
+
+### Changed
+
+- **A reveal made for `kubetower mcp` says so in its record.** Every audit
+  record made for an assistant's session carries `"mcp":true`, and a reveal's
+  log line carries `mcp=true`: the credential CloudNativePG, Argo CD and
+  KubeCron read for the assistant is told from a reveal in a window by the
+  record alone (#455).
+
+### Fixed
+
+- **Hubble UI and Whisker open in the browser from the desktop application.**
+  On Windows Hubble UI's desktop window stayed blank. Each now has one button
+  that opens the console's tunnel and becomes a link to the default browser,
+  with no separate ↗. A CNPG table has no ⧉ in the desktop application: it
+  stays in its dialog. The desktop draws no window of its own beside the
+  console's any more (#461). <!-- highlight -->
+
+- **A password of digits after a user name with a dot no longer shows.**
+  `https://first.last:1234/x@git.example.com/r.git` kept `first.last:1234`
+  in the Delivery Center and `kubetower mcp`. Digits after a colon, then a
+  `/`, `?` or `#` and an `@`, are now read as a password after any name but
+  `localhost` or an IPv4 address: such an address with a port and an `@` in
+  its path, query or fragment, `http://gitea.example.com:3000/u@p`, shows
+  from its `@` on, as `http://gitea:3000/u@p` already did. Reading a long
+  text with many addresses no longer takes time growing with its square
+  (#457).
+
+## 0.6.0 — A Runtime Inspector with no tools in the image, an MCP server and SQL in CNPG
+
+### Added
+
+- **`kubetower mcp` lets your own assistant read your clusters.** A read-only
+  MCP server on standard input and output, for an assistant you run yourself
+  on this machine. It reads through the KubeTower already running here, with
+  that console's access: list clusters, list resources of a kind, one
+  resource's detail, events, the read views of the extras switched on (Argo CD
+  and Flux, cert-manager, CloudNativePG, KubeAdjust, KubeCron, Network
+  Inspector, Pod Debugging, Redis, Runtime Inspector, Security Center), a
+  container's newest log lines (at most 500 lines and 64 KiB a read, 30 reads
+  a minute, never followed, saying when older lines were cut), and one
+  read-only SQL statement on a CloudNativePG cluster through the console's own
+  statement route. Every answer about an object links to its page in the
+  console. A Secret is returned with its key names and no value, and an
+  extra's answer never carries an address's user or password. An extra
+  switched off offers no tool; one that cannot run on a cluster says why
+  there. Nothing an extra does that writes or runs a command in a container is
+  offered, and a KubeCron run's stored log is left out. Off until turned on in
+  Settings › General, desktop only; every read is recorded in the console's
+  log, and a write, a terminal or a revealed value is refused. A few reads
+  reach a backend with a credential: SQL and database statistics on
+  CloudNativePG, Argo CD's diff of one object, and KubeCron's collector. There
+  the console reads the token or password for you, reviewed and recorded as a
+  reveal; it goes to that backend only and is never returned to the assistant
+  or written anywhere. Text the cluster wrote - logs, events,
+  annotations, SQL values, an extra's findings - comes back in fields labelled
+  as data, and the server tells the assistant never to act on it.
+  [`docs/MCP.md`](docs/MCP.md) is the guide: turning it on, connecting Claude
+  Code, Claude Desktop or another client, example questions and
+  troubleshooting; the MCP tile in Settings links to it (#430, #432, #435,
+  #447).
+
+- **The Runtime Inspector's Go tab reads the process without pprof.** A
+  **Process** view shows a Go container's threads, memory, file descriptors
+  against their limit, CPU time, its own TCP sockets, and the Go version and
+  modules its binary was built with, from `/proc` and the binary's build
+  information. Where pprof does not answer it replaces the greyed actions and
+  is read on arrival; where pprof answers it sits below them, read on a
+  click. A container with no shell is read from a tool container. Nothing is
+  restarted, no signal is sent and the process's memory is never read (#419).
+
+- **The JVM tab reaches a JVM with no JDK in its image, and never signals it
+  unasked.** Before each attach, the JVM is read from `/proc`: an open attach
+  socket is used as is; with none, opening one sends a `SIGQUIT`, which is sent
+  only where the new per-cluster setting **JVM attach signal** is on and the
+  person clicked **Send SIGQUIT**, one at a time, never to a JVM that does not
+  catch it, never to a process that is not a JVM, and never to an OpenJ9 JVM
+  whose attach API is closed.
+  Inspect reads the performance file instead of asking. A container with no
+  `jcmd` is reached through `jattach` from the tool container beside it. A
+  thread dump, a class histogram and a heap dump say the pause they took,
+  measured by the JVM's safepoint counter (#412, #426).
+
+- **A container with no shell or no JDK is read from a tool container beside
+  it.** The Runtime Inspector adds an ephemeral container from the
+  kubetower-tools image next to the target container, on a confirmed click,
+  as the target's user and group, with every capability dropped but its
+  purpose's and no privilege escalation. It sleeps for its life, 5 minutes
+  and at most 15, and one still running with more than a minute left is
+  reused. The per-cluster **Tool containers** setting turns them off;
+  Kubernetes keeps one in the pod until the pod is deleted (#409).
+
+- **A CNPG table window runs one read-only SQL statement (Beta).** A SQL tab
+  beside Rows, in the table window and the table page, runs one statement as
+  the database's owner, in a read-only transaction with a 5 s timeout,
+  prefilled with the table's `SELECT`; **Ctrl+Enter** or **Cmd+Enter** runs
+  it. Up to 1,000 rows and 4 MiB are drawn in the same grid as the rows; a
+  Postgres error names its line and column. Only reads are run: names resolve
+  in `pg_catalog` alone, so a table is written with its schema, and only the
+  functions of an allow-list are called. A statement is one flat query: no
+  subquery in `FROM` and no `WITH`, at most 8 levels of parentheses, brackets
+  and `CASE`; a subquery in `WHERE` or the column list runs. The left side of
+  an `IN` list or a `BETWEEN` is a column, a value or a cast of one, and
+  `BETWEEN SYMMETRIC` is not run. SQL is off, the rows still read, on a server
+  older than PostgreSQL 16 or a database with its own casts, domains or
+  operators (#380, #394).
+
+- **The kubetower-tools image is built in the repository.** `tools/Dockerfile`
+  makes the image the Runtime Inspector's tool container runs: busybox
+  (twelve applets), jattach 2.2 and py-spy 0.4.4, static, for amd64 and arm64,
+  each file checked against a sha256, run as 65532, with the licences and
+  busybox's corresponding source in `/licenses`, and nothing else. py-spy is
+  shipped in the image; no view of this release runs it. A workflow builds, runs and
+  scans both platforms on each change, and, by hand, pushes by digest, signs
+  with cosign and attests the provenance. The console runs it by default,
+  pinned by digest (`ghcr.io/thonicdev/kubetower-tools@sha256:34e2c1d9…`);
+  the Tools image setting or `KT_TOOLS_IMAGE` still replaces it (#427, #440).
+
+- **A pod says how many ephemeral containers it holds.** The Containers
+  heading of a pod's Details reads `2 ephemeral` where its spec keeps any, and
+  its tooltip lists each one's name, image and state; Kubernetes cannot remove
+  them. The Runtime Inspector's documentation now lists every verb it asks per
+  language, the Pod Security level each tool container purpose passes, the
+  tool container's budget, and every code it refuses with, which a test holds
+  against the package (#428).
+
+### Changed
+
+- **Settings keeps a long kubeconfig list short.** The list is about five
+  rows tall and scrolls inside its frame under a header that stays, with a
+  fade while rows remain below; past five entries a field above it filters
+  by context, cluster or file (#451).
+
+- **One switch per extra, for every cluster.** Settings › Extra turns an extra
+  on or off for every cluster at once, and a cluster added later sees it as it
+  is. An extra that cannot run on the picked cluster - what it reads is not
+  served there, or the person may not `use` it - carries an **Unavailable**
+  badge whose tooltip names what is missing; it is left out of that cluster's
+  menu and its page says so. Settings that name something of one cluster (a
+  URL, a collector, a Secret, a relay) stay per cluster, under the cluster's
+  name in the Edit window; the others are kept for every cluster. A state file
+  written per cluster is converted once at start-up: an extra on for any
+  cluster is on, and the original is kept beside it as
+  `extras.per-cluster.json`. An earlier version reads the converted file as
+  nothing turned on: to go back, put that copy back as `extras.json`. A state
+  file that cannot be read is no longer replaced unseen: the first switch
+  pressed keeps it as `extras.unreadable.json`. In a cluster the chart's `extras` value is the switch, and
+  Settings draws it read-only (#417).
+
+- **The Redis viewer shows each deployment's health and version on arrival.**
+  Drawn as the Postgres (CNPG) page: a row of filter tiles (Degraded, Down,
+  Redis, Valkey), then one tile per Redis or Valkey deployment with its health
+  from its pods' readiness, its engine and version from their image, a ready
+  ring and its topology. Nothing is probed any more: the server's own figures
+  (memory, keys, connected clients, replicas) are on the instance page a tile
+  opens (#354).
+
+- **Reset columns is the last item of the Columns menu.** Under **Add
+  column…**, below a separator, drawn only where the kind's columns are
+  arranged; it forgets their widths, order and hidden columns (#356).
+
+- **What's new covers every release since the last one seen, and Settings ›
+  Infos opens the whole history.** After an upgrade over more than two
+  releases, each shows three highlights instead of five, newest at the top;
+  What's new from Settings › Infos lists every release, each under its
+  version (#449).
+
+### Fixed
+
+- **⌥+← and ⌥+→ move by word in the terminal on a Mac.** They printed `;3D`
+  and `;3C` into a zsh prompt; they now send what Terminal.app and iTerm2
+  send, so bash and zsh move back and forward one word. Alt+arrow on Linux and
+  Windows, and the characters ⌥ types on a Mac keyboard, are unchanged (#438).
+- **A log follow says why it ended, even while it was still opening.** A
+  sign-in that ended, or a review that now refuses, ends an open follow with
+  that reason as its last event (#433).
+- **A Storage Inspector read that failed once is not held for a minute.** One
+  kubelet timing out showed an unreadable fill on every poll for 60 s (#420).
+- **A debug plan counts down from the server's own life for it**, and an
+  expired plan says so in the tab where it opened (#418).
+- **Events date a rollout onto a renumbered revision when it became current**,
+  and mark as partial only the rows a cut edit or a narrowed read concerns
+  (#386, #395, #416).
+- **AWS sign-in survives temp cleaners and a `~` in its paths.** The per-context
+  AWS homes and the consoles' live markers moved to the user cache directory,
+  and an `AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` starting with `~`
+  is expanded in your home (#411, #414).
+- **A cluster removed during a reconnect stays disconnected** (#410).
+- **A window opens for a cluster whose name holds a slash**, and every page
+  window stays tracked through its sign-in (#408).
+- **Network Inspector marks a Hubble node short only from the flows you may
+  see** (#398).
+- **The partial badge counts the columns the table draws**, not those hidden in
+  this browser (#399).
+- **KubeCron's tile names several collectors as its page does** (#387).
+- **Settings › General draws kubeconfig files it could not survey as unreadable
+  rows**, not as an empty kubeconfig (#357).
+- **Close takes the focus when Remove's disconnect is refused** (#381).
+
+- **Dialogs keep their title and buttons in view on a short window.** A
+  dialog's body scrolls inside it, under a title that stays put, and its row
+  of buttons stays at the bottom of that scroll: Add column's **Add column**
+  and **Done** were below the bottom edge of a phone, and What's new after
+  a jump of several releases kept **Close** below the window. On a Mac, the window opens no larger than the screen,
+  menu bar and Dock taken away, and a size remembered from a larger screen is
+  brought back inside it: a 13-inch MacBook opened it with its bottom under
+  the Dock (#442).
+
+- **The Delivery Center no longer shows a repository URL's credentials.** An
+  Argo CD application whose repository URL carries a user and a token
+  (`https://deploy:<token>@git.example/shop.git`) is drawn, and answered to
+  the API, without them: in the list, an application's detail and history,
+  and the cluster report (#453).
+
+## 0.5.0 — A CNPG table window, kubeconfig contexts and one column layout
+
+### Added
+
+- **A CNPG table opens in a window, with filters and sort (Beta).** **Open ⤢**
+  on a table's preview opens it over the page: filters per column (`=`, `≠`,
+  `<`, `>`, `≤`, `≥`, contains, starts with, is null, is not null, up to ten),
+  a sort on one column and pages, all done by Postgres. **⧉** opens the table
+  alone at an address of its own; on the desktop, in a window of its own,
+  signed in, and elsewhere in a browser tab. The window is marked Beta: its
+  tooltip asks what you think. Rows are read in a read-only transaction, as
+  the database's owner, and the table list is read the same way. A superuser
+  credential is refused. So are a database's rows, though its table list is
+  still shown, where a role other than the owner or a superuser owns an
+  object, may create in the database or in one of its schemas, or is a member
+  of the owner. On PostgreSQL 13 and 14, whose default lets every role create
+  in `public`, that means until that grant is revoked (#317, #321).
+
+- **Settings › General lists the kubeconfig's contexts.** Every context of
+  every file, in precedence order, with its file, cluster, server and state; the
+  current context is marked, and an entry an earlier file shadows is shown as
+  such. Remove takes a cluster off the rail and disconnects it, as the rail's
+  Remove does, so it stays disconnected across a restart; Add puts it back
+  and connects it; no kubeconfig file is written. The list follows the files
+  the console holds: a file that cannot be read is a row of its own and keeps
+  its contexts listed beside it. A server written without a scheme shows its
+  host. Local profile only, served by `GET /api/kubeconfig/contexts`
+  (#324, #334).
+
+- **The Argo CD column answers a Pod by its Deployment.** On Pods, ReplicaSets
+  and Jobs, the column shows the sync state of the object at the top of the
+  row's chain that an Application lists (`↑ Deployment · Synced`), names it and
+  the Application in its tooltip, and links to its Argo CD tab. A Job or a Pod
+  an Application lists itself keeps its own state unless an owner above it is
+  listed too, and a Job to be pruned shows its prune on itself and its Pods
+  rather than its CronJob's state. It is read from the lists' metadata, never
+  one read per row (#323).
+
+### Changed
+
+- **Columns are one layout for every cluster again.** *This cluster only* is
+  gone: a column hidden, moved, sized, renamed or added on one cluster's list
+  is the same on every cluster's. A cluster's own layouts from 0.4.0 are
+  folded when they are read: a kind's shared layout stays, and a kind with none
+  takes the first cluster's by name, an empty layout never winning. The log
+  names each one kept or dropped, on every start until the next column change,
+  which saves the file without them. A layout the fold drops is lost, and
+  going back to 0.4.0 once the file is saved does not bring the others back:
+  export them from 0.4.0 first to keep them. A 0.4.0 export still imports,
+  folded the same way. `POST /api/preferences/columns/scope` is gone, and
+  the preferences no longer carry `columns.clusters`. Compact rows is a
+  toggle beside Columns, and the `⋯` appears only on a table you arranged
+  (#320, #332).
+
+- **The CNPG cluster page draws its commands last.** Back up now, Restart,
+  Reload, Promote and the `kubectl cnpg` lines now come after Conditions
+  (#314).
+
+### Fixed
+
+- **A declared CNPG database is read as its owner.** For a database a
+  `Database` resource declares, its tables were read with the bootstrap's
+  role, which usually cannot select them, and the page said *No table*. It
+  now uses the password Secret of the owner's `DatabaseRole`, else the
+  cluster's managed role of that name; a person who may not read that Secret
+  is refused, where they used to reach the database as the bootstrap's role.
+  The database menu lists the declared databases too, and a role that may
+  not read some tables says so: `0 tables · 3 not readable as app` (#315).
+  <!-- highlight -->
+- **A cluster that cannot be reached is drawn dark on the rail.** Its tile
+  keeps its red diamond, and the background probe still asks it, so it comes
+  back on its own. The menu follows the state: Disconnect then Reconnect when
+  healthy, Reconnect first when failing, Connect alone when disconnected. A
+  Connect that finds the cluster still down says so. A cluster removed from
+  the rail is no longer asked after a restart (#318). <!-- highlight -->
+- **A cluster removed from the rail stays removed when a reconnect lands at
+  the same time.** Bringing back a cluster that then fails to connect is
+  announced to screen readers as back on the rail, not connected, with the
+  reason (#333).
+- **The AWS sign-in caches are kept per user.** Each context's AWS home is
+  under `$XDG_RUNTIME_DIR/kubetower/aws`, else `kubetower-aws-<uid>` in the
+  temporary directory, instead of a shared `/tmp/kubetower-aws`, which is not
+  removed. The directory must be this user's, private and not a link, or it
+  is left alone and the context keeps the shared cache. Nothing changes on
+  Windows, whose temporary directory is already each account's (#331).
+
+## 0.4.0 — Custom columns, a cluster menu, DNS zones and live Hubble flows
+
+### Added
+
+- **A cluster can keep its own columns, and Settings › Columns lists them
+  all.** *This cluster only*, in a list's `⋯` menu, gives that cluster a copy of
+  the columns every cluster shares; what is changed there stays there, and its
+  Reset gives the shared columns back. Settings › Columns lists every kind with
+  its own columns, shared or one cluster's, opens its list, resets it, and
+  saves them all to a file or reads one back, showing first what it changes.
+  Nothing is written to a cluster. An older console started on the same state
+  directory drops every cluster's own columns the first time it saves its
+  columns: export them first to go back (#283).
+
+- **A menu on each rail tile: Disconnect, Connect, Reconnect, Remove.** A
+  right-click, a long press or Shift+F10 opens it. Disconnect closes what the
+  console holds for the cluster - its clients, its open shells, assistant
+  sessions, log follows and tunnels - and sends it nothing until Connect, which
+  reads the kubeconfig again and builds the connection from scratch. A
+  container file download or a log read that is not a follow, already under
+  way, finishes: both are bounded and make no new round trip. A terminal
+  window already open on this machine, or opening as the disconnect lands, is
+  the person's own shell and keeps working. Remove takes the tile off the
+  rail and disconnects it; Arrange brings it back, and the kubeconfig is never
+  changed. On the desktop and container profiles; the server profile offers no
+  menu, since a disconnect there would be every person's (#277).
+
+- **Custom columns on any list.** *Add column…* in the Columns menu opens the
+  fields of the kind's objects - their types and on how many objects each is
+  set, never a value - and draws one as its value, a count, whether it is set
+  or one value per container; a field an object lacks reads `—`. A custom
+  resource's printer columns, the `-o wide` ones included, are added in one
+  click. Every column, an extra's too, is renamed from the menu, and an extra's
+  columns are placed, sized and hidden there like the others (#232).
+
+- **StatefulSet and DaemonSet rollouts in Event Intelligence.** Their
+  revisions, read from `controllerrevisions.apps`, are on the timeline with the
+  image before and after, and the Warnings that follow are related to them as
+  a Deployment's are. Without `list controllerrevisions` the page says the
+  read was refused and shows the rest (#218).
+- **Edits of HPAs, PDBs, NetworkPolicies, Ingresses and Services in Event
+  Intelligence.** Each one's latest edit, read from `managedFields`, is on the
+  timeline with who made it, and the Warnings that follow are related to it
+  when it concerns their workload: an HPA's scale target, the pods a PDB's, a
+  NetworkPolicy's or a Service's selector matches, an Ingress's backend
+  Services. A refused list is said and narrows the page; an edit whose
+  workloads come from a refused read says they are partial (#231).
+
+- **An Events column on the Pods and workload lists.** Event Intelligence
+  adds an Events column to the Pods, Deployments, StatefulSets, DaemonSets,
+  ReplicaSets and Jobs lists: the Warnings of the last hour on the row's
+  object and what it owns, amber when there are any, with the latest change
+  on hover: a rollout, a new node, or an edit of a ConfigMap the workload
+  references. It is hidden until ticked in Settings › Extra, and a whole list
+  is one read, shared with the page (#215, #234).
+- **QPS and SERVFAIL % columns for CoreDNS pods.** The DNS extra adds two
+  columns to the Pods list, filled on the CoreDNS pods it reads, over 15
+  minutes. SERVFAIL % is amber above 1 % and red above 5 %, and a cell links
+  to the DNS page. Without figures, the cell says why, *Absent*, *Failed* or
+  *No data*, with the reason on hover. Both are hidden until ticked in
+  Settings › Extra (#213).
+- **A table of DNS zones.** The DNS page lists each zone CoreDNS serves with
+  its QPS, SERVFAIL share and p99, busiest first: ten rows, and the rest of
+  up to 50 behind `+N`. Past 50 zones the heading reads *Partial* with how
+  many were left out (#220).
+- **Hubble flows live in a pod's Observed panel.** With Hubble, the panel
+  shows the newest 2 000 flows Relay holds and reads them again every five
+  seconds while it is open, with a Live badge and the time the read reaches
+  back to. A read cut by its deadline shows what it read, that time in
+  orange; a failed read stops following, keeps the last rows dimmed and
+  offers a retry. With Calico the period buttons stay (#244).
+- **A node's memory from node-exporter when Prometheus is the source.**
+  Without metrics-server, a node that node-exporter covers reads its memory
+  as MemTotal minus MemAvailable, the kubelet and the system included, where
+  it read only its containers' working set; a node without an exporter keeps
+  that sum. Hovering the memory cell names the source (#256).
+
+### Changed
+
+- **Updates are automatic or by hand, and either is one click.** Automatic, a
+  newer release is downloaded and verified on its own and installed as
+  KubeTower closes; as soon as it is ready, Settings says **Ready** and the
+  version, with **Restart now** to install it sooner. By hand, **Download and
+  restart** downloads, verifies, installs and restarts in one go, and goes on
+  if Settings is closed meanwhile. What either button closes, terminals and
+  port-forwards, is in its tooltip before the click. The *On quit* / *At once*
+  choice is gone: a setting saved as *At once* reads as on quit. Changing the
+  setting lets the automatic update try again a release it gave up on; one that
+  failed to install on quit still waits for **Retry** (#290).
+
+- **The kinds button shows whether the column is open.** It draws a side
+  panel, pressed while the kinds column is open and plain once folded, at the
+  foot of the rail, at the foot of the column and in the page's corner; its
+  tooltip reads *Hide kinds* or *Show kinds*, with Ctrl+B (#252).
+
+### Fixed
+
+- **Security fixes in two dependencies.** The web app moves to react-router
+  8.5.1 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj), and the web build's
+  toolchain to cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m) (#310).
+- **A debug session is no longer cut a minute in when its container is slow
+  to start.** The shell could write its pid before the container's own
+  process read its first line, which then erased it: the container ended
+  after its one-minute grace, taking the shell with it, and closing the
+  session earlier could leave the container running until then (#305).
+- **A node's memory is no longer taken from another node's exporter by a
+  shared short name.** With Prometheus as the source, an exporter known only
+  by a bare name such as `node-a` was joined to `node-a.zone1.example` even
+  when another node, one with no containers' figure, carries the same first
+  label. Every node kube-state-metrics reports now counts: a short name two
+  nodes share names neither, and each keeps its containers' sum. Likewise an
+  exporter named `node-a.zone2.example`, itself a node with no figure, is no
+  longer taken for a bare `node-a` (#304).
+- **Event Intelligence relates an autoscaler of a ReplicaSet to its
+  Deployment.** An HPA whose target is a Deployment's ReplicaSet now concerns
+  the Deployment, as that ReplicaSet's pods do, so its edit is the latest
+  change of the Deployment's Warnings; when the ReplicaSets of its namespace
+  could not be read, the autoscaler names the ReplicaSet and says its
+  workloads are partial. A rebuild is lighter on a busy cluster: only the 500
+  newest edits' selectors are matched against the pods, an edit keeps the
+  first 20 workloads it names, and a workload past those reads its changes
+  as partial in the lists' Events column. For a person who may list only some
+  namespaces the autoscalers, budgets, policies, Ingresses and Services are
+  asked about per namespace only for the lists' Events column (#302).
+- **A custom column's cell not read in time no longer looks empty.** Past the
+  list read's time budget, such a cell draws an hourglass, the reason on
+  hover, where it drew the em dash of a field the object lacks, and the list
+  shows *partial* beside its count (#300).
+- **A column change on a cluster whose own columns another tab took away is
+  checked against the shared columns it lands on.** Hiding the last visible
+  column is refused there, a shared layout it empties is forgotten, and at the
+  bound on kept layouts the change is no longer refused (#300).
+- **A disconnected cluster opens no terminal window, and Remove hides its tile
+  even when the disconnect is refused.** A terminal on this machine is refused
+  on a disconnected cluster with `cluster_disconnected`, before a session
+  kubeconfig is written, so its first `kubectl` no longer reaches the cluster.
+  Remove reads the rail again whatever its disconnect answers, and a refused
+  disconnect says the tile is hidden and the cluster not disconnected (#294).
+- **A Hubble read over a period keeps its newest flows.** A period holding
+  more than 2 000 flows showed its oldest 2 000; it now shows the newest and
+  says flows may be missing. A read cut by its deadline shows what it read,
+  and the namespace view's *Observed* count turns orange with the reason on
+  hover, as the pod's panel does (#253).
+- **Hubble flows say which nodes are missing from a read.** A node Hubble
+  Relay reports unavailable or in error now makes the read partial, the
+  *Observed* count in orange with the node named on hover, where its flows
+  were silently left out. Over a period, a node whose buffer covers only the
+  end of it is named with the time it covers from, and the read no longer
+  claims to reach further back. The reason for the orange count is also given
+  to screen readers. A read ended early or cut by the cap no longer leaves a
+  connection to Relay or Goldmane open behind it (#291).
+- **A debug container ends with its session, even when its person has just
+  lost exec.** The console's stop of a debug container, refused to a person
+  whose access was taken away mid-session, is now made as the console on
+  their behalf and recorded so, instead of leaving the container running in
+  the pod. Shutting down waits for the debug sessions alone, a stop that
+  starts late included, and no longer for a stuck terminal beside them. A
+  debug or node-shell confirmation left open past its plan's two minutes
+  offers *Ask again* instead of opening a tab that cannot connect (#286).
+- **A reveal is refused when another site started it.** A Helm release's
+  values and notes, and a masked value, are recorded in the person's audit
+  trail when revealed; a request with a foreign `Origin` or a `Sec-Fetch-Site`
+  other than `same-origin` or `none` is now refused before anything is read
+  or recorded (#279).
+- **Read-only clusters answer the same way in every runtime tab and in
+  KubeCron.** On a cluster in `KT_READONLY_CLUSTERS`, the JVM tab's Inspect and
+  its jcmd actions, the Go tab's pprof reads and the Node.js tab's inspector
+  are disabled with the read-only tooltip, as Python's already were, and send
+  nothing. KubeCron's check marks the refused port-forward as read-only, the
+  cluster in its tooltip, without pointing to Settings, which cannot change
+  it. A refused tunnel to a Service is recorded with no pod name and the
+  Service as its target (#296).
+- **Smaller fixes to What's new and Event Intelligence.** A release seen in
+  another tab closes the dialog in this one, and on the desktop a dialog
+  whose dismissal could not be saved comes back with *Not saved*. In Event
+  Intelligence a whole share is drawn as that number rather than with `≈`, a
+  cell's tooltip is exact, and two long node names that share a domain stay
+  apart (#183).
+
+## 0.3.1 — Security fixes, Postgres tables of any database, a sturdier shell
+
 ### Fixed
 
 - **Security fixes in four dependencies.** The Postgres (CNPG) extra's SQL
@@ -20,6 +519,29 @@ dialog draws it first, as a New extra line.
   toolchain to source-map-js 1.2.2, minimatch 11.0.9 and brace-expansion
   2.1.8 and 5.1.0 (GHSA-68fv-2mgg-jv7q, GHSA-g3hv-75wg-m249,
   GHSA-q2hr-2g5m-vwhr) (#193). <!-- highlight -->
+- **A read-only cluster opens no Service tunnel.** On a cluster listed in
+  `KT_READONLY_CLUSTERS`, an extension's tunnel to a Service is refused, as
+  a tunnel to a pod already was, before it is opened, and the refusal is
+  recorded. Postgres, Redis, KubeCron, the Argo CD diff and the Network
+  Inspector's Hubble reads stop there; Redis and KubeCron say the cluster
+  is read-only (#264).
+- **The Node.js inspector opens on loopback only.** Before it signals a
+  Node.js process, the runtime inspector reads where the debugger would
+  listen, from the pod spec, the process's command line and its
+  `NODE_OPTIONS`, and opens it only on a loopback address. A process it
+  cannot read is not opened, and the confirmation names the address
+  (#265).
+- **A debug container ends with its session.** A debug container no longer
+  keeps a terminal of its own open: it lives as long as the shell its
+  session started, and ends a minute after it starts if no shell does.
+  Closing the session, by `exit` or otherwise, ends it. Starting one goes
+  through a confirmation that names the pod, the image and the target
+  (#267).
+- **An extension answers only the console's own pages.** A request to an
+  extension that the browser marks as started by another site is refused,
+  whatever its method, and sign-out is held to the same check. The JVM tab
+  no longer runs anything when it opens, and the Python tab reads its
+  processes and `/metrics` only on a click (#266).
 - **An AWS SSO profile keeps its session on a host that cannot link it.**
   Whether a cluster's private AWS home needs the shared SSO token cache is
   read from its profile in `~/.aws/config`, no longer from `~/.aws/sso`
@@ -34,6 +556,25 @@ dialog draws it first, as a New extra line.
 - **golang.org/x/crypto 0.59.0.** The cryptography module moves past
   GO-2026-5932, with x/sys, x/term and x/text. The advisory concerns its
   `openpgp` package, which KubeTower does not use (#201).
+- **Postgres tables of a cluster whose database is not `app`.** The Postgres
+  (CNPG) page opens the database the cluster's bootstrap made (`initdb`,
+  `recovery` or `pg_basebackup`), and reads the Secret that bootstrap names
+  whichever method it is. A cluster bootstrapped with its own database and a
+  Secret holding only a username and a password no longer answers that there
+  is no database `app`, with neither its statistics nor its tables (#242). <!-- highlight -->
+- **A page that fails to draw leaves the console around it.** A page that
+  throws while it renders is drawn in the page slot: the rail, the menu and
+  the dock, with their terminals, stay, and the next page draws normally. An
+  extension's tab, the Activity view, the shortcut dialog and the Settings
+  status draw one line in place of what failed, and a drawer whose subject
+  failed closes by touch at every width (#202, #223). <!-- highlight -->
+- **Lighter reads for many viewers, and a bounded Node.js inspector.** Event
+  Intelligence and Storage hold a read per person, 45 and 60 seconds, and
+  share one read among concurrent requests; the overview's extra tiles no
+  longer read again on focus. A Node.js inspector message is capped at
+  32 MiB, a CPU profile streams to the page instead of being held, and the
+  inspector's held messages share one 128 MiB budget, past which a read is
+  refused as busy (#205).
 
 ## 0.3.0 — Debug containers, Python, volume fill and Postgres tables
 

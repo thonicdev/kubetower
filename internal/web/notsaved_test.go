@@ -70,7 +70,7 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 		{"rail step", func() error { return prefs.SetRailStep(second, -1) }},
 		{"rail place", func() error { return prefs.SetRailPlace(third, second, false) }},
 		{"rail nameplate", func() error { return prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: second, Label: &label}) }},
-		{"rail hide", func() error { return prefs.SetRailHidden(third, true) }},
+		{"rail hide", func() error { return prefs.SetRailHidden(third, true, false) }},
 		{"column width", func() error { return prefs.SetColumnWidth("pods", key(1), &width) }},
 		{"column order", func() error { return prefs.SetColumnOrder("pods", key(last), 1) }},
 		{"column place", func() error { return prefs.SetColumnPlace("pods", key(1), key(last), true) }},
@@ -99,7 +99,7 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 	if got := server.bars.Arrangement(contexts).Active; got != 2 {
 		t.Errorf("hotbar %d is on screen after an unsaved SetRailBar(2); the change was not applied", got)
 	}
-	if !server.extras.EnabledOn(first, fixtureKey) {
+	if !server.extras.Enabled(fixtureKey) {
 		t.Error("the extension is off after an unsaved SetExtension; the change was not applied")
 	}
 
@@ -140,7 +140,9 @@ func TestAnUnknownExtensionKeyIsNotFound(t *testing.T) {
 }
 
 // The listing carries what the Settings page's Extra tab draws: the
-// extension's own words, and each setting at its value on that cluster.
+// extension's own words, and each setting at its value on that cluster - one
+// value for every cluster, or the cluster's own where the setting is kept per
+// cluster (PerCluster says which).
 func TestTheListingCarriesEachExtensionsWordsAndSettings(t *testing.T) {
 	t.Setenv(extras.EnvExtras, "")
 	_, server := prefsUnder(t)
@@ -148,8 +150,11 @@ func TestTheListingCarriesEachExtensionsWordsAndSettings(t *testing.T) {
 	server.extras = extras.New(t.TempDir(), contexts, nil)
 	clusters := apiClusters{server}
 
-	if err := clusters.SetExtensionSetting(context.Background(), contexts[0], fixtureOtherKey, fixtureSetting, false); err != nil {
-		t.Fatalf("SetExtensionSetting: %v", err)
+	for _, key := range []string{fixtureOtherKey, fixturePerClusterKey} {
+		name := map[string]string{fixtureOtherKey: fixtureSetting, fixturePerClusterKey: fixturePerClusterSetting}[key]
+		if err := clusters.SetExtensionSetting(context.Background(), contexts[0], key, name, false); err != nil {
+			t.Fatalf("SetExtensionSetting(%s): %v", key, err)
+		}
 	}
 	for i, cluster := range contexts[:2] {
 		rows, failure := clusters.Extensions(context.Background(), cluster)
@@ -176,9 +181,17 @@ func TestTheListingCarriesEachExtensionsWordsAndSettings(t *testing.T) {
 		if len(bravo.Settings) != 1 || bravo.Settings[0].Key != fixtureSetting || !bravo.Settings[0].Default {
 			t.Fatalf("the configurable fixture's setting is not listed as declared: %+v", bravo.Settings)
 		}
-		if want := i != 0; bravo.Settings[0].Value != want {
-			t.Errorf("on %s the setting reads %v, want %v (chosen off on %s only)",
-				cluster, bravo.Settings[0].Value, want, contexts[0])
+		if bravo.Settings[0].PerCluster || bravo.Settings[0].Value {
+			t.Errorf("on %s the setting for every cluster reads perCluster=%v value=%v, want false, false (chosen off under %s)",
+				cluster, bravo.Settings[0].PerCluster, bravo.Settings[0].Value, contexts[0])
+		}
+		echo := byKey[fixturePerClusterKey]
+		if len(echo.Settings) != 1 || !echo.Settings[0].PerCluster {
+			t.Fatalf("the per-cluster fixture's setting is not listed as per cluster: %+v", echo.Settings)
+		}
+		if want := i != 0; echo.Settings[0].Value != want {
+			t.Errorf("on %s the per-cluster setting reads %v, want %v (chosen off on %s only)",
+				cluster, echo.Settings[0].Value, want, contexts[0])
 		}
 	}
 }

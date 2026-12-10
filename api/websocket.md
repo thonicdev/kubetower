@@ -194,23 +194,30 @@ Notes on that vocabulary:
 
 ### debug
 
-**A write, then an exec.** The upgrade carries `namespace`, `pod`, `image` and
-optionally `target` (the container whose processes the debug container joins).
-In order:
+**A write, then an exec, from an agreed plan.** As on `nodeshell`, the preview
+is an ordinary operation (`POST /api/c/{cluster}/debug/preview`, with
+`namespace`, `pod`, `image` and optionally `target`, the container whose
+processes the debug container joins) and the upgrade carries only its `token`:
+spent once, refused with 403 before the upgrade when missing, expired or minted
+for another cluster, and the pod, image and target are read out of the plan,
+never off the URL. In order:
 
 1. A cluster in `KT_READONLY_CLUSTERS` is refused with 403 before the upgrade,
    and the refusal is recorded (decision `read_only`, outcome `refused`): an
    ephemeral container cannot be removed once added. Nothing reaches the cluster.
-2. The names are Kubernetes names and the image a plausible reference, or 400.
+2. The names are Kubernetes names and the image a plausible reference, or 400
+   (the preview refuses the same with 400, so no plan is minted for one).
 3. After the upgrade, two reviews for the person: `patch pods/ephemeralcontainers`
    and `create pods/exec` on that pod. Either refused is a `state` frame with
    `verb_denied`, and its audit record; nothing is added.
 4. The pod is read: one that is not there is `absent` / `no_such_object`, as is a
    `target` the pod does not declare.
 5. A strategic-merge PATCH on the pod's `ephemeralcontainers` subresource adds
-   `kt-debug-` and five random characters, running the image's `sh` on stdin and
-   a terminal so it stays up, with `targetContainerName` when a target was given.
-   It is audited with the image, the target and the container's name.
+   `kt-debug-` and five random characters, with `targetContainerName` when a
+   target was given, and **no stdin and no terminal**, so there is nothing for
+   `kubectl attach` to type into. It runs a keeper (the image's `sh -c`) that
+   lives as long as the shell of step 7 and no longer (`internal/terminal/debug.go`
+   says how). It is audited with the image, the target and the container's name.
 6. The server waits for it to run, at most two minutes, narrating the kubelet's
    reasons in the output. An image that cannot be pulled, or a container that
    ended, is `unreadable` / `container_not_started` at once; the bound is
@@ -218,6 +225,12 @@ In order:
 7. A shell is exec-ed into that container, exactly as on `exec` (`create
    pods/exec`, the same frames, the same `exit`), with the container's own `sh`
    from its PATH rather than `exec`'s `/bin/sh`. `pods/attach` is never asked.
+8. **The container ends with the session.** A shell that exits takes the keeper
+   with it. Any other end (the browser gone, the re-check, a sign-out) is
+   followed by one more exec, reviewed and recorded as the shell's, that ends
+   the shell, since a runtime keeps an exec-ed process whose stream dropped. A
+   container whose shell never started ends after a minute. It stays in the
+   pod's spec, terminated: Kubernetes removes no ephemeral container.
 
 The PATCH's refusals keep their cause apart, because each has a different owner:
 
@@ -236,8 +249,8 @@ is a container that has one, which is what `debug` adds.
 ### nodeshell
 
 **This channel is the act half of a confirm-then-act pair whose preview is an
-ordinary operation** (`POST /api/c/{cluster}/nodeshell/preview`). It is the one
-place where the plan token crosses protocols.
+ordinary operation** (`POST /api/c/{cluster}/nodeshell/preview`). It is one of
+the two places where the plan token crosses protocols; `debug` is the other.
 
 The upgrade carries the token from the plan, and the server re-derives the facts
 before doing anything — the same rule as every other act, and it is the only thing

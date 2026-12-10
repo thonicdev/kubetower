@@ -286,3 +286,7 @@ func (h *fakeHost) ConfiguredService(*http.Request, string, string, string) (cor
 	h.t.Error("Host.ConfiguredService was called: this extra reads no configured Service")
 	return corev1.Service{}, extension.ErrNotConfigured
 }
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

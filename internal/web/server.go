@@ -35,6 +35,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/nameplates"
 	"github.com/thonicdev/kubetower/internal/seen"
 	"github.com/thonicdev/kubetower/internal/sharedstate"
+	"github.com/thonicdev/kubetower/internal/terminal"
 	"github.com/thonicdev/kubetower/textutil"
 )
 
@@ -62,6 +63,9 @@ type Options struct {
 	// MetricsSources is each cluster's metrics source in Settings › General.
 	// Nil leaves its routes unregistered.
 	MetricsSources api.MetricsSources
+	// MCP is the Settings switch of `kubetower mcp`. Nil leaves its routes
+	// unregistered.
+	MCP api.MCPSwitch
 	// Tunnels opens a local address onto a Service inside a cluster. Nil is
 	// valid and means `extension.Host.Forward` answers with a sentence rather
 	// than an address — a page that reaches a workload on a build with no
@@ -348,9 +352,10 @@ type Terminals interface {
 	// because the query string is not read.
 	FramedShellHandler() http.Handler
 	FramedExecHandler() http.Handler
-	// FramedDebugHandler is a shell in a debug container added to the pod. It
-	// has no raw twin: nothing but the SPA opens it.
-	FramedDebugHandler() http.Handler
+	// FramedDebug is a shell in a debug container added to the pod, the one
+	// internal/api read out of a spent plan, as for the node shell. It has no
+	// raw twin: nothing but the SPA opens it.
+	FramedDebug(w http.ResponseWriter, r *http.Request, spec terminal.DebugSpec)
 	FramedAssistantHandler() http.Handler
 	FramedNodeShell(w http.ResponseWriter, r *http.Request, node string)
 
@@ -371,6 +376,8 @@ type Server struct {
 	series Series
 	// metricsSources is Options.MetricsSources.
 	metricsSources api.MetricsSources
+	// mcp is Options.MCP.
+	mcp api.MCPSwitch
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -598,6 +605,7 @@ func New(opts Options) (*Server, error) {
 
 		series:         opts.Series,
 		metricsSources: opts.MetricsSources,
+		mcp:            opts.MCP,
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),
 		claude:         opts.Terminal,
@@ -652,6 +660,11 @@ func New(opts Options) (*Server, error) {
 		// The console's own namespace offers no Delete under the server
 		// profile.
 		ownNamespace: ownNamespaceOf(opts.InCluster),
+	}
+	// What this server holds per cluster goes with a disconnect and before a
+	// connect (connection.go).
+	if opts.Clusters != nil {
+		opts.Clusters.OnDisconnect(s.forgetCluster)
 	}
 	// One person's share of the sixteen follows, under the server profile only:
 	// there the sixteen are every person's.

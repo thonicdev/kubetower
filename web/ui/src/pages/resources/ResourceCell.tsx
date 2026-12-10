@@ -2,10 +2,12 @@ import { useRef, type ReactNode } from 'react';
 
 import type { Cell, Column } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
+import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { Measure } from '../../components/Reading';
 import { externalHref } from '../../externalHref';
 import { focusRingInside } from '../../focus';
+import { isUnread } from './unread';
 
 /**
  * One cell of the grid.
@@ -218,6 +220,19 @@ export function ResourceCell({
   // so on `Row.cells`, and a row short by one `<td>` would slide every later
   // value into the wrong column.
   if (cell === undefined) return null;
+
+  // A cell the read stopped before is not a field the object lacks: an
+  // hourglass, not the em dash, so a list cut short does not read as empty.
+  if (isUnread(cell)) {
+    return (
+      <span data-cell-state={cell.state} data-unread="" className="text-muted" title={cell.reason?.message}>
+        {/* Inline: preflight draws an svg as a block, which a right-aligned
+            (count) column would not move to its edge. */}
+        <Icon name="hourglass" className="inline" />
+        <span className="sr-only"> {cell.reason?.message}</span>
+      </span>
+    );
+  }
 
   if (cell.state !== undefined && cell.state !== 'ok' && cell.state !== 'empty') {
     // No track, deliberately, on a gauged column too. `theme.css`: "an empty

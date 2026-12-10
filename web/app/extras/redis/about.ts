@@ -9,11 +9,11 @@ import screenshot from './assets/preview.png';
  */
 export const about: ExtensionAbout = {
   description:
-    'Lists the Redis and Valkey instances the cluster runs, from their Services, and opens each one on its keys, ' +
-    'values and memory. It connects only when you open an instance, through a tunnel opened and closed with the ' +
+    'Lists the Redis and Valkey deployments the cluster runs, with their health and version read from their pods, ' +
+    'and opens each one on its statistics, keys, values and memory. It connects only when you open an instance, through a tunnel opened and closed with the ' +
     'request. Every command it sends is a read: nothing is written to Redis or to the cluster from here.',
   reads: [
-    'Services, EndpointSlices and Pods, to find the instances',
+    'Services, EndpointSlices and Pods, to find the instances and their health and version',
     'The keys, values and memory of an instance you open, through a tunnel to it',
     "The password its pod is started with, from that pod's Secret, when the instance asks for one",
   ],

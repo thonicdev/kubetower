@@ -38,10 +38,86 @@ func parseScaling(ev event) (scalingEvent, bool) {
 		message: clip(ev.message, 200)}, true
 }
 
+// step is one numbered revision of a workload's pod template: a Deployment's
+// ReplicaSet, a StatefulSet's or DaemonSet's ControllerRevision.
+type step struct {
+	name    string
+	number  int64
+	created time.Time
+	// current is when the revision became the current template, where that
+	// is known and later than its creation: a ControllerRevision the
+	// controller renumbered when its template came back. Zero otherwise.
+	current time.Time
+	images  []string
+}
+
+// at is when a rollout onto s happened: when it became current, or its
+// creation.
+func (s step) at() time.Time {
+	if s.current.After(s.created) {
+		return s.current
+	}
+	return s.created
+}
+
+// sortSteps orders one workload's revisions by number, then creation: the last
+// is the current template.
+func sortSteps(list []step) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].number != list[j].number {
+			return list[i].number < list[j].number
+		}
+		return list[i].created.Before(list[j].created)
+	})
+}
+
+// rollouts are one workload's rollouts and rollbacks, from its revisions in
+// number order (sortSteps). Each is a rollout dated by when it became current
+// (step.at: its creation, unless it was renumbered later), except a revision
+// created before the one under it: an older template took the next number, a
+// rollback. It keeps its creation date, so backAt dates it; a rollback with no
+// known time is left off. back names the rolled-back-to revisions.
+//
+// A renumbered revision with no predecessor read (the one it replaced was
+// pruned, or the workload rolled forward again onto a template it had left)
+// cannot be told from a rollout, and is one, dated at the renumbering rather
+// than at a creation that may be days old.
+func rollouts(kind, ns, owner string, list []step, cutoff time.Time, backAt func(step) time.Time) (out []Change, back []string) {
+	for i, s := range list {
+		var prev *step
+		if i > 0 {
+			prev = &list[i-1]
+		}
+		if prev != nil && s.created.Before(prev.created) {
+			back = append(back, s.name)
+			if at := backAt(s); !at.IsZero() && !at.Before(cutoff) {
+				out = append(out, Change{ID: workloadChangeID(ChangeRollback, ns, kind, owner, s.number),
+					Kind: ChangeRollback, ObjectKind: kind, Namespace: ns, Name: owner, Time: at,
+					Revision: s.number, ImagesBefore: prev.images, ImagesAfter: s.images})
+			}
+			continue
+		}
+		if s.at().Before(cutoff) {
+			continue
+		}
+		c := Change{ID: workloadChangeID(ChangeRollout, ns, kind, owner, s.number), Kind: ChangeRollout,
+			ObjectKind: kind, Namespace: ns, Name: owner, Time: s.at(), Revision: s.number, ImagesAfter: s.images}
+		if prev != nil {
+			c.ImagesBefore = prev.images
+		}
+		out = append(out, c)
+	}
+	return out, back
+}
+
+// workloadKey is how the changes index a workload: "<namespace>/<kind>/<name>".
+func workloadKey(ns, kind, name string) string { return ns + "/" + kind + "/" + name }
+
 // deriveChanges is every change the aggregate knows of, newest first, from the
-// ReplicaSets (rollouts and rollbacks), the Events kept while ingesting
-// (scaling, rescale, NotReady), the ConfigMaps and the nodes.
-func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []configChange, nodes []nodeAdded) {
+// ReplicaSets and ControllerRevisions (rollouts and rollbacks), the Events
+// kept while ingesting (scaling, rescale, NotReady), the ConfigMaps, the
+// nodes and the edits of the five kinds (objects.go).
+func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, revs []*controllerRevision, configs []configChange, nodes []nodeAdded) {
 	cutoff := b.since.Add(-correlationWindow)
 	byDeploy := map[string][]*replicaSet{}
 	for _, rs := range rsList {
@@ -49,7 +125,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 			byDeploy[rs.namespace+"/"+rs.deploy] = append(byDeploy[rs.namespace+"/"+rs.deploy], rs)
 		}
 	}
-	a.deployConfigs = map[string]map[string]bool{}
+	a.workloadConfigs = map[string]map[string]bool{}
 	rolledBack := map[string]bool{}
 	current := map[string]*replicaSet{}
 	var out []Change
@@ -61,53 +137,70 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 	sort.Strings(keys)
 	for _, key := range keys {
 		list := byDeploy[key]
-		sort.SliceStable(list, func(i, j int) bool {
-			if list[i].revision != list[j].revision {
-				return list[i].revision < list[j].revision
-			}
-			return list[i].created.Before(list[j].created)
-		})
-		cur := list[len(list)-1]
-		current[key] = cur
-		set := map[string]bool{}
-		for _, c := range cur.configs {
-			set[c] = true
-		}
-		a.deployConfigs[key] = set
+		steps := make([]step, len(list))
 		for i, rs := range list {
-			var prev *replicaSet
-			if i > 0 {
-				prev = list[i-1]
-			}
-			if prev != nil && rs.created.Before(prev.created) {
-				// An older ReplicaSet took a higher revision: a rollback. It
-				// keeps its creation date, so the time is the Event that
-				// scaled it back up.
-				rolledBack[rs.namespace+"/"+rs.name] = true
-				var at time.Time
-				for _, s := range b.scaling {
-					if s.namespace == rs.namespace && s.rs == rs.name && s.to > s.from && s.at.After(at) {
-						at = s.at
-					}
-				}
-				if !at.IsZero() && !at.Before(cutoff) {
-					out = append(out, Change{ID: changeID(ChangeRollback, rs.namespace, rs.deploy, rs.revision),
-						Kind: ChangeRollback, ObjectKind: "Deployment", Namespace: rs.namespace, Name: rs.deploy, Time: at,
-						Revision: rs.revision, ImagesBefore: prev.images, ImagesAfter: rs.images})
-				}
-				continue
-			}
-			if rs.created.Before(cutoff) {
-				continue
-			}
-			c := Change{ID: changeID(ChangeRollout, rs.namespace, rs.deploy, rs.revision), Kind: ChangeRollout,
-				ObjectKind: "Deployment", Namespace: rs.namespace, Name: rs.deploy, Time: rs.created,
-				Revision: rs.revision, ImagesAfter: rs.images}
-			if prev != nil {
-				c.ImagesBefore = prev.images
-			}
-			out = append(out, c)
+			steps[i] = step{name: rs.name, number: rs.revision, created: rs.created, images: rs.images}
 		}
+		sortSteps(steps)
+		ns, deploy := list[0].namespace, list[0].deploy
+		cur := a.rsByKey[ns+"/"+steps[len(steps)-1].name]
+		current[key] = cur
+		a.setConfigs(workloadKey(ns, "Deployment", deploy), cur.configs)
+		changes, back := rollouts("Deployment", ns, deploy, steps, cutoff, func(s step) time.Time {
+			// The time is the Event that scaled the old ReplicaSet back up.
+			var at time.Time
+			for _, sc := range b.scaling {
+				if sc.namespace == ns && sc.rs == s.name && sc.to > sc.from && sc.at.After(at) {
+					at = sc.at
+				}
+			}
+			return at
+		})
+		out = append(out, changes...)
+		for _, name := range back {
+			rolledBack[ns+"/"+name] = true
+		}
+	}
+
+	// A StatefulSet's or DaemonSet's revisions: the same walk. A rollback, and
+	// a rollout onto a renumbered revision, is dated by the controller's last
+	// write of the revision, which gave it the next number.
+	byOwner := map[string][]*controllerRevision{}
+	for _, cr := range revs {
+		if cr.kind != "" {
+			k := workloadKey(cr.namespace, cr.kind, cr.owner)
+			byOwner[k] = append(byOwner[k], cr)
+		}
+	}
+	for k, list := range byOwner {
+		byOwner[k] = latestOwner(list)
+		forgetAdoptions(byOwner[k])
+	}
+	keys = keys[:0]
+	a.revisionOwners = map[string]bool{}
+	for k := range byOwner {
+		a.revisionOwners[k] = true
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		list := byOwner[key]
+		byName := make(map[string]*controllerRevision, len(list))
+		steps := make([]step, len(list))
+		for i, cr := range list {
+			byName[cr.name] = cr
+			steps[i] = step{name: cr.name, number: cr.revision, created: cr.created, current: cr.renumbered, images: cr.images}
+		}
+		sortSteps(steps)
+		first := list[0]
+		a.setConfigs(key, byName[steps[len(steps)-1].name].configs)
+		changes, _ := rollouts(first.kind, first.namespace, first.owner, steps, cutoff, func(s step) time.Time {
+			if at := byName[s.name].renumbered; at.After(s.created) {
+				return at
+			}
+			return time.Time{}
+		})
+		out = append(out, changes...)
 	}
 
 	// Scaling: only on the Deployment's current ReplicaSet and only once the
@@ -133,7 +226,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 	}
 
 	used := map[string]bool{}
-	for key, set := range a.deployConfigs {
+	for key, set := range a.workloadConfigs {
 		ns, _, _ := strings.Cut(key, "/")
 		for c := range set {
 			used[ns+"/"+c] = true
@@ -144,6 +237,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 			ObjectKind: "ConfigMap", Namespace: c.namespace, Name: c.name, Time: c.at, Manager: c.manager,
 			Referenced: used[c.namespace+"/"+c.name]})
 	}
+	out = append(out, a.editChanges(b.edits)...)
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Time.Equal(out[j].Time) {
@@ -152,7 +246,7 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 		return out[i].ID < out[j].ID
 	})
 	seen := map[string]bool{}
-	unreferenced := 0
+	unreferenced, unconcerned := 0, 0
 	for _, c := range out {
 		if seen[c.ID] {
 			continue
@@ -164,11 +258,133 @@ func (a *aggregate) deriveChanges(b *builder, rsList []*replicaSet, configs []co
 				continue
 			}
 		}
+		if c.Kind == ChangeEdit && !c.Referenced {
+			if unconcerned++; unconcerned > MaxUnconcernedEdits {
+				a.truncated = true
+				continue
+			}
+		}
 		if len(a.changes) >= MaxChanges {
 			a.truncated = true
 			break
 		}
 		a.changes = append(a.changes, c)
+	}
+	a.followTruncation(out)
+}
+
+// followTruncation keeps targetsCut to the edits changes still carries, and
+// files every edit of out the caps dropped in droppedEdits with each workload
+// it concerns: a workload the dropped edit named would otherwise lose it
+// without reading partial, and one it did not name would read partial for a
+// change no longer in the answer. A workload with a kept change newer than
+// the dropped edit misses nothing (targetsLeftOut).
+func (a *aggregate) followTruncation(out []Change) {
+	if !a.truncated || len(a.editTargets) == 0 {
+		return
+	}
+	kept := make(map[string]bool, len(a.changes))
+	for i := range a.changes {
+		kept[a.changes[i].ID] = true
+	}
+	for ns, ids := range a.targetsCut {
+		left := ids[:0]
+		for _, id := range ids {
+			if kept[id] {
+				left = append(left, id)
+			}
+		}
+		a.targetsCut[ns] = left
+	}
+	a.droppedEdits = map[string][]editReach{}
+	for i := range out {
+		c := &out[i]
+		if c.Kind != ChangeEdit || kept[c.ID] {
+			continue
+		}
+		r, cut := a.cutReach[c.ID]
+		if cut {
+			delete(a.cutReach, c.ID)
+		} else {
+			named := a.editTargets[c.ID]
+			if len(named) == 0 {
+				continue
+			}
+			r = editReach{at: c.Time, all: make(map[string]bool, len(named))}
+			for _, t := range named {
+				r.all[t] = true
+			}
+		}
+		a.droppedEdits[c.Namespace] = append(a.droppedEdits[c.Namespace], r)
+	}
+}
+
+// latestOwner keeps, of one name's revisions, those of the owner UID whose
+// newest revision is the latest. A StatefulSet deleted and recreated under its
+// name leaves the old one's revisions until garbage collection takes them;
+// walked with the new one's, they would number and date its rollouts against
+// a template it never ran. The newest is the live one: the old owner writes
+// nothing more.
+func latestOwner(list []*controllerRevision) []*controllerRevision {
+	newest := map[string]time.Time{}
+	for _, cr := range list {
+		at := cr.created
+		if cr.renumbered.After(at) {
+			at = cr.renumbered
+		}
+		if at.After(newest[cr.ownerUID]) {
+			newest[cr.ownerUID] = at
+		}
+	}
+	if len(newest) < 2 {
+		return list
+	}
+	keep, best := "", time.Time{}
+	for uid, at := range newest {
+		if at.After(best) || (at.Equal(best) && uid > keep) {
+			keep, best = uid, at
+		}
+	}
+	out := list[:0:0]
+	for _, cr := range list {
+		if cr.ownerUID == keep {
+			out = append(out, cr)
+		}
+	}
+	return out
+}
+
+// adoptionSpread is how close two revisions' last writes must be to read as
+// one adoption: the controller patches them one after another, within a
+// second or two, where two renumberings are a rollout apart.
+const adoptionSpread = 5 * time.Second
+
+// forgetAdoptions drops the write time of the revisions one owner wrote
+// together, so they are dated at their creation again. A StatefulSet deleted
+// with --cascade=orphan and recreated adopts every revision it finds by
+// rewriting its owner reference, which moves the time of the very entry a
+// renumbering moves (the controller's, which owns the number); the controller
+// renumbers one revision per rollout. A single revision adopted alone (a
+// history limit of 0 or 1) cannot be told from a renumbering and stays dated
+// at that write.
+func forgetAdoptions(list []*controllerRevision) {
+	var together []*controllerRevision
+	for i, a := range list {
+		if !a.renumbered.After(a.created) {
+			continue
+		}
+		for j, b := range list {
+			if i == j || !b.renumbered.After(b.created) {
+				continue
+			}
+			if d := a.renumbered.Sub(b.renumbered); d < adoptionSpread && d > -adoptionSpread {
+				together = append(together, a)
+				break
+			}
+		}
+	}
+	for _, cr := range together {
+		cr.renumbered = time.Time{}
 	}
 }
 
@@ -183,7 +399,8 @@ func (a *aggregate) rsWorkload(ns, rs string) (kind, name string) {
 
 // podOwner is a pod's ReplicaSet and workload, from the pod when it is still
 // there. A pod that is gone (its Events outlive it) is placed by its name:
-// `<replicaset>-<suffix>`.
+// `<replicaset>-<suffix>`, or a StatefulSet's or DaemonSet's whose revisions
+// were read.
 func (a *aggregate) podOwner(ns, name string) (rs, wk, wn, node string) {
 	if p := a.podByKey[ns+"/"+name]; p != nil {
 		switch {
@@ -200,8 +417,46 @@ func (a *aggregate) podOwner(ns, name string) (rs, wk, wn, node string) {
 			wk, wn = a.rsWorkload(ns, name[:i])
 			return name[:i], wk, wn, ""
 		}
+		if kind := a.revisionOwnerOf(ns, name[:i], name[i+1:]); kind != "" {
+			return "", kind, name[:i], ""
+		}
 	}
 	return "", "Pod", name, ""
+}
+
+// revisionOwnerOf is the StatefulSet or DaemonSet named owner whose gone pod
+// had this name suffix, or empty. A StatefulSet names its pods
+// `<name>-<ordinal>`, a DaemonSet `<name>-<random suffix>`: an ordinal is a
+// StatefulSet's when one of that name was read, and anything else a
+// DaemonSet's.
+//
+// **One case goes the wrong way**: with a StatefulSet and a DaemonSet of one
+// name in one namespace, a gone DaemonSet pod whose random suffix happens to
+// be all digits (`agent-24567`) is placed on the StatefulSet. It is misplaced,
+// never dropped, and rare: the suffix is five characters of an alphabet of 27,
+// 7 of them digits, so about (7/27)^5, some 0.1 % of such pods. A pod still
+// there is placed by its owner reference, never by its name.
+func (a *aggregate) revisionOwnerOf(ns, owner, suffix string) string {
+	if ordinal(suffix) && a.revisionOwners[workloadKey(ns, "StatefulSet", owner)] {
+		return "StatefulSet"
+	}
+	if a.revisionOwners[workloadKey(ns, "DaemonSet", owner)] {
+		return "DaemonSet"
+	}
+	return ""
+}
+
+// ordinal is a StatefulSet pod's ordinal: decimal digits, no leading zero.
+func ordinal(s string) bool {
+	if s == "" || (len(s) > 1 && s[0] == '0') {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // resolve fills a group's workload and node.
@@ -220,8 +475,8 @@ func (a *aggregate) resolve(g *group) {
 }
 
 // correlate relates each group to the most recent change that precedes it:
-// the same workload, a ConfigMap the workload references, or the node carrying
-// its pods - and the group's first seen no later than thirty minutes after the
+// the same workload, a ConfigMap the workload references, an edit that
+// concerns the workload, or the node carrying its pods - and the group's first seen no later than thirty minutes after the
 // change. It is a correlation in time.
 func (a *aggregate) correlate() {
 	byWorkload := map[string][]*Change{}
@@ -234,8 +489,16 @@ func (a *aggregate) correlate() {
 			byConfig[c.Namespace+"/"+c.Name] = append(byConfig[c.Namespace+"/"+c.Name], c)
 		case ChangeNodeAdded, ChangeNodeNotRead:
 			byNode[c.Name] = append(byNode[c.Name], c)
+		case ChangeEdit:
+			// The object itself (its own Events), and every workload it concerns.
+			k := workloadKey(c.Namespace, c.ObjectKind, c.Name)
+			byWorkload[k] = append(byWorkload[k], c)
+			for _, t := range a.editTargets[c.ID] {
+				byWorkload[t] = append(byWorkload[t], c)
+			}
 		default:
-			byWorkload[c.Namespace+"/"+c.ObjectKind+"/"+c.Name] = append(byWorkload[c.Namespace+"/"+c.ObjectKind+"/"+c.Name], c)
+			k := workloadKey(c.Namespace, c.ObjectKind, c.Name)
+			byWorkload[k] = append(byWorkload[k], c)
 		}
 	}
 	for _, g := range a.groups {
@@ -250,11 +513,9 @@ func (a *aggregate) correlate() {
 				}
 			}
 		}
-		consider(byWorkload[g.Namespace+"/"+g.WorkloadKind+"/"+g.WorkloadName])
-		if g.WorkloadKind == "Deployment" {
-			for cm := range a.deployConfigs[g.Namespace+"/"+g.WorkloadName] {
-				consider(byConfig[g.Namespace+"/"+cm])
-			}
+		consider(byWorkload[workloadKey(g.Namespace, g.WorkloadKind, g.WorkloadName)])
+		for cm := range a.workloadConfigs[workloadKey(g.Namespace, g.WorkloadKind, g.WorkloadName)] {
+			consider(byConfig[g.Namespace+"/"+cm])
 		}
 		if g.Node != "" {
 			consider(byNode[g.Node])

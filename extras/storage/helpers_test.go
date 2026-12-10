@@ -27,7 +27,12 @@ var snapshotCRDs = map[string]extension.CRD{
 	ClassesKind:   {Group: "snapshot.storage.k8s.io", Version: "v1", Plural: "volumesnapshotclasses", Kind: "VolumeSnapshotClass"},
 }
 
-type fakeRegistry struct{ served map[string]extension.CRD }
+// fakeRegistry serves the kinds in served; a kind in failed is a lookup that
+// failed rather than a kind the cluster does not serve.
+type fakeRegistry struct {
+	served map[string]extension.CRD
+	failed map[string]error
+}
 
 func (f fakeRegistry) All(context.Context) ([]extension.CRD, error) {
 	var out []extension.CRD
@@ -38,6 +43,9 @@ func (f fakeRegistry) All(context.Context) ([]extension.CRD, error) {
 }
 
 func (f fakeRegistry) Lookup(_ context.Context, kind string) (extension.CRD, error) {
+	if err := f.failed[kind]; err != nil {
+		return extension.CRD{}, err
+	}
 	c, ok := f.served[kind]
 	if !ok {
 		return extension.CRD{}, extension.ErrUnknownKind
@@ -382,3 +390,7 @@ func at(t testing.TB) {
 }
 
 const gi = int64(1) << 30
+
+func (h *fakeHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

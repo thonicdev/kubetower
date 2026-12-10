@@ -3,6 +3,7 @@ package events
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -132,19 +133,26 @@ func readReplicaSet(u *unstructured.Unstructured) replicaSet {
 		}
 	}
 	rs.revision, _ = strconv.ParseInt(u.GetAnnotations()[revisionAnnotation], 10, 64)
-	spec := sub(sub(sub(u.Object, "spec"), "template"), "spec")
+	rs.images, rs.configs = readTemplate(sub(sub(sub(u.Object, "spec"), "template"), "spec"))
+	return rs
+}
+
+// readTemplate reads a pod template's spec: its containers' images, sorted,
+// and the ConfigMaps it references as a volume (also projected), an env
+// valueFrom or an envFrom.
+func readTemplate(spec map[string]any) (images, configs []string) {
 	seen := map[string]bool{}
 	addConfig := func(name string) {
 		if name != "" && !seen[name] {
 			seen[name] = true
-			rs.configs = append(rs.configs, name)
+			configs = append(configs, name)
 		}
 	}
 	if cs, ok := spec["containers"].([]any); ok {
 		for _, c := range cs {
 			cm, _ := c.(map[string]any)
 			if img := str(cm, "image"); img != "" {
-				rs.images = append(rs.images, img)
+				images = append(images, img)
 			}
 			if env, ok := cm["env"].([]any); ok {
 				for _, e := range env {
@@ -172,8 +180,64 @@ func readReplicaSet(u *unstructured.Unstructured) replicaSet {
 			}
 		}
 	}
-	sort.Strings(rs.images)
-	return rs
+	sort.Strings(images)
+	return images, configs
+}
+
+// controllerRevision is what a rollout needs of a ControllerRevision: the
+// numbered pod template a StatefulSet or DaemonSet keeps, as a Deployment
+// keeps a ReplicaSet.
+type controllerRevision struct {
+	namespace, name string
+	// kind and owner are the StatefulSet or DaemonSet that controls it, and
+	// ownerUID that object's UID: a name deleted and recreated is two owners.
+	kind, owner, ownerUID string
+	revision              int64
+	created               time.Time
+	// renumbered is the time of the managedFields entry that owns its
+	// revision number: when the controller last wrote the revision, which on a
+	// rollback is when it gave an old template the next number (the revision
+	// keeps its creation date). Another manager's write (a label, an
+	// annotation) is not read; the controller's own adoption of the revisions
+	// is told apart later (adoptions).
+	renumbered time.Time
+	images     []string
+	configs    []string
+}
+
+// readControllerRevision reads the owner, the number and the template's
+// images and ConfigMaps. The controllers store the template as a replace
+// patch, `{"spec":{"template":{…,"$patch":"replace"}}}`, so data.spec.template
+// is the whole of it. A revision no StatefulSet or DaemonSet controls is not
+// a rollout of one, and says so with an empty kind.
+//
+// **The owner is an `apps` StatefulSet or DaemonSet**, matched by API group
+// as well as kind: OpenKruise's Advanced StatefulSet and DaemonSet
+// (`apps.kruise.io`) carry the same kind names, and read as `apps` workloads
+// they would link to objects that do not exist. Any version of the group: an
+// owner reference written as apps/v1beta2 before a cluster upgrade keeps it,
+// since adoption matches the UID only. Its UID is kept so a name
+// deleted and recreated is not read as one workload (deriveChanges).
+func readControllerRevision(u *unstructured.Unstructured) controllerRevision {
+	cr := controllerRevision{namespace: u.GetNamespace(), name: u.GetName(), created: u.GetCreationTimestamp().Time,
+		revision: num(u.Object["revision"])}
+	for _, o := range u.GetOwnerReferences() {
+		if o.Controller != nil && *o.Controller && strings.HasPrefix(o.APIVersion, "apps/") && (o.Kind == "StatefulSet" || o.Kind == "DaemonSet") {
+			cr.kind, cr.owner, cr.ownerUID = o.Kind, o.Name, string(o.UID)
+		}
+	}
+	fields, _ := sub(u.Object, "metadata")["managedFields"].([]any)
+	for _, f := range fields {
+		fm, _ := f.(map[string]any)
+		if _, owns := sub(fm, "fieldsV1")["f:revision"]; !owns {
+			continue
+		}
+		if at := ts(str(fm, "time")); at.After(cr.renumbered) {
+			cr.renumbered = at
+		}
+	}
+	cr.images, cr.configs = readTemplate(sub(sub(sub(sub(u.Object, "data"), "spec"), "template"), "spec"))
+	return cr
 }
 
 // podInfo is what the aggregate keeps of a pod: where it runs and who owns it.

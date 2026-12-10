@@ -50,7 +50,7 @@ const answer: Answer = {
   ],
   changes: [ROLLOUT],
   pods: [],
-  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
   truncated: false,
   complete: true,
 };

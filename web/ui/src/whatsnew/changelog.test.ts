@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { compareVersions, highlightsBetween, MAX_HIGHLIGHTS, parseChangelog, RELEASES } from './changelog';
+import { compareVersions, forJump, highlightsBetween, JUMP_HIGHLIGHTS, MAX_HIGHLIGHTS, parseChangelog, RELEASES, type Release } from './changelog';
 import { RELEASE } from './seenMemory';
 
 const SAMPLE = `# Changelog
@@ -132,6 +132,23 @@ describe('the changelog', () => {
     expect(releases[0]?.highlights.map((one) => one.title)).not.toContain('Six, past the limit');
   });
 
+  it('cuts each release to JUMP_HIGHLIGHTS past a jump of two releases, in its order (#446)', () => {
+    const five = (version: string): Release => ({
+      version,
+      highlights: ['a', 'b', 'c', 'd', 'e'].map((title, at) => ({ title: `${version} ${title}`, kind: at < 4 ? 'added' : 'fixed' })),
+    });
+    const all = ['0.6.0', '0.5.0', '0.4.0', '0.3.1', '0.3.0', '0.2.2', '0.2.1', '0.2.0'].map(five);
+    const long = forJump(highlightsBetween(all, '0.2.0', '0.6.0'));
+    expect(long.map((one) => one.version)).toEqual(['0.6.0', '0.5.0', '0.4.0', '0.3.1', '0.3.0', '0.2.2', '0.2.1']);
+    expect(long.map((one) => one.highlights.length)).toEqual(Array.from({ length: 7 }, () => JUMP_HIGHLIGHTS));
+    expect(long[0]?.highlights.map((one) => one.title)).toEqual(['0.6.0 a', '0.6.0 b', '0.6.0 c']);
+    const short = forJump(highlightsBetween(all, '0.4.0', '0.6.0'));
+    expect(short.map((one) => one.version)).toEqual(['0.6.0', '0.5.0']);
+    expect(short.map((one) => one.highlights.length)).toEqual([MAX_HIGHLIGHTS, MAX_HIGHLIGHTS]);
+    // The changelog itself is not cut.
+    expect(all[0]?.highlights).toHaveLength(MAX_HIGHLIGHTS);
+  });
+
   it('aggregates every release since the one seen, newest first, and only those with highlights', () => {
     expect(highlightsBetween(releases, '0.1.1', '0.3.0').map((one) => one.version)).toEqual(['0.3.0', '0.2.0']);
     expect(highlightsBetween(releases, '0.2.0', '0.2.0')).toEqual([]);
@@ -167,6 +184,11 @@ describe('the changelog', () => {
       kind: 'added',
       extra: 'storage',
     });
+    // 0.6.1: the Python tab, then the one fix marked as a highlight.
+    expect(RELEASES.find((one) => one.version === '0.6.1')?.highlights).toEqual([
+      { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
+      { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
+    ]);
   });
 });
 

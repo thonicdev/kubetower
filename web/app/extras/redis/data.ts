@@ -79,6 +79,28 @@ export interface Deployment {
   chart?: string;
   workloads: string[];
   members: Member[];
+  /** From the server pods' readiness, Sentinels apart; `unknown` when a pod
+   *  or what is behind a Service could not be read. No tunnel. */
+  health: Health;
+  ready: number;
+  total: number;
+  /** `Redis` or `Valkey`, from the pods' image or else the chart's name. */
+  engine?: string;
+  engineFrom?: 'image' | 'chart';
+  /** The image tag's major.minor; two joined by " / " during an upgrade. */
+  version?: string;
+  image?: string;
+  primary?: string;
+  nodes: PodNode[];
+}
+
+export type Health = 'healthy' | 'degraded' | 'down' | 'unknown';
+
+/** One server pod, for the topology. */
+export interface PodNode {
+  name: string;
+  role?: 'primary' | 'replica';
+  state: 'ready' | 'notready' | 'unknown';
 }
 
 /** An ExternalName Service to a Redis outside the cluster: listed, never probed or opened. */
@@ -134,6 +156,8 @@ export interface Credential {
 export interface Overview {
   keys: number;
   usedMemory?: string;
+  /** INFO clients' `connected_clients`. */
+  clients?: number;
   keyspace: { index: number; keys: number; expires: number }[];
 }
 
@@ -470,8 +494,7 @@ export type ProbeState =
   | { status: 'failed'; error: unknown };
 
 /** The state tiles, in the order they are drawn. */
-export const STATES = ['reachable', 'unreachable', 'password', 'unhandled', 'notserving', 'unprobed'] as const;
-export type StateTile = (typeof STATES)[number];
+export type StateTile = 'reachable' | 'unreachable' | 'password' | 'unhandled' | 'notserving' | 'unprobed';
 
 /**
  * Where one row puts it among the tiles.
@@ -503,11 +526,6 @@ export function engineOf(probe: ProbeState | undefined): string | undefined {
 }
 
 // --- the roles, and what the probes add to them ------------------------------
-
-/** The members a probe can reach: every member but a Sentinel's. */
-export function probeable(deployments: readonly Deployment[]): Member[] {
-  return deployments.flatMap((d) => d.members.filter((m) => m.sentinel !== true));
-}
 
 /** A role as drawn: what it is, what said so, and what the probe added. */
 export interface RoleSaid {

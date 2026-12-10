@@ -141,8 +141,9 @@ func TestHostListSaysWhenDiscoveryFailsRatherThanRefusingOrAnsweringEmpty(t *tes
 }
 
 // A person who may list a kind in none of the cluster's namespaces is refused,
-// not shown the empty page the cluster would give for a kind it holds none
-// of; a person who may list it somewhere reads the narrowed page.
+// not shown the empty page the cluster would give for a kind it holds none of:
+// a refusal is not an empty answer. A person who may list it somewhere reads
+// the narrowed page.
 func TestHostListRefusesAPersonWhoMayListTheKindNowhere(t *testing.T) {
 	h := scopeHostIn(t, false, []string{"shop", "other"})
 	_, err := h.List(asPerson(nobody()), "prod", scopeQuery("widgets"))

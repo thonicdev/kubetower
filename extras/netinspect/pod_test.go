@@ -73,7 +73,8 @@ func TestTheColumnAnswersEveryPod(t *testing.T) {
 }
 
 // A finished pod is there, and a deleted one is not: the two answers carry
-// different codes, so the page can say "finished" and "gone" apart.
+// different codes, so the page can say "finished" and "gone" apart: an empty
+// answer and a failed one are different answers.
 func TestAFinishedPodIsNotAGonePod(t *testing.T) {
 	h := shop(t)
 	h.add(t, "pods", &corev1.Pod{

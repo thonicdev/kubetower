@@ -276,8 +276,7 @@ func TestClosingAForwardThatIsNotThereIsNotTheSameAsHavingNoForwarder(t *testing
 func TestClosingAForwardThatIsGoneAnswers404(t *testing.T) {
 	mux := http.NewServeMux()
 	api.New(api.Deps{
-		Dock:        apiDock{&Server{forwards: &fakeForwards{missing: true}}},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Dock: apiDock{&Server{forwards: &fakeForwards{missing: true}}},
 	}).Mount(mux)
 
 	request := httptest.NewRequest(http.MethodDelete, "/api/forwards/fwd-9", nil)

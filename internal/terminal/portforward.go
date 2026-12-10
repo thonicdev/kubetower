@@ -217,6 +217,19 @@ func (f *Forwarder) dig(ctx context.Context, name string, client *cluster.Client
 		return nil, fmt.Errorf("preparing the tunnel to %s/%s: %w", req.Namespace, pod, err)
 	}
 
+	// A disconnected cluster's tunnels close: the connection under them is
+	// already open, so the transport gate would not see a new one. Ends with
+	// the tunnel.
+	gone := f.clusters.Gone(name)
+	safego.Go("port-forward: closing on a disconnect", func() error {
+		select {
+		case <-fwd.done:
+		case <-gone:
+			fwd.Close()
+		}
+		return nil
+	}, nil)
+
 	// Through safego: a panic in client-go's forwarder becomes the tunnel's error,
 	// and done is still closed.
 	safego.Go("port-forward: the tunnel", pf.ForwardPorts, func(err error) {

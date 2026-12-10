@@ -107,6 +107,11 @@ func (CNPG) Summary() string {
 		"WAL archiving, the last successful backup and certificate expiry. Read-only."
 }
 
+// Requires is CloudNativePG's Cluster kind (extension.Requirer).
+func (CNPG) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{{Group: group, Resource: "clusters"}}}}
+}
+
 // Needs names the operator and what the person must be able to read.
 func (CNPG) Needs() string {
 	return "the CloudNativePG operator; the right to list its resources (postgresql.cnpg.io), which Kubernetes' view role does not grant"
@@ -115,7 +120,8 @@ func (CNPG) Needs() string {
 // Legacy is empty: the key has never been anything else.
 func (CNPG) Legacy() []string { return nil }
 
-// Routes are reads only, every one a GET: nothing here changes a cluster.
+// Routes are reads only, nothing here changes a cluster: every one a GET, but
+// for the two whose body carries what has no place in an address.
 func (x CNPG) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
@@ -129,6 +135,10 @@ func (x CNPG) Routes(h extension.Host) []extension.Route {
 		// Replication lag: one fixed psql query in the primary, on a click (lag.go).
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}/lag", Handler: x.lag(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/tables/{schema}/{table}", Handler: x.rows(h)},
+		// One read-only statement the person writes, its text in the body,
+		// and whether a database takes one (statement.go).
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/statement", Handler: x.statement(h)},
+		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}/statement", Handler: x.statementCheck(h)},
 	}
 }
 

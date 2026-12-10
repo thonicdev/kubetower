@@ -264,13 +264,11 @@ func readPods(r *http.Request, h extension.Host, cluster string, found discovery
 		}
 		page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: namespace})
 		if err != nil {
-			out.Notes = append(out.Notes, "the pods in "+namespace+" could not be read ("+shortError(err)+
-				"), so its Redises are grouped without their workloads and pod labels")
+			out.Notes = append(out.Notes, "pods in "+namespace+" not read: "+shortError(err))
 			continue
 		}
 		if !page.Complete {
-			out.Notes = append(out.Notes, "the pods in "+namespace+" were only partly read ("+page.Note+
-				"), so its Redises are grouped without their workloads and pod labels")
+			out.Notes = append(out.Notes, "pods in "+namespace+" partly read: "+page.Note)
 			continue
 		}
 		pods := map[string]*corev1.Pod{}
@@ -284,8 +282,7 @@ func readPods(r *http.Request, h extension.Host, cluster string, found discovery
 			pods[pod.Namespace+"/"+pod.Name] = &pod
 		}
 		if failed {
-			out.Notes = append(out.Notes, "a pod in "+namespace+" could not be decoded, so its Redises are "+
-				"grouped without their workloads and pod labels")
+			out.Notes = append(out.Notes, "pods in "+namespace+" not read: a pod could not be decoded")
 			continue
 		}
 		for k, v := range pods {

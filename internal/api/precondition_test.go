@@ -83,8 +83,7 @@ func TestSameFactsSeesAMovedPrecondition(t *testing.T) {
 func previewThenAct(t *testing.T, acts *preconditionActs, between func()) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: acts,
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: acts}).Mount(mux)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
@@ -178,8 +177,7 @@ func TestTheAgreedPreconditionReachesTheActHalf(t *testing.T) {
 // version this server would then trust.
 func TestAClientCannotSupplyThePrecondition(t *testing.T) {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: &preconditionActs{version: "7"},
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: &preconditionActs{version: "7"}}).Mount(mux)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/api/c/prod/actions/preview",
 		strings.NewReader(`{"verb":"cordon","target":{"kind":"nodes","name":"node-a"},"precondition":"1"}`))

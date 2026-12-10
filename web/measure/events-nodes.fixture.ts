@@ -172,7 +172,7 @@ export const EVENTS_NODES_PAGE: Answer = {
   causes: CAUSES,
   changes: CHANGES,
   pods: CAUSES[0]!.groups.map((g) => ({ namespace: g.namespace, name: g.name, ...(g.node === undefined ? {} : { node: g.node }), crashLoop: true, oomKilled: false, workloadKind: 'DaemonSet', workloadName: 'cilium' })),
-  sources: { events: READ, replicasets: READ, pods: READ, configmaps: READ, nodes: READ },
+  sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: READ, configmaps: READ, nodes: READ },
   truncated: true,
   complete: true,
 };

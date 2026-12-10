@@ -198,14 +198,10 @@ func drawNativeWindow(url string, feed windowSources, toasts bool) bool {
 		})
 	}
 
-	// The tool windows (#65) open from here on, on this thread, and close
-	// with this window.
-	if feed.Tools != nil {
-		feed.Tools.attach(windowsToolHost{console: view, tools: feed.Tools})
-		defer func() {
-			feed.Tools.attach(nil)
-			closeAllToolWindows()
-		}()
+	// From here on a console page opens in the browser, signed in (#460).
+	if feed.Drawn != nil {
+		feed.Drawn.attach(true)
+		defer feed.Drawn.attach(false)
 	}
 
 	defer windowStop.hold(view)()

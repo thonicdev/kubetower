@@ -26,6 +26,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/thonicdev/kubetower/extension"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,6 +71,13 @@ func (Consumer) Settings() []extension.Setting {
 }
 
 var _ extension.Configurable = Consumer{}
+
+// Requires makes the consumer an extension.Requirer, from outside the core
+// module. It requires nothing, so it is available on every cluster it is on:
+// the contract is held to compiling from here.
+func (Consumer) Requires() []extension.Requirement { return nil }
+
+var _ extension.Requirer = Consumer{}
 
 // Suggest makes the consumer an extension.Suggester, from outside the core
 // module. It suggests nothing: the contract is held to compiling from here.
@@ -115,6 +124,7 @@ func (c Consumer) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodGet, Pattern: "/window", Handler: c.window(h)},
 		{Method: http.MethodGet, Pattern: "/dns", Handler: c.dns(h)},
 		{Method: http.MethodGet, Pattern: "/volume-fill", Handler: c.volumeFill(h)},
+		{Method: http.MethodPost, Pattern: "/tools", Handler: c.tools(h)},
 		{Method: http.MethodGet, Pattern: "/forward", Handler: c.forward(h)},
 		{Method: http.MethodGet, Pattern: "/setting", Handler: c.setting(h)},
 		{Method: http.MethodGet, Pattern: "/console-forward", Handler: c.consoleForward(h)},
@@ -355,6 +365,28 @@ func (c Consumer) volumeFill(h extension.Host) http.Handler {
 			fmt.Fprintf(w, "%s/%s used=%d capacity=%d ", f.Namespace, f.Name, f.UsedBytes, f.CapacityBytes)
 		}
 		fmt.Fprintf(w, "engine=%s complete=%v", got.Engine, got.Complete)
+	})
+}
+
+// tools proves Host.Tools: the purpose is a typed value, the image a pinned
+// reference, a plan comes back marked as one with the container it would
+// stay, and every command run in it is wrapped by ToolContainer.Command.
+func (c Consumer) tools(h extension.Host) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, err := h.Tools(r, cluster(r), extension.ToolQuery{
+			Namespace: "default", Pod: "web-0", Target: "app", Purpose: extension.ToolsProc,
+			Image: "registry.example/tools@sha256:" + strings.Repeat("0", 64), Plan: true,
+		})
+		switch {
+		case errors.Is(err, extension.ErrPodSecurity):
+			fmt.Fprint(w, "tools=pod security")
+			return
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		fmt.Fprintf(w, "planned=%v stays=%v user=%d argv=%s", got.Planned, got.Stays, got.User,
+			strings.Join(got.Command(10*time.Second, "ls", "/proc"), " "))
 	})
 }
 

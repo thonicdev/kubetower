@@ -155,12 +155,13 @@ var order = []string{
 	"launchSignIn", "handoffLaunch",
 	"login", "logout", "getSignInMethods", "startSingleSignOn", "finishSingleSignOn",
 	"getSession", "getCapabilities",
-	"listClusters", "probeCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
+	"listClusters", "probeCluster", "disconnectCluster", "connectCluster", "reconnectCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
 	"setExtensionSetting",
-	"getSettings", "saveSettings", "saveNodeShellSettings", "getHealth",
+	"getSettings", "listKubeconfigContexts", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
+	"getMCPSettings", "setMCPSettings",
 	"listNamespaces",
-	"listResources", "getClusterScopedResource", "getNamespacedResource",
+	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
 	"listHelmReleases", "getHelmRelease", "revealHelmValues", "revealHelmNotes",
 	"getOverview", "getMetricsPanel", "getChangesPanel", "revealEnvValue",
 	"getDataPanel", "getManifest",
@@ -170,18 +171,20 @@ var order = []string{
 	"previewAction", "runAction",
 	"previewBulk", "runBulk",
 	"previewNodeShell",
+	"previewDebug",
 	"getPrereq", "previewPrereq", "installPrereq",
 	"checkUpdates",
-	"getUpdateInstall", "setUpdateInstall", "downloadUpdate", "installUpdate", "openUpdateFolder",
+	"getUpdateInstall", "setUpdateInstall", "downloadUpdate", "downloadAndRestartUpdate", "installUpdate", "openUpdateFolder",
 	"clearState",
 	"getKindPreferences", "setKindPreferences",
 	"getPreferences",
 	"setRailBar", "setRailAssign", "setRailMove", "setRailPlace", "setRailHide",
 	"setRailReveal", "setRailNameplate",
 	"setColumnSize", "setColumnPlace", "setColumnShow", "setColumnDensity", "resetColumns",
+	"addColumnField", "removeColumnField", "setColumnLabel", "exportColumns", "importColumns",
 	"setSeenVersion",
 	"openDesktopTerminal", "listLogContainers", "streamLogs",
-	"listForwards", "openForward", "closeForward", "openForwardWindow",
+	"listForwards", "openForward", "closeForward",
 }
 
 func exercises() map[string]exercise {
@@ -202,6 +205,9 @@ func exercises() map[string]exercise {
 
 		"listClusters":             {status: 200, path: at("/api/clusters")},
 		"probeCluster":             {status: 200, path: at("/api/c/prod/probe")},
+		"disconnectCluster":        {status: 200, path: at("/api/c/prod/disconnect")},
+		"connectCluster":           {status: 200, path: at("/api/c/prod/connect")},
+		"reconnectCluster":         {status: 200, path: at("/api/c/prod/reconnect")},
 		"getNav":                   {status: 200, path: at("/api/c/prod/nav")},
 		"getNavGroup":              {status: 200, path: at("/api/c/prod/nav/custom-resources")},
 		"getNavOccupancy":          {status: 200, path: at("/api/c/prod/nav/occupancy")},
@@ -212,7 +218,8 @@ func exercises() map[string]exercise {
 		"setExtensionSetting": {status: 204, path: at("/api/c/prod/extensions/sample-extra/settings/list-column"),
 			body: sends(`{"value":false}`)},
 
-		"getSettings": {status: 200, path: at("/api/settings")},
+		"getSettings":            {status: 200, path: at("/api/settings")},
+		"listKubeconfigContexts": {status: 200, path: at("/api/kubeconfig/contexts")},
 		"saveSettings": {status: 200, path: at("/api/settings"),
 			body: sends(`{"archiveEnabled":true,"captureLogs":false,"retentionDays":7}`)},
 		"saveNodeShellSettings": {status: 200, path: at("/api/settings/nodeshell"),
@@ -221,9 +228,12 @@ func exercises() map[string]exercise {
 		"getMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source")},
 		"saveMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source"),
 			body: sends(`{"source":"vm/vmselect-main:8481/select/0/prometheus"}`)},
+		"getMCPSettings": {status: 200, path: at("/api/settings/mcp")},
+		"setMCPSettings": {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
 
 		"listNamespaces":           {status: 200, path: at("/api/c/prod/namespaces")},
 		"listResources":            {status: 200, path: at("/api/c/prod/r/pods?namespace=default")},
+		"getFields":                {status: 200, path: at("/api/c/prod/fields?kind=deployments")},
 		"getClusterScopedResource": {status: 200, path: at("/api/c/prod/r/nodes/node-1")},
 		"getNamespacedResource":    {status: 200, path: at("/api/c/prod/r/pods/default/api-1")},
 		"listHelmReleases":         {status: 200, path: at("/api/c/prod/helm")},
@@ -277,6 +287,8 @@ func exercises() map[string]exercise {
 
 		"previewNodeShell": {status: 200, path: at("/api/c/prod/nodeshell/preview"),
 			body: sends(`{"node":"node-1"}`)},
+		"previewDebug": {status: 200, path: at("/api/c/prod/debug/preview"),
+			body: sends(`{"namespace":"shop","pod":"api-1","image":"busybox:1.36","target":"api"}`)},
 
 		"getPrereq": {status: 200, path: at("/api/c/prod/prereq/trivy-operator")},
 		"previewPrereq": {status: 200, path: at("/api/c/prod/prereq/trivy-operator/preview"),
@@ -287,12 +299,13 @@ func exercises() map[string]exercise {
 				return `{"token":` + strconv.Quote(state["prereq"]) + `,"confirmed":"trivy-operator"}`
 			}},
 
-		"checkUpdates":     {status: 200, path: at("/api/settings/update-check")},
-		"getUpdateInstall": {status: 200, path: at("/api/settings/update")},
-		"setUpdateInstall": {status: 200, path: at("/api/settings/update"), body: sends(`{"enabled":false,"when":"now"}`)},
-		"downloadUpdate":   {status: 200, path: at("/api/settings/update/download")},
-		"installUpdate":    {status: 200, path: at("/api/settings/update/install")},
-		"openUpdateFolder": {status: 200, path: at("/api/settings/update/open-folder")},
+		"checkUpdates":             {status: 200, path: at("/api/settings/update-check")},
+		"getUpdateInstall":         {status: 200, path: at("/api/settings/update")},
+		"setUpdateInstall":         {status: 200, path: at("/api/settings/update"), body: sends(`{"enabled":false,"when":"now"}`)},
+		"downloadUpdate":           {status: 200, path: at("/api/settings/update/download")},
+		"downloadAndRestartUpdate": {status: 200, path: at("/api/settings/update/download-and-restart")},
+		"installUpdate":            {status: 200, path: at("/api/settings/update/install")},
+		"openUpdateFolder":         {status: 200, path: at("/api/settings/update/open-folder")},
 
 		"clearState": {status: 200, path: at("/api/settings/clear"),
 			body: sends(`{"scope":"preferences","preview":true}`)},
@@ -317,15 +330,24 @@ func exercises() map[string]exercise {
 		"setRailNameplate": {status: 204, path: at("/api/preferences/rail/nameplate"),
 			body: sends(`{"cluster":"prod","label":"Production","initials":"PR","colour":"amber"}`)},
 		"setColumnSize": {status: 204, path: at("/api/preferences/columns/size"),
-			body: sends(`{"kind":"pods","column":"Name","width":240}`)},
+			body: sends(`{"cluster":"prod","kind":"pods","column":"Name","width":240}`)},
 		"setColumnPlace": {status: 204, path: at("/api/preferences/columns/place"),
-			body: sends(`{"kind":"pods","column":"Name","order":0}`)},
+			body: sends(`{"cluster":"prod","kind":"pods","column":"Name","order":0}`)},
 		"setColumnShow": {status: 204, path: at("/api/preferences/columns/show"),
-			body: sends(`{"kind":"pods","column":"Node","visible":false}`)},
+			body: sends(`{"cluster":"prod","kind":"pods","column":"Node","visible":false}`)},
 		"setColumnDensity": {status: 204, path: at("/api/preferences/columns/density"),
 			body: sends(`{"density":"compact"}`)},
+		"addColumnField": {status: 204, path: at("/api/preferences/columns/add"),
+			body: sends(`{"cluster":"prod","kind":"deployments","field":"count:.spec.template.spec.containers[*].env","label":"Env"}`)},
+		"removeColumnField": {status: 204, path: at("/api/preferences/columns/remove"),
+			body: sends(`{"cluster":"prod","kind":"deployments","column":"f:count:.spec.template.spec.containers[*].env"}`)},
+		"setColumnLabel": {status: 204, path: at("/api/preferences/columns/label"),
+			body: sends(`{"kind":"deployments","column":"x.events.warnings","label":"Warnings","cluster":"prod"}`)},
+		"exportColumns": {status: 200, path: at("/api/preferences/columns/export")},
+		"importColumns": {status: 200, path: at("/api/preferences/columns/import"),
+			body: sends(`{"file":"{\"format\":\"kubetower.columns/v1\"}"}`)},
 		"resetColumns": {status: 204, path: at("/api/preferences/columns/reset"),
-			body: sends(`{"kind":"pods"}`)},
+			body: sends(`{"cluster":"prod","kind":"pods"}`)},
 		"setSeenVersion": {status: 204, path: at("/api/preferences/seen-version"),
 			body: sends(`{"version":"0.2.0"}`)},
 
@@ -339,8 +361,6 @@ func exercises() map[string]exercise {
 		"openForward": {status: 201, path: at("/api/forwards"),
 			body: sends(`{"cluster":"prod","namespace":"default","pod":"api-1","remotePort":8080}`)},
 		"closeForward": {status: 204, path: at("/api/forwards/fwd-1")},
-		"openForwardWindow": {status: 204, path: at("/api/forwards/fwd-1/window"),
-			body: sends(`{"tool":"hubble","path":"/?namespace=default","closeWithWindow":true}`)},
 	}
 }
 
@@ -437,13 +457,12 @@ func walkContract(t *testing.T, spec map[string]any,
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{},
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{},
 		// Every channel on offer: this exercises every operation the contract
 		// declares, and two of them - the node-shell preview and its setting -
 		// exist only where the node-shell channel does. A build offering no
 		// channels is real, and is the one that must NOT serve them.
-		Channels:    allChannels(),
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Channels: allChannels(),
 	}).Mount(mux)
 
 	planned := exercises()
@@ -831,8 +850,7 @@ func TestACrossOriginMutationIsRefusedEvenWithTheMarker(t *testing.T) {
 // rests on: a plan that has been acted on no longer describes anything.
 func TestAPlanTokenIsSingleUse(t *testing.T) {
 	mux := http.NewServeMux()
-	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{},
-		AllowOrigin: func(*http.Request, string) bool { return true }}).Mount(mux)
+	New(Deps{Clusters: fakeClusters{}, Acts: fakeActs{}}).Mount(mux)
 
 	post := func(path, body string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
@@ -921,8 +939,7 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, ToolWindows: fakeToolWindows{}, MetricsSources: fakeMetricsSources{},
-		AllowOrigin: func(*http.Request, string) bool { return true },
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{},
 	}).Mount(mux)
 
 	planned := exercises()

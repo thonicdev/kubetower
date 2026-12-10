@@ -858,7 +858,7 @@ users:
 // this is what it must produce — no directory, no error, and no change to the
 // exec block.
 func TestASeparationThatCannotWorkCreatesNothing(t *testing.T) {
-	base := t.TempDir()
+	base := privateTempDir(t)
 	config := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(config, []byte(testAWSConfig), 0o600); err != nil {
 		t.Fatal(err)
@@ -901,7 +901,7 @@ func TestASeparationThatCannotWorkCreatesNothing(t *testing.T) {
 // created for it must go. Nothing will ever read it — the redirect was refused —
 // so leaving it is pure accumulation.
 func TestARefusedSeparationTakesItsDirectoryBackOut(t *testing.T) {
-	base := t.TempDir()
+	base := privateTempDir(t)
 	// An SSO source that cannot be made, so sharing it fails **on every
 	// platform**: its parent is a file. Outside base, so that what is left under
 	// base is only what the refusal failed to take back.

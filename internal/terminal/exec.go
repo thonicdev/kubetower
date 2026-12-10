@@ -353,6 +353,11 @@ func (t *Terminal) streamExec(ctx context.Context, s *stream, target execTarget)
 	go func() {
 		<-done
 		var status utilexec.CodeExitError
+		// The command ended on its own, whatever it said: neither the browser
+		// leaving nor the console canceling.
+		if streamErr == nil || notInImage(streamErr) || errors.As(streamErr, &status) {
+			s.over.Store(true)
+		}
 		switch {
 		case streamErr == nil:
 			s.ended(nil)
@@ -400,6 +405,36 @@ func (t *Terminal) streamExec(ctx context.Context, s *stream, target execTarget)
 		return nil
 	}
 	return streamErr
+}
+
+// runCommand runs one command in a container with no stdin and no terminal,
+// its output discarded, and returns when it has ended: the debug session's
+// stop. Reached only from inside Perform's door, as streamExec is.
+func (t *Terminal) runCommand(ctx context.Context, clusterName, namespace, pod, container string, command []string) error {
+	client, err := t.clusters.Client(clusterName)
+	if err != nil {
+		return err
+	}
+	req := client.Clients.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(pod).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: container,
+			Command:   command,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+	open := t.openExec
+	if open == nil {
+		open = newExecutor
+	}
+	executor, err := open(cluster.StreamingConfig(client.Config), req.URL())
+	if err != nil {
+		return err
+	}
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: io.Discard, Stderr: io.Discard})
 }
 
 // errBrowserGone is what a write parked in the exec's stdin pipe returns once

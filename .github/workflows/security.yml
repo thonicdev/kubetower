@@ -15,11 +15,12 @@ name: security
 
 on:
   # As ci.yml's: CHANGELOG.md alone still runs, so a changelog-only commit on
-  # main has the security run release.yml's verify asks for (#98).
+  # main has the security run release.yml's verify asks for (#98); and a
+  # release branch, where a patch is tagged, runs as main does.
   pull_request:
     paths: ['**', '!**/*.md', '!LICENSE', '!.gitignore', 'CHANGELOG.md']
   push:
-    branches: [main]
+    branches: [main, 'release-*']
     paths: ['**', '!**/*.md', '!LICENSE', '!.gitignore', 'CHANGELOG.md']
   schedule:
     # 06:00 UTC, daily, on the default branch: the advisory published overnight.

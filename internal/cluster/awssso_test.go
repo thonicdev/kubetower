@@ -3,6 +3,7 @@ package cluster
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -166,7 +167,7 @@ func TestTwoLinksAtOnceLeaveNoDanglingLink(t *testing.T) {
 
 func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 	requireSymlinks(t)
-	base := t.TempDir()
+	base := privateTempDir(t)
 	now := time.Now()
 	shared := filepath.Join(t.TempDir(), "sso")
 	if err := os.MkdirAll(filepath.Join(shared, "cache"), 0o700); err != nil {
@@ -234,7 +235,7 @@ func TestStaleAWSHomesAreSweptAtStartUp(t *testing.T) {
 // The sweep removes a home's link to the shared SSO cache, never the cache.
 func TestTheSweepNeverFollowsTheSSOLink(t *testing.T) {
 	requireSymlinks(t)
-	base := t.TempDir()
+	base := privateTempDir(t)
 	shared := filepath.Join(t.TempDir(), "sso")
 	token := filepath.Join(shared, "cache", "token.json")
 	if err := os.MkdirAll(filepath.Dir(token), 0o700); err != nil {
@@ -296,7 +297,7 @@ func nobodyElse(int) bool { return false }
 // nothing has touched for a week. A marker of a process that is gone is
 // removed, and this console writes its own.
 func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
-	base := t.TempDir()
+	base := privateTempDir(t)
 	old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
 	if err := os.MkdirAll(filepath.Join(old, ".aws"), 0o700); err != nil {
 		t.Fatal(err)
@@ -424,5 +425,132 @@ func TestEitherProfileVariableUsingSSOKeepsTheSharedCache(t *testing.T) {
 	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
 	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
 		t.Errorf("two plain profiles: changed=%v err=%v", changed, err)
+	}
+}
+
+// A `~` in the environment the plugin inherits is the operator's home, not the
+// private one the plugin runs with: the exec environment carries it expanded.
+// One in the exec block's own value is expanded in place; any other value is
+// left as written.
+func TestATildeInTheInheritedConfigPathsIsExpandedInTheOperatorsHome(t *testing.T) {
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	t.Setenv("AWS_CONFIG_FILE", "~/x")
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "~/y")
+
+	home := defaultAWSHome()
+	home.Base = filepath.Join(privateTempDir(t), "homes")
+	home.SSODir = ""
+	cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"})}
+	if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	env := envOf(cfg)
+	if got, want := env["AWS_CONFIG_FILE"], user+"/x"; got != want {
+		t.Errorf("AWS_CONFIG_FILE = %q, want %q", got, want)
+	}
+	if got, want := env["AWS_SHARED_CREDENTIALS_FILE"], user+"/y"; got != want {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, want)
+	}
+
+	// A value set without `~` is inherited as it is: nothing is added.
+	t.Setenv("AWS_CONFIG_FILE", "/etc/aws/config")
+	if got := defaultAWSHome().ConfigFile; got != "" {
+		t.Errorf("an absolute AWS_CONFIG_FILE was second-guessed: %q", got)
+	}
+
+	// The exec block's own: `~` expanded, anything else untouched.
+	cfg = &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "~/.aws/team"},
+		clientcmdapi.ExecEnvVar{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: "/srv/aws/credentials"})}
+	if _, _, err := home.separate(cfg, "SHOP-EKS-2"); err != nil {
+		t.Fatal(err)
+	}
+	env = envOf(cfg)
+	if got, want := env["AWS_CONFIG_FILE"], user+"/.aws/team"; got != want {
+		t.Errorf("the exec block's AWS_CONFIG_FILE = %q, want %q", got, want)
+	}
+	if got := env["AWS_SHARED_CREDENTIALS_FILE"]; got != "/srv/aws/credentials" {
+		t.Errorf("the exec block's AWS_SHARED_CREDENTIALS_FILE was changed to %q", got)
+	}
+}
+
+// At shutdown the console takes its own marker back out, and only its own.
+func TestTheConsoleRemovesItsMarkerAtShutdown(t *testing.T) {
+	base := privateTempDir(t)
+	self := os.Getpid()
+	if _, err := sweepAWSHomes(base, time.Now(), self, nobodyElse); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, ".live-41"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(liveMarker(base, self)); err != nil {
+		t.Fatalf("setup: no marker for this console: %v", err)
+	}
+	if err := unmarkLive(base, self); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(liveMarker(base, self)); err == nil {
+		t.Error("this console's marker is left after shutdown")
+	}
+	if _, err := os.Stat(filepath.Join(base, ".live-41")); err != nil {
+		t.Errorf("another console's marker was removed: %v", err)
+	}
+	// Twice, or with no base at all: nothing to remove is no error.
+	if err := unmarkLive(base, self); err != nil {
+		t.Errorf("a second removal: %v", err)
+	}
+	if err := unmarkLive(filepath.Join(base, "none"), self); err != nil {
+		t.Errorf("no base: %v", err)
+	}
+}
+
+// processAlive itself, which the sweep tests replace: this process is alive,
+// a child that has exited and been waited for is not.
+func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
+	if !processAlive(os.Getpid()) {
+		t.Error("this process reads as gone")
+	}
+	if processAlive(0) || processAlive(-1) {
+		t.Error("a pid that names no process reads as alive")
+	}
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	if err := child.Run(); err != nil {
+		t.Fatalf("running a child: %v", err)
+	}
+	if pid := child.Process.Pid; processAlive(pid) {
+		t.Errorf("child %d, exited and reaped, reads as alive", pid)
+	}
+}
+
+// ExpandHome expands only the operator's own `~`: alone, or followed by a
+// separator. `~user`, and a `~` anywhere but first, are left as written.
+func TestExpandHomeExpandsOnlyTheOperatorsOwnTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for path, want := range map[string]string{
+		"~":        home,
+		"~/x":      home + "/x",
+		`~\x`:      home + `\x`,
+		"~user/x":  "~user/x",
+		"~user":    "~user",
+		"a/~/b":    "a/~/b",
+		"/etc/aws": "/etc/aws",
+		"":         "",
+	} {
+		got, ok := ExpandHome(path)
+		if !ok || got != want {
+			t.Errorf("ExpandHome(%q) = %q, %v; want %q", path, got, ok, want)
+		}
+	}
+}
+
+// An empty profile list names no profile, and does not panic.
+func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
+	if sso, profile := AnyProfileUsesSSO("", nil); sso || profile != "" {
+		t.Errorf("AnyProfileUsesSSO with no profile = %v, %q; want false and none", sso, profile)
 	}
 }

@@ -27,7 +27,7 @@ func TestATextSettingIsKeptPerClusterAndForgottenWhenEmptied(t *testing.T) {
 		t.Errorf("another cluster reads %q", got)
 	}
 	for _, row := range again.State(alpha) {
-		if row.Key == Foxtrot && (len(row.Texts) != 1 || row.Texts[0] != "ops/cron" || row.SettingsPinned[0]) {
+		if row.Key == Foxtrot && (len(row.Texts) != 2 || row.Texts[0] != "ops/cron" || row.SettingsPinned[0]) {
 			t.Errorf("state %+v", row)
 		}
 	}
@@ -115,7 +115,8 @@ func TestTextsFromTheFileAreCheckedAndKept(t *testing.T) {
 		t.Errorf("a refused value was read: %q", got)
 	}
 	// The refused value is said; the kept one is not, as keepSetting does not.
-	if len(said) != 1 {
+	// The conversion is said too.
+	if len(said) != 2 || !strings.Contains(said[0], "cannot be used") {
 		t.Errorf("complaints %v", said)
 	}
 	if err := s.SetText(beta, Foxtrot, foxtrotServer, "ops/cron"); err != nil {

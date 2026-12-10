@@ -251,7 +251,7 @@ padding value is what a development loop is supposed to remove.
 `cmd/kubetower/main.go` is a few lines: it calls `app.Run` with the extensions
 this build carries, each one listed there by name. The extras are packages of
 this repository like any other; what makes one an extra is that it reaches the
-console through `extension.Host` and is switched on per cluster. The start-up
+console through `extension.Host` and is switched on, for every cluster, in Settings. The start-up
 itself — the flags, the environment, the profile, single sign-on, the replicas,
 the archive, the server, the desktop window, the installer — is
 `internal/launch`, reached through the public `app` package so that any caller

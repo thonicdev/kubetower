@@ -248,6 +248,10 @@ type PlanRecap struct {
 type ConfirmationPlan struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// ExpiresIn is the plan's life in seconds, planLife: what the client
+	// counts down from, on its own clock, from when it asked. `expiresAt` is
+	// the server's clock, which a browser's may disagree with by minutes.
+	ExpiresIn int       `json:"expiresIn"`
 	Sentence  *string   `json:"sentence,omitempty"`
 	Facts     PlanFacts `json:"facts"`
 	// Channel is where the act happens when it is not an operation in this
@@ -305,6 +309,16 @@ type BulkRequest struct {
 // NodeShellRequest previews opening a shell on a node.
 type NodeShellRequest struct {
 	Node string `json:"node"`
+}
+
+// DebugRequest previews adding a debug container to a pod: the image it runs,
+// and the container whose processes it joins (empty for none). The plan keeps
+// it whole, and the debug channel reads it back from there.
+type DebugRequest struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Image     string `json:"image"`
+	Target    string `json:"target,omitempty"`
 }
 
 // ActResult is one target's outcome.

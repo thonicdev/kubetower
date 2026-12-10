@@ -32,7 +32,7 @@ import { MenuScrim } from './MenuScrim';
  *
  * ## The dot
  *
- * `TableMenu`'s, for the same reason: what is behind a `⋯` is out of sight,
+ * `ColumnMenu`'s, for the same reason: what is behind a trigger is out of sight,
  * and a hidden toggle that is on changes what the reader sees without anything
  * on screen saying why. `flagged` draws the dot, and `flaggedText` is the
  * sentence a screen reader gets in its place, as a description of the trigger

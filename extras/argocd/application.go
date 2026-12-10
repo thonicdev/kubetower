@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/thonicdev/kubetower/extension"
+	"github.com/thonicdev/kubetower/textutil"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -416,9 +417,12 @@ func resolve(w http.ResponseWriter, r *http.Request, h extension.Host, cluster, 
 	return extension.CRD{}, false
 }
 
+// sourceOf is where an Application comes from. The repository URL is written
+// without its user and password: one can carry a token, and the page and its
+// API readers never read it.
 func sourceOf(m map[string]any) Source {
 	return Source{
-		RepoURL:        str(m, "repoURL"),
+		RepoURL:        textutil.WithoutUserinfo(str(m, "repoURL")),
 		Path:           str(m, "path"),
 		Chart:          str(m, "chart"),
 		TargetRevision: str(m, "targetRevision"),

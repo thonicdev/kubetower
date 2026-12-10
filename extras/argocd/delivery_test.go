@@ -659,3 +659,7 @@ func application(namespace, name, sync, health string, deleting bool) unstructur
 	}
 	return obj
 }
+
+func (h *stubHost) Tools(*http.Request, string, extension.ToolQuery) (extension.ToolContainer, error) {
+	return extension.ToolContainer{}, errors.New("no tool containers here")
+}

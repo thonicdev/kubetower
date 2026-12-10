@@ -55,9 +55,13 @@ const (
 	CodeNotInstalled       ReasonCode = "not_installed"
 	CodeNoSuchKind         ReasonCode = "no_such_kind"
 	CodeClusterUnreachable ReasonCode = "cluster_unreachable"
-	CodeTimeout            ReasonCode = "timeout"
-	CodeVerbDenied         ReasonCode = "verb_denied"
-	CodeNotSupportedHere   ReasonCode = "not_supported_here"
+	// CodeClusterDisconnected goes with StateUnreachable: the operator
+	// disconnected this cluster from the rail, so nothing was sent. Not
+	// retryable: asking again sends nothing either; Connect does.
+	CodeClusterDisconnected ReasonCode = "cluster_disconnected"
+	CodeTimeout             ReasonCode = "timeout"
+	CodeVerbDenied          ReasonCode = "verb_denied"
+	CodeNotSupportedHere    ReasonCode = "not_supported_here"
 	// CodeNoSuchObject goes with StateAbsent: the kind is served but this
 	// object is not there. Not CodeNoSuchKind, whose remedy is an install.
 	CodeNoSuchObject ReasonCode = "no_such_object"
