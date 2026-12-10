@@ -204,7 +204,7 @@ jobs:
           # near its 10 GB cap; see ci.yml's setup job.
           cache: false
 
-      # Node 24 and pnpm through corepack, not pnpm/action-setup: the
+      # Node 26 and pnpm through corepack, not pnpm/action-setup: the
       # runner's own npm can be broken on a self-hosted runner (.github/actions/setup-web).
       - uses: ./.github/actions/setup-web
 

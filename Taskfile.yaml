@@ -32,9 +32,9 @@
 version: '3'
 
 vars:
-  # pnpm does not need to be installed globally: `corepack` ships with Node and
-  # resolves pnpm on demand. Override with `PNPM=pnpm task ...` if you have your
-  # own.
+  # pnpm does not need to be installed globally: `corepack` resolves pnpm on
+  # demand. It ships with Node up to 24; from Node 25 on, `npm i -g corepack`.
+  # Override with `PNPM=pnpm task ...` if you have your own.
   #
   # **It is version-pinned, and not from here.** `web/package.json` carries a
   # `"packageManager": "pnpm@<version>"` field, so corepack resolves that exact
@@ -110,7 +110,7 @@ tasks:
     cmds:
       - echo "go       $(go version 2>/dev/null || echo 'MISSING - https://go.dev/dl/')"
       - echo "node     $(node --version 2>/dev/null || echo 'MISSING - Node 22 or later')"
-      - echo "pnpm     $({{.PNPM}} --version 2>/dev/null || echo 'MISSING - corepack ships with Node; or npm i -g pnpm')"
+      - echo "pnpm     $({{.PNPM}} --version 2>/dev/null || echo 'MISSING - npm i -g corepack (Node 25 and later), or npm i -g pnpm')"
       - echo "docker   $(docker --version 2>/dev/null || echo 'absent - only the container loop needs it')"
       - echo "kubectl  $(kubectl version --client -o json 2>/dev/null | head -c 0; kubectl version --client 2>/dev/null | head -1 || echo 'absent - the console does not call it, the dock terminal does')"
       - echo ""

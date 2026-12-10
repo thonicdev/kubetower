@@ -1,4 +1,4 @@
-# Node 24 and the pnpm of web/package.json, with the pnpm store cached.
+# Node 26 and the pnpm of web/package.json, with the pnpm store cached.
 #
 # NOT pnpm/action-setup. Its self-installer runs the `npm` next to the node
 # that runs the action - the runner's own, under externals.<version>/node24 -
@@ -15,13 +15,13 @@
 # runner the home persists, and a shim left there by an earlier pnpm once
 # shadowed the new one on PATH.
 name: setup-web
-description: Node 24 and the pnpm of web/package.json, through corepack, with the pnpm store cached
+description: Node 26 and the pnpm of web/package.json, through corepack, with the pnpm store cached
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: 24
+        node-version: 26
     - id: pnpm
       shell: bash
       working-directory: web
@@ -34,7 +34,10 @@ runs:
         export COREPACK_HOME="$RUNNER_TEMP/corepack"
         echo "COREPACK_HOME=$COREPACK_HOME" >> "$GITHUB_ENV"
         echo "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" >> "$GITHUB_ENV"
-        corepack enable --install-directory "$bin" pnpm
+        # Node 25 stopped shipping corepack, so it is installed here, at a pinned
+        # version, under runner.temp like everything else this step writes.
+        npm install --global --prefix "$RUNNER_TEMP/corepack-npm" --no-fund --no-audit corepack@0.37.0
+        "$RUNNER_TEMP/corepack-npm/bin/corepack" enable --install-directory "$bin" pnpm
         echo "$bin" >> "$GITHUB_PATH"
         "$bin/pnpm" --version
         echo "store=$("$bin/pnpm" store path --silent)" >> "$GITHUB_OUTPUT"

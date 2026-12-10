@@ -432,7 +432,7 @@ jobs:
       # and every binary served the "UI not built" page. Nothing here or in
       # ci.yml could see it: `ci.yml` only ever asks the image `--version`.
       # Found by an audit on 2026-09-12.
-      # Node 24 and pnpm through corepack, not pnpm/action-setup: the
+      # Node 26 and pnpm through corepack, not pnpm/action-setup: the
       # runner's own npm can be broken on a self-hosted runner (.github/actions/setup-web).
       - uses: ./.github/actions/setup-web
       - name: Build the console, and prove it exists before anything is built on it
