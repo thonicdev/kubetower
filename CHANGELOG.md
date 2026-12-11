@@ -39,6 +39,10 @@ dialog draws it first, as a New extra line.
 
 - **The image runs on Alpine 3.25, with kubectl 1.37** in its terminal, the
   Kubernetes release the console targets (#472).
+- **A node shell runs `alpine:3.25` by default**, pinned by digest, instead
+  of `alpine:3.24`. A cluster that pulls through a mirror or an allow-list
+  needs the new image there. An image saved in Settings, or set through
+  `KT_NODE_SHELL_IMAGE`, is kept as it is (#472).
 
 ### Fixed
 
