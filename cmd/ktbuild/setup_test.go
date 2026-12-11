@@ -249,3 +249,71 @@ func TestEveryDialogOfTheSetupHasASilentAnswer(t *testing.T) {
 		t.Fatalf("%s has no MessageBox, so this checked nothing", setupScript)
 	}
 }
+
+// #465: the console's update runs this setup silently with /D= the folder it
+// runs from. Two refusals there changed nothing and the old build started
+// again: kubetower.exe held by another process (a `kubetower mcp`, a second
+// instance), and a folder whose spelling differs from the registry's. An
+// install renames a held executable aside, as `--install` does, and accepts a
+// folder that already holds a setup's install; the uninstall never renames.
+func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
+	script := readScript(t)
+	start := strings.Index(script, "!macro CLOSE_RUNNING UN")
+	end := strings.Index(script[start:], "!macroend")
+	if start < 0 || end < 0 {
+		t.Fatal("no CLOSE_RUNNING macro")
+	}
+	macro := script[start : start+end]
+	guard := strings.Index(macro, `!if "${UN}" == ""`)
+	rename := strings.Index(macro, `Rename "$R9\${EXE}" $R6`)
+	box := strings.Index(macro, "MessageBox ")
+	if guard < 0 || rename < guard || box < rename {
+		t.Errorf("closeRunning must rename aside, for an install only, before it asks: guard %d, rename %d, box %d", guard, rename, box)
+	}
+	for _, want := range []string{`StrCpy $R6 "$R9\${EXE}.old"`, `${If} ${Silent}`, "Sleep 500"} {
+		if !strings.Contains(macro, want) {
+			t.Errorf("closeRunning lacks %q", want)
+		}
+	}
+	fstart := strings.Index(script, "Function checkFolder")
+	fend := strings.Index(script[fstart:], "FunctionEnd")
+	check := script[fstart : fstart+fend]
+	// The registered install is recognised however /D= spells it (its 8.3
+	// short form), and nothing else is: a folder holding kubetower.exe beside
+	// some uninstall.exe may be another product's (the portable zip unpacked
+	// next to it), and silently writing there would replace its uninstaller.
+	own := strings.Index(check, "Call sameFolder")
+	if own < 0 || own > strings.Index(check, "MessageBox ") {
+		t.Errorf("checkFolder must recognise the registered install, however spelled, before it asks")
+	}
+	if strings.Contains(check, `${FileExists} "$INSTDIR\${UNINSTALLER}"`) {
+		t.Errorf("checkFolder accepts any folder with an uninstall.exe: it may be another product's")
+	}
+	sstart := strings.Index(script, "Function sameFolder")
+	if sstart < 0 {
+		t.Fatal("no sameFolder")
+	}
+	same := script[sstart : sstart+strings.Index(script[sstart:], "FunctionEnd")]
+	for _, want := range []string{"GetFullPathName /SHORT $R3 $R1", "GetFullPathName /SHORT $R4 $R2", "${AndIf} $R3 == $R4", `${If} $R1 == ""`} {
+		if !strings.Contains(same, want) {
+			t.Errorf("sameFolder lacks %q", want)
+		}
+	}
+	// The move of a registered install elsewhere uses the same comparison, so
+	// a short /D= of that same install is not taken for a move out of it.
+	section := script[strings.Index(script, `Section "KubeTower" SecApp`):]
+	if m := strings.Index(section, "${AndIf} $R0 != 1"); m < 0 || strings.LastIndex(section[:m], "Call sameFolder") < 0 {
+		t.Errorf("the move block does not compare folders through sameFolder")
+	}
+	// Every place that removes the aside removes the numbered ones too, by
+	// name (no wildcard delete: internal/launch's TestTheSetupDeletesOnlyWhatItInstalled).
+	if n := strings.Count(script, "Call deleteAside"); n < 3 {
+		t.Errorf("%d calls of deleteAside, want closeRunning, the move and the install", n)
+	}
+	if !strings.Contains(script, "Call un.deleteAside") {
+		t.Errorf("the uninstall leaves the set-aside executables")
+	}
+	if strings.Contains(script, `Delete "$INSTDIR\${EXE}.old"`) || strings.Contains(script, `Delete "$0\${EXE}.old"`) {
+		t.Errorf("a removal still names only ${EXE}.old")
+	}
+}

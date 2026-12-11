@@ -17,11 +17,13 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -31,6 +33,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -223,6 +226,10 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	}
 	var undo cleanups
 	defer undo.run()
+	// Added first, so undone last: every act the pieces below make is
+	// recorded before the desktop's records are written out and their writer
+	// ends.
+	undo.add(p.closeAudit)
 	// The metrics pool holds a tunnel into a cluster for each live session; it
 	// is released on the way out, after the workers that query through it.
 	undo.add(p.measure.Close)
@@ -619,6 +626,15 @@ func startLog(o runOptions) (window bool, windowWhy string) {
 	if path, _ := logToFile(); path != "" {
 		log.Printf("[kubetower] logging to %s", path)
 	}
+	// The desktop's audit records, in a file of their own (auditfile.go). A
+	// failure is said here and answered by the audit view as unreadable.
+	if !o.inCluster {
+		if path, err := openAuditFile(statefile.Dir()); err != nil {
+			log.Printf("[kubetower] audit: %v", err)
+		} else {
+			log.Printf("[kubetower] audit records go to %s", path)
+		}
+	}
 
 	// A launch with no console and no flags is a double-click, and it must open
 	// something.
@@ -733,6 +749,10 @@ type profile struct {
 	kubefiles  cluster.KubeconfigSurvey
 	clusters   *cluster.Manager
 	gate       *access.Gate
+	// closeAudit writes out the desktop's queued audit records and ends the
+	// goroutine that writes them (desktopSink); nothing under the server
+	// profile. Run calls it last on the way out.
+	closeAudit func()
 	readOnly   *cluster.ReadOnly
 	measure    *metrics.Metrics
 	// sources is the desktop's metrics source per cluster, nil under the server
@@ -841,9 +861,10 @@ func openProfile(inCluster bool) (*profile, error) {
 	// revoked (its minute is the revocation delay). See internal/access.
 	//
 	// **And the one audit log, which the gate writes** (internal/audit):
-	// two records per act, to stdout, the attempt before the request is sent
-	// and refusing it when it cannot be written. See auditLog.
-	gate := processGate(clusters, inCluster, logf)
+	// two records per act, the attempt before the request is sent: to stdout
+	// under the server profile, refusing the act when it cannot be written,
+	// and to the process log on the desktop, never refusing. See auditLog.
+	gate, closeAudit := processGate(clusters, inCluster, logf)
 
 	// The read-only guardrail, resolved against the kubeconfig and announced.
 	//
@@ -871,6 +892,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	// prometheus.go.
 	promConfigured, promTarget, err := readPrometheus(inCluster, os.Getenv)
 	if err != nil {
+		closeAudit()
 		return nil, err
 	}
 	log.Printf("[kubetower] Prometheus: %s", prometheusSummary(promConfigured, promTarget))
@@ -891,6 +913,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	// what it refuses and what it takes away.
 	replicas, err := readReplication(inCluster, passwordOfferedByEnv(), os.Getenv)
 	if err != nil {
+		closeAudit()
 		return nil, err
 	}
 	// Whether the state directory survives a restart, read once for the
@@ -914,7 +937,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	return &profile{
 		stateWrittenBy: stateWrittenBy, stateIsNewer: stateIsNewer, updates: updates, installer: installer,
 		kubeconfig: kubeconfig, kubefiles: kubefiles, clusters: clusters,
-		gate: gate, readOnly: readOnly, measure: measure, sources: sources, promTarget: promTarget,
+		gate: gate, closeAudit: closeAudit, readOnly: readOnly, measure: measure, sources: sources, promTarget: promTarget,
 		bars: bars, cols: cols, plates: plates, xtra: xtra, kinds: kinds, replicas: replicas,
 		seen:            seen.New(statefile.Dir(), logf),
 		statePersistent: statePersistent,
@@ -1344,6 +1367,10 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 		// writes are (api.Deps' `kept`).
 		MetricsSources: newMetricsSources(measure, p.sources, p.promTarget,
 			p.sources != nil && p.statePersistent && !p.replicas.Several, clusters),
+		// The audit view's records, read back from the log beside the state
+		// on the desktop; under the server profile they went to stdout. See
+		// auditview.go.
+		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir, opened: auditFileState},
 		Hotbars:    p.bars,
 		Columns:    p.cols,
 		Nameplates: p.plates,
@@ -2630,12 +2657,13 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 // processGate is the process's one gate, with the audit log its profile
 // keeps. A function of its own so that a test can hold the wiring - the log
 // reaching the gate under the server profile - and not only auditLog.
-func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ...any)) *access.Gate {
-	return web.NewGate(clusters, inCluster, logf, auditLog(inCluster, logf))
+func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ...any)) (*access.Gate, func()) {
+	records, closeRecords := auditLog(inCluster, logf)
+	return web.NewGate(clusters, inCluster, logf, records), closeRecords
 }
 
 // auditLog is where the audit records go: **stdout, under the server profile,
-// and nowhere on the desktop.**
+// and a file of their own on the desktop.**
 //
 // Stdout because it is the one channel of a container that leaves the pod as
 // it is written - the kubelet keeps it outside this process's reach, and the
@@ -2645,24 +2673,111 @@ func processGate(clusters *cluster.Manager, inCluster bool, logf func(string, ..
 // Under the server profile the only other things this binary prints there are
 // `--version` and the usage, which exit before this is reached.
 //
-// Nowhere on the desktop: one operator, acting with their own kubeconfig, so
-// the API server's own audit already names them; and the Windows build's stdout
-// under `-H windowsgui` is a handle whose every write fails, which would refuse
-// every write the desktop makes. The gate keeps no record there, and the human
-// `write:` lines in the process log are the record there.
+// `audit.log` in the state directory on the desktop (auditfile.go): one
+// operator, acting with their own kubeconfig, so the API server's own audit
+// already names them, and the records are there for the console's audit view
+// to read back (auditview.go), beside those of `kubetower mcp` (mcpAuditLog).
+// A file nothing else writes to, so no other text can be read back as a
+// record. Not stdout: the Windows build's stdout under `-H windowsgui` is a
+// handle whose every write fails.
+// **And never refusing, never waiting**: a record the desktop cannot write
+// is lost, not a refusal, as the human `write:` line beside it always was. The
+// sink takes every record at once into a bounded queue that one goroutine
+// drains into the file (desktopSink), so a stalled disk neither holds an act
+// nor breaks the log, and a record past the queue is counted and said.
 //
-// Said once at start, so an operator looking for the record knows where it is.
-func auditLog(inCluster bool, logf func(string, ...any)) *audit.Log {
+// Said once at start under the server profile, so an operator looking for the
+// record knows where it is.
+//
+// The second answer ends what the first started: on the desktop it writes out
+// the queued records and ends their writer; under the server profile it does
+// nothing.
+func auditLog(inCluster bool, logf func(string, ...any)) (*audit.Log, func()) {
 	if !inCluster {
-		return nil
+		sink := newDesktopSink(auditFile{}, desktopQueue)
+		return audit.New(sink), sink.Close
 	}
 	if logf != nil {
 		logf("audit records go to stdout, one JSON object per line: an attempt before each write, exec, " +
 			"port-forward and reveal, and its outcome after, joined by id. An act whose attempt cannot be " +
 			"written is refused")
 	}
-	return audit.New(os.Stdout)
+	return audit.New(os.Stdout), func() {}
 }
+
+// desktopQueue is how many desktop records may wait for the file: far more
+// than a person makes while a working disk takes one line.
+const desktopQueue = 1024
+
+// desktopSink takes every record at once, whatever becomes of it: the
+// desktop's records never refuse an act and never hold one. Records go to w
+// in the order taken, from one goroutine; one taken while the queue is full
+// is dropped, and a line says how many were as soon as the queue has been
+// written out, and on Close.
+//
+// Close writes out what is queued and ends that goroutine: Run calls it on
+// the way out (profile.closeAudit), so a returned Run leaves nothing running.
+// A record taken after Close is dropped.
+type desktopSink struct {
+	mu      sync.RWMutex
+	closed  bool
+	lines   chan []byte
+	done    chan struct{}
+	dropped atomic.Int64
+}
+
+func newDesktopSink(w io.Writer, depth int) *desktopSink {
+	s := &desktopSink{lines: make(chan []byte, depth), done: make(chan struct{})}
+	safego.Go("audit: the desktop's records", func() error {
+		said := func() {
+			if n := s.dropped.Swap(0); n > 0 {
+				_, _ = fmt.Fprintf(w, "audit: %d records were dropped while the file did not take them\n", n)
+			}
+		}
+		for line := range s.lines {
+			said()
+			_, _ = w.Write(line)
+			if len(s.lines) == 0 {
+				said()
+			}
+		}
+		said()
+		return nil
+	}, func(error) { close(s.done) })
+	return s
+}
+
+func (s *desktopSink) Write(p []byte) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return len(p), nil
+	}
+	select {
+	case s.lines <- bytes.Clone(p):
+	default:
+		s.dropped.Add(1)
+	}
+	return len(p), nil
+}
+
+// Close writes out the queued records and waits for their writer to end. A
+// writer that never returns is not waited for past desktopCloseWait.
+func (s *desktopSink) Close() {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		close(s.lines)
+	}
+	s.mu.Unlock()
+	select {
+	case <-s.done:
+	case <-time.After(desktopCloseWait):
+	}
+}
+
+// desktopCloseWait is how long Close waits for the queue to reach the file.
+const desktopCloseWait = 5 * time.Second
 
 // sharePerPerson is one person's share of a ceiling: the share under the server
 // profile, where a ceiling is every person's, and none on the desktop, where

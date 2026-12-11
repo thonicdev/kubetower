@@ -19,7 +19,8 @@
     "e2e": "playwright test",
     "measure": "vite -c measure/vite.config.ts",
     "test:layout": "playwright test -c measure/playwright.config.ts",
-    "shots:extras": "node measure/shot-extras.mjs"
+    "shots:extras": "node measure/shot-extras.mjs",
+    "shots:site": "node measure/shot-site.mjs"
   },
   "dependencies": {
     "@kubetower/ui": "workspace:*",

@@ -7,9 +7,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -124,17 +124,18 @@ func TestTheServerProfileHasNoMCPSwitch(t *testing.T) {
 	}
 }
 
-func TestTheDesktopRecordsMCPReadsInTheProcessLog(t *testing.T) {
-	var buf bytes.Buffer
-	old := log.Writer()
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(old) })
+func TestTheDesktopRecordsMCPReadsInItsAuditFile(t *testing.T) {
+	dir := startedIn(t)
 	if err := mcpAuditLog(false).Once(audit.Record{Act: audit.MCP, Cluster: "prod", Decision: "allowed"}); err != nil {
 		t.Fatal(err)
 	}
+	raw, err := os.ReadFile(filepath.Join(dir, auditFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var r audit.Record
-	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &r); err != nil || r.Act != audit.MCP || r.Phase != audit.Once {
-		t.Fatalf("the process log holds %q (%v)", buf.String(), err)
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &r); err != nil || r.Act != audit.MCP || r.Phase != audit.Once {
+		t.Fatalf("the audit file holds %q (%v)", raw, err)
 	}
 }
 

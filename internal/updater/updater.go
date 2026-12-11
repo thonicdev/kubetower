@@ -139,6 +139,18 @@ func sweepBeside(path string, patterns ...string) {
 	}
 }
 
+// sweepAside removes the executables an update or the setup set aside beside
+// path (asideNames), once nothing holds them: regular files of those exact
+// names only, never a folder and never a pattern. One still running fails to
+// go, and is tried again at the next start.
+func sweepAside(path string) {
+	for _, name := range asideNames(path) {
+		if info, err := os.Lstat(name); err == nil && info.Mode().IsRegular() {
+			_ = os.Remove(name)
+		}
+	}
+}
+
 // stampedTemp makes a folder like os.MkdirTemp, its creation time in its
 // name after prefix (`<prefix><unix seconds>-<random>`). On macOS a folder's
 // own mtime is not when it was made: a mount point shows the mounted volume's
@@ -342,13 +354,16 @@ func New(o Options) *Updater {
 		Supported:    supported && u.installer() != nil && u.canInstall(),
 		Installation: o.Installation.Kind,
 	}
-	// A release handed over at the last quit that this build is older than
-	// did not get installed (a setup that failed after the exit): it is kept
-	// as failed on quit, as a failure seen at the quit itself is.
+	// A release handed over at the last stop (a quit, or Restart now where
+	// the helper installs after the exit) that this build is older than did
+	// not get installed: it is kept as failed, with the helper's own last word
+	// from the install log, and the automatic update does not fetch it again
+	// until a person asks (#465) - a restart into the same old build is said,
+	// never offered again in a loop.
 	settle := false
 	if held.InstalledOnQuit != "" {
 		if update.IsNewer(held.InstalledOnQuit, o.Version) {
-			held.FailedOnQuit, held.FailedReason = held.InstalledOnQuit, errNotInstalledOnQuit.Error()
+			held.FailedOnQuit, held.FailedReason = held.InstalledOnQuit, notInstalledReason(u.helperOutcome())
 		}
 		held.InstalledOnQuit = ""
 		settle = true
@@ -521,6 +536,11 @@ func (u *Updater) Install(ctx context.Context) (Status, error) {
 	u.step("staged %s", staged)
 	useLog(plan.Log)
 	install := u.installer()
+	// Where the helper installs after the exit, its outcome is not seen here:
+	// the release is noted before the hand-over, so the next start knows which
+	// one it should be running (#465). Written now, not after: the console
+	// may be gone by then. Any outcome that hands nothing over takes it back.
+	noted := installsAfterExit && u.noteHandedOver(plan.Version)
 	u.spawn("update install", func() error {
 		return install(context.WithoutCancel(ctx), plan)
 	}, func(err error) {
@@ -529,24 +549,92 @@ func (u *Updater) Install(ctx context.Context) (Status, error) {
 			// The installer handed over and asked the console to stop. Either
 			// the process exits within ExitWait, or the install failed.
 			u.step("installer handed over; waiting for KubeTower to stop")
-			u.awaitExit(plan.File)
+			u.awaitExit(plan.File, noted)
 		case errors.Is(err, errBackToReady):
+			u.takeBackHandedOver(noted)
 			u.step("nothing installed: %s", textutil.FirstLine(err.Error()))
 			u.backToReady(plan.File, textutil.FirstLine(err.Error()))
 		case errors.Is(err, ErrNotRestarted):
+			u.takeBackHandedOver(noted)
 			u.installed(err)
 		case errors.Is(err, ErrNotWritable):
+			u.takeBackHandedOver(noted)
 			u.manual(plan.File, err)
 		default:
+			u.takeBackHandedOver(noted)
 			u.fail(textutil.FirstLine(err.Error()))
 		}
 	})
 	return out, nil
 }
 
+// noteHandedOver keeps version as the release handed over, in updater.json,
+// before the helper is started. False when it could not be written: there is
+// then nothing to take back, and the install goes on all the same.
+func (u *Updater) noteHandedOver(version string) bool {
+	u.mu.Lock()
+	u.held.InstalledOnQuit = version
+	u.mu.Unlock()
+	if err := u.saveSettings(); err != nil {
+		u.logf("update: the release handed over could not be noted: %s", textutil.FirstLine(err.Error()))
+		return false
+	}
+	return true
+}
+
+// takeBackHandedOver clears what noteHandedOver wrote, when the install ended
+// without the helper taking over: nothing waits for the next start to check.
+func (u *Updater) takeBackHandedOver(noted bool) {
+	if !noted {
+		return
+	}
+	u.mu.Lock()
+	u.held.InstalledOnQuit = ""
+	u.mu.Unlock()
+	if err := u.saveSettings(); err != nil {
+		u.logf("update: the release handed over could not be cleared: %s", textutil.FirstLine(err.Error()))
+	}
+}
+
+// helperOutcome is the last thing the Windows helper said about the install
+// itself in the install log - the setup's exit code, a move that failed -
+// without its stamp, or empty. The log holds paths and exit codes only.
+func (u *Updater) helperOutcome() string {
+	raw, err := os.ReadFile(filepath.Join(u.dir(), installLog))
+	if err != nil {
+		return ""
+	}
+	last := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		_, said, ok := strings.Cut(strings.TrimSpace(line), " helper: ")
+		if !ok {
+			continue
+		}
+		for _, outcome := range helperOutcomes {
+			if strings.HasPrefix(said, outcome) {
+				last = said
+			}
+		}
+	}
+	return textutil.FirstLine(last)
+}
+
+// helperOutcomes are how the helper scripts (windows.go) begin the lines that
+// say how the install itself went.
+var helperOutcomes = []string{"setup exit code", "setup did not run", "move failed", "not moved"}
+
+// notInstalledReason is the failure kept for a release handed over and not
+// installed, with the helper's outcome when the log has one.
+func notInstalledReason(outcome string) string {
+	if outcome == "" {
+		return errNotInstalledOnQuit.Error()
+	}
+	return "the update handed over at the last stop was not installed (" + outcome + "); see update-install.log"
+}
+
 // errNotInstalledOnQuit is the reason kept when the release handed over at
 // the last quit is not the one this start runs.
-var errNotInstalledOnQuit = errors.New("the update handed over at the last quit was not installed; see update-install.log")
+var errNotInstalledOnQuit = errors.New("the update handed over at the last stop was not installed; see update-install.log")
 
 // errNotStopped is the reason an install fails when the console did not stop
 // for its helper within ExitWait.
@@ -555,7 +643,7 @@ var errNotStopped = errors.New("KubeTower did not stop to install the update; no
 // awaitExit fails the install, and stops the helper, when this process is
 // still running ExitWait after the installer asked it to stop: an install
 // that cannot finish leaves "Installing…" in bounded time, with Retry.
-func (u *Updater) awaitExit(staged string) {
+func (u *Updater) awaitExit(staged string, noted bool) {
 	wait := u.o.ExitWait
 	if wait <= 0 {
 		wait = ExitWait
@@ -588,6 +676,7 @@ func (u *Updater) awaitExit(staged string) {
 		u.step("still running after %s: helper stopped", wait)
 		if installsAfterExit {
 			// The helper never ran the install: the verified file is good.
+			u.takeBackHandedOver(noted)
 			u.backToReady(staged, errNotStopped.Error())
 			return nil
 		}

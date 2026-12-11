@@ -233,7 +233,8 @@ func TestAFailedOutcomeWriteIsSaidAndChangesNothing(t *testing.T) {
 }
 
 // The server profile does not act without a log - a server wired without one
-// stops acting rather than acting unrecorded. The desktop keeps none and acts.
+// stops acting rather than acting unrecorded. A desktop gate wired without one
+// still acts.
 func TestOnlyTheDesktopActsWithoutALog(t *testing.T) {
 	r := &accesstest.Reviews{Answer: rbac}
 	ran := false

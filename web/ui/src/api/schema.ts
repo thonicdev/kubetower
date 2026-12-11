@@ -731,6 +731,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The acts the console's audit records tell of, newest first.
+         * @description Each act is its attempt and outcome records joined on their id, or the single record of a read made by `kubetower mcp`. On the desktop the records are read back from the console's audit file (`audit.log`, which nothing else writes to, and the one previous generation it keeps), the console's own acts and those of `kubetower mcp` alike; `state` is `kept`, and `acts` may be empty. `unreadable` is a file that could not be opened at start or read now, with `reason`. Under the `shared` profile the records go to standard output, which this process cannot read back: `state` is `stdout` and `acts` is empty. At most 2000 acts, the newest; `truncated` says older ones were left out. A record never holds a manifest body, a Secret's value or an API server's message, so neither does an act. Not enveloped: the console's own state.
+         */
+        get: operations["getAuditTrail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2801,6 +2821,65 @@ export interface components {
             captureLogs?: boolean;
             /** @description One of `Settings.retentionChoices`. See there for why it is a choice. */
             retentionDays?: number;
+        };
+        AuditTrail: {
+            /**
+             * @description `kept`: read back from the console's audit file. `unreadable`: the file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose records leave the pod on standard output and are not read back.
+             * @enum {string}
+             */
+            state: "kept" | "unreadable" | "stdout";
+            reason?: string;
+            acts: components["schemas"]["AuditAct"][];
+            truncated: boolean;
+        };
+        /** @description One act. Every field is its records' (`docs/MCP.md`, the threat model's audit section), but `source`, `ended` and `recorded`. */
+        AuditAct: {
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the act began; when its outcome was recorded where only that is kept.
+             */
+            time: string;
+            /**
+             * Format: date-time
+             * @description When its outcome was recorded.
+             */
+            ended?: string;
+            /**
+             * @description `once`: a read of `kubetower mcp`, one record. `both`: an attempt and its outcome. `attempt`: no outcome yet, a request that was sent. `outcome`: an outcome whose attempt is no longer kept.
+             * @enum {string}
+             */
+            recorded: "once" | "both" | "attempt" | "outcome";
+            /**
+             * @description `mcp` for an act made for a session of `kubetower mcp` (its records carry `"mcp":true`), `console` for one made from the console's pages.
+             * @enum {string}
+             */
+            source: "console" | "mcp";
+            /** @description write, exec, portforward, reveal, extension or mcp. */
+            act: string;
+            who: string;
+            via: string;
+            onBehalfOf?: string;
+            /** @description The MCP tool, on an act of `kubetower mcp`. */
+            tool?: string;
+            cluster: string;
+            verb: string;
+            group?: string;
+            resource: string;
+            subresource?: string;
+            namespace: string;
+            name: string;
+            /** @description The key a reveal named. Never its value. */
+            key?: string;
+            extension?: string;
+            change?: string;
+            target?: string;
+            dryRun?: boolean;
+            force?: boolean;
+            decision: string;
+            /** @enum {string} */
+            outcome?: "applied" | "refused" | "failed";
+            reason?: string;
         };
         MCPSettings: {
             /** @description The loopback desktop, where `kubetower mcp` is handed its session. False under the `shared` profile: no switch is drawn. */
@@ -6377,6 +6456,27 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getAuditTrail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The trail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditTrail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     getHealth: {

@@ -112,16 +112,49 @@ const moveAttempts = 10
 
 // swapScript waits for pid, moves the new executable over the old one, then
 // starts it. The new file was written beside the old one, on its volume.
+//
+// A file a running process holds cannot be replaced, but it can be renamed:
+// when the move over it fails, the old executable is renamed aside to the
+// first of asideNames that is free (`kubetower.exe.old`, the name `--install`
+// and the setup use, then `kubetower.exe.1.old` and on, as the setup does;
+// swept by the next start) and the new one takes its name, so a `kubetower
+// mcp` an assistant keeps running, or a second instance, no longer stops the
+// update (#465). A second move that fails puts the old file back; when even
+// that fails, the loop ends at once and the log names where the old
+// executable is, rather than a later try removing it.
 func swapScript(pid int, next, exe string, args []string, log string, restart bool) string {
 	// The move is tried moveAttempts times, half a second apart: just after
 	// KubeTower exits, an antivirus or the indexer may still hold the old
 	// executable (#178).
+	names := asideNames(exe)
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = psQuote(name)
+	}
 	return psLog(log) + fmt.Sprintf("L %s; Wait-Process -Id %d -ErrorAction SilentlyContinue; "+
-		"L %s; $moved = $false; for ($try = 1; $try -le %d -and -not $moved; $try++) { "+
+		"L %s; $moved = $false; $stuck = $false; "+
+		"for ($try = 1; $try -le %d -and -not $moved -and -not $stuck; $try++) { "+
 		"try { Move-Item -LiteralPath %s -Destination %s -Force -ErrorAction Stop; $moved = $true; L 'moved' } "+
-		"catch { L ('move failed (try ' + $try + '): ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 } }",
+		"catch { L ('move failed (try ' + $try + '): ' + $_.Exception.Message); "+
+		"$aside = $null; foreach ($n in @(%s)) { Remove-Item -LiteralPath $n -Force -ErrorAction SilentlyContinue; "+
+		"if (-not (Test-Path -LiteralPath $n)) { $aside = $n; break } }; "+
+		"$set = $false; "+
+		"if ($aside -eq $null) { L ('not moved aside (try ' + $try + '): every aside name is in use') } "+
+		"else { try { Move-Item -LiteralPath %s -Destination $aside -ErrorAction Stop; $set = $true } "+
+		"catch { L ('not moved aside (try ' + $try + '): ' + $_.Exception.Message) } }; "+
+		"if ($set) { try { Move-Item -LiteralPath %s -Destination %s -ErrorAction Stop; $moved = $true; "+
+		"L ('moved; the old executable was in use and is set aside as ' + $aside) } "+
+		"catch { L ('the move after setting aside failed (try ' + $try + '): ' + $_.Exception.Message); "+
+		"try { Move-Item -LiteralPath $aside -Destination %s -ErrorAction Stop } "+
+		"catch { $stuck = $true; L ('not moved: the old executable is set aside as ' + $aside + ' and could not be put back: ' + $_.Exception.Message) } } }; "+
+		"if (-not $moved -and -not $stuck) { Start-Sleep -Milliseconds 500 } } }",
 		psQuote(fmt.Sprintf("waiting for KubeTower (pid %d) to exit", pid)), pid,
-		psQuote("KubeTower exited; moving "+next+" over "+exe), moveAttempts, psQuote(next), psQuote(exe)) +
+		psQuote("KubeTower exited; moving "+next+" over "+exe), moveAttempts, psQuote(next), psQuote(exe),
+		strings.Join(quoted, ","),
+		psQuote(exe),
+		psQuote(next), psQuote(exe),
+		psQuote(exe)) +
+		"; if (-not $moved -and -not $stuck) { L 'not moved: the old executable is still in place' }" +
 		startScript(exe, args, restart)
 }
 
@@ -144,4 +177,20 @@ func handOver(plan Plan, script string, stopping, quitting func(string) error) e
 		return quitting(script)
 	}
 	return stopping(script)
+}
+
+// asideSlots is how many names an update or the setup may rename a running
+// executable to; packaging/windows/kubetower.nsi's ASIDE_SLOTS is the same.
+const asideSlots = 10
+
+// asideNames are those names, beside exe: `kubetower.exe.old`, then
+// `kubetower.exe.1.old` to `kubetower.exe.9.old` where the first is still
+// held. Exact names, never a pattern: a user's file that merely looks alike is
+// not KubeTower's to remove.
+func asideNames(exe string) []string {
+	names := []string{exe + ".old"}
+	for i := 1; i < asideSlots; i++ {
+		names = append(names, fmt.Sprintf("%s.%d.old", exe, i))
+	}
+	return names
 }

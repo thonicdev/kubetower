@@ -658,7 +658,7 @@ func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
 	u.mu.Lock()
 	u.status.Phase = Installing
 	u.mu.Unlock()
-	u.awaitExit(staged)
+	u.awaitExit(staged, false)
 	stopped := make(chan struct{})
 	go func() { u.stopAndWait(); close(stopped) }()
 	select {

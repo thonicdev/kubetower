@@ -9,7 +9,7 @@
 //	  go test -tags e2e -count=1 -v ./test/mcpe2e/
 //
 // The console's MCP switch is on before it starts (mcp.json in its state
-// directory), and its process log is in that directory, where each call's
+// directory), and its audit file is in that directory, where each call's
 // audit record is read back.
 package mcpe2e
 
@@ -28,8 +28,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The console's process log, in its state directory (internal/launch).
-const processLog = "kubetower.log"
+// The console's audit file, in its state directory (internal/launch).
+const auditFile = "audit.log"
 
 type record struct {
 	Phase    string `json:"phase"`
@@ -46,8 +46,8 @@ func TestAnAssistantReadsThroughKubetowerMCP(t *testing.T) {
 	if binary == "" || state == "" || os.Getenv("KT_LISTEN") == "" {
 		t.Fatal("KT_E2E_BINARY, KT_STATE_DIR and KT_LISTEN name the binary and the running console")
 	}
-	// Only what this run writes: the log keeps every run before it.
-	logPath := filepath.Join(state, processLog)
+	// Only what this run writes: the file keeps every run before it.
+	logPath := filepath.Join(state, auditFile)
 	from := int64(0)
 	if info, err := os.Stat(logPath); err == nil {
 		from = info.Size()
@@ -148,13 +148,12 @@ func text(res *mcp.CallToolResult) string {
 	return b.String()
 }
 
-// records are the JSON lines of the process log from offset on; its other
-// lines are prose.
+// records are the JSON lines of the audit file from offset on.
 func records(t *testing.T, path string, offset int64) []record {
 	t.Helper()
 	f, err := os.Open(path)
 	if err != nil {
-		t.Fatalf("the console's process log: %v", err)
+		t.Fatalf("the console's audit file: %v", err)
 	}
 	defer func() { _ = f.Close() }()
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
