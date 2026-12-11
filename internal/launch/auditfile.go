@@ -57,6 +57,11 @@ func openAuditFile(dir string) (string, error) {
 		rotate(path)
 		auditFiles.file, err = openLogFile(path, logSizeCap)
 	}
+	if err == nil {
+		// A record that does not reach the file is an error, never a quiet
+		// success: it is what refuses a read of `kubetower mcp` (logFile).
+		auditFiles.file.strict = true
+	}
 	if err != nil {
 		auditFiles.err = fmt.Errorf("%s could not be opened: %w", auditFileName, err)
 		return "", auditFiles.err
@@ -78,9 +83,10 @@ func auditFileState() error {
 	return nil
 }
 
-// auditFile writes to the records' file. A write before it is open, or after
-// opening it failed, is an error: a record of `kubetower mcp` then refuses its
-// read, and the desktop's own records are dropped (desktopSink).
+// auditFile writes to the records' file. A write before it is open, after
+// opening it failed, or that does not reach it (a rotation whose reopen
+// failed: the file is strict) is an error: a record of `kubetower mcp` then
+// refuses its read, and the desktop's own records are dropped (desktopSink).
 type auditFile struct{}
 
 func (auditFile) Write(p []byte) (int, error) {

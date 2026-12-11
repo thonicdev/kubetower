@@ -20,6 +20,16 @@ dialog draws it first, as a New extra line.
   (`ghcr.io/thonicdev/kubetower-tools@sha256:98614c52…`), which ships its
   corresponding source and notices (#481).
 
+### Fixed
+
+- **A `kubetower mcp` read whose record is lost is refused.** When
+  `audit.log` could not be reopened after it rotated, a read of
+  `kubetower mcp` went through with no record, and a rotation that could not
+  set the file aside emptied it. Now the read is refused, as `docs/MCP.md`
+  says, the file keeps its records, and the console's log says why. Once that
+  happens, every read of `kubetower mcp` is refused until KubeTower restarts
+  (#470).
+
 ## 0.7.0 — An audit view, and Windows updates that land
 
 ### Added

@@ -204,3 +204,44 @@ func TestAWriteBeforeTheAuditFileOpensIsAnError(t *testing.T) {
 		t.Errorf("a write before the open answered %v, want errNoAuditFile", err)
 	}
 }
+
+// A read of `kubetower mcp` whose record is lost - the audit file's reopen
+// failed after a rotation - is refused and said, never let through
+// unrecorded, as docs/MCP.md promises.
+func TestAnMCPReadWhoseRecordIsLostIsRefused(t *testing.T) {
+	dir := startedIn(t)
+	auditFiles.mu.Lock()
+	file := auditFiles.file
+	auditFiles.mu.Unlock()
+	loseFile(t, file)
+
+	var said []string
+	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	mcp := mcpgate.New(func() bool { return true }, mcpAuditLog(false), logf)
+	reached := false
+	served := mcp.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/c/prod/r/pods?namespace=web", nil)
+	req.Header.Set(mcpgate.ToolHeader, "list_resources")
+	req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+	got := httptest.NewRecorder()
+	served.ServeHTTP(got, req)
+
+	if reached {
+		t.Fatal("a read of kubetower mcp went through with its audit record lost")
+	}
+	if got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), string(api.ProblemAccessUnreviewable)) {
+		t.Errorf("the read was answered %d %s, want 503 %s", got.Code, got.Body.String(), api.ProblemAccessUnreviewable)
+	}
+	if !slices.ContainsFunc(said, func(line string) bool {
+		return strings.Contains(line, "refused because its audit record could not be written") &&
+			strings.Contains(line, auditFileName)
+	}) {
+		t.Errorf("the refusal was not said, naming the audit file: %q", said)
+	}
+	if info, err := os.Stat(filepath.Join(dir, auditFileName)); err != nil || !info.IsDir() {
+		t.Errorf("the audit file's place changed under the test: %v, %v", info, err)
+	}
+}
