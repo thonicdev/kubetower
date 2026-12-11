@@ -150,6 +150,7 @@ jobs:
             echo "| The contract from outside (\`boundary/go.mod\`) | $(ran $contract 'nothing proved the extension contract compiles outside the core module') |"
             echo "| Front end (\`web/package.json\`) | $(ran $web 'no web/package.json') |"
             echo "| Windows-only tests | **did not run** - no Windows runner in CI; run \`task test\` on Windows |"
+            echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
             echo "| Every target, the Windows setup, the macOS disk images | $(ran $full 'fast tier; release.yml builds them from the tag, or run `gh workflow run ci -f full=true`') |"
             echo
@@ -710,6 +711,72 @@ jobs:
         env:
           KT_REQUIRE_MAKENSIS: "1"
         run: go test -count=1 -v -run 'Setup|Makensis|Script' ./cmd/ktbuild
+
+  # ---------------------------------------------------------------------------
+  # The Windows update, replayed on Windows (#465, #477).
+  # ---------------------------------------------------------------------------
+  # packaging/windows/test-update.ps1 with the setup the job above built: it
+  # installs OLD_RELEASE, holds its kubetower.exe with a running `kubetower
+  # mcp`, and runs each setup exactly as a 0.6.x console's update does. The old
+  # one must fail as #465 did (exit code 2) and the new one replace the file;
+  # then the folder's short name is accepted and a folder beside another
+  # product's uninstall.exe refused. Any `FAIL` line fails the job.
+  windows-update:
+    name: the windows update, on windows
+    needs: [detect, setup]
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.detect.outputs.full == 'yes' }}
+    # Off the pool, on a GitHub-hosted Windows runner: no runner of the pool
+    # is Windows, and this job runs installers that write the user's registry.
+    # A hosted runner is discarded after the job, and the job holds no secret
+    # and no write scope (TestTheWindowsUpdateJobHoldsNothingAndFailsLoud;
+    # the runner itself is TestEveryJobRunsOnThePool's offPool). Full tier
+    # only: Windows minutes count double on the plan.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      # The last release without the fix: its setup is the repro. Pinned, as a
+      # later release carries the fix and would not fail.
+      OLD_RELEASE: "0.6.1"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kubetower-setup-0.0.0-ci.${{ github.run_number }}
+          path: ${{ runner.temp }}/new
+      # The old setup from its release, trusted only as far as the release
+      # key: checksums.txt.sig is checked against internal/releasesig's public
+      # key, as release.yml checks it after signing, and the setup against
+      # checksums.txt. In Git Bash, which carries openssl and sha256sum.
+      - name: The old release's setup, checked against its signature
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d="$(cygpath -u "$RUNNER_TEMP")/old"
+          name="kubetower-$OLD_RELEASE-setup.exe"
+          gh release download "$OLD_RELEASE" -R "$GITHUB_REPOSITORY" -D "$d" \
+            -p "$name" -p checksums.txt -p checksums.txt.sig
+          openssl version
+          openssl pkeyutl -verify -rawin -pubin -inkey internal/releasesig/release-key.pem \
+            -in "$d/checksums.txt" -sigfile "$d/checksums.txt.sig"
+          cd "$d"
+          [ "$(grep -cF "  ./$name" checksums.txt)" = 1 ] || { echo "::error::checksums.txt names $name other than once"; exit 1; }
+          grep -F "  ./$name" checksums.txt | sha256sum --check --strict
+      # -RequireShortName: a runner image without 8.3 names fails the job
+      # rather than skipping that case. Each check is also written into the
+      # run summary.
+      - name: Replay the update
+        run: |
+          & packaging/windows/test-update.ps1 `
+            -OldSetup (Join-Path $env:RUNNER_TEMP "old/kubetower-$env:OLD_RELEASE-setup.exe") `
+            -NewSetup (Join-Path $env:RUNNER_TEMP 'new/kubetower-setup.exe') `
+            -NewVersion "0.0.0-ci.${{ github.run_number }}" `
+            -RequireShortName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # ---------------------------------------------------------------------------
   # The Linux .deb and .rpm, made and installed exactly as a tag makes them.

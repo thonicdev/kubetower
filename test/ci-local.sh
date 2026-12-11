@@ -299,6 +299,7 @@ run "the bundle carries the extras' pages" extras_chunks
 # runner-only: ci/dmg - the full tier: the macOS disk images, libdmg-hfsplus on the pool
 # runner-only: ci/appimage - the full tier: the AppImage
 # runner-only: ci/setup - the full tier: NSIS and the Windows setup wizard
+# runner-only: ci/windows-update - the full tier: the Windows update replayed on a hosted Windows runner
 # runner-only: ci/packages - the full tier: the .deb and .rpm
 # runner-only: ci/image - the docker build and its smoke, on the pool's docker
 #
