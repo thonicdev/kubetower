@@ -7,6 +7,7 @@ import {
   setKindsMemory,
   subscribeToKindsMemory,
   withFavourite,
+  withFavouriteMoved,
   withShowUnused,
 } from './kindsMemory';
 
@@ -79,5 +80,36 @@ describe('changing the choice', () => {
     const choice = { showUnused: true, favourites: { prod: ['pods', 'jobs'], staging: ['pods'] } };
     expect(withFavourite(choice, 'prod', 'pods', false).favourites).toEqual({ prod: ['jobs'], staging: ['pods'] });
     expect(withFavourite(choice, 'staging', 'pods', false).favourites).toEqual({ prod: ['pods', 'jobs'] });
+  });
+});
+
+describe('moving a favorite (#471)', () => {
+  const choice = { showUnused: true, favourites: { prod: ['pods', 'extra:events', 'jobs', 'secrets'], dev: ['pods', 'jobs'] } };
+
+  it('puts it before or after another, kinds and extras alike, and leaves the other clusters', () => {
+    expect(withFavouriteMoved(choice, 'prod', 'jobs', 'pods', 'before').favourites).toEqual({
+      prod: ['jobs', 'pods', 'extra:events', 'secrets'],
+      dev: ['pods', 'jobs'],
+    });
+    expect(withFavouriteMoved(choice, 'prod', 'pods', 'secrets', 'after').favourites.prod).toEqual([
+      'extra:events',
+      'jobs',
+      'secrets',
+      'pods',
+    ]);
+    expect(withFavouriteMoved(choice, 'prod', 'extra:events', 'jobs', 'after').favourites.prod).toEqual([
+      'pods',
+      'jobs',
+      'extra:events',
+      'secrets',
+    ]);
+  });
+
+  it('answers the same choice where nothing would move', () => {
+    expect(withFavouriteMoved(choice, 'prod', 'jobs', 'extra:events', 'after')).toBe(choice);
+    expect(withFavouriteMoved(choice, 'prod', 'jobs', 'jobs', 'before')).toBe(choice);
+    expect(withFavouriteMoved(choice, 'prod', 'nodes', 'jobs', 'before')).toBe(choice);
+    expect(withFavouriteMoved(choice, 'prod', 'jobs', 'nodes', 'before')).toBe(choice);
+    expect(withFavouriteMoved(choice, 'staging', 'jobs', 'pods', 'before')).toBe(choice);
   });
 });

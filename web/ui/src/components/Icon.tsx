@@ -122,7 +122,10 @@ export type IconName =
   // filled and a chevron that folds it, folded with an empty pane and one that
   // opens it.
   | 'panel-open'
-  | 'panel-closed';
+  | 'panel-closed'
+  // A favorite's handle in the kinds column (#471): six dots, what every list
+  // draws where a row is dragged.
+  | 'grip';
 
 /**
  * The sheet itself. Mounted **once**, by the Shell, above everything that draws
@@ -572,6 +575,16 @@ export function IconSprite(): ReactNode {
         <polygon points="12,3 14.8,8.8 21,9.6 16.5,14 17.6,20.2 12,17.3 6.4,20.2 7.5,14 3,9.6 9.2,8.8"/>
       </symbol>
 
+      {/* a favorite's grip: two columns of three dots. */}
+      <symbol id="i-grip" viewBox="0 0 24 24">
+        <circle cx="9" cy="6" r="1.5" fill="currentColor"/>
+        <circle cx="15" cy="6" r="1.5" fill="currentColor"/>
+        <circle cx="9" cy="12" r="1.5" fill="currentColor"/>
+        <circle cx="15" cy="12" r="1.5" fill="currentColor"/>
+        <circle cx="9" cy="18" r="1.5" fill="currentColor"/>
+        <circle cx="15" cy="18" r="1.5" fill="currentColor"/>
+      </symbol>
+
       <symbol id="i-starred" viewBox="0 0 24 24">
         <polygon points="12,3 14.8,8.8 21,9.6 16.5,14 17.6,20.2 12,17.3 6.4,20.2 7.5,14 3,9.6 9.2,8.8" fill="currentColor"/>
       </symbol>
@@ -792,6 +805,7 @@ const DEFINED: ReadonlySet<string> = new Set([
   'debug',
   'panel-open',
   'panel-closed',
+  'grip',
 ])
 
 export function Icon({ name, className = '' }: { name: IconName; className?: string }): ReactNode {

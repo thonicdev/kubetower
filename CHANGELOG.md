@@ -13,6 +13,15 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Added
+
+- **The menu's favorites can be put in order.** A favorite is dragged by its
+  grip in the Favorites section, with the mouse or a finger, and a line shows
+  where it will land; Alt+↑ and Alt+↓ move the focused one. Kinds and extras
+  move in one list, the Overview's favorite extras follow it, and the order is
+  kept per cluster where the favorites already were: the desktop's state file,
+  or each person's store under the server profile (#471).
+
 ## 0.7.1 — MCP reads that are recorded, or refused
 
 ### Changed

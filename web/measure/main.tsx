@@ -1289,6 +1289,48 @@ function menuKindsAnswers(favourites: readonly string[] = []): Readonly<Record<s
   };
 }
 
+/** The favorites the `menu-favourites` scene starts from: a kind, two extras,
+ *  a kind. */
+const FAVOURITES_AT_FIRST = ['pods', 'extra:events', 'extra:storage', 'services'];
+
+/** The console with two extras on and the kinds choices kept by the server. */
+function favouritesAnswers(): Readonly<Record<string, unknown>> {
+  const path = `/api/c/${OVERVIEW_CLUSTER}/nav`;
+  const nav = OVERVIEW_ANSWERS[path] as { state: string; data: { groups: readonly unknown[] } };
+  const extra = {
+    key: 'extra',
+    label: 'Extra',
+    deferred: false,
+    items: [
+      { text: 'Event Intelligence', href: `/c/${OVERVIEW_CLUSTER}/x/events` },
+      { text: 'Storage Inspector', href: `/c/${OVERVIEW_CLUSTER}/x/storage` },
+    ],
+  };
+  return {
+    ...OVERVIEW_ANSWERS,
+    '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), kindPreferences: true },
+    [path]: { ...nav, data: { ...nav.data, groups: [...nav.data.groups, extra] } },
+  };
+}
+
+/**
+ * `GET` and `PUT /api/me/kinds` answered as the server does where it keeps the
+ * choices per person: what was put is what is read, across a reload. Kept in
+ * `sessionStorage` under its own key, so it is the server's copy and never the
+ * console's own `kubetower.kinds`.
+ */
+function answerKindsKept(): void {
+  const KEY = 'measure.server.kinds';
+  const real = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
+    if (url.pathname !== '/api/me/kinds') return real(input, init);
+    if ((init?.method ?? 'GET') === 'PUT') sessionStorage.setItem(KEY, String(init?.body));
+    const kept = sessionStorage.getItem(KEY) ?? JSON.stringify({ showUnused: true, favourites: { [OVERVIEW_CLUSTER]: FAVOURITES_AT_FIRST } });
+    return Promise.resolve(new Response(kept, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  };
+}
+
 /** The menu's answer with its discovery state set. */
 function withDiscovery(answers: Readonly<Record<string, unknown>>, discovery: { state: string; detail: string }): Readonly<Record<string, unknown>> {
   const path = `/api/c/${OVERVIEW_CLUSTER}/nav`;
@@ -1483,6 +1525,9 @@ const CONSOLES: Readonly<
   names: { at, answers: LONG_NAME_ANSWERS },
   // The kinds column, Custom Resources with long API-group and kind names.
   'menu-kinds': { at: `/c/${OVERVIEW_CLUSTER}`, answers: menuKindsAnswers() },
+  // Four favorites, two kinds and two extras, kept by a server that keeps them
+  // per person (`answerKindsKept`): the Favorites section put in order (#471).
+  'menu-favourites': { at: `/c/${OVERVIEW_CLUSTER}`, answers: favouritesAnswers() },
   // The same column while discovery is still running, and after it failed:
   // an icon beside Show unused kinds, never a sentence.
   'menu-discovery-pending': {
@@ -1665,6 +1710,7 @@ const CONSOLES: Readonly<
 const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
+if (scene === 'menu-favourites') answerKindsKept();
 if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);
 if (consoleScene?.logs !== undefined) answerLogs(consoleScene.logs.lines, consoleScene.logs.container);
 // The height a person dragged the dock to, kept as the console keeps it.

@@ -503,3 +503,110 @@ describe('a favourite extra (#111)', () => {
     expect(localStorage.getItem('kubetower.kinds')).toBeNull();
   });
 });
+
+describe('the favorites are put in order from the keyboard (#471)', () => {
+  const section = (): Element | null => menu().querySelector('section[data-group="favourites"]');
+  const hrefs = (): (string | null)[] => [...(section()?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+  const link = (href: string): HTMLAnchorElement => {
+    const element = section()?.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
+    if (element === null || element === undefined) throw new Error(`no favorite ${href}`);
+    return element;
+  };
+  const said = (): string => document.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? '';
+
+  it('moves a kind past an extra with Alt+Up and Alt+Down, keeps it in this browser, and keeps the focus on it', async () => {
+    // The custom resource is a favorite the column cannot draw until its
+    // heading is opened: it keeps its place at the end.
+    localStorage.setItem(
+      'kubetower.kinds',
+      JSON.stringify({
+        showUnused: true,
+        favourites: { prod: ['jobs', 'extra:an-extra', 'pods', 'certificates.cert-manager.io'], staging: ['jobs', 'pods'] },
+      }),
+    );
+    stub();
+    await arrived();
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/jobs', '/c/prod/x/an-extra', '/c/prod/pods']);
+    });
+    expect(link('/c/prod/pods').getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowUp Alt+ArrowDown');
+
+    link('/c/prod/pods').focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp', altKey: true });
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/jobs', '/c/prod/pods', '/c/prod/x/an-extra']);
+    });
+    expect(document.activeElement).toBe(link('/c/prod/pods'));
+    expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? '{}')).toEqual({
+      showUnused: true,
+      favourites: { prod: ['jobs', 'pods', 'extra:an-extra', 'certificates.cert-manager.io'], staging: ['jobs', 'pods'] },
+    });
+    await waitFor(() => {
+      expect(said()).toBe('Pods: 2 of 3');
+    });
+
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp', altKey: true });
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/pods', '/c/prod/jobs', '/c/prod/x/an-extra']);
+    });
+    expect(document.activeElement).toBe(link('/c/prod/pods'));
+
+    // At the top, Alt+Up moves nothing, and the focus does not walk either.
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowUp', altKey: true });
+    expect(hrefs()).toEqual(['/c/prod/pods', '/c/prod/jobs', '/c/prod/x/an-extra']);
+    expect(document.activeElement).toBe(link('/c/prod/pods'));
+
+    // At the bottom, Alt+Down moves nothing.
+    link('/c/prod/x/an-extra').focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown', altKey: true });
+    expect(hrefs()).toEqual(['/c/prod/pods', '/c/prod/jobs', '/c/prod/x/an-extra']);
+
+    // Alt+Up from the extra's star: the extra moves, the star keeps the focus.
+    const extraStar = section()?.querySelector<HTMLButtonElement>('button[data-favourite="extra:an-extra"]');
+    if (extraStar === null || extraStar === undefined) throw new Error('no star on the extra');
+    extraStar.focus();
+    fireEvent.keyDown(extraStar, { key: 'ArrowUp', altKey: true });
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/pods', '/c/prod/x/an-extra', '/c/prod/jobs']);
+    });
+    expect(document.activeElement).toBe(extraStar);
+    expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? '{}')).toMatchObject({
+      favourites: { prod: ['pods', 'extra:an-extra', 'jobs', 'certificates.cert-manager.io'] },
+    });
+  });
+
+  it('writes the new order to the server where the server keeps them', async () => {
+    const puts = stub({
+      '/api/capabilities': { body: { kindPreferences: true } },
+      '/api/me/kinds': { body: { showUnused: false, favourites: { prod: ['pods', 'extra:an-extra', 'cronjobs'] } } },
+    });
+    await arrived();
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/pods', '/c/prod/x/an-extra', '/c/prod/cronjobs']);
+    });
+
+    link('/c/prod/pods').focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown', altKey: true });
+    await waitFor(() => {
+      expect(puts).toEqual([{ showUnused: false, favourites: { prod: ['extra:an-extra', 'pods', 'cronjobs'] } }]);
+    });
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/x/an-extra', '/c/prod/pods', '/c/prod/cronjobs']);
+    });
+    expect(document.activeElement).toBe(link('/c/prod/pods'));
+    expect(localStorage.getItem('kubetower.kinds')).toBeNull();
+  });
+
+  it('leaves Down and Up without Alt to walking the rows', async () => {
+    localStorage.setItem('kubetower.kinds', JSON.stringify({ showUnused: true, favourites: { prod: ['jobs', 'pods'] } }));
+    stub();
+    await arrived();
+    await waitFor(() => {
+      expect(hrefs()).toEqual(['/c/prod/jobs', '/c/prod/pods']);
+    });
+    link('/c/prod/jobs').focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(link('/c/prod/pods'));
+    expect(hrefs()).toEqual(['/c/prod/jobs', '/c/prod/pods']);
+  });
+});
