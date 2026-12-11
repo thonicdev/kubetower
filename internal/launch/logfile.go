@@ -104,10 +104,12 @@ func rotate(path string) {
 // tee is not cut off.
 //
 // A strict logFile (the audit file's, openAuditFile) reports that loss
-// instead: a write that does not reach the file - after a failed reopen,
-// after Close, or longer than the cap - writes nothing and returns an error,
-// so a record of `kubetower mcp` refuses the read it is about rather than
-// letting it through unrecorded. The process log is never strict.
+// instead: a write that does not reach the file - after a failed reopen or a
+// failed rotation, after Close, or longer than the cap - writes nothing and
+// returns an error. A failed rotation never empties it (rotateLocked). So a
+// record of `kubetower mcp` refuses the read it is about rather than letting
+// it through unrecorded, and never erases the records before it. The process
+// log is never strict.
 type logFile struct {
 	mu     sync.Mutex
 	path   string
@@ -157,7 +159,7 @@ func (l *logFile) Write(p []byte) (int, error) {
 	}
 	if l.file == nil {
 		if l.strict {
-			return 0, fmt.Errorf("%s could not be reopened: %w", filepath.Base(l.path), l.lost)
+			return 0, fmt.Errorf("%s did not take the record: %w", filepath.Base(l.path), l.lost)
 		}
 		return n, nil
 	}
@@ -172,11 +174,20 @@ func (l *logFile) Write(p []byte) (int, error) {
 // rotateLocked closes the current file, sets it aside as the one previous
 // generation, and opens a fresh one. Closed before the rename because Windows
 // will not rename a file that is open.
+//
+// A failed rename restarts the process log from empty, to keep its bound. A
+// strict file is never emptied - its records are the audit - so it stays
+// closed instead: the write that asked for the rotation is refused, and so is
+// every later one until a rename succeeds.
 func (l *logFile) rotateLocked() {
 	_ = l.file.Close()
 	l.file = nil
 	mode := os.O_APPEND
-	if os.Rename(l.path, l.path+".1") != nil {
+	if err := os.Rename(l.path, l.path+".1"); err != nil {
+		if l.strict {
+			l.lost = fmt.Errorf("it could not be set aside at its cap: %w", err)
+			return
+		}
 		mode = os.O_TRUNC
 	}
 	_ = l.openLocked(mode)

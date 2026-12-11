@@ -2,10 +2,13 @@ package launch
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -338,12 +341,67 @@ func TestALostFileStopsOnlyAStrictLog(t *testing.T) {
 	if n, err := strict.Write([]byte(strings.Repeat("z", 2<<10))); err == nil || n != 0 {
 		t.Errorf("a strict write past the cap answered %d, %v, want nothing written and an error", n, err)
 	}
+	if raw, err := os.ReadFile(strict.path); err != nil || string(raw) != "kept\n" {
+		t.Errorf("a strict write past the cap left the file holding %q (%v), want it untouched", raw, err)
+	}
 	loseFile(t, strict)
-	if n, err := strict.Write([]byte("lost\n")); err == nil || n != 0 {
+	n, err := strict.Write([]byte("lost\n"))
+	if err == nil || n != 0 {
 		t.Errorf("a strict write to a lost file answered %d, %v, want nothing written and an error", n, err)
+	}
+	// The error carries why the file could not be reopened, not a bare
+	// "did not take the record".
+	var opened *fs.PathError
+	if !errors.As(err, &opened) {
+		t.Errorf("a strict write to a lost file answered %v, which does not say why the reopen failed", err)
 	}
 	_ = strict.Close()
 	if n, err := strict.Write([]byte("late\n")); err == nil || n != 0 {
 		t.Errorf("a strict write after Close answered %d, %v, want an error", n, err)
+	}
+}
+
+// TestAStrictFileIsNeverEmptiedByAFailedRotation. When the rename that sets
+// a full file aside fails, the process log starts again from empty to keep
+// its bound; an audit file must not, since its records are the audit. The
+// write is refused instead, and the file keeps what it held.
+func TestAStrictFileIsNeverEmptiedByAFailedRotation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a read-only directory does not stop a rename on Windows")
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root renames in a read-only directory")
+	}
+	dir := t.TempDir()
+	strict, err := openLogFile(filepath.Join(dir, auditFileName), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict.strict = true
+	t.Cleanup(func() { _ = strict.Close() })
+	if _, err := strict.Write([]byte("0123456789\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The directory read-only: the file can still be written, but not set
+	// aside.
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	n, err := strict.Write([]byte("abcdefghij\n"))
+	if err == nil || n != 0 {
+		t.Errorf("a strict write whose rotation failed answered %d, %v, want nothing written and an error", n, err)
+	}
+	var renamed *os.LinkError
+	if !errors.As(err, &renamed) {
+		t.Errorf("the refusal %v does not say the file could not be set aside", err)
+	}
+	if raw, err := os.ReadFile(strict.path); err != nil || string(raw) != "0123456789\n" {
+		t.Errorf("a failed rotation left the audit file holding %q (%v), want its record kept", raw, err)
+	}
+	if n, err := strict.Write([]byte("klmnopqrst\n")); err == nil || n != 0 {
+		t.Errorf("the next strict write answered %d, %v, want it refused while the file cannot be set aside", n, err)
 	}
 }
