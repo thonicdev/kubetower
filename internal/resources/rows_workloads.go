@@ -33,12 +33,55 @@ func podRow(pod *corev1.Pod, now time.Time, usage *Usage) []Cell {
 		memoryCell(usage),
 		containersCell(pod),
 		controlledBy(pod.OwnerReferences),
+		podIP(pod),
 		text(pod.Spec.NodeName),
 		// Ungraded: BestEffort is evicted first, but it is also a deliberate
 		// choice for many DaemonSets.
 		text(string(pod.Status.QOSClass)),
 		age(pod.CreationTimestamp, now),
 	}
+}
+
+// podIP is the pod's addresses, both families on a dual-stack cluster, in the
+// order the kubelet wrote them (`status.podIPs`, the first being `status.podIP`).
+//
+// A hostNetwork pod's address is its node's, and it carries the `host` badge so
+// that address is not read as the pod's own: several pods share it.
+//
+// No address yet is the em dash, with why on the hover. The phase and the node
+// tell the three cases apart; nothing else on the row says which it is.
+func podIP(pod *corev1.Pod) Cell {
+	ips := make([]string, 0, len(pod.Status.PodIPs)+1)
+	for _, ip := range pod.Status.PodIPs {
+		if ip.IP != "" {
+			ips = append(ips, ip.IP)
+		}
+	}
+	if len(ips) == 0 && pod.Status.PodIP != "" {
+		// An API server older than podIPs, or a fake one, writes only podIP.
+		ips = append(ips, pod.Status.PodIP)
+	}
+
+	if len(ips) == 0 {
+		cell := text("")
+		switch {
+		case pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed:
+			cell.Hint = "Finished: its IP was released"
+		case pod.Spec.NodeName == "":
+			cell.Hint = "Not scheduled yet"
+		default:
+			cell.Hint = "No IP assigned yet"
+		}
+		return cell
+	}
+
+	all := strings.Join(ips, ", ")
+	cell := copyable(text(all), all)
+	if pod.Spec.HostNetwork {
+		cell.Badge = "host"
+		cell.Hint = "hostNetwork: the node's IP"
+	}
+	return cell
 }
 
 // The shapes a container can be in. They differ in shape, not only color, so

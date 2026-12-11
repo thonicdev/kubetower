@@ -95,10 +95,28 @@ const PILL_PER_CHARACTER = 1;
  * text, so a column of `Warning` sized for the word clipped every one of them.
  * The namespace arm is never a pill (`ResourceCell` says why), so it adds none.
  */
-function padFor(column: Column, graded: boolean): { pad?: number; perCharacter?: number } {
+function padFor(column: Column, graded: boolean, badge = 0): { pad?: number; perCharacter?: number } {
   const pill = graded && column.role !== 'namespace';
-  const pad = (pill ? PILL_CHROME : 0) + (column.copyable ? COPY_CONTROL + GAP : 0);
+  const pad =
+    (pill ? PILL_CHROME : 0) + (column.copyable ? COPY_CONTROL + GAP : 0) + (badge > 0 ? badge + GAP : 0);
   return { ...(pad === 0 ? {} : { pad }), ...(pill ? { perCharacter: PILL_PER_CHARACTER } : {}) };
+}
+
+/**
+ * The widest `Cell.badge` in a column, drawn beside the value like the copy
+ * control (`ResourceCell`): `BADGE`'s `px-1.5` and border, 14px, and a `text-2xs`
+ * mono character, 7px. Zero where no cell of the column has one.
+ */
+const BADGE_CHROME = 14;
+const BADGE_CH = 7;
+
+function badgeSpan(rows: readonly Row[], key: string): number {
+  let widest = 0;
+  for (const row of rows) {
+    const badge = row.cells[key]?.badge;
+    if (badge !== undefined && badge.length > widest) widest = badge.length;
+  }
+  return widest === 0 ? 0 : BADGE_CHROME + widest * BADGE_CH;
 }
 
 /**
@@ -243,7 +261,7 @@ export function Grid({
       // here from the heading text is what must not be done.
       ...(column.prose ? { wrap: 'prose' as const } : {}),
       ...(reserve === 0 ? {} : { reserve }),
-      ...padFor(column, gradedColumn),
+      ...padFor(column, gradedColumn, badgeSpan(page.rows, column.key)),
       ...(usage !== undefined && emptyColumn(page, column) ? { headTitle: usage } : {}),
       cell: (row: Row) => {
         /*

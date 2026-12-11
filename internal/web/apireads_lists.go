@@ -405,6 +405,8 @@ func cellOf(cell resources.Cell) api.Cell {
 		Hint: cell.Hint,
 		// What the copy control takes: shown is not obtainable (`+2 more`).
 		Copy: cell.Copy,
+		// Beside the text, not in it: the box searches the text.
+		Badge: cell.Badge,
 	}
 	if cell.Value != 0 {
 		out.Sort = cell.Value

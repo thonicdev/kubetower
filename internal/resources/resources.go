@@ -95,6 +95,10 @@ type Cell struct {
 	// `JoinCapped(hosts, 3)`, and the hosts it left out are the ones somebody
 	// needs to copy.
 	Copy string
+	// Badge is a short word drawn beside the reading and kept out of Text, for a
+	// value that reads as something it is not: a hostNetwork pod's IP is its
+	// node's, and "host" says so. Not searched, not sorted, not copied.
+	Badge string
 }
 
 // Address is one clickable piece of a cell's reading. The scheme is decided

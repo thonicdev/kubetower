@@ -570,6 +570,8 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 			{Key: "f:present:.spec.containers[*].readinessProbe", Label: "Readiness", Visible: true, Order: 5,
 				Width: nil, Sortable: boolPtr(false), Role: RoleOther, Original: "readinessProbe",
 				Field: &ColumnField{Render: "present", Path: ".spec.containers[*].readinessProbe"}},
+			{Key: "ip-6", Label: "IP", Visible: true, Order: 6, Width: nil,
+				Role: RoleOther, Copyable: true},
 		},
 		Rows: []Row{{
 			ID: "default/api-1", Name: "api-1", Namespace: "default",
@@ -589,6 +591,9 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 					Gauge: &Gauge{Percent: 72, Tone: "warn"}},
 				"f:present:.spec.containers[*].readinessProbe": {Text: "1/2", Tone: "warn",
 					Hint: "app: ✓\nenvoy: —"},
+				// A hostNetwork pod: its node's address, marked so.
+				"ip-6": {Text: "192.168.1.27", Copy: "192.168.1.27", Badge: "host",
+					Hint: "hostNetwork: the node's IP"},
 			},
 		}, {
 			ID: "default/api-2", Name: "api-2", Namespace: "default",

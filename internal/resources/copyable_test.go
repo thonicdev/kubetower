@@ -274,6 +274,7 @@ func TestTheColumnsHoldingAnAddressDeclareThatTheyAreCopyable(t *testing.T) {
 		"ingresses": {"Hosts", "Address"},
 		"services":  {"Cluster IP", "External"},
 		"nodes":     {"Internal IP"},
+		"pods":      {"IP"},
 	} {
 		for _, title := range titles {
 			t.Run(kind+"/"+title, func(t *testing.T) {

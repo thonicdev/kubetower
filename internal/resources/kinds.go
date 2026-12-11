@@ -32,10 +32,12 @@ var descriptors = []Descriptor{
 		Columns: []Column{
 			// Containers, Controlled by and QoS sit where Lens puts them.
 			// Controlled by is not filterable: one value per owner is too many.
+			// IP sits before Node, as in `kubectl get pods -o wide`: a pod's
+			// address is read beside the machine that holds it.
 			col("Name"), col("Namespace"), numCol("Ready"), filterCol("Status"),
 			numCol("Restarts"), numCol("CPU"), numCol("Memory"),
-			numCol("Containers"), sideCol("Controlled by"), filterCol("Node"), filterCol("QoS"),
-			numCol("Age"),
+			numCol("Containers"), sideCol("Controlled by"), addrCol("IP"), filterCol("Node"),
+			filterCol("QoS"), numCol("Age"),
 		},
 		refresh: liveRefresh,
 		list:    rendersLive(fetchPods, podRow),
