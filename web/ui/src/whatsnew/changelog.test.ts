@@ -88,6 +88,19 @@ describe('the changelog', () => {
     ]);
   });
 
+  it('reads an escaped backtick as text, so the marker after it stays a marker (#210)', () => {
+    const [one] = parseChangelog(
+      // Read unescaped, each backtick would open a code span closed by the
+      // `code` after the marker, and the marker would be lost.
+      '## 1.0.0\n\n### Added\n\n- **Quotes \\` in names** <!-- extra: views --> Then `code`.\n\n' +
+        '### Fixed\n\n- **Reads \\` once** <!-- highlight --> Then `code`.\n',
+    );
+    expect(one?.highlights).toEqual([
+      { title: 'Quotes ` in names', kind: 'added', extra: 'views' },
+      { title: 'Reads ` once', kind: 'fixed' },
+    ]);
+  });
+
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
     const plain = ['One', 'Two', 'Three', 'Four', 'Five'].map((word) => `- **${word}.**`).join('\n');
     const [one] = parseChangelog(`## 1.0.0\n\n### Added\n\n${plain}\n- **Storage Inspector** <!-- extra: storage -->\n`);

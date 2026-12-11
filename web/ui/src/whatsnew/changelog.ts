@@ -36,6 +36,8 @@ export const MAX_HIGHLIGHTS = 5;
 const HEADING = /^## +([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\s|$)/;
 const MARK = '<!-- highlight -->';
 const EXTRA = /^<!--\s*extra:\s*([^\s>]+?)\s*-->$/;
+/** The characters CommonMark lets a backslash escape: ASCII punctuation. */
+const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
 
 /** The releases of a changelog, newest first as it lists them. */
 export function parseChangelog(text: string): Release[] {
@@ -100,13 +102,21 @@ export function parseChangelog(text: string): Release[] {
 /**
  * An entry's markers, its HTML comments outside code spans, and its text
  * without them. A code span is skipped whole, as CommonMark reads one: from a
- * run of backticks to the next run of the same length.
+ * run of backticks to the next run of the same length. A backslash before an
+ * ASCII punctuation character, outside code, escapes it (#210).
  */
 function markersOf(entry: string): { text: string; markers: string[] } {
   const markers: string[] = [];
   let text = '';
   let at = 0;
   while (at < entry.length) {
+    // A backslash-escaped punctuation character is text: an escaped backtick
+    // opens no code span, so a marker after it stays a marker (#210).
+    if (entry[at] === '\\' && ESCAPABLE.test(entry[at + 1] ?? '')) {
+      text += entry.slice(at, at + 2);
+      at += 2;
+      continue;
+    }
     if (entry[at] === '`') {
       const run = /^`+/.exec(entry.slice(at))?.[0] ?? '`';
       const closing = new RegExp(`(?<!\`)\`{${String(run.length)}}(?!\`)`, 'g');
@@ -155,7 +165,7 @@ function titleOf(entry: string): string {
 function plain(text: string): string {
   return text
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[`*_]/g, '')
+    .replace(/\\([!-/:-@[-`{-~])|[`*_]/g, (_, escaped?: string) => escaped ?? '')
     .replace(/\s+/g, ' ');
 }
 
