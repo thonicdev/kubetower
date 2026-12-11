@@ -78,7 +78,7 @@ export function AuditTab(): ReactNode {
 function BrokenBadge({ reason }: { reason: string }): ReactNode {
   return (
     <span data-audit-broken="" role="alert">
-      <Pill tone="bad" title={`${reason}\nEvery read of kubetower mcp is refused until KubeTower restarts`}>
+      <Pill tone="bad" title={[reason, 'Every read of kubetower mcp is refused until KubeTower restarts'].filter((line) => line !== '').join('\n')}>
         <span className="flex items-center gap-1">
           <Icon name="warning" />
           MCP audit broken · reads refused

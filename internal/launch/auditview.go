@@ -1,9 +1,11 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,6 +50,11 @@ func (t auditTrail) AuditTrail(_ context.Context) api.AuditTrail {
 	}
 	records, err := readGenerations(filepath.Join(t.dir(), auditFileName))
 	if err != nil {
+		// Broken first: that every read of `kubetower mcp` is refused is the
+		// answer the person came for; why the file is unreadable follows it.
+		if broken := t.mcp.Broken(); broken != nil {
+			return api.AuditTrail{State: api.AuditBroken, Reason: broken.Error() + "; " + err.Error()}
+		}
 		return api.AuditTrail{State: api.AuditUnreadable, Reason: err.Error()}
 	}
 	acts := audit.Join(records)
@@ -78,6 +85,12 @@ const readTries = 3
 // becomes of its name, so what is read after that check is one consistent
 // pair. Still moving after readTries, it is an error rather than a partial
 // answer.
+//
+// **Each file is read whole and closed before any record is decoded**: while
+// one is open, a rotation that lands cannot replace audit.log.1 on Windows,
+// whatever the file shares, and the strict file then refuses every read of
+// `kubetower mcp` until a restart. Read, not decoded, it is held for the time
+// of one read of at most readCap bytes.
 func readGenerations(path string) ([]audit.Record, error) {
 	names := []string{path + ".1", path}
 	for range readTries {
@@ -89,22 +102,55 @@ func readGenerations(path string) ([]audit.Record, error) {
 			closeAll(files)
 			continue
 		}
+		raws, err := readAll(names, files)
+		closeAll(files)
+		if err != nil {
+			return nil, err
+		}
 		var records []audit.Record
-		for i, file := range files {
-			if file == nil {
-				continue
-			}
-			read, err := audit.Read(file)
+		for i, raw := range raws {
+			read, err := decodeRecords(bytes.NewReader(raw))
 			if err != nil {
-				closeAll(files)
 				return nil, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
 			}
 			records = append(records, read...)
 		}
-		closeAll(files)
 		return records, nil
 	}
 	return nil, fmt.Errorf("%s was being set aside on every read", filepath.Base(path))
+}
+
+// decodeRecords decodes one generation's records; a variable so that a test can
+// see what is still open while it runs.
+var decodeRecords = audit.Read
+
+// readCap is the most one generation is read of. The strict file is set aside
+// before it passes logSizeCap; twice that leaves room for a file written
+// before the cap held, and bounds what an outsized one costs.
+const readCap = 2 * logSizeCap
+
+// readAll is the bytes of each file opened, nil where none was.
+func readAll(names []string, files []*os.File) ([][]byte, error) {
+	raws := make([][]byte, len(files))
+	for i, file := range files {
+		if file == nil {
+			continue
+		}
+		raw, err := io.ReadAll(io.LimitReader(file, readCap+1))
+		if err != nil {
+			// The cause without the path, as openAll says it.
+			var at *fs.PathError
+			if errors.As(err, &at) {
+				err = at.Err
+			}
+			return nil, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
+		}
+		if int64(len(raw)) > readCap {
+			return nil, fmt.Errorf("%s is larger than %d bytes", filepath.Base(names[i]), int64(readCap))
+		}
+		raws[i] = raw
+	}
+	return raws, nil
 }
 
 // openAll opens each name in turn; a file that is not there is nil, a

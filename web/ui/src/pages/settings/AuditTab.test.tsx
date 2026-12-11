@@ -215,6 +215,18 @@ describe('the audit tab', () => {
     expect(document.querySelector('[data-audit="empty"]')).toBeNull();
     expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toContain('the file is closed');
   });
+
+  it('starts the broken badge tooltip with its first line when no reason came', async () => {
+    serve({ status: 200, body: { state: 'broken', acts: [], truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-audit-broken] [data-pill]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toBe(
+      'Every read of kubetower mcp is refused until KubeTower restarts',
+    );
+  });
 });
 
 describe('the audit filters', () => {

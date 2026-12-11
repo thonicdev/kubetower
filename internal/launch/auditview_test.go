@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -231,5 +232,71 @@ func TestTheAuditViewSaysTheMCPLogIsBroken(t *testing.T) {
 	}
 	if code := read("list_resources"); code != http.StatusServiceUnavailable {
 		t.Errorf("a read with the file back was answered %d, want 503 until a restart", code)
+	}
+
+	// The file unreadable as well: still broken, the cause first, then why the
+	// file could not be read.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	both := view.AuditTrail(context.Background())
+	if both.State != api.AuditBroken || !strings.HasPrefix(both.Reason, trail.Reason+"; ") || len(both.Reason) == len(trail.Reason)+2 {
+		t.Errorf("broken and unreadable, the trail is %s (%q), want broken, %q then the read's error", both.State, both.Reason, trail.Reason)
+	}
+}
+
+// No generation is open while its records are decoded: an open audit.log.1
+// stops a rotation from replacing it on Windows, and decoding 2 x 8 MiB takes
+// longer than the rotation tries for.
+func TestTheGenerationsAreClosedBeforeTheyAreDecoded(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd to see what is open")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, auditFileName)
+	for _, name := range []string{path + ".1", path} {
+		file, err := os.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := audit.New(file).Once(audit.Record{Act: audit.MCP, Cluster: "prod", Decision: "allowed"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var open []string
+	decodeRecords = func(r io.Reader) ([]audit.Record, error) {
+		fds, _ := os.ReadDir("/proc/self/fd")
+		for _, fd := range fds {
+			if to, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && strings.HasPrefix(to, path) {
+				open = append(open, to)
+			}
+		}
+		return audit.Read(r)
+	}
+	t.Cleanup(func() { decodeRecords = audit.Read })
+
+	records, err := readGenerations(path)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("read %d records, %v; want 2", len(records), err)
+	}
+	if len(open) != 0 {
+		t.Errorf("%q still open while records were decoded", open)
+	}
+}
+
+// A generation past readCap is an error, not an unbounded read.
+func TestAGenerationPastItsCapIsNotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), auditFileName)
+	if err := os.WriteFile(path, make([]byte, readCap+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readGenerations(path); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("a generation of %d bytes answered %v, want it refused as larger than its cap", readCap+1, err)
 	}
 }

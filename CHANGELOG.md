@@ -32,9 +32,9 @@ dialog draws it first, as a New extra line.
 - **Settings › Audit says when the `kubetower mcp` log is broken.** It
   answered as if the records were kept while every read of `kubetower mcp`
   was refused. It now marks the list with a badge whose tooltip names the
-  cause. On Windows, a rotation of `audit.log` no longer fails while
-  Settings › Audit is reading it, and a rename held for a moment is tried
-  again (#486).
+  cause. Settings › Audit no longer holds `audit.log` open while it decodes
+  the records, which on Windows could stop the file from rotating, and a
+  rotation tries a refused rename again for a moment (#486).
 
 ## 0.7.0 — An audit view, and Windows updates that land
 
