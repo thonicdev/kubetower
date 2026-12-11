@@ -104,7 +104,7 @@ go 1.26.0
 // current compiler instead of trusting the laptop to be up to date. The `go`
 // directive stays lower: nothing here needs a newer language feature, and
 // raising the minimum would refuse a contributor on an older Go for no gain.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
@@ -124,7 +124,7 @@ require (
 	github.com/valkey-io/valkey-go v1.0.80
 	go.uber.org/goleak v1.3.0
 	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
