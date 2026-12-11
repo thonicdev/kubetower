@@ -13,7 +13,8 @@
 #   2. runs the new setup the same way: exit code 0, the new version in place,
 #      the holder still running on the old file set aside;
 #   3. runs it again with /D= the folder's short (8.3) name, where Windows
-#      gives one: the same install, accepted;
+#      gives one: the same install, accepted (with -RequireShortName, a
+#      volume that gives none is a failure, not a skip);
 #   4. runs it with /D= a folder holding kubetower.exe beside another
 #      product's uninstall.exe (the portable zip unpacked there): refused,
 #      exit code 2, that uninstall.exe and the registry untouched.
@@ -24,19 +25,26 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File test-update.ps1 `
 #     -OldSetup kubetower-0.6.1-setup.exe -NewSetup kubetower-setup.exe -NewVersion 0.0.0-ci.123
+#
+# Where GITHUB_STEP_SUMMARY is set (a CI step), each check is also written
+# there.
 
 param(
   [Parameter(Mandatory = $true)][string]$OldSetup,
   [Parameter(Mandatory = $true)][string]$NewSetup,
   [Parameter(Mandatory = $true)][string]$NewVersion,
-  [switch]$SkipRepro
+  [switch]$SkipRepro,
+  [switch]$RequireShortName
 )
 
 $ErrorActionPreference = 'Stop'
 $failed = 0
 function Check($ok, $what) {
-  if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:failed++ }
+  if ($ok) { $line = "ok   $what" } else { $line = "FAIL $what"; $script:failed++ }
+  Write-Host $line
+  if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ("    " + $line) }
 }
+if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### The Windows update, replayed`n" }
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTower'
 if (Test-Path $key) {
@@ -105,6 +113,8 @@ try {
   if ($short -and $short -ne $dir) {
     $code = Run-Setup $NewSetup $short
     Check ($code -eq 0) "the new setup with /D=$short (short name): exit code $code"
+  } elseif ($RequireShortName) {
+    Check $false "a short (8.3) name for $dir, which -RequireShortName asks for: this volume gives none"
   } else {
     Write-Host "skip no short name on this volume, the folder's spelling case is not tested"
   }

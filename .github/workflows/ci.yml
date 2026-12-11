@@ -728,8 +728,9 @@ jobs:
     # Off the pool, on a GitHub-hosted Windows runner: no runner of the pool
     # is Windows, and this job runs installers that write the user's registry.
     # A hosted runner is discarded after the job, and the job holds no secret
-    # and no write scope (TestEveryJobRunsOnThePool, offPool). Full tier only:
-    # Windows minutes count double on the plan.
+    # and no write scope (TestTheWindowsUpdateJobHoldsNothingAndFailsLoud;
+    # the runner itself is TestEveryJobRunsOnThePool's offPool). Full tier
+    # only: Windows minutes count double on the plan.
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -745,29 +746,36 @@ jobs:
         with:
           name: kubetower-setup-0.0.0-ci.${{ github.run_number }}
           path: ${{ runner.temp }}/new
-      # The old setup from its release, checked against the release's
-      # checksums.txt: a file that does not match is not the release.
-      - name: The old release's setup
+      # The old setup from its release, trusted only as far as the release
+      # key: checksums.txt.sig is checked against internal/releasesig's public
+      # key, as release.yml checks it after signing, and the setup against
+      # checksums.txt. In Git Bash, which carries openssl and sha256sum.
+      - name: The old release's setup, checked against its signature
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $d = Join-Path $env:RUNNER_TEMP 'old'
-          $name = "kubetower-$env:OLD_RELEASE-setup.exe"
-          gh release download $env:OLD_RELEASE -R $env:GITHUB_REPOSITORY -D $d -p $name -p checksums.txt
-          if ($LASTEXITCODE -ne 0) { throw "gh release download exited $LASTEXITCODE" }
-          $want = (Select-String -LiteralPath (Join-Path $d 'checksums.txt') -Pattern ("  (\./)?" + [regex]::Escape($name) + '$')).Line
-          if (-not $want) { throw "checksums.txt names no $name" }
-          $want = ($want -split '\s+')[0].ToLower()
-          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d $name)).Hash.ToLower()
-          if ($got -ne $want) { throw "$name is $got, checksums.txt says $want" }
-          Write-Host "$name $got"
+          set -euo pipefail
+          d="$(cygpath -u "$RUNNER_TEMP")/old"
+          name="kubetower-$OLD_RELEASE-setup.exe"
+          gh release download "$OLD_RELEASE" -R "$GITHUB_REPOSITORY" -D "$d" \
+            -p "$name" -p checksums.txt -p checksums.txt.sig
+          openssl version
+          openssl pkeyutl -verify -rawin -pubin -inkey internal/releasesig/release-key.pem \
+            -in "$d/checksums.txt" -sigfile "$d/checksums.txt.sig"
+          cd "$d"
+          [ "$(grep -cF "  ./$name" checksums.txt)" = 1 ] || { echo "::error::checksums.txt names $name other than once"; exit 1; }
+          grep -F "  ./$name" checksums.txt | sha256sum --check --strict
+      # -RequireShortName: a runner image without 8.3 names fails the job
+      # rather than skipping that case. Each check is also written into the
+      # run summary.
       - name: Replay the update
         run: |
           & packaging/windows/test-update.ps1 `
             -OldSetup (Join-Path $env:RUNNER_TEMP "old/kubetower-$env:OLD_RELEASE-setup.exe") `
             -NewSetup (Join-Path $env:RUNNER_TEMP 'new/kubetower-setup.exe') `
-            -NewVersion "0.0.0-ci.${{ github.run_number }}"
+            -NewVersion "0.0.0-ci.${{ github.run_number }}" `
+            -RequireShortName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # ---------------------------------------------------------------------------

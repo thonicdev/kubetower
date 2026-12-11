@@ -2737,3 +2737,187 @@ func toolsCheckNameProblems(raw []byte) []string {
 	}
 	return out
 }
+
+// TestTheWindowsUpdateJobHoldsNothingAndFailsLoud. ci.yml's windows-update
+// job runs off the pool, on a GitHub-hosted Windows runner (offPool, #477),
+// and installs software there. What makes that acceptable, and what makes its
+// green mean something, is read here rather than trusted to a comment:
+//
+//   - it holds nothing: no permissions of its own (so the workflow's
+//     `contents: read`), and no secret anywhere in the job;
+//   - a failure fails it: no continue-on-error on the job or a step, and no
+//     step that an `if:` could skip;
+//   - the old release is trusted only as far as the release key: the signature
+//     of checksums.txt is verified with internal/releasesig's public key, and
+//     the setup against checksums.txt;
+//   - the replay asks for every case, the short-name one included, and passes
+//     the script's exit code on.
+func TestTheWindowsUpdateJobHoldsNothingAndFailsLoud(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("ci.yml is not in this tree, so the windows-update job is UNCHECKED here: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Permissions any                       `json:"permissions"`
+		Jobs        map[string]map[string]any `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range windowsUpdateProblems(doc.Permissions, doc.Jobs["windows-update"]) {
+		t.Error(problem)
+	}
+}
+
+// windowsUpdateProblems is what is wrong with the windows-update job, given
+// the workflow's permissions; TestTheWindowsUpdateRuleRefusesEachBreak holds it
+// to the ways the job could go wrong.
+func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
+	if job == nil {
+		return []string{"ci.yml has no windows-update job"}
+	}
+	var problems []string
+	if perms, ok := workflowPerms.(map[string]any); !ok || len(perms) != 1 || perms["contents"] != "read" {
+		problems = append(problems, fmt.Sprintf("ci.yml's permissions are %v, not {contents: read}: "+
+			"the windows-update job, off the pool, inherits them", workflowPerms))
+	}
+	if p, ok := job["permissions"]; ok {
+		problems = append(problems, fmt.Sprintf("the windows-update job sets permissions %v: it needs none "+
+			"beyond the workflow's contents: read", p))
+	}
+	whole, err := json.Marshal(job)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	if strings.Contains(string(whole), "secrets.") {
+		problems = append(problems, "the windows-update job reads a secret: it runs off the pool, and holds none")
+	}
+	if _, ok := job["continue-on-error"]; ok {
+		problems = append(problems, "the windows-update job has continue-on-error: a failed replay would read as green")
+	}
+	if _, ok := job["timeout-minutes"]; !ok {
+		problems = append(problems, "the windows-update job has no timeout-minutes")
+	}
+	steps, _ := job["steps"].([]any)
+	replay, verify := false, false
+	for i, s := range steps {
+		step, _ := s.(map[string]any)
+		where := fmt.Sprintf("the windows-update job's step %d (%v)", i+1, step["name"])
+		if _, ok := step["continue-on-error"]; ok {
+			problems = append(problems, where+" has continue-on-error: a failure there would read as green")
+		}
+		if _, ok := step["if"]; ok {
+			problems = append(problems, where+" has an if: every step runs, or the job proves less than it says")
+		}
+		run, _ := step["run"].(string)
+		if strings.Contains(run, "openssl pkeyutl -verify -rawin -pubin -inkey internal/releasesig/release-key.pem") &&
+			strings.Contains(run, `-sigfile "$d/checksums.txt.sig"`) &&
+			strings.Contains(run, "sha256sum --check --strict") &&
+			strings.Contains(run, "set -euo pipefail") && step["shell"] == "bash" {
+			verify = true
+		}
+		if strings.Contains(run, "packaging/windows/test-update.ps1") {
+			replay = strings.Contains(run, "-RequireShortName") &&
+				strings.Contains(run, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") &&
+				!strings.Contains(run, "-SkipRepro")
+			if !replay {
+				problems = append(problems, where+" runs test-update.ps1 without -RequireShortName, with -SkipRepro, "+
+					"or without passing its exit code on")
+			}
+		}
+	}
+	if !verify {
+		problems = append(problems, "no step of the windows-update job verifies checksums.txt.sig with "+
+			"internal/releasesig/release-key.pem and the old setup against checksums.txt, in bash with set -euo pipefail")
+	}
+	if !replay && !strings.Contains(fmt.Sprint(problems), "runs test-update.ps1") {
+		problems = append(problems, "no step of the windows-update job runs packaging/windows/test-update.ps1")
+	}
+	return problems
+}
+
+// TestTheWindowsUpdateRuleRefusesEachBreak: the job as ci.yml has it passes,
+// and each way of weakening it is refused.
+func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
+	jobs := workflowJobs(t, "ci.yml")
+	base := jobs["windows-update"]
+	if base == nil {
+		t.Fatal("ci.yml has no windows-update job")
+	}
+	read := map[string]any{"contents": "read"}
+	if problems := windowsUpdateProblems(read, base); len(problems) > 0 {
+		t.Fatalf("the job as ci.yml has it is refused: %v", problems)
+	}
+	clone := func() map[string]any {
+		raw, _ := json.Marshal(base)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return out
+	}
+	step := func(job map[string]any, sub string) map[string]any {
+		for _, s := range job["steps"].([]any) {
+			m := s.(map[string]any)
+			if run, _ := m["run"].(string); strings.Contains(run, sub) {
+				return m
+			}
+		}
+		t.Fatalf("no step runs %q", sub)
+		return nil
+	}
+	for name, breakIt := range map[string]func(map[string]any) any{
+		"workflow contents: write": func(j map[string]any) any { return map[string]any{"contents": "write"} },
+		"job permissions":          func(j map[string]any) any { j["permissions"] = map[string]any{"contents": "write"}; return read },
+		"a secret in the job env": func(j map[string]any) any {
+			j["env"].(map[string]any)["TOKEN"] = "${{ secrets.SOMETHING }}"
+			return read
+		},
+		"job continue-on-error": func(j map[string]any) any { j["continue-on-error"] = true; return read },
+		"no timeout":            func(j map[string]any) any { delete(j, "timeout-minutes"); return read },
+		"replay continue-on-error": func(j map[string]any) any {
+			step(j, "test-update.ps1")["continue-on-error"] = true
+			return read
+		},
+		"replay skipped by an if": func(j map[string]any) any {
+			step(j, "test-update.ps1")["if"] = "false"
+			return read
+		},
+		"replay without -RequireShortName": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "")
+			return read
+		},
+		"replay with -SkipRepro": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = s["run"].(string) + " -SkipRepro"
+			return read
+		},
+		"replay dropping its exit code": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", "")
+			return read
+		},
+		"no signature check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "openssl pkeyutl -verify", "echo")
+			return read
+		},
+		"no checksum check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "sha256sum --check --strict", "cat")
+			return read
+		},
+		"verify step continue-on-error": func(j map[string]any) any {
+			step(j, "openssl pkeyutl")["continue-on-error"] = true
+			return read
+		},
+	} {
+		j := clone()
+		perms := breakIt(j)
+		if problems := windowsUpdateProblems(perms, j); len(problems) == 0 {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+}
