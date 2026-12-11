@@ -745,7 +745,7 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Node 24 and pnpm through corepack, not pnpm/action-setup: the
+      # Node 26 and pnpm through corepack, not pnpm/action-setup: the
       # runner's own npm can be broken on a self-hosted runner (.github/actions/setup-web).
       - uses: ./.github/actions/setup-web
       # --frozen-lockfile so a lockfile that disagrees with package.json fails

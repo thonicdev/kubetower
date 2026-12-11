@@ -184,10 +184,14 @@ describe('the flame graph', () => {
     expect(container.textContent).toContain('1,500 samples');
     expect(container.textContent).toContain('with children');
     const render_ = container.querySelector('[data-flame-frame="render"]') as HTMLButtonElement;
-    expect(render_.style.width).toBe(`${String((1100 / 1500) * 100)}%`);
+    // jsdom serializes a percentage to a few decimals: compare the number.
+    expect(render_.style.width.endsWith('%')).toBe(true);
+    expect(Number.parseFloat(render_.style.width)).toBeCloseTo((1100 / 1500) * 100, 3);
     expect(render_.title).toContain('views.py:42');
     fireEvent.click(container.querySelector('[data-flame-frame="handle"]') as HTMLButtonElement);
-    expect((container.querySelector('[data-flame-frame="render"]') as HTMLButtonElement).style.width).toBe(`${String((1100 / 1200) * 100)}%`);
+    const zoomed = (container.querySelector('[data-flame-frame="render"]') as HTMLButtonElement).style.width;
+    expect(zoomed.endsWith('%')).toBe(true);
+    expect(Number.parseFloat(zoomed)).toBeCloseTo((1100 / 1200) * 100, 3);
     expect(container.querySelector('[data-flame-frame="sleep"]')).toBeNull();
     fireEvent.click(container.querySelector('[data-flame-reset]') as HTMLButtonElement);
     expect(container.querySelector('[data-flame-frame="sleep"]')).not.toBeNull();

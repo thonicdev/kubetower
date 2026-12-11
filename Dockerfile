@@ -45,10 +45,11 @@ ARG ALPINE_VERSION=3.25
 #
 # `--platform=$BUILDPLATFORM` because this stage produces a directory of static
 # files: cross-building it under QEMU costs minutes to produce identical bytes.
-FROM --platform=$BUILDPLATFORM node:24-alpine AS console
+FROM --platform=$BUILDPLATFORM node:26-alpine AS console
 
 WORKDIR /web
-RUN corepack enable
+# Node 25 stopped shipping corepack: installed at a pinned version.
+RUN npm install --global --no-fund --no-audit corepack@0.37.0 && corepack enable
 # The manifest and the lockfile alone first, so a change to a component does not
 # re-resolve the dependency graph.
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./

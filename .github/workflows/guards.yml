@@ -109,7 +109,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install --no-save @commitlint/cli @commitlint/config-conventional
       - name: Lint the commit range
         env:
@@ -145,7 +145,7 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install --no-save @commitlint/cli @commitlint/config-conventional
       # A squash merge takes the PR title as the commit subject, so a repository
       # that lints only commits has an unenforced convention that looks
