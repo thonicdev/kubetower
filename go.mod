@@ -104,7 +104,7 @@ go 1.26.0
 // current compiler instead of trusting the laptop to be up to date. The `go`
 // directive stays lower: nothing here needs a newer language feature, and
 // raising the minimum would refuse a contributor on an older Go for no gain.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
