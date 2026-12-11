@@ -85,15 +85,27 @@ func TestTheDesktopRecordsToItsAuditFileAndNeverRefuses(t *testing.T) {
 // past the queue are dropped and counted, and once the log takes lines again
 // the count is said and the records that waited follow, in order.
 func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
-	stalled := &stalledLog{release: make(chan struct{})}
+	stalled := &stalledLog{release: make(chan struct{}), held: make(chan struct{})}
 	sink := newDesktopSink(stalled, 4)
 	t.Cleanup(sink.Close)
 	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(sink)})
 	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
 
+	// The first act's two records: the log takes the first, and the writer
+	// holds the second, blocked on the log. Only then come the others, so the
+	// floor below does not depend on when the writer goroutine first runs.
+	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("a desktop act was refused: %v", err)
+	}
+	select {
+	case <-stalled.held:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the desktop's writer never reached the stalled log")
+	}
+
 	done := make(chan error, 1)
 	go func() {
-		for range 20 {
+		for range 19 {
 			if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 				done <- err
 				return
@@ -115,8 +127,9 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 
 	close(stalled.release)
 	stalled.out.waitFor(t, "records were dropped while the file did not take them")
-	// Every record is either in the log or counted as dropped, and the queue's
-	// four, at least, waited rather than being dropped.
+	// Every record is either in the log or counted as dropped, and the two the
+	// writer had taken and the queue's four, at least, waited rather than being
+	// dropped.
 	var dropped, records int
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -134,8 +147,8 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if dropped+records != 40 || records < 1+4 || dropped == 0 {
-		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 5 or more kept:\n%s",
+	if dropped+records != 40 || records < 2+4 || dropped == 0 {
+		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 6 or more kept:\n%s",
 			records, dropped, stalled.out.String())
 	}
 }
@@ -240,14 +253,19 @@ func (l *lockedLog) waitFor(t *testing.T, want ...string) {
 // is closed.
 type stalledLog struct {
 	release chan struct{}
+	held    chan struct{} // closed when a write first waits; nil to not say
 	out     lockedLog
 	first   sync.Once
+	waiting sync.Once
 }
 
 func (s *stalledLog) Write(p []byte) (int, error) {
 	waited := true
 	s.first.Do(func() { waited = false })
 	if waited {
+		if s.held != nil {
+			s.waiting.Do(func() { close(s.held) })
+		}
 		<-s.release
 	}
 	return s.out.Write(p)
