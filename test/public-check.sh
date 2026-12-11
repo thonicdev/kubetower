@@ -106,7 +106,8 @@ rule_alts=(
   "\\b$r (-|–|—) "                            # Rn - attribution
   "\\b(as|under|per|see|by|violates|breaks|breaking|according to|cf\\.) $r\\b"
   "\\b[Rr]ules? $r\\b"                        # rule Rn, per rule Rn
-  "\\b$r (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies)\\b"
+  "\\b$r (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies|holds|held|stands|covers)\\b"
+  "\\b$r (is|was|stays) (met|satisfied|respected|followed|kept|clean|broken)\\b"
   "\\b$r \\(([Aa]ttribution|[Cc]ommits|[Ss]essions|[Ii]ssues|[Ww]ork items|[Dd]one|[Bb]ranches)\\)"
 )
 rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
@@ -440,8 +441,11 @@ self_test() {
     rule_plants+=("$p ${R}6")
   done
   for p in forbids requires says asks states allows permits prohibits mandates demands wants binds \
-           governs applies; do
+           governs applies holds held stands covers; do
     rule_plants+=("${R}1 $p it")
+  done
+  for p in "is met" "was satisfied" "stays respected" "is followed" "is kept" "is clean" "was broken"; do
+    rule_plants+=("${R}4 $p.")
   done
   for p in attribution commits sessions issues "work items" "done" branches; do
     rule_plants+=("${R}1 ($p)" "${R}1 (${p^})")
