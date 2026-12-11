@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -101,14 +102,25 @@ func rotate(path string) {
 // restarts the file from empty, and a failed reopen drops the file's copy until
 // the next write, while still reporting success so the stderr behind it in the
 // tee is not cut off.
+//
+// A strict logFile (the audit file's, openAuditFile) reports that loss
+// instead: a write that does not reach the file - after a failed reopen,
+// after Close, or longer than the cap - writes nothing and returns an error,
+// so a record of `kubetower mcp` refuses the read it is about rather than
+// letting it through unrecorded. The process log is never strict.
 type logFile struct {
 	mu     sync.Mutex
 	path   string
 	cap    int64
 	file   *os.File // nil while a reopen has failed
+	lost   error    // why file is nil, for a strict write
 	size   int64
 	closed bool
+	strict bool
 }
+
+// errLogFileClosed is a strict write after Close.
+var errLogFileClosed = errors.New("the file is closed")
 
 func openLogFile(path string, capBytes int64) (*logFile, error) {
 	l := &logFile{path: path, cap: capBytes}
@@ -126,9 +138,15 @@ func (l *logFile) Write(p []byte) (int, error) {
 	defer l.mu.Unlock()
 	n := len(p)
 	if l.closed {
+		if l.strict {
+			return 0, fmt.Errorf("%s: %w", filepath.Base(l.path), errLogFileClosed)
+		}
 		return n, nil
 	}
 	if int64(len(p)) > l.cap {
+		if l.strict {
+			return 0, fmt.Errorf("%s: a write of %d bytes is past the file's cap of %d", filepath.Base(l.path), len(p), l.cap)
+		}
 		p = p[:l.cap]
 	}
 	if l.file == nil {
@@ -138,6 +156,9 @@ func (l *logFile) Write(p []byte) (int, error) {
 		l.rotateLocked()
 	}
 	if l.file == nil {
+		if l.strict {
+			return 0, fmt.Errorf("%s could not be reopened: %w", filepath.Base(l.path), l.lost)
+		}
 		return n, nil
 	}
 	written, err := l.file.Write(p)
@@ -164,9 +185,10 @@ func (l *logFile) rotateLocked() {
 func (l *logFile) openLocked(mode int) error {
 	file, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|mode, statefile.FilePerm)
 	if err != nil {
+		l.lost = err
 		return err
 	}
-	l.file, l.size = file, 0
+	l.file, l.size, l.lost = file, 0, nil
 	if info, err := file.Stat(); err == nil {
 		l.size = info.Size()
 	}

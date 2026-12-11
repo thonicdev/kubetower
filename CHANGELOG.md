@@ -13,6 +13,14 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **A `kubetower mcp` read whose record is lost is refused.** When
+  `audit.log` could not be reopened after it rotated, a read of
+  `kubetower mcp` went through with no record. It is now refused, as
+  `docs/MCP.md` says, and the console's log says why; the console's own log
+  keeps going to the terminal when its file is lost (#470).
+
 ## 0.7.0 — An audit view, and Windows updates that land
 
 ### Added

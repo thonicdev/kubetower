@@ -1,6 +1,8 @@
 package launch
 
 import (
+	"bytes"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -281,5 +283,67 @@ func TestALineLongerThanTheCapIsClipped(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || info.Size() > 64 {
 		t.Errorf("a long line took the log past its cap: %v, %v", info, err)
+	}
+}
+
+// loseFile puts l in the state a rotation leaves it in when its reopen fails:
+// no file held, and a path that cannot be opened again (a directory stands
+// there), so the next write's reopen fails too.
+func loseFile(t *testing.T, l *logFile) {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.file != nil {
+		_ = l.file.Close()
+		l.file = nil
+	}
+	if err := os.Remove(l.path); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(l.path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestALostFileStopsOnlyAStrictLog. The process log, whose file is lost,
+// still reports success, so the stderr behind it in the tee keeps every
+// line. A strict log - the audit file's - reports the loss, so its record
+// is known not to have been kept.
+func TestALostFileStopsOnlyAStrictLog(t *testing.T) {
+	dir := t.TempDir()
+
+	plain, err := openLogFile(filepath.Join(dir, logFileName), 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = plain.Close() })
+	loseFile(t, plain)
+	var stderr bytes.Buffer
+	if _, err := io.MultiWriter(plain, &stderr).Write([]byte("a line\n")); err != nil {
+		t.Fatalf("the process log failed once its file was lost: %v", err)
+	}
+	if stderr.String() != "a line\n" {
+		t.Errorf("stderr got %q behind a lost process log file, want the line", stderr.String())
+	}
+
+	strict, err := openLogFile(filepath.Join(dir, auditFileName), 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict.strict = true
+	t.Cleanup(func() { _ = strict.Close() })
+	if n, err := strict.Write([]byte("kept\n")); err != nil || n != 5 {
+		t.Fatalf("a strict write to a working file answered %d, %v", n, err)
+	}
+	if n, err := strict.Write([]byte(strings.Repeat("z", 2<<10))); err == nil || n != 0 {
+		t.Errorf("a strict write past the cap answered %d, %v, want nothing written and an error", n, err)
+	}
+	loseFile(t, strict)
+	if n, err := strict.Write([]byte("lost\n")); err == nil || n != 0 {
+		t.Errorf("a strict write to a lost file answered %d, %v, want nothing written and an error", n, err)
+	}
+	_ = strict.Close()
+	if n, err := strict.Write([]byte("late\n")); err == nil || n != 0 {
+		t.Errorf("a strict write after Close answered %d, %v, want an error", n, err)
 	}
 }
