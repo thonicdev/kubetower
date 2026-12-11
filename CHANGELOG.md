@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The Runtime Inspector's tool containers run BusyBox 1.38.0.** The
+  console pins the kubetower-tools image built with it
+  (`ghcr.io/thonicdev/kubetower-tools@sha256:98614c52…`), which ships its
+  corresponding source and notices (#481).
+
 ### Fixed
 
 - **A `kubetower mcp` read whose record is lost is refused.** When
