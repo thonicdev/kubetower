@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.7.1 — MCP reads that are recorded, or refused
+
 ### Changed
 
 - **The Runtime Inspector's tool containers run BusyBox 1.38.0.** The
@@ -28,14 +30,14 @@ dialog draws it first, as a New extra line.
   set the file aside emptied it. Now the read is refused, as `docs/MCP.md`
   says, the file keeps its records, and the console's log says why. Once that
   happens, every read of `kubetower mcp` is refused until KubeTower restarts
-  (#470).
+  (#470). <!-- highlight -->
 - **Settings › Audit says when the `kubetower mcp` log is broken.** It
   answered as if the records were kept while every read of `kubetower mcp`
   was refused. It now shows a badge whose tooltip names the cause, over the
   records or over the line saying they could not be read. Settings › Audit
   no longer holds `audit.log` open while it decodes the records, which on
   Windows could stop the file from rotating, and a rotation tries a refused
-  rename again for a moment (#486).
+  rename again for a moment (#486). <!-- highlight -->
 
 ## 0.7.0 — An audit view, and Windows updates that land
 
