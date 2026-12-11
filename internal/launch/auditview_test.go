@@ -2,6 +2,8 @@ package launch
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -168,5 +170,184 @@ func TestAnOutcomeWithoutItsAttemptSaysSo(t *testing.T) {
 		if got := auditAct(tc.entry).Recorded; got != tc.want {
 			t.Errorf("%s (joined %v) is recorded %q, want %q", tc.entry.Phase, tc.entry.Joined, got, tc.want)
 		}
+	}
+}
+
+// Once a record of `kubetower mcp` could not be written, the audit view says
+// the log is broken, with what broke it, and still lists what the file holds:
+// not kept, while every read of `kubetower mcp` is refused until a restart.
+func TestTheAuditViewSaysTheMCPLogIsBroken(t *testing.T) {
+	dir := startedIn(t)
+	path := filepath.Join(dir, auditFileName)
+	records := mcpAuditLog(false)
+	mcp := mcpgate.New(func() bool { return true }, records, nil)
+	served := mcp.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	read := func(tool string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/c/prod/r/pods?namespace=web", nil)
+		req.Header.Set(mcpgate.ToolHeader, tool)
+		req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+		got := httptest.NewRecorder()
+		served.ServeHTTP(got, req)
+		return got.Code
+	}
+	view := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }, mcp: records}
+
+	if code := read("list_resources"); code != http.StatusOK {
+		t.Fatalf("the first read was answered %d", code)
+	}
+	if trail := view.AuditTrail(context.Background()); trail.State != api.AuditKept || trail.Reason != "" || trail.MCPBroken != "" || len(trail.Acts) != 1 {
+		t.Fatalf("before the loss the trail is %+v, want kept with 1 act and nothing broken", trail)
+	}
+
+	// The file lost, as a failed reopen leaves it: the next read is refused,
+	// and the log the gate writes through is broken.
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditFiles.mu.Lock()
+	file := auditFiles.file
+	auditFiles.mu.Unlock()
+	loseFile(t, file)
+	if code := read("get_logs"); code != http.StatusServiceUnavailable {
+		t.Fatalf("a read whose record was lost was answered %d, want 503", code)
+	}
+	// The file readable again: the view can list it, and must still say the
+	// log is broken.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	trail := view.AuditTrail(context.Background())
+	if trail.State != api.AuditKept || trail.MCPBroken == "" {
+		t.Fatalf("with the MCP log broken and the file readable the trail is %s, broken %q; want kept and broken", trail.State, trail.MCPBroken)
+	}
+	if !strings.Contains(trail.MCPBroken, auditFileName) {
+		t.Errorf("the broken log's cause %q does not name the audit file", trail.MCPBroken)
+	}
+	if len(trail.Acts) != 1 || trail.Acts[0].Tool != "list_resources" {
+		t.Errorf("the broken trail lists %+v, want the one read the file holds", trail.Acts)
+	}
+	if code := read("list_resources"); code != http.StatusServiceUnavailable {
+		t.Errorf("a read with the file back was answered %d, want 503 until a restart", code)
+	}
+
+	// The file unreadable as well: unreadable, with why, and still broken,
+	// with what broke it - two answers, not one in place of the other.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	both := view.AuditTrail(context.Background())
+	if both.State != api.AuditUnreadable || both.Reason == "" || both.MCPBroken != trail.MCPBroken || len(both.Acts) != 0 {
+		t.Errorf("broken and unreadable, the trail is %+v; want unreadable with the read's error, and broken with %q", both, trail.MCPBroken)
+	}
+}
+
+// No generation is open while its records are decoded: an open audit.log.1
+// stops a rotation from replacing it on Windows, and decoding 2 x 8 MiB takes
+// longer than the rotation tries for.
+func TestTheGenerationsAreClosedBeforeTheyAreDecoded(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd to see what is open")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, auditFileName)
+	for _, name := range []string{path + ".1", path} {
+		file, err := os.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := audit.New(file).Once(audit.Record{Act: audit.MCP, Cluster: "prod", Decision: "allowed"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var open []string
+	decodeRecords = func(r io.Reader) ([]audit.Record, error) {
+		fds, _ := os.ReadDir("/proc/self/fd")
+		for _, fd := range fds {
+			if to, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && strings.HasPrefix(to, path) {
+				open = append(open, to)
+			}
+		}
+		return audit.Read(r)
+	}
+	t.Cleanup(func() { decodeRecords = audit.Read })
+
+	records, _, err := readGenerations(path)
+	if err != nil || len(records) != 2 {
+		t.Fatalf("read %d records, %v; want 2", len(records), err)
+	}
+	if len(open) != 0 {
+		t.Errorf("%q still open while records were decoded", open)
+	}
+}
+
+// A generation past readCap is read from its end: the newest records, whole,
+// and the answer says older ones were left out.
+func TestAGenerationPastItsCapIsReadFromItsEnd(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, auditFileName)
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := audit.New(file)
+	written := 0
+	for info, _ := file.Stat(); info.Size() <= readCap+64<<10; info, _ = file.Stat() {
+		if err := log.Once(audit.Record{Act: audit.MCP, Cluster: fmt.Sprintf("c%07d", written), Decision: "allowed"}); err != nil {
+			t.Fatal(err)
+		}
+		written++
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	records, cut, err := readGenerations(path)
+	if err != nil || !cut {
+		t.Fatalf("a generation past its cap answered %d records, cut %v, %v; want its end, cut", len(records), cut, err)
+	}
+	if len(records) == 0 || len(records) >= written {
+		t.Fatalf("read %d records of %d written, want the newest, not all", len(records), written)
+	}
+	if last := records[len(records)-1].Cluster; last != fmt.Sprintf("c%07d", written-1) {
+		t.Errorf("the last record read is %q, want the newest written", last)
+	}
+	trail := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }}.AuditTrail(context.Background())
+	if trail.State != api.AuditKept || !trail.Truncated || len(trail.Acts) != api.AuditLimit {
+		t.Errorf("the view answered %s, truncated %v, %d acts; want kept, truncated, the newest %d", trail.State, trail.Truncated, len(trail.Acts), api.AuditLimit)
+	}
+}
+
+// One read of the audit file at a time: a second waits for the first, and
+// gives up with its request.
+func TestTheAuditFileIsReadOnceAtATime(t *testing.T) {
+	dir := t.TempDir()
+	view := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }}
+	auditReads <- struct{}{} // a read in progress
+	released := false
+	t.Cleanup(func() {
+		if !released {
+			<-auditReads
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if trail := view.AuditTrail(ctx); trail.State != api.AuditUnreadable || !strings.Contains(trail.Reason, "waited") {
+		t.Errorf("a read behind another answered %s (%q), want unreadable once its request ended", trail.State, trail.Reason)
+	}
+	<-auditReads
+	released = true
+	if trail := view.AuditTrail(context.Background()); trail.State != api.AuditKept {
+		t.Errorf("with no read in progress the view answered %s (%q), want kept", trail.State, trail.Reason)
 	}
 }

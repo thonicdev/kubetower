@@ -2829,6 +2829,8 @@ export interface components {
              */
             state: "kept" | "unreadable" | "stdout";
             reason?: string;
+            /** @description Set, beside any `state`, once a record of `kubetower mcp` could not be written: why. Every read of `kubetower mcp` is then refused until the console restarts. Absent while it writes. */
+            mcpBroken?: string;
             acts: components["schemas"]["AuditAct"][];
             truncated: boolean;
         };

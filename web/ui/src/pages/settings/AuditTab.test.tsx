@@ -185,6 +185,76 @@ describe('the audit tab', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('marks a trail whose MCP log is broken with a bad badge, the reason in its tooltip, and still lists the acts', async () => {
+    const reason = 'audit.log did not take the record: permission denied';
+    serve({ status: 200, body: { state: 'kept', mcpBroken: reason, acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(rows()).toEqual(['m2', 'm1', 'm0', 'c2', 'c1']);
+    });
+    const section = document.querySelector('[data-audit="kept"]');
+    expect(section?.className).toContain('border-bad');
+    const badge = section?.querySelector('[data-audit-broken] [data-pill]');
+    expect(badge?.getAttribute('data-tone')).toBe('bad');
+    expect(badge?.getAttribute('title')).toContain(reason);
+    expect(section?.querySelector('[data-audit-broken]')?.getAttribute('role')).toBe('alert');
+    // A badge, not a sentence.
+    expect(section?.querySelector(':scope > p')).toBeNull();
+  });
+
+  it('marks an empty trail whose MCP log is broken, and still says no act is recorded', async () => {
+    serve({ status: 200, body: { state: 'kept', mcpBroken: 'audit.log: the file is closed', acts: [], truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-audit="empty"] [data-audit-broken]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toContain('the file is closed');
+    expect(document.querySelector('[data-audit="empty"] p')?.textContent).toContain('No act recorded');
+  });
+
+  it('draws a broken log over a file that could not be read as both, never as no act', async () => {
+    serve({
+      status: 200,
+      body: { state: 'unreadable', reason: 'audit.log could not be read: is a directory', mcpBroken: 'audit.log did not take the record', acts: [], truncated: false },
+    });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-audit="unreadable"]')).not.toBeNull();
+    });
+    const section = document.querySelector('[data-audit="unreadable"]');
+    expect(section?.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toContain('did not take the record');
+    const line = section?.querySelector('p');
+    expect(line?.textContent).toContain('could not be read');
+    expect(line?.getAttribute('title')).toContain('is a directory');
+    expect(section?.textContent).not.toContain('No act recorded');
+  });
+
+  it('starts the broken badge tooltip with its first line when no reason came', async () => {
+    serve({ status: 200, body: { state: 'kept', mcpBroken: '', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-audit-broken] [data-pill]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toBe(
+      'Every read of kubetower mcp is refused until KubeTower restarts',
+    );
+  });
+
+  it('draws no badge while the MCP log writes', async () => {
+    serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+
+    await waitFor(() => {
+      expect(rows()).toHaveLength(5);
+    });
+    expect(document.querySelector('[data-audit-broken]')).toBeNull();
+    expect(document.querySelector('[data-audit="kept"]')?.className).not.toContain('border-bad');
+  });
 });
 
 describe('the audit filters', () => {

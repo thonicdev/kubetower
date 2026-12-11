@@ -234,7 +234,7 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 | `… is read-only: no tunnel is opened to its databases` from `run_sql` | This cluster is set to read-only in KubeTower, so `run_sql` cannot reach its databases. The other tools still work. |
 | A state `forbidden` and a reason | Your kubeconfig's identity may not read that. The assistant has exactly your access. |
 | `KubeTower answered 429: at most 30 log reads a minute` | More than 30 log reads in a minute. Wait a minute. |
-| `the read was not made: its audit record could not be written` | KubeTower could not write to its audit file, `audit.log` in its state directory, so it refuses every read rather than make one unrecorded. `kubetower.log` beside it says why: a full disk, or a directory that cannot be written. Fix that, then restart KubeTower: until it restarts, every read is refused. |
+| `the read was not made: its audit record could not be written` | KubeTower could not write to its audit file, `audit.log` in its state directory, so it refuses every read rather than make one unrecorded. `kubetower.log` beside it says why: a full disk, or a directory that cannot be written. Fix that, then restart KubeTower: until it restarts, every read is refused, and **Settings › Audit** shows the badge `MCP audit broken`, its tooltip naming the cause. |
 | The server is not listed, or not connected | Run the configured path with `--version` in a terminal. If that fails, the path is wrong. Fix it and restart the assistant. |
 
 ## What it can and cannot do

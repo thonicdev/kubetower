@@ -5123,6 +5123,13 @@ components:
             file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose
             records leave the pod on standard output and are not read back.
         reason: { type: string, maxLength: 4096 }
+        mcpBroken:
+          type: string
+          maxLength: 4096
+          description: >-
+            Set, beside any `state`, once a record of `kubetower mcp` could not
+            be written: why. Every read of `kubetower mcp` is then refused until
+            the console restarts. Absent while it writes.
         acts:
           type: array
           maxItems: 2000

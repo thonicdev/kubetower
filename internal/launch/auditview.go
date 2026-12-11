@@ -1,9 +1,11 @@
 package launch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +22,11 @@ import (
 //     that file and the one previous generation it keeps. A file that could
 //     not be opened at start is answered unreadable: the records went nowhere,
 //     which is not the same answer as none.
+//     Once a record of `kubetower mcp` could not be written, the log those
+//     records go through is broken until the console restarts, and every
+//     read of `kubetower mcp` is refused: the answer says so (mcpBroken, what
+//     broke it) beside whatever it says of the file, which is still listed
+//     when it can be read and still unreadable when it cannot.
 //   - **The server profile** writes them to stdout, which leaves the pod as it
 //     is written and which this process cannot read back. Its answer says so
 //     and lists nothing: an empty list there would read as "nothing was done".
@@ -30,21 +37,43 @@ type auditTrail struct {
 	// opened is nil while the audit file is open, and why not otherwise
 	// (auditFileState).
 	opened func() error
+	// mcp is the log the records of `kubetower mcp` go through, the one its
+	// gate refuses a read on (mcpAuditLog); nil where there is none.
+	mcp *audit.Log
 }
 
-func (t auditTrail) AuditTrail(_ context.Context) api.AuditTrail {
+func (t auditTrail) AuditTrail(ctx context.Context) api.AuditTrail {
 	if t.inCluster {
 		return api.AuditTrail{State: api.AuditStdout}
 	}
+	trail := t.read(ctx)
+	if err := t.mcp.Broken(); err != nil {
+		trail.MCPBroken = err.Error()
+	}
+	return trail
+}
+
+// auditReads lets one read of the audit file run at a time: each holds up to
+// twice readCap of raw bytes, and nothing else bounds how many requests ask.
+var auditReads = make(chan struct{}, 1)
+
+// read is what the audit file says, without the state of the MCP log.
+func (t auditTrail) read(ctx context.Context) api.AuditTrail {
 	if err := t.opened(); err != nil {
 		return api.AuditTrail{State: api.AuditUnreadable, Reason: err.Error()}
 	}
-	records, err := readGenerations(filepath.Join(t.dir(), auditFileName))
+	select {
+	case auditReads <- struct{}{}:
+		defer func() { <-auditReads }()
+	case <-ctx.Done():
+		return api.AuditTrail{State: api.AuditUnreadable, Reason: "the read waited for another and was stopped: " + ctx.Err().Error()}
+	}
+	records, cut, err := readGenerations(filepath.Join(t.dir(), auditFileName))
 	if err != nil {
 		return api.AuditTrail{State: api.AuditUnreadable, Reason: err.Error()}
 	}
 	acts := audit.Join(records)
-	trail := api.AuditTrail{State: api.AuditKept, Acts: make([]api.AuditAct, 0, min(len(acts), api.AuditLimit))}
+	trail := api.AuditTrail{State: api.AuditKept, Acts: make([]api.AuditAct, 0, min(len(acts), api.AuditLimit)), Truncated: cut}
 	if len(acts) > api.AuditLimit {
 		acts, trail.Truncated = acts[:api.AuditLimit], true
 	}
@@ -68,33 +97,101 @@ const readTries = 3
 // becomes of its name, so what is read after that check is one consistent
 // pair. Still moving after readTries, it is an error rather than a partial
 // answer.
-func readGenerations(path string) ([]audit.Record, error) {
+//
+// **Each file is read whole and closed before any record is decoded**: while
+// one is open, a rotation that lands cannot replace audit.log.1 on Windows,
+// whatever the file shares, and the strict file then refuses every read of
+// `kubetower mcp` until a restart. Read, not decoded, it is held for the time
+// of one read of at most readCap bytes.
+//
+// A generation past readCap is read from its end, from the first whole record
+// there: the newest records, which are the ones listed, and cut says older
+// ones were left out.
+func readGenerations(path string) (records []audit.Record, cut bool, err error) {
 	names := []string{path + ".1", path}
 	for range readTries {
 		files, err := openAll(names)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if !stillAt(names, files) {
 			closeAll(files)
 			continue
 		}
-		var records []audit.Record
-		for i, file := range files {
-			if file == nil {
-				continue
-			}
-			read, err := audit.Read(file)
+		raws, cut, err := readAll(names, files)
+		closeAll(files)
+		if err != nil {
+			return nil, false, err
+		}
+		for i, raw := range raws {
+			read, err := decodeRecords(bytes.NewReader(raw))
 			if err != nil {
-				closeAll(files)
-				return nil, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
+				return nil, false, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
 			}
 			records = append(records, read...)
 		}
-		closeAll(files)
-		return records, nil
+		return records, cut, nil
 	}
-	return nil, fmt.Errorf("%s was being set aside on every read", filepath.Base(path))
+	return nil, false, fmt.Errorf("%s was being set aside on every read", filepath.Base(path))
+}
+
+// decodeRecords decodes one generation's records; a variable so that a test can
+// see what is still open while it runs.
+var decodeRecords = audit.Read
+
+// readCap is the most one generation is read of: its cap. A file that grew
+// past it - a desktop sink whose rotation kept failing, a file written before
+// the cap held - is read from its end.
+const readCap = logSizeCap
+
+// readAll is the bytes of each file opened, nil where none was, and whether
+// one was read from its end only.
+func readAll(names []string, files []*os.File) (raws [][]byte, cut bool, err error) {
+	raws = make([][]byte, len(files))
+	for i, file := range files {
+		if file == nil {
+			continue
+		}
+		raw, end, err := readEnd(file)
+		if err != nil {
+			// The cause without the path, as openAll says it.
+			var at *fs.PathError
+			if errors.As(err, &at) {
+				err = at.Err
+			}
+			return nil, false, fmt.Errorf("%s could not be read: %w", filepath.Base(names[i]), err)
+		}
+		raws[i], cut = raw, cut || end
+	}
+	return raws, cut, nil
+}
+
+// readEnd is at most readCap bytes of file: all of it, or its last readCap
+// bytes from the first whole line there, and end true.
+func readEnd(file *os.File) (raw []byte, end bool, err error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if size := info.Size(); size > readCap {
+		if _, err := file.Seek(size-readCap, io.SeekStart); err != nil {
+			return nil, false, err
+		}
+		end = true
+	}
+	raw, err = io.ReadAll(io.LimitReader(file, readCap))
+	if err != nil {
+		return nil, false, err
+	}
+	if end {
+		// The first line is a record's tail.
+		if at := bytes.IndexByte(raw, '\n'); at >= 0 {
+			raw = raw[at+1:]
+		} else {
+			raw = nil
+		}
+	}
+	return raw, end, nil
 }
 
 // openAll opens each name in turn; a file that is not there is nil, a
@@ -102,7 +199,7 @@ func readGenerations(path string) ([]audit.Record, error) {
 func openAll(names []string) ([]*os.File, error) {
 	files := make([]*os.File, len(names))
 	for i, name := range names {
-		file, err := os.Open(name)
+		file, err := openShared(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

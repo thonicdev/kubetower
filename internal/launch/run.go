@@ -237,7 +237,11 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	if err != nil {
 		return err
 	}
-	opts := consoleOptions(bundle, inCluster, p, w)
+	// The log the records of `kubetower mcp` go through: one, so that the
+	// gate that refuses a read on a lost record and the audit view that says
+	// the log is broken read the same state.
+	mcpAudit := mcpAuditLog(inCluster)
+	opts := consoleOptions(bundle, inCluster, p, w, mcpAudit)
 	opts.LogFollowMax = followMax
 
 	// The entry gate. See openFrontDoor.
@@ -267,7 +271,7 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	ready := wireEntryGate(ctx, front, shared, &opts, listen, bound, inCluster, p, w)
 
 	// The routes, inside the session guard. See mountRoutes.
-	ui, outer, err := mountRoutes(opts, front, w.shells, ready, inCluster)
+	ui, outer, err := mountRoutes(opts, front, w.shells, ready, inCluster, mcpAudit)
 	if err != nil {
 		return err
 	}
@@ -1286,7 +1290,7 @@ func startRecorder(store *archive.Archive, clusters *cluster.Manager, archiveCtx
 
 // consoleOptions assembles what internal/web is handed, from the profile and
 // the workers. The entry gate fills in the rest (wireEntryGate).
-func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Options {
+func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAudit *audit.Log) web.Options {
 	clusters, gate, readOnly, measure := p.clusters, p.gate, p.readOnly, p.measure
 	stateWrittenBy, stateIsNewer, statePersistent := p.stateWrittenBy, p.stateIsNewer, p.statePersistent
 	updates, kubefiles := p.updates, p.kubefiles
@@ -1370,7 +1374,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers) web.Op
 		// The audit view's records, read back from the log beside the state
 		// on the desktop; under the server profile they went to stdout. See
 		// auditview.go.
-		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir, opened: auditFileState},
+		Audit:      auditTrail{inCluster: inCluster, dir: statefile.Dir, opened: auditFileState, mcp: mcpAudit},
 		Hotbars:    p.bars,
 		Columns:    p.cols,
 		Nameplates: p.plates,
@@ -1499,7 +1503,7 @@ func wireEntryGate(ctx context.Context, front *auth.Auth, shared sharedstate.Sto
 // mountRoutes builds the console and its routers: every route, inside the
 // session guard, on outer.
 func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, ready readiness,
-	inCluster bool) (*web.Server, *http.ServeMux, error) {
+	inCluster bool, mcpAudit *audit.Log) (*web.Server, *http.ServeMux, error) {
 	ui, err := web.New(opts)
 	if err != nil {
 		return nil, nil, err
@@ -1605,7 +1609,7 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 	// **And inside both, the gate that holds a session of `kubetower mcp` to
 	// reads** (internal/mcp/mcpgate), in front of every route, so nothing
 	// registered later escapes it.
-	gate := mcpgate.New(mcpOn(opts.MCP), mcpAuditLog(inCluster), logf)
+	gate := mcpgate.New(mcpOn(opts.MCP), mcpAudit, logf)
 	mountOuter(outer, front.Middleware(front.Standing(gate.Wrap(mux))), ui.NoticesHandler(), inCluster)
 	return ui, outer, nil
 }

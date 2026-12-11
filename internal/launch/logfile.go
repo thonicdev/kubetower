@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
@@ -171,9 +172,25 @@ func (l *logFile) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// setAside renames a full file to its previous generation's name. A variable
+// so that a test can make it fail as a Windows rename does while another
+// process holds the file without sharing its deletion.
+var setAside = os.Rename
+
+// setAsideTries and setAsideWait bound how long a rotation keeps trying a
+// rename that fails: a reader that holds the file (Settings › Audit reading
+// the generations back, an antivirus or an indexer) lets go of it within a
+// few tens of milliseconds, and a strict file that gives up is refused until
+// the console restarts.
+const (
+	setAsideTries = 5
+	setAsideWait  = 20 * time.Millisecond
+)
+
 // rotateLocked closes the current file, sets it aside as the one previous
 // generation, and opens a fresh one. Closed before the rename because Windows
-// will not rename a file that is open.
+// will not rename a file that is open. A rename that fails is tried again,
+// setAsideTries times in all.
 //
 // A failed rename restarts the process log from empty, to keep its bound. A
 // strict file is never emptied - its records are the audit - so it stays
@@ -183,7 +200,12 @@ func (l *logFile) rotateLocked() {
 	_ = l.file.Close()
 	l.file = nil
 	mode := os.O_APPEND
-	if err := os.Rename(l.path, l.path+".1"); err != nil {
+	err := setAside(l.path, l.path+".1")
+	for try := 1; err != nil && try < setAsideTries; try++ {
+		time.Sleep(setAsideWait)
+		err = setAside(l.path, l.path+".1")
+	}
+	if err != nil {
 		if l.strict {
 			l.lost = fmt.Errorf("it could not be set aside at its cap: %w", err)
 			return
