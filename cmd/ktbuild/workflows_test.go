@@ -335,10 +335,11 @@ func TestTheHeavyJobsAreFullTierOnly(t *testing.T) {
 	for job, want := range map[string]string{
 		// `!cancelled()` because they also need `web`, whose lint failing is no
 		// reason to skip them (TestEveryBinaryThatShipsEmbedsTheConsole).
-		"platforms": "${{ !cancelled() && needs.go.result == 'success' && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
-		"setup":     "${{ !cancelled() && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
-		"dmg":       "needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes'",
-		"image":     "needs.detect.outputs.image == 'yes'",
+		"platforms":      "${{ !cancelled() && needs.go.result == 'success' && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
+		"setup":          "${{ !cancelled() && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
+		"dmg":            "needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes'",
+		"windows-update": "${{ !cancelled() && needs.setup.result == 'success' && needs.detect.outputs.full == 'yes' }}",
+		"image":          "needs.detect.outputs.image == 'yes'",
 	} {
 		j, ok := jobs[job]
 		if !ok {
@@ -651,11 +652,16 @@ const (
 // release.yml and the three it calls. ci.yml's full tier calls the same three,
 // which is why they take RUNS_ON_RELEASE for every caller: their steps need gh
 // and hfsprogs, which not every runner carries.
-// offPool is the one job allowed off the pool, and the one runner it must
-// use: release.yml's sign job writes the release's private key to disk, and a
-// self-hosted VM keeps its disk (#46). It may not read RUNS_ON_RELEASE, so a
-// variable can never send the key to the pool.
-var offPool = map[[2]string]string{{"release.yml", "sign"}: "ubuntu-latest"}
+// offPool are the jobs allowed off the pool, and the one runner each must
+// use. release.yml's sign job writes the release's private key to disk, and a
+// self-hosted VM keeps its disk (#46): it may not read RUNS_ON_RELEASE, so a
+// variable can never send the key to the pool. ci.yml's windows-update job
+// runs installers on Windows, which no runner of the pool is (#477); it holds
+// no secret, and runs on the full tier only (TestTheHeavyJobsAreFullTierOnly).
+var offPool = map[[2]string]string{
+	{"release.yml", "sign"}:      "ubuntu-latest",
+	{"ci.yml", "windows-update"}: "windows-latest",
+}
 
 var releaseFiles = map[string]bool{
 	"release.yml": true, "dmg.yml": true, "appimage.yml": true, "linux-packages.yml": true,
@@ -760,8 +766,8 @@ func runsOnProblems(name string, raw []byte, local map[string]bool) ([]string, i
 		got, hasRunsOn := job["runs-on"]
 		if hosted, ok := offPool[[2]string{name, id}]; ok {
 			if got != hosted {
-				problems = append(problems, fmt.Sprintf("%s runs on %v: it holds the release's private key, "+
-					"so it runs on %s and nowhere else - write `runs-on: %s`", where, got, hosted, hosted))
+				problems = append(problems, fmt.Sprintf("%s runs on %v: it is one of the jobs off the pool "+
+					"(offPool), and runs on %s and nowhere else - write `runs-on: %s`", where, got, hosted, hosted))
 			}
 			continue
 		}
@@ -863,12 +869,19 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"dmg with the ordinary expression", "dmg.yml", job(runsOn), true},
 		{"release's image on ubuntu-latest", "release.yml", job("ubuntu-latest"), true},
 		{"release's draft on a self-hosted label list", "release.yml", job("[self-hosted, linux, release]"), true},
-		// The one job off the pool: release.yml's sign, on ubuntu-latest only.
+		// The jobs off the pool: release.yml's sign, on ubuntu-latest only.
 		{"release's sign on ubuntu-latest", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", false},
 		{"release's sign on the release's expression", "release.yml", "jobs:\n  sign:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
 		{"release's sign on a self-hosted label list", "release.yml", "jobs:\n  sign:\n    runs-on: [self-hosted, linux]\n", true},
 		{"release's sign on another hosted image", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-24.04\n", true},
 		{"a job named sign in another file on ubuntu-latest", "ci.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", true},
+		// And ci.yml's windows-update, on windows-latest only (#477).
+		{"ci's windows-update on windows-latest", "ci.yml", "jobs:\n  windows-update:\n    runs-on: windows-latest\n", false},
+		{"ci's windows-update on the pool's expression", "ci.yml", "jobs:\n  windows-update:\n    runs-on: \"" + runsOn + "\"\n", true},
+		{"ci's windows-update on a self-hosted label list", "ci.yml", "jobs:\n  windows-update:\n    runs-on: [self-hosted, windows]\n", true},
+		{"ci's windows-update on another hosted image", "ci.yml", "jobs:\n  windows-update:\n    runs-on: windows-2022\n", true},
+		{"a job named windows-update in another file on windows-latest", "smoke.yml", "jobs:\n  windows-update:\n    runs-on: windows-latest\n", true},
+		{"another ci job on windows-latest", "ci.yml", "jobs:\n  go:\n    runs-on: windows-latest\n", true},
 		{"the release's expression in ci.yml", "ci.yml", job(releaseRunsOn), true},
 		{"the release's expression in smoke.yml", "smoke.yml", job(releaseRunsOn), true},
 	} {
