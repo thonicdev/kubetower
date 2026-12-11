@@ -93,8 +93,16 @@ export const AUDIT_UNREADABLE = { state: 'unreadable', reason: 'audit.log could 
 export const AUDIT_STDOUT = { state: 'stdout', acts: [], truncated: false };
 /** The acts the file holds, with the log of `kubetower mcp` broken by a record it could not write. */
 export const AUDIT_BROKEN = {
-  state: 'broken',
-  reason: 'audit.log did not take the record: it could not be set aside at its cap: rename audit.log audit.log.1: permission denied',
+  state: 'kept',
+  mcpBroken: 'audit.log did not take the record: it could not be set aside at its cap: rename audit.log audit.log.1: permission denied',
   acts: ACTS,
+  truncated: false,
+};
+/** The log of `kubetower mcp` broken, and the file it wrote to unreadable now. */
+export const AUDIT_BROKEN_UNREADABLE = {
+  state: 'unreadable',
+  reason: 'audit.log could not be read: is a directory',
+  mcpBroken: 'audit.log did not take the record: open audit.log: is a directory',
+  acts: [],
   truncated: false,
 };

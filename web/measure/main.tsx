@@ -95,7 +95,7 @@ import {
 import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
-import { AUDIT_BROKEN, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
+import { AUDIT_BROKEN, AUDIT_BROKEN_UNREADABLE, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
 /**
@@ -1431,6 +1431,7 @@ const CONSOLES: Readonly<
   'settings-audit-unreadable': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_UNREADABLE } },
   'settings-audit-stdout': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_STDOUT } },
   'settings-audit-broken': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_BROKEN } },
+  'settings-audit-broken-unreadable': { at: '/settings/audit', answers: { ...KUBECONFIG_ANSWERS, '/api/audit': AUDIT_BROKEN_UNREADABLE } },
   // Welcome and What's new (#80): a first visit, an upgrade across two
   // releases with highlights, and a release with nothing notable.
   ...Object.fromEntries(

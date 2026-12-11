@@ -13,10 +13,10 @@ import { useAuditTrail, type AuditAct } from './data';
  *
  * Five answers, each drawn its own way, so an empty trail never reads as one
  * that could not be read: the acts; none recorded (muted); the audit file
- * unreadable (the bad tone, the reason in the tooltip); the log of
- * `kubetower mcp` broken (the acts still listed, under a bad badge whose
- * tooltip says what broke it); and the server profile, whose records leave on
- * standard output and are not read back here.
+ * unreadable (the bad tone, the reason in the tooltip); and the server profile, whose
+ * records leave on standard output and are not read back here. Beside the
+ * first three, the log of `kubetower mcp` broken: a bad badge whose tooltip
+ * says what broke it, over whatever the file answered.
  */
 export function AuditTab(): ReactNode {
   const trail = useAuditTrail();
@@ -27,6 +27,7 @@ export function AuditTab(): ReactNode {
       </p>
     );
   }
+  const broken = trail.isError ? undefined : trail.data.mcpBroken;
   if (trail.isError || trail.data.state === 'unreadable') {
     const why = trail.isError
       ? trail.error instanceof Error
@@ -34,7 +35,8 @@ export function AuditTab(): ReactNode {
         : undefined
       : trail.data.reason;
     return (
-      <section data-audit="unreadable" role="alert" className="rounded-lg border border-bad/40 bg-panel p-3 text-sm">
+      <section data-audit="unreadable" role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/40 bg-panel p-3 text-sm">
+        {broken === undefined ? null : <BrokenBadge reason={broken} />}
         <p className="flex items-center gap-2 text-bad" title={why}>
           <Icon name="warning" />
           The audit records could not be read
@@ -55,11 +57,10 @@ export function AuditTab(): ReactNode {
       </section>
     );
   }
-  const broken = trail.data.state === 'broken' ? (trail.data.reason ?? '') : undefined;
   if (trail.data.acts.length === 0) {
     return (
       <section
-        data-audit={broken === undefined ? 'empty' : 'broken'}
+        data-audit="empty"
         className={`flex flex-wrap items-center gap-2 rounded-lg border bg-panel p-3 text-sm ${broken === undefined ? 'border-line' : 'border-bad/40'}`}
       >
         {broken === undefined ? null : <BrokenBadge reason={broken} />}
@@ -146,7 +147,7 @@ function AuditList({ acts, truncated, broken }: { acts: readonly AuditAct[]; tru
   const count = (key: AuditFilter['source']): number => sourceCount(acts, filter, key);
   return (
     <section
-      data-audit={broken === undefined ? 'kept' : 'broken'}
+      data-audit="kept"
       className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-panel p-3 text-sm ${broken === undefined ? 'border-line' : 'border-bad/40'}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">

@@ -169,7 +169,7 @@ func TestAFileSetAsideDuringAReadIsReadAgain(t *testing.T) {
 	}
 	closeAll(files)
 
-	records, err := readGenerations(path)
+	records, _, err := readGenerations(path)
 	if err != nil {
 		t.Fatal(err)
 	}

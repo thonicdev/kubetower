@@ -5117,15 +5117,19 @@ components:
       properties:
         state:
           type: string
-          enum: [kept, broken, unreadable, stdout]
+          enum: [kept, unreadable, stdout]
           description: >-
-            `kept`: read back from the console's audit file. `broken`: read back
-            as `kept`, but a record of `kubetower mcp` could not be written, so
-            every read of `kubetower mcp` is refused until the console restarts
-            (`reason` says what broke it). `unreadable`: the
+            `kept`: read back from the console's audit file. `unreadable`: the
             file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose
             records leave the pod on standard output and are not read back.
         reason: { type: string, maxLength: 4096 }
+        mcpBroken:
+          type: string
+          maxLength: 4096
+          description: >-
+            Set, beside any `state`, once a record of `kubetower mcp` could not
+            be written: why. Every read of `kubetower mcp` is then refused until
+            the console restarts. Absent while it writes.
         acts:
           type: array
           maxItems: 2000

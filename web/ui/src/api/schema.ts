@@ -2824,11 +2824,13 @@ export interface components {
         };
         AuditTrail: {
             /**
-             * @description `kept`: read back from the console's audit file. `broken`: read back as `kept`, but a record of `kubetower mcp` could not be written, so every read of `kubetower mcp` is refused until the console restarts (`reason` says what broke it). `unreadable`: the file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose records leave the pod on standard output and are not read back.
+             * @description `kept`: read back from the console's audit file. `unreadable`: the file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose records leave the pod on standard output and are not read back.
              * @enum {string}
              */
-            state: "kept" | "broken" | "unreadable" | "stdout";
+            state: "kept" | "unreadable" | "stdout";
             reason?: string;
+            /** @description Set, beside any `state`, once a record of `kubetower mcp` could not be written: why. Every read of `kubetower mcp` is then refused until the console restarts. Absent while it writes. */
+            mcpBroken?: string;
             acts: components["schemas"]["AuditAct"][];
             truncated: boolean;
         };

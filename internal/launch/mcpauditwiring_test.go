@@ -46,8 +46,38 @@ func TestTheMCPGateAndTheAuditViewShareOneLog(t *testing.T) {
 		t.Fatalf("mcpAuditLog is called %d times (%q), want once, in Run", len(calls), calls)
 	}
 
-	// Each side takes the log it is handed, by the parameter's name.
+	// Run hands the variable it made to both.
 	_, funcs := runSource(t)
+	made := ""
+	handed := map[string]string{}
+	ast.Inspect(funcs["Run"].Body, func(n ast.Node) bool {
+		if assign, ok := n.(*ast.AssignStmt); ok && len(assign.Lhs) == 1 && len(assign.Rhs) == 1 {
+			if call, ok := assign.Rhs[0].(*ast.CallExpr); ok && calledName(call) == "mcpAuditLog" {
+				if id, ok := assign.Lhs[0].(*ast.Ident); ok {
+					made = id.Name
+				}
+			}
+		}
+		if call, ok := n.(*ast.CallExpr); ok && len(call.Args) > 0 {
+			if name := calledName(call); name == "consoleOptions" || name == "mountRoutes" {
+				handed[name] = "<not a variable>"
+				if id, ok := call.Args[len(call.Args)-1].(*ast.Ident); ok {
+					handed[name] = id.Name
+				}
+			}
+		}
+		return true
+	})
+	if made == "" {
+		t.Fatal("Run does not keep mcpAuditLog's log in a variable")
+	}
+	for _, callee := range []string{"consoleOptions", "mountRoutes"} {
+		if handed[callee] != made {
+			t.Errorf("Run hands %s %q as its last argument, want %q, the log mcpAuditLog made", callee, handed[callee], made)
+		}
+	}
+
+	// Each side takes the log it is handed, by the parameter's name.
 	lastParam := func(fn *ast.FuncDecl) string {
 		params := fn.Type.Params.List
 		names := params[len(params)-1].Names
