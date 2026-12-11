@@ -58,7 +58,7 @@ const select = `rounded-md border border-line bg-panel px-2 py-1 text-xs ${focus
  * The end of a name that tells it from its siblings: a pod's ReplicaSet and pod
  * hashes (`-7f9c6d8b5-x2k9q`), else its last ten characters. None for a name
  * short enough to need no cut in the middle, nor for a dotted name whose first
- * DNS label is kept instead (`headOf`).
+ * DNS labels are kept instead (`headOf`).
  */
 export function tailOf(name: string): string {
   if (name.length <= 24 || headOf(name) !== '') return '';
@@ -70,28 +70,32 @@ export function tailOf(name: string): string {
   return name.slice(-10);
 }
 
-/** The longest first DNS label kept whole: an EKS node's `ip-192-168-255-255` and some room. */
+/** The longest start kept whole: an EKS node's `ip-192-168-255-255` and some room. */
 const HEAD_MAX = 20;
 
 /**
  * The start of a dotted name that tells it from its siblings: its first DNS
- * label, as the Overview keeps a node's (`ip-10-0-12-34` of
- * `ip-10-0-12-34.eu-west-1.compute.internal`), the domain after it being what
- * the nodes of one cluster share. None for a name short enough to need no cut,
- * for a name with no dot, or for a first label longer than HEAD_MAX, which
- * would hold its row open: that one keeps its end (`tailOf`).
+ * labels, as many whole as HEAD_MAX holds, as the Overview keeps a node's
+ * (`ip-10-0-12-34` of `ip-10-0-12-34.eu-west-1.compute.internal`), the domain
+ * after it being what the nodes of one cluster share. A short first label
+ * takes the next with it, so API services of one version stay apart
+ * (`v1beta1.custom` and `v1beta1.external`, #210). None for a name short
+ * enough to need no cut, for a name with no dot, or for a first label longer
+ * than HEAD_MAX, which would hold its row open: that one keeps its end
+ * (`tailOf`).
  */
 export function headOf(name: string): string {
   if (name.length <= 24) return '';
-  const dot = name.indexOf('.');
+  let dot = name.indexOf('.');
   if (dot <= 0 || dot > HEAD_MAX) return '';
+  for (let next = name.indexOf('.', dot + 1); next > dot + 1 && next <= HEAD_MAX; next = name.indexOf('.', next + 1)) dot = next;
   return name.slice(0, dot);
 }
 
 /**
  * A name cut where it says least: a pod's in the middle, its start giving way
  * with an ellipsis and its end staying; a dotted name's at its end, its first
- * DNS label staying. The whole name is its tooltip, and its text.
+ * DNS labels staying. The whole name is its tooltip, and its text.
  *
  * **The part kept is never cut.** The box is a grid of a `minmax(0,1fr)` part
  * that gives way and an `auto` part kept: at its smallest (a parent's

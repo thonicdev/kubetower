@@ -17,10 +17,16 @@ import { expect, test } from '@playwright/test';
  *   end, the pod hash, is what tells two pods of one ReplicaSet apart. The
  *   timeline's rows are named by workload, and keep their end the same way:
  *   a lane whose name is long enough to be cut draws an end, and the scene's
- *   bare pod, its own lane, keeps its hashes there.
+ *   bare pod, its own lane, keeps its hashes there;
+ * - **a dotted lane keeps its start instead** (#210), by the name's shape: a
+ *   name whose first DNS label is at most HEAD_MAX (20) characters draws
+ *   `data-cut-name-start`, whole, inside its name's box, the rest giving way
+ *   at its end. The scene's two API services share their first label
+ *   (`v1beta1`), and the starts they keep differ.
  *
- * Nothing here passes for want of an end: a name without one where it is cut
- * fails, so a renamed `data-cut-name-end` fails the spec.
+ * Nothing here passes for want of an end or a start: a name without the one
+ * its shape calls for, where it is cut, fails, so a renamed
+ * `data-cut-name-end` or `data-cut-name-start` fails the spec.
  */
 for (const width of [1440, 1024, 390]) {
   test(`long names keep the page in its width and every name its end, at ${String(width)}px`, async ({ page }) => {
@@ -37,9 +43,13 @@ for (const width of [1440, 1024, 390]) {
       const ends = (container: HTMLElement) => {
         const name = container.querySelector<HTMLElement>('[data-cut-name]');
         const end = name?.querySelector<HTMLElement>('[data-cut-name-end]') ?? null;
+        const start = name?.querySelector<HTMLElement>('[data-cut-name-start]') ?? null;
+        const rest = start?.nextElementSibling ?? null;
         const box = name?.getBoundingClientRect();
         const outer = container.getBoundingClientRect();
         const endBox = end?.getBoundingClientRect();
+        const startBox = start?.getBoundingClientRect();
+        const restBox = rest?.getBoundingClientRect();
         const line = name === null || name === undefined ? 0 : parseFloat(getComputedStyle(name).lineHeight);
         return {
           // One line: a name that wraps at its hyphens overlaps the next lane.
@@ -54,6 +64,13 @@ for (const width of [1440, 1024, 390]) {
           endWhole: end !== null && end.scrollWidth <= end.clientWidth + 0.5,
           endInName: endBox !== undefined && box !== undefined && endBox.left >= box.left - 0.5 && endBox.right <= box.right + 0.5,
           nameInside: box === undefined || box.right <= outer.right + 0.5,
+          // The head-kept layout: the start drawn whole inside the name's box,
+          // the rest after it and inside the box too, giving way at its end.
+          hasStart: start !== null,
+          start: start?.textContent ?? '',
+          startWhole: start !== null && start.scrollWidth <= start.clientWidth + 0.5,
+          startInName: startBox !== undefined && box !== undefined && startBox.left >= box.left - 0.5 && startBox.right <= box.right + 0.5,
+          restAfter: restBox !== undefined && startBox !== undefined && box !== undefined && restBox.left >= startBox.right - 0.5 && restBox.right <= box.right + 0.5,
         };
       };
       const rows = [...document.querySelectorAll<HTMLElement>('[data-group]')].map((row) => {
@@ -93,8 +110,19 @@ for (const width of [1440, 1024, 390]) {
       expect(lane.text).toBe(lane.title);
       expect([lane.nameInside, lane.oneLine], `${lane.title}: it is cut, or it wraps, on its lane`).toEqual([true, true]);
     }
-    for (const lane of cut) {
+    // A dotted name whose first label fits HEAD_MAX keeps its start (`headOf`); any other keeps its end.
+    const headKept = (title: string) => title.indexOf('.') > 0 && title.indexOf('.') <= 20;
+    for (const lane of cut.filter((one) => !headKept(one.title))) {
       expect([lane.hasEnd, lane.endWhole, lane.endInName], `${lane.title}: its end is missing or cut, on its lane`).toEqual([true, true, true]);
     }
+    const dotted = cut.filter((one) => headKept(one.title));
+    expect(dotted.length, 'no dotted lane, so the head-kept layout is not measured').toBeGreaterThanOrEqual(2);
+    for (const lane of dotted) {
+      expect(lane.title.startsWith(lane.start) && lane.title[lane.start.length] === '.', `${lane.title}: it keeps ${lane.start}, not whole labels of its start`).toBe(true);
+      expect([lane.hasStart, lane.startWhole, lane.startInName, lane.restAfter, lane.hasEnd], `${lane.title}: its start is missing or cut, on its lane`).toEqual([true, true, true, true, false]);
+    }
+    const versions = dotted.filter((lane) => lane.title.startsWith('v1beta1.'));
+    expect(versions.length, 'the two API services are not both drawn').toBe(2);
+    expect(new Set(versions.map((lane) => lane.start)).size, 'two API services of one version keep the same start').toBe(2);
   });
 }

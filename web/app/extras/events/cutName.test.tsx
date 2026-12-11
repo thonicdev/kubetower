@@ -57,6 +57,23 @@ describe('a name cut in the middle', () => {
     expect(kept).toEqual(['ip-10-0-12-34', 'ip-10-0-77-201']);
   });
 
+  it('keeps the next label of a short first one, so two API services of one version cut apart (#210)', () => {
+    const custom = 'v1beta1.custom.metrics.k8s.io';
+    const external = 'v1beta1.external.metrics.k8s.io';
+    expect([headOf(custom), headOf(external)]).toEqual(['v1beta1.custom', 'v1beta1.external']);
+    const kept = [custom, external].map((name) => {
+      const { container } = render(<CutName name={name} />);
+      const cut = container.querySelector('[data-cut-name]');
+      expect(cut?.getAttribute('title')).toBe(name);
+      expect(cut?.textContent).toBe(name);
+      return cut?.querySelector('[data-cut-name-start]')?.textContent;
+    });
+    expect(kept).toEqual(['v1beta1.custom', 'v1beta1.external']);
+    // Whole labels only, and never past HEAD_MAX: an EKS node keeps its first.
+    expect(headOf('ip-10-0-77-201.eu-west-1.compute.internal')).toBe('ip-10-0-77-201');
+    expect(headOf('a.b..c-long-enough-to-be-cut.example')).toBe('a.b');
+  });
+
   it('keeps the end of a dotted name whose first label is too long to hold, or that needs no cut', () => {
     const name = `${'a'.repeat(21)}.example.internal`;
     expect(headOf(name)).toBe('');
