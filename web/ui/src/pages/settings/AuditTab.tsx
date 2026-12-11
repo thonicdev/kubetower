@@ -11,10 +11,12 @@ import { useAuditTrail, type AuditAct } from './data';
  * first, filtered by where they came from (the console's pages or
  * `kubetower mcp`), by person, by tool and by cluster.
  *
- * Four answers, each drawn its own way, so an empty trail never reads as one
+ * Five answers, each drawn its own way, so an empty trail never reads as one
  * that could not be read: the acts; none recorded (muted); the audit file
- * unreadable (the bad tone, the reason in the tooltip); and the server profile, whose
- * records leave on standard output and are not read back here.
+ * unreadable (the bad tone, the reason in the tooltip); the log of
+ * `kubetower mcp` broken (the acts still listed, under a bad badge whose
+ * tooltip says what broke it); and the server profile, whose records leave on
+ * standard output and are not read back here.
  */
 export function AuditTab(): ReactNode {
   const trail = useAuditTrail();
@@ -53,9 +55,14 @@ export function AuditTab(): ReactNode {
       </section>
     );
   }
+  const broken = trail.data.state === 'broken' ? (trail.data.reason ?? '') : undefined;
   if (trail.data.acts.length === 0) {
     return (
-      <section data-audit="empty" className="rounded-lg border border-line bg-panel p-3 text-sm">
+      <section
+        data-audit={broken === undefined ? 'empty' : 'broken'}
+        className={`flex flex-wrap items-center gap-2 rounded-lg border bg-panel p-3 text-sm ${broken === undefined ? 'border-line' : 'border-bad/40'}`}
+      >
+        {broken === undefined ? null : <BrokenBadge reason={broken} />}
         <p className="flex items-center gap-2 text-muted">
           <Icon name="shield" />
           No act recorded
@@ -63,7 +70,22 @@ export function AuditTab(): ReactNode {
       </section>
     );
   }
-  return <AuditList acts={trail.data.acts} truncated={trail.data.truncated} />;
+  return <AuditList acts={trail.data.acts} truncated={trail.data.truncated} broken={broken} />;
+}
+
+/** The log of `kubetower mcp` broken: every read it makes is refused until the
+ *  console restarts. What broke it is in the tooltip. */
+function BrokenBadge({ reason }: { reason: string }): ReactNode {
+  return (
+    <span data-audit-broken="" role="alert">
+      <Pill tone="bad" title={`${reason}\nEvery read of kubetower mcp is refused until KubeTower restarts`}>
+        <span className="flex items-center gap-1">
+          <Icon name="warning" />
+          MCP audit broken · reads refused
+        </span>
+      </Pill>
+    </span>
+  );
 }
 
 /** What the list is narrowed to. An empty string is "any". */
@@ -115,7 +137,7 @@ const SOURCES = [
   { key: 'mcp', label: 'MCP' },
 ] as const;
 
-function AuditList({ acts, truncated }: { acts: readonly AuditAct[]; truncated: boolean }): ReactNode {
+function AuditList({ acts, truncated, broken }: { acts: readonly AuditAct[]; truncated: boolean; broken: string | undefined }): ReactNode {
   const [filter, setFilter] = useState<AuditFilter>(ANY);
   const shown = filterActs(acts, filter);
   const set = (part: Partial<AuditFilter>): void => {
@@ -123,8 +145,12 @@ function AuditList({ acts, truncated }: { acts: readonly AuditAct[]; truncated: 
   };
   const count = (key: AuditFilter['source']): number => sourceCount(acts, filter, key);
   return (
-    <section data-audit="kept" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel p-3 text-sm">
+    <section
+      data-audit={broken === undefined ? 'kept' : 'broken'}
+      className={`flex min-w-0 flex-col gap-2 rounded-lg border bg-panel p-3 text-sm ${broken === undefined ? 'border-line' : 'border-bad/40'}`}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {broken === undefined ? null : <BrokenBadge reason={broken} />}
         <div role="group" aria-label="Source" className="flex overflow-hidden rounded-md border border-line">
           {SOURCES.map((one) => {
             const on = filter.source === one.key;

@@ -20,6 +20,10 @@ import (
 //     that file and the one previous generation it keeps. A file that could
 //     not be opened at start is answered unreadable: the records went nowhere,
 //     which is not the same answer as none.
+//     Once a record of `kubetower mcp` could not be written, the log those
+//     records go through is broken until the console restarts, and every
+//     read of `kubetower mcp` is refused: the view says so (broken), with
+//     what broke it, and still lists what the file holds.
 //   - **The server profile** writes them to stdout, which leaves the pod as it
 //     is written and which this process cannot read back. Its answer says so
 //     and lists nothing: an empty list there would read as "nothing was done".
@@ -30,6 +34,9 @@ type auditTrail struct {
 	// opened is nil while the audit file is open, and why not otherwise
 	// (auditFileState).
 	opened func() error
+	// mcp is the log the records of `kubetower mcp` go through, the one its
+	// gate refuses a read on (mcpAuditLog); nil where there is none.
+	mcp *audit.Log
 }
 
 func (t auditTrail) AuditTrail(_ context.Context) api.AuditTrail {
@@ -45,6 +52,9 @@ func (t auditTrail) AuditTrail(_ context.Context) api.AuditTrail {
 	}
 	acts := audit.Join(records)
 	trail := api.AuditTrail{State: api.AuditKept, Acts: make([]api.AuditAct, 0, min(len(acts), api.AuditLimit))}
+	if err := t.mcp.Broken(); err != nil {
+		trail.State, trail.Reason = api.AuditBroken, err.Error()
+	}
 	if len(acts) > api.AuditLimit {
 		acts, trail.Truncated = acts[:api.AuditLimit], true
 	}
@@ -102,7 +112,7 @@ func readGenerations(path string) ([]audit.Record, error) {
 func openAll(names []string) ([]*os.File, error) {
 	files := make([]*os.File, len(names))
 	for i, name := range names {
-		file, err := os.Open(name)
+		file, err := openShared(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

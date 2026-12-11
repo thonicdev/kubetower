@@ -29,6 +29,12 @@ dialog draws it first, as a New extra line.
   says, the file keeps its records, and the console's log says why. Once that
   happens, every read of `kubetower mcp` is refused until KubeTower restarts
   (#470).
+- **Settings › Audit says when the `kubetower mcp` log is broken.** It
+  answered as if the records were kept while every read of `kubetower mcp`
+  was refused. It now marks the list with a badge whose tooltip names the
+  cause. On Windows, a rotation of `audit.log` no longer fails while
+  Settings › Audit is reading it, and a rename held for a moment is tried
+  again (#486).
 
 ## 0.7.0 — An audit view, and Windows updates that land
 

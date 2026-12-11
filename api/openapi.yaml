@@ -5117,9 +5117,12 @@ components:
       properties:
         state:
           type: string
-          enum: [kept, unreadable, stdout]
+          enum: [kept, broken, unreadable, stdout]
           description: >-
-            `kept`: read back from the console's audit file. `unreadable`: the
+            `kept`: read back from the console's audit file. `broken`: read back
+            as `kept`, but a record of `kubetower mcp` could not be written, so
+            every read of `kubetower mcp` is refused until the console restarts
+            (`reason` says what broke it). `unreadable`: the
             file could not be opened at start or read now (`reason` says why). `stdout`: the `shared` profile, whose
             records leave the pod on standard output and are not read back.
         reason: { type: string, maxLength: 4096 }

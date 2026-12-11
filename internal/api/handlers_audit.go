@@ -18,7 +18,8 @@ type AuditTrail struct {
 	//     leave the pod as they are written; this process cannot read them back,
 	//     so Acts is empty whatever was recorded.
 	State string `json:"state"`
-	// Reason is why a trail is unreadable, in a sentence. Empty otherwise.
+	// Reason is why a trail is unreadable or broken, in a sentence. Empty
+	// otherwise.
 	Reason string `json:"reason,omitempty"`
 	// Acts are the acts, newest first, at most AuditLimit of them.
 	Acts []AuditAct `json:"acts"`
@@ -31,6 +32,7 @@ const (
 	AuditKept       = "kept"
 	AuditUnreadable = "unreadable"
 	AuditStdout     = "stdout"
+	AuditBroken     = "broken"
 )
 
 // AuditLimit is the most acts one answer lists: the newest.

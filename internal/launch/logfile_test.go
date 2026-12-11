@@ -405,3 +405,44 @@ func TestAStrictFileIsNeverEmptiedByAFailedRotation(t *testing.T) {
 		t.Errorf("the next strict write answered %d, %v, want it refused while the file cannot be set aside", n, err)
 	}
 }
+
+// A rename refused for a moment - on Windows, while Settings › Audit or an
+// antivirus holds the file - is tried again, and the strict file rotates
+// rather than refusing every later read of `kubetower mcp`.
+func TestARotationTriesAHeldRenameAgain(t *testing.T) {
+	dir := t.TempDir()
+	strict, err := openLogFile(filepath.Join(dir, auditFileName), 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict.strict = true
+	t.Cleanup(func() { _ = strict.Close() })
+	if _, err := strict.Write([]byte("0123456789\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Held for three tries: a reader that lets go within ~60 ms.
+	const held = 3
+	tries := 0
+	setAside = func(from, to string) error {
+		tries++
+		if tries <= held {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: errors.New("the file is held by another process")}
+		}
+		return os.Rename(from, to)
+	}
+	t.Cleanup(func() { setAside = os.Rename })
+
+	if n, err := strict.Write([]byte("abcdefghij\n")); err != nil || n != 11 {
+		t.Fatalf("a strict write whose rename was held %d times answered %d, %v, want it rotated and written", held, n, err)
+	}
+	if tries != held+1 {
+		t.Errorf("the rename was tried %d times, want %d", tries, held+1)
+	}
+	if raw, err := os.ReadFile(strict.path + ".1"); err != nil || string(raw) != "0123456789\n" {
+		t.Errorf("the previous generation holds %q (%v), want the first record", raw, err)
+	}
+	if raw, err := os.ReadFile(strict.path); err != nil || string(raw) != "abcdefghij\n" {
+		t.Errorf("the file holds %q (%v), want the second record", raw, err)
+	}
+}

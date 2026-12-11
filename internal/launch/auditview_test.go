@@ -170,3 +170,66 @@ func TestAnOutcomeWithoutItsAttemptSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// Once a record of `kubetower mcp` could not be written, the audit view says
+// the log is broken, with what broke it, and still lists what the file holds:
+// not kept, while every read of `kubetower mcp` is refused until a restart.
+func TestTheAuditViewSaysTheMCPLogIsBroken(t *testing.T) {
+	dir := startedIn(t)
+	path := filepath.Join(dir, auditFileName)
+	records := mcpAuditLog(false)
+	mcp := mcpgate.New(func() bool { return true }, records, nil)
+	served := mcp.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	read := func(tool string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/c/prod/r/pods?namespace=web", nil)
+		req.Header.Set(mcpgate.ToolHeader, tool)
+		req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+		got := httptest.NewRecorder()
+		served.ServeHTTP(got, req)
+		return got.Code
+	}
+	view := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }, mcp: records}
+
+	if code := read("list_resources"); code != http.StatusOK {
+		t.Fatalf("the first read was answered %d", code)
+	}
+	if trail := view.AuditTrail(context.Background()); trail.State != api.AuditKept || trail.Reason != "" || len(trail.Acts) != 1 {
+		t.Fatalf("before the loss the trail is %s (%q) with %d acts, want kept with 1", trail.State, trail.Reason, len(trail.Acts))
+	}
+
+	// The file lost, as a failed reopen leaves it: the next read is refused,
+	// and the log the gate writes through is broken.
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditFiles.mu.Lock()
+	file := auditFiles.file
+	auditFiles.mu.Unlock()
+	loseFile(t, file)
+	if code := read("get_logs"); code != http.StatusServiceUnavailable {
+		t.Fatalf("a read whose record was lost was answered %d, want 503", code)
+	}
+	// The file readable again: the view can list it, and must still say the
+	// log is broken.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	trail := view.AuditTrail(context.Background())
+	if trail.State != api.AuditBroken {
+		t.Fatalf("with the MCP log broken the trail is %s, want %s", trail.State, api.AuditBroken)
+	}
+	if !strings.Contains(trail.Reason, auditFileName) {
+		t.Errorf("the broken trail's reason %q does not name the audit file", trail.Reason)
+	}
+	if len(trail.Acts) != 1 || trail.Acts[0].Tool != "list_resources" {
+		t.Errorf("the broken trail lists %+v, want the one read the file holds", trail.Acts)
+	}
+	if code := read("list_resources"); code != http.StatusServiceUnavailable {
+		t.Errorf("a read with the file back was answered %d, want 503 until a restart", code)
+	}
+}

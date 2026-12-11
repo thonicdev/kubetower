@@ -91,3 +91,10 @@ export const AUDIT_KEPT = { state: 'kept', acts: ACTS, truncated: false };
 export const AUDIT_EMPTY = { state: 'kept', acts: [], truncated: false };
 export const AUDIT_UNREADABLE = { state: 'unreadable', reason: 'audit.log could not be read: input/output error', acts: [], truncated: false };
 export const AUDIT_STDOUT = { state: 'stdout', acts: [], truncated: false };
+/** The acts the file holds, with the log of `kubetower mcp` broken by a record it could not write. */
+export const AUDIT_BROKEN = {
+  state: 'broken',
+  reason: 'audit.log did not take the record: it could not be set aside at its cap: rename audit.log audit.log.1: permission denied',
+  acts: ACTS,
+  truncated: false,
+};

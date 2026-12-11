@@ -47,6 +47,16 @@ for (const width of [1280, 390]) {
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-mcp.png`, fullPage: true });
   });
 
+  test(`broken at ${String(width)}: the acts under a bad badge`, async ({ page }) => {
+    await open(page, 'settings-audit-broken', width, '[data-audit="broken"] [data-audit-act]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await expect(page.locator('[data-audit-broken] [data-pill="bad"]')).toHaveCount(1);
+    await expect(page.locator('[data-audit-act]')).toHaveCount(16);
+    const badge = await page.locator('[data-audit-broken]').boundingBox();
+    expect(badge !== null && badge.x + badge.width <= width).toBe(true);
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-broken.png`, fullPage: true });
+  });
+
   for (const [scene, state] of [
     ['settings-audit-empty', 'empty'],
     ['settings-audit-unreadable', 'unreadable'],
