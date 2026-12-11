@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.7.0 — An audit view, and Windows updates that land
+
 ### Added
 
 - **Settings › Audit lists what was done, and by whom.** The acts of the
@@ -31,7 +33,39 @@ dialog draws it first, as a New extra line.
   go to standard output, which the console does not read back, and the tab
   says so. `GET /api/audit` answers the same list; a `kubetower mcp` session
   is refused it (403 `mcp_read_only`). A desktop record waits in a bounded
-  queue for the file, so a stalled disk holds no act.
+  queue for the file, so a stalled disk holds no act (#469).
+
+### Changed
+
+- **The image runs on Alpine 3.25, with kubectl 1.37** in its terminal, the
+  Kubernetes release the console targets (#472).
+- **A node shell runs `alpine:3.25` by default**, pinned by digest, instead
+  of `alpine:3.24`. A cluster that pulls through a mirror or an allow-list
+  needs the new image there. An image saved in Settings, or set through
+  `KT_NODE_SHELL_IMAGE`, is kept as it is (#472).
+
+### Fixed
+
+- **A Windows update lands even while `kubetower.exe` is held.** An update
+  from 0.6.x could restart into the old build and offer the same update again
+  forever: the setup stopped, changing nothing, when `kubetower mcp` or a
+  second instance held `kubetower.exe`, or when its folder was spelt otherwise
+  than the registry has it. The setup now sets a held executable aside and
+  installs, recognises the install folder under its short name, and still
+  refuses a folder that belongs to something else; the zip install does the
+  same. An update that still does not land ends as failed with the setup's
+  own reason, and is not downloaded again on its own until you ask for it
+  (#467). <!-- highlight -->
+- **The binaries are built with Go 1.27.5 and golang.org/x/net 0.64.0**, which
+  fix vulnerabilities in `net/http`, HTTP/2, `encoding/json` and
+  `mime/multipart` (#475, #476).
+
+### Known issues
+
+- **A `kubetower mcp` call can go through unrecorded after a failed log
+  rotation.** If `audit.log` cannot be reopened after it rotates, a read of
+  `kubetower mcp` is let through with no record, where `docs/MCP.md` says it is
+  refused. To be fixed in 0.7.1 (#470).
 
 ## 0.6.1 — Python stacks in the Runtime Inspector, and flow UIs in the browser
 

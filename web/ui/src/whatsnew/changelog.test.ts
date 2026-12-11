@@ -189,6 +189,11 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.7.0: the Audit view, then the Windows update fix marked as a highlight.
+    expect(RELEASES.find((one) => one.version === '0.7.0')?.highlights).toEqual([
+      { title: 'Settings › Audit lists what was done, and by whom', kind: 'added' },
+      { title: 'A Windows update lands even while kubetower.exe is held', kind: 'fixed' },
+    ]);
   });
 });
 
