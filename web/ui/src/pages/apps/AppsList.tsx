@@ -12,7 +12,7 @@ import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { ListView } from '../../state/Result';
 import { PANEL_BOX } from '../../state/StateNotice';
 import { AppCard, partsTitle } from './AppCard';
-import { APP_FILTERS, inFilter, matching, parseFilter, useApplications, type AppSummary } from './data';
+import { APP_FILTERS, inFilter, matching, parseFilter, useApplications, useAppsSwitch, type AppSummary } from './data';
 
 /**
  * The applications on one cluster, at `/c/:cluster/apps`: one card per
@@ -26,16 +26,41 @@ import { APP_FILTERS, inFilter, matching, parseFilter, useApplications, type App
  *
  * **A partial read says so**: the kinds not read and a list the access review
  * narrowed are one dashed `partial` mark in the head, the detail on its hover.
+ *
+ * **Off on this cluster** (`useAppsSwitch`, Settings › General): one line,
+ * and nothing is asked of the cluster.
  */
 export function AppsList(): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
+  const setting = useAppsSwitch(cluster);
+  useDeclarePageFacts({ title: 'Applications' });
+  if (setting.data?.enabled === false) return <AppsOff />;
+  // A switch that could not be read leaves the list to answer for itself.
+  if (setting.data === undefined && !setting.isError) return null;
+  return <AppsOn cluster={cluster} />;
+}
+
+/** Applications off on this cluster. */
+function AppsOff(): ReactNode {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
+        <h1 className="text-lg font-medium">Applications</h1>
+      </header>
+      <p data-apps-off="" className="p-3 text-sm text-muted">
+        Not enabled
+      </p>
+    </div>
+  );
+}
+
+function AppsOn({ cluster }: { cluster: string | undefined }): ReactNode {
   const [namespaces, setNamespaces] = useUrlList('namespace');
   const [search, setSearch] = useUrlParameter('search');
   const [show, setShow] = useUrlParameter('show');
   const filter = parseFilter(show);
   const apps = useApplications(cluster, namespaces);
   const namespaceList = useNamespaces(cluster);
-  useDeclarePageFacts({ title: 'Applications' });
 
   const namespacesKey = namespaces.join(',');
   useEffect(() => {

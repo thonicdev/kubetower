@@ -130,6 +130,7 @@ function shell(extra: StubRoutes): StubRoutes {
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
     '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
     '/api/c/prod/namespaces': { body: { state: 'ok', items: [{ name: 'games' }, { name: 'shop' }] } },
+    '/api/c/prod/settings/apps': { body: { enabled: true, writable: true } },
     ...extra,
   };
 }
@@ -281,5 +282,28 @@ describe('the applications list', () => {
     await waitFor(() => {
       expect(asked.some((url) => url.includes('/api/c/prod/apps?namespace=games'))).toBe(true);
     });
+  });
+});
+
+describe('the applications page while it is off on the cluster', () => {
+  it('draws one line and asks nothing of the cluster', async () => {
+    const asked: string[] = [];
+    stubFetch(
+      shell({
+        '/api/c/prod/settings/apps': { body: { enabled: false, writable: true } },
+        '/api/c/prod/apps': listed,
+      }),
+    );
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      asked.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return stubbed(input);
+    });
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(page().querySelector('[data-apps-off]')?.textContent).toBe('Not enabled');
+    });
+    expect(names()).toEqual([]);
+    expect(asked.some((url) => url.split('?')[0] === '/api/c/prod/apps')).toBe(false);
   });
 });

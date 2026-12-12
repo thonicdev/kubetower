@@ -1691,6 +1691,10 @@ paths:
         leaves the health of every application `unknown` rather than healthy, and is
         named in `unread`. A list too large to read across every namespace answers
         `unreadable` with `not_supported_here`: a namespace must be chosen.
+
+        **Off until it is turned on, per cluster** (`getAppsSetting`): where it
+        is off this answers 404 `not_enabled`, never an empty list, and nothing
+        is read on the cluster's behalf.
       parameters:
         - $ref: '#/components/parameters/Cluster'
         - $ref: '#/components/parameters/Namespace'
@@ -1953,6 +1957,62 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/c/{cluster}/settings/apps:
+    get:
+      operationId: getAppsSetting
+      tags: [session]
+      summary: The Applications page's switch on one cluster.
+      description: >-
+        Off on a cluster where nobody turned it on. Where it is off the menu has
+        no Applications entry, the page's address answers the console's shell
+        with a 404, and `listApplications` answers 404 `not_enabled`. Not
+        enveloped: the console's own state.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+      responses:
+        '200':
+          description: The switch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppsSetting' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: setAppsSetting
+      tags: [session]
+      summary: Turn the Applications page on or off on one cluster.
+      description: >-
+        Registered where an extension's switch is (`setExtensionEnabled`): not
+        with several replicas, nor under the server profile without a state
+        volume. Under the server profile it is reviewed as the verb `use` on
+        `extras.kubetower.dev/applications` for the person signed in, and
+        recorded in the audit log, as an extension's per-cluster setting is:
+        403 `rbac_denied` refused, 503 `access_unreviewable` when the review or
+        the record could not be made. Takes effect at once; the menu follows on
+        its next read.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+        - $ref: '#/components/parameters/Cluster'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppsSettingWrite' }
+      responses:
+        '200':
+          description: Set.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppsSetting' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        # No `use` on applications under the server profile.
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+        '503': { $ref: '#/components/responses/CouldNotAct' }
 
   /api/c/{cluster}/changes:
     get:
@@ -3984,6 +4044,10 @@ components:
             # (any method but GET and HEAD, an upgrade, a reveal, an
             # extension's route other than the one it reads): a 403.
             - mcp_read_only
+            # A page of the console that is off on this cluster until it is
+            # turned on in Settings (Applications): its address and its reads
+            # answer this 404, never an empty list.
+            - not_enabled
         scope: { $ref: '#/components/schemas/Scope' }
         plan:
           $ref: '#/components/schemas/ConfirmationPlan'
@@ -5233,6 +5297,34 @@ components:
           description: >-
             The loopback desktop, where `kubetower mcp` is handed its session.
             False under the `shared` profile: no switch is drawn.
+        enabled: { type: boolean }
+    AppsSetting:
+      type: object
+      additionalProperties: false
+      required: [enabled, writable]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether Applications is on for this cluster. Off until it is turned on.
+        writable:
+          type: boolean
+          description: >-
+            Whether the person asking may change it here: `setAppsSetting` is
+            registered (one replica and a state volume, or the desktop) and,
+            under the `shared` profile, they hold `use` on
+            `extras.kubetower.dev/applications`.
+        locked:
+          type: string
+          enum: [replicas, ephemeral, forbidden]
+          description: >-
+            Why `writable` is false, absent where it is true: `replicas` -
+            several replicas; `ephemeral` - no state volume; `forbidden` - no
+            `use` on `extras.kubetower.dev/applications` for the person asking.
+    AppsSettingWrite:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
         enabled: { type: boolean }
     MCPSettingsWrite:
       type: object

@@ -173,6 +173,15 @@ func (a *API) routes() {
 		m.HandleFunc("PUT /api/c/{cluster}/extensions/{key}", a.guard(a.setExtensionEnabled))
 		m.HandleFunc("PUT /api/c/{cluster}/extensions/{key}/settings/{setting}", a.guard(a.setExtensionSetting))
 	}
+	// The Applications switch, per cluster: read on every profile, written
+	// where an extension's switch is (the same profile rule, the same review
+	// and record under the server profile).
+	if a.deps.Apps != nil {
+		m.HandleFunc("GET /api/c/{cluster}/settings/apps", a.getAppsSetting)
+		if extras.ProfileOf(a.deps.InCluster, a.deps.Replicated, a.deps.StateEphemeral).Switchable() {
+			m.HandleFunc("PUT /api/c/{cluster}/settings/apps", a.guard(a.setAppsSetting))
+		}
+	}
 
 	// Settings.
 	m.HandleFunc("GET /api/settings", a.getSettings)

@@ -37,6 +37,12 @@ desktop.
    `use` opens the page, and a Role in a namespace decides what the page can
    reach there.
 
+**Applications is a page of the console, not an extra, and it is off on
+every cluster until it is turned on** in Settings → General. Its switch is
+kept per cluster with the extras' choices, and in a cluster whoever turns it
+on or off needs `use` on `extras.kubetower.dev/applications`, granted as
+above; the change is in the audit log as an extra's is.
+
 In a cluster the chart's values are the switch: an extra is on when `extras`
 names it, for every cluster the console reaches, and Settings › Extra draws
 each switch read-only. Whether a person sees it on a cluster is still that

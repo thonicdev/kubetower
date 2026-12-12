@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/extras"
 )
 
 // The menu's first entry is the dashboard, and the API says so.
@@ -114,6 +115,11 @@ users:
 	server, err := New(Options{Clusters: manager})
 	if err != nil {
 		t.Fatalf("New: %v", err)
+	}
+	// Applications on, so the menu's head is the one measured; off, it has
+	// no entry (appsswitch_test.go).
+	if err := server.extras.SetPage(context, extras.PageApplications, true); err != nil {
+		t.Fatalf("SetPage: %v", err)
 	}
 	return server
 }

@@ -230,6 +230,11 @@ func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Off on this cluster: refused before anything is read on its behalf.
+	if !a.appsOn(name) {
+		appsOff(w)
+		return
+	}
 	namespaces := r.URL.Query()["namespace"]
 	if len(namespaces) > maxListNamespaces {
 		badRequest(w, "too many namespaces")

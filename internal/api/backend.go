@@ -137,6 +137,10 @@ type Deps struct {
 	// Audit reads the console's audit records back for its audit view. Nil
 	// leaves the route unregistered.
 	Audit AuditReader
+	// Apps is the Applications page's switch, per cluster. Nil is off on every
+	// cluster: the applications are refused `not_enabled` and the switch's
+	// routes are not registered.
+	Apps AppsSwitch
 
 	// Now is the clock, held here so the plan store's expiry can be tested at
 	// its boundaries rather than by waiting.

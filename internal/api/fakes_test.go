@@ -1667,6 +1667,26 @@ func (fakeAudit) AuditTrail(context.Context) AuditTrail {
 	}}
 }
 
+// fakeApps is the Applications switch: on for the clusters in on.
+type fakeApps struct{ on map[string]bool }
+
+// appsOnProd is the switch with Applications on for prod alone.
+func appsOnProd() *fakeApps { return &fakeApps{on: map[string]bool{testCluster: true}} }
+
+func (f *fakeApps) AppsEnabled(cluster string) bool { return f.on[cluster] }
+
+func (f *fakeApps) AppsSetting(_ context.Context, cluster string) AppsSetting {
+	return AppsSetting{Enabled: f.on[cluster], Writable: true}
+}
+
+func (f *fakeApps) SetAppsEnabled(_ context.Context, cluster string, enabled bool) error {
+	if f.on == nil {
+		f.on = map[string]bool{}
+	}
+	f.on[cluster] = enabled
+	return nil
+}
+
 // fakeMCP is the switch of `kubetower mcp` on a desktop.
 type fakeMCP struct{ on bool }
 

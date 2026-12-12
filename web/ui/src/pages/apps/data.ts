@@ -1,6 +1,6 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 
-import { asList, request, type ListResult } from '../../api';
+import { asList, queryKeys, request, type ListResult } from '../../api';
 import type { ListEnvelopeWire } from '../../api/envelope';
 import type { components } from '../../api/schema';
 
@@ -12,6 +12,7 @@ import type { components } from '../../api/schema';
 type Schemas = components['schemas'];
 
 export type AppSummary = Schemas['AppSummary'];
+export type AppsSetting = Schemas['AppsSetting'];
 export type AppPart = Schemas['AppPart'];
 
 export type Applications = ListResult<AppSummary> & {
@@ -42,6 +43,43 @@ export async function getApplications(
 
 export const appsKey = (cluster: string, namespaces: readonly string[]) =>
   ['apps', cluster, [...namespaces].join(',')] as const;
+
+/**
+ * The Applications switch on one cluster (`GET /api/c/{cluster}/settings/apps`):
+ * off until it is turned on. The one place the front end asks whether
+ * Applications is on: the page and Settings both read it here.
+ */
+export const appsSwitchKey = (cluster: string) => ['apps-switch', cluster] as const;
+
+function appsSwitchPath(cluster: string): string {
+  return `/api/c/${encodeURIComponent(cluster)}/settings/apps`;
+}
+
+export function useAppsSwitch(cluster: string | undefined): UseQueryResult<AppsSetting> {
+  return useQuery({
+    queryKey: appsSwitchKey(cluster ?? ''),
+    queryFn: ({ signal }) => request<AppsSetting>(appsSwitchPath(cluster ?? ''), { signal }),
+    enabled: cluster !== undefined,
+  });
+}
+
+/** Turns it on or off; the switch and the cluster's menu are read again. */
+export function useSetAppsSwitch(cluster: string): UseMutationResult<AppsSetting, Error, boolean> {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      request<AppsSetting>(appsSwitchPath(cluster), { method: 'PUT', body: { enabled } }),
+    onSuccess: (next) => {
+      cache.setQueryData(appsSwitchKey(cluster), next);
+    },
+    onSettled: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: appsSwitchKey(cluster) }),
+        cache.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
+      ]);
+    },
+  });
+}
 
 /** Readiness moves under the reader, so the list is read again on the
  *  resource lists' pace. */
