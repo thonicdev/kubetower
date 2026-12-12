@@ -116,6 +116,12 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 			got = fromPVC(v)
 		case *corev1.Secret:
 			got = fromSecret(&metav1.PartialObjectMetadata{ObjectMeta: v.ObjectMeta})
+		case *batchv1.Job:
+			got = fromJob(v)
+		case *appsv1.ReplicaSet:
+			got = fromReplicaSet(v)
+		case *appsv1.ControllerRevision:
+			got = fromControllerRevision(v)
 		default:
 			t.Fatalf("no fixture conversion for %T", o)
 		}

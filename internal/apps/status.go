@@ -39,6 +39,16 @@ const (
 // that kind are missing from it.
 var healthKinds = []string{KindDeployment, KindStatefulSet, KindDaemonSet, KindCronJob, KindPod}
 
+// IsWorkload is whether kind is one an application's health is read from.
+func IsWorkload(kind string) bool {
+	for _, k := range healthKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
 // entryKinds are the kinds an entry point is read from.
 var entryKinds = []string{KindIngress, KindService}
 
@@ -85,9 +95,11 @@ type Status struct {
 	// EntryUnread: no entry point was found, and Ingresses or Services were
 	// not read, so it is not known to have none.
 	EntryUnread bool `json:"entryUnread,omitempty"`
-	// Deployed is the most recent of its workloads' last rollouts (a
-	// Deployment's progress, otherwise the workload's creation), and
-	// DeployedBy the workload it was read from, "<Kind>/<name>".
+	// Deployed is the most recent of its workloads' last rollouts: a
+	// Deployment's newest ReplicaSet, a StatefulSet's or DaemonSet's newest
+	// ControllerRevision, a bare pod's creation. Never moved by a scale, and
+	// zero where none was read. DeployedBy is the workload it was read from,
+	// "<Kind>/<name>".
 	Deployed   time.Time `json:"deployed,omitzero"`
 	DeployedBy string    `json:"deployedBy,omitempty"`
 	// Pods is the pods its workloads run, "<namespace>/<name>": what its CPU
@@ -123,24 +135,15 @@ func replicas(n *int32) int {
 }
 
 func deploymentRun(d *appsv1.Deployment) run {
-	r := run{counted: true, scalable: true, desired: replicas(d.Spec.Replicas), ready: int(d.Status.ReadyReplicas),
-		deployed: d.CreationTimestamp.Time}
-	for _, c := range d.Status.Conditions {
-		if c.Type == appsv1.DeploymentProgressing && c.LastUpdateTime.After(r.deployed) {
-			r.deployed = c.LastUpdateTime.Time
-		}
-	}
-	return r
+	return run{counted: true, scalable: true, desired: replicas(d.Spec.Replicas), ready: int(d.Status.ReadyReplicas)}
 }
 
 func statefulSetRun(s *appsv1.StatefulSet) run {
-	return run{counted: true, scalable: true, desired: replicas(s.Spec.Replicas), ready: int(s.Status.ReadyReplicas),
-		deployed: s.CreationTimestamp.Time}
+	return run{counted: true, scalable: true, desired: replicas(s.Spec.Replicas), ready: int(s.Status.ReadyReplicas)}
 }
 
 func daemonSetRun(d *appsv1.DaemonSet) run {
-	return run{counted: true, desired: int(d.Status.DesiredNumberScheduled), ready: int(d.Status.NumberReady),
-		deployed: d.CreationTimestamp.Time}
+	return run{counted: true, desired: int(d.Status.DesiredNumberScheduled), ready: int(d.Status.NumberReady)}
 }
 
 // podRun is one pod as its own workload: it wants itself running and ready
@@ -182,15 +185,10 @@ func serviceEntries(s *corev1.Service) []Entry {
 	return out
 }
 
-// ingressEntries is an Ingress's hosts, https where its TLS names the host.
-// A wildcard host is shown and opens nothing.
+// ingressEntries is an Ingress's hosts, https where a TLS entry covers the
+// host. A wildcard host is shown and opens nothing; a path holding a regular
+// expression is shown and the link opens the host's root.
 func ingressEntries(in *networkingv1.Ingress) []Entry {
-	tls := map[string]bool{}
-	for _, t := range in.Spec.TLS {
-		for _, h := range t.Hosts {
-			tls[h] = true
-		}
-	}
 	var out []Entry
 	seen := map[string]bool{}
 	for _, rule := range in.Spec.Rules {
@@ -209,14 +207,44 @@ func ingressEntries(in *networkingv1.Ingress) []Entry {
 		e := Entry{Text: text, Kind: KindIngress, Name: in.Name}
 		if !strings.Contains(rule.Host, "*") {
 			scheme := "http://"
-			if tls[rule.Host] {
+			if tlsCovers(in.Spec.TLS, rule.Host) {
 				scheme = "https://"
 			}
-			e.Href = scheme + text
+			e.Href = scheme + rule.Host
+			if !strings.ContainsAny(path, regexChars) {
+				e.Href += path
+			}
 		}
 		out = append(out, e)
 	}
 	return out
+}
+
+// regexChars are what an ingress controller reads a path's regular
+// expression by: a path holding one is no address.
+const regexChars = `^$*+?()[]{}|\`
+
+// tlsCovers is whether one of an Ingress's TLS entries serves host: one
+// naming it, one whose wildcard covers it one label deep (*.example.com
+// covers a.example.com, not a.b.example.com), or one naming no host, which
+// the controller serves for every host of the Ingress.
+func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
+	for _, t := range tls {
+		if len(t.Hosts) == 0 {
+			return true
+		}
+		for _, h := range t.Hosts {
+			if h == host {
+				return true
+			}
+			if domain, ok := strings.CutPrefix(h, "*."); ok {
+				if label, ok := strings.CutSuffix(host, "."+domain); ok && label != "" && !strings.Contains(label, ".") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // absorb takes a pod into the workload that runs it.
@@ -230,13 +258,13 @@ func (o *object) stand(p *object, first bool) {
 	if first {
 		o.run = p.run
 		o.run.pods = append([]string(nil), p.run.pods...)
+		// A pod's creation is not its controller's rollout: a scale makes
+		// pods. Dated only by a rollout read beside it (signals.apply).
+		o.run.deployed = time.Time{}
 	} else {
 		o.run.pods = append(o.run.pods, p.run.pods...)
 		o.run.desired += p.run.desired
 		o.run.ready += p.run.ready
-		if p.run.deployed.After(o.run.deployed) {
-			o.run.deployed = p.run.deployed
-		}
 	}
 	if o.kind == KindDeployment {
 		// A Deployment that was not read: its pods are seen, how many it wants
@@ -355,6 +383,46 @@ func sortParts(parts []Part) {
 	})
 }
 
+// withParts adds parts to have, each kind and workload once: the state and
+// note of a whole kind are named afterwards, once (withKindStates).
+func withParts(have []Part, parts ...Part) []Part {
+	type id struct{ kind, name string }
+	seen := map[id]bool{}
+	for _, p := range have {
+		seen[id{p.Kind, p.Name}] = true
+	}
+	for _, p := range parts {
+		if !seen[id{p.Kind, p.Name}] {
+			seen[id{p.Kind, p.Name}] = true
+			have = append(have, p)
+		}
+	}
+	sortParts(have)
+	return have
+}
+
+// unreadAnywhere is a merged application's reading once the kinds a namespace
+// of the selection did not read are its own too: its members there of that
+// kind would be missing from it, wherever else it was seen, so it is never
+// healthy for them.
+func (s Status) unreadAnywhere(unread map[string]bool) Status {
+	for _, k := range healthKinds {
+		if unread[k] {
+			s.Unread = withParts(s.Unread, Part{Kind: k})
+		}
+	}
+	if unread[KindDeployment] || unread[KindStatefulSet] {
+		s.stopUnknown = true
+	}
+	if s.Entry == nil {
+		for _, k := range entryKinds {
+			s.EntryUnread = s.EntryUnread || unread[k]
+		}
+	}
+	s.Health = s.health()
+	return s
+}
+
 // merged is two readings of one application, from two namespaces.
 func merged(a, b Status) Status {
 	s := a
@@ -367,15 +435,7 @@ func merged(a, b Status) Status {
 	s.stopUnknown = s.stopUnknown || b.stopUnknown
 	s.Pods = append(append([]string(nil), a.Pods...), b.Pods...)
 	sort.Strings(s.Pods)
-	s.Unread = nil
-	seen := map[Part]bool{}
-	for _, p := range append(append([]Part(nil), a.Unread...), b.Unread...) {
-		if !seen[p] {
-			seen[p] = true
-			s.Unread = append(s.Unread, p)
-		}
-	}
-	sortParts(s.Unread)
+	s.Unread = withParts(nil, append(append([]Part(nil), a.Unread...), b.Unread...)...)
 	if b.Entry != nil {
 		s.Entry = better(a.Entry, *b.Entry)
 	}

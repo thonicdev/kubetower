@@ -4499,6 +4499,12 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/Ref' }
+        entry:
+          type: boolean
+          description: >-
+            A top-level entry rather than a heading: its one item is drawn as a row
+            at the menu's top level, with no disclosure. Set on Applications and
+            on nothing else.
         groups:
           type: array
           description: >-

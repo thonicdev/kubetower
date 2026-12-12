@@ -2494,6 +2494,8 @@ export interface components {
             /** @description Kinds were left out of this group because this console may not list them, in one sentence that says how many and that the read has to be granted. Drawn first in the group and in the warning tone, where the group is read - not as a line under its entries, where it is easily missed. Set only where kinds were left out; a group whose every kind was refused carries it with `items` and `groups` empty. */
             accessNote?: string;
             items: components["schemas"]["Ref"][];
+            /** @description A top-level entry rather than a heading: its one item is drawn as a row at the menu's top level, with no disclosure. Set on Applications and on nothing else. */
+            entry?: boolean;
             /** @description One nested level, and no more. It exists for exactly one thing: the cluster's custom resource kinds, grouped by API group inside a single heading. Flat, a cluster running cert-manager, Calico, Argo and Trivy contributes a hundred-odd entries under one disclosure - one production cluster serves 140 - and a menu that can nest arbitrarily is a menu that will. */
             groups?: components["schemas"]["NavGroup"][];
             /**

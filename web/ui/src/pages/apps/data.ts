@@ -59,8 +59,8 @@ export function useApplications(
   });
 }
 
-/** The four filters: every application, or one state. Running is neither
- *  stopped nor degraded. */
+/** The four filters: every application, or one state. Running is healthy:
+ *  an application whose health could not be read is under All alone. */
 export type AppFilter = 'all' | 'running' | 'stopped' | 'degraded';
 
 export const APP_FILTERS: readonly { key: AppFilter; label: string }[] = [
@@ -79,7 +79,7 @@ export function inFilter(app: AppSummary, filter: AppFilter): boolean {
     case 'degraded':
       return app.health === 'degraded';
     case 'running':
-      return app.health !== 'stopped' && app.health !== 'degraded';
+      return app.health === 'healthy';
   }
 }
 
@@ -107,7 +107,8 @@ export function matching(apps: readonly AppSummary[], search: string): readonly 
     const text = [...Object.values(fields), app.deployedBy ?? ''].join(' ').toLowerCase();
     return words.every((word) => {
       const [key, value] = word.split('=', 2);
-      if (value !== undefined && key !== undefined && key in fields) {
+      // Its own fields only: `constructor=x` names no field of it.
+      if (value !== undefined && key !== undefined && Object.hasOwn(fields, key)) {
         return (fields[key] ?? '').toLowerCase().split(' ').includes(value);
       }
       return text.includes(word);

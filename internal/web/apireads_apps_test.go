@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/apps"
 	"github.com/thonicdev/kubetower/internal/cluster/clustertest"
 	"github.com/thonicdev/kubetower/internal/metrics"
@@ -36,11 +37,18 @@ func (c appsCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/deployments"):
 		list("DeploymentList", "apps/v1", []appsv1.Deployment{{
 			ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", Labels: shop,
-				CreationTimestamp: metav1.NewTime(time.Now().Add(-72 * time.Hour))},
+				CreationTimestamp: metav1.NewTime(time.Now().Add(-400 * time.Hour))},
 			Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(2)), Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web"}}}},
 			Status: appsv1.DeploymentStatus{ReadyReplicas: 1},
 		}})
+	case strings.HasSuffix(r.URL.Path, "/replicasets"):
+		// Its one rollout, three days ago.
+		list("ReplicaSetList", "apps/v1", []appsv1.ReplicaSet{{ObjectMeta: metav1.ObjectMeta{Name: "web-5d8b", Namespace: "shop",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-72 * time.Hour)),
+			Annotations:       map[string]string{"deployment.kubernetes.io/revision": "1"},
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment",
+				Name: "web", UID: "d", Controller: ptr.To(true)}}}}})
 	case strings.HasSuffix(r.URL.Path, "/pods"):
 		var pods []corev1.Pod
 		for _, name := range []string{"web-5d8b-a", "web-5d8b-b"} {
@@ -144,5 +152,39 @@ func TestAKindTooLargeAcrossTheClusterIsNamed(t *testing.T) {
 		apps.KindRead{Kind: apps.KindPod, State: apps.ChooseNamespace})
 	if got := chooseNamespace(wide); got != "Secret and Pod" {
 		t.Errorf("chooseNamespace = %q, want the two kinds named", got)
+	}
+}
+
+// A kind read for the card only never asks for a namespace: it costs the
+// date, not the list.
+func TestASignalKindTooLargeDoesNotAskForANamespace(t *testing.T) {
+	kinds := []apps.KindRead{{Kind: apps.KindDeployment, State: apps.Read},
+		{Kind: apps.KindReplicaSet, State: apps.ChooseNamespace}, {Kind: apps.KindJob, State: apps.ChooseNamespace},
+		{Kind: apps.KindControllerRevision, State: apps.ChooseNamespace}}
+	if got := chooseNamespace(kinds); got != "" {
+		t.Errorf("chooseNamespace = %q, want nothing", got)
+	}
+}
+
+// Not one kind of workload read: the list fails, never "no application".
+// Every one refused is the person's denial.
+func TestNoWorkloadReadIsTheListsFailure(t *testing.T) {
+	var denied, mixed []apps.KindRead
+	for _, k := range []string{apps.KindDeployment, apps.KindStatefulSet, apps.KindDaemonSet, apps.KindCronJob, apps.KindPod} {
+		denied = append(denied, apps.KindRead{Kind: k, State: apps.Denied})
+		mixed = append(mixed, apps.KindRead{Kind: k, State: apps.Failed})
+	}
+	denied = append(denied, apps.KindRead{Kind: apps.KindService, State: apps.Read})
+	fail := noWorkloadRead(denied)
+	if fail == nil || fail.State != api.StateUnreadable || fail.Reason.Code != api.CodeReadDenied {
+		t.Fatalf("every workload kind denied = %+v, want unreadable, read denied", fail)
+	}
+	if fail := noWorkloadRead(mixed); fail == nil || fail.State != api.StateUnreadable {
+		t.Errorf("every workload kind failed = %+v, want unreadable", fail)
+	}
+	one := append([]apps.KindRead{}, denied...)
+	one[4].State = apps.Read
+	if fail := noWorkloadRead(one); fail != nil {
+		t.Errorf("one kind read = %+v, want the list drawn", fail)
 	}
 }

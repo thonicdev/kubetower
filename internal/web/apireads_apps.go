@@ -22,15 +22,16 @@ const (
 	appsNavLabel = "Applications"
 )
 
-// appsLink is marked Namespaced, as Helm's is: the list is read by namespace,
-// so the menu carries a namespace chosen on another list to it.
-func appsLink(cluster, current string) navLink {
-	return navLink{
+// appsNavGroup is Applications in the menu: a top-level entry, not a
+// heading, at the head of the menu. Its link is marked namespaced, as Helm's
+// is: the list is read by namespace, so the menu carries a namespace chosen
+// on another list to it.
+func appsNavGroup(cluster string) api.NavGroup {
+	return api.NavGroup{Key: appsNavKey, Label: appsNavLabel, Entry: true, Items: refsOf([]navLink{{
 		Label:      appsNavLabel,
 		Href:       clusterPath(cluster) + "/" + appsNavKey,
-		Current:    current == appsNavKey,
 		Namespaced: true,
-	}
+	}})}
 }
 
 // Applications reads every namespace of the selection, or the cluster's
@@ -73,6 +74,9 @@ func (r apiReads) Applications(ctx context.Context, name string, namespaces []st
 		return api.AppReading{}, api.Fail(api.StateUnreadable, api.CodeNotSupportedHere,
 			"choose a namespace: "+wide+" across every namespace is more than the console reads at once").Within(scope)
 	}
+	if fail := noWorkloadRead(d.Kinds); fail != nil {
+		return api.AppReading{}, fail.Within(scope)
+	}
 	usage := r.appUsage(ctx, name, selection)
 	now := time.Now()
 	out := api.AppReading{Apps: make([]api.AppSummary, 0, len(d.Apps))}
@@ -99,7 +103,8 @@ func (r apiReads) Applications(ctx context.Context, name string, namespaces []st
 func chooseNamespace(kinds []apps.KindRead) string {
 	var wide []string
 	for _, k := range kinds {
-		if k.State == apps.ChooseNamespace {
+		// A kind read for the card only costs a date, never the list.
+		if k.State == apps.ChooseNamespace && !apps.IsSignal(k.Kind) {
 			wide = append(wide, k.Kind)
 		}
 	}
@@ -107,6 +112,33 @@ func chooseNamespace(kinds []apps.KindRead) string {
 		return ""
 	}
 	return joinWords(wide)
+}
+
+// noWorkloadRead is the list's failure when not one kind of workload was
+// read: no application can be drawn, so none is drawn as missing. Every one
+// refused is the person's denial, as another list's.
+func noWorkloadRead(kinds []apps.KindRead) *api.Failure {
+	var refused, other []string
+	for _, k := range kinds {
+		if !apps.IsWorkload(k.Kind) {
+			continue
+		}
+		switch k.State {
+		case apps.Read:
+			return nil
+		case apps.Denied:
+			refused = append(refused, k.Kind)
+		default:
+			other = append(other, k.Kind+" "+string(k.State))
+		}
+	}
+	if len(refused)+len(other) == 0 {
+		return nil
+	}
+	if len(other) == 0 {
+		return api.Unreadable("you may not list " + joinWords(refused))
+	}
+	return api.Fail(api.StateUnreadable, api.CodeUnclassified, "no workload could be read: "+joinWords(append(refused, other...)))
 }
 
 // appUsage is what every pod of the selection is using, keyed

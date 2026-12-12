@@ -2,11 +2,13 @@ package apps
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -205,17 +207,136 @@ func TestTheEntryPointIsAnIngressHostBeforeALoadBalancer(t *testing.T) {
 	}
 }
 
+// owned is metadata controlled by owner (kind/name), created at created.
+func owned(ns, name, kind, owner string, created time.Time) metav1.ObjectMeta {
+	m := om(ns, name, nil, nil)
+	m.CreationTimestamp = metav1.NewTime(created)
+	m.OwnerReferences = []metav1.OwnerReference{{Kind: kind, Name: owner, Controller: ptr.To(true)}}
+	return m
+}
+
+// replicaSet is a Deployment's ReplicaSet of one revision.
+func replicaSet(ns, deployment, hash string, revision int, created time.Time) *appsv1.ReplicaSet {
+	m := owned(ns, deployment+"-"+hash, "Deployment", deployment, created)
+	m.Annotations = map[string]string{revisionAnnotation: fmt.Sprint(revision)}
+	return &appsv1.ReplicaSet{ObjectMeta: m}
+}
+
+func revision(ns, kind, owner string, n int64, created time.Time) *appsv1.ControllerRevision {
+	return &appsv1.ControllerRevision{ObjectMeta: owned(ns, fmt.Sprintf("%s-%d", owner, n), kind, owner, created), Revision: n}
+}
+
+// The last deployment is the newest rollout: a Deployment's ReplicaSet of the
+// highest revision (not the newest created: a rollback), a StatefulSet's
+// ControllerRevision of the highest revision.
 func TestTheLastDeploymentIsTheNewestRollout(t *testing.T) {
 	shop := kv(LabelPartOf + "=shop")
 	web := scaled("shop", "web", shop, 1, 1)
-	web.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
-		LastUpdateTime: metav1.NewTime(t0.Add(48 * time.Hour))}}
 	db := scaledSts("shop", "db", shop, 1, 1)
-	db.CreationTimestamp = metav1.NewTime(t0.Add(24 * time.Hour))
 	// The older one first: the newest wins whatever the order.
-	got := statusByName(t, grouped(t, db, web))["shop"]
+	got := statusByName(t, grouped(t,
+		revision("shop", "StatefulSet", "db", 1, t0.Add(1*time.Hour)),
+		revision("shop", "StatefulSet", "db", 2, t0.Add(24*time.Hour)),
+		db,
+		replicaSet("shop", "web", "a", 3, t0.Add(48*time.Hour)),
+		replicaSet("shop", "web", "b", 2, t0.Add(72*time.Hour)),
+		web,
+	))["shop"]
 	if !got.Deployed.Equal(t0.Add(48*time.Hour)) || got.DeployedBy != "Deployment/web" {
-		t.Errorf("deployed = %v by %q, want the Deployment's rollout", got.Deployed, got.DeployedBy)
+		t.Errorf("deployed = %v by %q, want the Deployment's ReplicaSet of revision 3", got.Deployed, got.DeployedBy)
+	}
+	got = statusByName(t, grouped(t, revision("shop", "StatefulSet", "db", 1, t0.Add(1*time.Hour)),
+		revision("shop", "StatefulSet", "db", 2, t0.Add(24*time.Hour)), db))["shop"]
+	if !got.Deployed.Equal(t0.Add(24*time.Hour)) || got.DeployedBy != "StatefulSet/db" {
+		t.Errorf("deployed = %v by %q, want the StatefulSet's revision 2", got.Deployed, got.DeployedBy)
+	}
+}
+
+// A scale is no deployment: Stop and Start scale, and the date stays where
+// the last rollout put it. With no rollout read there is no date at all,
+// never the workload's creation.
+func TestAScaleDoesNotMoveTheLastDeployment(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	before := scaled("shop", "web", shop, 2, 2)
+	before.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+		LastUpdateTime: metav1.NewTime(t0.Add(24 * time.Hour))}}
+	after := scaled("shop", "web", shop, 0, 0)
+	after.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+		LastUpdateTime: metav1.NewTime(t0.Add(96 * time.Hour))}}
+	rs := replicaSet("shop", "web", "a", 1, t0.Add(12*time.Hour))
+	for _, d := range []*appsv1.Deployment{before, after} {
+		got := statusByName(t, grouped(t, rs, d))["shop"]
+		if !got.Deployed.Equal(t0.Add(12 * time.Hour)) {
+			t.Errorf("replicas %d: deployed = %v, want the ReplicaSet's %v", *d.Spec.Replicas, got.Deployed, t0.Add(12*time.Hour))
+		}
+	}
+	got := statusByName(t, grouped(t, before, scaledSts("shop", "db", shop, 1, 1)))["shop"]
+	if !got.Deployed.IsZero() || got.DeployedBy != "" {
+		t.Errorf("no rollout read: deployed = %v by %q, want none", got.Deployed, got.DeployedBy)
+	}
+	// The pods of a Deployment not read are made by a scale too.
+	pod := readyPod(controlled("shop", "web-a-1", "ReplicaSet", "web-a", kv("pod-template-hash=a"), corev1.PodSpec{}), true)
+	pod.CreationTimestamp = metav1.NewTime(t0.Add(200 * time.Hour))
+	got = statusByName(t, group(objectsOf(t, pod), map[string]bool{KindDeployment: true}))["shop"]
+	if !got.Deployed.IsZero() {
+		t.Errorf("standing Deployment: deployed = %v, want none (a pod's creation is a scale's)", got.Deployed)
+	}
+}
+
+// job is a Job of completions, in its status.
+func job(ns, name string, labels map[string]string, completions int32, status batchv1.JobStatus) *batchv1.Job {
+	return &batchv1.Job{ObjectMeta: om(ns, name, labels, nil),
+		Spec: batchv1.JobSpec{Completions: ptr.To(completions)}, Status: status}
+}
+
+func finished(p *corev1.Pod, phase corev1.PodPhase) *corev1.Pod {
+	p.Status.Phase = phase
+	return p
+}
+
+// A Job that succeeded after a retry is done, not degraded by the pod that
+// failed first; a Job that failed is degraded; without the Job, its pods
+// decide.
+func TestAJobIsJudgedByItsOwnStatus(t *testing.T) {
+	batch := kv(LabelPartOf + "=batch")
+	failedPod := finished(controlled("batch", "load-a", "Job", "load", batch, corev1.PodSpec{}), corev1.PodFailed)
+	donePod := finished(controlled("batch", "load-b", "Job", "load", batch, corev1.PodSpec{}), corev1.PodSucceeded)
+	complete := batchv1.JobStatus{Succeeded: 1, Failed: 1,
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}}
+	got := statusByName(t, grouped(t, failedPod, donePod, job("batch", "load", batch, 1, complete)))["batch"]
+	if got.Health != Healthy || got.Desired != 0 {
+		t.Errorf("complete after a retry: %+v, want healthy, nothing wanted", got)
+	}
+	// Complete by its success policy, short of its completions.
+	policy := batchv1.JobStatus{Succeeded: 1, Failed: 2,
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}}
+	got = statusByName(t, grouped(t, failedPod, donePod, job("batch", "load", batch, 3, policy)))["batch"]
+	if got.Health != Healthy {
+		t.Errorf("complete short of completions: %+v, want healthy", got)
+	}
+	// Succeeded reaching the completions, no condition yet.
+	counted := batchv1.JobStatus{Succeeded: 2, Failed: 3}
+	got = statusByName(t, grouped(t, failedPod, donePod, job("batch", "load", batch, 2, counted)))["batch"]
+	if got.Health != Healthy {
+		t.Errorf("succeeded = completions: %+v, want healthy", got)
+	}
+	failed := batchv1.JobStatus{Failed: 6,
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}}
+	got = statusByName(t, grouped(t, failedPod, job("batch", "load", batch, 1, failed)))["batch"]
+	if got.Health != Degraded {
+		t.Errorf("failed: %+v, want degraded", got)
+	}
+	// A retry still running, its pod ready: the failed attempt is not held
+	// against it.
+	running := readyPod(controlled("batch", "load-c", "Job", "load", batch, corev1.PodSpec{}), true)
+	retrying := batchv1.JobStatus{Active: 1, Failed: 1, Ready: ptr.To(int32(1))}
+	got = statusByName(t, grouped(t, failedPod, running, job("batch", "load", batch, 1, retrying)))["batch"]
+	if got.Health != Healthy || got.Ready != 1 || got.Desired != 1 {
+		t.Errorf("retrying: %+v, want healthy 1/1", got)
+	}
+	got = statusByName(t, grouped(t, failedPod, donePod))["batch"]
+	if got.Health != Degraded {
+		t.Errorf("Job not read: %+v, want its failed pod to count", got)
 	}
 }
 
@@ -259,5 +380,78 @@ func TestMergeJoinsAnApplicationReadInTwoNamespaces(t *testing.T) {
 	}
 	if len(got.Kinds) != 1 || got.Kinds[0].State != Denied || got.Namespace != "shop,shop-db" {
 		t.Errorf("kinds = %+v namespace %q, want the Pods denied, both namespaces", got.Kinds, got.Namespace)
+	}
+}
+
+// https where a TLS entry covers the host: by name, by a wildcard one label
+// deep, or naming no host. A path holding a regular expression is shown and
+// the link opens the host's root.
+func TestTheEntryLinkFollowsTheTLSAndLeavesARegexOut(t *testing.T) {
+	game := kv(LabelPartOf + "=minecraft")
+	cases := []struct {
+		host, path string
+		tls        []networkingv1.IngressTLS
+		want       string
+	}{
+		{"map.home.lan", "", []networkingv1.IngressTLS{{Hosts: []string{"*.home.lan"}}}, "https://map.home.lan"},
+		{"a.map.home.lan", "", []networkingv1.IngressTLS{{Hosts: []string{"*.home.lan"}}}, "http://a.map.home.lan"},
+		{"home.lan", "", []networkingv1.IngressTLS{{Hosts: []string{"*.home.lan"}}}, "http://home.lan"},
+		{"map.home.lan", "", []networkingv1.IngressTLS{{SecretName: "tls"}}, "https://map.home.lan"},
+		{"map.home.lan", "", []networkingv1.IngressTLS{{Hosts: []string{"other.lan"}}}, "http://map.home.lan"},
+		{"map.home.lan", "/tiles", nil, "http://map.home.lan/tiles"},
+		{"map.home.lan", "/api(/|$)(.*)", nil, "http://map.home.lan"},
+		{"map.home.lan", "/v[0-9]+", nil, "http://map.home.lan"},
+	}
+	for _, c := range cases {
+		in := ingress("games", "map", "mc", "")
+		in.Labels = game
+		in.Spec.Rules[0].Host = c.host
+		if c.path != "" {
+			in.Spec.Rules[0].HTTP.Paths[0].Path = c.path
+		}
+		in.Spec.TLS = c.tls
+		got := statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), in))["minecraft"]
+		if got.Entry == nil || got.Entry.Href != c.want || got.Entry.Text != c.host+c.path {
+			t.Errorf("%s%s with TLS %+v: entry = %+v, want href %s", c.host, c.path, c.tls, got.Entry, c.want)
+		}
+	}
+}
+
+// A kind one namespace of the selection did not read is unread for every
+// application, one seen only in the other namespace too: it may have members
+// there of that kind. Each kind is named once.
+func TestAKindUnreadInOneNamespaceIsUnreadForEveryApplication(t *testing.T) {
+	release := kv(AnnotationRelease+"=shop", AnnotationReleaseNS+"=shop")
+	web := scaled("shop", "web", nil, 2, 2)
+	web.Annotations = release
+	a := Discovery{Namespace: "shop", Apps: group(objectsOf(t, web), nil),
+		Kinds: []KindRead{{Kind: KindDeployment, State: Read}, {Kind: KindIngress, State: Read}}}
+	b := Discovery{Namespace: "shop-db", Apps: nil,
+		Kinds: []KindRead{{Kind: KindDeployment, State: Denied, Note: "deployments is forbidden in shop-db"},
+			{Kind: KindIngress, State: Denied, Note: "ingresses is forbidden in shop-db"}}}
+	got := Merge([]Discovery{a, b})
+	if len(got.Apps) != 1 {
+		t.Fatalf("apps = %+v, want one", appKeys(got.Apps))
+	}
+	s := got.Apps[0].Status
+	if s.Health != Unknown || len(s.Unread) != 1 || s.Unread[0].Kind != KindDeployment || s.Unread[0].State != Denied ||
+		!s.EntryUnread {
+		t.Errorf("status = %+v, want unknown, the Deployments denied in shop-db named, the entry unread", s)
+	}
+
+	// Both namespaces' readings of one application, each with its own note:
+	// the kind is named once.
+	pods := map[string]bool{KindPod: true}
+	db := scaledSts("shop-db", "db", nil, 1, 1)
+	db.Annotations = release
+	c := Discovery{Namespace: "shop", Apps: group(objectsOf(t, web), pods),
+		Kinds: []KindRead{{Kind: KindPod, State: Denied, Note: "pods is forbidden in shop"}}}
+	d := Discovery{Namespace: "shop-db", Apps: group(objectsOf(t, db), pods),
+		Kinds: []KindRead{{Kind: KindPod, State: Denied, Note: "pods is forbidden in shop-db"}}}
+	withKindStates(c.Apps, c.Kinds)
+	withKindStates(d.Apps, d.Kinds)
+	got = Merge([]Discovery{c, d})
+	if parts := got.Apps[0].Status.Unread; len(parts) != 1 || parts[0].Kind != KindPod {
+		t.Errorf("unread = %+v, want the Pods once", parts)
 	}
 }

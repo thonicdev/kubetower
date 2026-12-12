@@ -155,6 +155,10 @@ func (f fakeClusters) Connection(ctx context.Context, name string, act Connectio
 // whose items are somewhere else entirely.
 func (fakeClusters) Nav(context.Context, string) (NavMenu, *Failure) {
 	return NavMenu{Groups: []NavGroup{{
+		// A top-level entry, as `internal/web` makes Applications.
+		Key: "apps", Label: "Applications", Entry: true,
+		Items: []Ref{{Text: "Applications", Href: "/c/prod/apps", Namespaced: true}},
+	}, {
 		Key: "workloads", Label: "Workloads",
 		// `namespaced`, as `internal/web` sets it on a namespaced kind's row.
 		Items: []Ref{{Text: "Pods", Href: "/c/prod/pods", Namespaced: true, Aliases: []string{"po", "pod", "pods"}}},

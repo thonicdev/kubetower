@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { btnDanger, btnPrimary } from '../../components/buttons';
+import { btnDanger, btnSecondary } from '../../components/buttons';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
 import type { AppPart, AppSummary } from './data';
@@ -49,7 +49,7 @@ export function AppCard({ app }: { app: AppSummary }): ReactNode {
         ) : null}
         <span className="flex-1" />
         {app.health === 'stopped' ? (
-          <button type="button" disabled className={btnPrimary} title="Not wired yet" data-app-action="start">
+          <button type="button" disabled className={btnSecondary} title="Not wired yet" data-app-action="start">
             Start
           </button>
         ) : (

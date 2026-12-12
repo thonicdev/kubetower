@@ -113,7 +113,7 @@ const (
 
 // Kinds is every kind read, in the order members are listed.
 var Kinds = []string{KindDeployment, KindStatefulSet, KindDaemonSet, KindCronJob, KindPod,
-	KindService, KindIngress, KindPVC, KindSecret}
+	KindService, KindIngress, KindPVC, KindSecret, KindJob, KindReplicaSet, KindControllerRevision}
 
 func kindRank(kind string) int {
 	for i, k := range Kinds {
@@ -240,6 +240,9 @@ type object struct {
 	ctrlKind, ctrlName, podHash string
 	// run is what a workload's own status says of it (status.go).
 	run run
+	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
+	// card only and never grouped (signals.go).
+	signal *signal
 }
 
 func (o *object) id() string { return o.kind + "/" + o.namespace + "/" + o.name }
@@ -327,7 +330,9 @@ func fromTemplate(pvc string, sts *object) bool {
 // the kinds whose read did not happen: a pod whose controller would be one of
 // them is left out rather than grouped apart from a workload nobody saw.
 func group(objects []*object, unread map[string]bool) []App {
+	objects, signals := signalsOf(objects)
 	objects = owners(objects, unread)
+	signals.apply(objects)
 	// The Helm releases on the cluster, read off every object that names one,
 	// whatever places it: an instance of the same name and namespace is the
 	// release.

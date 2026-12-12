@@ -125,8 +125,6 @@ func (s *Server) nav(ctx context.Context, name, current string) ([]navLink, []na
 	// Helm goes beside Overview, not under "Extra": a release is a core Secret
 	// nearly every cluster has, so it is part of the console, not an extra.
 	top = append(top, helmLink(name, current))
-	// Applications first: it groups the lists below into what was deployed.
-	top = append([]navLink{appsLink(name, current)}, top...)
 	// The port-forwards, last under Network, where the console opens them.
 	if s.offersForwards() {
 		groups = withForwardsNav(name, current, groups)

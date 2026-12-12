@@ -111,6 +111,28 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 				return secretMetadata(ctx, gate, client, namespace)
 			})
 		},
+		// Read for the card only (signals.go): when each workload was last
+		// rolled out, and how each Job ended.
+		func() error {
+			return readKind(k, KindJob, fromJob, func(ctx context.Context) ([]batchv1.Job, access.Visible, error) {
+				return resources.Listed(ctx, r, resources.InNamespace("batch", "v1", "jobs", namespace), opts,
+					c.BatchV1().Jobs(namespace).List, func(l *batchv1.JobList) []batchv1.Job { return l.Items })
+			})
+		},
+		func() error {
+			return readKind(k, KindReplicaSet, fromReplicaSet, func(ctx context.Context) ([]appsv1.ReplicaSet, access.Visible, error) {
+				return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "replicasets", namespace), opts,
+					c.AppsV1().ReplicaSets(namespace).List, func(l *appsv1.ReplicaSetList) []appsv1.ReplicaSet { return l.Items })
+			})
+		},
+		func() error {
+			return readKind(k, KindControllerRevision, fromControllerRevision,
+				func(ctx context.Context) ([]appsv1.ControllerRevision, access.Visible, error) {
+					return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "controllerrevisions", namespace), opts,
+						c.AppsV1().ControllerRevisions(namespace).List,
+						func(l *appsv1.ControllerRevisionList) []appsv1.ControllerRevision { return l.Items })
+				})
+		},
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -203,14 +225,24 @@ func Merge(reads []Discovery) Discovery {
 		out.Kinds = append(out.Kinds, *kinds[k])
 	}
 	sort.SliceStable(out.Kinds, func(i, j int) bool { return kindRank(out.Kinds[i].Kind) < kindRank(out.Kinds[j].Kind) })
+	unread := map[string]bool{}
+	for _, k := range out.Kinds {
+		if k.State != Read {
+			unread[k.Kind] = true
+		}
+	}
 	out.Apps = make([]App, 0, len(order))
 	for _, k := range order {
 		a := apps[k]
 		sort.Strings(a.Namespaces)
 		sortMembers(a.Members)
+		// A kind one namespace did not read is unread for every application:
+		// one seen only elsewhere may have members there of that kind.
+		a.Status = a.Status.unreadAnywhere(unread)
 		out.Apps = append(out.Apps, *a)
 	}
 	sort.Slice(out.Apps, func(i, j int) bool { return less(out.Apps[i].Key, out.Apps[j].Key) })
+	withKindStates(out.Apps, out.Kinds)
 	return out
 }
 

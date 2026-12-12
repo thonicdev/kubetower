@@ -34,6 +34,15 @@ async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
+test('Applications is a top-level entry of the menu, ahead of the headings', async ({ page }) => {
+  await open(page, 'console-apps', 1280, '[data-app]');
+  const entry = page.locator('#menu [data-group="apps"][data-entry]');
+  await expect(entry.locator('a[href^="/c/"][href*="/apps"]')).toBeVisible();
+  await expect(entry.locator('details')).toHaveCount(0);
+  const order = await page.locator('#menu [data-group]').evaluateAll((els) => els.map((el) => el.getAttribute('data-group')));
+  expect(order.indexOf('apps')).toBeLessThan(order.indexOf('cluster'));
+});
+
 for (const width of [1280, 390]) {
   test(`the cards at ${String(width)}: four states, no sideways scroll`, async ({ page }) => {
     await open(page, 'console-apps', width, '[data-app]');
@@ -42,6 +51,10 @@ for (const width of [1280, 390]) {
       await expect(page.locator(`[data-app][data-health="${health}"]`).first()).toBeVisible();
     }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+    // A disabled Start is drawn dimmed, as Stop is.
+    const start = page.locator('[data-app-action="start"]').first();
+    await expect(start).toBeDisabled();
+    expect(await start.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
     // Every card inside the viewport's width.
     for (const box of await page.locator('[data-app]').evaluateAll((els) =>
       els.map((el) => el.getBoundingClientRect().right),
@@ -61,8 +74,19 @@ for (const width of [1280, 390]) {
     await page.click('[data-app-filter="stopped"]');
     await expect(page.locator('[data-app]')).toHaveCount(1);
     await page.click('[data-app-filter="running"]');
-    await expect(page.locator('[data-app]')).toHaveCount(4);
+    // Healthy alone: the dashed wiki, its health unread, is under All only.
+    await expect(page.locator('[data-app]')).toHaveCount(3);
+    await expect(page.locator('[data-app][data-health="unknown"]')).toHaveCount(0);
     await shot(page, `${String(width)}-applications-filter-running`);
+  });
+
+  test(`every workload kind refused at ${String(width)}: one line, no card`, async ({ page }) => {
+    await open(page, 'console-apps-denied', width, '#page');
+    await expect(page.locator('#page')).toContainText('you may not list Deployment');
+    await expect(page.locator('[data-app]')).toHaveCount(0);
+    await expect(page.locator('#page')).not.toContainText('No application');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${String(width)}-applications-denied`);
   });
 
   test(`choose a namespace at ${String(width)}`, async ({ page }) => {

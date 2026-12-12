@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
@@ -90,7 +90,12 @@ describe('an application card', () => {
     expect(el.querySelector('[data-dot]')?.className).toContain('bg-muted');
     expect(el.textContent).toContain('stopped');
     expect(el.querySelector('[data-app-action="stop"]')).toBeNull();
-    expect(el.querySelector<HTMLButtonElement>('[data-app-action="start"]')?.disabled).toBe(true);
+    const start = el.querySelector<HTMLButtonElement>('[data-app-action="start"]');
+    expect(start?.disabled).toBe(true);
+    // Drawn as a disabled button is, outlined and dimmed: never the filled
+    // primary that reads as one to press.
+    expect(start?.className).toContain('disabled:opacity-50');
+    expect(start?.className).not.toContain('bg-accent');
     // A LoadBalancer's address is shown and opens nothing.
     expect(el.querySelector('[data-fact="entry"] a')).toBeNull();
     expect(fact(el, 'entry')).toBe('10.0.40.12:2456');
@@ -150,12 +155,12 @@ describe('the applications list', () => {
     });
     const count = (key: string) => page().querySelector(`[data-app-filter="${key}"]`)?.textContent;
     expect(count('all')).toBe('All4');
-    expect(count('running')).toBe('Running2');
+    expect(count('running')).toBe('Running1');
     expect(count('stopped')).toBe('Stopped1');
     expect(count('degraded')).toBe('Degraded1');
   });
 
-  it('filters by state, running being neither stopped nor degraded', async () => {
+  it('filters by state, running being healthy and an unread health under All alone', async () => {
     stubFetch(shell({ '/api/c/prod/apps': listed }));
     mountApp('/c/prod/apps');
     await waitFor(() => {
@@ -168,7 +173,7 @@ describe('the applications list', () => {
     };
     press('running');
     await waitFor(() => {
-      expect(names()).toEqual(['part-of/games/minecraft', 'instance/wiki/wiki']);
+      expect(names()).toEqual(['part-of/games/minecraft']);
     });
     press('stopped');
     await waitFor(() => {
@@ -179,6 +184,7 @@ describe('the applications list', () => {
       expect(names()).toEqual(['argo/shop/shop']);
     });
     expect(page().querySelector('[data-app-filter="degraded"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(names()).not.toContain('instance/wiki/wiki');
   });
 
   it('searches every word, and a key=value word in its own field', async () => {
@@ -187,6 +193,18 @@ describe('the applications list', () => {
     await waitFor(() => {
       expect(names()).toEqual(['part-of/games/minecraft', 'helm/games/valheim']);
     });
+  });
+
+  it('reads a key that is no field of an application as a word, never as a property', async () => {
+    for (const search of ['constructor=x', '__proto__=x', 'toString=x', 'hasOwnProperty=x']) {
+      cleanup();
+      stubFetch(shell({ '/api/c/prod/apps': listed }));
+      mountApp(`/c/prod/apps?search=${encodeURIComponent(search)}`);
+      await waitFor(() => {
+        expect(page().textContent).toContain('No application matched');
+      });
+      expect(names()).toEqual([]);
+    }
   });
 
   it('finds by origin with origin=helm', async () => {
@@ -213,6 +231,26 @@ describe('the applications list', () => {
     });
     expect(mark.title).toContain('Pod: denied');
     expect(mark.title).toContain('You may not list pods.');
+  });
+
+  it('draws a list whose every workload kind was refused as unreadable, never as no application', async () => {
+    stubFetch(
+      shell({
+        '/api/c/prod/apps': {
+          body: {
+            state: 'unreadable',
+            reason: { code: 'read_denied', message: 'you may not list Deployment, StatefulSet, DaemonSet, CronJob and Pod' },
+          },
+        },
+      }),
+    );
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(page().textContent).toContain('you may not list Deployment');
+    });
+    expect(page().textContent).not.toContain('No application');
+    expect(page().querySelector('[data-choose-namespace]')).toBeNull();
+    expect(page().querySelector('[data-partial="list"]')).toBeNull();
   });
 
   it('asks for a namespace when the cluster is too large, and reads the one chosen', async () => {

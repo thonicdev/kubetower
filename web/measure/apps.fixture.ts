@@ -57,16 +57,22 @@ const NAMESPACES = {
 
 /** The menu with Applications in it, as the server sends it. */
 function withApplications(nav: unknown): unknown {
-  const menu = nav as { state: string; data: { groups: { key: string; items: unknown[] }[] } };
+  const menu = nav as { state: string; data: { groups: unknown[] } };
   return {
     ...menu,
     data: {
       ...menu.data,
-      groups: menu.data.groups.map((group) =>
-        group.key === 'cluster'
-          ? { ...group, items: [{ text: 'Applications', href: APPS_PATH, namespaced: true }, ...group.items] }
-          : group,
-      ),
+      // A top-level entry ahead of the headings, as the server sends it.
+      groups: [
+        {
+          key: 'apps',
+          label: 'Applications',
+          entry: true,
+          deferred: false,
+          items: [{ text: 'Applications', href: APPS_PATH, namespaced: true }],
+        },
+        ...menu.data.groups,
+      ],
     },
   };
 }
@@ -88,4 +94,9 @@ export const APPS_CHOOSE_ANSWERS = appsAnswers({
     code: 'not_supported_here',
     message: 'choose a namespace: Pod and Secret across every namespace is more than the console reads at once',
   },
+});
+
+export const APPS_DENIED_ANSWERS = appsAnswers({
+  state: 'unreadable',
+  reason: { code: 'read_denied', message: 'you may not list Deployment, StatefulSet, DaemonSet, CronJob and Pod' },
 });

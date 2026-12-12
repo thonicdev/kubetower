@@ -113,7 +113,6 @@ func fromDaemonSet(d *appsv1.DaemonSet) *object {
 
 func fromCronJob(c *batchv1.CronJob) *object {
 	o := workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
-	o.run = run{deployed: c.CreationTimestamp.Time}
 	return o
 }
 
