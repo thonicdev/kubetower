@@ -2,6 +2,7 @@ package events
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -423,16 +424,14 @@ func (a *aggregate) gapSources() []struct {
 // returned a row from is one the person may list it in: a narrowed read keeps
 // only those. Any other namespace the rows can be in (those of a pod, a
 // ReplicaSet or a Warning seen) is answered from what the person's earlier
-// builds were told (probes, held ProbeTTL), else asked about with a one-object
-// read, ProbeWorkers at a time and ProbesPerBuild at most per build: one
-// object is enough to tell, and a refused or failed read marks the namespace.
-// A namespace past the bound is unknown for this build, so its rows are never
-// whole; the next build asks about it, skipping the answers held. Nothing is
-// asked when every read was whole.
-//
-// The sources are asked about in gapSources' order, the Events first: they
-// decide whether a row reads counted or unreadable, where the edit kinds,
-// last, decide only whether its changes are whole.
+// builds were told (probes: ReadableTTL, RefusedTTL), else asked about with a
+// one-object read, ProbeWorkers at a time and ProbesPerBuild at most per build:
+// one object is enough to tell, and a refused or failed read marks the
+// namespace. A namespace past the bound is unknown for this build, so its rows
+// are never whole. Each build resumes where the person's previous one stopped,
+// in gapSources' order then the namespaces', so no question waits more than
+// ceil(questions / ProbesPerBuild) builds. Nothing is asked when every read
+// was whole.
 //
 // The five edit kinds' gaps say whether a row's changes are whole, which only
 // the column draws: they are asked about in the column's aggregate alone,
@@ -498,8 +497,16 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 	type job struct {
 		gvr schema.GroupVersionResource
 		ns  string
+		// order places the question in a stable order: the source's place
+		// in gapSources, then the namespace.
+		order string
 	}
-	var jobs []job
+	place := map[string]int{}
+	for i, s := range a.gapSources() {
+		place[s.gvr.Resource] = i
+	}
+	// The questions no answer is held for, in order.
+	var open []job
 	for _, gvr := range narrowed {
 		g := gap{ns: map[string]bool{}, asked: asked(gvr), unknown: map[string]bool{}}
 		a.gaps[gvr.Resource] = g
@@ -513,12 +520,32 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 				}
 				continue
 			}
-			if len(jobs) >= ProbesPerBuild {
-				g.unknown[n] = true
-				continue
-			}
-			jobs = append(jobs, job{gvr, n})
+			open = append(open, job{gvr: gvr, ns: n, order: fmt.Sprintf("%02d\x00%s", place[gvr.Resource], n)})
 		}
+	}
+	// ProbesPerBuild of them, from where the person's previous build stopped
+	// and round to the start, so every question is asked within
+	// ceil(len(open)/ProbesPerBuild) builds, whatever its place; the rest are
+	// unknown for this build.
+	owner := probeOwner{cluster: cluster, person: person}
+	start := 0
+	if after := probes.cursor(owner); after != "" {
+		start = sort.Search(len(open), func(i int) bool { return open[i].order > after })
+		if start == len(open) {
+			start = 0
+		}
+	}
+	var jobs []job
+	for i := range open {
+		j := open[(start+i)%len(open)]
+		if len(jobs) >= ProbesPerBuild {
+			a.gaps[j.gvr.Resource].unknown[j.ns] = true
+			continue
+		}
+		jobs = append(jobs, j)
+	}
+	if len(jobs) > 0 {
+		probes.resume(owner, jobs[len(jobs)-1].order)
 	}
 
 	var (
