@@ -504,7 +504,7 @@ func build(objects []object, match Matcher, offered Offered, namespace string, u
 		}
 
 		cells := o.row(now, usageOf(usage, namespace, ns, name))
-		if !match.Keep(name, cells, o.meta.GetLabels(), offered) {
+		if !match.keep(name, cells, o.meta.GetLabels(), match.carriedBy(o.meta), offered) {
 			continue
 		}
 		if project != nil {

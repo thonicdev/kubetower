@@ -1,8 +1,11 @@
 package resources
 
 import (
+	"net/netip"
 	"sort"
 	"strings"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Matcher is the search box and the filter control, applied to rows.
@@ -29,6 +32,16 @@ import (
 // Values of one column are OR-ed, columns are AND-ed, and filters apply on
 // top of the search.
 //
+// An address typed in the box (#491), IPv4 or IPv6, is compared rather than
+// contained: on a kind that has addresses (carried), a row matches when one of
+// its addresses equals it, so `10.0.1.7` does not find `10.0.1.70`. A range in
+// CIDR notation matches every address inside it. Every address of the object
+// is compared, not only those a cell draws, and nothing else is: not the name,
+// not a cell, not a tooltip, whose text may hold an address of something else
+// (a node's, a selector's). On a kind with no addresses, an address is
+// searched as words, as before. Anything that is not an address is searched as
+// words, and a workload's or a pod's images are among them, in full.
+//
 // The values offered per column (Offered) come from the rows the search and
 // every *other* column's filters leave, so a second value of an OR can still
 // be chosen.
@@ -53,6 +66,10 @@ type Matcher struct {
 	applied []Applied
 	// within is a selection of several namespaces, or nil. See Within.
 	within map[string]bool
+	// address is the box read as an address range when it holds an address
+	// (a single one is a range of one) and isAddress says it does.
+	address   netip.Prefix
+	isAddress bool
 }
 
 // Filter is one value of the list's `filter` parameter: a column, by its title,
@@ -93,6 +110,7 @@ func NewMatcher(query string, columns []Column) Matcher {
 		titles:     make([]string, len(columns)),
 		filterable: make([]bool, len(columns)),
 	}
+	m.address, m.isAddress = addressOf(m.needle)
 	for i, c := range columns {
 		m.numeric[i] = c.Numeric
 		m.titles[i] = c.Title
@@ -233,7 +251,22 @@ func (m Matcher) Match(name string, cells []Cell, labels map[string]string) bool
 // search keeps offers its value of a column when every *other* column's filter
 // accepts it, whatever that column's own filter says.
 func (m Matcher) Keep(name string, cells []Cell, labels map[string]string, offered Offered) bool {
-	if !m.searched(name, cells, labels) {
+	return m.keep(name, cells, labels, carried{}, offered)
+}
+
+// carriedBy is what the object carries (see carried), read only when
+// something was typed: an empty box searches nothing and needs none of it.
+func (m Matcher) carriedBy(object metav1.Object) carried {
+	if m.needle == "" {
+		return carried{}
+	}
+	return carriedBy(object)
+}
+
+// keep is Keep with what the row's object carries (carriedBy), which only a
+// built-in kind's list can read.
+func (m Matcher) keep(name string, cells []Cell, labels map[string]string, with carried, offered Offered) bool {
+	if !m.searched(name, cells, labels, with) {
 		return false
 	}
 	misses, missed := 0, -1
@@ -256,13 +289,22 @@ func (m Matcher) Keep(name string, cells []Cell, labels map[string]string, offer
 	return misses == 0
 }
 
-// searched is the box: the words against the name, the cells and the labels.
-func (m Matcher) searched(name string, cells []Cell, labels map[string]string) bool {
+// searched is the box: an address against the object's addresses, or the
+// words against the name, the cells, the labels and the images.
+func (m Matcher) searched(name string, cells []Cell, labels map[string]string, with carried) bool {
 	if m.needle == "" {
 		return true
 	}
+	if m.isAddress && with.addressed {
+		return m.addressed(with.addresses)
+	}
 	if strings.Contains(strings.ToLower(name), m.needle) {
 		return true
+	}
+	for _, image := range with.images {
+		if strings.Contains(strings.ToLower(image), m.needle) {
+			return true
+		}
 	}
 	for i := range cells {
 		if i == m.skip {
@@ -297,6 +339,46 @@ func (m Matcher) searched(name string, cells []Cell, labels map[string]string) b
 		}
 	}
 	return false
+}
+
+// addressed reports whether one of addresses is inside the range typed. An
+// address the API wrote that does not parse (empty, a hostname) is none.
+func (m Matcher) addressed(addresses []string) bool {
+	for _, raw := range addresses {
+		address, err := netip.ParseAddr(strings.TrimSpace(raw))
+		if err != nil {
+			continue
+		}
+		if m.address.Contains(address.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
+// addressOf reads the box as an address range: `10.0.1.7` or `fd00::7` is a
+// range of that one address, `10.0.0.0/16` or `fd00::/64` every address in it
+// (host bits past the mask are dropped, as `10.0.1.7/16` means the /16). An
+// IPv4 address written as IPv6 (`::ffff:10.0.1.7`) is the IPv4 one, and a zone
+// is ignored. Anything else is not an address.
+func addressOf(needle string) (netip.Prefix, bool) {
+	if strings.Contains(needle, "/") {
+		prefix, err := netip.ParsePrefix(needle)
+		if err != nil {
+			return netip.Prefix{}, false
+		}
+		if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		return prefix.Masked(), true
+	}
+	address, err := netip.ParseAddr(needle)
+	if err != nil {
+		return netip.Prefix{}, false
+	}
+	// PrefixFrom drops a zone.
+	address = address.Unmap()
+	return netip.PrefixFrom(address, address.BitLen()), true
 }
 
 // stampedKeys are the label keys Kubernetes writes itself on every object of
