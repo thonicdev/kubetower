@@ -35,6 +35,9 @@ func sideCol(title string) Column { return Column{Title: title, Secondary: true}
 // address, a cluster IP. See Column.Copyable.
 func addrCol(title string) Column { return Column{Title: title, Copyable: true} }
 
+// appended makes a column one added after its kind shipped. See Column.Appended.
+func appended(c Column) Column { c.Appended = true; return c }
+
 // secondary makes any column one drawn only when asked for, keeping its other
 // flags (an address that still copies once shown). See Column.Secondary.
 func secondary(c Column) Column { c.Secondary = true; return c }

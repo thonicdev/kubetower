@@ -70,6 +70,35 @@ describe('a browser that has arranged nothing', () => {
   });
 });
 
+/*
+  An arrangement stored before IP was added to Pods, under main's keys, applies
+  to the list as the server now sends it: IP is keyed `ip-12`, after Age, so
+  `node-9`, `qos-10` and `age-11` did not move (`internal/web` columnKeys).
+*/
+describe('an arrangement stored before the IP column', () => {
+  it('still applies to Node, QoS and Age', () => {
+    const now = {
+      ...page,
+      columns: [
+        column('name-0', 0, { role: 'name' }),
+        column('controlled-by-8', 1, { secondary: true, visible: false }),
+        column('ip-12', 2, { secondary: true, visible: false, copyable: true }),
+        column('node-9', 3),
+        column('qos-10', 4),
+        column('age-11', 5),
+      ],
+    } as unknown as ListPage;
+    rememberWidths('pods', [{ key: 'node-9', width: 240 }]);
+    rememberShown('pods', 'qos-10', false, true);
+    rememberPlace('pods', ['name-0', 'node-9', 'qos-10', 'age-11'], 'age-11', 'node-9', 'before');
+
+    const shown = withRemembered(now, 'pods', columnMemory());
+    expect(shown.columns.find((each) => each.key === 'node-9')?.width).toBe(240);
+    expect(drawn(shown)).toEqual(['name-0', 'age-11', 'node-9']);
+    forgetColumns('pods');
+  });
+});
+
 describe('the gestures', () => {
   it('clamps a width to the server bounds, and null takes it away', () => {
     rememberWidths('pods', [

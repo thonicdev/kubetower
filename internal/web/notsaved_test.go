@@ -51,7 +51,8 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 	first, second, third := bar[0], bar[1], bar[2]
 
 	declared := resources.ColumnsOf("pods")
-	key := func(i int) string { return columnKey(declared[i].Title, i) }
+	keys := columnKeys(declared)
+	key := func(i int) string { return keys[i] }
 	last := len(declared) - 1
 	width := 200
 	label := "Somebody's name"

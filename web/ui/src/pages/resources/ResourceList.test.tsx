@@ -1505,6 +1505,41 @@ describe('the cell', () => {
     const dashed = await settled();
     expect(dashed.querySelector('button[aria-label^="Copy this"]')).toBeNull();
   });
+
+  it('draws a cell badge beside the text, outside what is copied', async () => {
+    // A hostNetwork pod's IP is its node's, and `host` says so. The badge is not
+    // in the text: the copy control still takes the address alone.
+    mount(
+      oneCell(
+        { text: '192.168.1.27', copy: '192.168.1.27', badge: 'host', hint: "hostNetwork: the node's IP" },
+        { copyable: true },
+      ),
+    );
+    const panel = await settled();
+    const badge = panel.querySelector('[data-cell-badge]');
+    expect(badge?.textContent).toBe('host');
+    // The hover gives the address and the hint, so a clipped address is still
+    // readable without copying it.
+    expect(badge?.closest('td')?.getAttribute('title')).toBe("192.168.1.27\nhostNetwork: the node's IP");
+    // Outside the span the text is cut in, so a long address cut short still
+    // shows it.
+    const text = panel.querySelector('[data-role]')?.parentElement;
+    expect(text?.textContent).toBe('192.168.1.27');
+    expect(text?.contains(badge ?? null)).toBe(false);
+    expect(panel.querySelector('button[aria-label^="Copy this"]')).not.toBeNull();
+    const width = (): number =>
+      Number.parseInt(document.querySelector<HTMLElement>('colgroup col')?.style.width ?? '0', 10);
+    const badged = width();
+
+    cleanup();
+    vi.unstubAllGlobals();
+
+    mount(oneCell({ text: '192.168.1.27', copy: '192.168.1.27' }, { copyable: true }));
+    const plain = await settled();
+    expect(plain.querySelector('[data-cell-badge]')).toBeNull();
+    // The badge is drawn beside the value, so the column is sized for both.
+    expect(badged - width()).toBeGreaterThanOrEqual(40);
+  });
 });
 
 

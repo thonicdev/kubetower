@@ -18,7 +18,7 @@ import (
 // grows an eighth that nothing fills. The members `internal/api` must carry:
 //
 //	Column      secondary gauged copyable prose role lockedNote
-//	Cell        gauge copy hint rank parts
+//	Cell        gauge copy hint rank parts badge
 //	ListPage    refreshSeconds unknownNamespace readOnlyNote namespaces search
 //	            selector count columnsCustomised
 //	BulkAffordance  scope

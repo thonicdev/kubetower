@@ -149,7 +149,10 @@ type Cell struct {
 	Hint string `json:"hint,omitempty"`
 	// Copy is what a copy control puts on the clipboard where the drawn text is
 	// not it, such as a cell drawn as three hosts and `+2 more`.
-	Copy    string     `json:"copy,omitempty"`
+	Copy string `json:"copy,omitempty"`
+	// Badge is a short word drawn beside the text and not part of it: a
+	// hostNetwork pod's IP is marked `host`, being its node's.
+	Badge   string     `json:"badge,omitempty"`
 	Ref     *Ref       `json:"ref,omitempty"`
 	Parts   []CellPart `json:"parts,omitempty"`
 	Reading *Reading   `json:"reading,omitempty"`

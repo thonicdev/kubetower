@@ -1736,7 +1736,7 @@ func (p apiPrefs) SetRailNameplate(body api.RailNameplateWrite) error {
 // columnTitle is the seam between the two names a column has, and it is the
 // only place the two meet.
 //
-// The list payload names a column by a **key** — `columnKey(title, index)`,
+// The list payload names a column by a **key** — `columnKeys` (a title and an index),
 // `cpu-7` — because a title is a label and may be reworded; the column menu
 // and the resize grip post that key back. `internal/columns` files widths,
 // order and hidden flags by **title**, because that is what the store on disk
@@ -1760,9 +1760,10 @@ func columnTitle(kind, key string) (string, error) {
 	if added(key) {
 		return key, nil
 	}
-	for i, column := range declaredColumns(kind) {
-		if columnKey(column.Title, i) == key {
-			return column.Title, nil
+	declared := declaredColumns(kind)
+	for i, candidate := range columnKeys(declared) {
+		if candidate == key {
+			return declared[i].Title, nil
 		}
 	}
 	return "", fmt.Errorf("%w: %q is not a column of %s", api.ErrInvalid, key, kind)

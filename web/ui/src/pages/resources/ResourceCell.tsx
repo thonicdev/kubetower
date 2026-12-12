@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 
 import type { Cell, Column } from '../../api';
+import { BADGE } from '../../clusters/badge';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
@@ -279,14 +280,34 @@ export function ResourceCell({
     holding three hosts and `+2 more` is the one somebody needs the clipboard for,
     and the two that were left out are the point.
   */
+  /*
+    The badge sits outside the truncated text, so a long address cut short still
+    says `host`; it is not part of the text the box searches or the button copies.
+  */
+  const badge =
+    cell.badge !== undefined && cell.badge !== '' ? (
+      <span data-cell-badge={cell.badge} className={BADGE}>
+        {cell.badge}
+      </span>
+    ) : null;
+
   const copyable = column.copyable ? (cell.copy ?? '') : '';
-  if (copyable === '') return value;
+  if (copyable === '') {
+    if (badge === null) return value;
+    return (
+      <span className="flex items-center gap-1">
+        <span className="min-w-0 truncate">{value}</span>
+        {badge}
+      </span>
+    );
+  }
 
   return (
     <span className="flex items-center gap-1">
       <span ref={shown} className="min-w-0 flex-1 truncate">
         {value}
       </span>
+      {badge}
       <CopyButton
         ring={focusRingInside}
         value={copyable}

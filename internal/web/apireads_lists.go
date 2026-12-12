@@ -311,12 +311,13 @@ func arrangedColumns(declared []resources.Column, arrangement columns.Layout, of
 	// The namespace column, so its cells can be controls; -1 where there is none.
 	namespaceAt := namespaceColumn(declared)
 
+	keys := columnKeys(declared)
 	for i, column := range declared {
 		if added(column.Title) {
 			out = append(out, addedColumn(column, i, stored, order))
 			continue
 		}
-		key := columnKey(column.Title, i)
+		key := keys[i]
 		one := api.Column{
 			Key: key, Label: column.Title, Visible: true, Order: i, Sortable: boolOf(true),
 			// Straight off the descriptor: facts about the kind.
@@ -405,6 +406,8 @@ func cellOf(cell resources.Cell) api.Cell {
 		Hint: cell.Hint,
 		// What the copy control takes: shown is not obtainable (`+2 more`).
 		Copy: cell.Copy,
+		// Beside the text, not in it: the box searches the text.
+		Badge: cell.Badge,
 	}
 	if cell.Value != 0 {
 		out.Sort = cell.Value
@@ -461,8 +464,43 @@ func rowID(row resources.Row) string {
 	return row.Namespace + "/" + row.Name
 }
 
+// columnKeys is the key of every column of a table, in its order. A declared
+// column's key carries its index among the kind's original columns; an Appended
+// one (added after the kind shipped) takes the indexes after them, in declared
+// order. So inserting a column never renumbers the keys after it, which a
+// browser's stored arrangement is filed under (columnMemory.ts).
+//
+// A custom or an extension's column (`added`) is keyed by its title, as
+// addedColumn does, and counts for nothing: a declared column's key is the same
+// with or without any added beside it, which is what columnTitle resolves
+// against.
+func columnKeys(table []resources.Column) []string {
+	keys := make([]string, len(table))
+	original := 0
+	for _, column := range table {
+		if !column.Appended && !added(column.Title) {
+			original++
+		}
+	}
+	at, late := 0, original
+	for i, column := range table {
+		switch {
+		case added(column.Title):
+			keys[i] = column.Title
+		case column.Appended:
+			keys[i] = columnKey(column.Title, late)
+			late++
+		default:
+			keys[i] = columnKey(column.Title, at)
+			at++
+		}
+	}
+	return keys
+}
+
 // columnKey is stable within a list and derived from the title, with the index
-// appended: a CRD's printer columns may share a title.
+// appended: a CRD's printer columns may share a title. columnKeys says which
+// index.
 func columnKey(title string, index int) string {
 	slug := strings.ToLower(strings.TrimSpace(title))
 	slug = strings.ReplaceAll(slug, " ", "-")

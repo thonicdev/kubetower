@@ -95,6 +95,10 @@ type Cell struct {
 	// `JoinCapped(hosts, 3)`, and the hosts it left out are the ones somebody
 	// needs to copy.
 	Copy string
+	// Badge is a short word drawn beside the reading and kept out of Text, for a
+	// value that reads as something it is not: a hostNetwork pod's IP is its
+	// node's, and "host" says so. Not searched, not sorted, not copied.
+	Badge string
 }
 
 // Address is one clickable piece of a cell's reading. The scheme is decided
@@ -148,6 +152,12 @@ type Column struct {
 	// on a custom resource's printer columns, which say nothing about which are
 	// categories.
 	Filterable bool
+	// Appended marks a column added to a kind after its columns had shipped.
+	// It is drawn where it is declared, and keyed after the kind's original
+	// columns (internal/web's columnKeys), so the keys of the columns it was
+	// inserted before do not move: a browser's stored widths, order and hidden
+	// flags are filed by key, and a renumbered key loses them.
+	Appended bool
 }
 
 // Row is one object. Cells match Columns one for one — a test pins that for

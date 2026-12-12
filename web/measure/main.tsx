@@ -65,6 +65,7 @@ import {
   podsAnswers,
   podsWithCoreDNSAnswers,
   podsLongStatusAnswers,
+  podsIPAnswers,
   podsManyAnswers,
   podsTallAnswers,
 } from './pods.fixture';
@@ -1567,6 +1568,10 @@ const CONSOLES: Readonly<
   // 5000 pods: every one is listed, the grid draws the rows in view.
   'console-pods-many': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsManyAnswers() },
   'console-pods-statuses': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsLongStatusAnswers() },
+  // The IP column: dual-stack, hostNetwork (`host`) and not scheduled yet (—),
+  // hidden as the default columns leave it, and ticked in Columns.
+  'console-pods-ip-default': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(false) },
+  'console-pods-ip': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(true) },
   'console-pods-open': { at: `${PODS_PATH}&open=${encodeURIComponent('observability/prometheus-0')}`, answers: podsAnswers(false) },
   // Arranged, with the drawer open: a sized table in a narrow panel.
   'console-pods-arranged-open': {

@@ -3187,6 +3187,8 @@ export interface components {
             hint?: string;
             /** @description What a copy control puts on the clipboard, where the drawn text is not it. They genuinely differ on the cells that have one: a cell holding three hosts and `+2 more` is exactly the cell somebody needs the clipboard for, and the two that were left out are the point. Shown is not the same as obtainable. */
             copy?: string;
+            /** @description A short word drawn beside `text` and not part of it, for a value that would otherwise be read as something it is not: a hostNetwork pod's IP is its node's, marked `host`. Absent on almost every cell. Not searched, not sorted, not copied. */
+            badge?: string;
             ref?: components["schemas"]["Ref"];
             /** @description See CellPart. Absent on almost every cell there is. */
             parts?: components["schemas"]["CellPart"][];

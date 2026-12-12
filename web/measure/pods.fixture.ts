@@ -10,10 +10,11 @@ import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
  * own reads; this adds the list, its namespaces and one pod's detail.
  *
  * **A copy of the wire shape, and copies drift** (limit 1 in `main.tsx`). The
- * columns are `internal/resources/kinds.go`'s Pods descriptor: twelve,
- * `Controlled by` secondary and so not drawn, and Status, Node and QoS
- * filterable. Keys are the
- * label and the position, as `columnKey` makes them.
+ * columns are `internal/resources/kinds.go`'s Pods descriptor: thirteen,
+ * `Controlled by` and IP secondary and so not drawn, IP copyable, and Status,
+ * Node and QoS filterable. Keys are the
+ * label and the position among the original columns, as `columnKeys` makes
+ * them: IP, added later, is keyed after Age.
  */
 
 const CLUSTER = OVERVIEW_CLUSTER;
@@ -51,12 +52,15 @@ const COLUMNS = [
   column('Memory', 6, { ...END, gauged: true }),
   column('Containers', 7, END),
   column('Controlled by', 8, { visible: false, secondary: true }),
-  column('Node', 9, {
+  // Keyed after Age (`internal/web` columnKeys), drawn before Node.
+  column('IP', 9, { key: 'ip-12', visible: false, secondary: true, copyable: true }),
+  column('Node', 10, {
+    key: 'node-9',
     filterable: true,
     filterValues: ['ip-10-0-142-37.eu-west-3.compute.internal', 'kubeworker1', 'kubeworker2'],
   }),
-  column('QoS', 10, { filterable: true, filterValues: ['BestEffort', 'Burstable', 'Guaranteed'] }),
-  column('Age', 11, END),
+  column('QoS', 11, { key: 'qos-10', filterable: true, filterValues: ['BestEffort', 'Burstable', 'Guaranteed'] }),
+  column('Age', 12, { ...END, key: 'age-11' }),
 ];
 
 const KEYS = COLUMNS.map((one) => one.key as string);
@@ -70,18 +74,19 @@ function pod(name: string, namespace: string, texts: readonly string[], cpu: num
     if (key.startsWith('cpu-')) cells[key] = { text, gauge: { percent: cpu, tone: 'ok' } };
     else if (key.startsWith('memory-')) cells[key] = { text, gauge: { percent: memory, tone: memory > 80 ? 'warn' : 'ok' } };
     else if (key.startsWith('status-')) cells[key] = { text, tone: text === 'Running' ? 'ok' : 'warn' };
+    else if (key.startsWith('ip-')) cells[key] = text === '—' ? { text } : { text, copy: text };
     else cells[key] = { text };
   });
   return { id: `${namespace}/${name}`, name, namespace, cells };
 }
 
-// Ready, Status, Restarts, CPU, Memory, Containers, Controlled by, Node, QoS, Age.
+// Ready, Status, Restarts, CPU, Memory, Containers, Controlled by, IP, Node, QoS, Age.
 const ROWS = [
-  pod('prometheus-0', 'observability', ['2/2', 'Running', '4', '312m', '1.4 GiB', '2', 'StatefulSet/prometheus', 'kubeworker1', 'Burstable', '12d'], 31, 72),
-  pod('ledger-api-7d9f8b6c4-x2k9p', 'payments', ['1/1', 'Running', '0', '120m', '512 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', 'kubeworker1', 'Guaranteed', '3d'], 12, 40),
-  pod('ledger-api-7d9f8b6c4-qw4tz', 'payments', ['1/1', 'Running', '0', '98m', '488 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', 'kubeworker1', 'Guaranteed', '3d'], 10, 38),
-  pod('argocd-application-controller-0', 'argocd', ['1/1', 'Running', '1', '640m', '2.1 GiB', '1', 'StatefulSet/argocd-application-controller', 'kubeworker1', 'Burstable', '41d'], 64, 86),
-  pod('storefront-web-6f8d7c9b5-lm2xr', 'shop-prod', ['3/3', 'Running', '0', '205m', '730 MiB', '3', 'ReplicaSet/storefront-web-6f8d7c9b5', 'kubeworker1', 'Burstable', '6h'], 20, 55),
+  pod('prometheus-0', 'observability', ['2/2', 'Running', '4', '312m', '1.4 GiB', '2', 'StatefulSet/prometheus', '10.244.1.12, fd00:10:244:1::c', 'kubeworker1', 'Burstable', '12d'], 31, 72),
+  pod('ledger-api-7d9f8b6c4-x2k9p', 'payments', ['1/1', 'Running', '0', '120m', '512 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.31', 'kubeworker1', 'Guaranteed', '3d'], 12, 40),
+  pod('ledger-api-7d9f8b6c4-qw4tz', 'payments', ['1/1', 'Running', '0', '98m', '488 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.37', 'kubeworker1', 'Guaranteed', '3d'], 10, 38),
+  pod('argocd-application-controller-0', 'argocd', ['1/1', 'Running', '1', '640m', '2.1 GiB', '1', 'StatefulSet/argocd-application-controller', '10.244.1.5', 'kubeworker1', 'Burstable', '41d'], 64, 86),
+  pod('storefront-web-6f8d7c9b5-lm2xr', 'shop-prod', ['3/3', 'Running', '0', '205m', '730 MiB', '3', 'ReplicaSet/storefront-web-6f8d7c9b5', '10.244.1.44', 'kubeworker1', 'Burstable', '6h'], 20, 55),
 ];
 
 /**
@@ -202,7 +207,7 @@ export function podsAnswers(arranged: boolean, create = false): Readonly<Record<
 
 /** CoreDNS's three pods, the DNS fixture's own names and nodes, for the DNS columns' scene. */
 const COREDNS_ROWS = ['4kx2m', '9tq7w', 'm2bzr'].map((tail, at) =>
-  pod(`coredns-7d9f8b6c5d-${tail}`, 'kube-system', ['1/1', 'Running', '0', `${String(4 + at)}m`, `${String(21 + at)} MiB`, '1', 'ReplicaSet/coredns-7d9f8b6c5d', `node-${String(at + 1)}`, 'Burstable', '41d'], 2, 12),
+  pod(`coredns-7d9f8b6c5d-${tail}`, 'kube-system', ['1/1', 'Running', '0', `${String(4 + at)}m`, `${String(21 + at)} MiB`, '1', 'ReplicaSet/coredns-7d9f8b6c5d', `10.244.${String(at)}.2`, `node-${String(at + 1)}`, 'Burstable', '41d'], 2, 12),
 );
 
 /** The same list with CoreDNS's pods among the others. */
@@ -211,6 +216,33 @@ export function podsWithCoreDNSAnswers(): Readonly<Record<string, unknown>> {
   return {
     ...podsAnswers(false),
     [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, rows: [...COREDNS_ROWS, ...ROWS] } },
+  };
+}
+
+/**
+ * The IP column's three shapes beside the plain one: a dual-stack pod (the
+ * first row), a hostNetwork pod whose address is its node's and wears `host`,
+ * and a pod not scheduled yet, an em dash with why on the hover.
+ */
+const IP_ROWS = (() => {
+  const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.168.1.27', 'kubeworker1', 'BestEffort', '41d'], 1, 3);
+  const pending = pod('ledger-migrate-5c8d9-hq7vn', 'payments', ['0/1', 'Pending', '0', '—', '—', '1', 'Job/ledger-migrate', '—', '—', 'Burstable', '12s'], 0, 0);
+  return [
+    { ...host, cells: { ...host.cells, 'ip-12': { text: '192.168.1.27', copy: '192.168.1.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
+    { ...pending, cells: { ...pending.cells, 'ip-12': { text: '—', hint: 'Not scheduled yet' } } },
+  ];
+})();
+
+/** The list with the IP column's shapes, nothing filtered: IP as the
+ *  default columns leave it (hidden), or `shown` as ticked in Columns. */
+export function podsIPAnswers(shown: boolean): Readonly<Record<string, unknown>> {
+  const page = podsPage(false);
+  const columns = (page.data.columns as Record<string, unknown>[]).map((one) =>
+    one.key === 'ip-12' && shown ? { ...one, visible: true } : one,
+  );
+  return {
+    ...podsAnswers(false),
+    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, columns, rows: [...ROWS, ...IP_ROWS], filters: [] } },
   };
 }
 

@@ -123,6 +123,9 @@ type RowOut struct {
 	Namespace string            `json:"namespace,omitempty"`
 	URL       string            `json:"url,omitempty"`
 	Cells     map[string]string `json:"cells"`
+	// Badges is the word the console draws beside a cell, by column, where
+	// there is one: `host` beside a hostNetwork pod's IP, which is its node's.
+	Badges map[string]string `json:"badges,omitempty" jsonschema:"A word drawn beside a cell, by column: host marks a pod IP that is its node's."`
 }
 
 // ResourceOut is get_resource's result.
@@ -368,6 +371,12 @@ func (t tools) list(ctx context.Context, tool, cluster, kind, namespace string) 
 				label = key
 			}
 			one.Cells[label] = cell.Text
+			if cell.Badge != "" {
+				if one.Badges == nil {
+					one.Badges = map[string]string{}
+				}
+				one.Badges[label] = cell.Badge
+			}
 		}
 		if secret {
 			// No column of the console's Secrets list holds a value; this
@@ -375,6 +384,11 @@ func (t tools) list(ctx context.Context, tool, cluster, kind, namespace string) 
 			for label := range one.Cells {
 				if !secretListColumn(label) {
 					one.Cells[label] = masked
+				}
+			}
+			for label := range one.Badges {
+				if !secretListColumn(label) {
+					delete(one.Badges, label)
 				}
 			}
 		}

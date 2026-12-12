@@ -95,15 +95,34 @@ const PILL_PER_CHARACTER = 1;
  * text, so a column of `Warning` sized for the word clipped every one of them.
  * The namespace arm is never a pill (`ResourceCell` says why), so it adds none.
  */
-function padFor(column: Column, graded: boolean): { pad?: number; perCharacter?: number } {
+function padFor(column: Column, graded: boolean, badge = 0): { pad?: number; perCharacter?: number } {
   const pill = graded && column.role !== 'namespace';
-  const pad = (pill ? PILL_CHROME : 0) + (column.copyable ? COPY_CONTROL + GAP : 0);
+  const pad =
+    (pill ? PILL_CHROME : 0) + (column.copyable ? COPY_CONTROL + GAP : 0) + (badge > 0 ? badge + GAP : 0);
   return { ...(pad === 0 ? {} : { pad }), ...(pill ? { perCharacter: PILL_PER_CHARACTER } : {}) };
 }
 
 /**
- * What hovering a cell says — two different hovers, in one function: the cell's
- * hint if it has one, else its own text when that is long.
+ * The widest `Cell.badge` in a column, drawn beside the value like the copy
+ * control (`ResourceCell`): `BADGE`'s `px-1.5` and border, 14px, and a `text-2xs`
+ * mono character, 7px. Zero where no cell of the column has one.
+ */
+const BADGE_CHROME = 14;
+const BADGE_CH = 7;
+
+function badgeSpan(rows: readonly Row[], key: string): number {
+  let widest = 0;
+  for (const row of rows) {
+    const badge = row.cells[key]?.badge;
+    if (badge !== undefined && badge.length > widest) widest = badge.length;
+  }
+  return widest === 0 ? 0 : BADGE_CHROME + widest * BADGE_CH;
+}
+
+/**
+ * What hovering a cell says, in one function: the cell's hint if it has one,
+ * else its own text when that is long; and both, the text then the hint, on a
+ * cell holding a value to copy (a hostNetwork pod's IP and why it is the node's).
  *
  * **`Cell.hint` is for a cell that states a number the reader then has to go and
  * look up.** The node table's taint column is the one that prompted it: a column
@@ -122,13 +141,20 @@ function padFor(column: Column, graded: boolean): { pad?: number; perCharacter?:
  * merely tidy. Twenty-eight is a threshold for *offering* a hover, never a truncation:
  * nothing here shortens what is drawn.
  *
- * `else if` and not both, because a cell with a hint has something better to say
- * than its own text repeated back.
+ * Otherwise the hint alone where there is one: a cell with a hint has something
+ * better to say than its own text repeated back. A value to copy is the
+ * exception, since a clipped address must stay readable without copying it.
  */
 const HOVER_FROM = 28;
 
 function titleOf(cell: Cell | undefined): string | undefined {
   if (cell === undefined) return undefined;
+  // A value to copy with a hint beside it (a hostNetwork pod's IP and why it is
+  // the node's): the hover gives both, or a clipped address could be read only
+  // by copying it.
+  if (cell.hint !== undefined && cell.hint !== '' && cell.copy !== undefined && cell.copy !== '') {
+    return `${cell.text}\n${cell.hint}`;
+  }
   if (cell.hint !== undefined && cell.hint !== '') return cell.hint;
   return cell.text.length > HOVER_FROM ? cell.text : undefined;
 }
@@ -243,7 +269,7 @@ export function Grid({
       // here from the heading text is what must not be done.
       ...(column.prose ? { wrap: 'prose' as const } : {}),
       ...(reserve === 0 ? {} : { reserve }),
-      ...padFor(column, gradedColumn),
+      ...padFor(column, gradedColumn, badgeSpan(page.rows, column.key)),
       ...(usage !== undefined && emptyColumn(page, column) ? { headTitle: usage } : {}),
       cell: (row: Row) => {
         /*

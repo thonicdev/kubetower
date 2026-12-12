@@ -350,15 +350,10 @@ func TestDensityIsOneSettingForEveryTable(t *testing.T) {
 
 // keysOf is the vocabulary the JSON API speaks about columns: the `key` each
 // entry of `ListPage.columns` carries, which is what the column menu and the
-// resize grip post back. It is `columnKey(title, index)`, the same function the
-// list payload uses, so a test here cannot drift from what the browser sends.
+// resize grip post back. It is `columnKeys`, the same function the list payload
+// uses, so a test here cannot drift from what the browser sends.
 func keysOf(kind string) []string {
-	titles := titlesOf(kind)
-	keys := make([]string, 0, len(titles))
-	for i, title := range titles {
-		keys = append(keys, columnKey(title, i))
-	}
-	return keys
+	return columnKeys(declaredColumns(kind))
 }
 
 // TestHidingAColumnByItsKeyHidesIt is the read-back the seam never had.

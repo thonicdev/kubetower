@@ -147,6 +147,9 @@ func TestTheListPageIsFilledFromTheProducersThatHoldIt(t *testing.T) {
 	if address.Copy != "a.example.com,b.example.com,c.example.com,d.example.com" {
 		t.Errorf("copy = %q, want the whole reading and not the three the column had room for", address.Copy)
 	}
+	if address.Badge != "host" {
+		t.Errorf("badge = %q, want host; internal/resources.Cell.Badge was dropped in cellOf", address.Badge)
+	}
 	if len(address.Parts) != 2 {
 		t.Errorf("%d parts, want 2 — the pieces a reader would click, separators included", len(address.Parts))
 	}
@@ -286,6 +289,8 @@ func listFixtureTable() resources.Table {
 					{
 						Text: "a.example.com, b.example.com +2 more",
 						Copy: "a.example.com,b.example.com,c.example.com,d.example.com",
+						// As a hostNetwork pod's IP carries it.
+						Badge: "host",
 						Addresses: []resources.Address{
 							{Text: "a.example.com", Href: "https://a.example.com"},
 							{Text: ", b.example.com +2 more"},

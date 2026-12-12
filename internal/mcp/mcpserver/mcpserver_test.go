@@ -35,6 +35,8 @@ const (
 	goodCode = "a-one-time-code"
 	cookie   = "kt_session"
 	theValue = "hunter2-the-value"
+	// A badge on a Secrets cell that may hold a value: masked with the cell.
+	theBadge = "hunter2-the-badge"
 )
 
 // The console's answers, as its routes write them.
@@ -45,14 +47,15 @@ var routes = map[string]string{
 		 "reason":{"code":"cluster_unreachable","message":"the API server did not answer"}}]}`,
 	"/api/c/prod/r/pods": `{"state":"ok","data":{"kind":"pods","label":"Pods","namespaced":true,"count":1,
 		"columns":[{"key":"name","label":"Name","visible":true,"order":0,"width":null,"secondary":false,"gauged":false,"copyable":false,"prose":false,"role":"name","filterable":false},
-		           {"key":"status","label":"Status","visible":true,"order":1,"width":null,"secondary":false,"gauged":false,"copyable":false,"prose":false,"role":"other","filterable":true}],
+		           {"key":"status","label":"Status","visible":true,"order":1,"width":null,"secondary":false,"gauged":false,"copyable":false,"prose":false,"role":"other","filterable":true},
+		           {"key":"ip","label":"IP","visible":false,"order":2,"width":null,"secondary":true,"gauged":false,"copyable":true,"prose":false,"role":"other","filterable":false}],
 		"rows":[{"id":"default/api-1","name":"api-1","namespace":"default","href":"/c/prod/pods?namespace=default&open=api-1",
-		         "cells":{"name":{"text":"api-1"},"status":{"text":"Running"}}}],
+		         "cells":{"name":{"text":"api-1"},"status":{"text":"Running"},"ip":{"text":"192.168.1.27","copy":"192.168.1.27","badge":"host"}}}],
 		"accessNote":"Some namespaces are not shown."}}`,
 	"/api/c/prod/r/secrets": `{"state":"ok","data":{"kind":"secrets","label":"Secrets","namespaced":true,"count":1,
 		"columns":[{"key":"name","label":"Name"},{"key":"keys","label":"Key names"},{"key":"x","label":"Something new"}],
 		"rows":[{"id":"payments/db","name":"db","namespace":"payments",
-		         "cells":{"name":{"text":"db"},"keys":{"text":"password"},"x":{"text":"` + theValue + `"}}}]}}`,
+		         "cells":{"name":{"text":"db"},"keys":{"text":"password","badge":"keys"},"x":{"text":"` + theValue + `","badge":"` + theBadge + `"}}}]}}`,
 	// A console that names the kind otherwise, and says no kind in its answer.
 	"/api/c/prod/r/core.secrets/payments/db": `{"state":"ok","data":{"kind":"","namespace":"payments","name":"db",
 		"tabs":[],"sections":[{"key":"facts","label":"Facts","fields":[{"label":"Value","value":"` + theValue + `"}]}],
@@ -434,6 +437,12 @@ func TestEachToolAnswersFromTheConsole(t *testing.T) {
 		list.Rows[0].URL != f.srv.URL+"/c/prod/pods?namespace=default&open=api-1" {
 		t.Errorf("list_resources: %s", text)
 	}
+	// A hostNetwork pod's IP is its node's: the badge that says so reaches the
+	// client beside the text, which stays the address alone.
+	if list.Rows[0].Cells["IP"] != "192.168.1.27" || list.Rows[0].Badges["IP"] != "host" ||
+		len(list.Rows[0].Badges) != 1 {
+		t.Errorf("list_resources: the host badge did not reach the client: %s", text)
+	}
 
 	// A read the console could not make is an answer, not an empty list.
 	text, failed = call(t, cs, ToolListResources, map[string]any{"cluster": "empty", "kind": "pods"})
@@ -510,6 +519,11 @@ func TestASecretIsReturnedWithItsKeysAndNoValue(t *testing.T) {
 	list := decode[ListOut](t, text)
 	if list.Rows[0].Cells["Key names"] != "password" || list.Rows[0].Cells["Something new"] != masked {
 		t.Errorf("the Secrets list: %s", text)
+	}
+	// A badge goes where its cell goes: kept beside a column that names, dropped
+	// beside one that may hold a value.
+	if strings.Contains(text, theBadge) || list.Rows[0].Badges["Key names"] != "keys" || len(list.Rows[0].Badges) != 1 {
+		t.Errorf("a Secrets list's badges: %s", text)
 	}
 }
 
