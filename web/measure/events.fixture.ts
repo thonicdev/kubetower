@@ -278,7 +278,28 @@ const withBarePod = (page: Answer): Answer => ({
     return { ...cause, count: cause.count + bare.count, objects: cause.objects + 1, groups: [...cause.groups, bare] };
   }),
 });
-export const EVENTS_LONG_PAGE: Answer = withBarePod(hashed(lengthen(EVENTS_PAGE)));
+/**
+ * Two cluster-scoped objects with dotted names, each its own lane: API
+ * services whose first DNS label is the same version. A dotted name is cut at
+ * its end, its start kept (`headOf`), and the start kept must tell the two
+ * apart (#210). The `v1alpha1` pair's second labels are long enough to be
+ * cut themselves on a narrow lane.
+ */
+const API_SERVICES = ['v1beta1.custom.metrics.k8s.io', 'v1beta1.external.metrics.k8s.io', 'v1alpha1.clusterwide.policy.example.io', 'v1alpha1.namespaced.policy.example.io'];
+const DISCOVERY = 'failing or missing response from https://10.96.14.2:443/apis/*: context deadline exceeded';
+const withApiServices = (page: Answer): Answer => ({
+  ...page,
+  causes: [
+    ...page.causes,
+    cause(
+      'Unreachable',
+      'Warning',
+      DISCOVERY,
+      API_SERVICES.map((name, i) => ({ kind: 'APIService', namespace: '', name, count: 2 + i, firstSeen: at(20 + i), lastSeen: at(3 + i), message: DISCOVERY.replace('*', `${name.slice(name.indexOf('.') + 1)}/${name.slice(0, name.indexOf('.'))}`) })),
+    ),
+  ],
+});
+export const EVENTS_LONG_PAGE: Answer = withApiServices(withBarePod(hashed(lengthen(EVENTS_PAGE))));
 
 /** The page with long names, by path and query, for a cluster. */
 export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
