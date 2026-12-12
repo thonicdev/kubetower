@@ -53,7 +53,8 @@ const ABSENT = /^![A-Za-z0-9]/;
 
 /** The box's tooltip: what it reads as a search and what as a selector. */
 export const FILTER_SYNTAX = [
-  'text: name, columns, label keys and values',
+  'text: name, columns, label keys and values, images',
+  'address: 10.0.1.7  fd00::7  10.0.0.0/16',
   'key=value  key!=value',
   'key in (a,b)  key notin (a,b)',
   '!key',
