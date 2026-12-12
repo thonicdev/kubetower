@@ -16,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -58,7 +59,8 @@ import { glyphForEntry, glyphForGroup, kindOfHref } from './kindGlyph';
 import { useChosenNamespaces, withNamespaces } from './namespaceMemory';
 import { rememberGroup, rememberedGroup } from './navMemory';
 import { KindsToggle } from './KindsToggle';
-import { useKindsChoice } from './kindsMemory';
+import { useKindsChoice, type FavouriteEdge } from './kindsMemory';
+import { announce } from './announce';
 import { useKindsAt, useRailDrawn } from './railDrawn';
 import { useProfileRead } from './sharedCluster';
 import { withoutContextual } from './contextualExtras';
@@ -377,6 +379,7 @@ interface SieveValue {
   readonly favourites: readonly string[];
   readonly isFavourite: (slug: string) => boolean;
   readonly toggleFavourite: (slug: string) => void;
+  readonly moveFavourite: (slug: string, target: string, edge: FavouriteEdge) => void;
   /** The choice has been read, so a star can be written. */
   readonly canMark: boolean;
 }
@@ -388,6 +391,7 @@ const Sieve = createContext<SieveValue>({
   favourites: [],
   isFavourite: () => false,
   toggleFavourite: () => undefined,
+  moveFavourite: () => undefined,
   canMark: false,
 });
 
@@ -419,6 +423,7 @@ function sieveFor(
     favourites: choice.favourites,
     isFavourite: choice.isFavourite,
     toggleFavourite: choice.toggleFavourite,
+    moveFavourite: choice.moveFavourite,
     canMark: choice.ready,
   };
 }
@@ -926,7 +931,7 @@ function Groups({
   // *is* the fetch, so a search must not open it - it says so instead.
   const unsearched = groups.filter((group) => group.deferred && !groupIsOpen(group, open, visit));
 
-  // The kinds marked as favorites, in the order they were marked, drawn first
+  // The kinds marked as favorites, in the order they were marked or moved to, drawn first
   // and still in their own group. Only rows in hand: a custom resource kind
   // whose heading has never been opened is not found, and is not asked for.
   const everywhere = [...groups, ...deferred.flatMap((_, index) => inHand[index] ?? [])];
@@ -934,17 +939,7 @@ function Groups({
 
   return (
     <>
-      {favourites.length > 0 ? (
-        <section data-group="favourites" className="border-b border-line py-2">
-          <h2 className="flex items-center gap-1 px-3 pb-1 text-sm font-semibold text-muted">
-            <Icon name="starred" />
-            Favorites
-          </h2>
-          {favourites.map((item) => (
-            <Entry key={`favourites/${item.href ?? item.text}`} item={item} inert={inert} />
-          ))}
-        </section>
-      ) : null}
+      {favourites.length > 0 ? <Favourites items={favourites} inert={inert} /> : null}
       {groups.map((group) => {
         // While narrowing, a group with nothing in it is not drawn at all -
         // except a deferred one, which is drawn precisely because it cannot say.
@@ -1006,6 +1001,171 @@ function favouriteRows(groups: readonly NavGroup[], slugs: readonly string[]): R
     const item = found.get(slug);
     return item === undefined ? [] : [item];
   });
+}
+
+/** The favorite entry a row of the Favorites section stands for: a kind's slug
+ *  or an extra's `extra:<key>`. */
+function favouriteOf(item: Ref): string | undefined {
+  return kindSlugOf(item.href) ?? extraFavouriteOfHref(item.href);
+}
+
+/** A pointer travels this far, in CSS pixels, before a press on the grip is a
+ *  drag: a press that does not move is not one. */
+const DRAG_SLOP = 4;
+
+/** A drag in progress: the favorite carried, and the gap among the rows it would
+ *  land in - `0` above the first, the row count below the last - or `null`
+ *  where the pointer is outside the section, where dropping changes nothing. */
+interface Carry {
+  readonly slug: string;
+  readonly gap: number | null;
+}
+
+/**
+ * The Favorites section: the favorites in their order, each one movable.
+ *
+ * **One list, kinds and extras together** (`kindsMemory.ts`), moved by three
+ * gestures that land in the same write:
+ *
+ * - **A pointer on the grip**, mouse or finger alike. Pointer events and not
+ *   HTML5 drag, which no touch screen fires; the grip is `touch-none`, so a
+ *   finger on it drags rather than scrolls. A line between two rows is where it
+ *   will land, and a release outside the section changes nothing.
+ * - **Alt+Up and Alt+Down** on a focused row, the modifier columns are moved
+ *   with (`DataGrid`). The focus stays on the row it moved: the rows are keyed,
+ *   and React gives the focus back to an element its commit moved.
+ *
+ * Every move is announced in the live region (`announce.ts`), with the place it
+ * landed in.
+ *
+ * The gaps are counted among the rows drawn here; the move is written against
+ * a neighbor's slug, so a favorite the menu cannot draw yet (a custom resource
+ * whose heading was never opened) keeps its place in the list.
+ */
+function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean }): ReactNode {
+  const sieve = useContext(Sieve);
+  const section = useRef<HTMLElement>(null);
+  const press = useRef<{ slug: string; pointer: number; x: number; y: number; moving: boolean } | null>(null);
+  const [carry, setCarry] = useState<Carry | null>(null);
+  const slugs = items.map((item) => favouriteOf(item) ?? '');
+
+  /** Moves the favorite at `from` into the gap `gap`, and says where it went. */
+  const place = (from: number, gap: number): void => {
+    const slug = slugs[from];
+    if (slug === undefined || gap === from || gap === from + 1) return;
+    const edge: FavouriteEdge = gap < slugs.length ? 'before' : 'after';
+    const target = slugs[edge === 'before' ? gap : slugs.length - 1];
+    if (target === undefined) return;
+    sieve.moveFavourite(slug, target, edge);
+    const at = gap > from ? gap : gap + 1;
+    announce(`${items[from]?.text ?? slug}: ${String(at)} of ${String(slugs.length)}`);
+  };
+
+  /** The gap under a point, or `null` outside the section. */
+  const gapAt = (x: number, y: number): number | null => {
+    const box = section.current?.getBoundingClientRect();
+    if (box === undefined || x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+    const rows = [...(section.current?.querySelectorAll<HTMLElement>('[data-favourite-row]') ?? [])];
+    const below = rows.findIndex((row) => {
+      const one = row.getBoundingClientRect();
+      return y < one.top + one.height / 2;
+    });
+    return below === -1 ? rows.length : below;
+  };
+
+  const drop = (): void => {
+    press.current = null;
+    setCarry(null);
+  };
+
+  const grip = (slug: string, index: number, text: string): ReactNode =>
+    inert ? undefined : (
+      <span
+        aria-hidden="true"
+        data-grip={slug}
+        title={`Drag to move ${text} · Alt+↑ Alt+↓`}
+        onPointerDown={(event: ReactPointerEvent<HTMLSpanElement>) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          press.current = { slug, pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+        }}
+        onPointerMove={(event: ReactPointerEvent<HTMLSpanElement>) => {
+          const held = press.current;
+          if (held?.pointer !== event.pointerId) return;
+          if (!held.moving && Math.hypot(event.clientX - held.x, event.clientY - held.y) < DRAG_SLOP) return;
+          held.moving = true;
+          const gap = gapAt(event.clientX, event.clientY);
+          setCarry((was) => (was?.slug === slug && was.gap === gap ? was : { slug, gap }));
+        }}
+        onPointerUp={(event: ReactPointerEvent<HTMLSpanElement>) => {
+          const held = press.current;
+          if (held?.pointer !== event.pointerId) return;
+          const gap = held.moving ? gapAt(event.clientX, event.clientY) : null;
+          drop();
+          if (gap !== null) place(index, gap);
+        }}
+        // A canceled pointer, or a capture lost to the system, drops nothing.
+        onPointerCancel={drop}
+        onLostPointerCapture={() => {
+          if (press.current !== null) drop();
+        }}
+        className="absolute inset-y-0 left-0 z-10 my-auto flex h-6 w-5 cursor-grab touch-none items-center justify-center text-muted opacity-0 group-hover/row:opacity-100 pointer-coarse:opacity-100 active:cursor-grabbing"
+      >
+        <Icon name="grip" />
+      </span>
+    );
+
+  const from = carry === null ? -1 : slugs.indexOf(carry.slug);
+  // The line is drawn only where the drop would move something.
+  const line = carry?.gap === null || carry === null || carry.gap === from || carry.gap === from + 1 ? null : carry.gap;
+
+  return (
+    <section ref={section} data-group="favourites" className="border-b border-line py-2">
+      <h2 className="flex items-center gap-1 px-3 pb-1 text-sm font-semibold text-muted">
+        <Icon name="starred" />
+        Favorites
+      </h2>
+      {items.map((item, index) => {
+        const slug = slugs[index] ?? '';
+        return (
+          <div
+            key={`favourites/${item.href ?? item.text}`}
+            data-favourite-row={slug}
+            data-carried={carry?.slug === slug ? '' : undefined}
+            className={`relative ${carry?.slug === slug ? 'opacity-50' : ''}`}
+            onKeyDown={(event) => {
+              if (inert || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+              // Not the column's walk between rows (`arrows`), which an arrow
+              // would otherwise also be.
+              event.preventDefault();
+              event.stopPropagation();
+              const gap = event.key === 'ArrowUp' ? index - 1 : index + 2;
+              if (gap < 0 || gap > slugs.length) return;
+              place(index, gap);
+            }}
+          >
+            {line === index ? <DropLine edge="before" /> : null}
+            <Entry item={item} inert={inert} grip={grip(slug, index, item.text)} />
+            {line === slugs.length && index === slugs.length - 1 ? <DropLine edge="after" /> : null}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Where a carried favorite will land: a line on the edge of the row. */
+function DropLine({ edge }: { edge: 'before' | 'after' }): ReactNode {
+  return (
+    <span
+      aria-hidden="true"
+      data-drop-line={edge}
+      className={`pointer-events-none absolute inset-x-2 z-10 h-0.5 rounded-full bg-accent ${
+        edge === 'before' ? 'top-0 -translate-y-1/2' : 'bottom-0 translate-y-1/2'
+      }`}
+    />
+  );
 }
 
 /** Whether one row is a match. `includes` on the label, not a prefix: an
@@ -1455,9 +1615,13 @@ function Entry({
   heading,
   named = false,
   custom = false,
+  grip,
 }: {
   item: Ref;
   inert: boolean;
+  /** A favorite's grip, in the Favorites section: drawn at the row's left end,
+   *  whose padding is then reserved for it. */
+  grip?: ReactNode;
   /** The key of the heading the row is under, where it is a top-level one:
    *  a kind with no shape of its own draws that heading's (`glyphForEntry`). */
   heading?: string;
@@ -1540,9 +1704,10 @@ function Entry({
       data-kind={kindOfHref(item.href) ?? item.text}
       data-named={named ? '' : undefined}
       data-custom={custom ? '' : undefined}
+      aria-keyshortcuts={grip === undefined ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
       {...intent}
       className={({ isActive }) =>
-        `${slug === undefined ? row : `${ROW} gap-2 pl-2 pr-7`} ${
+        `${slug === undefined ? row : `${ROW} gap-2 ${grip === undefined ? 'pl-2' : 'pl-5'} pr-7`} ${
           isActive
             ? 'rounded-r-md border-accent bg-panel-2 text-fg'
             : 'rounded-md border-transparent text-muted hover:bg-panel-2'
@@ -1562,6 +1727,7 @@ function Entry({
   const favourite = sieve.isFavourite(slug);
   return (
     <div className="group/row relative mx-2" data-row={slug}>
+      {grip}
       {link}
       <button
         type="button"

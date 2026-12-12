@@ -29,6 +29,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { useCapabilities, useKindPreferences, useSaveKindPreferences, type KindPreferences } from '../api';
+import { announce } from './announce';
 
 const KEY = 'kubetower.kinds';
 
@@ -36,7 +37,7 @@ const KEY = 'kubetower.kinds';
 export interface KindsChoice {
   readonly showUnused: boolean;
   /** Per cluster name, the favorite kinds' slugs, in the order they were
-   *  marked. A cluster with none has no member. */
+   *  marked or moved to. A cluster with none has no member. */
   readonly favourites: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -84,6 +85,29 @@ export function withFavourite(choice: KindsChoice, cluster: string, slug: string
   if (next.length === 0) delete favourites[cluster];
   else favourites[cluster] = next;
   return { showUnused: choice.showUnused, favourites };
+}
+
+/** Which side of the favorite it is dropped on a moved one lands. */
+export type FavouriteEdge = 'before' | 'after';
+
+/** The choice with one cluster's favorite `slug` moved to the `edge` side of
+ *  `target`, the rest in their order. Kinds and extras are one list, so either
+ *  moves among both. The choice as it was where either is not a favorite of the
+ *  cluster or the move lands where it already is. */
+export function withFavouriteMoved(
+  choice: KindsChoice,
+  cluster: string,
+  slug: string,
+  target: string,
+  edge: FavouriteEdge,
+): KindsChoice {
+  const held = choice.favourites[cluster] ?? [];
+  if (slug === target || !held.includes(slug) || !held.includes(target)) return choice;
+  const rest = held.filter((one) => one !== slug);
+  const at = rest.indexOf(target) + (edge === 'after' ? 1 : 0);
+  const next = [...rest.slice(0, at), slug, ...rest.slice(at)];
+  if (next.every((one, index) => one === held[index])) return choice;
+  return { showUnused: choice.showUnused, favourites: { ...choice.favourites, [cluster]: next } };
 }
 
 /** Validates what any source handed over, member by member: a member of the
@@ -138,6 +162,8 @@ export interface KindsChoiceHandle {
   readonly favourites: readonly string[];
   isFavourite: (slug: string) => boolean;
   toggleFavourite: (slug: string) => void;
+  /** Moves the favorite `slug` to the `edge` side of `target`. */
+  moveFavourite: (slug: string, target: string, edge: FavouriteEdge) => void;
 }
 
 /**
@@ -159,13 +185,16 @@ export function useKindsChoice(cluster: string | undefined): KindsChoiceHandle {
   const ready = keeps ? server.data !== undefined || server.isError : !capabilities.isPending;
   const choice: KindsChoice = onServer && server.data !== undefined ? readChoice(server.data) : local;
 
-  const write = (next: KindsChoice): void => {
+  /** `failed`, where given, is said in the live region when the server refuses
+   *  the write: the choice then goes back to the server's copy, and a move
+   *  already announced must not be left standing in silence. */
+  const write = (next: KindsChoice, failed?: string): void => {
     if (onServer) {
       const body: KindPreferences = {
         showUnused: next.showUnused,
         favourites: Object.fromEntries(Object.entries(next.favourites).map(([name, slugs]) => [name, [...slugs]])),
       };
-      save.mutate(body);
+      save.mutate(body, failed === undefined ? undefined : { onError: () => announce(failed) });
       return;
     }
     setKindsMemory(next);
@@ -183,6 +212,11 @@ export function useKindsChoice(cluster: string | undefined): KindsChoiceHandle {
     toggleFavourite: (slug) => {
       if (cluster === undefined) return;
       write(withFavourite(choice, cluster, slug, !mine.includes(slug)));
+    },
+    moveFavourite: (slug, target, edge) => {
+      if (cluster === undefined) return;
+      const next = withFavouriteMoved(choice, cluster, slug, target, edge);
+      if (next !== choice) write(next, 'Favorites order not saved');
     },
   };
 }

@@ -111,6 +111,8 @@ const EVERY_GLYPH: readonly IconName[] = [
   // The kinds column's fold button, open and folded.
   'panel-open',
   'panel-closed',
+  // A favorite's grip in the kinds column.
+  'grip',
 ];
 
 describe('the sheet carries every glyph a control can ask for', () => {
