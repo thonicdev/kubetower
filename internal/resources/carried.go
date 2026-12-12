@@ -80,8 +80,13 @@ func podImages(spec *corev1.PodSpec) []string {
 }
 
 // podAddresses is every address of a pod: each family's, and the legacy
-// single field in case only it is set.
+// single field in case only it is set. A finished pod has none: the network
+// released them and may have given them to a live pod, which alone is found by
+// them (the IP column draws the same pod with no address).
 func podAddresses(p *corev1.Pod) []string {
+	if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+		return nil
+	}
 	addresses := make([]string, 0, len(p.Status.PodIPs)+1)
 	for _, ip := range p.Status.PodIPs {
 		addresses = append(addresses, ip.IP)
