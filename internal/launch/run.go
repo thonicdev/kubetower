@@ -60,6 +60,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/columns"
 	"github.com/thonicdev/kubetower/internal/extras"
+	"github.com/thonicdev/kubetower/internal/extras/custom"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/health"
 	"github.com/thonicdev/kubetower/internal/hotbars"
@@ -770,6 +771,9 @@ type profile struct {
 	// kinds is each person's choices about the kinds column, nil where they
 	// would not last. See openKindPrefs.
 	kinds *kindprefs.Store
+	// customExtras is the custom extras installed in the state directory: the
+	// desktop's alone, nil under the server profile. See openCustomExtras.
+	customExtras *custom.Store
 	// seen is the last release whose "What's new" was seen (#80).
 	seen     *seen.Store
 	replicas replication
@@ -937,6 +941,7 @@ func openProfile(inCluster bool) (*profile, error) {
 	}
 
 	kinds := openKindPrefs(inCluster, replicas.Several, statePersistent)
+	customExtras := openCustomExtras(inCluster, statefile.Dir(), logf)
 
 	return &profile{
 		stateWrittenBy: stateWrittenBy, stateIsNewer: stateIsNewer, updates: updates, installer: installer,
@@ -945,6 +950,7 @@ func openProfile(inCluster bool) (*profile, error) {
 		bars: bars, cols: cols, plates: plates, xtra: xtra, kinds: kinds, replicas: replicas,
 		seen:            seen.New(statefile.Dir(), logf),
 		statePersistent: statePersistent,
+		customExtras:    customExtras,
 	}, nil
 }
 
