@@ -305,3 +305,21 @@ func TestAnEmptyBoxReadsNothingOffTheObject(t *testing.T) {
 		t.Errorf("an empty box read %+v off the object", got)
 	}
 }
+
+// A service written before dual-stack carries only spec.clusterIP, with no
+// clusterIPs list: that address still finds it.
+func TestAServiceWithOnlyAClusterIPIsFoundByIt(t *testing.T) {
+	svc := &corev1.Service{ObjectMeta: inShop("legacy")}
+	svc.Spec.ClusterIP = "10.96.0.11"
+	expectRows(t, "services", "10.96.0.11", []string{"legacy"}, svc)
+	expectRows(t, "services", "10.96.0.0/16", []string{"legacy"}, svc)
+}
+
+// An image run only by an ephemeral container (a debug session) finds its pod.
+func TestAnEphemeralContainersImageFindsItsPod(t *testing.T) {
+	p := &corev1.Pod{ObjectMeta: inShop("api-1"), Spec: runs("ghcr.io/acme/api:1.2")}
+	p.Spec.EphemeralContainers = []corev1.EphemeralContainer{{
+		EphemeralContainerCommon: corev1.EphemeralContainerCommon{Name: "debugger", Image: "docker.io/nicolaka/netshoot:v0.13"},
+	}}
+	expectRows(t, "pods", "nicolaka/netshoot", []string{"api-1"}, p)
+}
