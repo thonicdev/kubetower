@@ -198,10 +198,6 @@ export function objectPathOf(cluster: string, kind: string, namespace: string, n
   return `${base(cluster)}object/${where}?${new URLSearchParams({ window }).toString()}`;
 }
 
-export function linePath(cluster: string, kind: string, namespace: string, name: string): string {
-  return `${base(cluster)}line/${[kind, namespace, name].map(encodeURIComponent).join('/')}`;
-}
-
 const GATE_REFUSED = 'Event Intelligence is not turned on for this cluster.';
 
 interface Problem {
@@ -239,15 +235,6 @@ export function getPage(cluster: string, window: string, signal?: AbortSignal, n
 
 export function getObject(cluster: string, kind: string, namespace: string, name: string, window: string, signal?: AbortSignal): Promise<Answer> {
   return read<Answer>(objectPathOf(cluster, kind, namespace, name, window), signal, isAnswer, 'Event Intelligence answered this object without its causes and its changes');
-}
-
-export function getLine(cluster: string, kind: string, namespace: string, name: string, signal?: AbortSignal): Promise<Line> {
-  return read<Line>(
-    linePath(cluster, kind, namespace, name),
-    signal,
-    (b) => typeof b.warnings === 'number' && typeof b.sources === 'object',
-    'Event Intelligence answered without its warnings',
-  );
 }
 
 export function columnPath(cluster: string, kind: string): string {

@@ -276,7 +276,7 @@ func (e *Events) object(h extension.Host) http.Handler {
 			writeReadFailure(w, cluster, err)
 			return
 		}
-		v := a.view(&objectFilter{kind: kind, name: name})
+		v := a.view(a.filterFor(kind, name))
 		v.Object = &ObjectRef{Kind: kind, Namespace: ns, Name: name}
 		writeJSON(w, http.StatusOK, v)
 	})

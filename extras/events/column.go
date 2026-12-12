@@ -88,15 +88,16 @@ const (
 	ColumnPartial    = "partial"
 )
 
-// ownersMissing is whether a row of kind in ns may miss Warnings because a
-// read that ties them to it left ns out: a pod's own Warnings need only the
-// Events; a ReplicaSet and a workload reach their pods' through the pods (and
-// a pod gone, by its name, through the ReplicaSets); a Deployment reaches its
-// ReplicaSets' through the ReplicaSets.
+// ownersMissing is whether a row of kind in ns may miss Warnings, or hold
+// some not its own, because a read that ties them to it left ns out: a pod's
+// own Warnings need the pods, whose UID tells them from an earlier pod's of
+// the name (formerPod); a ReplicaSet and a workload reach their pods' through
+// the pods (and a pod gone, by its name, through the ReplicaSets); a
+// Deployment reaches its ReplicaSets' through the ReplicaSets.
 func (a *aggregate) ownersMissing(kind, ns string) bool {
 	switch kind {
 	case "Pod":
-		return false
+		return a.gaps["pods"].has(ns)
 	case "Deployment", "ReplicaSet":
 		return a.gaps["pods"].has(ns) || a.gaps["replicasets"].has(ns)
 	}

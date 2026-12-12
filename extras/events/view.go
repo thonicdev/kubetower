@@ -6,12 +6,29 @@ import (
 )
 
 // objectFilter reduces an aggregate to one object and its pods.
-type objectFilter struct{ kind, name string }
+type objectFilter struct {
+	kind, name string
+	// uid is a pod's, when the aggregate holds it: an earlier pod of the
+	// name (deleted and recreated) is another object.
+	uid string
+}
+
+// filterFor is the filter of one object of the aggregate's namespace, a
+// pod's pinned to its UID.
+func (a *aggregate) filterFor(kind, name string) *objectFilter {
+	f := &objectFilter{kind: kind, name: name}
+	if p := a.podByKey[a.namespace+"/"+name]; kind == "Pod" && p != nil {
+		f.uid = p.uid
+	}
+	return f
+}
 
 func (f *objectFilter) matchGroup(g *group) bool {
 	switch f.kind {
 	case "Pod":
-		return g.Kind == "Pod" && g.Name == f.name
+		// An Event that names no UID counts on the current pod, as in the
+		// column (formerPod).
+		return g.Kind == "Pod" && g.Name == f.name && (f.uid == "" || g.uid == "" || g.uid == f.uid)
 	case "ReplicaSet":
 		return (g.Kind == "ReplicaSet" && g.Name == f.name) || (g.Kind == "Pod" && g.rs == f.name)
 	}
@@ -148,7 +165,7 @@ func (a *aggregate) changesFor(wk, wn string, nodes map[string]bool) []Change {
 
 // line is the panel line of a workload, read off the aggregate.
 func (a *aggregate) line(kind, ns, name string) Line {
-	f := &objectFilter{kind: kind, name: name}
+	f := a.filterFor(kind, name)
 	out := Line{Kind: kind, Namespace: ns, Name: name, GeneratedAt: a.built, Complete: a.complete, Note: a.note,
 		Sources: map[string]Section{"events": a.sources.Events, "replicasets": a.sources.ReplicaSets,
 			"controllerrevisions": a.sources.ControllerRevisions, "pods": a.sources.Pods,

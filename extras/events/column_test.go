@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -263,8 +264,10 @@ func TestRowsAReadOfReplicaSetsOrPodsLeftOutAreNeverWhole(t *testing.T) {
 			"deployments", map[string]string{"shop/web": "partial", "other/web": "read 1"}},
 		{"pods narrowed away from shop, replicasets", func(h *fakeHost) { h.allowedFor = map[string][]string{"pods": {"other"}} },
 			"replicasets", map[string]string{"shop/web-new": "partial", "other/web-new": "read 1"}},
-		{"pods refused, a pod's own count still whole", func(h *fakeHost) { h.denied["pods"] = true },
-			"pods", map[string]string{"shop/web-new-abcde": "read 4", "shop/db-0": "read 3"}},
+		{"pods refused, a pod's count never whole: an earlier pod's may be in it", func(h *fakeHost) { h.denied["pods"] = true },
+			"pods", map[string]string{"shop/web-new-abcde": "partial", "shop/db-0": "partial"}},
+		{"pods narrowed away from shop, pods", func(h *fakeHost) { h.allowedFor = map[string][]string{"pods": {"other"}} },
+			"pods", map[string]string{"shop/db-0": "partial", "other/web-new-zzzzz": "read 1"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := columnCluster(t)
@@ -369,8 +372,10 @@ func TestAReadCutByItsCapLeavesEveryNamespaceOut(t *testing.T) {
 	if !a.gaps["pods"].all || !a.gaps["replicasets"].all || a.gaps["events"].has("shop") {
 		t.Errorf("gaps = %+v", a.gaps)
 	}
-	if !a.ownersMissing("StatefulSet", "shop") || a.ownersMissing("Pod", "shop") {
-		t.Error("a capped pods read must make every workload row partial, and no pod row")
+	// A pod past the cap has no UID kept, so an earlier pod's Warnings may be
+	// on its row: the pod rows are partial too.
+	if !a.ownersMissing("StatefulSet", "shop") || !a.ownersMissing("Pod", "shop") {
+		t.Error("a capped pods read must make every workload row and every pod row partial")
 	}
 }
 
@@ -539,26 +544,43 @@ func (f *failingHost) List(r *http.Request, cluster string, q extension.ListQuer
 }
 
 // A pod deleted and recreated under the same name within the hour (a
-// StatefulSet's db-0): its row counts only the current pod's Warnings, as its
-// panel line does; the StatefulSet's row still counts both, as its own line.
+// StatefulSet's db-0): its row and its page (the Activity tab) count only the
+// current pod's Warnings, as its panel line does, an Event naming no UID among
+// them; the StatefulSet's row still counts both, as its own line.
 func TestARecreatedPodCountsOnlyItsOwnWarnings(t *testing.T) {
 	h := columnCluster(t)
 	at := testNow.Add(-40 * time.Minute)
 	former := oldEvent("shop", "Pod", "db-0", "BackOff", "Back-off restarting failed container", "Warning", 5, at, at)
 	former["involvedObject"].(map[string]any)["uid"] = "uid-db-0-former"
-	h.add("events", former)
+	// An Event that names no UID counts on the current pod.
+	noUID := oldEvent("shop", "Pod", "db-0", "FailedMount", "MountVolume.SetUp failed", "Warning", 2, at, at)
+	delete(noUID["involvedObject"].(map[string]any), "uid")
+	h.add("events", former, noUID)
 	e := newExt()
 
 	pods := decode[Column](t, serve(t, e, h, "/column?kind=pods", ""))
 	podLine := decode[Line](t, serve(t, e, h, "/line/pods/shop/db-0", ""))
-	if got := pods.Objects["shop/db-0"].Warnings; got != 3 || got != podLine.Warnings {
-		t.Errorf("db-0: column %d, line %d, want 3 both", got, podLine.Warnings)
+	if got := pods.Objects["shop/db-0"].Warnings; got != 5 || got != podLine.Warnings {
+		t.Errorf("db-0: column %d, line %d, want 5 both", got, podLine.Warnings)
 	}
 
 	sets := decode[Column](t, serve(t, e, h, "/column?kind=statefulsets", ""))
 	setLine := decode[Line](t, serve(t, e, h, "/line/statefulsets/shop/db", ""))
-	if got := sets.Objects["shop/db"].Warnings; got != 8 || got != setLine.Warnings {
-		t.Errorf("db: column %d, line %d, want 8 both", got, setLine.Warnings)
+	if got := sets.Objects["shop/db"].Warnings; got != 10 || got != setLine.Warnings {
+		t.Errorf("db: column %d, line %d, want 10 both", got, setLine.Warnings)
+	}
+	// The pod's page (its Activity tab) holds only the current pod's groups,
+	// and its tile agrees with the column.
+	page := decode[Response](t, serve(t, e, h, "/object/pods/shop/db-0", ""))
+	var groups []string
+	for _, c := range page.Causes {
+		for _, g := range c.Groups {
+			groups = append(groups, fmt.Sprintf("%s %s ×%d", c.Reason, g.Name, g.Count))
+		}
+	}
+	sort.Strings(groups)
+	if want := []string{"FailedMount db-0 ×2", "Unhealthy db-0 ×3"}; page.Tiles.Warnings.Count != 5 || fmt.Sprint(groups) != fmt.Sprint(want) {
+		t.Errorf("db-0 page: tile %d, groups %v, want 5 and %v", page.Tiles.Warnings.Count, groups, want)
 	}
 }
 
