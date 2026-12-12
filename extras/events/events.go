@@ -97,6 +97,8 @@ var (
 type Events struct {
 	now   func() time.Time
 	cache *extension.ReadCache[*aggregate]
+	// probes is each person's answers of the namespaces findGaps asked about.
+	probes *probeCache
 }
 
 // New is the constructor `cmd/kubetower` calls.
@@ -109,6 +111,7 @@ func NewAt(now func() time.Time) *Events {
 	// Held only when nothing in it failed for a passing reason (settled).
 	e.cache = extension.NewReadCache[*aggregate](CacheEntries, CacheTTL, func() time.Time { return e.now() }).
 		Keeping((*aggregate).settled)
+	e.probes = newProbeCache(func() time.Time { return e.now() })
 	return e
 }
 

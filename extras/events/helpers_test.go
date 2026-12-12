@@ -43,7 +43,10 @@ type fakeHost struct {
 	// only: an all-namespaces list comes back incomplete, and a list in
 	// another namespace is refused.
 	allowedFor map[string][]string
-	queries    []extension.ListQuery
+	// allowedTo is allowedFor for one person, by the value of their session
+	// cookie: it takes the place of allowedFor for their requests.
+	allowedTo map[string]map[string][]string
+	queries   []extension.ListQuery
 	// eachCalls is how many items Each was called with, per resource.
 	eachCalls map[string]int
 	// hold, when set, keeps every List waiting until it is closed, so that
@@ -106,7 +109,7 @@ func (h *fakeHost) matches(u *unstructured.Unstructured, selector string) bool {
 	return true
 }
 
-func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
+func (h *fakeHost) List(r *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
 	h.mu.Lock()
 	h.queries = append(h.queries, q)
 	hold := h.hold
@@ -140,7 +143,11 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 		h.t.Error("secrets were listed")
 		return extension.Page{}, extension.ErrSecretsNotListed
 	}
-	only, narrowed := h.allowedFor[q.GVR.Resource]
+	allowedFor := h.allowedFor
+	if c, err := r.Cookie(extension.SessionCookie); err == nil && h.allowedTo[c.Value] != nil {
+		allowedFor = h.allowedTo[c.Value]
+	}
+	only, narrowed := allowedFor[q.GVR.Resource]
 	if narrowed && q.Namespace != "" && !contains(only, q.Namespace) {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s in %s", extension.ErrDenied, q.GVR.Resource, q.Namespace)
 	}

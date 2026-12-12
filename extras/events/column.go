@@ -2,6 +2,7 @@ package events
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -327,9 +328,9 @@ func (a *aggregate) column(segment, kind string) Column {
 		entry := ColumnEntry{State: ColumnRead, Warnings: t.warnings,
 			FirstSeenAgeSeconds: firstSeenAge(t.first, a.built.Add(-a.windowDur), a.built)}
 		switch {
-		case a.gaps["events"].has(ns):
+		case a.gaps["events"].left(ns):
 			entry.State, entry.Warnings, entry.FirstSeenAgeSeconds = ColumnUnreadable, 0, nil
-		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
+		case a.droppedAll || partial[k] || a.gaps["events"].unknown[ns] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}
 		entry.ChangesPartial = a.changesMissing(kind, ns) || a.targetsLeftOut(ns, wk, wn, best)
@@ -371,14 +372,21 @@ func (a *aggregate) dropWarning(ev event) {
 
 // gap is where one source's read left namespaces out: all of them (refused,
 // failed, or cut by a cap) or the ones named. When asked is set, only those
-// namespaces were asked about, and any other counts as left out.
+// namespaces were asked about, and any other counts as left out. unknown is
+// the namespaces past the build's bound (ProbesPerBuild): not asked, so
+// neither readable nor refused, and never read as whole.
 type gap struct {
-	all   bool
-	ns    map[string]bool
-	asked map[string]bool
+	all     bool
+	ns      map[string]bool
+	asked   map[string]bool
+	unknown map[string]bool
 }
 
-func (g gap) has(ns string) bool { return g.all || g.ns[ns] || (g.asked != nil && !g.asked[ns]) }
+// has is whether the read may have left ns out: left out, or not known.
+func (g gap) has(ns string) bool { return g.left(ns) || g.unknown[ns] }
+
+// left is whether the read left ns out: refused, failed or not asked about.
+func (g gap) left(ns string) bool { return g.all || g.ns[ns] || (g.asked != nil && !g.asked[ns]) }
 
 // forColumn is whether the aggregate is the one the column reads: every
 // namespace, the default window.
@@ -412,18 +420,26 @@ func (a *aggregate) gapSources() []struct {
 
 // findGaps says, per namespaced source, where its read left namespaces out. A
 // refused, failed or capped read leaves out every one. An all-namespaces read
-// that came back narrowed says that it was narrowed, not where, so the
-// namespaces the rows can be in (those of a pod, a ReplicaSet or a Warning
-// seen) are asked about one by one, ProbeWorkers at a time; one object is
-// enough to tell, so each read stops at it, and a refused or failed one marks
-// the namespace. Nothing is asked when every read was whole.
+// that came back narrowed says that it was narrowed, not where. A namespace it
+// returned a row from is one the person may list it in: a narrowed read keeps
+// only those. Any other namespace the rows can be in (those of a pod, a
+// ReplicaSet or a Warning seen) is answered from what the person's earlier
+// builds were told (probes: ReadableTTL, RefusedTTL), else asked about with a
+// one-object read, ProbeWorkers at a time and ProbesPerBuild at most per build:
+// one object is enough to tell, and a refused or failed read marks the
+// namespace. A namespace past the bound is unknown for this build, so its rows
+// are never whole. Each build resumes where the person's previous one stopped,
+// in gapSources' order then the namespaces', so no question waits more than
+// ceil(questions / ProbesPerBuild) builds. Nothing is asked when every read
+// was whole.
 //
 // The five edit kinds' gaps say whether a row's changes are whole, which only
 // the column draws: they are asked about in the column's aggregate alone,
 // which the page at its default window shares. Any other asks only about the
 // Services where a kept Ingress sends to some, whose workloads need them; a
 // namespace not asked about is left out.
-func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns string, rsList []*replicaSet) error {
+func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns string, rsList []*replicaSet,
+	probes *probeCache) error {
 	a.gaps = map[string]gap{}
 	var narrowed []schema.GroupVersionResource
 	for _, s := range a.gapSources() {
@@ -460,16 +476,14 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 	}
 	sort.Strings(names)
 
-	type job struct {
-		gvr schema.GroupVersionResource
-		ns  string
+	// A request with no one to key on neither reads nor holds an answer.
+	person, keyed := extension.Person(r)
+	if !keyed {
+		probes = nil
 	}
-	var (
-		mu    sync.Mutex
-		wg    sync.WaitGroup
-		fatal error
-		slots = make(chan struct{}, ProbeWorkers)
-	)
+	keyOf := func(gvr schema.GroupVersionResource, n string) probeKey {
+		return probeKey{cluster: cluster, person: person, resource: gvr.Resource, namespace: n}
+	}
 	// asked is, for a source asked about in some namespaces only, those.
 	asked := func(gvr schema.GroupVersionResource) map[string]bool {
 		if a.forColumn() || !isEditKind(gvr) {
@@ -480,54 +494,110 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 		}
 		return a.ingressNamespaces
 	}
-	for _, gvr := range narrowed {
-		a.gaps[gvr.Resource] = gap{ns: map[string]bool{}, asked: asked(gvr)}
+	type job struct {
+		gvr schema.GroupVersionResource
+		ns  string
+		// order places the question in a stable order: the source's place
+		// in gapSources, then the namespace.
+		order string
 	}
+	place := map[string]int{}
+	for i, s := range a.gapSources() {
+		place[s.gvr.Resource] = i
+	}
+	// The questions no answer is held for, in order.
+	var open []job
+	for _, gvr := range narrowed {
+		g := gap{ns: map[string]bool{}, asked: asked(gvr), unknown: map[string]bool{}}
+		a.gaps[gvr.Resource] = g
+		for _, n := range names {
+			if (g.asked != nil && !g.asked[n]) || a.rowsIn[gvr.Resource][n] {
+				continue
+			}
+			if readable, ok := probes.answer(keyOf(gvr, n)); ok {
+				if !readable {
+					g.ns[n] = true
+				}
+				continue
+			}
+			open = append(open, job{gvr: gvr, ns: n, order: fmt.Sprintf("%02d\x00%s", place[gvr.Resource], n)})
+		}
+	}
+	// ProbesPerBuild of them, from where the person's previous build stopped
+	// and round to the start, so every question is asked within
+	// ceil(len(open)/ProbesPerBuild) builds, whatever its place; the rest are
+	// unknown for this build.
+	owner := probeOwner{cluster: cluster, person: person}
+	start := 0
+	if after := probes.cursor(owner); after != "" {
+		start = sort.Search(len(open), func(i int) bool { return open[i].order > after })
+		if start == len(open) {
+			start = 0
+		}
+	}
+	var jobs []job
+	for i := range open {
+		j := open[(start+i)%len(open)]
+		if len(jobs) >= ProbesPerBuild {
+			a.gaps[j.gvr.Resource].unknown[j.ns] = true
+			continue
+		}
+		jobs = append(jobs, j)
+	}
+	if len(jobs) > 0 {
+		probes.resume(owner, jobs[len(jobs)-1].order)
+	}
+
+	var (
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+		fatal error
+		slots = make(chan struct{}, ProbeWorkers)
+	)
 	mark := func(j job) {
 		mu.Lock()
 		a.gaps[j.gvr.Resource].ns[j.ns] = true
 		mu.Unlock()
 	}
-	for _, gvr := range narrowed {
-		only := a.gaps[gvr.Resource].asked
-		for _, n := range names {
-			if only != nil && !only[n] {
-				continue
+	for _, j := range jobs {
+		slots <- struct{}{}
+		wg.Add(1)
+		safego.Go("events: a namespace's read", func() error {
+			if r.Context().Err() != nil {
+				return r.Context().Err()
 			}
-			j := job{gvr, n}
-			slots <- struct{}{}
-			wg.Add(1)
-			safego.Go("events: a namespace's read", func() error {
-				if r.Context().Err() != nil {
-					return r.Context().Err()
+			_, err := h.List(r, cluster, extension.ListQuery{GVR: j.gvr, Namespace: j.ns, Limit: 1})
+			return err
+		}, func(err error) {
+			defer func() { <-slots; wg.Done() }()
+			switch {
+			case err == nil:
+				probes.hold(keyOf(j.gvr, j.ns), true)
+			case ends(r, err):
+				mu.Lock()
+				if fatal == nil {
+					fatal = err
 				}
-				_, err := h.List(r, cluster, extension.ListQuery{GVR: j.gvr, Namespace: j.ns, Limit: 1})
-				return err
-			}, func(err error) {
-				defer func() { <-slots; wg.Done() }()
+				mu.Unlock()
+			default:
+				mark(j)
 				switch {
-				case err == nil:
-				case ends(r, err):
-					mu.Lock()
-					if fatal == nil {
-						fatal = err
-					}
-					mu.Unlock()
-				default:
-					mark(j)
+				case errors.Is(err, extension.ErrDenied):
+					// The person's grants: held, as the next build would only
+					// meet them again.
+					probes.hold(keyOf(j.gvr, j.ns), false)
+				case !refusal(err):
 					// A probe that timed out or answered 500 marks the gap all
-					// the same, but says nothing lasting: the build is not
-					// held (settled), so the next request asks again rather
-					// than being served this gap for the cache's lifetime. A
-					// refusal is the person's grants, and lasts.
-					if !refusal(err) {
-						mu.Lock()
-						a.transient = true
-						mu.Unlock()
-					}
+					// the same, but says nothing lasting: neither it nor the
+					// build is held (settled), so the next request asks again
+					// rather than being served this gap for the cache's
+					// lifetime. A refusal is the person's grants, and lasts.
+					mu.Lock()
+					a.transient = true
+					mu.Unlock()
 				}
-			})
-		}
+			}
+		})
 	}
 	wg.Wait()
 	if fatal == nil && r.Context().Err() != nil {
