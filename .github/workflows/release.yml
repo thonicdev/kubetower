@@ -28,11 +28,11 @@
 #             --appimage-extract-and-run --version.
 #   sign      signs checksums.txt, in the release Environment: it waits for a
 #             person to approve the release.
-#   image     after sign, in the release Environment too: builds the image once,
-#             asks it its version, scans it with trivy and pushes that image only
-#             if the scan passed; a re-run after its own push checks and scans
-#             the registry copy instead of building. Nothing reaches the
-#             registry before the release is approved.
+#   image     after sign, so after the release's one approval: builds the
+#             image once, asks it its version, scans it with trivy and pushes
+#             that image only if the scan passed; a re-run after its own push
+#             checks and scans the registry copy instead of building. Nothing
+#             reaches the registry before the release is approved.
 #   draft     the draft release from the files above, each checked against the
 #             hash the job that made it computed.
 #
@@ -813,11 +813,10 @@ jobs:
     name: build the image, scan it, and push the image that was scanned
     # After every file the draft will carry exists, and after sign: a push is
     # the one step a re-run cannot take back, so it waits for the release to be
-    # approved (#492). Held by TestTheImageWaitsForTheReleaseApproval.
+    # approved (#492). Not in the release Environment itself: sign's approval
+    # is the release's one approval, and a second Environment job would ask
+    # for another. Held by TestTheImageWaitsForTheReleaseApproval.
     needs: [verify, archives, setup, dmg, packages, appimage, sign]
-    # The release Environment, as sign: it admits release tags only and asks
-    # for a person's approval before this job starts.
-    environment: release
     # On a GitHub-hosted runner, never the pool: it holds `packages: write`,
     # and a hosted VM is discarded after the job. The registry credential is
     # still this job's own directory under runner.temp, removed by the last step.

@@ -359,9 +359,16 @@ is not.
 ## 20. A green tick is read with its tier
 
 *Specific to this repository.* Every Linux job but the release's `sign`, `image`
-and `draft` runs on one self-hosted pool (the release's own jobs, and the
-three workflows it calls, only on its `release`-labeled runners, which have `gh`
-and `hfsprogs`), so CI runs the strict
+and `draft` runs where the `RUNS_ON` variable says (`RUNS_ON_RELEASE` for the
+release's own jobs and the three workflows it calls, whose steps need `gh` and
+`hfsprogs`): a self-hosted pool when it names one, a GitHub-hosted runner when it
+is unset. A fork's run stays off self-hosted runners only while every outside
+contributor's run needs a member's approval and no group of self-hosted runners
+admits public repositories (the comment above `runsOn` in
+`cmd/ktbuild/workflows_test.go`); this repository being public, the second
+leaves its jobs on GitHub-hosted runners. Neither setting is readable from the
+tree.
+CI runs the strict
 minimum on each change and the heavy jobs at release, and **a green run proves
 what its tier ran and nothing more**. `detect` writes the tier and every gate
 that did not run into the run summary; read it before reading the tick.
@@ -388,18 +395,18 @@ change done:
 - [ ] **A job that skipped is stated.** The summary's table says *did not run*
       and why; a report that says "every target compiles" off a fast-tier run
       has read a skip as a pass (§3, §18).
-- [ ] **The windows-gated tests ran somewhere.** The self-hosted pool is Linux,
-      and a file behind `//go:build windows` does not skip there — it does not
+- [ ] **The windows-gated tests ran somewhere.** The Linux runners do not build them:
+      a file behind `//go:build windows` does not skip there — it does not
       exist there. CI has no Windows job, so `task test` on a Windows machine is
       where those tests — the assistant's no-secrets suite among them — are run
       before a squash. The run summary says they did not run; the report names
       the Windows run.
 
-> *Why the tiers exist:* every job shares one self-hosted pool, so a job
+> *Why the tiers exist:* the jobs share one set of runners, so a job
 > in the queue ahead of the tests is a review that waits on it. The release's
 > `sign`, `image` and `draft` hold its key and its only write scopes, so they run
-> on GitHub-hosted runners, and `image` waits for the release's approval like
-> `sign`. What answers *did this
+> on GitHub-hosted runners, and `image` waits for `sign`, so for the release's
+> one approval. What answers *did this
 > change break something* runs on every change, in about six to eight minutes;
 > what answers *would this ship* runs where shipping is decided, at the tag, and
 > by hand before it when a change touches the build. Nothing that gates a

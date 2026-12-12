@@ -636,11 +636,13 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 // fork can write any runs-on it likes and this expression binds nothing for
 // that run. What keeps a fork's code off a self-hosted runner - which is not
 // discarded after a job, keeps what the job left on disk and shares its machine
-// with the next job - is outside this repository's files: every run from an
-// outside contributor waits for a member's approval, and the runner group the
-// pool belongs to refuses public repositories. The fork test stays because it
-// costs nothing: a fork that leaves the expression as it is runs on a hosted
-// runner. It is not what guards the pool.
+// with the next job - lies outside this repository's files, in settings this
+// test cannot read, and two must hold: every run from an outside contributor
+// waits for a member's approval, and no group of self-hosted runners admits
+// public repositories - which, this repository being public, leaves its jobs
+// on hosted runners whatever the variables say. The fork test stays because
+// it costs nothing: a fork that leaves the expression as it is runs on a
+// hosted runner. It is not what guards the pool.
 const (
 	runsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
@@ -806,8 +808,8 @@ func runsOnProblems(name string, raw []byte, local map[string]bool) ([]string, i
 				"workflows (release.yml, dmg.yml, appimage.yml, linux-packages.yml) may - write `runs-on: %s`",
 				where, want))
 		default:
-			problems = append(problems, fmt.Sprintf("%s runs on %v: every job here runs where %s says, and a "+
-				"fork's pull request on a GitHub-hosted runner - write `runs-on: %s`", where, got, variable, want))
+			problems = append(problems, fmt.Sprintf("%s runs on %v: every job here runs where %s says, and on a "+
+				"GitHub-hosted runner when it is unset - write `runs-on: %s`", where, got, variable, want))
 		}
 	}
 	return problems, len(ids)
@@ -2480,27 +2482,26 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 }
 
 // TestTheImageWaitsForTheReleaseApproval (#492). release.yml's image job is
-// the one push a re-run cannot take back, so it runs in the release
-// Environment, which asks a person to approve before the job starts, and after
-// sign, so the registry receives nothing before the release is approved.
+// the one push a re-run cannot take back, so it needs sign, whose release
+// Environment asks a person to approve: the registry receives nothing before
+// the release is approved. The release takes one approval, so image is not an
+// Environment job itself - one would ask for a second.
 // imageApprovalProblems is the rule, held to a refusal of each half below.
 func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
 		t.Error(problem)
 	}
-	ok := map[string]any{"environment": "release", "needs": []any{"verify", "sign"}}
 	for _, tc := range []struct {
 		name    string
 		image   map[string]any
 		refused bool
 	}{
-		{"environment release, needs sign", ok, false},
-		{"environment release as a mapping", map[string]any{"environment": map[string]any{"name": "release"}, "needs": []any{"sign"}}, false},
-		{"needs sign alone, as a string", map[string]any{"environment": "release", "needs": "sign"}, false},
-		{"no environment", map[string]any{"needs": []any{"verify", "sign"}}, true},
-		{"another environment", map[string]any{"environment": "staging", "needs": []any{"verify", "sign"}}, true},
-		{"no needs", map[string]any{"environment": "release"}, true},
-		{"needs without sign", map[string]any{"environment": "release", "needs": []any{"verify", "archives"}}, true},
+		{"needs sign", map[string]any{"needs": []any{"verify", "sign"}}, false},
+		{"needs sign alone, as a string", map[string]any{"needs": "sign"}, false},
+		{"no needs", map[string]any{}, true},
+		{"needs without sign", map[string]any{"needs": []any{"verify", "archives"}}, true},
+		{"environment release, a second approval", map[string]any{"environment": "release", "needs": []any{"sign"}}, true},
+		{"environment release as a mapping", map[string]any{"environment": map[string]any{"name": "release"}, "needs": []any{"sign"}}, true},
 	} {
 		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image})
 		if refused := len(got) > 0; refused != tc.refused {
@@ -2524,9 +2525,9 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 	if m, ok := env.(map[string]any); ok {
 		env = m["name"]
 	}
-	if env != "release" {
-		out = append(out, fmt.Sprintf("release.yml's image job runs in environment %v, not release: it would push "+
-			"to the registry with no person's approval", image["environment"]))
+	if env == "release" {
+		out = append(out, "release.yml's image job runs in the release environment: the release would ask for a "+
+			"second approval. sign's is the one; image waits for it through needs: sign")
 	}
 	if !slices.Contains(needs(image), "sign") {
 		out = append(out, fmt.Sprintf("release.yml's image job does not need sign (%v): it would push before the "+
