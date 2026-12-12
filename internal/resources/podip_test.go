@@ -141,3 +141,29 @@ func TestTheBoxFindsAPodByItsIP(t *testing.T) {
 		})
 	}
 }
+
+// A finished pod, Succeeded as well as Failed, has no address for the search;
+// a pod in any other phase keeps every address it lists.
+func TestAFinishedPodHasNoAddressToSearch(t *testing.T) {
+	for _, c := range []struct {
+		phase corev1.PodPhase
+		want  string
+	}{
+		{phase: corev1.PodSucceeded, want: ""},
+		{phase: corev1.PodFailed, want: ""},
+		{phase: corev1.PodRunning, want: "10.244.1.7,fd00::7,10.244.1.7"},
+		{phase: corev1.PodPending, want: "10.244.1.7,fd00::7,10.244.1.7"},
+		{phase: corev1.PodUnknown, want: "10.244.1.7,fd00::7,10.244.1.7"},
+	} {
+		t.Run(string(c.phase), func(t *testing.T) {
+			pod := &corev1.Pod{Status: corev1.PodStatus{
+				Phase:  c.phase,
+				PodIP:  "10.244.1.7",
+				PodIPs: []corev1.PodIP{{IP: "10.244.1.7"}, {IP: "fd00::7"}},
+			}}
+			if got := strings.Join(podAddresses(pod), ","); got != c.want {
+				t.Errorf("addresses = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
