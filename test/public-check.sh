@@ -97,6 +97,13 @@ extra="${PUBLIC_CHECK_EXTRA:-}"
 # a certificate authority's `CN=R3`, a resistor - so only these. One shape per
 # entry, so the self-test can plant each on its own.
 r='R[1-6]'
+q='(`|\*\*)?'                                # `Rn` or **Rn**
+ws='[[:space:]]+'
+# ci WORDS: each letter as a two-case class, so a verb matches in any case
+# while the rule number itself stays case-sensitive.
+ci() { local w=$1 o='' c i; for ((i = 0; i < ${#w}; i++)); do c=${w:i:1}
+  if [[ $c == [a-z] ]]; then o+="[$c${c^}]"; else o+="$c"; fi; done; printf '%s' "$o"; }
+nt="[nN]('|’)[tT]"                              # isn't, doesn't, with ' or ’, any case; no multibyte in a bracket
 rule_alts=(
   "\\($r\\b"                                # (Rn
   "\\b$r ?§"                                  # Rn §5
@@ -106,7 +113,10 @@ rule_alts=(
   "\\b$r (-|–|—) "                            # Rn - attribution
   "\\b(as|under|per|see|by|violates|breaks|breaking|according to|cf\\.) $r\\b"
   "\\b[Rr]ules? $r\\b"                        # rule Rn, per rule Rn
-  "\\b$r (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies)\\b"
+  "\\b$r$q (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies)\\b"
+  "\\b$r$q$ws($(ci '(does|did|has|have|had)')($nt|$ws$(ci not))?$ws)?($(ci '(still|now|not|no longer|yet|always|never|also|really|quite|being)')$ws)*$(ci '(holds?|held|stands|covers)')([[:space:]]*([.,;:!)]|$)|$ws$(ci '(here|there|true|again|for)')\\b)"
+  "\\b$r$q$ws($(ci '(is|was|are|were)')($nt)?|$(ci '(stays|remains)')|$(ci '(has|have|had)')($nt)?$ws($(ci '(still|now|not|no longer|yet|fully|always|never|also|really|quite)')$ws)*$(ci been))$ws($(ci '(still|now|not|no longer|yet|fully|always|never|also|really|quite|being)')$ws)*$(ci '(met|satisfied|respected|followed|kept|broken|violated|enforced)')\\b"
+  "\\b$r$q\\.([[:space:]]|$)"                    # checked Rn.
   "\\b$r \\(([Aa]ttribution|[Cc]ommits|[Ss]essions|[Ii]ssues|[Ww]ork items|[Dd]one|[Bb]ranches)\\)"
 )
 rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
@@ -443,6 +453,26 @@ self_test() {
            governs applies; do
     rule_plants+=("${R}1 $p it")
   done
+  for p in "holds" "hold" "held" "stands" "covers" "still holds" "now holds" "no longer holds" \
+           "does not hold" "did not hold" "not held" "Holds" "HOLDS" "Still holds" "Does Not hold"; do
+    rule_plants+=("${R}4 $p." "\`${R}4\` $p." "**${R}4** $p.")
+  done
+  rule_plants+=("${R}4 holds here" "${R}4 holds for it" "${R}4 stands, then" "(see: ${R}4 holds)"
+    "${R}4  holds." "${R}4	holds.")
+  for p in "is met" "is not met" "is still met" "are met" "was satisfied" "were respected" \
+           "stays followed" "remains kept" "was broken" "is violated" "is enforced" \
+           "was not followed" "is no longer met" "IS MET" "Is Met"; do
+    rule_plants+=("${R}4 $p" "\`${R}4\` $p" "**${R}4** $p")
+  done
+  for p in "isn't met" "isn’t met" "wasn't followed" "aren’t respected" "weren't kept" \
+           "has been met" "have been followed" "had been broken" "hasn't been met" \
+           "is not yet met" "is still not met" "is fully met" "has always been respected" \
+           "doesn't hold." "didn’t hold." "does not yet hold." "never held." \
+           "ISN'T MET" "ISN’T MET" "has held." "hasn’t held." "isn't really met" "is not quite met" \
+           "is not being followed" "doesn't really hold."; do
+    rule_plants+=("${R}4 $p")
+  done
+  rule_plants+=("${R}4." "Checked ${R}4." "\`${R}4\`.")
   for p in attribution commits sessions issues "work items" "done" branches; do
     rule_plants+=("${R}1 ($p)" "${R}1 (${p^})")
   done
@@ -480,6 +510,8 @@ self_test() {
   done
   printf '%s\n' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' 'Issuer: "CN=R3"' \
     'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
+    'R2 holds the objects' 'R3 held the intermediate key' 'R3 is clean' 'R2.5 is out' \
+    'served from R2.dev' \
     | strict='rules' match planted > /dev/null
   [ $? -eq 1 ] || { echo "self-test: a bare R-number that cites nothing was caught" >&2; return 2; }
   printf '%s\n' 'the User-Agent header' 'the Datadog agent' 'an agent-based collector' 'monitoring agents' \
