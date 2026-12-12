@@ -103,8 +103,9 @@ export function useApplications(
   });
 }
 
-/** The four filters: every application, or one state. Running is healthy:
- *  an application whose health could not be read is under All alone. */
+/** The four filters: every application, or one state. Running is healthy
+ *  or rolling out: an application whose health could not be read is under
+ *  All alone. */
 export type AppFilter = 'all' | 'running' | 'stopped' | 'degraded';
 
 export const APP_FILTERS: readonly { key: AppFilter; label: string }[] = [
@@ -123,7 +124,7 @@ export function inFilter(app: AppSummary, filter: AppFilter): boolean {
     case 'degraded':
       return app.health === 'degraded';
     case 'running':
-      return app.health === 'healthy';
+      return app.health === 'healthy' || app.health === 'progressing';
   }
 }
 
@@ -234,6 +235,8 @@ export function partState(check: AppCheck): PartState {
   switch (check.health) {
     case 'healthy':
       return 'ok';
+    case 'progressing':
+      return 'progressing';
     case 'degraded':
       return 'failing';
     case 'stopped':
@@ -252,12 +255,21 @@ export function partState(check: AppCheck): PartState {
 /**
  * The application's health, aggregated over its parts: degraded where one
  * fails, stopped where its pods are, unknown where a part could not be read,
- * healthy otherwise. A rollout under way is not a fault.
+ * progressing where one is on its way, healthy otherwise. A rollout under way
+ * is never a fault.
  */
 export function pageHealth(checks: readonly AppCheck[]): AppSummary['health'] {
   const states = checks.map(partState);
   if (states.includes('failing')) return 'degraded';
   if (states.includes('stopped')) return 'stopped';
   if (states.includes('unreadable')) return 'unknown';
+  if (states.includes('progressing')) return 'progressing';
   return 'healthy';
+}
+
+/** What a sum over some pods says: `2 of 3 pods measured`, or nothing where
+ *  every pod was. */
+export function usageTitle(app: AppSummary): string | undefined {
+  if (app.measured === undefined || app.pods === undefined) return undefined;
+  return `${String(app.measured)} of ${String(app.pods)} pods measured`;
 }

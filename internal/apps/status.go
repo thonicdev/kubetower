@@ -24,9 +24,13 @@ const (
 	// Healthy: every workload read has the pods it wants, and nothing the
 	// health is drawn from went unread.
 	Healthy Health = "healthy"
-	// Degraded: a workload has fewer ready pods than it wants, or a pod of
-	// its own is not ready.
+	// Degraded: a workload has fewer ready pods than it wants and no rollout
+	// accounts for it, a rollout failed, a pod of its own is not ready, or a
+	// pod is crashing.
 	Degraded Health = "degraded"
+	// Progressing: nothing is degraded, and a workload is rolling out - its
+	// pods short of those it wants on the way, never a fault.
+	Progressing Health = "progressing"
 	// Stopped: every Deployment and StatefulSet it has wants no pod.
 	Stopped Health = "stopped"
 	// Unknown: nothing read is degraded, but a part of it could not be read
@@ -119,6 +123,7 @@ type Status struct {
 	// application (two namespaces) merge into one (Merge).
 	scalable, scaledToZero int
 	degraded               bool
+	rolling                bool
 	stopUnknown            bool
 }
 
@@ -134,6 +139,10 @@ type run struct {
 	entries         []Entry
 	pods            []string
 	podsReadyNeeded bool // counted off pods: a pod not ready is degraded
+	// crashing: a pod of it cannot run - its container waits on a crash
+	// loop, an image it cannot pull, a configuration it cannot make - or
+	// failed. A rollout under way never excuses it.
+	crashing bool
 }
 
 func replicas(n *int32) int {
@@ -163,6 +172,7 @@ func podRun(p *corev1.Pod) run {
 	if p.Status.Phase == corev1.PodSucceeded {
 		return r
 	}
+	r.crashing = podCrashing(p)
 	r.desired = 1
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
@@ -259,6 +269,7 @@ func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
 // absorb takes a pod into the workload that runs it.
 func (o *object) absorb(p *object) {
 	o.run.pods = append(o.run.pods, p.run.pods...)
+	o.run.crashing = o.run.crashing || p.run.crashing
 }
 
 // stand makes a standing controller of its first pod's reading, or adds a
@@ -274,6 +285,7 @@ func (o *object) stand(p *object, first bool) {
 		o.run.pods = append(o.run.pods, p.run.pods...)
 		o.run.desired += p.run.desired
 		o.run.ready += p.run.ready
+		o.run.crashing = o.run.crashing || p.run.crashing
 	}
 	if o.kind == KindDeployment {
 		// A Deployment that was not read: its pods are seen, how many it wants
@@ -313,7 +325,13 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 		}
 		s.Desired += r.desired
 		s.Ready += r.ready
-		if r.ready < r.desired {
+		switch podsState(o) {
+		case CheckFailing:
+			s.degraded = true
+		case CheckProgressing:
+			s.rolling = true
+		}
+		if o.check != nil && o.check.State == CheckFailing {
 			s.degraded = true
 		}
 		if r.scalable {
@@ -379,6 +397,8 @@ func (s Status) health() Health {
 		return Degraded
 	case len(s.Unread) > 0:
 		return Unknown
+	case s.rolling:
+		return Progressing
 	}
 	return Healthy
 }
@@ -482,4 +502,43 @@ func merged(a, b Status) Status {
 	}
 	s.Health = s.health()
 	return s
+}
+
+// podsState is a counted workload's pods: failing where one crashes, or
+// where fewer are ready than it wants and no rollout is under way to
+// explain it; progressing where a rollout is (or, all ready, still
+// replacing old pods); ok otherwise.
+func podsState(o *object) CheckState {
+	r := o.run
+	rolling := o.check != nil && o.check.State == CheckProgressing
+	switch {
+	case r.crashing:
+		return CheckFailing
+	case r.ready < r.desired && !rolling:
+		return CheckFailing
+	case rolling:
+		return CheckProgressing
+	}
+	return CheckOK
+}
+
+// crashReasons are the reasons a container waits on that it will not get
+// past by itself.
+var crashReasons = map[string]bool{
+	"CrashLoopBackOff": true, "ImagePullBackOff": true, "ErrImagePull": true, "InvalidImageName": true,
+	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
+}
+
+func podCrashing(p *corev1.Pod) bool {
+	if p.Status.Phase == corev1.PodFailed {
+		return true
+	}
+	for _, list := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for _, c := range list {
+			if c.State.Waiting != nil && crashReasons[c.State.Waiting.Reason] {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -24,6 +25,8 @@ func scaled(ns, name string, labels map[string]string, want, ready int32) *appsv
 	d := deploy(ns, name, labels, nil, kv("app="+name), corev1.PodSpec{})
 	d.Spec.Replicas = ptr.To(want)
 	d.Status.ReadyReplicas = ready
+	// Its rollout done: every pod it wants is of its latest template.
+	d.Status.Replicas, d.Status.UpdatedReplicas = want, want
 	d.CreationTimestamp = metav1.NewTime(t0)
 	return d
 }
@@ -32,6 +35,7 @@ func scaledSts(ns, name string, labels map[string]string, want, ready int32) *ap
 	s := sts(ns, name, labels, kv("app="+name))
 	s.Spec.Replicas = ptr.To(want)
 	s.Status.ReadyReplicas = ready
+	s.Status.Replicas, s.Status.UpdatedReplicas = want, want
 	s.CreationTimestamp = metav1.NewTime(t0)
 	return s
 }
@@ -59,7 +63,7 @@ func TestEveryWorkloadReadyIsHealthy(t *testing.T) {
 	shop := kv(LabelPartOf + "=shop")
 	ds := &appsv1.DaemonSet{ObjectMeta: om("shop", "agent", shop, nil),
 		Spec:   appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})},
-		Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 3, NumberReady: 3}}
+		Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 3, NumberReady: 3, UpdatedNumberScheduled: 3}}
 	got := statusByName(t, grouped(t, scaled("shop", "web", shop, 2, 2), scaledSts("shop", "db", shop, 1, 1), ds,
 		cron("shop", "nightly", shop, corev1.PodSpec{})))["shop"]
 	if got.Health != Healthy || got.Workloads != 4 || got.Ready != 6 || got.Desired != 6 || len(got.Unread) != 0 {
@@ -453,5 +457,62 @@ func TestAKindUnreadInOneNamespaceIsUnreadForEveryApplication(t *testing.T) {
 	got = Merge([]Discovery{c, d})
 	if parts := got.Apps[0].Status.Unread; len(parts) != 1 || parts[0].Kind != KindPod {
 		t.Errorf("unread = %+v, want the Pods once", parts)
+	}
+}
+
+// A workload short of pods while it rolls out is on its way, never a fault:
+// a Deployment replacing its pods, its first rollout, a StatefulSet
+// replacing one pod at a time. The application then reads progressing, and
+// each of those members' pods too.
+func TestAWorkloadMidRolloutIsProgressingNotDegraded(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	// 4 wanted, 3 ready, 2 of the new template: maxUnavailable at work.
+	web := scaled("shop", "web", shop, 4, 3)
+	web.Status.UpdatedReplicas = 2
+	// Created a moment ago: every pod new, not all ready yet.
+	api := scaled("shop", "api", shop, 2, 0)
+	api.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+		Status: corev1.ConditionTrue, Reason: "NewReplicaSetCreated"}}
+	// One pod at a time, the second of three.
+	db := scaledSts("shop", "db", shop, 3, 2)
+	db.Status.UpdatedReplicas = 1
+	got := grouped(t, web, api, db)
+	if s := statusByName(t, got)["shop"]; s.Health != Progressing || s.Ready != 5 || s.Desired != 9 {
+		t.Errorf("status = %+v, want progressing 5/9", s)
+	}
+	for _, m := range []struct{ kind, name string }{{KindDeployment, "web"}, {KindDeployment, "api"}, {KindStatefulSet, "db"}} {
+		if f := memberOf(t, got, "shop", m.kind, m.name).Facts; f.Pods != CheckProgressing {
+			t.Errorf("%s %s's pods = %q, want progressing", m.kind, m.name, f.Pods)
+		}
+	}
+}
+
+// What a rollout does not excuse: pods short once it is done, a rollout
+// past its deadline, a pod crashing while it rolls out.
+func TestARealFaultIsDegradedWhateverTheRollout(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	short := scaled("shop", "web", shop, 2, 1)
+	stuck := scaled("shop", "web", shop, 2, 2)
+	stuck.Status.UpdatedReplicas = 1
+	stuck.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+		Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded"}}
+	crashing := scaled("shop", "web", shop, 2, 1)
+	crashing.Status.UpdatedReplicas = 1
+	pod := controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b", "app=web"), corev1.PodSpec{})
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "web",
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}}}
+	for name, objects := range map[string][]runtime.Object{
+		"short once rolled out": {short},
+		"past its deadline":     {stuck},
+		"crashing mid-rollout":  {crashing, pod},
+	} {
+		got := grouped(t, objects...)
+		if s := statusByName(t, got)["shop"]; s.Health != Degraded {
+			t.Errorf("%s: status = %+v, want degraded", name, s)
+		}
+	}
+	got := grouped(t, crashing, pod)
+	if f := memberOf(t, got, "shop", KindDeployment, "web").Facts; f.Pods != CheckFailing {
+		t.Errorf("crashing web's pods = %q, want failing", f.Pods)
 	}
 }

@@ -12,7 +12,7 @@ import { trail, useDeclarePageFacts } from '../../shell/pageFacts';
 import { ValueView } from '../../state/Result';
 import { clusterPath } from '../../clusters/clusterPath';
 import { objectPath } from '../object/address';
-import { HealthDot, ORIGIN_TITLE, partsTitle } from './AppCard';
+import { HealthDot, ORIGIN_TITLE, partsTitle, Usage } from './AppCard';
 import { AppsOff } from './AppsOff';
 import {
   originOf,
@@ -105,6 +105,7 @@ function Badges({ detail }: { detail: AppDetail }): ReactNode {
         </Pill>
       ))}
       {health === 'degraded' ? <Pill tone="warn">degraded</Pill> : null}
+      {health === 'progressing' ? <Pill tone="info">progressing</Pill> : null}
       {health === 'stopped' ? <Pill neutral="muted">stopped</Pill> : null}
       {partial.length > 0 ? (
         <span
@@ -138,9 +139,13 @@ function Body({ detail, cluster }: { detail: AppDetail; cluster: string }): Reac
         <Card title="Usage" name="usage">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
             <dt className="text-muted">CPU</dt>
-            <dd data-usage="cpu">{detail.app.cpu ?? '—'}</dd>
+            <dd data-usage="cpu">
+              <Usage app={detail.app} part="cpu" />
+            </dd>
             <dt className="text-muted">Memory</dt>
-            <dd data-usage="memory">{detail.app.memory ?? '—'}</dd>
+            <dd data-usage="memory">
+              <Usage app={detail.app} part="memory" />
+            </dd>
           </dl>
         </Card>
       </div>
@@ -205,6 +210,38 @@ function kindRank(kind: string): number {
 /** Short names where the full one would crowd a narrow column. */
 const KIND_LABEL: Readonly<Record<string, string>> = { PersistentVolumeClaim: 'PVC' };
 
+/** kubectl's short names, for a phone's narrow column; the kind in full on
+ *  the hover. */
+const KIND_SHORT: Readonly<Record<string, string>> = {
+  Deployment: 'deploy',
+  StatefulSet: 'sts',
+  DaemonSet: 'ds',
+  CronJob: 'cj',
+  ReplicaSet: 'rs',
+  Job: 'job',
+  Pod: 'pod',
+  Cluster: 'cluster',
+  Service: 'svc',
+  Ingress: 'ing',
+  HTTPRoute: 'route',
+  PersistentVolumeClaim: 'pvc',
+  Secret: 'secret',
+  Certificate: 'cert',
+  NetworkPolicy: 'netpol',
+};
+
+function KindName({ kind }: { kind: string }): ReactNode {
+  const short = KIND_SHORT[kind];
+  const label = KIND_LABEL[kind] ?? kind;
+  if (short === undefined) return label;
+  return (
+    <>
+      <span className="sm:hidden">{short}</span>
+      <span className="hidden sm:inline">{label}</span>
+    </>
+  );
+}
+
 function Components({ detail, cluster }: { detail: AppDetail; cluster: string }): ReactNode {
   const rows = [...detail.components].sort(
     (a, b) => kindRank(a.kind) - kindRank(b.kind) || a.namespace.localeCompare(b.namespace) || a.name.localeCompare(b.name),
@@ -239,7 +276,7 @@ function Components({ detail, cluster }: { detail: AppDetail; cluster: string })
           {rows.map((c) => (
             <tr key={`${c.kind}/${c.namespace}/${c.name}`} className={ROW} data-component={`${c.kind}/${c.namespace}/${c.name}`}>
               <td className={`${bodyCell()} truncate text-muted`} title={c.kind}>
-                {KIND_LABEL[c.kind] ?? c.kind}
+                <KindName kind={c.kind} />
               </td>
               <td className={bodyCell()}>
                 <span className="flex min-w-0 items-center gap-1">
@@ -266,7 +303,7 @@ function Components({ detail, cluster }: { detail: AppDetail; cluster: string })
           {unread.map((part) => (
             <tr key={`unread/${part.kind}`} className={ROW} data-component-unread={part.kind}>
               <td className={`${bodyCell()} truncate text-muted`} title={part.kind}>
-                {KIND_LABEL[part.kind] ?? part.kind}
+                <KindName kind={part.kind} />
               </td>
               <td className={bodyCell()}>
                 <Unreadable parts={[part]} />
@@ -302,7 +339,7 @@ function ComponentName({ component: c, cluster }: { component: AppComponent; clu
   );
 }
 
-const CHECK_TONE: Readonly<Record<string, string>> = { ok: 'ok', progressing: 'warn', failing: 'bad' };
+const CHECK_TONE: Readonly<Record<string, string>> = { ok: 'ok', progressing: 'info', failing: 'bad' };
 
 /** A workload's pods ready of wanted, and its rollout where it is not done;
  *  another kind's own reading. A Secret is its name, so a dash. */
@@ -310,15 +347,24 @@ function Status({ component: c }: { component: AppComponent }): ReactNode {
   const check = c.check;
   const pods =
     c.ready === undefined || c.desired === undefined ? null : (
-      <Pill tone={c.ready < c.desired ? 'warn' : 'ok'}>
+      <Pill
+        tone={c.pods === undefined ? (c.ready < c.desired ? 'warn' : 'ok') : CHECK_TONE[c.pods]}
+        title={check === undefined || check.state === 'ok' ? undefined : (check.text ?? check.state)}
+      >
         {c.ready}/{c.desired}
       </Pill>
     );
+  // Beside pods already drawn in the same state, the rollout's word only
+  // where there is room: on a phone the pods' pill says it, its text on the
+  // hover.
+  const said = pods !== null && check !== undefined && c.pods === check.state;
   const graded =
     check === undefined || (pods !== null && check.state === 'ok') ? null : (
-      <Pill tone={CHECK_TONE[check.state]} title={check.text}>
-        {pods === null ? (check.text ?? check.state) : check.state}
-      </Pill>
+      <span className={said ? 'hidden min-w-0 sm:inline-flex' : 'inline-flex min-w-0'}>
+        <Pill tone={CHECK_TONE[check.state]} title={check.text}>
+          {pods === null ? (check.text ?? check.state) : check.state}
+        </Pill>
+      </span>
     );
   const text = pods === null && graded === null ? (c.state ?? (c.hosts ?? []).join(', ')) : '';
   return (
@@ -347,7 +393,7 @@ const PART_LABEL: Readonly<Record<string, string>> = {
 
 const PART_DOT: Readonly<Record<PartState, string>> = {
   ok: 'bg-ok',
-  progressing: 'bg-warn',
+  progressing: 'bg-accent',
   failing: 'bg-bad',
   stopped: 'bg-muted',
   unreadable: 'border-2 border-dashed border-muted',

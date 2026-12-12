@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -30,14 +31,61 @@ import (
 // Deployment of two ready pods behind a LoadBalancer, an Ingress whose TLS
 // Secret a cert-manager Certificate writes, an HTTPRoute, a NetworkPolicy and
 // its chart's label. CloudNativePG is not installed: its clusters answer 404.
-// failing names the Certificate not ready.
-type pageCluster struct{ failing bool }
+// failing names the Certificate not ready; rolling has the Deployment mid
+// rollout, one pod of two ready and updated; unmeasured adds a third pod no
+// metrics measure; instance labels its objects instance=web instead, with a
+// NetworkPolicy a Helm release web installed; paths, when set, records every
+// path asked.
+type pageCluster struct {
+	failing, rolling, unmeasured, instance bool
+	paths                                  *pathLog
+}
+
+// pathLog is every path a cluster was asked, in order.
+type pathLog struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (l *pathLog) add(path string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.paths = append(l.paths, path)
+}
+
+func (l *pathLog) count(suffix string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, p := range l.paths {
+		if strings.HasSuffix(p, suffix) {
+			n++
+		}
+	}
+	return n
+}
+
+// secretMarkers are what a Secret's labels and annotations hold in the
+// fixture: none may reach a response. The last-applied-configuration
+// carries the Secret's data in clear, as kubectl apply leaves it.
+var secretMarkers = []string{"aHVudGVyMg==", "last-applied-configuration", "label-marker", "secret-chart-9.9",
+	"annotation-marker"}
 
 const pageApp = "team/shop"
 
 func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	claim := map[string]string{apps.LabelPartOf: pageApp, apps.LabelChart: "shop-1.4.2"}
+	if c.instance {
+		claim = map[string]string{apps.LabelInstance: "web", apps.LabelChart: "shop-1.4.2"}
+	}
+	if c.paths != nil {
+		c.paths.add(r.URL.Path)
+	}
+	status := appsv1.DeploymentStatus{Replicas: 2, ReadyReplicas: 2, UpdatedReplicas: 2}
+	if c.rolling {
+		status = appsv1.DeploymentStatus{Replicas: 2, ReadyReplicas: 1, UpdatedReplicas: 1}
+	}
 	list := func(kind, version string, items any) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"kind": kind, "apiVersion": version,
 			"metadata": map[string]any{}, "items": items})
@@ -54,11 +102,15 @@ func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "web", Image: "ghcr.io/shop/web:1.4"}},
 					Volumes: []corev1.Volume{{Name: "creds", VolumeSource: corev1.VolumeSource{
 						Secret: &corev1.SecretVolumeSource{SecretName: "web-creds"}}}}}}},
-			Status: appsv1.DeploymentStatus{Replicas: 2, ReadyReplicas: 2, UpdatedReplicas: 2},
+			Status: status,
 		}})
 	case strings.HasSuffix(path, "/pods"):
 		var pods []corev1.Pod
-		for _, name := range []string{"web-5d8b-a", "web-5d8b-b"} {
+		names := []string{"web-5d8b-a", "web-5d8b-b"}
+		if c.unmeasured {
+			names = append(names, "web-5d8b-c")
+		}
+		for _, name := range names {
 			pods = append(pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop",
 				Labels: map[string]string{"app": "web", "pod-template-hash": "5d8b"},
 				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet",
@@ -85,15 +137,25 @@ func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		claimed.Status.Capacity = corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("20Gi")}
 		list("PersistentVolumeClaimList", "v1", []corev1.PersistentVolumeClaim{claimed})
 	case strings.HasSuffix(path, "/secrets"):
-		// Metadata only, as the grouping asks: never a value.
+		// Metadata only, as the grouping asks: never a value. Its labels and
+		// annotations are read, and must go no further (secretMarkers).
 		list("PartialObjectMetadataList", "meta.k8s.io/v1", []metav1.PartialObjectMetadata{
 			{TypeMeta: metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: "meta.k8s.io/v1"},
-				ObjectMeta: metav1.ObjectMeta{Name: "web-creds", Namespace: "shop"}},
+				ObjectMeta: metav1.ObjectMeta{Name: "web-creds", Namespace: "shop",
+					Labels: map[string]string{apps.LabelChart: "secret-chart-9.9", "team": "label-marker"},
+					Annotations: map[string]string{
+						"kubectl.kubernetes.io/last-applied-configuration": `{"data":{"password":"aHVudGVyMg=="}}`,
+						"note": "annotation-marker"}}},
 			{TypeMeta: metav1.TypeMeta{Kind: "PartialObjectMetadata", APIVersion: "meta.k8s.io/v1"},
 				ObjectMeta: metav1.ObjectMeta{Name: "web-tls", Namespace: "shop"}}})
 	case strings.HasSuffix(path, "/networkpolicies"):
+		policy := metav1.ObjectMeta{Name: "web-only", Namespace: "shop"}
+		if c.instance {
+			policy.Labels = map[string]string{apps.LabelInstance: "web"}
+			policy.Annotations = map[string]string{apps.AnnotationRelease: "web", apps.AnnotationReleaseNS: "shop"}
+		}
 		list("NetworkPolicyList", "networking.k8s.io/v1", []networkingv1.NetworkPolicy{{
-			ObjectMeta: metav1.ObjectMeta{Name: "web-only", Namespace: "shop"},
+			ObjectMeta: policy,
 			Spec:       networkingv1.NetworkPolicySpec{PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}}}}})
 	case strings.HasSuffix(path, "/httproutes"):
 		list("HTTPRouteList", "gateway.networking.k8s.io/v1", []any{map[string]any{
@@ -367,5 +429,118 @@ func TestTheApplicationPageIsRefusedAndReadsNothingWhereApplicationsIsOff(t *tes
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/c/prod/apps/part-of/shop/shop", nil))
 	if c.asked.Load() == before {
 		t.Errorf("Applications is on and nothing reached the cluster (%d): the count measures nothing", rec.Code)
+	}
+}
+
+// A Secret is its name: nothing of its labels or annotations reaches the
+// page's response - last-applied-configuration holds its data in clear.
+func TestASecretsMetadataNeverReachesThePage(t *testing.T) {
+	_, mux := pageServer(t, pageCluster{})
+	rec := getApps(mux, "/api/c/prod/apps/part-of/shop/team%2Fshop")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"web-creds"`) {
+		t.Fatalf("the page: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, marker := range secretMarkers {
+		if strings.Contains(rec.Body.String(), marker) {
+			t.Errorf("the response carries %q, from a Secret's metadata", marker)
+		}
+	}
+}
+
+// Pods short while their Deployment rolls out: the card, the pods' part and
+// the member read progressing, never degraded.
+func TestAPageMidRolloutIsProgressing(t *testing.T) {
+	s, _ := pageServer(t, pageCluster{rolling: true})
+	got, fail := apiReads{s}.Application(context.Background(), pageQuery)
+	if fail != nil {
+		t.Fatalf("the page failed: %+v", fail.Reason)
+	}
+	if got.App.Health != "progressing" {
+		t.Errorf("the card = %+v, want progressing", got.App)
+	}
+	pods := healthPart(t, got, "pods")
+	if pods.Health != "progressing" || len(pods.Items) != 1 || pods.Items[0].State != "progressing" || pods.Items[0].Text != "1/2" {
+		t.Errorf("pods = %+v, want progressing, web 1/2 progressing", pods)
+	}
+	if r := healthPart(t, got, "rollouts"); len(r.Items) != 1 || r.Items[0].State != "progressing" {
+		t.Errorf("rollouts = %+v, want web progressing", r)
+	}
+	if web := componentNamed(t, got, "Deployment", "web"); web.Pods != "progressing" {
+		t.Errorf("web's pods = %q, want progressing", web.Pods)
+	}
+}
+
+// Usage summed over the pods measured says how many of how many those are.
+func TestUsageOverSomePodsSaysHowMany(t *testing.T) {
+	s, _ := pageServer(t, pageCluster{unmeasured: true})
+	got, fail := apiReads{s}.Application(context.Background(), pageQuery)
+	if fail != nil {
+		t.Fatalf("the page failed: %+v", fail.Reason)
+	}
+	if got.App.CPU != "250m" || got.App.Measured == nil || *got.App.Measured != 2 || got.App.Pods == nil || *got.App.Pods != 3 {
+		t.Errorf("the card = %+v (measured %v of %v), want 250m over 2 of 3 pods", got.App, got.App.Measured, got.App.Pods)
+	}
+	s, _ = pageServer(t, pageCluster{})
+	if got, _ := (apiReads{s}).Application(context.Background(), pageQuery); got.App.Measured != nil || got.App.Pods != nil {
+		t.Errorf("every pod measured, and the card says %v of %v", got.App.Measured, got.App.Pods)
+	}
+}
+
+// The page groups as the list does: workloads labelled instance=web beside a
+// NetworkPolicy a Helm release web installed are instance/shop/web on both,
+// and the address the card links to answers the page.
+func TestTheListsApplicationIsThePages(t *testing.T) {
+	s, mux := pageServer(t, pageCluster{instance: true})
+	listed, fail := apiReads{s}.Applications(context.Background(), "prod", []string{"shop"})
+	if fail != nil {
+		t.Fatalf("the list failed: %+v", fail.Reason)
+	}
+	var keys []string
+	for _, a := range listed.Apps {
+		keys = append(keys, a.Origin+"/"+a.Namespace+"/"+a.Name)
+	}
+	if strings.Join(keys, ",") != "instance/shop/web" {
+		t.Fatalf("the list = %v, want instance/shop/web", keys)
+	}
+	rec := getApps(mux, "/api/c/prod/apps/instance/shop/web")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the card's address: %d %s", rec.Code, rec.Body.String())
+	}
+	var env struct {
+		Data api.AppDetail `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if p := componentNamed(t, env.Data, "NetworkPolicy", "web-only"); p.Via != "claim" {
+		t.Errorf("the policy = %+v, want joined by its claim", p)
+	}
+}
+
+// A few namespaces are read one by one; more, once across the cluster.
+func TestManyNamespacesAreReadOnce(t *testing.T) {
+	few := &pathLog{}
+	s, _ := pageServer(t, pageCluster{paths: few})
+	q := pageQuery
+	q.Namespaces = []string{"shop-db", "edge"}
+	if _, fail := (apiReads{s}).Application(context.Background(), q); fail != nil {
+		t.Fatalf("the page failed: %+v", fail.Reason)
+	}
+	if n := few.count("/deployments"); n != 3 {
+		t.Errorf("three namespaces asked deployments %d times, want once each", n)
+	}
+
+	many := &pathLog{}
+	s, _ = pageServer(t, pageCluster{paths: many})
+	q.Namespaces = []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	got, fail := apiReads{s}.Application(context.Background(), q)
+	if fail != nil {
+		t.Fatalf("the page failed: %+v", fail.Reason)
+	}
+	if n := many.count("/deployments"); n != 1 || many.count("/apis/apps/v1/deployments") != 1 {
+		t.Errorf("nine namespaces asked deployments %d times, want once across the cluster", n)
+	}
+	if got.App.Name != pageApp || len(got.Components) == 0 {
+		t.Errorf("read across the cluster: %+v", got.App)
 	}
 }

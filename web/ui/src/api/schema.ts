@@ -4084,10 +4084,10 @@ export interface components {
             /** @description Where its objects are, sorted. */
             namespaces: string[];
             /**
-             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded. Never `healthy` over a part that was not read.
+             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants with no rollout to account for it, a rollout failed or a pod is crashing; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded; `progressing` where a workload is rolling out and nothing else is amiss. Never `healthy` over a part that was not read.
              * @enum {string}
              */
-            health: "healthy" | "degraded" | "stopped" | "unknown";
+            health: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
             workloads: number;
             /** @description The pods its workloads have ready, over the workloads whose wanted count was read. */
             ready: number;
@@ -4102,6 +4102,10 @@ export interface components {
             cpu?: string;
             /** @description The same for memory. */
             memory?: string;
+            /** @description How many of its pods `cpu` and `memory` are summed over, present only where that is fewer than all of them (`pods`). */
+            measured?: number;
+            /** @description How many pods it has, present beside `measured`. */
+            pods?: number;
             /**
              * Format: date-time
              * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
@@ -4161,7 +4165,7 @@ export interface components {
              * @description The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
              * @enum {string}
              */
-            health?: "healthy" | "degraded" | "stopped" | "unknown";
+            health?: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
             items: components["schemas"]["AppCheckItem"][];
             /** @description What the part could not be read from. Set, the part is unreadable: neither healthy nor failing. */
             unread?: components["schemas"]["AppPart"][];
@@ -4180,6 +4184,11 @@ export interface components {
             ready?: number;
             /** @description The pods it wants. */
             desired?: number;
+            /**
+             * @description How its pods stand, beside `ready` and `desired`: `failing` where one is crashing, or they are short with no rollout to account for it; `progressing` while it rolls out.
+             * @enum {string}
+             */
+            pods?: "ok" | "progressing" | "failing";
             images?: string[];
             /** @description Its `helm.sh/chart` label, the chart and its version. */
             chart?: string;

@@ -175,11 +175,12 @@ const MINECRAFT = {
 };
 
 const SHOP = {
-  app: APPS[2],
+  app: { ...APPS[2], health: 'progressing', measured: 5, pods: 6 },
   components: [
     {
       kind: 'Deployment', namespace: 'shop', name: 'shop-api', resource: 'deployments', via: 'claim', ready: 1, desired: 2,
-      images: ['ghcr.io/example/shop-api:2.14.0'], check: check('Deployment', 'shop', 'shop-api', 'progressing', '1/2 updated'),
+      pods: 'progressing', images: ['ghcr.io/example/shop-api:2.14.0'],
+      check: check('Deployment', 'shop', 'shop-api', 'progressing', '1/2 updated'),
     },
     {
       kind: 'Deployment', namespace: 'shop', name: 'shop-web', resource: 'deployments', via: 'claim', ready: 2, desired: 2,
@@ -204,8 +205,8 @@ const SHOP = {
   ],
   health: [
     {
-      part: 'pods', health: 'degraded',
-      items: [check('Deployment', 'shop', 'shop-api', 'failing', '1/2'), check('Deployment', 'shop', 'shop-web', 'ok', '2/2'),
+      part: 'pods', health: 'progressing',
+      items: [check('Deployment', 'shop', 'shop-api', 'progressing', '1/2'), check('Deployment', 'shop', 'shop-web', 'ok', '2/2'),
         check('Cluster', 'shop-db', 'shop-pg', 'ok', '2/2')],
     },
     {

@@ -374,6 +374,9 @@ func group(objects []*object, unread map[string]bool) []App {
 	// release.
 	releases := map[Key]bool{}
 	for _, o := range objects {
+		if o.pageOnly() {
+			continue // never names an application the list does not
+		}
 		if k, ok := o.release(); ok {
 			releases[k] = true
 		}
@@ -404,6 +407,22 @@ func group(objects []*object, unread map[string]bool) []App {
 		}
 		member[o.id()] = append(member[o.id()], membership{key: k, via: via})
 	}
+	// claim is a claim found after the object was joined by reference or
+	// selector: the claim is what it says it is.
+	claim := func(o *object, k Key) {
+		for i, m := range member[o.id()] {
+			if m.key == k {
+				member[o.id()][i].via = ViaClaim
+				return
+			}
+		}
+		member[o.id()] = append(member[o.id()], membership{key: k, via: ViaClaim})
+	}
+	type pageClaim struct {
+		o *object
+		k Key
+	}
+	var claims []pageClaim
 
 	// Workloads first: each is placed by its own claim, or its namespace.
 	byNamespace := map[string][]*object{}
@@ -495,7 +514,7 @@ func group(objects []*object, unread map[string]bool) []App {
 			}
 		case KindHTTPRoute:
 			if k, ok := o.claim(); ok {
-				add(o, placed(o, k), ViaClaim)
+				claims = append(claims, pageClaim{o, k})
 			}
 			for _, id := range o.routeTo {
 				if svc := services[id]; svc != nil {
@@ -506,7 +525,7 @@ func group(objects []*object, unread map[string]bool) []App {
 			}
 		case KindNetworkPolicy:
 			if k, ok := o.claim(); ok {
-				add(o, placed(o, k), ViaClaim)
+				claims = append(claims, pageClaim{o, k})
 			}
 			for _, w := range byNamespace[o.namespace] {
 				if policySelects(o.policy, w.template) {
@@ -558,7 +577,7 @@ func group(objects []*object, unread map[string]bool) []App {
 		switch {
 		case o.kind == KindCertificate:
 			if k, ok := o.claim(); ok {
-				add(o, placed(o, k), ViaClaim)
+				claims = append(claims, pageClaim{o, k})
 			}
 			if o.certFor == "" {
 				continue
@@ -573,7 +592,29 @@ func group(objects []*object, unread map[string]bool) []App {
 			}
 		case o.kind == KindDatabase && !o.workload:
 			if k, ok := o.claim(); ok {
-				add(o, placed(o, k), ViaClaim)
+				claims = append(claims, pageClaim{o, k})
+			}
+		}
+	}
+	// The page's own kinds join, by their claims, only applications the list
+	// draws: the list's grouping is the page's, and a key the card links to
+	// is found on the page. Placed as any claim, or as claimed where that
+	// names no application the list draws (its own Helm release the list
+	// never saw); otherwise left out.
+	drawn := map[Key]bool{}
+	for _, o := range objects {
+		if o.pageOnly() {
+			continue
+		}
+		for _, m := range member[o.id()] {
+			drawn[m.key] = true
+		}
+	}
+	for _, c := range claims {
+		for _, k := range []Key{placed(c.o, c.k), c.k} {
+			if drawn[k] {
+				claim(c.o, k)
+				break
 			}
 		}
 	}

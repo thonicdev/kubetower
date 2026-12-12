@@ -33,6 +33,7 @@ const part = (name: AppCheck['part'], states: AppCheck['items'][number]['state']
 describe('the health of one part', () => {
   it('reads the pods as the card does', () => {
     expect(partState(pods('healthy'))).toBe('ok');
+    expect(partState(pods('progressing'))).toBe('progressing');
     expect(partState(pods('degraded'))).toBe('failing');
     expect(partState(pods('stopped'))).toBe('stopped');
     expect(partState(pods('unknown', [{ kind: 'Pod', state: 'denied' }]))).toBe('unreadable');
@@ -63,8 +64,19 @@ describe('the health of the application', () => {
     expect(pageHealth(healthy)).toBe('healthy');
   });
 
-  it('is healthy during a rollout: on its way is no fault', () => {
-    expect(pageHealth([pods('healthy'), part('rollouts', ['progressing'])])).toBe('healthy');
+  it('is progressing during a rollout, never degraded: on its way is no fault', () => {
+    expect(pageHealth([pods('healthy'), part('rollouts', ['progressing'])])).toBe('progressing');
+    // Pods short mid-rollout: the server reads them progressing.
+    expect(pageHealth([pods('progressing'), part('rollouts', ['progressing'])])).toBe('progressing');
+  });
+
+  it('is degraded where a rollout meets a real fault', () => {
+    expect(pageHealth([pods('progressing'), part('rollouts', ['failing'])])).toBe('degraded');
+    expect(pageHealth([pods('degraded'), part('rollouts', ['progressing'])])).toBe('degraded');
+  });
+
+  it('is unknown before progressing: a part not read may hide a fault', () => {
+    expect(pageHealth([pods('progressing'), part('certificates', [], true)])).toBe('unknown');
   });
 
   it('is degraded where any part fails, whatever else is unread or stopped', () => {
@@ -262,6 +274,37 @@ describe('the page of one application', () => {
       expect(page().querySelector('[data-app-health]')?.getAttribute('data-app-health')).toBe('degraded');
     });
     expect(page().querySelector('[data-part="certificates"]')?.getAttribute('data-part-state')).toBe('failing');
+  });
+
+  it('draws pods short mid-rollout as progressing, the page too, and says how few pods were measured', async () => {
+    const rolling: AppDetail = {
+      ...DETAIL,
+      app: { ...DETAIL.app, health: 'progressing', ready: 1, measured: 1, pods: 2 },
+      components: DETAIL.components.map((c) =>
+        c.kind === 'Deployment'
+          ? { ...c, ready: 1, pods: 'progressing', check: { kind: 'Deployment', namespace: 'games', name: 'web', state: 'progressing', text: '1/2 updated' } }
+          : c,
+      ),
+      health: DETAIL.health.map((check) =>
+        check.part === 'pods'
+          ? { ...check, health: 'progressing', items: [{ kind: 'Deployment', namespace: 'games', name: 'web', state: 'progressing', text: '1/2' }] }
+          : check.part === 'rollouts'
+            ? { ...check, items: [{ kind: 'Deployment', namespace: 'games', name: 'web', state: 'progressing', text: '1/2 updated' }] }
+            : check,
+      ),
+    };
+    stubFetch(shell({ [API]: { body: { state: 'ok', data: rolling } } }));
+    mountApp(PAGE);
+    await waitFor(() => {
+      expect(page().querySelector('[data-app-health]')?.getAttribute('data-app-health')).toBe('progressing');
+    });
+    expect(page().querySelector('[data-part="pods"]')?.getAttribute('data-part-state')).toBe('progressing');
+    expect(page().querySelector('[data-part="pods"] [role="img"]')?.className).toContain('bg-accent');
+    const status = page().querySelector('[data-component="Deployment/games/web"] [data-component-status]');
+    expect(status?.firstElementChild?.className).toContain('text-accent');
+    expect(page().querySelector('[data-usage="cpu"] [data-usage-partial]')?.getAttribute('title')).toBe(
+      '1 of 2 pods measured',
+    );
   });
 
   it('says an application that is not there is not there', async () => {

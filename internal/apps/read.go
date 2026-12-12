@@ -152,9 +152,9 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 							func(l *networkingv1.NetworkPolicyList) []networkingv1.NetworkPolicy { return l.Items })
 					})
 			},
-			func() error { return readCustom(k, client, KindHTTPRoute, HTTPRouteResource, fromHTTPRoute) },
-			func() error { return readCustom(k, client, KindCertificate, CertificateResource, fromCertificate) },
-			func() error { return readCustom(k, client, KindDatabase, DatabaseResource, fromDatabase) },
+			func() error { return readCustom(k, client, KindHTTPRoute, fromHTTPRoute, HTTPRouteVersions...) },
+			func() error { return readCustom(k, client, KindCertificate, fromCertificate, CertificateResource) },
+			func() error { return readCustom(k, client, KindDatabase, fromDatabase, DatabaseResource) },
 		)
 	}
 	for _, step := range steps {
@@ -320,25 +320,37 @@ func readKind[T any](k kindReader, kind string,
 }
 
 // readCustom reads one custom kind through the dynamic client, behind the
-// same review as every list. A cluster that does not serve the kind has none
-// of it: the list's 404 is an empty answer, the kind read.
-func readCustom(k kindReader, client *cluster.Client, kind string, resource schema.GroupVersionResource,
-	convert func(*unstructured.Unstructured) *object) error {
+// same review as every list, at the first of its versions the cluster
+// serves (newest first). A cluster that serves none of them has none of it:
+// the lists' 404 is an empty answer, the kind read. Any other failure of a
+// version is the kind's, not read.
+func readCustom(k kindReader, client *cluster.Client, kind string,
+	convert func(*unstructured.Unstructured) *object, versions ...schema.GroupVersionResource) error {
 	namespace := k.d.Namespace
 	return readKind(k, kind, convert, func(ctx context.Context) ([]unstructured.Unstructured, access.Visible, error) {
 		if client.Dynamic == nil {
 			return nil, access.Visible{}, errors.New("this cluster has no client for custom resources")
 		}
-		q := resources.InNamespace(resource.Group, resource.Version, resource.Resource, namespace)
+		// The review is of the group and resource, whatever the version.
+		q := resources.InNamespace(versions[0].Group, versions[0].Version, versions[0].Resource, namespace)
 		items, visible, err := access.List(ctx, k.gate, client.Context, q.Attrs,
 			func(item *unstructured.Unstructured) string { return item.GetNamespace() },
 			func(ctx context.Context) ([]unstructured.Unstructured, error) {
-				var api dynamic.ResourceInterface = client.Dynamic.Resource(resource)
-				if namespace != "" {
-					api = client.Dynamic.Resource(resource).Namespace(namespace)
+				var unserved error
+				for _, resource := range versions {
+					var api dynamic.ResourceInterface = client.Dynamic.Resource(resource)
+					if namespace != "" {
+						api = client.Dynamic.Resource(resource).Namespace(namespace)
+					}
+					items, err := resources.Paged(ctx, resources.Cached(), api.List,
+						func(l *unstructured.UnstructuredList) []unstructured.Unstructured { return l.Items })
+					if apierrors.IsNotFound(err) {
+						unserved = err
+						continue
+					}
+					return items, err
 				}
-				return resources.Paged(ctx, resources.Cached(), api.List,
-					func(l *unstructured.UnstructuredList) []unstructured.Unstructured { return l.Items })
+				return nil, unserved
 			})
 		if apierrors.IsNotFound(err) {
 			return nil, visible, nil

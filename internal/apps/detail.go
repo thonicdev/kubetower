@@ -30,6 +30,19 @@ const (
 	KindDatabase = "Cluster"
 )
 
+// pageOnly: an object of a kind only the page reads (DetailKinds), a
+// database cluster no pod stands for included. It joins applications and
+// never makes, renames or re-origins one.
+func (o *object) pageOnly() bool {
+	switch o.kind {
+	case KindNetworkPolicy, KindHTTPRoute, KindCertificate:
+		return true
+	case KindDatabase:
+		return !o.workload
+	}
+	return false
+}
+
 // DetailKinds is every kind read for the page alone, in the order they are
 // read.
 var DetailKinds = []string{KindNetworkPolicy, KindHTTPRoute, KindCertificate, KindDatabase}
@@ -37,7 +50,11 @@ var DetailKinds = []string{KindNetworkPolicy, KindHTTPRoute, KindCertificate, Ki
 // The custom kinds' resources. A cluster that does not serve one has none of
 // it: the read is an empty answer, not a failed one.
 var (
-	HTTPRouteResource   = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
+	HTTPRouteResource = schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
+	// HTTPRouteVersions are the versions an HTTPRoute is read at, the first
+	// served: v1beta1 is the Gateway API before 1.0.
+	HTTPRouteVersions = []schema.GroupVersionResource{HTTPRouteResource,
+		{Group: "gateway.networking.k8s.io", Version: "v1beta1", Resource: "httproutes"}}
 	CertificateResource = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
 	DatabaseResource    = schema.GroupVersionResource{Group: "postgresql.cnpg.io", Version: "v1", Resource: "clusters"}
 )
@@ -80,6 +97,10 @@ type Facts struct {
 	Counted bool `json:"counted,omitempty"`
 	Ready   int  `json:"ready,omitempty"`
 	Desired int  `json:"desired,omitempty"`
+	// Pods is how a counted workload's pods stand: failing where one is
+	// crashing or they are short with no rollout to explain it, progressing
+	// during a rollout (podsState).
+	Pods CheckState `json:"pods,omitempty"`
 	// State is a short reading of a kind without pods: a Service's type, a
 	// claim's phase and size, a CronJob's schedule, a policy's directions, a
 	// Certificate's readiness, a database cluster's instances.
@@ -92,9 +113,16 @@ type Facts struct {
 }
 
 func factsOf(o *object) Facts {
+	if o.kind == KindSecret {
+		// A Secret is its name: nothing of its metadata leaves, labels and
+		// annotations included - last-applied-configuration carries its
+		// data in clear.
+		return Facts{}
+	}
 	f := Facts{Images: o.images, Chart: strings.TrimSpace(o.labels[LabelChart]), State: o.state, Hosts: o.hosts}
 	if o.workload && o.run.counted && !o.run.unknownDesired {
 		f.Counted, f.Ready, f.Desired = true, o.run.ready, o.run.desired
+		f.Pods = podsState(o)
 	}
 	switch {
 	case o.database != nil:
@@ -123,23 +151,39 @@ func imagesOf(spec *corev1.PodSpec) []string {
 func deploymentRollout(d *appsv1.Deployment) *Check {
 	c := &Check{Kind: KindDeployment, Namespace: d.Namespace, Name: d.Name, State: CheckOK}
 	want := int32(replicas(d.Spec.Replicas))
+	rolling := false
 	for _, cond := range d.Status.Conditions {
-		if cond.Type == appsv1.DeploymentProgressing && cond.Status == corev1.ConditionFalse &&
-			cond.Reason == "ProgressDeadlineExceeded" {
+		if cond.Type != appsv1.DeploymentProgressing {
+			continue
+		}
+		if cond.Status == corev1.ConditionFalse && cond.Reason == "ProgressDeadlineExceeded" {
 			c.State, c.Text = CheckFailing, "progress deadline exceeded"
 			return c
 		}
+		// The controller's own word that a new ReplicaSet is being brought
+		// up: a first rollout too, whose pods are all of the new template.
+		rolling = cond.Status == corev1.ConditionTrue && rolloutReasons[cond.Reason]
 	}
 	switch {
+	case d.Spec.Paused:
+		// Held by hand: it goes no further until resumed, so it is not on
+		// its way anywhere.
+		c.Text = "paused"
 	case d.Generation > d.Status.ObservedGeneration:
 		c.State, c.Text = CheckProgressing, "not yet observed"
 	case d.Status.UpdatedReplicas < want:
 		c.State, c.Text = CheckProgressing, updated(d.Status.UpdatedReplicas, want)
 	case d.Status.Replicas > d.Status.UpdatedReplicas:
 		c.State, c.Text = CheckProgressing, strconv.Itoa(int(d.Status.Replicas-d.Status.UpdatedReplicas))+" old"
+	case rolling && d.Status.AvailableReplicas < want:
+		c.State, c.Text = CheckProgressing, strconv.Itoa(int(d.Status.AvailableReplicas))+"/"+strconv.Itoa(int(want))+" available"
 	}
 	return c
 }
+
+// rolloutReasons are the Progressing condition's reasons while a Deployment
+// brings a ReplicaSet up; NewReplicaSetAvailable is the one at rest.
+var rolloutReasons = map[string]bool{"NewReplicaSetCreated": true, "FoundNewReplicaSet": true, "ReplicaSetUpdated": true}
 
 func statefulSetRollout(s *appsv1.StatefulSet) *Check {
 	c := &Check{Kind: KindStatefulSet, Namespace: s.Namespace, Name: s.Name, State: CheckOK}
@@ -149,10 +193,24 @@ func statefulSetRollout(s *appsv1.StatefulSet) *Check {
 		c.State, c.Text = CheckProgressing, "not yet observed"
 	case s.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType:
 		// Pods are replaced by hand: an old revision is not a rollout under way.
-	case s.Status.UpdatedReplicas < want:
-		c.State, c.Text = CheckProgressing, updated(s.Status.UpdatedReplicas, want)
+	case s.Status.UpdatedReplicas < want-partition(s):
+		c.State, c.Text = CheckProgressing, updated(s.Status.UpdatedReplicas, want-partition(s))
+	case partition(s) > 0 && s.Status.UpdatedReplicas < want:
+		// Held at its partition: the pods below it keep the old revision
+		// until the partition is lowered.
+		c.Text = "partition " + strconv.Itoa(int(partition(s)))
 	}
 	return c
+}
+
+// partition is how many of a StatefulSet's pods its rolling update leaves on
+// the old revision, at most all of them.
+func partition(s *appsv1.StatefulSet) int32 {
+	u := s.Spec.UpdateStrategy.RollingUpdate
+	if u == nil || u.Partition == nil || *u.Partition <= 0 {
+		return 0
+	}
+	return min(*u.Partition, int32(replicas(s.Spec.Replicas)))
 }
 
 func daemonSetRollout(d *appsv1.DaemonSet) *Check {
@@ -329,6 +387,9 @@ func fromDatabase(u *unstructured.Unstructured) *object {
 	c := &Check{Kind: KindDatabase, Namespace: o.namespace, Name: o.name, State: CheckOK,
 		Text: strconv.FormatInt(ready, 10) + "/" + strconv.FormatInt(instances, 10)}
 	switch {
+	case phase == "" && ready == 0:
+		// Nothing written by the operator yet: a cluster being created.
+		c.State = CheckProgressing
 	case ready < instances && phase != healthyPhase && phase != "":
 		c.State = CheckProgressing
 		if strings.Contains(strings.ToLower(phase), "fail") {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/apps"
+	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/metrics"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
@@ -197,16 +198,21 @@ func appSummaryOf(a apps.App, usage map[string]metrics.Usage, now time.Time) api
 		out.DeployedAge = resources.ShortDuration(now.Sub(at))
 	}
 	var cpu, memory int64
-	measured := false
+	measured := 0
 	for _, pod := range s.Pods {
 		if u, ok := usage[pod]; ok {
-			measured = true
+			measured++
 			cpu += u.CPUMillicores
 			memory += u.MemoryBytes
 		}
 	}
-	if measured {
+	if measured > 0 {
 		out.CPU, out.Memory = resources.CPUSize(cpu), resources.MemorySize(memory)
+		if measured < len(s.Pods) {
+			// Summed over the pods measured only: said, never passed off
+			// as the whole.
+			out.Measured, out.Pods = &measured, ptrTo(len(s.Pods))
+		}
 	}
 	return out
 }
@@ -232,15 +238,10 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 	if fail != nil {
 		return api.AppDetail{}, fail.Within(scope)
 	}
-	reads := make([]apps.Discovery, 0, len(selection))
-	for _, namespace := range selection {
-		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{Namespace: namespace, Detail: true})
-		if err != nil {
-			return api.AppDetail{}, stateOf(err, scope)
-		}
-		reads = append(reads, d)
+	d, err := r.pageDiscovery(ctx, q.Cluster, client, selection)
+	if err != nil {
+		return api.AppDetail{}, stateOf(err, scope)
 	}
-	d := apps.Merge(reads)
 	if fail := noWorkloadRead(d.Kinds); fail != nil {
 		return api.AppDetail{}, fail.Within(scope)
 	}
@@ -260,7 +261,7 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 			"no application "+q.Key.Name+" ("+q.Key.Origin+") in "+strings.Join(selection, ", ")).Within(scope)
 	}
 	out := api.AppDetail{
-		App:        appSummaryOf(app, r.appUsage(ctx, q.Cluster, selection), time.Now()),
+		App:        appSummaryOf(app, r.appUsage(ctx, q.Cluster, usageScope(app.Namespaces)), time.Now()),
 		Components: make([]api.AppComponent, 0, len(app.Members)),
 		Entries:    make([]api.AppEntry, 0, len(app.Status.Entries)),
 	}
@@ -286,6 +287,44 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 			" in every namespace, so this shows only the namespaces where you may."
 	}
 	return out, nil
+}
+
+// pageReadsApart is how many namespaces the page reads one by one: beyond,
+// one read across the cluster costs less than a read per namespace.
+const pageReadsApart = 3
+
+// pageDiscovery reads the page's namespaces: each apart while they are few,
+// else the whole cluster at once - and apart after all where a kind is too
+// large to read across the cluster.
+func (r apiReads) pageDiscovery(ctx context.Context, name string, client *cluster.Client, selection []string) (apps.Discovery, error) {
+	if len(selection) > pageReadsApart {
+		var clusterNamespaces []string
+		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
+			clusterNamespaces = held.names
+		}
+		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{ClusterNamespaces: clusterNamespaces, Detail: true})
+		if err != nil || chooseNamespace(d.Kinds) == "" {
+			return d, err
+		}
+	}
+	reads := make([]apps.Discovery, 0, len(selection))
+	for _, namespace := range selection {
+		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{Namespace: namespace, Detail: true})
+		if err != nil {
+			return apps.Discovery{}, err
+		}
+		reads = append(reads, d)
+	}
+	return apps.Merge(reads), nil
+}
+
+// usageScope is the namespaces an application's usage is asked in: its own
+// while they are few, every namespace at once beyond.
+func usageScope(namespaces []string) []string {
+	if len(namespaces) > pageReadsApart {
+		return nil
+	}
+	return namespaces
 }
 
 // appResources is each kind an application holds as the console's addresses
@@ -315,7 +354,7 @@ func appComponentOf(m apps.Member) api.AppComponent {
 	}
 	if f.Counted {
 		ready, desired := f.Ready, f.Desired
-		c.Ready, c.Desired = &ready, &desired
+		c.Ready, c.Desired, c.Pods = &ready, &desired, string(f.Pods)
 	}
 	for _, k := range m.SharedWith {
 		c.SharedWith = append(c.SharedWith, api.AppKey{Origin: string(k.Origin), Namespace: k.Namespace, Name: k.Name})
@@ -364,12 +403,8 @@ func appHealthOf(app apps.App, kinds []apps.KindRead) []api.AppCheck {
 				if !m.Facts.Counted {
 					continue
 				}
-				state := apps.CheckOK
-				if m.Facts.Ready < m.Facts.Desired {
-					state = apps.CheckFailing
-				}
 				c.Items = append(c.Items, api.AppCheckItem{Kind: m.Kind, Namespace: m.Namespace, Name: m.Name,
-					State: string(state), Text: strconv.Itoa(m.Facts.Ready) + "/" + strconv.Itoa(m.Facts.Desired)})
+					State: string(m.Facts.Pods), Text: strconv.Itoa(m.Facts.Ready) + "/" + strconv.Itoa(m.Facts.Desired)})
 			}
 			for _, u := range s.Unread {
 				c.Unread = append(c.Unread, api.AppPart{Kind: u.Kind, Name: u.Name, State: string(u.State), Note: u.Note})
@@ -393,3 +428,5 @@ func appHealthOf(app apps.App, kinds []apps.KindRead) []api.AppCheck {
 	}
 	return out
 }
+
+func ptrTo[T any](v T) *T { return &v }

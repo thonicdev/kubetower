@@ -991,7 +991,7 @@ func (fakeReads) Applications(context.Context, string, []string) (AppReading, *F
 			{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
 				Health: "healthy", Workloads: 2, Ready: 2, Desired: 2,
 				Entry: &AppEntry{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
-				CPU:   "1.2", Memory: "3.1 GiB",
+				CPU:   "1.2", Memory: "3.1 GiB", Measured: ptrTo(2), Pods: ptrTo(3),
 				DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/server"},
 			{Name: "wiki", Origin: "instance", Namespace: "wiki", Namespaces: []string{"wiki"},
 				Health: "unknown", Workloads: 1, Ready: 0, Desired: 0,
@@ -1020,7 +1020,7 @@ func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
 			CPU:   "1.2", Memory: "3.1 GiB", DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/mc-server"},
 		Components: []AppComponent{
 			{Kind: "Deployment", Namespace: "games", Name: "mc-server", Resource: "deployments", Via: "claim",
-				Ready: &ready, Desired: &desired, Images: []string{"itzg/minecraft-server:2026.12"},
+				Ready: &ready, Desired: &desired, Pods: "ok", Images: []string{"itzg/minecraft-server:2026.12"},
 				Chart: "minecraft-4.2.0", Check: &rollout},
 			{Kind: "Service", Namespace: "games", Name: "mc", Resource: "services", Via: "selector", State: "LoadBalancer"},
 			{Kind: "Ingress", Namespace: "games", Name: "map", Resource: "ingresses", Via: "selector",

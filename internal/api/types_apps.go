@@ -18,9 +18,10 @@ type AppSummary struct {
 	Namespace string `json:"namespace"`
 	// Namespaces is where its objects are, sorted.
 	Namespaces []string `json:"namespaces"`
-	// Health is healthy, degraded, stopped or unknown: unknown where a part
-	// it is read from could not be read (Unread) and nothing read is
-	// degraded.
+	// Health is healthy, degraded, progressing, stopped or unknown: unknown
+	// where a part it is read from could not be read (Unread) and nothing
+	// read is degraded; progressing where a workload rolls out and nothing
+	// else is amiss.
 	Health string `json:"health"`
 	// Workloads is how many workloads it has; Ready and Desired the pods they
 	// have ready and want.
@@ -37,6 +38,10 @@ type AppSummary struct {
 	// absent where nothing measured them.
 	CPU    string `json:"cpu,omitempty"`
 	Memory string `json:"memory,omitempty"`
+	// Measured is how many of its Pods CPU and Memory are summed over, both
+	// present only where that is fewer than all of them.
+	Measured *int `json:"measured,omitempty"`
+	Pods     *int `json:"pods,omitempty"`
 	// DeployedAt is its workloads' most recent rollout, DeployedAge the same
 	// in the server's wording, and DeployedBy the workload, "<Kind>/<name>".
 	DeployedAt  *time.Time `json:"deployedAt,omitempty"`
@@ -122,10 +127,13 @@ type AppComponent struct {
 	// SharedWith is the other applications it is part of.
 	SharedWith []AppKey `json:"sharedWith,omitempty"`
 	// Ready and Desired are a workload's pods ready and wanted.
-	Ready   *int     `json:"ready,omitempty"`
-	Desired *int     `json:"desired,omitempty"`
-	Images  []string `json:"images,omitempty"`
-	Chart   string   `json:"chart,omitempty"`
+	Ready   *int `json:"ready,omitempty"`
+	Desired *int `json:"desired,omitempty"`
+	// Pods is how its pods stand: ok, progressing while it rolls out, or
+	// failing.
+	Pods   string   `json:"pods,omitempty"`
+	Images []string `json:"images,omitempty"`
+	Chart  string   `json:"chart,omitempty"`
 	// State is a short reading of a kind without pods.
 	State string   `json:"state,omitempty"`
 	Hosts []string `json:"hosts,omitempty"`

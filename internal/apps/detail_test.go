@@ -210,9 +210,9 @@ func TestADatabaseClusterIsTheOneItsPodsStandFor(t *testing.T) {
 		"part-of:shop@shop Cluster shop/pg claim",
 	})
 	dbs := appNamed(t, got, "shop").Status.Databases
-	if len(dbs) != 2 || dbs[0].Name != "orphan" || dbs[0].State != CheckFailing ||
+	if len(dbs) != 2 || dbs[0].Name != "orphan" || dbs[0].State != CheckProgressing ||
 		dbs[1].Name != "pg" || dbs[1].State != CheckProgressing || !strings.HasPrefix(dbs[1].Text, "2/3") {
-		t.Errorf("shop's databases = %+v, want orphan failing and pg progressing 2/3", dbs)
+		t.Errorf("shop's databases = %+v, want orphan being created and pg progressing 2/3", dbs)
 	}
 	if f := memberOf(t, got, "shop", KindDatabase, "pg").Facts; !f.Counted || f.Check == nil || f.Check.Name != "pg" {
 		t.Errorf("pg's facts = %+v, want its pods counted and its own reading", f)
@@ -220,7 +220,8 @@ func TestADatabaseClusterIsTheOneItsPodsStandFor(t *testing.T) {
 }
 
 // A database cluster's state: every instance ready in the healthy phase is
-// ok; fewer ready, failing; anything else on its way.
+// ok; fewer ready, failing; nothing written by the operator yet, being
+// created; anything else on its way.
 func TestADatabaseClusterIsReadFromItsInstancesAndPhase(t *testing.T) {
 	for _, c := range []struct {
 		instances, ready int64
@@ -233,6 +234,8 @@ func TestADatabaseClusterIsReadFromItsInstancesAndPhase(t *testing.T) {
 		{3, 1, healthyPhase, CheckFailing},
 		{3, 1, "Setting up primary", CheckProgressing},
 		{3, 0, "Failed to create primary", CheckFailing},
+		{3, 0, "", CheckProgressing},
+		{1, 0, "", CheckProgressing},
 	} {
 		got := fromDatabase(database("db", "pg", nil, c.instances, c.ready, c.phase)).database
 		if got.State != c.want {
@@ -386,7 +389,8 @@ func detailClient(t *testing.T, objects []runtime.Object, custom []runtime.Objec
 	client, _ := clientOf(&secretsAPI{}, objects...)
 	s := runtime.NewScheme()
 	lists := map[schema.GroupVersionResource]string{
-		HTTPRouteResource: "HTTPRouteList", CertificateResource: "CertificateList", DatabaseResource: "ClusterList",
+		HTTPRouteResource: "HTTPRouteList", HTTPRouteVersions[1]: "HTTPRouteList",
+		CertificateResource: "CertificateList", DatabaseResource: "ClusterList",
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(s, lists, custom...)
 	if customErr != nil {
@@ -484,4 +488,104 @@ type notFoundErr struct{ error }
 
 func (notFoundErr) Status() metav1.Status {
 	return metav1.Status{Status: metav1.StatusFailure, Code: 404, Reason: metav1.StatusReasonNotFound}
+}
+
+// A rollout held on purpose is not on its way: a paused Deployment, and a
+// StatefulSet whose pods above its partition are updated. Short of the
+// partition it is still rolling.
+func TestARolloutHeldOnPurposeIsNotProgressing(t *testing.T) {
+	paused := scaled("web", "paused", nil, 3, 3)
+	paused.Spec.Paused = true
+	paused.Status.UpdatedReplicas = 1
+	if got := deploymentRollout(paused); got.State != CheckOK || got.Text != "paused" {
+		t.Errorf("paused Deployment = %+v, want ok, paused", got)
+	}
+	set := scaledSts("db", "pg", nil, 5, 5)
+	set.Spec.UpdateStrategy = appsv1.StatefulSetUpdateStrategy{Type: appsv1.RollingUpdateStatefulSetStrategyType,
+		RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{Partition: ptr.To(int32(3))}}
+	set.Status.UpdatedReplicas = 2
+	if got := statefulSetRollout(set); got.State != CheckOK || got.Text != "partition 3" {
+		t.Errorf("StatefulSet held at its partition = %+v, want ok, partition 3", got)
+	}
+	set.Status.UpdatedReplicas = 1
+	if got := statefulSetRollout(set); got.State != CheckProgressing || got.Text != "1/2 updated" {
+		t.Errorf("StatefulSet short of its partition = %+v, want progressing 1/2 updated", got)
+	}
+}
+
+// The page groups exactly as the list does. Its own kinds join the
+// applications the list draws and never make, rename or re-origin one: a
+// NetworkPolicy a Helm release web installed, beside workloads labelled
+// instance web, leaves the application instance/shop/web; a policy or a
+// Certificate whose own claim names no application the list draws makes
+// none.
+func TestThePagesKindsNeverNameAnApplication(t *testing.T) {
+	web := deploy("shop", "web", kv(LabelInstance+"=web"), nil, kv("app=web"), corev1.PodSpec{})
+	helmed := policy("shop", "web-allow", kv("app=web"))
+	helmed.Labels = kv(LabelInstance + "=web")
+	helmed.Annotations = map[string]string{AnnotationRelease: "web", AnnotationReleaseNS: "shop"}
+	ghost := policy("shop", "ghost-deny", kv("app=ghost"))
+	ghost.Labels = kv(LabelPartOf + "=ghost")
+	cert := certificate("shop", "ghost-cert", "ghost-tls", "True", "Ready")
+	cert.SetLabels(kv(LabelPartOf + "=ghost"))
+	route := custom(KindHTTPRoute, "shop", "lost", kv(LabelPartOf+"=ghost"), map[string]any{"spec": map[string]any{}})
+
+	listed := grouped(t, web)
+	paged := grouped(t, web, helmed, ghost, cert, route)
+	keys := func(apps []App) []string {
+		var out []string
+		for _, a := range apps {
+			out = append(out, string(a.Origin)+"/"+a.Namespace+"/"+a.Name)
+		}
+		return out
+	}
+	sameLines(t, "the list's applications", keys(listed), []string{"instance/shop/web"})
+	sameLines(t, "the page's applications", keys(paged), []string{"instance/shop/web"})
+	if m := memberOf(t, paged, "web", KindNetworkPolicy, "web-allow"); m.Via != ViaClaim {
+		t.Errorf("web-allow = %+v, want joined to instance/shop/web by its claim", m)
+	}
+}
+
+// HTTPRoutes are read at v1, or at v1beta1 where the cluster serves only
+// that (the Gateway API before 1.0). Neither served: none. v1 not served
+// and v1beta1 failing: the kind is not read, never empty.
+func TestHTTPRoutesAreReadAtTheFirstVersionServed(t *testing.T) {
+	beta := HTTPRouteVersions[1]
+	old := route("shop", "web", []any{"shop.example.com"}, "web")
+	old.SetAPIVersion("gateway.networking.k8s.io/v1beta1")
+	discover := func(betaErr error) Discovery {
+		t.Helper()
+		client, _ := clientOf(&secretsAPI{}, onePage()...)
+		lists := map[schema.GroupVersionResource]string{HTTPRouteResource: "HTTPRouteList", beta: "HTTPRouteList",
+			CertificateResource: "CertificateList", DatabaseResource: "ClusterList"}
+		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), lists, old)
+		dyn.PrependReactor("list", "httproutes", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			switch {
+			case a.GetResource().Version == "v1":
+				return true, nil, &notFoundErr{errors.New("the server could not find the requested resource")}
+			case betaErr != nil:
+				return true, nil, betaErr
+			}
+			return false, nil, nil
+		})
+		client.Dynamic = dyn
+		got, err := Discover(context.Background(), accesstest.Allow(), client, Options{Namespace: "shop", Detail: true})
+		if err != nil {
+			t.Fatalf("Discover: %v", err)
+		}
+		return got
+	}
+
+	got := discover(nil)
+	if s := kindStates(got)[KindHTTPRoute]; s.State != Read {
+		t.Errorf("routes at v1beta1 = %+v, want read", s)
+	}
+	if m := memberOf(t, got.Apps, "shop", KindHTTPRoute, "web"); len(m.Facts.Hosts) != 1 || m.Facts.Hosts[0] != "shop.example.com" {
+		t.Errorf("the v1beta1 route = %+v, want shop.example.com", m)
+	}
+
+	got = discover(errors.New("conversion webhook unavailable"))
+	if s := kindStates(got)[KindHTTPRoute]; s.State != Failed || !strings.Contains(s.Note, "conversion webhook") {
+		t.Errorf("v1beta1 failing = %+v, want failed with its sentence", s)
+	}
 }

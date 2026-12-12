@@ -5,7 +5,7 @@ import { resetKeyboardStack } from '../../keyboard/stack';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
 import { mountApp, renderInRouter, stubFetch, type StubRoutes } from '../../testing/harness';
 import { AppCard } from './AppCard';
-import type { AppSummary } from './data';
+import { inFilter, type AppSummary } from './data';
 
 /**
  * The Applications list: the four card states, the filters, the search box,
@@ -88,6 +88,22 @@ describe('an application card', () => {
     expect(fact(el, 'entry')).toBe('—');
   });
 
+  it('draws an application rolling out apart from a degraded one: accent dot and badge', () => {
+    const el = card({ ...HEALTHY, health: 'progressing', ready: 1, desired: 2 });
+    const dot = el.querySelector('[data-dot]');
+    expect(dot?.className).toContain('bg-accent');
+    expect(dot?.className).not.toContain('bg-warn');
+    expect(el.querySelector('[data-pill="info"]')?.textContent).toBe('progressing');
+    expect(el.querySelector('[data-pill="warn"]')).toBeNull();
+  });
+
+  it('says how many pods its usage was summed over where some were not measured', () => {
+    const el = card({ ...HEALTHY, measured: 2, pods: 3 });
+    expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
+    expect(el.querySelector('[data-usage-partial]')?.getAttribute('title')).toBe('2 of 3 pods measured');
+    expect(card(HEALTHY).querySelector('[data-usage-partial]')).toBeNull();
+  });
+
   it('draws a stopped application: grey dot, stopped badge, Start in place of Stop', () => {
     const el = card(STOPPED);
     expect(el.querySelector('[data-dot]')?.className).toContain('bg-muted');
@@ -149,6 +165,14 @@ function names(): string[] {
 }
 
 const listed = { body: { state: 'ok', items: [HEALTHY, DEGRADED, STOPPED, UNREADABLE] } };
+
+describe('the filters', () => {
+  it('counts an application rolling out as running, never as degraded', () => {
+    const rolling: AppSummary = { ...HEALTHY, health: 'progressing' };
+    expect(inFilter(rolling, 'running')).toBe(true);
+    expect(inFilter(rolling, 'degraded')).toBe(false);
+  });
+});
 
 describe('the applications list', () => {
   it('draws one card per application and counts each filter', async () => {

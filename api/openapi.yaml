@@ -7632,11 +7632,13 @@ components:
           description: Where its objects are, sorted.
         health:
           type: string
-          enum: [healthy, degraded, stopped, unknown]
+          enum: [healthy, degraded, progressing, stopped, unknown]
           description: >-
             `stopped` where every Deployment and StatefulSet wants no pod; `degraded`
-            where a workload has fewer ready pods than it wants; `unknown` where a part
-            it is read from could not be read (`unread`) and nothing read is degraded.
+            where a workload has fewer ready pods than it wants with no rollout to
+            account for it, a rollout failed or a pod is crashing; `unknown` where a part
+            it is read from could not be read (`unread`) and nothing read is degraded;
+            `progressing` where a workload is rolling out and nothing else is amiss.
             Never `healthy` over a part that was not read.
         workloads: { type: integer, minimum: 0 }
         ready:
@@ -7663,6 +7665,16 @@ components:
         memory:
           type: string
           description: The same for memory.
+        measured:
+          type: integer
+          minimum: 1
+          description: >-
+            How many of its pods `cpu` and `memory` are summed over, present only where
+            that is fewer than all of them (`pods`).
+        pods:
+          type: integer
+          minimum: 1
+          description: How many pods it has, present beside `measured`.
         deployedAt:
           type: string
           format: date-time
@@ -7756,7 +7768,7 @@ components:
           enum: [pods, rollouts, certificates, databases]
         health:
           type: string
-          enum: [healthy, degraded, stopped, unknown]
+          enum: [healthy, degraded, progressing, stopped, unknown]
           description: The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
         items:
           type: array
@@ -7789,6 +7801,12 @@ components:
           description: The other applications it is part of.
         ready: { type: integer, minimum: 0, description: A workload's pods ready. }
         desired: { type: integer, minimum: 0, description: The pods it wants. }
+        pods:
+          type: string
+          enum: [ok, progressing, failing]
+          description: >-
+            How its pods stand, beside `ready` and `desired`: `failing` where one is crashing,
+            or they are short with no rollout to account for it; `progressing` while it rolls out.
         images:
           type: array
           items: { type: string }
