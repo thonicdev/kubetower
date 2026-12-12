@@ -228,6 +228,8 @@ type group struct {
 	ObjectGroup
 	typ, reason, norm string
 	rs                string
+	// uid is the object's UID, empty where the Event names none.
+	uid string
 }
 
 type cause struct {
@@ -555,7 +557,7 @@ func (b *builder) ingest(ev event, namespaced bool) {
 			return
 		}
 		b.groupsOf[typ]++
-		g = &group{typ: typ, reason: ev.reason, norm: norm, ObjectGroup: ObjectGroup{
+		g = &group{typ: typ, reason: ev.reason, norm: norm, uid: ev.uid, ObjectGroup: ObjectGroup{
 			Kind: ev.kind, Namespace: ev.namespace, Name: ev.name, FirstSeen: ev.first, LastSeen: ev.last,
 			Message: clip(ev.message, MaxExampleBytes)}}
 		b.groupIdx[gk] = g

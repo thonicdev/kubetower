@@ -150,6 +150,17 @@ func rowOf(g *group, kind string) string {
 	return ""
 }
 
+// formerPod is whether g is about an earlier pod of the name of a pod the
+// aggregate holds: deleted and recreated within the hour (a StatefulSet's
+// `db-0`). The pod's row and its panel line count only the current pod's.
+func (a *aggregate) formerPod(g *group) bool {
+	if g.Kind != "Pod" || g.uid == "" {
+		return false
+	}
+	p := a.podByKey[g.Namespace+"/"+g.Name]
+	return p != nil && p.uid != "" && p.uid != g.uid
+}
+
 // column is every object of kind with its Warnings and its latest change.
 func (a *aggregate) column(segment, kind string) Column {
 	out := Column{Kind: segment, GeneratedAt: a.built, Objects: map[string]ColumnEntry{}, Sources: a.sources,
@@ -199,7 +210,7 @@ func (a *aggregate) column(segment, kind string) Column {
 	// line's filter reads it (objectFilter.matchGroup).
 	for _, g := range a.groups {
 		name := rowOf(g, kind)
-		if name == "" {
+		if name == "" || (kind == "Pod" && a.formerPod(g)) {
 			continue
 		}
 		t := at(g.Namespace, name)

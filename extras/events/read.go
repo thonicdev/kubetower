@@ -243,6 +243,9 @@ func readControllerRevision(u *unstructured.Unstructured) controllerRevision {
 // podInfo is what the aggregate keeps of a pod: where it runs and who owns it.
 type podInfo struct {
 	namespace, name, node string
+	// uid tells this pod from an earlier one of the same name (a StatefulSet's
+	// pod deleted and recreated), whose Events may still be in the window.
+	uid string
 	// rs is the ReplicaSet that owns it; workloadKind and workloadName name
 	// the owner of any other kind (StatefulSet, DaemonSet, Job).
 	rs                       string
@@ -251,7 +254,7 @@ type podInfo struct {
 }
 
 func readPod(u *unstructured.Unstructured, since time.Time) podInfo {
-	p := podInfo{namespace: u.GetNamespace(), name: u.GetName(), node: str(sub(u.Object, "spec"), "nodeName")}
+	p := podInfo{namespace: u.GetNamespace(), name: u.GetName(), uid: string(u.GetUID()), node: str(sub(u.Object, "spec"), "nodeName")}
 	for _, o := range u.GetOwnerReferences() {
 		if o.Controller != nil && !*o.Controller {
 			continue

@@ -537,3 +537,27 @@ func (f *failingHost) List(r *http.Request, cluster string, q extension.ListQuer
 	}
 	return f.fakeHost.List(r, cluster, q)
 }
+
+// A pod deleted and recreated under the same name within the hour (a
+// StatefulSet's db-0): its row counts only the current pod's Warnings, as its
+// panel line does; the StatefulSet's row still counts both, as its own line.
+func TestARecreatedPodCountsOnlyItsOwnWarnings(t *testing.T) {
+	h := columnCluster(t)
+	at := testNow.Add(-40 * time.Minute)
+	former := oldEvent("shop", "Pod", "db-0", "BackOff", "Back-off restarting failed container", "Warning", 5, at, at)
+	former["involvedObject"].(map[string]any)["uid"] = "uid-db-0-former"
+	h.add("events", former)
+	e := newExt()
+
+	pods := decode[Column](t, serve(t, e, h, "/column?kind=pods", ""))
+	podLine := decode[Line](t, serve(t, e, h, "/line/pods/shop/db-0", ""))
+	if got := pods.Objects["shop/db-0"].Warnings; got != 3 || got != podLine.Warnings {
+		t.Errorf("db-0: column %d, line %d, want 3 both", got, podLine.Warnings)
+	}
+
+	sets := decode[Column](t, serve(t, e, h, "/column?kind=statefulsets", ""))
+	setLine := decode[Line](t, serve(t, e, h, "/line/statefulsets/shop/db", ""))
+	if got := sets.Objects["shop/db"].Warnings; got != 8 || got != setLine.Warnings {
+		t.Errorf("db: column %d, line %d, want 8 both", got, setLine.Warnings)
+	}
+}
