@@ -1246,7 +1246,9 @@ jobs:
       # The key is the release Environment's RELEASE_SIGNING_KEY secret (PEM, PKCS#8, Ed25519). It is
       # written to a 0600 file in a directory of this job's own, used by one
       # command, removed at once, and the directory again in the clean-up. It
-      # is never echoed; the step does not trace.
+      # is never echoed; the step does not trace. No if and no
+      # continue-on-error here or on any step of this job or image, but the
+      # clean-ups' and the re-run's: TestTheImageWaitsForTheReleaseApproval.
       - name: Sign checksums.txt
         id: sign
         env:

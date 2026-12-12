@@ -2493,7 +2493,12 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 // refused or failed sign. Any if is refused, however it is spelt. Nor does
 // sign or image carry a job-level continue-on-error, whatever its value: on
 // sign it would let a failed signature count as a success and the image push
-// unsigned; on image, a failed push would read green.
+// unsigned; on image, a failed push would read green. The same holds for
+// every step of both jobs: a step-level continue-on-error, or an if: false on
+// the signing step, lets sign succeed with no signature and image push. So no
+// step of either job carries continue-on-error, and none carries an if unless
+// stepConditions allows that step that exact if. sign keeps its signing step,
+// id sign.
 // imageApprovalProblems is the rule, held to a refusal of each part below.
 func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
@@ -2520,7 +2525,7 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"image continue-on-error as an expression", map[string]any{"needs": []any{"sign"}, "continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
 		{"image continue-on-error false, still refused", map[string]any{"needs": []any{"sign"}, "continue-on-error": false}, true},
 	} {
-		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image, "sign": {}})
+		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image, "sign": withSigningStep(nil)})
 		if refused := len(got) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
@@ -2536,8 +2541,45 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"sign continue-on-error ${{ true }}", map[string]any{"continue-on-error": "${{ true }}"}, true},
 		{"sign continue-on-error as an expression", map[string]any{"continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
 		{"sign continue-on-error false, still refused", map[string]any{"continue-on-error": false}, true},
+		{"sign with a job-level if", map[string]any{"if": "always()"}, true},
 	} {
-		got := imageApprovalProblems(map[string]map[string]any{"image": image, "sign": tc.sign})
+		got := imageApprovalProblems(map[string]map[string]any{"image": image, "sign": withSigningStep(tc.sign)})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	// Steps. signing is sign's signing step; cleanup and build are steps
+	// stepConditions allows an if, each its own one.
+	signing := map[string]any{"id": "sign", "name": "Sign checksums.txt", "run": "sign"}
+	cleanup := map[string]any{"name": "Remove the key", "if": "always()", "run": "rm"}
+	build := map[string]any{"uses": "docker/build-push-action@0000", "if": "steps.probe.outputs.state == 'absent'"}
+	with := func(step map[string]any, key string, value any) map[string]any {
+		out := maps.Clone(step)
+		out[key] = value
+		return out
+	}
+	for _, tc := range []struct {
+		name        string
+		sign, image []any
+		refused     bool
+	}{
+		{"the allowed steps, each with its own if", []any{signing, cleanup}, []any{build}, false},
+		{"the signing step with continue-on-error: true", []any{with(signing, "continue-on-error", true), cleanup}, nil, true},
+		{"the signing step with continue-on-error: false, still refused", []any{with(signing, "continue-on-error", false)}, nil, true},
+		{"the signing step with if: false", []any{with(signing, "if", false), cleanup}, nil, true},
+		{"the signing step with if: ${{ always() }}", []any{with(signing, "if", "${{ always() }}")}, nil, true},
+		{"the signing step missing", []any{cleanup}, nil, true},
+		{"the signing step under another id", []any{with(signing, "id", "signed")}, nil, true},
+		{"an image step with if: ${{ always() }}", []any{signing}, []any{map[string]any{"name": "Push", "if": "${{ always() }}"}}, true},
+		{"an image step with continue-on-error: true", []any{signing}, []any{map[string]any{"name": "Push", "continue-on-error": true}}, true},
+		{"an allowed step with another if", []any{signing, with(cleanup, "if", "${{ always() }}")}, nil, true},
+		{"an allowed build step with if: false", []any{signing}, []any{with(build, "if", false)}, true},
+		{"an allowed sign step's if on an image step of the same name", []any{signing}, []any{map[string]any{"name": "Remove the key", "if": "always()"}}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{
+			"sign":  {"steps": tc.sign},
+			"image": {"needs": []any{"sign"}, "steps": tc.image},
+		})
 		if refused := len(got) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
@@ -2572,12 +2614,80 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 			"approval only through the default success(), and an if may run it after a refused sign - remove it",
 			fmt.Sprint(cond)))
 	}
+	if cond, ok := jobs["sign"]["if"]; ok {
+		out = append(out, fmt.Sprintf("release.yml's sign job has a job-level if (%q): it would let the job skip "+
+			"or run after a failure - remove it", fmt.Sprint(cond)))
+	}
 	for _, name := range []string{"sign", "image"} {
 		if v, ok := jobs[name]["continue-on-error"]; ok {
 			out = append(out, fmt.Sprintf("release.yml's %s job has a job-level continue-on-error (%v): a failed "+
 				"sign would let the image push unsigned, a failed image would read green - remove it", name, v))
 		}
+		for i, step := range steps(jobs[name]) {
+			label := stepLabel(step)
+			where := fmt.Sprintf("release.yml's %s job's step %d (%s)", name, i+1, label)
+			if v, ok := step["continue-on-error"]; ok {
+				out = append(out, fmt.Sprintf("%s has continue-on-error (%v): a failure there would read as a "+
+					"success - remove it", where, v))
+			}
+			cond, has := step["if"]
+			allowed, listed := stepConditions[[2]string{name, label}]
+			switch {
+			case has && !listed:
+				out = append(out, fmt.Sprintf("%s has an if (%v): no step of sign or image may skip itself or run "+
+					"after a failure unless stepConditions allows it - remove it", where, cond))
+			case has && listed && fmt.Sprint(cond) != allowed:
+				out = append(out, fmt.Sprintf("%s has the if %v, not the one stepConditions allows it (%s)",
+					where, cond, allowed))
+			}
+		}
 	}
+	signed := false
+	for _, step := range steps(jobs["sign"]) {
+		if step["id"] == "sign" {
+			signed = true
+		}
+	}
+	if !signed {
+		out = append(out, "release.yml's sign job has no step with id sign: nothing signs checksums.txt, and the "+
+			"draft's signature would be empty")
+	}
+	return out
+}
+
+// stepConditions are the steps of release.yml's sign and image jobs allowed a
+// step-level if, keyed by job and step label (stepLabel), each with the one if
+// it may carry.
+var stepConditions = map[[2]string]string{
+	// The clean-ups run whatever happened: they remove the key, the registry
+	// credential and the image from the runner.
+	{"sign", "Remove the key"}:                       "always()",
+	{"image", "Remove the credential and the image"}: "always()",
+	// The build and push are skipped when the version tag is already in the
+	// registry (a re-run after the push): the job then scans the registry copy.
+	{"image", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
+	{"image", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
+	{"image", "Push the image that was scanned, then pull it back and ask it"}: "steps.probe.outputs.state == 'absent'",
+}
+
+// stepLabel names a step: its name, or the action it uses without the ref.
+func stepLabel(step map[string]any) string {
+	if name, ok := step["name"].(string); ok && name != "" {
+		return name
+	}
+	uses, _ := step["uses"].(string)
+	action, _, _ := strings.Cut(uses, "@")
+	return action
+}
+
+// withSigningStep is job with sign's signing step added, for the cases that
+// test something else.
+func withSigningStep(job map[string]any) map[string]any {
+	out := maps.Clone(job)
+	if out == nil {
+		out = map[string]any{}
+	}
+	out["steps"] = []any{map[string]any{"id": "sign", "name": "Sign checksums.txt"}}
 	return out
 }
 
