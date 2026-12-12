@@ -126,6 +126,12 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 	return out
 }
 
+// grouped is the applications the fixtures make, every kind read.
+func grouped(t *testing.T, in ...runtime.Object) []App {
+	t.Helper()
+	return group(objectsOf(t, in...), nil)
+}
+
 // layout is the applications as lines, one per member, for a test to compare
 // against: "<origin>:<name>[@<ns>] <Kind> <ns>/<name> <via>[ shared]".
 func layout(apps []App) []string {

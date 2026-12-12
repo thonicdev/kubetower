@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -324,6 +326,79 @@ func TestOneNamespaceReadsOnlyThatNamespace(t *testing.T) {
 	for _, a := range api.asked {
 		if !strings.HasPrefix(a, "/api/v1/namespaces/tools/secrets") {
 			t.Errorf("Secrets asked outside the namespace: %s", a)
+		}
+	}
+}
+
+// A list narrowed to nothing, for a person who may list the kind in a
+// namespace that holds none, stays read and narrowed: ListableIn answers no
+// refusal, and nothing turns that into one.
+func TestAListNarrowedToNothingWherePermittedElsewhereIsRead(t *testing.T) {
+	reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Resource != "services" || q.Attributes.Namespace == "empty", nil
+	}}
+	client, _ := clientOf(&secretsAPI{}, fixtureCluster()...)
+	got, err := Discover(context.Background(), reviews.Gate(), client,
+		Options{ClusterNamespaces: []string{"empty", "games", "tools"}})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if s := kindStates(got)[KindService]; s.State != Read || !s.Narrowed {
+		t.Errorf("services = %+v, want read and narrowed", s)
+	}
+}
+
+// Every kind too wide to narrow to the person's namespaces is not "no list
+// could be read": each says to choose a namespace, and the call answers.
+func TestEveryKindTooWideToNarrowAsksForANamespace(t *testing.T) {
+	var objects []runtime.Object
+	for i := 0; i <= access.NarrowedNamespaces; i++ {
+		ns := fmt.Sprintf("ns-%03d", i)
+		objects = append(objects,
+			deploy(ns, "d", nil, nil, nil, corev1.PodSpec{}),
+			sts(ns, "s", nil, nil),
+			&appsv1.DaemonSet{ObjectMeta: om(ns, "ds", nil, nil)},
+			cron(ns, "c", nil, corev1.PodSpec{}),
+			&corev1.Pod{ObjectMeta: om(ns, "p", nil, nil)},
+			svc(ns, "svc", nil, nil),
+			ingress(ns, "in", "svc", ""),
+			pvc(ns, "pvc", nil),
+			secret(ns, "sec", nil, nil),
+		)
+	}
+	reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Namespace != "", nil
+	}}
+	client, _ := clientOf(&secretsAPI{}, objects...)
+	got, err := Discover(context.Background(), reviews.Gate(), client, Options{})
+	if err != nil {
+		t.Fatalf("Discover: %v, want every kind asking for a namespace", err)
+	}
+	for _, k := range got.Kinds {
+		if k.State != ChooseNamespace || !k.Narrowed || !strings.Contains(k.Note, "choose a namespace") {
+			t.Errorf("%s = %+v, want choose-namespace", k.Kind, k)
+		}
+	}
+}
+
+// A pod whose Deployment could not be read is left out, not drawn as its
+// ReplicaSet in a second application.
+func TestAPodOfAnUnreadDeploymentIsLeftOut(t *testing.T) {
+	reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Resource != "deployments", nil
+	}}
+	pod := &corev1.Pod{ObjectMeta: om("games", "valheim-5d8b-a", kv("pod-template-hash=5d8b"), nil)}
+	pod.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "valheim-5d8b",
+		UID: "rs", Controller: &[]bool{true}[0]}}
+	client, _ := clientOf(&secretsAPI{}, append(fixtureCluster(), pod)...)
+	got, err := Discover(context.Background(), reviews.Gate(), client,
+		Options{ClusterNamespaces: []string{"games", "tools"}})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	for _, line := range layout(got.Apps) {
+		if strings.Contains(line, "ReplicaSet") {
+			t.Errorf("a pod of a Deployment nobody could read was grouped: %s", line)
 		}
 	}
 }

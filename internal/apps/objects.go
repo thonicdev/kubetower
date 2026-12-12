@@ -110,13 +110,15 @@ func fromCronJob(c *batchv1.CronJob) *object {
 	return workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
 }
 
-// fromPod is a pod no controller owns, or nil: a pod a controller runs is that
-// controller's, which is the workload grouped.
+// fromPod is a pod: grouped itself when no controller owns it, otherwise
+// as its controller when that controller is none of the kinds read (owners).
 func fromPod(p *corev1.Pod) *object {
-	if metav1.GetControllerOf(p) != nil {
-		return nil
+	o := workload(KindPod, &p.ObjectMeta, &corev1.PodTemplateSpec{ObjectMeta: p.ObjectMeta, Spec: p.Spec})
+	if c := metav1.GetControllerOf(p); c != nil {
+		o.ctrlKind, o.ctrlName = c.Kind, c.Name
+		o.podHash = p.Labels["pod-template-hash"]
 	}
-	return workload(KindPod, &p.ObjectMeta, &corev1.PodTemplateSpec{ObjectMeta: p.ObjectMeta, Spec: p.Spec})
+	return o
 }
 
 func fromService(s *corev1.Service) *object {

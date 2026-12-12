@@ -2,7 +2,6 @@ package apps
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -119,7 +118,13 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 	if failed := allFailed(d.Kinds); failed != nil {
 		return Discovery{}, failed
 	}
-	d.Apps = group(objects)
+	unread := map[string]bool{}
+	for _, k := range d.Kinds {
+		if k.State != Read {
+			unread[k.Kind] = true
+		}
+	}
+	d.Apps = group(objects, unread)
 	return d, nil
 }
 
@@ -165,10 +170,15 @@ func readKind[T any](k kindReader, kind string,
 }
 
 // failedRead is a read that did not happen, told apart: the person refused,
-// the review not made, or the read itself failed.
+// the review not made, the list too wide to narrow or to read at once (a
+// namespace must be chosen), or the read itself failed.
 func failedRead(kind string, err error) KindRead {
 	note := textutil.FirstLineN(err.Error(), noteLength)
+	var notNarrowed *access.NotNarrowed
+	var tooLarge *resources.TooLarge
 	switch {
+	case errors.As(err, &notNarrowed), errors.As(err, &tooLarge):
+		return KindRead{Kind: kind, State: ChooseNamespace, Narrowed: true, Note: note}
 	case errors.Is(err, access.ErrDenied):
 		return KindRead{Kind: kind, State: Denied, Note: note}
 	case errors.Is(err, access.ErrUnreviewable):
@@ -192,10 +202,6 @@ func allFailed(kinds []KindRead) error {
 	return fmt.Errorf("no list of this cluster could be read: %w", kinds[0].err)
 }
 
-// metadataOnly is the Accept header that has the API server answer a list as
-// PartialObjectMetadataList, metadata without bodies.
-const metadataOnly = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
-
 // secretMetadata is the Secrets' metadata, reviewed as a list of Secrets:
 // their names and labels are what the grouping needs, and their values are
 // never asked for. An answer that is not metadata is refused, not decoded: the
@@ -206,17 +212,11 @@ func secretMetadata(ctx context.Context, gate *access.Gate, client *cluster.Clie
 		func(m *metav1.PartialObjectMetadata) string { return m.Namespace },
 		func(ctx context.Context) ([]metav1.PartialObjectMetadata, error) {
 			list := func(ctx context.Context, opts metav1.ListOptions) (*metav1.PartialObjectMetadataList, error) {
-				raw, err := apiraw.Do(ctx, client.Clients.CoreV1().RESTClient().Get().Namespace(namespace).Resource("secrets").
-					VersionedParams(&opts, scheme.ParameterCodec).SetHeader("Accept", metadataOnly))
+				page, err := resources.DecodeSecretMetadata(apiraw.Do(ctx, client.Clients.CoreV1().RESTClient().Get().
+					Namespace(namespace).Resource("secrets").
+					VersionedParams(&opts, scheme.ParameterCodec).SetHeader("Accept", resources.MetadataOnly)))
 				if err != nil {
 					return nil, err
-				}
-				var page metav1.PartialObjectMetadataList
-				if err := json.Unmarshal(raw, &page); err != nil {
-					return nil, fmt.Errorf("the metadata-only list of Secrets did not parse: %w", err)
-				}
-				if page.Kind != "PartialObjectMetadataList" {
-					return nil, fmt.Errorf("the API server answered a metadata-only list of Secrets with %q, not their metadata", page.Kind)
 				}
 				for i := range page.Items {
 					// Only the claim annotations are kept (keptAnnotations);
@@ -224,7 +224,7 @@ func secretMetadata(ctx context.Context, gate *access.Gate, client *cluster.Clie
 					page.Items[i].Annotations = keptAnnotations(page.Items[i].Annotations)
 					page.Items[i].ManagedFields = nil
 				}
-				return &page, nil
+				return page, nil
 			}
 			return resources.Paged(ctx, resources.Cached(), list,
 				func(l *metav1.PartialObjectMetadataList) []metav1.PartialObjectMetadata { return l.Items })
