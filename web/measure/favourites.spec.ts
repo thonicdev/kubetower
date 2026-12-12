@@ -70,6 +70,36 @@ test('at 1280 a mouse drag moves the third favorite to first, and a reload keeps
   await expect.poll(() => overviewExtras(page)).toEqual(['storage', 'events']);
 });
 
+// The scene keeps a favorite the column does not draw between the two extras:
+// the drop is written against the drawn row it was dropped beside.
+test('at 1280 a drag lands beside the drawn row, past a favorite the column does not draw', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await show(page, 'menu-favourites');
+  await page.locator(`${SECTION} [data-favourite-row]`).first().waitFor();
+  await expect.poll(() => order(page)).toEqual(AT_FIRST);
+
+  await page.hover(`${SECTION} [data-favourite-row="pods"]`);
+  const from = await centre(page, `${SECTION} [data-grip="pods"]`);
+  const services = await page.locator(`${SECTION} [data-favourite-row="services"]`).boundingBox();
+  if (services === null) throw new Error('no Services row');
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(services.x + services.width / 2, services.y + 3, { steps: 8 });
+  await expect(page.locator(`${SECTION} [data-favourite-row="services"] [data-drop-line="before"]`)).toBeVisible();
+  await page.mouse.up();
+
+  await expect.poll(() => order(page)).toEqual(['extra:events', 'extra:storage', 'pods', 'services']);
+  // What the server keeps: the undrawn one where it was, Pods before Services.
+  const kept = await page.evaluate(() => sessionStorage.getItem('measure.server.kinds'));
+  expect((JSON.parse(kept ?? '{}') as { favourites: Record<string, string[]> }).favourites['prod-eu-west']).toEqual([
+    'extra:events',
+    'certificates.cert-manager.io',
+    'extra:storage',
+    'pods',
+    'services',
+  ]);
+});
+
 test('at 1280 a drag released outside the section changes nothing', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await show(page, 'menu-favourites');

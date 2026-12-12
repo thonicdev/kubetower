@@ -29,6 +29,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { useCapabilities, useKindPreferences, useSaveKindPreferences, type KindPreferences } from '../api';
+import { announce } from './announce';
 
 const KEY = 'kubetower.kinds';
 
@@ -184,13 +185,16 @@ export function useKindsChoice(cluster: string | undefined): KindsChoiceHandle {
   const ready = keeps ? server.data !== undefined || server.isError : !capabilities.isPending;
   const choice: KindsChoice = onServer && server.data !== undefined ? readChoice(server.data) : local;
 
-  const write = (next: KindsChoice): void => {
+  /** `failed`, where given, is said in the live region when the server refuses
+   *  the write: the choice then goes back to the server's copy, and a move
+   *  already announced must not be left standing in silence. */
+  const write = (next: KindsChoice, failed?: string): void => {
     if (onServer) {
       const body: KindPreferences = {
         showUnused: next.showUnused,
         favourites: Object.fromEntries(Object.entries(next.favourites).map(([name, slugs]) => [name, [...slugs]])),
       };
-      save.mutate(body);
+      save.mutate(body, failed === undefined ? undefined : { onError: () => announce(failed) });
       return;
     }
     setKindsMemory(next);
@@ -212,7 +216,7 @@ export function useKindsChoice(cluster: string | undefined): KindsChoiceHandle {
     moveFavourite: (slug, target, edge) => {
       if (cluster === undefined) return;
       const next = withFavouriteMoved(choice, cluster, slug, target, edge);
-      if (next !== choice) write(next);
+      if (next !== choice) write(next, 'Favorites order not saved');
     },
   };
 }

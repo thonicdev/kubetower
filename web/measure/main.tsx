@@ -1290,8 +1290,9 @@ function menuKindsAnswers(favourites: readonly string[] = []): Readonly<Record<s
 }
 
 /** The favorites the `menu-favourites` scene starts from: a kind, two extras,
- *  a kind. */
-const FAVOURITES_AT_FIRST = ['pods', 'extra:events', 'extra:storage', 'services'];
+ *  a kind, and between the extras a custom resource the column does not draw
+ *  (this cluster's menu has no Custom Resources heading). */
+const FAVOURITES_AT_FIRST = ['pods', 'extra:events', 'certificates.cert-manager.io', 'extra:storage', 'services'];
 
 /** The console with two extras on and the kinds choices kept by the server. */
 function favouritesAnswers(): Readonly<Record<string, unknown>> {
