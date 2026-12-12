@@ -30,8 +30,15 @@ interface Served {
   read: string[];
 }
 
+interface Switch {
+  writable?: boolean;
+  locked?: 'replicas' | 'ephemeral' | 'forbidden';
+  /** The switch's read answers 500. */
+  failRead?: boolean;
+}
+
 /** Answers the page's reads with the switch at `enabled`, kept by its write. */
-function serve(enabled: boolean, writable = true): Served {
+function serve(enabled: boolean, { writable = true, locked, failRead = false }: Switch = {}): Served {
   const served: Served = { sent: [], read: [] };
   let on = enabled;
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -43,10 +50,14 @@ function serve(enabled: boolean, writable = true): Served {
       const body = JSON.parse(String(init.body)) as { enabled: boolean };
       served.sent.push(body);
       on = body.enabled;
-      return json(200, { enabled: on, writable });
+      return json(200, { enabled: on, writable, locked });
     }
     served.read.push(path);
-    if (path === '/api/c/prod/settings/apps') return json(200, { enabled: on, writable });
+    if (path === '/api/c/prod/settings/apps') {
+      return failRead
+        ? json(500, { status: 500, title: 'Internal Server Error', code: 'internal', detail: 'the store could not be read' })
+        : json(200, { enabled: on, writable, locked });
+    }
     const reads: Record<string, unknown> = {
       '/api/session': SESSION,
       '/api/settings': SETTINGS,
@@ -123,10 +134,41 @@ describe('the Applications tile', () => {
     });
   });
 
-  it('is disabled where the console keeps no choice', async () => {
-    serve(false, false);
+  it.each([
+    ['replicas', 'Several replicas'],
+    ['ephemeral', 'No state volume'],
+    ['forbidden', 'No permission'],
+  ] as const)('is disabled where it cannot be pressed (%s), with why on hover', async (locked, why) => {
+    serve(false, { writable: false, locked });
+    mountApp('/settings/general?cluster=prod');
+    const card = await drawn();
+    expect(theSwitch().hasAttribute('disabled')).toBe(true);
+    const hover = card.querySelector<HTMLElement>('[data-applications-locked]');
+    expect(hover?.getAttribute('data-applications-locked')).toBe(locked);
+    expect(hover?.getAttribute('title')).toBe(why);
+    expect(hover?.contains(theSwitch())).toBe(true);
+  });
+
+  it('carries no hover reason where it can be pressed', async () => {
+    serve(false);
     mountApp('/settings/general?cluster=prod');
     await drawn();
-    expect(theSwitch().hasAttribute('disabled')).toBe(true);
+    expect(theSwitch().parentElement?.hasAttribute('title')).toBe(false);
+    expect(theSwitch().parentElement?.hasAttribute('data-applications-locked')).toBe(false);
+  });
+
+  it('is drawn with one failure line, the reason on hover, where its read failed', async () => {
+    serve(false, { failRead: true });
+    mountApp('/settings/general?cluster=prod');
+    const card = await drawn();
+    await waitFor(() => {
+      expect(card.querySelector('[data-applications-failure]')).not.toBeNull();
+    });
+    const line = card.querySelector<HTMLElement>('[data-applications-failure]');
+    expect(line?.textContent).toBe('Could not read');
+    expect(line?.getAttribute('role')).toBe('alert');
+    expect(line?.getAttribute('title')).toContain('the store could not be read');
+    expect(card.querySelector('[role="switch"]')).toBeNull();
+    expect(card.querySelectorAll('p')).toHaveLength(1);
   });
 });

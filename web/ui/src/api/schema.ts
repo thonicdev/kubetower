@@ -1143,7 +1143,7 @@ export interface paths {
         };
         /**
          * The Applications page's switch on one cluster.
-         * @description Off on a cluster where nobody turned it on. Where it is off the menu has no Applications entry, and the page's address and `listApplications` answer 404 `not_enabled`. Not enveloped: the console's own state.
+         * @description Off on a cluster where nobody turned it on. Where it is off the menu has no Applications entry, the page's address answers the console's shell with a 404, and `listApplications` answers 404 `not_enabled`. Not enveloped: the console's own state.
          */
         get: operations["getAppsSetting"];
         /**
@@ -2938,8 +2938,13 @@ export interface components {
         AppsSetting: {
             /** @description Whether Applications is on for this cluster. Off until it is turned on. */
             enabled: boolean;
-            /** @description Whether this console keeps the choice: false with several replicas or no state volume, where `setAppsSetting` is not registered. */
+            /** @description Whether the person asking may change it here: `setAppsSetting` is registered (one replica and a state volume, or the desktop) and, under the `shared` profile, they hold `use` on `extras.kubetower.dev/applications`. */
             writable: boolean;
+            /**
+             * @description Why `writable` is false, absent where it is true: `replicas` - several replicas; `ephemeral` - no state volume; `forbidden` - no `use` on `extras.kubetower.dev/applications` for the person asking.
+             * @enum {string}
+             */
+            locked?: "replicas" | "ephemeral" | "forbidden";
         };
         AppsSettingWrite: {
             enabled: boolean;

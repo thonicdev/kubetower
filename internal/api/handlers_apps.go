@@ -14,8 +14,9 @@ type AppsSwitch interface {
 	// AppsEnabled is the one answer to whether Applications is on for
 	// cluster: the menu, the page's route and every read of it ask it.
 	AppsEnabled(cluster string) bool
-	// AppsSetting is the switch as Settings draws it.
-	AppsSetting(cluster string) AppsSetting
+	// AppsSetting is the switch as Settings draws it for the person ctx
+	// carries.
+	AppsSetting(ctx context.Context, cluster string) AppsSetting
 	// SetAppsEnabled turns it on or off on cluster. Under the server profile
 	// it is reviewed for the person ctx carries and recorded in the audit log,
 	// as an extension's per-cluster write is: ErrRefused, ErrUnreviewable,
@@ -28,25 +29,40 @@ type AppsSwitch interface {
 type AppsSetting struct {
 	// Enabled is whether the page is on there. Off until it is turned on.
 	Enabled bool `json:"enabled"`
-	// Writable is whether this console keeps the choice: false with several
-	// replicas or no state volume, where the write is not registered.
+	// Writable is whether the person asking may change it here: the write is
+	// registered and, under the server profile, they hold `use` on it.
 	Writable bool `json:"writable"`
+	// Locked is why Writable is false, absent where it is true: AppsReplicas,
+	// AppsEphemeral or AppsForbidden.
+	Locked string `json:"locked,omitempty"`
 }
+
+// Why the Applications switch is not the person's to press (AppsSetting.Locked).
+const (
+	// AppsReplicas: the console runs as several replicas, so the write is not
+	// registered.
+	AppsReplicas = "replicas"
+	// AppsEphemeral: the server profile with no state volume, so the write is
+	// not registered.
+	AppsEphemeral = "ephemeral"
+	// AppsForbidden: under the server profile, the person asking does not hold
+	// `use` on `extras.kubetower.dev/applications` there.
+	AppsForbidden = "forbidden"
+)
 
 // AppsSettingWrite is the switch's write.
 type AppsSettingWrite struct {
 	Enabled *bool `json:"enabled"`
 }
 
-// AppsOffDetail is the detail of the refusal of the Applications page and
-// of its reads on a cluster where it is off.
-const AppsOffDetail = "Applications is not enabled on this cluster. Turn it on in Settings > General."
+// appsOffDetail is the detail of the refusal of the Applications reads on a
+// cluster where it is off.
+const appsOffDetail = "Applications is not enabled on this cluster. Turn it on in Settings > General."
 
-// AppsOff answers a request about Applications on a cluster where it is off:
-// a 404 `not_enabled`, never an empty list. Exported so the page's route
-// (internal/web) answers in this API's shape and code.
-func AppsOff(w http.ResponseWriter) {
-	WriteProblem(w, http.StatusNotFound, ProblemNotEnabled, "Not enabled", AppsOffDetail)
+// appsOff answers a read of Applications on a cluster where it is off: a 404
+// `not_enabled`, never an empty list.
+func appsOff(w http.ResponseWriter) {
+	WriteProblem(w, http.StatusNotFound, ProblemNotEnabled, "Not enabled", appsOffDetail)
 }
 
 // appsOn is whether Applications is on for cluster. No switch at all is off:
@@ -60,7 +76,7 @@ func (a *API) getAppsSetting(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeOK(w, a.deps.Apps.AppsSetting(name))
+	writeOK(w, a.deps.Apps.AppsSetting(r.Context(), name))
 }
 
 func (a *API) setAppsSetting(w http.ResponseWriter, r *http.Request) {
@@ -80,5 +96,5 @@ func (a *API) setAppsSetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	consoleWrite(r, "applications on %q set enabled=%t", name, *body.Enabled)
-	writeOK(w, a.deps.Apps.AppsSetting(name))
+	writeOK(w, a.deps.Apps.AppsSetting(r.Context(), name))
 }

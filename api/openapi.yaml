@@ -1965,8 +1965,9 @@ paths:
       summary: The Applications page's switch on one cluster.
       description: >-
         Off on a cluster where nobody turned it on. Where it is off the menu has
-        no Applications entry, and the page's address and `listApplications`
-        answer 404 `not_enabled`. Not enveloped: the console's own state.
+        no Applications entry, the page's address answers the console's shell
+        with a 404, and `listApplications` answers 404 `not_enabled`. Not
+        enveloped: the console's own state.
       parameters:
         - $ref: '#/components/parameters/Cluster'
       responses:
@@ -5308,8 +5309,17 @@ components:
         writable:
           type: boolean
           description: >-
-            Whether this console keeps the choice: false with several replicas
-            or no state volume, where `setAppsSetting` is not registered.
+            Whether the person asking may change it here: `setAppsSetting` is
+            registered (one replica and a state volume, or the desktop) and,
+            under the `shared` profile, they hold `use` on
+            `extras.kubetower.dev/applications`.
+        locked:
+          type: string
+          enum: [replicas, ephemeral, forbidden]
+          description: >-
+            Why `writable` is false, absent where it is true: `replicas` -
+            several replicas; `ephemeral` - no state volume; `forbidden` - no
+            `use` on `extras.kubetower.dev/applications` for the person asking.
     AppsSettingWrite:
       type: object
       additionalProperties: false

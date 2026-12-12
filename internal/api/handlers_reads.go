@@ -232,7 +232,7 @@ func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
 	}
 	// Off on this cluster: refused before anything is read on its behalf.
 	if !a.appsOn(name) {
-		AppsOff(w)
+		appsOff(w)
 		return
 	}
 	namespaces := r.URL.Query()["namespace"]

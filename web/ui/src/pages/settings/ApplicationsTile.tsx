@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
 import { Pill } from '../../components/Pill';
-import { useAppsSwitch, useSetAppsSwitch } from '../apps/data';
-import { ExtraGlyph, ExtraSwitch, WriteFailure } from './extraParts';
+import { type AppsSetting, useAppsSwitch, useSetAppsSwitch } from '../apps/data';
+import { ExtraGlyph, ExtraSwitch, WriteFailure, failure } from './extraParts';
 import { useSettingsCluster } from './data';
 
 /**
@@ -10,9 +10,10 @@ import { useSettingsCluster } from './data';
  * the cluster Settings is about, drawn like an extension's card - a glyph, a
  * name, the cluster, an On/Off badge and a switch. Off until it is turned on.
  *
- * The switch is disabled where the console keeps no choice (`writable`
- * false). Pressing it reads the switch and the cluster's menu again, so the
- * entry follows without a reload.
+ * The switch is disabled where the person asking may not press it
+ * (`writable` false), with why on hover. A read that failed draws the tile
+ * with one line and the reason on hover, never nothing. Pressing it reads the
+ * switch and the cluster's menu again, so the entry follows without a reload.
  */
 export function ApplicationsTile(): ReactNode {
   const cluster = useSettingsCluster();
@@ -20,12 +21,42 @@ export function ApplicationsTile(): ReactNode {
   return <Tile key={cluster.name} cluster={cluster.name} label={cluster.label} />;
 }
 
+/** Why the switch cannot be pressed, on hover, one phrase per `locked`. */
+const LOCKED: Record<NonNullable<AppsSetting['locked']>, string> = {
+  replicas: 'Several replicas',
+  ephemeral: 'No state volume',
+  forbidden: 'No permission',
+};
+
 function Tile({ cluster, label }: { cluster: string; label: string }): ReactNode {
   const setting = useAppsSwitch(cluster);
   const toggle = useSetAppsSwitch(cluster);
   const current = setting.data;
-  if (current === undefined) return null;
+  if (current === undefined) {
+    if (!setting.isError) return null;
+    return (
+      <section
+        data-settings="applications"
+        data-applications-cluster={cluster}
+        className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-line bg-panel p-3"
+      >
+        <div className="flex items-start gap-3">
+          <ExtraGlyph name="layers" on={false} />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-medium text-fg">Applications</h2>
+            <span className="block truncate text-xs text-muted" title={cluster}>
+              {label}
+            </span>
+          </div>
+        </div>
+        <p role="alert" className="text-xs text-bad" data-applications-failure="" title={failure(setting.error)}>
+          Could not read
+        </p>
+      </section>
+    );
+  }
   const on = current.enabled;
+  const locked = current.writable ? undefined : current.locked === undefined ? 'Locked' : LOCKED[current.locked];
   return (
     <section
       data-settings="applications"
@@ -46,15 +77,17 @@ function Tile({ cluster, label }: { cluster: string; label: string }): ReactNode
             </span>
           </div>
         </div>
-        <ExtraSwitch
-          on={on}
-          label="Applications"
-          disabled={!current.writable}
-          pending={toggle.isPending}
-          onToggle={() => {
-            toggle.mutate(!on);
-          }}
-        />
+        <span className="inline-flex shrink-0" data-applications-locked={current.locked} title={locked}>
+          <ExtraSwitch
+            on={on}
+            label="Applications"
+            disabled={!current.writable}
+            pending={toggle.isPending}
+            onToggle={() => {
+              toggle.mutate(!on);
+            }}
+          />
+        </span>
       </div>
       {toggle.isError ? <WriteFailure error={toggle.error} /> : null}
     </section>

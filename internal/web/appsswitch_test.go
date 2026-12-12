@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -80,7 +82,7 @@ func TestApplicationsAreOffOnAClusterThatNeverChose(t *testing.T) {
 		t.Fatal("a fresh store has Applications on")
 	}
 	s := serverFor(t, false)
-	if got := (apiApps{s}).AppsSetting("prod"); got.Enabled {
+	if got := (apiApps{s}).AppsSetting(context.Background(), "prod"); got.Enabled {
 		t.Errorf("Settings reads %+v on a cluster that never chose, want off", got)
 	}
 	if err := store.SetPage("prod", extras.PageApplications, true); err != nil {
@@ -117,20 +119,30 @@ func TestTheMenuHasApplicationsOnlyWhereItIsOn(t *testing.T) {
 	}
 }
 
-// Off: the page's address answers 404 not_enabled. On: the shell serves it.
-func TestThePagesAddressIsRefusedWhereApplicationsIsOff(t *testing.T) {
-	s, mux := appsConsole(t, &countingCluster{})
-	rec := getApps(mux, "/c/prod/apps")
-	if rec.Code != http.StatusNotFound || problemOf(t, rec).Code != api.ProblemNotEnabled {
-		t.Fatalf("GET /c/prod/apps while off: %d %s, want 404 not_enabled", rec.Code, rec.Body.String())
+// Off: the page's address answers the console's shell with a 404, so a
+// reload draws the page's own "Not enabled" and never a problem document;
+// a cluster this console does not know likewise. On: the same shell, 200.
+func TestThePagesAddressServesTheShellWithA404WhereApplicationsIsOff(t *testing.T) {
+	const index = `<!doctype html><title>KubeTower</title><div id="root"></div>`
+	t.Setenv("KT_IN_CONTAINER", "0")
+	s := serverOver(t, clustertest.Serve(t, "prod", &countingCluster{}).Kubeconfig)
+	s.ui = fstest.MapFS{
+		"index.html":      &fstest.MapFile{Data: []byte(index)},
+		"assets/index.js": &fstest.MapFile{Data: []byte("//")},
 	}
-	if rec := getApps(mux, "/c/nowhere/apps"); rec.Code != http.StatusNotFound {
-		t.Errorf("GET /c/nowhere/apps: %d, want 404", rec.Code)
+	mux := http.NewServeMux()
+	s.Mount(mux)
+	for _, target := range []string{"/c/prod/apps", "/c/nowhere/apps"} {
+		rec := getApps(mux, target)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != index ||
+			!strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("GET %s while off: %d %q %s, want 404 and the shell", target, rec.Code,
+				rec.Header().Get("Content-Type"), rec.Body.String())
+		}
 	}
 	turnApps(t, s, true)
-	rec = getApps(mux, "/c/prod/apps")
-	if rec.Code == http.StatusNotFound || strings.HasPrefix(rec.Header().Get("Content-Type"), "application/problem+json") {
-		t.Errorf("GET /c/prod/apps while on: %d %s, want the shell", rec.Code, rec.Body.String())
+	if rec := getApps(mux, "/c/prod/apps"); rec.Code != http.StatusOK || rec.Body.String() != index {
+		t.Errorf("GET /c/prod/apps while on: %d %s, want 200 and the shell", rec.Code, rec.Body.String())
 	}
 }
 
@@ -234,6 +246,31 @@ func TestOnlyWhoMayChangeAClustersExtrasMayChangeTheSwitch(t *testing.T) {
 	}
 	if outcomes[frank.Name] != audit.Refused || outcomes[alice.Name] != audit.Applied {
 		t.Errorf("recorded outcomes %v, want frank refused and alice applied", outcomes)
+	}
+}
+
+// Settings is told why the switch cannot be pressed: several replicas, no
+// state volume, or no `use` on applications for the person asking; and
+// nothing where they may press it.
+func TestTheSwitchSaysWhyItCannotBePressed(t *testing.T) {
+	desktop := serverFor(t, false)
+	if got := (apiApps{desktop}).AppsSetting(context.Background(), "prod"); !got.Writable || got.Locked != "" {
+		t.Errorf("desktop: %+v, want writable and no lock", got)
+	}
+	s, _ := appsUseServer(t)
+	if got := (apiApps{s}).AppsSetting(as(alice), "prod"); !got.Writable || got.Locked != "" {
+		t.Errorf("alice holds use: %+v, want writable and no lock", got)
+	}
+	if got := (apiApps{s}).AppsSetting(as(frank), "prod"); got.Writable || got.Locked != api.AppsForbidden {
+		t.Errorf("frank holds no use: %+v, want locked %q", got, api.AppsForbidden)
+	}
+	s.setup.StateEphemeral = true
+	if got := (apiApps{s}).AppsSetting(as(alice), "prod"); got.Writable || got.Locked != api.AppsEphemeral {
+		t.Errorf("no state volume: %+v, want locked %q", got, api.AppsEphemeral)
+	}
+	s.replicated = true
+	if got := (apiApps{s}).AppsSetting(as(alice), "prod"); got.Writable || got.Locked != api.AppsReplicas {
+		t.Errorf("several replicas: %+v, want locked %q", got, api.AppsReplicas)
 	}
 }
 

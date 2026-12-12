@@ -53,9 +53,10 @@ func (s *Server) mountSPA(mux *http.ServeMux) {
 	// shell takes every method and methodGuard answers 405 to the rest.
 	shell := methodGuard(bundle.shell())
 	mux.Handle(spaPrefix, shell)
-	// The Applications page's own address, refused where it is off
-	// (appsswitch.go): the shell is served only where it is on.
-	mux.Handle("GET "+appsPagePattern, s.refuseAppsOff(shell))
+	// The Applications page's own address (appsswitch.go): the shell where it
+	// is on, the same shell with a 404 where it is off, so a reload draws the
+	// page's own "Not enabled" rather than a problem document.
+	mux.Handle("GET "+appsPagePattern, s.refuseAppsOff(shell, bundle.missingPage()))
 	mux.Handle("GET "+spaAssetPrefix, bundle.asset())
 }
 
@@ -168,6 +169,23 @@ func (b spaFiles) index(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", spaCacheControl(bundleIndex))
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(raw))
+}
+
+// missingPage serves the shell document with a 404: an address the console
+// knows and refuses here, which a browser still opens as the console so the
+// page says why. Never cached, since it is a state rather than a file.
+func (b spaFiles) missingPage() http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		raw, err := fs.ReadFile(b.fsys, bundleIndex)
+		if !b.built || err != nil {
+			spaNotBuilt(w)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write(raw)
+	}
 }
 
 // spaWantsAsset separates a navigation from a subresource, using three signals in
