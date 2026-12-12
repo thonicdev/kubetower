@@ -83,13 +83,15 @@ for (const scene of ['console-deployments', 'console-clusterroles']) {
   namespace give up width first, then other free text, then every column down
   to its heading, and only past that is every column narrower in proportion.
   No column is dropped. Headings stay whole wherever every heading fits:
-  the list alone from 1280, and beside the drawer at 1920.
+  the list alone from 1280 (from 1440 for Pods, whose twelve drawn headings,
+  IP included, need more than its panel at 1280), and beside the drawer at
+  1920.
 */
 for (const [width, scene, whole] of [
   [900, 'console-pods', false],
   [900, 'console-pods-open', false],
   [900, 'console-pods-arranged-open', false],
-  [1280, 'console-pods', true],
+  [1280, 'console-pods', false],
   [1280, 'console-pods-open', false],
   [1440, 'console-pods', true],
   [1440, 'console-pods-open', false],
