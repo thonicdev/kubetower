@@ -55,6 +55,7 @@ module.exports = {
         // Package names, where one is more specific than the above.
         'access',
         'actions',
+        'apps',
         // The extras, packages of this module (`extras/<name>`).
         'argocd',
         'auth',

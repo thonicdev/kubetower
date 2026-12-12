@@ -1,0 +1,162 @@
+package apps
+
+import (
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// This file reads, out of each kind, the few fields the grouping needs. Only
+// names, labels and a handful of annotations outlive it: no pod spec, and
+// nothing of a Secret beyond its name, labels and the claim annotations.
+
+// claimAnnotations are the annotations a claim is read from; every other
+// annotation is dropped (a Secret's last-applied-configuration carries its
+// data).
+var claimAnnotations = []string{AnnotationRelease, AnnotationReleaseNS, AnnotationTracking}
+
+func keptAnnotations(in map[string]string) map[string]string {
+	var out map[string]string
+	for _, k := range claimAnnotations {
+		if v, ok := in[k]; ok {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func meta(kind string, m *metav1.ObjectMeta) *object {
+	return &object{kind: kind, namespace: m.Namespace, name: m.Name,
+		labels: m.Labels, annotations: keptAnnotations(m.Annotations)}
+}
+
+// workload is an object running the pods of template.
+func workload(kind string, m *metav1.ObjectMeta, template *corev1.PodTemplateSpec) *object {
+	o := meta(kind, m)
+	o.workload = true
+	o.template = template.Labels
+	o.secrets, o.claims = references(&template.Spec)
+	return o
+}
+
+// references is the Secrets and the PersistentVolumeClaims a pod spec names:
+// as a volume (also projected), an env valueFrom, an envFrom, an image pull
+// Secret. Each once.
+func references(spec *corev1.PodSpec) (secrets, claims []string) {
+	seenS, seenC := map[string]bool{}, map[string]bool{}
+	secret := func(name string) {
+		if name != "" && !seenS[name] {
+			seenS[name] = true
+			secrets = append(secrets, name)
+		}
+	}
+	for _, v := range spec.Volumes {
+		if v.Secret != nil {
+			secret(v.Secret.SecretName)
+		}
+		if v.Projected != nil {
+			for _, s := range v.Projected.Sources {
+				if s.Secret != nil {
+					secret(s.Secret.Name)
+				}
+			}
+		}
+		if v.PersistentVolumeClaim != nil && !seenC[v.PersistentVolumeClaim.ClaimName] {
+			seenC[v.PersistentVolumeClaim.ClaimName] = true
+			claims = append(claims, v.PersistentVolumeClaim.ClaimName)
+		}
+	}
+	containers := append(append([]corev1.Container(nil), spec.InitContainers...), spec.Containers...)
+	for _, c := range containers {
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+				secret(e.ValueFrom.SecretKeyRef.Name)
+			}
+		}
+		for _, f := range c.EnvFrom {
+			if f.SecretRef != nil {
+				secret(f.SecretRef.Name)
+			}
+		}
+	}
+	for _, p := range spec.ImagePullSecrets {
+		secret(p.Name)
+	}
+	return secrets, claims
+}
+
+func fromDeployment(d *appsv1.Deployment) *object {
+	return workload(KindDeployment, &d.ObjectMeta, &d.Spec.Template)
+}
+
+func fromStatefulSet(s *appsv1.StatefulSet) *object {
+	o := workload(KindStatefulSet, &s.ObjectMeta, &s.Spec.Template)
+	for _, t := range s.Spec.VolumeClaimTemplates {
+		o.claimTpls = append(o.claimTpls, t.Name)
+	}
+	return o
+}
+
+func fromDaemonSet(d *appsv1.DaemonSet) *object {
+	return workload(KindDaemonSet, &d.ObjectMeta, &d.Spec.Template)
+}
+
+func fromCronJob(c *batchv1.CronJob) *object {
+	return workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
+}
+
+// fromPod is a pod no controller owns, or nil: a pod a controller runs is that
+// controller's, which is the workload grouped.
+func fromPod(p *corev1.Pod) *object {
+	if metav1.GetControllerOf(p) != nil {
+		return nil
+	}
+	return workload(KindPod, &p.ObjectMeta, &corev1.PodTemplateSpec{ObjectMeta: p.ObjectMeta, Spec: p.Spec})
+}
+
+func fromService(s *corev1.Service) *object {
+	o := meta(KindService, &s.ObjectMeta)
+	o.selector = s.Spec.Selector
+	return o
+}
+
+func fromIngress(in *networkingv1.Ingress) *object {
+	o := meta(KindIngress, &in.ObjectMeta)
+	seen := map[string]bool{}
+	backend := func(b *networkingv1.IngressBackend) {
+		if b != nil && b.Service != nil && b.Service.Name != "" && !seen[b.Service.Name] {
+			seen[b.Service.Name] = true
+			o.backends = append(o.backends, b.Service.Name)
+		}
+	}
+	backend(in.Spec.DefaultBackend)
+	for _, r := range in.Spec.Rules {
+		if r.HTTP == nil {
+			continue
+		}
+		for i := range r.HTTP.Paths {
+			backend(&r.HTTP.Paths[i].Backend)
+		}
+	}
+	tls := map[string]bool{}
+	for _, t := range in.Spec.TLS {
+		if t.SecretName != "" && !tls[t.SecretName] {
+			tls[t.SecretName] = true
+			o.secrets = append(o.secrets, t.SecretName)
+		}
+	}
+	return o
+}
+
+func fromPVC(p *corev1.PersistentVolumeClaim) *object {
+	return meta(KindPVC, &p.ObjectMeta)
+}
+
+func fromSecret(s *metav1.PartialObjectMetadata) *object {
+	return meta(KindSecret, &s.ObjectMeta)
+}
