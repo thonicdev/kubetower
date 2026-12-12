@@ -311,12 +311,13 @@ func arrangedColumns(declared []resources.Column, arrangement columns.Layout, of
 	// The namespace column, so its cells can be controls; -1 where there is none.
 	namespaceAt := namespaceColumn(declared)
 
+	keys := columnKeys(declared)
 	for i, column := range declared {
 		if added(column.Title) {
 			out = append(out, addedColumn(column, i, stored, order))
 			continue
 		}
-		key := columnKey(column.Title, i)
+		key := keys[i]
 		one := api.Column{
 			Key: key, Label: column.Title, Visible: true, Order: i, Sortable: boolOf(true),
 			// Straight off the descriptor: facts about the kind.
@@ -465,6 +466,32 @@ func rowID(row resources.Row) string {
 
 // columnKey is stable within a list and derived from the title, with the index
 // appended: a CRD's printer columns may share a title.
+// columnKeys is the key of every declared column, in declared order. A column's
+// key carries its index among the kind's original columns; an Appended one (added
+// after the kind shipped) takes the indexes after them, in declared order. So
+// inserting a column never renumbers the keys after it, which a browser's stored
+// arrangement is filed under (columnMemory.ts).
+func columnKeys(declared []resources.Column) []string {
+	keys := make([]string, len(declared))
+	original := 0
+	for _, column := range declared {
+		if !column.Appended {
+			original++
+		}
+	}
+	at, late := 0, original
+	for i, column := range declared {
+		if column.Appended {
+			keys[i] = columnKey(column.Title, late)
+			late++
+			continue
+		}
+		keys[i] = columnKey(column.Title, at)
+		at++
+	}
+	return keys
+}
+
 func columnKey(title string, index int) string {
 	slug := strings.ToLower(strings.TrimSpace(title))
 	slug = strings.ReplaceAll(slug, " ", "-")

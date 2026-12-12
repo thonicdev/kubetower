@@ -120,8 +120,9 @@ function badgeSpan(rows: readonly Row[], key: string): number {
 }
 
 /**
- * What hovering a cell says — two different hovers, in one function: the cell's
- * hint if it has one, else its own text when that is long.
+ * What hovering a cell says, in one function: the cell's hint if it has one,
+ * else its own text when that is long; and both, the text then the hint, on a
+ * cell holding a value to copy (a hostNetwork pod's IP and why it is the node's).
  *
  * **`Cell.hint` is for a cell that states a number the reader then has to go and
  * look up.** The node table's taint column is the one that prompted it: a column
@@ -140,8 +141,9 @@ function badgeSpan(rows: readonly Row[], key: string): number {
  * merely tidy. Twenty-eight is a threshold for *offering* a hover, never a truncation:
  * nothing here shortens what is drawn.
  *
- * `else if` and not both, because a cell with a hint has something better to say
- * than its own text repeated back.
+ * Otherwise the hint alone where there is one: a cell with a hint has something
+ * better to say than its own text repeated back. A value to copy is the
+ * exception, since a clipped address must stay readable without copying it.
  */
 const HOVER_FROM = 28;
 

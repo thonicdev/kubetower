@@ -35,6 +35,8 @@ const (
 	goodCode = "a-one-time-code"
 	cookie   = "kt_session"
 	theValue = "hunter2-the-value"
+	// A badge on a Secrets cell that may hold a value: masked with the cell.
+	theBadge = "hunter2-the-badge"
 )
 
 // The console's answers, as its routes write them.
@@ -53,7 +55,7 @@ var routes = map[string]string{
 	"/api/c/prod/r/secrets": `{"state":"ok","data":{"kind":"secrets","label":"Secrets","namespaced":true,"count":1,
 		"columns":[{"key":"name","label":"Name"},{"key":"keys","label":"Key names"},{"key":"x","label":"Something new"}],
 		"rows":[{"id":"payments/db","name":"db","namespace":"payments",
-		         "cells":{"name":{"text":"db"},"keys":{"text":"password"},"x":{"text":"` + theValue + `"}}}]}}`,
+		         "cells":{"name":{"text":"db"},"keys":{"text":"password","badge":"keys"},"x":{"text":"` + theValue + `","badge":"` + theBadge + `"}}}]}}`,
 	// A console that names the kind otherwise, and says no kind in its answer.
 	"/api/c/prod/r/core.secrets/payments/db": `{"state":"ok","data":{"kind":"","namespace":"payments","name":"db",
 		"tabs":[],"sections":[{"key":"facts","label":"Facts","fields":[{"label":"Value","value":"` + theValue + `"}]}],
@@ -517,6 +519,11 @@ func TestASecretIsReturnedWithItsKeysAndNoValue(t *testing.T) {
 	list := decode[ListOut](t, text)
 	if list.Rows[0].Cells["Key names"] != "password" || list.Rows[0].Cells["Something new"] != masked {
 		t.Errorf("the Secrets list: %s", text)
+	}
+	// A badge goes where its cell goes: kept beside a column that names, dropped
+	// beside one that may hold a value.
+	if strings.Contains(text, theBadge) || list.Rows[0].Badges["Key names"] != "keys" || len(list.Rows[0].Badges) != 1 {
+		t.Errorf("a Secrets list's badges: %s", text)
 	}
 }
 

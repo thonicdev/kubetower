@@ -36,10 +36,11 @@ var descriptors = []Descriptor{
 			// address is read beside the machine that holds it. Secondary: at
 			// 1280 the default columns leave no room for an address to be read
 			// whole, so it is offered in Columns (decided by the operator, #490).
-			// Its cells are searched either way.
+			// Its cells are searched either way. Appended: keyed after Age, so
+			// Node, QoS and Age keep the keys stored arrangements hold.
 			col("Name"), col("Namespace"), numCol("Ready"), filterCol("Status"),
 			numCol("Restarts"), numCol("CPU"), numCol("Memory"),
-			numCol("Containers"), sideCol("Controlled by"), secondary(addrCol("IP")), filterCol("Node"),
+			numCol("Containers"), sideCol("Controlled by"), appended(secondary(addrCol("IP"))), filterCol("Node"),
 			filterCol("QoS"), numCol("Age"),
 		},
 		refresh: liveRefresh,

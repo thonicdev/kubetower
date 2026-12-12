@@ -13,7 +13,8 @@ import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
  * columns are `internal/resources/kinds.go`'s Pods descriptor: thirteen,
  * `Controlled by` and IP secondary and so not drawn, IP copyable, and Status,
  * Node and QoS filterable. Keys are the
- * label and the position, as `columnKey` makes them.
+ * label and the position among the original columns, as `columnKeys` makes
+ * them: IP, added later, is keyed after Age.
  */
 
 const CLUSTER = OVERVIEW_CLUSTER;
@@ -51,13 +52,15 @@ const COLUMNS = [
   column('Memory', 6, { ...END, gauged: true }),
   column('Containers', 7, END),
   column('Controlled by', 8, { visible: false, secondary: true }),
-  column('IP', 9, { visible: false, secondary: true, copyable: true }),
+  // Keyed after Age (`internal/web` columnKeys), drawn before Node.
+  column('IP', 9, { key: 'ip-12', visible: false, secondary: true, copyable: true }),
   column('Node', 10, {
+    key: 'node-9',
     filterable: true,
     filterValues: ['ip-10-0-142-37.eu-west-3.compute.internal', 'kubeworker1', 'kubeworker2'],
   }),
-  column('QoS', 11, { filterable: true, filterValues: ['BestEffort', 'Burstable', 'Guaranteed'] }),
-  column('Age', 12, END),
+  column('QoS', 11, { key: 'qos-10', filterable: true, filterValues: ['BestEffort', 'Burstable', 'Guaranteed'] }),
+  column('Age', 12, { ...END, key: 'age-11' }),
 ];
 
 const KEYS = COLUMNS.map((one) => one.key as string);
@@ -101,9 +104,9 @@ const ARRANGED: Readonly<Record<string, number>> = {
   'cpu-5': 110,
   'memory-6': 110,
   'containers-7': 64,
-  'node-10': 150,
-  'qos-11': 90,
-  'age-12': 64,
+  'node-9': 150,
+  'qos-10': 90,
+  'age-11': 64,
 };
 
 function podsPage(arranged: boolean, create = false) {
@@ -125,7 +128,7 @@ function podsPage(arranged: boolean, create = false) {
       // What the scene's address asks for, echoed as the server echoes it: by
       // column key. A chip is drawn only for a filter the server applied.
       filters: [
-        { column: 'node-10', value: 'kubeworker1' },
+        { column: 'node-9', value: 'kubeworker1' },
         { column: 'status-3', value: 'Running' },
       ],
       bulk: {
@@ -225,8 +228,8 @@ const IP_ROWS = (() => {
   const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.168.1.27', 'kubeworker1', 'BestEffort', '41d'], 1, 3);
   const pending = pod('ledger-migrate-5c8d9-hq7vn', 'payments', ['0/1', 'Pending', '0', '—', '—', '1', 'Job/ledger-migrate', '—', '—', 'Burstable', '12s'], 0, 0);
   return [
-    { ...host, cells: { ...host.cells, 'ip-9': { text: '192.168.1.27', copy: '192.168.1.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
-    { ...pending, cells: { ...pending.cells, 'ip-9': { text: '—', hint: 'Not scheduled yet' } } },
+    { ...host, cells: { ...host.cells, 'ip-12': { text: '192.168.1.27', copy: '192.168.1.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
+    { ...pending, cells: { ...pending.cells, 'ip-12': { text: '—', hint: 'Not scheduled yet' } } },
   ];
 })();
 
@@ -235,7 +238,7 @@ const IP_ROWS = (() => {
 export function podsIPAnswers(shown: boolean): Readonly<Record<string, unknown>> {
   const page = podsPage(false);
   const columns = (page.data.columns as Record<string, unknown>[]).map((one) =>
-    one.key === 'ip-9' && shown ? { ...one, visible: true } : one,
+    one.key === 'ip-12' && shown ? { ...one, visible: true } : one,
   );
   return {
     ...podsAnswers(false),
@@ -369,18 +372,18 @@ const TALL_CONTAINERS = [
 export function podsTallAnswers(): Readonly<Record<string, unknown>> {
   const base = podsPage(false);
   const columns = (base.data.columns as Record<string, unknown>[]).map((one) =>
-    one.key === 'node-10' ? { ...one, copyable: true } : one,
+    one.key === 'node-9' ? { ...one, copyable: true } : one,
   );
   const rows = Array.from({ length: 40 }, (_, at) => {
     const row = ROWS[at % ROWS.length] ?? ROWS[0];
     if (row === undefined) throw new Error('no rows to repeat');
     const name = at < ROWS.length ? row.name : `${row.name}-${String(at)}`;
-    const node = (row.cells['node-10'] as { text: string }).text;
+    const node = (row.cells['node-9'] as { text: string }).text;
     return {
       ...row,
       id: `${row.namespace}/${name}`,
       name,
-      cells: { ...row.cells, 'name-0': { text: name }, 'node-10': { text: node, copy: node } },
+      cells: { ...row.cells, 'name-0': { text: name }, 'node-9': { text: node, copy: node } },
     };
   });
   return {
