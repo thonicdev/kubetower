@@ -11,7 +11,11 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/scheme"
 
 	"github.com/thonicdev/kubetower/internal/access"
@@ -36,6 +40,10 @@ type Options struct {
 	// nowhere (access.Gate.ListableIn), the second a denial. Without them the
 	// kind stays read and narrowed: never denied on a guess, never whole.
 	ClusterNamespaces []string
+	// Detail also reads the kinds the page of one application shows and the
+	// list does not (DetailKinds): NetworkPolicies, HTTPRoutes, Certificates
+	// and database clusters.
+	Detail bool
 }
 
 // Discover reads a cluster's applications as the person behind ctx may see
@@ -133,6 +141,21 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 						func(l *appsv1.ControllerRevisionList) []appsv1.ControllerRevision { return l.Items })
 				})
 		},
+	}
+	if o.Detail {
+		steps = append(steps,
+			func() error {
+				return readKind(k, KindNetworkPolicy, fromNetworkPolicy,
+					func(ctx context.Context) ([]networkingv1.NetworkPolicy, access.Visible, error) {
+						return resources.Listed(ctx, r, resources.InNamespace("networking.k8s.io", "v1", "networkpolicies", namespace), opts,
+							c.NetworkingV1().NetworkPolicies(namespace).List,
+							func(l *networkingv1.NetworkPolicyList) []networkingv1.NetworkPolicy { return l.Items })
+					})
+			},
+			func() error { return readCustom(k, client, KindHTTPRoute, HTTPRouteResource, fromHTTPRoute) },
+			func() error { return readCustom(k, client, KindCertificate, CertificateResource, fromCertificate) },
+			func() error { return readCustom(k, client, KindDatabase, DatabaseResource, fromDatabase) },
+		)
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -294,6 +317,34 @@ func readKind[T any](k kindReader, kind string,
 		}
 	}
 	return nil
+}
+
+// readCustom reads one custom kind through the dynamic client, behind the
+// same review as every list. A cluster that does not serve the kind has none
+// of it: the list's 404 is an empty answer, the kind read.
+func readCustom(k kindReader, client *cluster.Client, kind string, resource schema.GroupVersionResource,
+	convert func(*unstructured.Unstructured) *object) error {
+	namespace := k.d.Namespace
+	return readKind(k, kind, convert, func(ctx context.Context) ([]unstructured.Unstructured, access.Visible, error) {
+		if client.Dynamic == nil {
+			return nil, access.Visible{}, errors.New("this cluster has no client for custom resources")
+		}
+		q := resources.InNamespace(resource.Group, resource.Version, resource.Resource, namespace)
+		items, visible, err := access.List(ctx, k.gate, client.Context, q.Attrs,
+			func(item *unstructured.Unstructured) string { return item.GetNamespace() },
+			func(ctx context.Context) ([]unstructured.Unstructured, error) {
+				var api dynamic.ResourceInterface = client.Dynamic.Resource(resource)
+				if namespace != "" {
+					api = client.Dynamic.Resource(resource).Namespace(namespace)
+				}
+				return resources.Paged(ctx, resources.Cached(), api.List,
+					func(l *unstructured.UnstructuredList) []unstructured.Unstructured { return l.Items })
+			})
+		if apierrors.IsNotFound(err) {
+			return nil, visible, nil
+		}
+		return items, visible, err
+	})
 }
 
 // failedRead is a read that did not happen, told apart: the person refused,

@@ -50,7 +50,7 @@ func IsWorkload(kind string) bool {
 }
 
 // entryKinds are the kinds an entry point is read from.
-var entryKinds = []string{KindIngress, KindService}
+var entryKinds = []string{KindIngress, KindHTTPRoute, KindService}
 
 // Part is what an application's health could not be read from: a whole kind
 // (Name empty), or one workload whose wanted count is unknown (the pods of a
@@ -105,6 +105,15 @@ type Status struct {
 	// Pods is the pods its workloads run, "<namespace>/<name>": what its CPU
 	// and memory are summed over.
 	Pods []string `json:"pods,omitempty"`
+	// Entries is every entry point, Entry first among them.
+	Entries []Entry `json:"entries,omitempty"`
+	// Rollouts, Certificates and Databases are what its page aggregates its
+	// health over beside its pods: each workload's rollout, its cert-manager
+	// Certificates and its CloudNativePG clusters (detail.go). The last two
+	// are read for the page alone.
+	Rollouts     []Check `json:"rollouts,omitempty"`
+	Certificates []Check `json:"certificates,omitempty"`
+	Databases    []Check `json:"databases,omitempty"`
 
 	// The tallies Health is decided from, kept so that two readings of one
 	// application (two namespaces) merge into one (Merge).
@@ -279,9 +288,10 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	var s Status
 	for _, o := range objects {
 		switch {
-		case o.kind == KindIngress || o.kind == KindService:
+		case o.kind == KindIngress || o.kind == KindService || o.kind == KindHTTPRoute:
 			for _, e := range o.run.entries {
 				s.Entry = better(s.Entry, e)
+				s.Entries = append(s.Entries, e)
 			}
 			continue
 		case !o.workload:
@@ -330,8 +340,32 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	}
 	sort.Strings(s.Pods)
 	sortParts(s.Unread)
+	sortEntries(s.Entries)
+	s.Rollouts, s.Certificates, s.Databases = checksOf(objects)
 	s.Health = s.health()
 	return s
+}
+
+// sortEntries orders entry points as better ranks them: Ingresses, then
+// HTTPRoutes, then Services, each by object name and text.
+func sortEntries(entries []Entry) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if entryRank(a) != entryRank(b) {
+			return entryRank(a) < entryRank(b)
+		}
+		return a.Name+" "+a.Text < b.Name+" "+b.Text
+	})
+}
+
+func entryRank(e Entry) int {
+	switch e.Kind {
+	case KindIngress:
+		return 0
+	case KindHTTPRoute:
+		return 1
+	}
+	return 2
 }
 
 // health decides from the tallies: stopped where every Deployment and
@@ -349,18 +383,13 @@ func (s Status) health() Health {
 	return Healthy
 }
 
-// better is the entry an application shows: an Ingress's before a
-// Service's, then the first by object name and text.
+// better is the entry an application shows: an Ingress's before an
+// HTTPRoute's before a Service's, then the first by object name and text.
 func better(have *Entry, e Entry) *Entry {
 	if have == nil {
 		return &e
 	}
-	rank := func(x Entry) int {
-		if x.Kind == KindIngress {
-			return 0
-		}
-		return 1
-	}
+	rank := entryRank
 	if rank(e) != rank(*have) {
 		if rank(e) < rank(*have) {
 			return &e
@@ -435,6 +464,14 @@ func merged(a, b Status) Status {
 	s.stopUnknown = s.stopUnknown || b.stopUnknown
 	s.Pods = append(append([]string(nil), a.Pods...), b.Pods...)
 	sort.Strings(s.Pods)
+	s.Entries = append(append([]Entry(nil), a.Entries...), b.Entries...)
+	sortEntries(s.Entries)
+	s.Rollouts = append(append([]Check(nil), a.Rollouts...), b.Rollouts...)
+	sortChecks(s.Rollouts)
+	s.Certificates = append(append([]Check(nil), a.Certificates...), b.Certificates...)
+	sortChecks(s.Certificates)
+	s.Databases = append(append([]Check(nil), a.Databases...), b.Databases...)
+	sortChecks(s.Databases)
 	s.Unread = withParts(nil, append(append([]Part(nil), a.Unread...), b.Unread...)...)
 	if b.Entry != nil {
 		s.Entry = better(a.Entry, *b.Entry)

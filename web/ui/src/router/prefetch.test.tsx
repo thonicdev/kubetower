@@ -248,6 +248,7 @@ describe('which chunk an address needs', () => {
     ['/settings/general', 'settings'],
     ['/c/prod', 'overview'],
     ['/c/prod/apps', 'appsList'],
+    ['/c/prod/apps/part-of/games/team%2Fshop', 'appPage'],
     ['/c/prod/helm', 'helmList'],
     ['/c/prod/helm/default/api', 'helmRelease'],
     ['/c/prod/port-forwards', 'forwards'],

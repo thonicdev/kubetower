@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 
 import { btnDanger, btnSecondary } from '../../components/buttons';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
-import type { AppPart, AppSummary } from './data';
+import { focusRing } from '../../focus';
+import { appPath, type AppPart, type AppSummary } from './data';
 
 /**
  * One application, as a card: its health, name and origin, its workloads with
@@ -17,7 +19,7 @@ import type { AppPart, AppSummary } from './data';
  *
  * Stop and Start are placed and inert until they are wired.
  */
-export function AppCard({ app }: { app: AppSummary }): ReactNode {
+export function AppCard({ app, cluster }: { app: AppSummary; cluster: string }): ReactNode {
   const unread = app.unread ?? [];
   const unknown = app.health === 'unknown';
   return (
@@ -30,9 +32,14 @@ export function AppCard({ app }: { app: AppSummary }): ReactNode {
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <HealthDot health={app.health} unread={unread} />
-        <span className="min-w-0 truncate font-semibold" title={app.name}>
+        <Link
+          to={appPath(cluster, app, app.namespaces)}
+          data-app-link=""
+          title={app.name}
+          className={`min-w-0 truncate rounded-xs font-semibold underline-offset-2 hover:underline ${focusRing}`}
+        >
           {app.name}
-        </span>
+        </Link>
         <Pill neutral="muted" title={ORIGIN_TITLE[app.origin]}>
           {app.origin}
         </Pill>
@@ -97,7 +104,7 @@ const DOT: Readonly<Record<string, string>> = {
   unknown: 'border-2 border-dashed border-muted',
 };
 
-function HealthDot({ health, unread }: { health: string; unread: readonly AppPart[] }): ReactNode {
+export function HealthDot({ health, unread }: { health: string; unread: readonly AppPart[] }): ReactNode {
   const title = health === 'unknown' || unread.length > 0 ? `${health} · ${partsTitle(unread)}` : health;
   return (
     <span
@@ -149,7 +156,7 @@ function deployedTitle(app: AppSummary): string | undefined {
   return app.deployedBy === undefined ? at : `${at} · ${app.deployedBy}`;
 }
 
-const ORIGIN_TITLE: Readonly<Record<string, string>> = {
+export const ORIGIN_TITLE: Readonly<Record<string, string>> = {
   'part-of': 'app.kubernetes.io/part-of',
   instance: 'app.kubernetes.io/instance',
   helm: 'meta.helm.sh/release-name',

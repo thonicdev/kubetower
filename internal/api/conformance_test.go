@@ -166,6 +166,7 @@ var order = []string{
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
 	"listHelmReleases", "getHelmRelease", "revealHelmValues", "revealHelmNotes",
 	"listApplications",
+	"getApplication",
 	"getOverview", "getMetricsPanel", "getChangesPanel", "revealEnvValue",
 	"getDataPanel", "getManifest",
 	"previewData", "applyData",
@@ -247,6 +248,7 @@ func exercises() map[string]exercise {
 		"revealHelmValues":         {status: 200, path: at("/api/c/prod/helm/default/ingress/values?revision=41")},
 		"revealHelmNotes":          {status: 200, path: at("/api/c/prod/helm/default/ingress/notes?revision=41")},
 		"listApplications":         {status: 200, path: at("/api/c/prod/apps")},
+		"getApplication":           {status: 200, path: at("/api/c/prod/apps/part-of/games/a%2Fb%20c?namespace=games-db")},
 
 		"getOverview":     {status: 200, path: at("/api/c/prod/overview")},
 		"getMetricsPanel": {status: 200, path: at("/api/c/prod/metrics" + object + "&range=6h")},

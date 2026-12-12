@@ -138,6 +138,7 @@ describe('the pages arrive as chunks of their own', () => {
       '/settings/:tab',
       '/c/:cluster/ (index)',
       '/c/:cluster/apps',
+      '/c/:cluster/apps/:origin/:namespace/:name',
       '/c/:cluster/helm',
       '/c/:cluster/helm/:namespace/:name',
       '/c/:cluster/port-forwards',

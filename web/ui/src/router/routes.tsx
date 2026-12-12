@@ -173,6 +173,9 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // **The applications**: workloads grouped by what deployed them,
             // a page of its own with Helm's hazard.
             { path: APPS, ...page('appsList') },
+            // One application: its origin, the namespace scoping its name, and
+            // its name as one percent-encoded segment.
+            { path: `${APPS}/:origin/:namespace/:name`, ...page('appPage') },
             { path: HELM, ...page('helmList') },
             { path: `${HELM}/:namespace/:name`, ...page('helmRelease') },
             // **The open port-forwards**: process state,

@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -122,6 +123,19 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 			got = fromReplicaSet(v)
 		case *appsv1.ControllerRevision:
 			got = fromControllerRevision(v)
+		case *networkingv1.NetworkPolicy:
+			got = fromNetworkPolicy(v)
+		case *unstructured.Unstructured:
+			switch v.GetKind() {
+			case KindHTTPRoute:
+				got = fromHTTPRoute(v)
+			case KindCertificate:
+				got = fromCertificate(v)
+			case KindDatabase:
+				got = fromDatabase(v)
+			default:
+				t.Fatalf("no fixture conversion for a %s", v.GetKind())
+			}
 		default:
 			t.Fatalf("no fixture conversion for %T", o)
 		}

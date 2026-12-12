@@ -57,6 +57,7 @@ func (s *Server) mountSPA(mux *http.ServeMux) {
 	// is on, the same shell with a 404 where it is off, so a reload draws the
 	// page's own "Not enabled" rather than a problem document.
 	mux.Handle("GET "+appsPagePattern, s.refuseAppsOff(shell, bundle.missingPage()))
+	mux.Handle("GET "+appsPagePattern+"/{rest...}", s.refuseAppsOff(shell, bundle.missingPage()))
 	mux.Handle("GET "+spaAssetPrefix, bundle.asset())
 }
 

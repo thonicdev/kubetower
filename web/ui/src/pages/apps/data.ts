@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 
-import { asList, queryKeys, request, type ListResult } from '../../api';
-import type { ListEnvelopeWire } from '../../api/envelope';
+import { asList, asValue, queryKeys, request, type ListResult, type ValueResult } from '../../api';
+import type { ListEnvelopeWire, ValueEnvelopeWire } from '../../api/envelope';
 import type { components } from '../../api/schema';
+import { clusterPath } from '../../clusters/clusterPath';
 
 /**
  * The applications on one cluster: `GET /api/c/{cluster}/apps`, the
@@ -14,6 +15,11 @@ type Schemas = components['schemas'];
 export type AppSummary = Schemas['AppSummary'];
 export type AppsSetting = Schemas['AppsSetting'];
 export type AppPart = Schemas['AppPart'];
+export type AppDetail = Schemas['AppDetail'];
+export type AppComponent = Schemas['AppComponent'];
+export type AppCheck = Schemas['AppCheck'];
+export type AppCheckItem = Schemas['AppCheckItem'];
+export type AppKey = Schemas['AppKey'];
 
 export type Applications = ListResult<AppSummary> & {
   /** The kinds not read: their objects are missing from every application. */
@@ -152,4 +158,106 @@ export function matching(apps: readonly AppSummary[], search: string): readonly 
       return text.includes(word);
     });
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/* The page of one application                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Where one application's page is: `/c/:cluster/apps/:origin/:namespace/:name`.
+ * The name is one segment, percent-encoded - a part-of value or an Argo CD
+ * application's name may hold a `/` or a space - and the router hands it
+ * back decoded. `namespaces` are where its objects are beyond the namespace
+ * that scopes its name, read with it.
+ */
+export function appPath(cluster: string, key: AppKey, namespaces: readonly string[] = []): string {
+  const base = `${clusterPath(cluster)}/apps/${encodeURIComponent(key.origin)}/${encodeURIComponent(
+    key.namespace,
+  )}/${encodeURIComponent(key.name)}`;
+  const query = new URLSearchParams();
+  for (const namespace of namespaces) if (namespace !== key.namespace) query.append('namespace', namespace);
+  const search = query.toString();
+  return search === '' ? base : `${base}?${search}`;
+}
+
+export async function getApplication(
+  cluster: string,
+  key: AppKey,
+  namespaces: readonly string[],
+  signal?: AbortSignal,
+): Promise<ValueResult<AppDetail>> {
+  const path = `/api${appPath(cluster, key, namespaces)}`;
+  const wire = await request<ValueEnvelopeWire<AppDetail>>(path, signal ? { signal } : {});
+  return asValue(wire);
+}
+
+export const appKey = (cluster: string, key: AppKey, namespaces: readonly string[]) =>
+  ['app', cluster, key.origin, key.namespace, key.name, [...namespaces].join(',')] as const;
+
+export function useApplication(
+  cluster: string | undefined,
+  key: AppKey | undefined,
+  namespaces: readonly string[],
+): UseQueryResult<ValueResult<AppDetail>> {
+  const asked = key ?? { origin: 'namespace', namespace: '', name: '' };
+  return useQuery({
+    queryKey: appKey(cluster ?? '', asked, namespaces),
+    queryFn: ({ signal }) => getApplication(cluster ?? '', asked, namespaces, signal),
+    enabled: cluster !== undefined && key !== undefined,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+/** An origin the server knows, or nothing: an address naming another
+ *  answers no application. */
+export function originOf(value: string | undefined): AppKey['origin'] | undefined {
+  const origins: readonly AppKey['origin'][] = ['part-of', 'instance', 'helm', 'argo', 'namespace'];
+  return origins.find((one) => one === value);
+}
+
+/**
+ * What one part of the health reads as.
+ *
+ * - The pods' part is the card's own reading (`health`): healthy, degraded,
+ *   stopped, or unknown where a part was not read.
+ * - Any other part: one item failing fails it; else a kind it is read from
+ *   not read makes it unreadable, never ok; else one item on its way makes
+ *   it progressing; else nothing at all is `none`, and the rest `ok`.
+ *
+ * A failure known beside a part not read stays a failure: an unknown never
+ * hides a known fault.
+ */
+export type PartState = 'ok' | 'progressing' | 'failing' | 'stopped' | 'unreadable' | 'none';
+
+export function partState(check: AppCheck): PartState {
+  switch (check.health) {
+    case 'healthy':
+      return 'ok';
+    case 'degraded':
+      return 'failing';
+    case 'stopped':
+      return 'stopped';
+    case 'unknown':
+      return 'unreadable';
+    case undefined:
+      break;
+  }
+  if (check.items.some((item) => item.state === 'failing')) return 'failing';
+  if ((check.unread ?? []).length > 0) return 'unreadable';
+  if (check.items.some((item) => item.state === 'progressing')) return 'progressing';
+  return check.items.length === 0 ? 'none' : 'ok';
+}
+
+/**
+ * The application's health, aggregated over its parts: degraded where one
+ * fails, stopped where its pods are, unknown where a part could not be read,
+ * healthy otherwise. A rollout under way is not a fault.
+ */
+export function pageHealth(checks: readonly AppCheck[]): AppSummary['health'] {
+  const states = checks.map(partState);
+  if (states.includes('failing')) return 'degraded';
+  if (states.includes('stopped')) return 'stopped';
+  if (states.includes('unreadable')) return 'unknown';
+  return 'healthy';
 }

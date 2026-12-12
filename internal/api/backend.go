@@ -541,6 +541,11 @@ type Reads interface {
 	// across the cluster is refused with `not_supported_here`: a namespace
 	// must be chosen.
 	Applications(ctx context.Context, cluster string, namespaces []string) (AppReading, *Failure)
+	// Application is the page of one application, read in the namespace that
+	// scopes its name and in q.Namespaces, as the person may read them. One
+	// not found is `absent`, unless a kind it would be read from was not
+	// read: then it is `unreadable`.
+	Application(ctx context.Context, q AppQuery) (AppDetail, *Failure)
 	// RevealHelmValues is the one door a release's supplied values reach a
 	// view through: reviewed for the person and recorded,
 	// like RevealEnv.

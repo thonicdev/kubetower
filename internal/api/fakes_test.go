@@ -1003,6 +1003,46 @@ func (fakeReads) Applications(context.Context, string, []string) (AppReading, *F
 	}, nil
 }
 
+// Every member of `AppDetail`, `AppComponent`, `AppCheck`, `AppCheckItem`
+// and `AppKey` carried at least once, as
+// `TestTheApplicationPagePayloadCarriesEveryMemberTheContractDeclares`
+// asserts: minecraft's page, its database cluster's certificate unread.
+func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
+	ready, desired := 1, 1
+	deployed := testMoment
+	deniedCerts := AppPart{Kind: "Certificate", State: "denied", Note: `certificates.cert-manager.io is forbidden`}
+	server := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mc-server", State: "ok", Text: "1/1"}
+	rollout := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mc-server", State: "progressing", Text: "0/1 updated"}
+	return AppDetail{
+		App: AppSummary{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
+			Health: "healthy", Workloads: 1, Ready: 1, Desired: 1,
+			Entry: &AppEntry{Text: "mc.home.lan:25565", Kind: "Service", Name: "mc"},
+			CPU:   "1.2", Memory: "3.1 GiB", DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/mc-server"},
+		Components: []AppComponent{
+			{Kind: "Deployment", Namespace: "games", Name: "mc-server", Resource: "deployments", Via: "claim",
+				Ready: &ready, Desired: &desired, Images: []string{"itzg/minecraft-server:2026.12"},
+				Chart: "minecraft-4.2.0", Check: &rollout},
+			{Kind: "Service", Namespace: "games", Name: "mc", Resource: "services", Via: "selector", State: "LoadBalancer"},
+			{Kind: "Ingress", Namespace: "games", Name: "map", Resource: "ingresses", Via: "selector",
+				Hosts: []string{"map.home.lan"}},
+			{Kind: "NetworkPolicy", Namespace: "games", Name: "default-deny", Resource: "networkpolicies", Via: "selector",
+				State: "Ingress", SharedWith: []AppKey{{Origin: "namespace", Namespace: "games", Name: "games"}}},
+		},
+		Health: []AppCheck{
+			{Part: "pods", Health: "healthy", Items: []AppCheckItem{server}},
+			{Part: "rollouts", Items: []AppCheckItem{rollout}},
+			{Part: "certificates", Items: []AppCheckItem{}, Unread: []AppPart{deniedCerts}},
+			{Part: "databases", Items: []AppCheckItem{}},
+		},
+		Entries: []AppEntry{
+			{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
+			{Text: "mc.home.lan:25565", Kind: "Service", Name: "mc"},
+		},
+		Unread:     []AppPart{deniedCerts},
+		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
+	}, nil
+}
+
 // The release page, in its two shapes.
 //
 // `payloadNote` cannot appear beside `notes` and `values` on one answer: it is
