@@ -335,6 +335,9 @@ type stored struct {
 	// Pages is cluster -> core page -> the choice made there, for a page of
 	// the console that is off until it is turned on per cluster (pages.go).
 	// Not an extension: no KT_EXTRAS, no catalogue. A page absent is off.
+	// A build older than this member does not read it and drops it on its
+	// next write: a downgrade resets every page to off. A cluster that leaves
+	// the kubeconfig keeps its choice, as its Settings and Texts do.
 	Pages map[string]map[string]bool `json:"pages,omitempty"`
 
 	// On is the per-cluster format (2, and the ticks-only one before it):
