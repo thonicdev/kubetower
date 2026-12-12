@@ -469,7 +469,9 @@ function byLabel(label: string): HelmCell | undefined {
 /**
  * The declared columns, unarranged, for an answer that carries none: the
  * server's keys (`columnKey`: the label in lower case, spaces as dashes, and
- * its index), Name locked, Status and Chart offered to the funnel.
+ * its index), Name locked, Status and Chart offered to the funnel. The raw
+ * index is the server's own (`columnKeys`) while no Helm column is `Appended`;
+ * `TestTheHelmKeysAreTheLabelAndTheIndex` holds that.
  */
 const DEFAULT_COLUMNS: Column[] = CELLS.map((each, index) => ({
   key: `${each.label.toLowerCase().replace(/ /g, '-')}-${String(index)}`,

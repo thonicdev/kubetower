@@ -464,34 +464,43 @@ func rowID(row resources.Row) string {
 	return row.Namespace + "/" + row.Name
 }
 
-// columnKey is stable within a list and derived from the title, with the index
-// appended: a CRD's printer columns may share a title.
-// columnKeys is the key of every declared column, in declared order. A column's
-// key carries its index among the kind's original columns; an Appended one (added
-// after the kind shipped) takes the indexes after them, in declared order. So
-// inserting a column never renumbers the keys after it, which a browser's stored
-// arrangement is filed under (columnMemory.ts).
-func columnKeys(declared []resources.Column) []string {
-	keys := make([]string, len(declared))
+// columnKeys is the key of every column of a table, in its order. A declared
+// column's key carries its index among the kind's original columns; an Appended
+// one (added after the kind shipped) takes the indexes after them, in declared
+// order. So inserting a column never renumbers the keys after it, which a
+// browser's stored arrangement is filed under (columnMemory.ts).
+//
+// A custom or an extension's column (`added`) is keyed by its title, as
+// addedColumn does, and counts for nothing: a declared column's key is the same
+// with or without any added beside it, which is what columnTitle resolves
+// against.
+func columnKeys(table []resources.Column) []string {
+	keys := make([]string, len(table))
 	original := 0
-	for _, column := range declared {
-		if !column.Appended {
+	for _, column := range table {
+		if !column.Appended && !added(column.Title) {
 			original++
 		}
 	}
 	at, late := 0, original
-	for i, column := range declared {
-		if column.Appended {
+	for i, column := range table {
+		switch {
+		case added(column.Title):
+			keys[i] = column.Title
+		case column.Appended:
 			keys[i] = columnKey(column.Title, late)
 			late++
-			continue
+		default:
+			keys[i] = columnKey(column.Title, at)
+			at++
 		}
-		keys[i] = columnKey(column.Title, at)
-		at++
 	}
 	return keys
 }
 
+// columnKey is stable within a list and derived from the title, with the index
+// appended: a CRD's printer columns may share a title. columnKeys says which
+// index.
 func columnKey(title string, index int) string {
 	slug := strings.ToLower(strings.TrimSpace(title))
 	slug = strings.ReplaceAll(slug, " ", "-")
