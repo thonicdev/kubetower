@@ -173,9 +173,9 @@ func TestTheReleaseChecksTheSetupItShips(t *testing.T) {
 }
 
 // TestTheReleaseWriteScopesAreHeldAndDropped. release.yml's image and draft
-// jobs hold its only write scopes, and may run on a self-hosted runner like
-// every other job (TestEveryJobRunsOnThePool pins where). Because a self-hosted
-// runner is not discarded, what is pinned here is what keeps a credential from outliving
+// jobs hold its only write scopes, and run on a GitHub-hosted runner
+// (TestEveryJobRunsOnThePool pins where). Should one ever run on a runner that
+// is not discarded, what is pinned here is what keeps a credential from outliving
 // the job: the workflow grants nothing, each holds exactly its
 // one write permission, the registry login goes into a directory of the job's
 // own and never ~/.docker, gh keeps its directory under runner.temp, and an
@@ -631,14 +631,20 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 // repository that sets nothing runs on hosted runners and needs no runner of
 // its own.
 //
-// **A pull request from a fork runs on a GitHub-hosted runner whatever the
-// variable says.** A self-hosted runner is not discarded after a job: it keeps
-// what the job left on disk and shares its machine with the next job, so code
-// nobody with write access has read must never reach one. The fork test comes
-// first in the expression, so no variable can undo it. A fork's head
-// repository may be gone (deleted after the pull request was opened); its
-// full_name is then null, which differs from github.repository, so it is still
-// read as a fork.
+// **The fork test in the expression does not keep a fork's code off the pool.**
+// A pull request from a fork runs the fork's own copy of the workflow, so the
+// fork can write any runs-on it likes and this expression binds nothing for
+// that run. What keeps a fork's code off a self-hosted runner - which is not
+// discarded after a job, keeps what the job left on disk and shares its machine
+// with the next job - lies outside this repository's files, in two settings
+// this test cannot read: whether every run from an outside contributor waits
+// for a member's approval, and whether the runner group admits public
+// repositories. While the group refuses them, no job of this public
+// repository runs on it: a variable naming its labels leaves the jobs that
+// read it queued until they time out. While it admits them, the approval is
+// the only guard. The fork test stays because it costs nothing: a fork that
+// leaves the expression as it is runs on a hosted runner. It is not what
+// guards the pool.
 const (
 	runsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
@@ -653,13 +659,17 @@ const (
 // which is why they take RUNS_ON_RELEASE for every caller: their steps need gh
 // and hfsprogs, which not every runner carries.
 // offPool are the jobs allowed off the pool, and the one runner each must
-// use. release.yml's sign job writes the release's private key to disk, and a
-// self-hosted VM keeps its disk (#46): it may not read RUNS_ON_RELEASE, so a
-// variable can never send the key to the pool. ci.yml's windows-update job
+// use; none of them may read RUNS_ON_RELEASE, so a variable can never send them
+// to the pool. release.yml's sign job writes the release's private key to disk,
+// and a self-hosted VM keeps its disk (#46). release.yml's image and draft hold
+// the release's two write scopes (packages and contents), and run after the
+// release's approval (#492). ci.yml's windows-update job
 // runs installers on Windows, which no runner of the pool is (#477); it holds
 // no secret, and runs on the full tier only (TestTheHeavyJobsAreFullTierOnly).
 var offPool = map[[2]string]string{
 	{"release.yml", "sign"}:      "ubuntu-latest",
+	{"release.yml", "image"}:     "ubuntu-latest",
+	{"release.yml", "draft"}:     "ubuntu-latest",
 	{"ci.yml", "windows-update"}: "windows-latest",
 }
 
@@ -800,8 +810,8 @@ func runsOnProblems(name string, raw []byte, local map[string]bool) ([]string, i
 				"workflows (release.yml, dmg.yml, appimage.yml, linux-packages.yml) may - write `runs-on: %s`",
 				where, want))
 		default:
-			problems = append(problems, fmt.Sprintf("%s runs on %v: every job here runs where %s says, and a "+
-				"fork's pull request on a GitHub-hosted runner - write `runs-on: %s`", where, got, variable, want))
+			problems = append(problems, fmt.Sprintf("%s runs on %v: every job here runs where %s says, and on a "+
+				"GitHub-hosted runner when it is unset - write `runs-on: %s`", where, got, variable, want))
 		}
 	}
 	return problems, len(ids)
@@ -867,14 +877,23 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"linux-packages with the release's expression", "linux-packages.yml", job(releaseRunsOn), false},
 		{"release's verify with the ordinary expression", "release.yml", job(runsOn), true},
 		{"dmg with the ordinary expression", "dmg.yml", job(runsOn), true},
-		{"release's image on ubuntu-latest", "release.yml", job("ubuntu-latest"), true},
-		{"release's draft on a self-hosted label list", "release.yml", job("[self-hosted, linux, release]"), true},
+		{"release's build on ubuntu-latest", "release.yml", job("ubuntu-latest"), true},
+		{"release's build on a self-hosted label list", "release.yml", job("[self-hosted, linux, release]"), true},
 		// The jobs off the pool: release.yml's sign, on ubuntu-latest only.
 		{"release's sign on ubuntu-latest", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", false},
 		{"release's sign on the release's expression", "release.yml", "jobs:\n  sign:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
 		{"release's sign on a self-hosted label list", "release.yml", "jobs:\n  sign:\n    runs-on: [self-hosted, linux]\n", true},
 		{"release's sign on another hosted image", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-24.04\n", true},
 		{"a job named sign in another file on ubuntu-latest", "ci.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", true},
+		// release.yml's image and draft, on ubuntu-latest only (#492): the
+		// release's runner variable may not send them to the pool.
+		{"release's image on ubuntu-latest", "release.yml", "jobs:\n  image:\n    runs-on: ubuntu-latest\n", false},
+		{"release's image on the release's expression", "release.yml", "jobs:\n  image:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
+		{"release's image on a self-hosted label list", "release.yml", "jobs:\n  image:\n    runs-on: [self-hosted, linux, release]\n", true},
+		{"release's draft on ubuntu-latest", "release.yml", "jobs:\n  draft:\n    runs-on: ubuntu-latest\n", false},
+		{"release's draft on the release's expression", "release.yml", "jobs:\n  draft:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
+		{"release's draft on a self-hosted label list", "release.yml", "jobs:\n  draft:\n    runs-on: [self-hosted, linux, release]\n", true},
+		{"a job named image in dmg.yml on ubuntu-latest", "dmg.yml", "jobs:\n  image:\n    runs-on: ubuntu-latest\n", true},
 		// And ci.yml's windows-update, on windows-latest only (#477).
 		{"ci's windows-update on windows-latest", "ci.yml", "jobs:\n  windows-update:\n    runs-on: windows-latest\n", false},
 		{"ci's windows-update on the pool's expression", "ci.yml", "jobs:\n  windows-update:\n    runs-on: \"" + runsOn + "\"\n", true},
@@ -2462,6 +2481,214 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 	if !strings.Contains(script, `if [ "$REF" != "refs/tags/$tag" ]; then`) {
 		t.Errorf("release.yml's verify job lets a run started by hand build from a branch; the release Environment would refuse its sign job at the end")
 	}
+}
+
+// TestTheImageWaitsForTheReleaseApproval (#492). release.yml's image job is
+// the one push a re-run cannot take back, so it needs sign, whose release
+// Environment asks a person to approve: the registry receives nothing before
+// the release is approved. The release takes one approval, so image is not an
+// Environment job itself - one would ask for a second. Nor does it carry a
+// job-level if: needs waits for sign only through the default success(), and
+// an always(), !cancelled() or failure() would let the image push after a
+// refused or failed sign. Any if is refused, however it is spelt. Nor does
+// sign or image carry a job-level continue-on-error, whatever its value: on
+// sign it would let a failed signature count as a success and the image push
+// unsigned; on image, a failed push would read green. The same holds for
+// every step of both jobs: a step-level continue-on-error, or an if: false on
+// the signing step, lets sign succeed with no signature and image push. So no
+// step of either job carries continue-on-error, and none carries an if unless
+// stepConditions allows that step that exact if. sign keeps its signing step,
+// id sign.
+// imageApprovalProblems is the rule, held to a refusal of each part below.
+func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
+	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
+		t.Error(problem)
+	}
+	for _, tc := range []struct {
+		name    string
+		image   map[string]any
+		refused bool
+	}{
+		{"needs sign", map[string]any{"needs": []any{"verify", "sign"}}, false},
+		{"needs sign alone, as a string", map[string]any{"needs": "sign"}, false},
+		{"no needs", map[string]any{}, true},
+		{"needs without sign", map[string]any{"needs": []any{"verify", "archives"}}, true},
+		{"environment release, a second approval", map[string]any{"environment": "release", "needs": []any{"sign"}}, true},
+		{"environment release as a mapping", map[string]any{"environment": map[string]any{"name": "release"}, "needs": []any{"sign"}}, true},
+		{"if always()", map[string]any{"needs": []any{"sign"}, "if": "always()"}, true},
+		{"if ${{ !cancelled() }}", map[string]any{"needs": []any{"sign"}, "if": "${{ !cancelled() }}"}, true},
+		{"if failure()", map[string]any{"needs": []any{"sign"}, "if": "failure()"}, true},
+		{"if success(), still refused", map[string]any{"needs": []any{"sign"}, "if": "success()"}, true},
+		{"if as an empty string", map[string]any{"needs": []any{"sign"}, "if": ""}, true},
+		{"image continue-on-error true", map[string]any{"needs": []any{"sign"}, "continue-on-error": true}, true},
+		{"image continue-on-error ${{ true }}", map[string]any{"needs": []any{"sign"}, "continue-on-error": "${{ true }}"}, true},
+		{"image continue-on-error as an expression", map[string]any{"needs": []any{"sign"}, "continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
+		{"image continue-on-error false, still refused", map[string]any{"needs": []any{"sign"}, "continue-on-error": false}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image, "sign": withSigningStep(nil)})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	image := map[string]any{"needs": []any{"sign"}}
+	for _, tc := range []struct {
+		name    string
+		sign    map[string]any
+		refused bool
+	}{
+		{"sign without continue-on-error", map[string]any{"environment": "release"}, false},
+		{"sign continue-on-error true", map[string]any{"continue-on-error": true}, true},
+		{"sign continue-on-error ${{ true }}", map[string]any{"continue-on-error": "${{ true }}"}, true},
+		{"sign continue-on-error as an expression", map[string]any{"continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
+		{"sign continue-on-error false, still refused", map[string]any{"continue-on-error": false}, true},
+		{"sign with a job-level if", map[string]any{"if": "always()"}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{"image": image, "sign": withSigningStep(tc.sign)})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	// Steps. signing is sign's signing step; cleanup and build are steps
+	// stepConditions allows an if, each its own one.
+	signing := map[string]any{"id": "sign", "name": "Sign checksums.txt", "run": "sign"}
+	cleanup := map[string]any{"name": "Remove the key", "if": "always()", "run": "rm"}
+	build := map[string]any{"uses": "docker/build-push-action@0000", "if": "steps.probe.outputs.state == 'absent'"}
+	with := func(step map[string]any, key string, value any) map[string]any {
+		out := maps.Clone(step)
+		out[key] = value
+		return out
+	}
+	for _, tc := range []struct {
+		name        string
+		sign, image []any
+		refused     bool
+	}{
+		{"the allowed steps, each with its own if", []any{signing, cleanup}, []any{build}, false},
+		{"the signing step with continue-on-error: true", []any{with(signing, "continue-on-error", true), cleanup}, nil, true},
+		{"the signing step with continue-on-error: false, still refused", []any{with(signing, "continue-on-error", false)}, nil, true},
+		{"the signing step with if: false", []any{with(signing, "if", false), cleanup}, nil, true},
+		{"the signing step with if: ${{ always() }}", []any{with(signing, "if", "${{ always() }}")}, nil, true},
+		{"the signing step missing", []any{cleanup}, nil, true},
+		{"the signing step under another id", []any{with(signing, "id", "signed")}, nil, true},
+		{"an image step with if: ${{ always() }}", []any{signing}, []any{map[string]any{"name": "Push", "if": "${{ always() }}"}}, true},
+		{"an image step with continue-on-error: true", []any{signing}, []any{map[string]any{"name": "Push", "continue-on-error": true}}, true},
+		{"an allowed step with another if", []any{signing, with(cleanup, "if", "${{ always() }}")}, nil, true},
+		{"an allowed build step with if: false", []any{signing}, []any{with(build, "if", false)}, true},
+		{"an allowed sign step's if on an image step of the same name", []any{signing}, []any{map[string]any{"name": "Remove the key", "if": "always()"}}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{
+			"sign":  {"steps": tc.sign},
+			"image": {"needs": []any{"sign"}, "steps": tc.image},
+		})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	if got := imageApprovalProblems(map[string]map[string]any{}); len(got) == 0 {
+		t.Error("a release.yml without an image job is not refused")
+	}
+}
+
+// imageApprovalProblems is what is wrong with release.yml's image job against
+// TestTheImageWaitsForTheReleaseApproval.
+func imageApprovalProblems(jobs map[string]map[string]any) []string {
+	image, ok := jobs["image"]
+	if !ok {
+		return []string{"release.yml has no image job"}
+	}
+	var out []string
+	env := image["environment"]
+	if m, ok := env.(map[string]any); ok {
+		env = m["name"]
+	}
+	if env == "release" {
+		out = append(out, "release.yml's image job runs in the release environment: the release would ask for a "+
+			"second approval. sign's is the one; image waits for it through needs: sign")
+	}
+	if !slices.Contains(needs(image), "sign") {
+		out = append(out, fmt.Sprintf("release.yml's image job does not need sign (%v): it would push before the "+
+			"release is approved", needs(image)))
+	}
+	if cond, ok := image["if"]; ok {
+		out = append(out, fmt.Sprintf("release.yml's image job has a job-level if (%q): it waits for sign's "+
+			"approval only through the default success(), and an if may run it after a refused sign - remove it",
+			fmt.Sprint(cond)))
+	}
+	if cond, ok := jobs["sign"]["if"]; ok {
+		out = append(out, fmt.Sprintf("release.yml's sign job has a job-level if (%q): it would let the job skip "+
+			"or run after a failure - remove it", fmt.Sprint(cond)))
+	}
+	for _, name := range []string{"sign", "image"} {
+		if v, ok := jobs[name]["continue-on-error"]; ok {
+			out = append(out, fmt.Sprintf("release.yml's %s job has a job-level continue-on-error (%v): a failed "+
+				"sign would let the image push unsigned, a failed image would read green - remove it", name, v))
+		}
+		for i, step := range steps(jobs[name]) {
+			label := stepLabel(step)
+			where := fmt.Sprintf("release.yml's %s job's step %d (%s)", name, i+1, label)
+			if v, ok := step["continue-on-error"]; ok {
+				out = append(out, fmt.Sprintf("%s has continue-on-error (%v): a failure there would read as a "+
+					"success - remove it", where, v))
+			}
+			cond, has := step["if"]
+			allowed, listed := stepConditions[[2]string{name, label}]
+			switch {
+			case has && !listed:
+				out = append(out, fmt.Sprintf("%s has an if (%v): no step of sign or image may skip itself or run "+
+					"after a failure unless stepConditions allows it - remove it", where, cond))
+			case has && listed && fmt.Sprint(cond) != allowed:
+				out = append(out, fmt.Sprintf("%s has the if %v, not the one stepConditions allows it (%s)",
+					where, cond, allowed))
+			}
+		}
+	}
+	signed := false
+	for _, step := range steps(jobs["sign"]) {
+		if step["id"] == "sign" {
+			signed = true
+		}
+	}
+	if !signed {
+		out = append(out, "release.yml's sign job has no step with id sign: nothing signs checksums.txt, and the "+
+			"draft's signature would be empty")
+	}
+	return out
+}
+
+// stepConditions are the steps of release.yml's sign and image jobs allowed a
+// step-level if, keyed by job and step label (stepLabel), each with the one if
+// it may carry.
+var stepConditions = map[[2]string]string{
+	// The clean-ups run whatever happened: they remove the key, the registry
+	// credential and the image from the runner.
+	{"sign", "Remove the key"}:                       "always()",
+	{"image", "Remove the credential and the image"}: "always()",
+	// The build and push are skipped when the version tag is already in the
+	// registry (a re-run after the push): the job then scans the registry copy.
+	{"image", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
+	{"image", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
+	{"image", "Push the image that was scanned, then pull it back and ask it"}: "steps.probe.outputs.state == 'absent'",
+}
+
+// stepLabel names a step: its name, or the action it uses without the ref.
+func stepLabel(step map[string]any) string {
+	if name, ok := step["name"].(string); ok && name != "" {
+		return name
+	}
+	uses, _ := step["uses"].(string)
+	action, _, _ := strings.Cut(uses, "@")
+	return action
+}
+
+// withSigningStep is job with sign's signing step added, for the cases that
+// test something else.
+func withSigningStep(job map[string]any) map[string]any {
+	out := maps.Clone(job)
+	if out == nil {
+		out = map[string]any{}
+	}
+	out["steps"] = []any{map[string]any{"id": "sign", "name": "Sign checksums.txt"}}
+	return out
 }
 
 // githubPathMatch reads a workflow's `paths` filter as GitHub does: each
