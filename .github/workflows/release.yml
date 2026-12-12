@@ -1202,6 +1202,8 @@ jobs:
     # The key is a secret of the `release` Environment, not of the repository
     # (#70): the Environment admits release tags only, so a workflow on a
     # pushed branch cannot read it. Held by TestOnlyTheSignJobHoldsTheKey.
+    # No continue-on-error, on this job or on image: a failed signature would
+    # let the image push unsigned. Held by TestTheImageWaitsForTheReleaseApproval.
     environment: release
     permissions:
       contents: read

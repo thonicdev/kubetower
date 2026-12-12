@@ -2490,7 +2490,10 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 // Environment job itself - one would ask for a second. Nor does it carry a
 // job-level if: needs waits for sign only through the default success(), and
 // an always(), !cancelled() or failure() would let the image push after a
-// refused or failed sign. Any if is refused, however it is spelt.
+// refused or failed sign. Any if is refused, however it is spelt. Nor does
+// sign or image carry a job-level continue-on-error, whatever its value: on
+// sign it would let a failed signature count as a success and the image push
+// unsigned; on image, a failed push would read green.
 // imageApprovalProblems is the rule, held to a refusal of each part below.
 func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
@@ -2512,8 +2515,29 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"if failure()", map[string]any{"needs": []any{"sign"}, "if": "failure()"}, true},
 		{"if success(), still refused", map[string]any{"needs": []any{"sign"}, "if": "success()"}, true},
 		{"if as an empty string", map[string]any{"needs": []any{"sign"}, "if": ""}, true},
+		{"image continue-on-error true", map[string]any{"needs": []any{"sign"}, "continue-on-error": true}, true},
+		{"image continue-on-error ${{ true }}", map[string]any{"needs": []any{"sign"}, "continue-on-error": "${{ true }}"}, true},
+		{"image continue-on-error as an expression", map[string]any{"needs": []any{"sign"}, "continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
+		{"image continue-on-error false, still refused", map[string]any{"needs": []any{"sign"}, "continue-on-error": false}, true},
 	} {
-		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image})
+		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image, "sign": {}})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	image := map[string]any{"needs": []any{"sign"}}
+	for _, tc := range []struct {
+		name    string
+		sign    map[string]any
+		refused bool
+	}{
+		{"sign without continue-on-error", map[string]any{"environment": "release"}, false},
+		{"sign continue-on-error true", map[string]any{"continue-on-error": true}, true},
+		{"sign continue-on-error ${{ true }}", map[string]any{"continue-on-error": "${{ true }}"}, true},
+		{"sign continue-on-error as an expression", map[string]any{"continue-on-error": "${{ github.event_name == 'workflow_dispatch' }}"}, true},
+		{"sign continue-on-error false, still refused", map[string]any{"continue-on-error": false}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{"image": image, "sign": tc.sign})
 		if refused := len(got) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
@@ -2547,6 +2571,12 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 		out = append(out, fmt.Sprintf("release.yml's image job has a job-level if (%q): it waits for sign's "+
 			"approval only through the default success(), and an if may run it after a refused sign - remove it",
 			fmt.Sprint(cond)))
+	}
+	for _, name := range []string{"sign", "image"} {
+		if v, ok := jobs[name]["continue-on-error"]; ok {
+			out = append(out, fmt.Sprintf("release.yml's %s job has a job-level continue-on-error (%v): a failed "+
+				"sign would let the image push unsigned, a failed image would read green - remove it", name, v))
+		}
 	}
 	return out
 }
