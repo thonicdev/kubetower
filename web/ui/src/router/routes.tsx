@@ -9,7 +9,7 @@ import { OneClusterLanding } from '../clusters/OneClusterLanding';
 import type { Extension } from '../extension';
 import { Shell } from '../shell/Shell';
 import { Pending } from '../state/StateNotice';
-import { EXTENSION, FORWARDS, HELM, loadPage, type PageKey } from './pages';
+import { APPS, EXTENSION, FORWARDS, HELM, loadPage, type PageKey } from './pages';
 import { RouteError } from './RouteError';
 
 /**
@@ -39,7 +39,7 @@ import { RouteError } from './RouteError';
  * import this file back without a cycle; the export below is unchanged for the
  * menu.
  */
-export const NON_KIND_SEGMENTS: readonly string[] = [HELM, FORWARDS, EXTENSION];
+export const NON_KIND_SEGMENTS: readonly string[] = [APPS, HELM, FORWARDS, EXTENSION];
 
 /**
  * The route tree.
@@ -170,6 +170,9 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // React Router v7 ranks by specificity - but a *kind* literally named
             // `helm` would be shadowed by this, which is the ordinary hazard the
             // comment above records and not a new one.
+            // **The applications**: workloads grouped by what deployed them,
+            // a page of its own with Helm's hazard.
+            { path: APPS, ...page('appsList') },
             { path: HELM, ...page('helmList') },
             { path: `${HELM}/:namespace/:name`, ...page('helmRelease') },
             // **The open port-forwards**: process state,

@@ -225,6 +225,34 @@ func (a *API) listHelmReleases(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, helmList(reading, f))
 }
 
+func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	namespaces := r.URL.Query()["namespace"]
+	if len(namespaces) > maxListNamespaces {
+		badRequest(w, "too many namespaces")
+		return
+	}
+	for _, namespace := range namespaces {
+		if namespace != "" && !namespacePattern.MatchString(namespace) {
+			badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
+			return
+		}
+	}
+	if a.deps.Reads == nil {
+		writeOK(w, AppList{List: ListFailed[AppSummary](StateAbsent, absentReads("an application reader").Reason)})
+		return
+	}
+	reading, f := a.deps.Reads.Applications(r.Context(), name, namespaces)
+	writeOK(w, appList(reading, f))
+}
+
+// maxListNamespaces bounds the repeatable `namespace` parameter, as
+// api/openapi.yaml's Namespace parameter does.
+const maxListNamespaces = 256
+
 func (a *API) getHelmRelease(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {

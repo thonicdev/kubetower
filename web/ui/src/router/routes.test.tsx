@@ -137,6 +137,7 @@ describe('the pages arrive as chunks of their own', () => {
     expect(lazy).toEqual([
       '/settings/:tab',
       '/c/:cluster/ (index)',
+      '/c/:cluster/apps',
       '/c/:cluster/helm',
       '/c/:cluster/helm/:namespace/:name',
       '/c/:cluster/port-forwards',

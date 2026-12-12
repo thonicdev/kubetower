@@ -939,6 +939,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The applications on this cluster.
+         * @description What a person deployed as one thing - a Helm release, an Argo CD application, workloads labelled part of one system, or a namespace's workloads nothing else claims - read off the labels and annotations of the workloads and what serves them, with the person's own rights. A kind that could not be read leaves the health of every application `unknown` rather than healthy, and is named in `unread`. A list too large to read across every namespace answers `unreadable` with `not_supported_here`: a namespace must be chosen.
+         */
+        get: operations["listApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/helm/{namespace}/{name}": {
         parameters: {
             query?: never;
@@ -3990,6 +4010,73 @@ export interface components {
             /** @description Something is stored for the Helm list's columns, as `ListPage.columnsCustomised` says for a kind. */
             columnsCustomised?: boolean;
         };
+        AppSummary: {
+            name: string;
+            /**
+             * @description The label or annotation the application was read from, highest first.
+             * @enum {string}
+             */
+            origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
+            /** @description The namespace that scopes the name: the objects' own, or the release namespace for Helm. Two namespaces' `part-of=redis` are two applications. */
+            namespace: string;
+            /** @description Where its objects are, sorted. */
+            namespaces: string[];
+            /**
+             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded. Never `healthy` over a part that was not read.
+             * @enum {string}
+             */
+            health: "healthy" | "degraded" | "stopped" | "unknown";
+            workloads: number;
+            /** @description The pods its workloads have ready, over the workloads whose wanted count was read. */
+            ready: number;
+            /** @description The pods those workloads want. */
+            desired: number;
+            /** @description What its health could not be read from. */
+            unread?: components["schemas"]["AppPart"][];
+            entry?: components["schemas"]["AppEntry"];
+            /** @description No entry point was found and the Ingresses or Services were not all read, so it is not known to have none. */
+            entryUnread?: boolean;
+            /** @description What its pods use, summed, in the lists' wording. Absent where nothing measured them. */
+            cpu?: string;
+            /** @description The same for memory. */
+            memory?: string;
+            /**
+             * Format: date-time
+             * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
+             */
+            deployedAt?: string;
+            /** @description `deployedAt` in the server's wording, "3d". Absent with it. */
+            deployedAge?: string;
+            /** @description The workload `deployedAt` was read from, `<Kind>/<name>`. */
+            deployedBy?: string;
+        };
+        AppPart: {
+            kind: string;
+            /** @description One workload whose wanted count is unknown; absent for a whole kind. */
+            name?: string;
+            /**
+             * @description What became of the kind's read. Absent for one workload.
+             * @enum {string}
+             */
+            state?: "denied" | "unreviewable" | "choose-namespace" | "failed";
+            /** @description The cluster's first line, where there is one. */
+            note?: string;
+        };
+        AppEntry: {
+            text: string;
+            /** @description The address a browser opens, for an Ingress host that is not a wildcard. */
+            href?: string;
+            /** @enum {string} */
+            kind: "Ingress" | "Service";
+            name: string;
+        };
+        AppListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
+            items?: components["schemas"]["AppSummary"][];
+            /** @description The kinds that were not read: their objects are missing from every application. Absent where every kind was read, and on a failure. */
+            unread?: components["schemas"]["AppPart"][];
+            /** @description The access review narrowed a list, in one sentence. Absent on the cluster's whole answer, and on a failure. Built from the question, never from the rows. */
+            accessNote?: string;
+        };
         HelmRevision: {
             revision: number;
             status?: string;
@@ -6752,6 +6839,45 @@ export interface operations {
                     "application/json": components["schemas"]["HelmListEnvelope"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listApplications: {
+        parameters: {
+            query?: {
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The applications. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppListEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
         };

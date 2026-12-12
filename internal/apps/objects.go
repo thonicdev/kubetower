@@ -91,7 +91,9 @@ func references(spec *corev1.PodSpec) (secrets, claims []string) {
 }
 
 func fromDeployment(d *appsv1.Deployment) *object {
-	return workload(KindDeployment, &d.ObjectMeta, &d.Spec.Template)
+	o := workload(KindDeployment, &d.ObjectMeta, &d.Spec.Template)
+	o.run = deploymentRun(d)
+	return o
 }
 
 func fromStatefulSet(s *appsv1.StatefulSet) *object {
@@ -99,21 +101,27 @@ func fromStatefulSet(s *appsv1.StatefulSet) *object {
 	for _, t := range s.Spec.VolumeClaimTemplates {
 		o.claimTpls = append(o.claimTpls, t.Name)
 	}
+	o.run = statefulSetRun(s)
 	return o
 }
 
 func fromDaemonSet(d *appsv1.DaemonSet) *object {
-	return workload(KindDaemonSet, &d.ObjectMeta, &d.Spec.Template)
+	o := workload(KindDaemonSet, &d.ObjectMeta, &d.Spec.Template)
+	o.run = daemonSetRun(d)
+	return o
 }
 
 func fromCronJob(c *batchv1.CronJob) *object {
-	return workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
+	o := workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
+	o.run = run{deployed: c.CreationTimestamp.Time}
+	return o
 }
 
 // fromPod is a pod: grouped itself when no controller owns it, otherwise
 // as its controller when that controller is none of the kinds read (owners).
 func fromPod(p *corev1.Pod) *object {
 	o := workload(KindPod, &p.ObjectMeta, &corev1.PodTemplateSpec{ObjectMeta: p.ObjectMeta, Spec: p.Spec})
+	o.run = podRun(p)
 	if c := metav1.GetControllerOf(p); c != nil {
 		o.ctrlKind, o.ctrlName = c.Kind, c.Name
 		o.podHash = p.Labels["pod-template-hash"]
@@ -124,6 +132,7 @@ func fromPod(p *corev1.Pod) *object {
 func fromService(s *corev1.Service) *object {
 	o := meta(KindService, &s.ObjectMeta)
 	o.selector = s.Spec.Selector
+	o.run.entries = serviceEntries(s)
 	return o
 }
 
@@ -152,6 +161,7 @@ func fromIngress(in *networkingv1.Ingress) *object {
 			o.secrets = append(o.secrets, t.SecretName)
 		}
 	}
+	o.run.entries = ingressEntries(in)
 	return o
 }
 

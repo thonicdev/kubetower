@@ -974,6 +974,31 @@ func (fakeReads) HelmReleases(context.Context, string, []string) (HelmReleaseRea
 		}}, nil
 }
 
+// Every member of `AppSummary`, `AppPart` and `AppEntry` carried at least
+// once, as `TestTheApplicationPayloadsCarryEveryMemberTheContractDeclares`
+// asserts against `api/openapi.yaml`: a healthy application reached through an
+// Ingress, and one whose Pods could not be read and whose Deployment's pods
+// stand for it.
+func (fakeReads) Applications(context.Context, string, []string) (AppReading, *Failure) {
+	deployed := testMoment
+	denied := AppPart{Kind: "Pod", State: "denied", Note: `pods is forbidden: cannot list resource "pods"`}
+	return AppReading{
+		Apps: []AppSummary{
+			{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
+				Health: "healthy", Workloads: 2, Ready: 2, Desired: 2,
+				Entry: &AppEntry{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
+				CPU:   "1.2", Memory: "3.1 GiB",
+				DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/server"},
+			{Name: "wiki", Origin: "instance", Namespace: "wiki", Namespaces: []string{"wiki"},
+				Health: "unknown", Workloads: 1, Ready: 0, Desired: 0,
+				Unread:      []AppPart{{Kind: "Deployment", Name: "wiki"}, denied},
+				EntryUnread: true},
+		},
+		Unread:     []AppPart{denied},
+		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
+	}, nil
+}
+
 // The release page, in its two shapes.
 //
 // `payloadNote` cannot appear beside `notes` and `values` on one answer: it is

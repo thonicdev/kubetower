@@ -1678,6 +1678,32 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/apps:
+    get:
+      operationId: listApplications
+      tags: [resources]
+      summary: The applications on this cluster.
+      description: >-
+        What a person deployed as one thing - a Helm release, an Argo CD application,
+        workloads labelled part of one system, or a namespace's workloads nothing
+        else claims - read off the labels and annotations of the workloads and what
+        serves them, with the person's own rights. A kind that could not be read
+        leaves the health of every application `unknown` rather than healthy, and is
+        named in `unread`. A list too large to read across every namespace answers
+        `unreadable` with `not_supported_here`: a namespace must be chosen.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/Namespace'
+      responses:
+        '200':
+          description: The applications.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppListEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/helm/{namespace}/{name}:
     get:
       operationId: getHelmRelease
@@ -7450,6 +7476,119 @@ components:
               description: >-
                 Something is stored for the Helm list's columns, as
                 `ListPage.columnsCustomised` says for a kind.
+
+    AppSummary:
+      type: object
+      required: [name, origin, namespace, namespaces, health, workloads, ready, desired]
+      properties:
+        name: { type: string }
+        origin:
+          type: string
+          enum: [part-of, instance, helm, argo, namespace]
+          description: The label or annotation the application was read from, highest first.
+        namespace:
+          type: string
+          description: >-
+            The namespace that scopes the name: the objects' own, or the release
+            namespace for Helm. Two namespaces' `part-of=redis` are two applications.
+        namespaces:
+          type: array
+          items: { type: string }
+          description: Where its objects are, sorted.
+        health:
+          type: string
+          enum: [healthy, degraded, stopped, unknown]
+          description: >-
+            `stopped` where every Deployment and StatefulSet wants no pod; `degraded`
+            where a workload has fewer ready pods than it wants; `unknown` where a part
+            it is read from could not be read (`unread`) and nothing read is degraded.
+            Never `healthy` over a part that was not read.
+        workloads: { type: integer, minimum: 0 }
+        ready:
+          type: integer
+          minimum: 0
+          description: The pods its workloads have ready, over the workloads whose wanted count was read.
+        desired:
+          type: integer
+          minimum: 0
+          description: The pods those workloads want.
+        unread:
+          type: array
+          items: { $ref: '#/components/schemas/AppPart' }
+          description: What its health could not be read from.
+        entry: { $ref: '#/components/schemas/AppEntry' }
+        entryUnread:
+          type: boolean
+          description: >-
+            No entry point was found and the Ingresses or Services were not all read,
+            so it is not known to have none.
+        cpu:
+          type: string
+          description: What its pods use, summed, in the lists' wording. Absent where nothing measured them.
+        memory:
+          type: string
+          description: The same for memory.
+        deployedAt:
+          type: string
+          format: date-time
+          description: >-
+            Its workloads' most recent rollout: a Deployment's progress, otherwise a
+            workload's creation.
+        deployedAge:
+          type: string
+          description: '`deployedAt` in the server''s wording, "3d". Absent with it.'
+        deployedBy:
+          type: string
+          description: The workload `deployedAt` was read from, `<Kind>/<name>`.
+
+    AppPart:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string }
+        name:
+          type: string
+          description: One workload whose wanted count is unknown; absent for a whole kind.
+        state:
+          type: string
+          enum: [denied, unreviewable, choose-namespace, failed]
+          description: What became of the kind's read. Absent for one workload.
+        note:
+          type: string
+          description: The cluster's first line, where there is one.
+
+    AppEntry:
+      type: object
+      required: [text, kind, name]
+      properties:
+        text: { type: string }
+        href:
+          type: string
+          description: The address a browser opens, for an Ingress host that is not a wildcard.
+        kind: { type: string, enum: [Ingress, Service] }
+        name: { type: string }
+
+    AppListEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ListArms'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AppSummary' }
+            unread:
+              type: array
+              items: { $ref: '#/components/schemas/AppPart' }
+              description: >-
+                The kinds that were not read: their objects are missing from every
+                application. Absent where every kind was read, and on a failure.
+            accessNote:
+              type: string
+              description: >-
+                The access review narrowed a list, in one sentence. Absent on the
+                cluster's whole answer, and on a failure. Built from the question,
+                never from the rows.
 
     HelmRevision:
       type: object
