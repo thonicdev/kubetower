@@ -23,7 +23,7 @@ func AnyObject(ctx context.Context, clients kubernetes.Interface, q Question, na
 	raw, err := apiraw.Do(ctx, clients.CoreV1().RESTClient().Get().
 		AbsPath(objectsPath(q, namespace)...).
 		Param("limit", "1").
-		SetHeader("Accept", metadataOnly))
+		SetHeader("Accept", MetadataOnly))
 	if err != nil {
 		return false, err
 	}

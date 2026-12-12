@@ -11,6 +11,7 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
@@ -243,10 +244,10 @@ func fetchSecrets(ctx context.Context, r Reader, ns string) ([]corev1.Secret, ac
 		})
 }
 
-// metadataOnly is the Accept header that has the API server answer a list as
+// MetadataOnly is the Accept header that has the API server answer a list as
 // PartialObjectMetadataList, metadata without bodies, as client-go's metadata
 // client asks.
-const metadataOnly = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
+const MetadataOnly = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
 
 // secretNamespaces is where the cluster's Secrets are, read without their
 // values: one metadata-only list across every namespace, paged and bounded as
@@ -256,20 +257,15 @@ const metadataOnly = "application/json;as=PartialObjectMetadataList;g=meta.k8s.i
 // ignored the Accept header and sent the Secrets themselves.
 func secretNamespaces(ctx context.Context, clients kubernetes.Interface, base metav1.ListOptions) ([]string, error) {
 	list := func(ctx context.Context, opts metav1.ListOptions) (*metav1.PartialObjectMetadataList, error) {
-		raw, err := apiraw.Do(ctx, clients.CoreV1().RESTClient().Get().Resource("secrets").
-			VersionedParams(&opts, scheme.ParameterCodec).SetHeader("Accept", metadataOnly))
-		if err != nil {
-			return nil, err
+		page, err := DecodeSecretMetadata(apiraw.Do(ctx, clients.CoreV1().RESTClient().Get().Resource("secrets").
+			VersionedParams(&opts, scheme.ParameterCodec).SetHeader("Accept", MetadataOnly)))
+		var notMetadata *NotMetadata
+		if errors.As(err, &notMetadata) {
+			// Across every namespace: a namespace's Secrets are read without
+			// this probe.
+			return nil, fmt.Errorf("%w; choose a namespace", err)
 		}
-		var page metav1.PartialObjectMetadataList
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return nil, fmt.Errorf("the metadata-only list of Secrets did not parse: %w", err)
-		}
-		if page.Kind != "PartialObjectMetadataList" {
-			return nil, fmt.Errorf("the API server answered a metadata-only list of Secrets with %q, "+
-				"not their metadata; choose a namespace", page.Kind)
-		}
-		return &page, nil
+		return page, err
 	}
 	items, err := Paged(ctx, base, list,
 		func(l *metav1.PartialObjectMetadataList) []metav1.PartialObjectMetadata { return l.Items })
@@ -281,6 +277,34 @@ func secretNamespaces(ctx context.Context, clients kubernetes.Interface, base me
 		namespaces = append(namespaces, items[i].Namespace)
 	}
 	return namespaces, nil
+}
+
+// DecodeSecretMetadata is one page of a metadata-only list of Secrets, as
+// apiraw.Do answered a request sent with MetadataOnly. It reads nothing: the
+// request stays inside the caller's read door, where the access walk sees it.
+//
+// An answer that is not metadata is refused, not decoded: the API server
+// ignored the Accept header and sent the Secrets themselves.
+func DecodeSecretMetadata(raw []byte, err error) (*metav1.PartialObjectMetadataList, error) {
+	if err != nil {
+		return nil, err
+	}
+	var page metav1.PartialObjectMetadataList
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, fmt.Errorf("the metadata-only list of Secrets did not parse: %w", err)
+	}
+	if page.Kind != "PartialObjectMetadataList" {
+		return nil, &NotMetadata{Kind: page.Kind}
+	}
+	return &page, nil
+}
+
+// NotMetadata is a metadata-only list of Secrets answered with something
+// else: the API server ignored the Accept header.
+type NotMetadata struct{ Kind string }
+
+func (n *NotMetadata) Error() string {
+	return fmt.Sprintf("the API server answered a metadata-only list of Secrets with %q, not their metadata", n.Kind)
 }
 
 func fetchPVCs(ctx context.Context, r Reader, ns string) ([]corev1.PersistentVolumeClaim, access.Visible, error) {
