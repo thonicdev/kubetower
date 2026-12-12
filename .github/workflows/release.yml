@@ -815,7 +815,9 @@ jobs:
     # the one step a re-run cannot take back, so it waits for the release to be
     # approved (#492). Not in the release Environment itself: sign's approval
     # is the release's one approval, and a second Environment job would ask
-    # for another. Held by TestTheImageWaitsForTheReleaseApproval.
+    # for another. No job-level if: the wait for sign is the default success(),
+    # and an always() would push after a refused sign. Held by
+    # TestTheImageWaitsForTheReleaseApproval.
     needs: [verify, archives, setup, dmg, packages, appimage, sign]
     # On a GitHub-hosted runner, never the pool: it holds `packages: write`,
     # and a hosted VM is discarded after the job. The registry credential is

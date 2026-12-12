@@ -361,14 +361,14 @@ is not.
 *Specific to this repository.* Every Linux job but the release's `sign`, `image`
 and `draft` runs where the `RUNS_ON` variable says (`RUNS_ON_RELEASE` for the
 release's own jobs and the three workflows it calls, whose steps need `gh` and
-`hfsprogs`): a self-hosted pool when it names one, a GitHub-hosted runner when it
-is unset. A fork's run stays off self-hosted runners only while every outside
-contributor's run needs a member's approval and no group of self-hosted runners
-admits public repositories (the comment above `runsOn` in
-`cmd/ktbuild/workflows_test.go`); this repository being public, the second
-leaves its jobs on GitHub-hosted runners. Neither setting is readable from the
-tree.
-CI runs the strict
+`hfsprogs`): a GitHub-hosted runner when it is unset, the self-hosted runners it
+names otherwise. Two settings outside the tree, neither readable from it, decide
+whether those runners take this public repository's jobs and a fork's code: the
+approval every outside contributor's run waits for, and whether the runner group
+admits public repositories. While the group refuses them, the jobs that read the
+variable stay queued until they time out; while it admits them, the approval is
+the only guard of a fork's run (the comment above `runsOn` in
+`cmd/ktbuild/workflows_test.go`). CI runs the strict
 minimum on each change and the heavy jobs at release, and **a green run proves
 what its tier ran and nothing more**. `detect` writes the tier and every gate
 that did not run into the run summary; read it before reading the tick.

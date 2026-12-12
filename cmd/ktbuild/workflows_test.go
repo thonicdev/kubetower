@@ -636,13 +636,15 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 // fork can write any runs-on it likes and this expression binds nothing for
 // that run. What keeps a fork's code off a self-hosted runner - which is not
 // discarded after a job, keeps what the job left on disk and shares its machine
-// with the next job - lies outside this repository's files, in settings this
-// test cannot read, and two must hold: every run from an outside contributor
-// waits for a member's approval, and no group of self-hosted runners admits
-// public repositories - which, this repository being public, leaves its jobs
-// on hosted runners whatever the variables say. The fork test stays because
-// it costs nothing: a fork that leaves the expression as it is runs on a
-// hosted runner. It is not what guards the pool.
+// with the next job - lies outside this repository's files, in two settings
+// this test cannot read: whether every run from an outside contributor waits
+// for a member's approval, and whether the runner group admits public
+// repositories. While the group refuses them, no job of this public
+// repository runs on it: a variable naming its labels leaves the jobs that
+// read it queued until they time out. While it admits them, the approval is
+// the only guard. The fork test stays because it costs nothing: a fork that
+// leaves the expression as it is runs on a hosted runner. It is not what
+// guards the pool.
 const (
 	runsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
@@ -2485,8 +2487,11 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 // the one push a re-run cannot take back, so it needs sign, whose release
 // Environment asks a person to approve: the registry receives nothing before
 // the release is approved. The release takes one approval, so image is not an
-// Environment job itself - one would ask for a second.
-// imageApprovalProblems is the rule, held to a refusal of each half below.
+// Environment job itself - one would ask for a second. Nor does it carry a
+// job-level if: needs waits for sign only through the default success(), and
+// an always(), !cancelled() or failure() would let the image push after a
+// refused or failed sign. Any if is refused, however it is spelt.
+// imageApprovalProblems is the rule, held to a refusal of each part below.
 func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
 		t.Error(problem)
@@ -2502,6 +2507,11 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"needs without sign", map[string]any{"needs": []any{"verify", "archives"}}, true},
 		{"environment release, a second approval", map[string]any{"environment": "release", "needs": []any{"sign"}}, true},
 		{"environment release as a mapping", map[string]any{"environment": map[string]any{"name": "release"}, "needs": []any{"sign"}}, true},
+		{"if always()", map[string]any{"needs": []any{"sign"}, "if": "always()"}, true},
+		{"if ${{ !cancelled() }}", map[string]any{"needs": []any{"sign"}, "if": "${{ !cancelled() }}"}, true},
+		{"if failure()", map[string]any{"needs": []any{"sign"}, "if": "failure()"}, true},
+		{"if success(), still refused", map[string]any{"needs": []any{"sign"}, "if": "success()"}, true},
+		{"if as an empty string", map[string]any{"needs": []any{"sign"}, "if": ""}, true},
 	} {
 		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image})
 		if refused := len(got) > 0; refused != tc.refused {
@@ -2532,6 +2542,11 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 	if !slices.Contains(needs(image), "sign") {
 		out = append(out, fmt.Sprintf("release.yml's image job does not need sign (%v): it would push before the "+
 			"release is approved", needs(image)))
+	}
+	if cond, ok := image["if"]; ok {
+		out = append(out, fmt.Sprintf("release.yml's image job has a job-level if (%q): it waits for sign's "+
+			"approval only through the default success(), and an if may run it after a refused sign - remove it",
+			fmt.Sprint(cond)))
 	}
 	return out
 }
