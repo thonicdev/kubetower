@@ -18,7 +18,7 @@ func TestTheApplicationPayloadsCarryEveryMemberTheContractDeclares(t *testing.T)
 	New(Deps{
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
+		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Apps: appsOnProd(),
 	}).Mount(mux)
 
 	listed := httptest.NewRecorder()
@@ -78,7 +78,7 @@ func TestApplicationsRefuseANamespaceThatIsNotOne(t *testing.T) {
 	New(Deps{
 		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{},
+		Acts: fakeActs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Apps: appsOnProd(),
 	}).Mount(mux)
 	got := httptest.NewRecorder()
 	mux.ServeHTTP(got, httptest.NewRequest(http.MethodGet, "/api/c/prod/apps?namespace=Not_A_Label", nil))

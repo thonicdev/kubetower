@@ -109,3 +109,9 @@ export function monitoringAnswers(which: string): Record<string, unknown> {
     '/api/c/prod-eu/metrics/source': CASES[which],
   };
 }
+
+/** Settings › General on prod-eu with the Applications switch off or on
+ *  (#520), Prometheus found for the Monitoring tile beside it. */
+export function applicationsSwitchAnswers(enabled: boolean): Record<string, unknown> {
+  return { ...monitoringAnswers('prometheus'), '/api/c/prod-eu/settings/apps': { enabled, writable: true } };
+}

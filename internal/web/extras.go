@@ -267,7 +267,19 @@ func (s *Server) noSwitchReason() string {
 // A key this build does not carry skips the review, so the store answers it
 // as the 404 it is rather than as a refusal about nothing.
 func (s *Server) useOrRefuse(ctx context.Context, cluster, key, change string, write func() error) error {
-	if !s.inCluster || !extras.Known(extras.Canonical(key)) {
+	if !extras.Known(extras.Canonical(key)) {
+		return write()
+	}
+	return s.administerUse(ctx, cluster, key, change, write)
+}
+
+// administerUse is useOrRefuse past its check that key is an extension:
+// under the server profile, the write is reviewed as `use` on key for the
+// person ctx carries and recorded in the audit log; elsewhere it is made.
+// The Applications switch (appsswitch.go) goes through it too, under its own
+// key, so it is decided and recorded as an extension's per-cluster write is.
+func (s *Server) administerUse(ctx context.Context, cluster, key, change string, write func() error) error {
+	if !s.inCluster {
 		return write()
 	}
 	// Administered as the question that allows it, so a grant on the name the

@@ -949,6 +949,7 @@ export interface paths {
         /**
          * The applications on this cluster.
          * @description What a person deployed as one thing - a Helm release, an Argo CD application, workloads labelled part of one system, or a namespace's workloads nothing else claims - read off the labels and annotations of the workloads and what serves them, with the person's own rights. A kind that could not be read leaves the health of every application `unknown` rather than healthy, and is named in `unread`. A list too large to read across every namespace answers `unreadable` with `not_supported_here`: a namespace must be chosen.
+         *     **Off until it is turned on, per cluster** (`getAppsSetting`): where it is off this answers 404 `not_enabled`, never an empty list, and nothing is read on the cluster's behalf.
          */
         get: operations["listApplications"];
         put?: never;
@@ -1126,6 +1127,30 @@ export interface paths {
          *     **The desktop only, and only where the settings writes are**: under the server profile the deployment's `KT_PROMETHEUS_SERVICE` is the source, and `MetricsSource.editable` is false.
          */
         put: operations["saveMetricsSource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/settings/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Applications page's switch on one cluster.
+         * @description Off on a cluster where nobody turned it on. Where it is off the menu has no Applications entry, and the page's address and `listApplications` answer 404 `not_enabled`. Not enveloped: the console's own state.
+         */
+        get: operations["getAppsSetting"];
+        /**
+         * Turn the Applications page on or off on one cluster.
+         * @description Registered where an extension's switch is (`setExtensionEnabled`): not with several replicas, nor under the server profile without a state volume. Under the server profile it is reviewed as the verb `use` on `extras.kubetower.dev/applications` for the person signed in, and recorded in the audit log, as an extension's per-cluster setting is: 403 `rbac_denied` refused, 503 `access_unreviewable` when the review or the record could not be made. Takes effect at once; the menu follows on its next read.
+         */
+        put: operations["setAppsSetting"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2276,7 +2301,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only" | "not_enabled";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -2908,6 +2933,15 @@ export interface components {
         MCPSettings: {
             /** @description The loopback desktop, where `kubetower mcp` is handed its session. False under the `shared` profile: no switch is drawn. */
             available: boolean;
+            enabled: boolean;
+        };
+        AppsSetting: {
+            /** @description Whether Applications is on for this cluster. Off until it is turned on. */
+            enabled: boolean;
+            /** @description Whether this console keeps the choice: false with several replicas or no state volume, where `setAppsSetting` is not registered. */
+            writable: boolean;
+        };
+        AppsSettingWrite: {
             enabled: boolean;
         };
         MCPSettingsWrite: {
@@ -7109,6 +7143,68 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAppsSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppsSetting"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setAppsSetting: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppsSettingWrite"];
+            };
+        };
+        responses: {
+            /** @description Set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppsSetting"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["NotSaved"];
+            503: components["responses"]["CouldNotAct"];
         };
     };
     getChangesPanel: {

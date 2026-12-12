@@ -332,6 +332,11 @@ type stored struct {
 	// value is never written.
 	Texts map[string]map[string]map[string]string `json:"texts,omitempty"`
 
+	// Pages is cluster -> core page -> the choice made there, for a page of
+	// the console that is off until it is turned on per cluster (pages.go).
+	// Not an extension: no KT_EXTRAS, no catalogue. A page absent is off.
+	Pages map[string]map[string]bool `json:"pages,omitempty"`
+
 	// On is the per-cluster format (2, and the ticks-only one before it):
 	// cluster -> extra -> choice. Read once by migrate. **Never written.**
 	On map[string]map[string]bool `json:"on,omitempty"`
@@ -456,6 +461,9 @@ type Store struct {
 	// settings[cluster][key][setting] and texts — see stored.Settings.
 	settings map[string]map[string]map[string]bool
 	texts    map[string]map[string]map[string]string
+	// pages[cluster][page] - see stored.Pages. Every page the file names is
+	// held, one this build does not have included, and written back.
+	pages map[string]map[string]bool
 
 	// The kept maps are what the file says about extensions this build does
 	// not carry: never honored, written back unchanged, so a binary that no
@@ -503,6 +511,7 @@ func New(dir string, clusters []string, logf func(string, ...any), opts ...Optio
 		sharedTexts: map[string]map[string]string{},
 		settings:    map[string]map[string]map[string]bool{},
 		texts:       map[string]map[string]map[string]string{},
+		pages:       map[string]map[string]bool{},
 
 		keptOn:          map[string]bool{},
 		keptShared:      map[string]map[string]bool{},
@@ -664,6 +673,11 @@ func (s *Store) adopt(doc stored) {
 				}
 				s.set(cluster, key, name, value)
 			}
+		}
+	}
+	for cluster, pages := range doc.Pages {
+		for page, on := range pages {
+			s.pages[cluster] = putBool(s.pages[cluster], page, on)
 		}
 	}
 	for _, cluster := range sortedKeys(doc.Texts) {
@@ -1498,6 +1512,14 @@ func (s *Store) document() ([]byte, error) {
 					doc.Texts = putText(doc.Texts, cluster, key, name, value)
 				}
 			}
+		}
+	}
+	for cluster, pages := range s.pages {
+		for page, on := range pages {
+			if doc.Pages == nil {
+				doc.Pages = map[string]map[string]bool{}
+			}
+			doc.Pages[cluster] = putBool(doc.Pages[cluster], page, on)
 		}
 	}
 	// On, Enabled and Off are deliberately left zero: the per-cluster formats

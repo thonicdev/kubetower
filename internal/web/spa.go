@@ -51,7 +51,11 @@ func (s *Server) mountSPA(mux *http.ServeMux) {
 	// No method on the shell's pattern: ServeMux panics on `GET /` beside `/api/`
 	// ("matches fewer methods ... but has a more general path pattern"). So the
 	// shell takes every method and methodGuard answers 405 to the rest.
-	mux.Handle(spaPrefix, methodGuard(bundle.shell()))
+	shell := methodGuard(bundle.shell())
+	mux.Handle(spaPrefix, shell)
+	// The Applications page's own address, refused where it is off
+	// (appsswitch.go): the shell is served only where it is on.
+	mux.Handle("GET "+appsPagePattern, s.refuseAppsOff(shell))
 	mux.Handle("GET "+spaAssetPrefix, bundle.asset())
 }
 

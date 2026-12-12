@@ -87,6 +87,10 @@ const (
 	// it may make: any method but GET and HEAD, any upgrade, a reveal, an
 	// extension's route other than the one it reads.
 	ProblemMCPReadOnly ProblemCode = "mcp_read_only"
+	// ProblemNotEnabled is a page of the console that is off on this cluster
+	// until it is turned on in Settings (Applications, AppsSwitch): its route
+	// and its reads answer this 404, never an empty list.
+	ProblemNotEnabled ProblemCode = "not_enabled"
 )
 
 // problemMediaType lets a client tell a problem from an envelope without

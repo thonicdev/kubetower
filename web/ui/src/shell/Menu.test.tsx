@@ -132,6 +132,37 @@ describe('the menu is a cluster read and is drawn as one', () => {
     expect(groups.indexOf('apps')).toBeLessThan(groups.indexOf('workloads'));
   });
 
+  it('draws no Applications entry where the menu carries none', async () => {
+    stubFetch({
+      '/api/session': session,
+      '/api/clusters': clusters,
+      '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
+      '/api/c/prod/nav': {
+        body: {
+          state: 'ok',
+          data: {
+            groups: [
+              {
+                key: 'workloads',
+                label: 'Workloads',
+                deferred: false,
+                items: [{ text: 'Pods', href: '/c/prod/r/pods' }],
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    mountApp('/c/prod');
+
+    await waitFor(() => {
+      expect(menu().querySelector('a[href="/c/prod/r/pods"]')).not.toBeNull();
+    });
+    expect(menu().querySelector('a[href="/c/prod/apps"]')).toBeNull();
+    expect(menu().querySelector('[data-group="apps"]')).toBeNull();
+  });
+
   it('says why the menu is short rather than being quietly short', async () => {
     stubFetch({
       '/api/session': session,

@@ -22,7 +22,11 @@ dialog draws it first, as a New extra line.
   point, what it uses and its last rollout (a new ReplicaSet or revision, never
   a scale). Filters for running, stopped and degraded, and the list's search
   box. A health that could not be read is drawn dashed, never as healthy; a
-  cluster too large to read at once asks for a namespace (#501).
+  cluster too large to read at once asks for a namespace (#501). Off until it
+  is turned on, per cluster, in Settings > General: while it is off the menu
+  has no entry, its address and `GET /api/c/{cluster}/apps` answer 404
+  `not_enabled`, and nothing is read on the cluster's behalf. In a cluster,
+  turning it on takes `use` on `extras.kubetower.dev/applications` (#520).
 
 - **The menu's favorites can be put in order.** A favorite is dragged by its
   grip in the Favorites section, with the mouse or a finger, and a line shows

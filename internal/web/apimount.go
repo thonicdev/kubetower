@@ -78,6 +78,7 @@ func (s *Server) mountAPI(mux *http.ServeMux) {
 		MetricsSources: s.metricsSources,
 		MCP:            s.mcp,
 		Audit:          s.audit,
+		Apps:           apiApps{s},
 	}).Mount(mux)
 }
 
@@ -838,7 +839,9 @@ func (c apiClusters) Nav(ctx context.Context, name string) (api.NavMenu, *api.Fa
 	items = append(items, refsOf(top)...)
 	// Applications first, a top-level entry of its own: it groups the lists
 	// below into what was deployed.
-	menu.Groups = append(menu.Groups, appsNavGroup(name))
+	if c.s.appsEnabled(name) {
+		menu.Groups = append(menu.Groups, appsNavGroup(name))
+	}
 	menu.Groups = append(menu.Groups, api.NavGroup{Key: "cluster", Label: "Cluster", Items: items})
 	for _, group := range groups {
 		menu.Groups = append(menu.Groups, navGroupOf(group))

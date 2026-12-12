@@ -77,14 +77,29 @@ function withApplications(nav: unknown): unknown {
   };
 }
 
+/** The Applications switch on the cluster (#520). */
+const appsSwitch = (enabled: boolean) => ({ [`/api/c/${CLUSTER}/settings/apps`]: { enabled, writable: true } });
+
 function appsAnswers(list: unknown): Readonly<Record<string, unknown>> {
   return {
     ...OVERVIEW_ANSWERS,
     [`/api/c/${CLUSTER}/nav`]: withApplications(OVERVIEW_ANSWERS[`/api/c/${CLUSTER}/nav`]),
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
     [`/api/c/${CLUSTER}/apps`]: list,
+    ...appsSwitch(true),
   };
 }
+
+/** The overview with Applications off on the cluster: the menu as the server
+ *  sends it then, with no Applications entry (#520). */
+export const APPS_OFF_MENU_ANSWERS: Readonly<Record<string, unknown>> = { ...OVERVIEW_ANSWERS, ...appsSwitch(false) };
+
+/** The overview with Applications on: the entry at the head of the menu. */
+export const APPS_ON_MENU_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/nav`]: withApplications(OVERVIEW_ANSWERS[`/api/c/${CLUSTER}/nav`]),
+  ...appsSwitch(true),
+};
 
 export const APPS_ANSWERS = appsAnswers({ state: 'ok', items: APPS });
 
