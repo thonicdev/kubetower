@@ -303,6 +303,24 @@ type aggregate struct {
 	// transient is a namespace's probe that failed other than by a refusal:
 	// the build is then not held (settled).
 	transient bool
+	// rowsIn is, per namespaced source, the namespaces its all-namespaces
+	// read returned a row from: a narrowed read keeps only the namespaces the
+	// person may list, so those need no probe (findGaps).
+	rowsIn map[string]map[string]bool
+}
+
+// sawRow records that the read of resource returned a row from ns.
+func (a *aggregate) sawRow(resource, ns string) {
+	if ns == "" {
+		return
+	}
+	if a.rowsIn == nil {
+		a.rowsIn = map[string]map[string]bool{}
+	}
+	if a.rowsIn[resource] == nil {
+		a.rowsIn[resource] = map[string]bool{}
+	}
+	a.rowsIn[resource][ns] = true
 }
 
 // aggregateFor is the cached aggregate for the person on r.
@@ -328,7 +346,11 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 
 	// The Events are the point: a failure here is the request's.
 	page, err := h.List(r, cluster, extension.ListQuery{GVR: eventsGVR, Namespace: ns,
-		Each: func(u unstructured.Unstructured) error { b.ingest(readEvent(&u), ns != ""); return nil }})
+		Each: func(u unstructured.Unstructured) error {
+			a.sawRow(eventsGVR.Resource, u.GetNamespace())
+			b.ingest(readEvent(&u), ns != "")
+			return nil
+		}})
 	if err != nil {
 		return nil, err
 	}
@@ -356,6 +378,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	var rsList []*replicaSet
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: replicaSets, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
+			a.sawRow(replicaSets.Resource, u.GetNamespace())
 			if len(rsList) >= MaxReplicaSets {
 				a.truncated, a.rsCut = true, true
 				return nil
@@ -397,6 +420,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
+			a.sawRow(podsGVR.Resource, u.GetNamespace())
 			p := readPod(&u, since)
 			b.edits.seePod(&u, &p)
 			if len(a.pods) >= MaxPods {
@@ -417,6 +441,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	cutoff := since.Add(-correlationWindow)
 	page, err = h.List(r, cluster, extension.ListQuery{GVR: configMapsGVR, Namespace: ns,
 		Each: func(u unstructured.Unstructured) error {
+			a.sawRow(configMapsGVR.Resource, u.GetNamespace())
 			// Only the edit's time and manager are read; most ConfigMaps are
 			// older than the window and are dropped here.
 			if c := readConfigMap(&u); !c.at.Before(cutoff) {
@@ -430,7 +455,7 @@ func (e *Events) build(r *http.Request, h extension.Host, cluster, ns, window st
 	a.sources.ConfigMaps = sectionOf(page.Complete, page.Note, err)
 
 	// Where each read left namespaces out, for the lists' column (column.go).
-	if err := a.findGaps(r, h, cluster, ns, rsList); err != nil {
+	if err := a.findGaps(r, h, cluster, ns, rsList, e.probes); err != nil {
 		return nil, err
 	}
 

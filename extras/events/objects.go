@@ -256,6 +256,7 @@ func (a *aggregate) readEdits(r *http.Request, h extension.Host, cluster, ns str
 		var kept []*edit
 		page, err := h.List(r, cluster, extension.ListQuery{GVR: k.gvr, Namespace: ns,
 			Each: func(u unstructured.Unstructured) error {
+				a.sawRow(k.gvr.Resource, u.GetNamespace())
 				e := readEdit(k.kind, &u)
 				if !e.at.Before(cutoff) {
 					kept = append(kept, &e)

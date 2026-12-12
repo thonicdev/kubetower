@@ -366,7 +366,7 @@ func TestAReadCutByItsCapLeavesEveryNamespaceOut(t *testing.T) {
 	a := &aggregate{podsCut: true, rsCut: true,
 		sources: Sources{Events: whole, ReplicaSets: whole, Pods: whole, ConfigMaps: whole, Nodes: whole}}
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	if err := a.findGaps(r, newHost(t), "kind", "", nil); err != nil {
+	if err := a.findGaps(r, newHost(t), "kind", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !a.gaps["pods"].all || !a.gaps["replicasets"].all || a.gaps["events"].has("shop") {
@@ -493,8 +493,9 @@ func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsNotHeld(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := columnCluster(t)
-			// Narrowed, so each namespace is probed; the probe in shop fails.
-			h.allowedFor = map[string][]string{"replicasets": {"shop", "other"}}
+			// Narrowed away from shop, which holds ReplicaSets the read did
+			// not return, so shop is probed; the probe fails.
+			h.allowedFor = map[string][]string{"replicasets": {"other"}}
 			h.probeErr = map[string]error{"replicasets": c.err}
 			e := newExt()
 			col := decode[Column](t, serve(t, e, h, "/column?kind=deployments", "alice"))
