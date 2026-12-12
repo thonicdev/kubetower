@@ -262,6 +262,13 @@ describe("the lists' Events column", () => {
     expect(hintOf({ warnings: 0, lastChange: null, lastChangeAgeSeconds: null, changesPartial: true }, NOW)).toBe('0 Warnings, 1 h · changes, not all read');
   });
 
+  it('says since when its Warnings repeat when one began before the hour', () => {
+    expect(hintOf({ warnings: 43, firstSeenAgeSeconds: 5400, lastChange: null, lastChangeAgeSeconds: null }, NOW)).toBe('43 Warnings, since first seen 1 h ago');
+    expect(hintOf({ state: 'partial', warnings: 43, firstSeenAgeSeconds: 9000, lastChange: rollout, lastChangeAgeSeconds: 1200 }, NOW)).toBe(
+      '43+ Warnings, since first seen 2 h ago, read cut short · rollout web rev. 7, 20 min ago',
+    );
+  });
+
   it('says one Warning, and a change of this minute', () => {
     expect(hintOf({ warnings: 1, lastChange: { ...rollout, time: NOW }, lastChangeAgeSeconds: 0 }, NOW)).toBe('1 Warning, 1 h · rollout web rev. 7, just now');
   });

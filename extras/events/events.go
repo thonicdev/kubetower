@@ -276,7 +276,7 @@ func (e *Events) object(h extension.Host) http.Handler {
 			writeReadFailure(w, cluster, err)
 			return
 		}
-		v := a.view(&objectFilter{kind: kind, name: name})
+		v := a.view(a.filterFor(kind, name))
 		v.Object = &ObjectRef{Kind: kind, Namespace: ns, Name: name}
 		writeJSON(w, http.StatusOK, v)
 	})
@@ -306,6 +306,10 @@ type Line struct {
 	// Warnings is the Warning Events of the last hour on the object and its
 	// pods, counted as the page counts them.
 	Warnings int `json:"warnings"`
+	// FirstSeenAgeSeconds is, when a Warning counted first occurred before
+	// the hour (its repeats are counted whole), the age of that first
+	// occurrence at GeneratedAt; absent otherwise.
+	FirstSeenAgeSeconds *int64 `json:"firstSeenAgeSeconds,omitempty"`
 	// LastChange is the most recent change to the object's workload (a
 	// rollout, a rollback, a scaling, a referenced ConfigMap, an edit that
 	// concerns it, its node), or null when none was found.
@@ -410,7 +414,10 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 	since := now.Add(-lineWindow)
 	out := Line{Kind: "Pod", Namespace: ns, Name: name, GeneratedAt: now, Sources: map[string]Section{}, Complete: true}
 
-	var uid, rsName, revName string
+	var (
+		uid, rsName, revName string
+		first                time.Time
+	)
 	page, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: ns, FieldSelector: "metadata.name=" + name, Limit: 1})
 	if err != nil && ends(r, err) {
 		return out, err
@@ -440,6 +447,9 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 				return nil
 			}
 			out.Warnings += ev.count
+			if first.IsZero() || ev.first.Before(first) {
+				first = ev.first
+			}
 			return nil
 		}})
 	if err != nil {
@@ -450,6 +460,7 @@ func (e *Events) podLine(r *http.Request, h extension.Host, cluster, ns, name st
 	if !page.Complete {
 		out.Complete, out.Note = false, page.Note
 	}
+	out.FirstSeenAgeSeconds = firstSeenAge(first, since, now)
 
 	if rsName != "" {
 		page, err = h.List(r, cluster, extension.ListQuery{GVR: replicaSets, Namespace: ns, FieldSelector: "metadata.name=" + rsName, Limit: 1})

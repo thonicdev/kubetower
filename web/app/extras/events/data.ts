@@ -136,6 +136,8 @@ export interface Line {
   namespace: string;
   name: string;
   warnings: number;
+  /** A Warning counted first occurred before the hour: its first occurrence's age. */
+  firstSeenAgeSeconds?: number;
   lastChange: Change | null;
   lastChangeAgeSeconds: number | null;
   generatedAt: string;
@@ -151,6 +153,8 @@ export interface ColumnEntry {
    *  from an older server, which reads as `read`. */
   state?: 'read' | 'unreadable' | 'partial';
   warnings: number;
+  /** A Warning counted first occurred before the hour: its first occurrence's age. */
+  firstSeenAgeSeconds?: number;
   lastChange: Change | null;
   lastChangeAgeSeconds: number | null;
   /** A read the changes come from left the namespace out: a more recent one may be missing. */
@@ -194,10 +198,6 @@ export function objectPathOf(cluster: string, kind: string, namespace: string, n
   return `${base(cluster)}object/${where}?${new URLSearchParams({ window }).toString()}`;
 }
 
-export function linePath(cluster: string, kind: string, namespace: string, name: string): string {
-  return `${base(cluster)}line/${[kind, namespace, name].map(encodeURIComponent).join('/')}`;
-}
-
 const GATE_REFUSED = 'Event Intelligence is not turned on for this cluster.';
 
 interface Problem {
@@ -235,15 +235,6 @@ export function getPage(cluster: string, window: string, signal?: AbortSignal, n
 
 export function getObject(cluster: string, kind: string, namespace: string, name: string, window: string, signal?: AbortSignal): Promise<Answer> {
   return read<Answer>(objectPathOf(cluster, kind, namespace, name, window), signal, isAnswer, 'Event Intelligence answered this object without its causes and its changes');
-}
-
-export function getLine(cluster: string, kind: string, namespace: string, name: string, signal?: AbortSignal): Promise<Line> {
-  return read<Line>(
-    linePath(cluster, kind, namespace, name),
-    signal,
-    (b) => typeof b.warnings === 'number' && typeof b.sources === 'object',
-    'Event Intelligence answered without its warnings',
-  );
 }
 
 export function columnPath(cluster: string, kind: string): string {
@@ -292,6 +283,16 @@ export function objectQuery(cluster: string, kind: string, namespace: string, na
 }
 
 /** "now", "3 min", "2 h", "4 d": how long ago, from the answer's own clock. */
+/** "since first seen 2 h ago": a count whose repeats began before the window. */
+export function sinceFirstSeen(firstSeen: string, now: string): string {
+  return `since first seen ${ago(firstSeen, now)} ago`;
+}
+
+/** The instant `seconds` before `now`. */
+export function before(now: string, seconds: number): string {
+  return new Date(Date.parse(now) - seconds * 1000).toISOString();
+}
+
 export function ago(at: string, now: string): string {
   const ms = Date.parse(now) - Date.parse(at);
   if (!Number.isFinite(ms)) return '—';
