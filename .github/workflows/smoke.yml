@@ -67,6 +67,7 @@ on:
       - 'internal/actions/**'
       - 'internal/api/**'
       - 'internal/apiraw/**'
+      - 'internal/apps/**'
       - 'internal/archive/**'
       - 'internal/audit/**'
       - 'internal/auth/**'
