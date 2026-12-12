@@ -95,7 +95,12 @@ export function headOf(name: string): string {
 /**
  * A name cut where it says least: a pod's in the middle, its start giving way
  * with an ellipsis and its end staying; a dotted name's at its end, its first
- * DNS labels staying. The whole name is its tooltip, and its text.
+ * DNS label staying. The whole name is its tooltip, and its text.
+ *
+ * A dotted name whose start (`headOf`) holds more labels than the first keeps
+ * only the first whole: the labels after it give way second, after the rest
+ * of the name and before it, so the row is never held open past its first
+ * label and two API services of one version still differ (#210).
  *
  * **The part kept is never cut.** The box is a grid of a `minmax(0,1fr)` part
  * that gives way and an `auto` part kept: at its smallest (a parent's
@@ -107,11 +112,18 @@ export function headOf(name: string): string {
 export function CutName({ name, className = '' }: { name: string; className?: string }): ReactNode {
   const head = headOf(name);
   if (head !== '') {
+    const first = name.slice(0, name.indexOf('.'));
+    const next = head.slice(first.length);
     return (
-      <span data-cut-name="" title={name} className={`grid grid-cols-[auto_minmax(0,1fr)] ${className}`}>
+      <span data-cut-name="" title={name} className={`grid ${next === '' ? 'grid-cols-[auto_minmax(0,1fr)]' : 'grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)]'} ${className}`}>
         <span className="whitespace-nowrap" data-cut-name-start="">
-          {head}
+          {first}
         </span>
+        {next === '' ? null : (
+          <span className="min-w-0 truncate" data-cut-name-next="">
+            {next}
+          </span>
+        )}
         <span className="min-w-0 truncate">{name.slice(head.length)}</span>
       </span>
     );

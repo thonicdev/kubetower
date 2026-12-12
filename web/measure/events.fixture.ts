@@ -291,7 +291,7 @@ const withApiServices = (page: Answer): Answer => ({
   causes: [
     ...page.causes,
     cause(
-      'FailedDiscoveryCheck',
+      'Unreachable',
       'Warning',
       DISCOVERY,
       API_SERVICES.map((name, i) => ({ kind: 'APIService', namespace: '', name, count: 2 + i, firstSeen: at(20 + i), lastSeen: at(3 + i), message: DISCOVERY.replace('*', `${name.slice(name.indexOf('.') + 1)}/v1beta1`) })),

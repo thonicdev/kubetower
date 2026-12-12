@@ -66,9 +66,17 @@ describe('a name cut in the middle', () => {
       const cut = container.querySelector('[data-cut-name]');
       expect(cut?.getAttribute('title')).toBe(name);
       expect(cut?.textContent).toBe(name);
-      return cut?.querySelector('[data-cut-name-start]')?.textContent;
+      // Only the first label is never cut, so the row is held open no wider
+      // than before; the next label gives way after the rest of the name.
+      expect(cut?.className).toContain('grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)]');
+      expect(cut?.children[1]?.className).toContain('truncate');
+      expect(cut?.children[2]?.textContent).toBe('.metrics.k8s.io');
+      return [cut?.querySelector('[data-cut-name-start]')?.textContent, cut?.querySelector('[data-cut-name-next]')?.textContent];
     });
-    expect(kept).toEqual(['v1beta1.custom', 'v1beta1.external']);
+    expect(kept).toEqual([
+      ['v1beta1', '.custom'],
+      ['v1beta1', '.external'],
+    ]);
     // Whole labels only, and never past HEAD_MAX: an EKS node keeps its first.
     expect(headOf('ip-10-0-77-201.eu-west-1.compute.internal')).toBe('ip-10-0-77-201');
     expect(headOf('a.b..c-long-enough-to-be-cut.example')).toBe('a.b');

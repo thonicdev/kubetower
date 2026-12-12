@@ -22,7 +22,8 @@ import { expect, test } from '@playwright/test';
  *   name whose first DNS label is at most HEAD_MAX (20) characters draws
  *   `data-cut-name-start`, whole, inside its name's box, the rest giving way
  *   at its end. The scene's two API services share their first label
- *   (`v1beta1`), and the starts they keep differ.
+ *   (`v1beta1`): the label after it (`data-cut-name-next`) gives way only
+ *   after the rest, so at least two characters of it are drawn, and differ.
  *
  * Nothing here passes for want of an end or a start: a name without the one
  * its shape calls for, where it is cut, fails, so a renamed
@@ -44,12 +45,14 @@ for (const width of [1440, 1024, 390]) {
         const name = container.querySelector<HTMLElement>('[data-cut-name]');
         const end = name?.querySelector<HTMLElement>('[data-cut-name-end]') ?? null;
         const start = name?.querySelector<HTMLElement>('[data-cut-name-start]') ?? null;
-        const rest = start?.nextElementSibling ?? null;
+        const next = name?.querySelector<HTMLElement>('[data-cut-name-next]') ?? null;
+        const rest = start === null || start === undefined ? null : (name?.lastElementChild ?? null);
         const box = name?.getBoundingClientRect();
         const outer = container.getBoundingClientRect();
         const endBox = end?.getBoundingClientRect();
         const startBox = start?.getBoundingClientRect();
         const restBox = rest?.getBoundingClientRect();
+        const nextBox = next?.getBoundingClientRect();
         const line = name === null || name === undefined ? 0 : parseFloat(getComputedStyle(name).lineHeight);
         return {
           // One line: a name that wraps at its hyphens overlaps the next lane.
@@ -71,6 +74,11 @@ for (const width of [1440, 1024, 390]) {
           startWhole: start !== null && start.scrollWidth <= start.clientWidth + 0.5,
           startInName: startBox !== undefined && box !== undefined && startBox.left >= box.left - 0.5 && startBox.right <= box.right + 0.5,
           restAfter: restBox !== undefined && startBox !== undefined && box !== undefined && restBox.left >= startBox.right - 0.5 && restBox.right <= box.right + 0.5,
+          // The labels after the first, which give way after the rest: how
+          // much of them is drawn, and that it is inside the name's box.
+          next: next?.textContent ?? '',
+          nextDrawn: next === null ? 0 : next.clientWidth,
+          nextInName: nextBox === undefined || (box !== undefined && nextBox.left >= (startBox?.right ?? box.left) - 0.5 && nextBox.right <= box.right + 0.5),
         };
       };
       const rows = [...document.querySelectorAll<HTMLElement>('[data-group]')].map((row) => {
@@ -119,10 +127,14 @@ for (const width of [1440, 1024, 390]) {
     expect(dotted.length, 'no dotted lane, so the head-kept layout is not measured').toBeGreaterThanOrEqual(2);
     for (const lane of dotted) {
       expect(lane.title.startsWith(lane.start) && lane.title[lane.start.length] === '.', `${lane.title}: it keeps ${lane.start}, not whole labels of its start`).toBe(true);
-      expect([lane.hasStart, lane.startWhole, lane.startInName, lane.restAfter, lane.hasEnd], `${lane.title}: its start is missing or cut, on its lane`).toEqual([true, true, true, true, false]);
+      expect([lane.hasStart, lane.startWhole, lane.startInName, lane.restAfter, lane.nextInName, lane.hasEnd], `${lane.title}: its start is missing or cut, on its lane`).toEqual([true, true, true, true, true, false]);
     }
     const versions = dotted.filter((lane) => lane.title.startsWith('v1beta1.'));
     expect(versions.length, 'the two API services are not both drawn').toBe(2);
-    expect(new Set(versions.map((lane) => lane.start)).size, 'two API services of one version keep the same start').toBe(2);
+    expect(new Set(versions.map((lane) => `${lane.start}${lane.next}`)).size, 'two API services of one version keep the same start').toBe(2);
+    for (const lane of versions) {
+      // Two characters of the next label, about 14px at text-xs: enough to tell `.c` from `.e`.
+      expect(lane.nextDrawn, `${lane.title}: the label after its version gives way before the rest`).toBeGreaterThanOrEqual(14);
+    }
   });
 }
