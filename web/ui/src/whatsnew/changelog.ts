@@ -118,13 +118,9 @@ function markersOf(entry: string): { text: string; markers: string[] } {
       continue;
     }
     if (entry[at] === '`') {
-      const run = /^`+/.exec(entry.slice(at))?.[0] ?? '`';
-      const closing = new RegExp(`(?<!\`)\`{${String(run.length)}}(?!\`)`, 'g');
-      closing.lastIndex = at + run.length;
-      const end = closing.exec(entry);
-      const next = end === null ? at + run.length : end.index + run.length;
-      text += entry.slice(at, next);
-      at = next;
+      const span = codeSpanAt(entry, at);
+      text += entry.slice(at, span.next);
+      at = span.next;
       continue;
     }
     if (entry.startsWith('<!--', at)) {
@@ -139,6 +135,20 @@ function markersOf(entry: string): { text: string; markers: string[] } {
     at += 1;
   }
   return { text, markers };
+}
+
+/**
+ * The run of backticks at `at` and where it ends: past the closing run of the
+ * same length when there is one (`code` is then the span's content), else
+ * past the run itself, which is text.
+ */
+function codeSpanAt(entry: string, at: number): { next: number; code: string | undefined } {
+  const run = /^`+/.exec(entry.slice(at))?.[0] ?? '`';
+  const closing = new RegExp(`(?<!\`)\`{${String(run.length)}}(?!\`)`, 'g');
+  closing.lastIndex = at + run.length;
+  const end = closing.exec(entry);
+  if (end === null) return { next: at + run.length, code: undefined };
+  return { next: end.index + run.length, code: entry.slice(at + run.length, end.index) };
 }
 
 /** The key an entry's `<!-- extra: KEY -->` names, in lower case with `_` as `-`. */
@@ -161,12 +171,32 @@ function titleOf(entry: string): string {
     .trim();
 }
 
-/** Markdown links, code and emphasis reduced to their text. */
+/**
+ * Markdown links, code and emphasis reduced to their text. A code span's
+ * content is kept as written, its backslashes and underscores included, and a
+ * run of backticks that closes nothing is text; outside code a backslash
+ * escape is its character (#210).
+ */
 function plain(text: string): string {
-  return text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\\([!-/:-@[-`{-~])|[`*_]/g, (_, escaped?: string) => escaped ?? '')
-    .replace(/\s+/g, ' ');
+  const linked = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  let out = '';
+  let at = 0;
+  while (at < linked.length) {
+    const char = linked[at] ?? '';
+    if (char === '\\' && ESCAPABLE.test(linked[at + 1] ?? '')) {
+      out += linked[at + 1] ?? '';
+      at += 2;
+    } else if (char === '`') {
+      const span = codeSpanAt(linked, at);
+      // A run with no closing run is text, as CommonMark reads it.
+      out += span.code ?? linked.slice(at, span.next);
+      at = span.next;
+    } else {
+      if (char !== '*' && char !== '_') out += char;
+      at += 1;
+    }
+  }
+  return out.replace(/\s+/g, ' ');
 }
 
 /** A version's numbers, and its pre-release identifiers when it has some. */

@@ -78,6 +78,10 @@ for (const width of [1440, 1024, 390]) {
           // much of them is drawn, and that it is inside the name's box.
           next: next?.textContent ?? '',
           nextDrawn: next === null ? 0 : next.clientWidth,
+          // Cut, and drawn cut: clipped at its box with an ellipsis, never
+          // spilling over what follows it.
+          nextCut: next !== null && next.scrollWidth > next.clientWidth + 0.5,
+          nextClipped: next !== null && getComputedStyle(next).overflowX === 'hidden' && getComputedStyle(next).textOverflow === 'ellipsis',
           nextInName: nextBox === undefined || (box !== undefined && nextBox.left >= (startBox?.right ?? box.left) - 0.5 && nextBox.right <= box.right + 0.5),
         };
       };
@@ -132,6 +136,16 @@ for (const width of [1440, 1024, 390]) {
     const versions = dotted.filter((lane) => lane.title.startsWith('v1beta1.'));
     expect(versions.length, 'the two API services are not both drawn').toBe(2);
     expect(new Set(versions.map((lane) => `${lane.start}${lane.next}`)).size, 'two API services of one version keep the same start').toBe(2);
+    // The `v1alpha1` pair's second labels do not fit a 390px lane: each is cut
+    // at its end, yet drawn far enough that the two still differ there.
+    const narrow = dotted.filter((lane) => lane.title.startsWith('v1alpha1.'));
+    expect(narrow.length, 'the two v1alpha1 API services are not both drawn').toBe(2);
+    for (const lane of narrow) {
+      expect(lane.nextDrawn, `${lane.title}: the label after its version gives way before the rest`).toBeGreaterThanOrEqual(14);
+      expect(lane.nextCut, `${lane.title}: the label after its version is ${width <= 390 ? 'not cut on a narrow lane' : 'cut on a wide one'}`).toBe(width <= 390);
+      expect(lane.nextClipped, `${lane.title}: the label after its version spills instead of being cut`).toBe(true);
+    }
+    expect(new Set(narrow.map((lane) => lane.next.slice(0, 2))).size, 'two API services cut on a narrow lane read the same').toBe(2);
     for (const lane of versions) {
       // Two characters of the next label, about 14px at text-xs: enough to tell `.c` from `.e`.
       expect(lane.nextDrawn, `${lane.title}: the label after its version gives way before the rest`).toBeGreaterThanOrEqual(14);

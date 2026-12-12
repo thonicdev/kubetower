@@ -282,9 +282,10 @@ const withBarePod = (page: Answer): Answer => ({
  * Two cluster-scoped objects with dotted names, each its own lane: API
  * services whose first DNS label is the same version. A dotted name is cut at
  * its end, its start kept (`headOf`), and the start kept must tell the two
- * apart (#210).
+ * apart (#210). The `v1alpha1` pair's second labels are long enough to be
+ * cut themselves on a narrow lane.
  */
-const API_SERVICES = ['v1beta1.custom.metrics.k8s.io', 'v1beta1.external.metrics.k8s.io'];
+const API_SERVICES = ['v1beta1.custom.metrics.k8s.io', 'v1beta1.external.metrics.k8s.io', 'v1alpha1.clusterwide.policy.example.io', 'v1alpha1.namespaced.policy.example.io'];
 const DISCOVERY = 'failing or missing response from https://10.96.14.2:443/apis/*: context deadline exceeded';
 const withApiServices = (page: Answer): Answer => ({
   ...page,
@@ -294,7 +295,7 @@ const withApiServices = (page: Answer): Answer => ({
       'Unreachable',
       'Warning',
       DISCOVERY,
-      API_SERVICES.map((name, i) => ({ kind: 'APIService', namespace: '', name, count: 2 + i, firstSeen: at(20 + i), lastSeen: at(3 + i), message: DISCOVERY.replace('*', `${name.slice(name.indexOf('.') + 1)}/v1beta1`) })),
+      API_SERVICES.map((name, i) => ({ kind: 'APIService', namespace: '', name, count: 2 + i, firstSeen: at(20 + i), lastSeen: at(3 + i), message: DISCOVERY.replace('*', `${name.slice(name.indexOf('.') + 1)}/${name.slice(0, name.indexOf('.'))}`) })),
     ),
   ],
 });

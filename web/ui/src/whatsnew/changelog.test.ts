@@ -84,7 +84,7 @@ describe('the changelog', () => {
     expect(one?.highlights).toEqual([
       { title: 'Reads <!-- in a template', kind: 'added', extra: 'views' },
       { title: 'Writes <!-- extra: storage --> markers', kind: 'added' },
-      { title: 'Keeps a <!-- b whole', kind: 'fixed' },
+      { title: 'Keeps a `<!--` b whole', kind: 'fixed' },
     ]);
   });
 
@@ -99,6 +99,13 @@ describe('the changelog', () => {
       { title: 'Quotes ` in names', kind: 'added', extra: 'views' },
       { title: 'Reads ` once', kind: 'fixed' },
     ]);
+  });
+
+  it('keeps a code span as written in a title, its backslashes and underscores included (#210)', () => {
+    const [one] = parseChangelog(
+      '## 1.0.0\n\n### Added\n\n- **Reads `x\\_y` and `a\\` b`**\n- **Keeps \\_escaped\\_ and *emphasis* plain**\n',
+    );
+    expect(one?.highlights.map((highlight) => highlight.title)).toEqual(['Reads x\\_y and a\\ b`', 'Keeps _escaped_ and emphasis plain']);
   });
 
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
