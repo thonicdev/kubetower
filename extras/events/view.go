@@ -1,6 +1,9 @@
 package events
 
-import "sort"
+import (
+	"sort"
+	"time"
+)
 
 // objectFilter reduces an aggregate to one object and its pods.
 type objectFilter struct{ kind, name string }
@@ -154,12 +157,16 @@ func (a *aggregate) line(kind, ns, name string) Line {
 			"networkpolicies": a.sources.NetworkPolicies, "ingresses": a.sources.Ingresses,
 			"services": a.sources.Services}}
 	nodes := map[string]bool{}
+	var first time.Time
 	for _, g := range a.groups {
 		if !f.matchGroup(g) {
 			continue
 		}
 		if g.typ == "Warning" {
 			out.Warnings += g.Count
+			if first.IsZero() || g.FirstSeen.Before(first) {
+				first = g.FirstSeen
+			}
 		}
 		if g.Node != "" {
 			nodes[g.Node] = true
@@ -170,6 +177,7 @@ func (a *aggregate) line(kind, ns, name string) Line {
 			nodes[a.pods[i].node] = true
 		}
 	}
+	out.FirstSeenAgeSeconds = firstSeenAge(first, a.built.Add(-a.windowDur), a.built)
 	wk, wn := a.workloadOf(f)
 	for _, c := range a.changesFor(wk, wn, nodes) {
 		if out.LastChange == nil || c.Time.After(out.LastChange.Time) {

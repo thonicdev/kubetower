@@ -28,6 +28,10 @@ type ColumnEntry struct {
 	// Warnings is the Warning Events of the last hour on the object and what
 	// it owns (a ReplicaSet's pods; a workload's ReplicaSets and pods).
 	Warnings int `json:"warnings"`
+	// FirstSeenAgeSeconds is, when a Warning counted first occurred before
+	// the hour (its repeats are counted whole), the age of that first
+	// occurrence at GeneratedAt; absent otherwise.
+	FirstSeenAgeSeconds *int64 `json:"firstSeenAgeSeconds,omitempty"`
 	// LastChange is the most recent change to the object's workload, the
 	// ConfigMaps it references, an edit that concerns it or the nodes
 	// carrying its pods; null when none.
@@ -161,6 +165,16 @@ func (a *aggregate) formerPod(g *group) bool {
 	return p != nil && p.uid != "" && p.uid != g.uid
 }
 
+// firstSeenAge is the age at built of first when it is before since, the
+// window's start, else nil.
+func firstSeenAge(first, since, built time.Time) *int64 {
+	if first.IsZero() || !first.Before(since) {
+		return nil
+	}
+	age := int64(built.Sub(first) / time.Second)
+	return &age
+}
+
 // column is every object of kind with its Warnings and its latest change.
 func (a *aggregate) column(segment, kind string) Column {
 	out := Column{Kind: segment, GeneratedAt: a.built, Objects: map[string]ColumnEntry{}, Sources: a.sources,
@@ -168,7 +182,9 @@ func (a *aggregate) column(segment, kind string) Column {
 
 	type tally struct {
 		warnings int
-		nodes    map[string]bool
+		// first is the earliest first occurrence of a Warning counted.
+		first time.Time
+		nodes map[string]bool
 	}
 	by := map[string]*tally{}
 	at := func(ns, name string) *tally {
@@ -216,6 +232,9 @@ func (a *aggregate) column(segment, kind string) Column {
 		t := at(g.Namespace, name)
 		if g.typ == "Warning" {
 			t.warnings += g.Count
+			if t.first.IsZero() || g.FirstSeen.Before(t.first) {
+				t.first = g.FirstSeen
+			}
 		}
 		if g.Node != "" {
 			t.nodes[g.Node] = true
@@ -304,10 +323,11 @@ func (a *aggregate) column(segment, kind string) Column {
 		for node := range t.nodes {
 			best = later(best, newest["node/"+node])
 		}
-		entry := ColumnEntry{State: ColumnRead, Warnings: t.warnings}
+		entry := ColumnEntry{State: ColumnRead, Warnings: t.warnings,
+			FirstSeenAgeSeconds: firstSeenAge(t.first, a.built.Add(-a.windowDur), a.built)}
 		switch {
 		case a.gaps["events"].has(ns):
-			entry.State, entry.Warnings = ColumnUnreadable, 0
+			entry.State, entry.Warnings, entry.FirstSeenAgeSeconds = ColumnUnreadable, 0, nil
 		case a.droppedAll || partial[k] || a.ownersMissing(kind, ns):
 			entry.State = ColumnPartial
 		}

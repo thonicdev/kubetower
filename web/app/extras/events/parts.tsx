@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link } from 'react-router';
 import { btnToggle, focusRing, objectPath } from '@kubetower/ui';
 
-import { WINDOWS, ago, type Answer, type Cause, type Change, type Section, type Tiles as TilesData, type Window } from './data';
+import { WINDOWS, ago, sinceFirstSeen, type Answer, type Cause, type Change, type Section, type Tiles as TilesData, type Window } from './data';
 
 export type { Focus } from './model';
 import {
@@ -727,7 +727,10 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
         <span className="shrink-0 font-semibold">
-          {cause.reason} <span className="tabular-nums">× {cause.count}</span>
+          {cause.reason}{' '}
+          <span className="tabular-nums" title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}>
+            × {cause.count}
+          </span>
         </span>
         <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
           <span className="shrink-0 whitespace-pre">{`${objectsWord(cause)} · `}</span>
@@ -769,7 +772,11 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
                     <CutName name={g.name} />
                   </Link>
                 )}
-                <span data-group-count="" className="whitespace-nowrap text-right tabular-nums text-muted">
+                <span
+                  data-group-count=""
+                  title={Date.parse(g.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(g.firstSeen, answer.generatedAt) : undefined}
+                  className="whitespace-nowrap text-right tabular-nums text-muted"
+                >
                   × {g.count} · {ago(g.lastSeen, answer.generatedAt)}
                 </span>
               </li>

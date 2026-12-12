@@ -561,3 +561,56 @@ func TestARecreatedPodCountsOnlyItsOwnWarnings(t *testing.T) {
 		t.Errorf("db: column %d, line %d, want 8 both", got, setLine.Warnings)
 	}
 }
+
+// A Warning that began repeating before the hour is counted whole (series.count
+// else count), and the column, the line and the object's page say since when:
+// the age of its first occurrence. A row whose Warnings all began inside the
+// hour says nothing of it.
+func TestAWarningFirstSeenBeforeTheHourSaysSinceWhen(t *testing.T) {
+	h := columnCluster(t)
+	h.add("events", oldEvent("shop", "Pod", "db-0", "BackOff", "Back-off restarting failed container", "Warning", 40,
+		testNow.Add(-90*time.Minute), testNow.Add(-10*time.Minute)))
+	// An earlier pod of the name, first seen earlier still: not db-0's.
+	former := oldEvent("shop", "Pod", "db-0", "Killing", "Stopping container", "Warning", 1,
+		testNow.Add(-150*time.Minute), testNow.Add(-30*time.Minute))
+	former["involvedObject"].(map[string]any)["uid"] = "uid-db-0-former"
+	h.add("events", former)
+	e := newExt()
+	age := func(p *int64) int64 {
+		if p == nil {
+			return -1
+		}
+		return *p
+	}
+
+	pods := decode[Column](t, serve(t, e, h, "/column?kind=pods", ""))
+	podLine := decode[Line](t, serve(t, e, h, "/line/pods/shop/db-0", ""))
+	if c := pods.Objects["shop/db-0"]; c.Warnings != 43 || age(c.FirstSeenAgeSeconds) != 5400 {
+		t.Errorf("db-0 column: %d Warnings since %ds, want 43 since 5400s", c.Warnings, age(c.FirstSeenAgeSeconds))
+	}
+	if podLine.Warnings != 43 || age(podLine.FirstSeenAgeSeconds) != 5400 {
+		t.Errorf("db-0 line: %d Warnings since %ds, want 43 since 5400s", podLine.Warnings, age(podLine.FirstSeenAgeSeconds))
+	}
+	if c := pods.Objects["shop/web-new-abcde"]; c.FirstSeenAgeSeconds != nil {
+		t.Errorf("web-new-abcde: first seen %ds ago, want none: its Warnings began inside the hour", *c.FirstSeenAgeSeconds)
+	}
+
+	sets := decode[Column](t, serve(t, e, h, "/column?kind=statefulsets", ""))
+	setLine := decode[Line](t, serve(t, e, h, "/line/statefulsets/shop/db", ""))
+	if c := sets.Objects["shop/db"]; age(c.FirstSeenAgeSeconds) != 9000 || age(setLine.FirstSeenAgeSeconds) != 9000 {
+		t.Errorf("db: column since %ds, line since %ds, want 9000s both", age(c.FirstSeenAgeSeconds), age(setLine.FirstSeenAgeSeconds))
+	}
+
+	page := decode[Response](t, serve(t, e, h, "/object/pods/shop/db-0", ""))
+	var first time.Time
+	for _, c := range page.Causes {
+		for _, g := range c.Groups {
+			if c.Reason == "BackOff" && g.Name == "db-0" {
+				first = g.FirstSeen
+			}
+		}
+	}
+	if !first.Equal(testNow.Add(-90*time.Minute)) || !first.Before(page.Since) {
+		t.Errorf("page: BackOff first seen %v, window since %v, want first seen before the window", first, page.Since)
+	}
+}

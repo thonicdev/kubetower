@@ -411,6 +411,18 @@ describe('Event Intelligence', () => {
     expect(document.querySelector('[data-group="shop/api-1"]')?.textContent).toContain('× 214');
   });
 
+  it('says since when a count repeats that began before the window, and nothing for one that began inside it', async () => {
+    const early = group('api-1', { count: 300, firstSeen: at(130), lastSeen: at(2) });
+    stub(answer([cause('BackOff', 'Warning', [early, group('api-2', { firstSeen: at(11) })], { firstSeen: at(130) })]));
+    mount();
+    const row = await findCause(/BackOff/);
+    expect(within(row).getByText(/× 305/).getAttribute('title')).toBe('since first seen 2 h ago');
+    fireEvent.click(row);
+    const count = (name: string) => document.querySelector(`[data-group="shop/${name}"] [data-group-count]`);
+    expect(count('api-1')?.getAttribute('title')).toBe('since first seen 2 h ago');
+    expect(count('api-2')?.hasAttribute('title')).toBe(false);
+  });
+
   it('reads a refused source as refused, never as zero', async () => {
     const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
     stub(
