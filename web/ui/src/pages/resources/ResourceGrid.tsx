@@ -147,6 +147,12 @@ const HOVER_FROM = 28;
 
 function titleOf(cell: Cell | undefined): string | undefined {
   if (cell === undefined) return undefined;
+  // A value to copy with a hint beside it (a hostNetwork pod's IP and why it is
+  // the node's): the hover gives both, or a clipped address could be read only
+  // by copying it.
+  if (cell.hint !== undefined && cell.hint !== '' && cell.copy !== undefined && cell.copy !== '') {
+    return `${cell.text}\n${cell.hint}`;
+  }
   if (cell.hint !== undefined && cell.hint !== '') return cell.hint;
   return cell.text.length > HOVER_FROM ? cell.text : undefined;
 }

@@ -50,7 +50,18 @@ func podRow(pod *corev1.Pod, now time.Time, usage *Usage) []Cell {
 //
 // No address yet is the em dash, with why on the hover. The phase and the node
 // tell the three cases apart; nothing else on the row says which it is.
+//
+// A finished pod is the em dash whether or not its status still lists
+// addresses: the kubelet may leave them there, the network has released them,
+// and once one is reused a search for it would find the dead pod beside the
+// live one.
 func podIP(pod *corev1.Pod) Cell {
+	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+		cell := text("")
+		cell.Hint = "Finished: its IP was released"
+		return cell
+	}
+
 	ips := make([]string, 0, len(pod.Status.PodIPs)+1)
 	for _, ip := range pod.Status.PodIPs {
 		if ip.IP != "" {
@@ -64,12 +75,9 @@ func podIP(pod *corev1.Pod) Cell {
 
 	if len(ips) == 0 {
 		cell := text("")
-		switch {
-		case pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed:
-			cell.Hint = "Finished: its IP was released"
-		case pod.Spec.NodeName == "":
+		if pod.Spec.NodeName == "" {
 			cell.Hint = "Not scheduled yet"
-		default:
+		} else {
 			cell.Hint = "No IP assigned yet"
 		}
 		return cell

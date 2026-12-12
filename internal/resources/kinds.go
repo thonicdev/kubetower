@@ -33,10 +33,13 @@ var descriptors = []Descriptor{
 			// Containers, Controlled by and QoS sit where Lens puts them.
 			// Controlled by is not filterable: one value per owner is too many.
 			// IP sits before Node, as in `kubectl get pods -o wide`: a pod's
-			// address is read beside the machine that holds it.
+			// address is read beside the machine that holds it. Secondary: at
+			// 1280 the default columns leave no room for an address to be read
+			// whole, so it is offered in Columns (decided by the operator, #490).
+			// Its cells are searched either way.
 			col("Name"), col("Namespace"), numCol("Ready"), filterCol("Status"),
 			numCol("Restarts"), numCol("CPU"), numCol("Memory"),
-			numCol("Containers"), sideCol("Controlled by"), addrCol("IP"), filterCol("Node"),
+			numCol("Containers"), sideCol("Controlled by"), secondary(addrCol("IP")), filterCol("Node"),
 			filterCol("QoS"), numCol("Age"),
 		},
 		refresh: liveRefresh,

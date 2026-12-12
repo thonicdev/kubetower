@@ -41,15 +41,18 @@ func ipPods() []*corev1.Pod {
 
 	finished := pod("finished", corev1.PodSucceeded, container("app", waiting(""), false))
 
+	// The kubelet may leave the addresses on a pod that has terminated.
+	stale := withIPs(pod("stale", corev1.PodFailed, container("app", waiting(""), false)), "10.244.1.7")
+
 	host := withIPs(running("host"), "192.168.1.27")
 	host.Spec.HostNetwork = true
 
-	return []*corev1.Pod{single, dual, legacy, unscheduled, scheduled, finished, host}
+	return []*corev1.Pod{single, dual, legacy, unscheduled, scheduled, finished, stale, host}
 }
 
 func ipTable(t *testing.T, query string) Table {
 	t.Helper()
-	objects := make([]runtime.Object, 0, 7)
+	objects := make([]runtime.Object, 0, 8)
 	for _, p := range ipPods() {
 		objects = append(objects, p)
 	}
@@ -74,6 +77,9 @@ func TestThePodsListShowsEachPodsIP(t *testing.T) {
 		{row: "unscheduled", text: Missing, hint: "Not scheduled yet"},
 		{row: "scheduled", text: Missing, hint: "No IP assigned yet"},
 		{row: "finished", text: Missing, hint: "Finished: its IP was released"},
+		// Addresses left on a finished pod are released, not its own: no
+		// copy, and the pod holding that IP now is the only one found by it.
+		{row: "stale", text: Missing, hint: "Finished: its IP was released"},
 		// The node's address: shown like any other, and marked so it is not
 		// read as the pod's own.
 		{row: "host", text: "192.168.1.27", copy: "192.168.1.27", badge: "host", hint: "hostNetwork: the node's IP"},
@@ -96,14 +102,18 @@ func TestThePodsListShowsEachPodsIP(t *testing.T) {
 	}
 }
 
-// Shown by default, and beside Node: the column is decided on, not offered.
-func TestThePodsIPColumnIsDrawnByDefaultBeforeNode(t *testing.T) {
-	var titles []string
+// Offered in Columns and hidden by default (the operator's decision on #490),
+// beside Node when shown; and only IP and Controlled by are hidden.
+func TestThePodsIPColumnIsOfferedHiddenByDefaultBeforeNode(t *testing.T) {
+	var titles, hidden []string
 	for _, c := range ColumnsOf("pods") {
-		if c.Title == "IP" && c.Secondary {
-			t.Error("the IP column is secondary, so a fresh Pods list does not draw it")
+		if c.Secondary {
+			hidden = append(hidden, c.Title)
 		}
 		titles = append(titles, c.Title)
+	}
+	if strings.Join(hidden, ",") != "Controlled by,IP" {
+		t.Errorf("hidden by default: %v, want [Controlled by IP]", hidden)
 	}
 	joined := strings.Join(titles, ",")
 	if !strings.Contains(joined, "Controlled by,IP,Node,") {

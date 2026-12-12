@@ -11,8 +11,8 @@ import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
  *
  * **A copy of the wire shape, and copies drift** (limit 1 in `main.tsx`). The
  * columns are `internal/resources/kinds.go`'s Pods descriptor: thirteen,
- * `Controlled by` secondary and so not drawn, IP copyable, and Status, Node and
- * QoS filterable. Keys are the
+ * `Controlled by` and IP secondary and so not drawn, IP copyable, and Status,
+ * Node and QoS filterable. Keys are the
  * label and the position, as `columnKey` makes them.
  */
 
@@ -51,7 +51,7 @@ const COLUMNS = [
   column('Memory', 6, { ...END, gauged: true }),
   column('Containers', 7, END),
   column('Controlled by', 8, { visible: false, secondary: true }),
-  column('IP', 9, { copyable: true }),
+  column('IP', 9, { visible: false, secondary: true, copyable: true }),
   column('Node', 10, {
     filterable: true,
     filterValues: ['ip-10-0-142-37.eu-west-3.compute.internal', 'kubeworker1', 'kubeworker2'],
@@ -101,7 +101,6 @@ const ARRANGED: Readonly<Record<string, number>> = {
   'cpu-5': 110,
   'memory-6': 110,
   'containers-7': 64,
-  'ip-9': 120,
   'node-10': 150,
   'qos-11': 90,
   'age-12': 64,
@@ -231,12 +230,16 @@ const IP_ROWS = (() => {
   ];
 })();
 
-/** The list with the IP column's shapes, nothing filtered. */
-export function podsIPAnswers(): Readonly<Record<string, unknown>> {
+/** The list with the IP column's shapes, nothing filtered: IP as the
+ *  default columns leave it (hidden), or `shown` as ticked in Columns. */
+export function podsIPAnswers(shown: boolean): Readonly<Record<string, unknown>> {
   const page = podsPage(false);
+  const columns = (page.data.columns as Record<string, unknown>[]).map((one) =>
+    one.key === 'ip-9' && shown ? { ...one, visible: true } : one,
+  );
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, rows: [...ROWS, ...IP_ROWS], filters: [] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, columns, rows: [...ROWS, ...IP_ROWS], filters: [] } },
   };
 }
 
