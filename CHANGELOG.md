@@ -15,6 +15,15 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **Applications, a new entry at the head of the menu.** One card per
+  application the cluster runs - a Helm release, an Argo CD application,
+  workloads labelled part of one system, or a namespace's leftovers - with its
+  health, its pods ready of those wanted, its namespaces, its first entry
+  point, what it uses and its last rollout (a new ReplicaSet or revision, never
+  a scale). Filters for running, stopped and degraded, and the list's search
+  box. A health that could not be read is drawn dashed, never as healthy; a
+  cluster too large to read at once asks for a namespace (#501).
+
 - **The menu's favorites can be put in order.** A favorite is dragged by its
   grip in the Favorites section, with the mouse or a finger, and a line shows
   where it will land; Alt+↑ and Alt+↓ move the focused one. Kinds and extras

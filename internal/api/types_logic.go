@@ -53,6 +53,28 @@ func helmList(reading HelmReleaseReading, f *Failure) HelmList {
 	}
 }
 
+// MarshalJSON writes the list's own arm, with `unread` and `accessNote`
+// beside the applications. A failed list carries neither.
+func (l AppList) MarshalJSON() ([]byte, error) {
+	state, reason, items := l.arm()
+	unread, note := l.unread, l.accessNote
+	if items == nil {
+		unread, note = nil, ""
+	}
+	return json.Marshal(struct {
+		State      State         `json:"state"`
+		Reason     *Reason       `json:"reason,omitempty"`
+		Items      *[]AppSummary `json:"items,omitempty"`
+		Unread     []AppPart     `json:"unread,omitempty"`
+		AccessNote string        `json:"accessNote,omitempty"`
+	}{State: state, Reason: reason, Items: items, Unread: unread, AccessNote: note})
+}
+
+// appList turns a backend answer into the envelope.
+func appList(reading AppReading, f *Failure) AppList {
+	return AppList{List: listOf(reading.Apps, f), unread: reading.Unread, accessNote: reading.AccessNote}
+}
+
 // namespaceList turns a backend answer into the envelope, the one place the
 // answers are told apart:
 //

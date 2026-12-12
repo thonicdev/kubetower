@@ -96,6 +96,7 @@ import {
 import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
+import { APPS_ANSWERS, APPS_CHOOSE_ANSWERS, APPS_DENIED_ANSWERS, APPS_PATH } from './apps.fixture';
 import { AUDIT_BROKEN, AUDIT_BROKEN_UNREADABLE, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
@@ -1572,6 +1573,9 @@ const CONSOLES: Readonly<
   // hidden as the default columns leave it, and ticked in Columns.
   'console-pods-ip-default': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(false) },
   'console-pods-ip': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(true) },
+  'console-apps': { at: APPS_PATH, answers: APPS_ANSWERS },
+  'console-apps-choose': { at: APPS_PATH, answers: APPS_CHOOSE_ANSWERS },
+  'console-apps-denied': { at: APPS_PATH, answers: APPS_DENIED_ANSWERS },
   'console-pods-open': { at: `${PODS_PATH}&open=${encodeURIComponent('observability/prometheus-0')}`, answers: podsAnswers(false) },
   // Arranged, with the drawer open: a sized table in a narrow panel.
   'console-pods-arranged-open': {

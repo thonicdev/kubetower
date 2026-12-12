@@ -1,0 +1,285 @@
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { resetNamespaceMemory } from '../../shell/namespaceMemory';
+import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
+import { AppCard } from './AppCard';
+import type { AppSummary } from './data';
+
+/**
+ * The Applications list: the four card states, the filters, the search box,
+ * a partial read and the choose-namespace state.
+ */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+  resetNamespaceMemory();
+});
+
+const HEALTHY: AppSummary = {
+  name: 'minecraft', origin: 'part-of', namespace: 'games', namespaces: ['games'],
+  health: 'healthy', workloads: 2, ready: 2, desired: 2,
+  entry: { text: 'map.home.lan', href: 'https://map.home.lan', kind: 'Ingress', name: 'map' },
+  cpu: '1.2', memory: '3.1 GiB', deployedAt: '2026-12-09T10:00:00Z', deployedAge: '3d', deployedBy: 'Deployment/server',
+};
+const DEGRADED: AppSummary = {
+  name: 'shop', origin: 'argo', namespace: 'shop', namespaces: ['shop', 'shop-db'],
+  health: 'degraded', workloads: 4, ready: 5, desired: 6,
+};
+const STOPPED: AppSummary = {
+  name: 'valheim', origin: 'helm', namespace: 'games', namespaces: ['games'],
+  health: 'stopped', workloads: 1, ready: 0, desired: 0,
+  entry: { text: '10.0.40.12:2456', kind: 'Service', name: 'valheim' },
+};
+const UNREADABLE: AppSummary = {
+  name: 'wiki', origin: 'instance', namespace: 'wiki', namespaces: ['wiki'],
+  health: 'unknown', workloads: 1, ready: 1, desired: 1,
+  unread: [{ kind: 'Pod', state: 'denied', note: 'pods is forbidden' }], entryUnread: true,
+};
+
+function card(app: AppSummary): HTMLElement {
+  const { container } = render(
+    <ul>
+      <AppCard app={app} />
+    </ul>,
+  );
+  const found = container.querySelector<HTMLElement>('[data-app]');
+  if (found === null) throw new Error('no card');
+  return found;
+}
+
+function fact(el: HTMLElement, name: string): string {
+  return el.querySelector(`[data-fact="${name}"]`)?.textContent ?? '';
+}
+
+describe('an application card', () => {
+  it('draws a healthy application: solid green dot, its facts, Stop', () => {
+    const el = card(HEALTHY);
+    const dot = el.querySelector('[data-dot]');
+    expect(dot?.className).toContain('bg-ok');
+    expect(dot?.className).not.toContain('border-dashed');
+    expect(el.className).not.toContain('border-dashed');
+    expect(el.textContent).toContain('part-of');
+    expect(fact(el, 'workloads')).toBe('2 · 2/2');
+    expect(fact(el, 'namespaces')).toBe('games');
+    expect(el.querySelector('[data-fact="entry"] a')?.getAttribute('href')).toBe('https://map.home.lan');
+    expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
+    expect(fact(el, 'deployed')).toBe('3d');
+    expect(el.querySelector('[data-partial]')).toBeNull();
+    const stop = el.querySelector<HTMLButtonElement>('[data-app-action="stop"]');
+    expect(stop?.disabled).toBe(true);
+    expect(el.querySelector('[data-app-action="start"]')).toBeNull();
+  });
+
+  it('draws a degraded application: warn dot and badge, both namespaces', () => {
+    const el = card(DEGRADED);
+    expect(el.querySelector('[data-dot]')?.className).toContain('bg-warn');
+    expect(el.querySelector('[data-pill="warn"]')?.textContent).toBe('degraded');
+    expect(fact(el, 'workloads')).toBe('4 · 5/6');
+    expect(fact(el, 'namespaces')).toBe('shop, shop-db');
+    expect(el.textContent).toContain('Namespaces');
+    // Nothing measured: dashes, never a zero.
+    expect(fact(el, 'usage')).toBe('— · —');
+    expect(fact(el, 'entry')).toBe('—');
+  });
+
+  it('draws a stopped application: grey dot, stopped badge, Start in place of Stop', () => {
+    const el = card(STOPPED);
+    expect(el.querySelector('[data-dot]')?.className).toContain('bg-muted');
+    expect(el.textContent).toContain('stopped');
+    expect(el.querySelector('[data-app-action="stop"]')).toBeNull();
+    const start = el.querySelector<HTMLButtonElement>('[data-app-action="start"]');
+    expect(start?.disabled).toBe(true);
+    // Drawn as a disabled button is, outlined and dimmed: never the filled
+    // primary that reads as one to press.
+    expect(start?.className).toContain('disabled:opacity-50');
+    expect(start?.className).not.toContain('bg-accent');
+    // A LoadBalancer's address is shown and opens nothing.
+    expect(el.querySelector('[data-fact="entry"] a')).toBeNull();
+    expect(fact(el, 'entry')).toBe('10.0.40.12:2456');
+  });
+
+  it('draws a health that could not be read apart from a healthy one', () => {
+    const el = card(UNREADABLE);
+    const dot = el.querySelector<HTMLElement>('[data-dot]');
+    expect(dot?.className).toContain('border-dashed');
+    expect(dot?.className).not.toContain('bg-ok');
+    expect(el.className).toContain('border-dashed');
+    expect(dot?.title).toContain('Pod: denied');
+    // An entry point not known to be absent is not a dash.
+    expect(el.querySelector('[data-entry="unread"]')).not.toBeNull();
+  });
+
+  it('keeps a degraded dot beside a part not read, and marks it partial', () => {
+    const el = card({ ...DEGRADED, unread: [{ kind: 'Deployment', name: 'api' }] });
+    expect(el.querySelector('[data-dot]')?.className).toContain('bg-warn');
+    expect(el.querySelector<HTMLElement>('[data-partial]')?.title).toContain('Deployment api');
+  });
+});
+
+const session = {
+  body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' },
+};
+
+function shell(extra: StubRoutes): StubRoutes {
+  return {
+    '/api/session': session,
+    '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
+    '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [] } } },
+    '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
+    '/api/c/prod/namespaces': { body: { state: 'ok', items: [{ name: 'games' }, { name: 'shop' }] } },
+    ...extra,
+  };
+}
+
+function page(): HTMLElement {
+  const element = document.getElementById('page');
+  if (element === null) throw new Error('#page is missing');
+  return element;
+}
+
+function names(): string[] {
+  return [...page().querySelectorAll('[data-app]')].map((el) => el.getAttribute('data-app') ?? '');
+}
+
+const listed = { body: { state: 'ok', items: [HEALTHY, DEGRADED, STOPPED, UNREADABLE] } };
+
+describe('the applications list', () => {
+  it('draws one card per application and counts each filter', async () => {
+    stubFetch(shell({ '/api/c/prod/apps': listed }));
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(names()).toHaveLength(4);
+    });
+    const count = (key: string) => page().querySelector(`[data-app-filter="${key}"]`)?.textContent;
+    expect(count('all')).toBe('All4');
+    expect(count('running')).toBe('Running1');
+    expect(count('stopped')).toBe('Stopped1');
+    expect(count('degraded')).toBe('Degraded1');
+  });
+
+  it('filters by state, running being healthy and an unread health under All alone', async () => {
+    stubFetch(shell({ '/api/c/prod/apps': listed }));
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(names()).toHaveLength(4);
+    });
+    const press = (key: string) => {
+      const button = page().querySelector<HTMLButtonElement>(`[data-app-filter="${key}"]`);
+      if (button === null) throw new Error(`no ${key} filter`);
+      fireEvent.click(button);
+    };
+    press('running');
+    await waitFor(() => {
+      expect(names()).toEqual(['part-of/games/minecraft']);
+    });
+    press('stopped');
+    await waitFor(() => {
+      expect(names()).toEqual(['helm/games/valheim']);
+    });
+    press('degraded');
+    await waitFor(() => {
+      expect(names()).toEqual(['argo/shop/shop']);
+    });
+    expect(page().querySelector('[data-app-filter="degraded"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(names()).not.toContain('instance/wiki/wiki');
+  });
+
+  it('searches every word, and a key=value word in its own field', async () => {
+    stubFetch(shell({ '/api/c/prod/apps': listed }));
+    mountApp('/c/prod/apps?search=games');
+    await waitFor(() => {
+      expect(names()).toEqual(['part-of/games/minecraft', 'helm/games/valheim']);
+    });
+  });
+
+  it('reads a key that is no field of an application as a word, never as a property', async () => {
+    for (const search of ['constructor=x', '__proto__=x', 'toString=x', 'hasOwnProperty=x']) {
+      cleanup();
+      stubFetch(shell({ '/api/c/prod/apps': listed }));
+      mountApp(`/c/prod/apps?search=${encodeURIComponent(search)}`);
+      await waitFor(() => {
+        expect(page().textContent).toContain('No application matched');
+      });
+      expect(names()).toEqual([]);
+    }
+  });
+
+  it('finds by origin with origin=helm', async () => {
+    stubFetch(shell({ '/api/c/prod/apps': listed }));
+    mountApp('/c/prod/apps?search=origin%3Dhelm');
+    await waitFor(() => {
+      expect(names()).toEqual(['helm/games/valheim']);
+    });
+  });
+
+  it('marks a partial read in the head, the kinds on its hover', async () => {
+    stubFetch(
+      shell({
+        '/api/c/prod/apps': {
+          body: { ...listed.body, unread: [{ kind: 'Pod', state: 'denied' }], accessNote: 'You may not list pods.' },
+        },
+      }),
+    );
+    mountApp('/c/prod/apps');
+    const mark = await waitFor(() => {
+      const found = page().querySelector<HTMLElement>('[data-partial="list"]');
+      if (found === null) throw new Error('no partial mark');
+      return found;
+    });
+    expect(mark.title).toContain('Pod: denied');
+    expect(mark.title).toContain('You may not list pods.');
+  });
+
+  it('draws a list whose every workload kind was refused as unreadable, never as no application', async () => {
+    stubFetch(
+      shell({
+        '/api/c/prod/apps': {
+          body: {
+            state: 'unreadable',
+            reason: { code: 'read_denied', message: 'you may not list Deployment, StatefulSet, DaemonSet, CronJob and Pod' },
+          },
+        },
+      }),
+    );
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(page().textContent).toContain('you may not list Deployment');
+    });
+    expect(page().textContent).not.toContain('No application');
+    expect(page().querySelector('[data-choose-namespace]')).toBeNull();
+    expect(page().querySelector('[data-partial="list"]')).toBeNull();
+  });
+
+  it('asks for a namespace when the cluster is too large, and reads the one chosen', async () => {
+    const asked: string[] = [];
+    stubFetch(
+      shell({
+        '/api/c/prod/apps': {
+          body: {
+            state: 'unreadable',
+            reason: { code: 'not_supported_here', message: 'choose a namespace: Pod across every namespace is more' },
+          },
+        },
+      }),
+    );
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      asked.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return stubbed(input);
+    });
+    mountApp('/c/prod/apps');
+    const choice = await waitFor(() => {
+      const found = page().querySelector<HTMLButtonElement>('[data-choose-namespace] [data-namespace="games"]');
+      if (found === null) throw new Error('no namespace offered');
+      return found;
+    });
+    expect(names()).toEqual([]);
+    fireEvent.click(choice);
+    await waitFor(() => {
+      expect(asked.some((url) => url.includes('/api/c/prod/apps?namespace=games'))).toBe(true);
+    });
+  });
+});

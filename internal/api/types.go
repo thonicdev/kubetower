@@ -287,6 +287,9 @@ type NavGroup struct {
 	// granted. Drawn first in the group, where it is read; Note is not.
 	AccessNote string `json:"accessNote,omitempty"`
 	Items      []Ref  `json:"items"`
+	// Entry makes the group a top-level entry: its one item drawn as a row at
+	// the menu's top level, with no disclosure (Applications).
+	Entry bool `json:"entry,omitempty"`
 	// Groups nests one further level, for the custom resource kinds grouped by
 	// API group inside a single heading. One level and no more — see the schema.
 	Groups []NavGroup `json:"groups,omitempty"`

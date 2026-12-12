@@ -27,9 +27,22 @@ func TestOverviewIsTheFirstItemOfTheClusterMenu(t *testing.T) {
 		t.Fatal("the menu has no groups at all; there is nothing to measure")
 	}
 
-	first := menu.Groups[0]
+	// Applications ahead of it, a top-level entry of its own.
+	if apps := menu.Groups[0]; apps.Key != "apps" || !apps.Entry || len(apps.Items) != 1 ||
+		apps.Items[0].Href != "/c/prod/apps" || !apps.Items[0].Namespaced {
+		t.Fatalf("the first group is %+v, want Applications as a top-level entry", apps)
+	}
+	if len(menu.Groups) < 2 {
+		t.Fatal("the menu has no Cluster group")
+	}
+	first := menu.Groups[1]
 	if first.Key != "cluster" {
-		t.Fatalf("the first group is %q, want cluster", first.Key)
+		t.Fatalf("the group after Applications is %q, want cluster", first.Key)
+	}
+	for _, item := range first.Items {
+		if item.Href == "/c/prod/apps" {
+			t.Errorf("Applications is under Cluster too: %+v", item)
+		}
 	}
 	if len(first.Items) < 2 {
 		t.Fatalf("the cluster group holds %d items; want Overview and at least one kind", len(first.Items))
@@ -60,8 +73,11 @@ func TestTheOverviewHrefSpellsTheClusterAsTheKindsDo(t *testing.T) {
 	if fail != nil {
 		t.Fatalf("the menu failed: %+v", fail.Reason)
 	}
-	items := menu.Groups[0].Items
+	items := menu.Groups[1].Items
 	overview, kind := items[0].Href, items[1].Href
+	if apps := menu.Groups[0].Items[0].Href; apps != overview+"/apps" {
+		t.Errorf("Applications links to %q, want %q", apps, overview+"/apps")
+	}
 	if overview+"/" != kind[:len(overview)+1] {
 		t.Errorf("Overview links to %q and the next item to %q; the cluster segment differs", overview, kind)
 	}

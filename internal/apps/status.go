@@ -1,0 +1,448 @@
+package apps
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+)
+
+// This file reads what an application's card shows beside its members: how
+// many of its workloads' pods are ready of how many wanted, whether it is
+// stopped, where it is reached, when it was last deployed, and which of those
+// could not be read. Every figure is the workloads' own status as the lists
+// already read: nothing more is asked of the cluster.
+
+// Health is an application's aggregated health.
+type Health string
+
+const (
+	// Healthy: every workload read has the pods it wants, and nothing the
+	// health is drawn from went unread.
+	Healthy Health = "healthy"
+	// Degraded: a workload has fewer ready pods than it wants, or a pod of
+	// its own is not ready.
+	Degraded Health = "degraded"
+	// Stopped: every Deployment and StatefulSet it has wants no pod.
+	Stopped Health = "stopped"
+	// Unknown: nothing read is degraded, but a part of it could not be read
+	// (Status.Unread), so it is not known to be healthy.
+	Unknown Health = "unknown"
+)
+
+// healthKinds are the kinds an application's health is read from: one not
+// read leaves every application's health unknown, since its workloads of
+// that kind are missing from it.
+var healthKinds = []string{KindDeployment, KindStatefulSet, KindDaemonSet, KindCronJob, KindPod}
+
+// IsWorkload is whether kind is one an application's health is read from.
+func IsWorkload(kind string) bool {
+	for _, k := range healthKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// entryKinds are the kinds an entry point is read from.
+var entryKinds = []string{KindIngress, KindService}
+
+// Part is what an application's health could not be read from: a whole kind
+// (Name empty), or one workload whose wanted count is unknown (the pods of a
+// Deployment that was not read).
+type Part struct {
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	// State and Note are the kind's read, where the part is a whole kind.
+	State State  `json:"state,omitempty"`
+	Note  string `json:"note,omitempty"`
+}
+
+// Entry is where an application is reached: an Ingress host, or a
+// LoadBalancer Service's address and port.
+type Entry struct {
+	Text string `json:"text"`
+	// Href is set for an Ingress host, the address a browser opens.
+	Href string `json:"href,omitempty"`
+	// Kind and Name are the object it was read from.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// Status is what an application's card shows of it.
+type Status struct {
+	Health Health `json:"health"`
+	// Workloads is how many workloads it has: Deployments, StatefulSets,
+	// DaemonSets, CronJobs, bare Pods and the controllers whose pods stand
+	// for them.
+	Workloads int `json:"workloads"`
+	// Ready and Desired are the pods its workloads have ready and want, over
+	// the workloads whose wanted count was read (a CronJob has none).
+	Ready   int `json:"ready"`
+	Desired int `json:"desired"`
+	// Unread is what its health could not be read from; set, a healthy
+	// reading is Unknown.
+	Unread []Part `json:"unread,omitempty"`
+	// Entry is its first entry point: an Ingress host before a
+	// LoadBalancer's address. Nil where it has none, or where none was read
+	// and EntryUnread says why.
+	Entry *Entry `json:"entry,omitempty"`
+	// EntryUnread: no entry point was found, and Ingresses or Services were
+	// not read, so it is not known to have none.
+	EntryUnread bool `json:"entryUnread,omitempty"`
+	// Deployed is the most recent of its workloads' last rollouts: a
+	// Deployment's newest ReplicaSet, a StatefulSet's or DaemonSet's newest
+	// ControllerRevision, a bare pod's creation. Never moved by a scale, and
+	// zero where none was read. DeployedBy is the workload it was read from,
+	// "<Kind>/<name>".
+	Deployed   time.Time `json:"deployed,omitzero"`
+	DeployedBy string    `json:"deployedBy,omitempty"`
+	// Pods is the pods its workloads run, "<namespace>/<name>": what its CPU
+	// and memory are summed over.
+	Pods []string `json:"pods,omitempty"`
+
+	// The tallies Health is decided from, kept so that two readings of one
+	// application (two namespaces) merge into one (Merge).
+	scalable, scaledToZero int
+	degraded               bool
+	stopUnknown            bool
+}
+
+// run is what one workload's own object says of it.
+type run struct {
+	// counted: desired and ready were read, from the workload's status or from
+	// its pods.
+	counted         bool
+	desired, ready  int
+	scalable        bool // a Deployment or a StatefulSet: Stop scales it
+	unknownDesired  bool // pods standing for a Deployment that was not read
+	deployed        time.Time
+	entries         []Entry
+	pods            []string
+	podsReadyNeeded bool // counted off pods: a pod not ready is degraded
+}
+
+func replicas(n *int32) int {
+	if n == nil {
+		return 1
+	}
+	return int(*n)
+}
+
+func deploymentRun(d *appsv1.Deployment) run {
+	return run{counted: true, scalable: true, desired: replicas(d.Spec.Replicas), ready: int(d.Status.ReadyReplicas)}
+}
+
+func statefulSetRun(s *appsv1.StatefulSet) run {
+	return run{counted: true, scalable: true, desired: replicas(s.Spec.Replicas), ready: int(s.Status.ReadyReplicas)}
+}
+
+func daemonSetRun(d *appsv1.DaemonSet) run {
+	return run{counted: true, desired: int(d.Status.DesiredNumberScheduled), ready: int(d.Status.NumberReady)}
+}
+
+// podRun is one pod as its own workload: it wants itself running and ready
+// until it has finished.
+func podRun(p *corev1.Pod) run {
+	r := run{counted: true, podsReadyNeeded: true, deployed: p.CreationTimestamp.Time,
+		pods: []string{p.Namespace + "/" + p.Name}}
+	if p.Status.Phase == corev1.PodSucceeded {
+		return r
+	}
+	r.desired = 1
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+			r.ready = 1
+		}
+	}
+	return r
+}
+
+// serviceEntries is a LoadBalancer's addresses, each with the first port.
+func serviceEntries(s *corev1.Service) []Entry {
+	if s.Spec.Type != corev1.ServiceTypeLoadBalancer {
+		return nil
+	}
+	port := ""
+	if len(s.Spec.Ports) > 0 {
+		port = ":" + strconv.Itoa(int(s.Spec.Ports[0].Port))
+	}
+	var out []Entry
+	for _, in := range s.Status.LoadBalancer.Ingress {
+		host := in.Hostname
+		if in.IP != "" {
+			host = in.IP
+		}
+		if host != "" {
+			out = append(out, Entry{Text: host + port, Kind: KindService, Name: s.Name})
+		}
+	}
+	return out
+}
+
+// ingressEntries is an Ingress's hosts, https where a TLS entry covers the
+// host. A wildcard host is shown and opens nothing; a path holding a regular
+// expression is shown and the link opens the host's root.
+func ingressEntries(in *networkingv1.Ingress) []Entry {
+	var out []Entry
+	seen := map[string]bool{}
+	for _, rule := range in.Spec.Rules {
+		if rule.Host == "" {
+			continue
+		}
+		path := ""
+		if rule.HTTP != nil && len(rule.HTTP.Paths) > 0 && rule.HTTP.Paths[0].Path != "/" {
+			path = rule.HTTP.Paths[0].Path
+		}
+		text := rule.Host + path
+		if seen[text] {
+			continue
+		}
+		seen[text] = true
+		e := Entry{Text: text, Kind: KindIngress, Name: in.Name}
+		if !strings.Contains(rule.Host, "*") {
+			scheme := "http://"
+			if tlsCovers(in.Spec.TLS, rule.Host) {
+				scheme = "https://"
+			}
+			e.Href = scheme + rule.Host
+			if !strings.ContainsAny(path, regexChars) {
+				e.Href += path
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// regexChars are what an ingress controller reads a path's regular
+// expression by: a path holding one is no address.
+const regexChars = `^$*+?()[]{}|\`
+
+// tlsCovers is whether one of an Ingress's TLS entries serves host: one
+// naming it, one whose wildcard covers it one label deep (*.example.com
+// covers a.example.com, not a.b.example.com), or one naming no host, which
+// the controller serves for every host of the Ingress.
+func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
+	for _, t := range tls {
+		if len(t.Hosts) == 0 {
+			return true
+		}
+		for _, h := range t.Hosts {
+			if h == host {
+				return true
+			}
+			if domain, ok := strings.CutPrefix(h, "*."); ok {
+				if label, ok := strings.CutSuffix(host, "."+domain); ok && label != "" && !strings.Contains(label, ".") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// absorb takes a pod into the workload that runs it.
+func (o *object) absorb(p *object) {
+	o.run.pods = append(o.run.pods, p.run.pods...)
+}
+
+// stand makes a standing controller of its first pod's reading, or adds a
+// further pod to it: the controller wants the pods that have not finished.
+func (o *object) stand(p *object, first bool) {
+	if first {
+		o.run = p.run
+		o.run.pods = append([]string(nil), p.run.pods...)
+		// A pod's creation is not its controller's rollout: a scale makes
+		// pods. Dated only by a rollout read beside it (signals.apply).
+		o.run.deployed = time.Time{}
+	} else {
+		o.run.pods = append(o.run.pods, p.run.pods...)
+		o.run.desired += p.run.desired
+		o.run.ready += p.run.ready
+	}
+	if o.kind == KindDeployment {
+		// A Deployment that was not read: its pods are seen, how many it wants
+		// is not.
+		o.run.unknownDesired = true
+	}
+}
+
+// statusOf is one application's status, from its objects. unread is the
+// kinds whose read did not happen.
+func statusOf(objects []*object, unread map[string]bool) Status {
+	var s Status
+	for _, o := range objects {
+		switch {
+		case o.kind == KindIngress || o.kind == KindService:
+			for _, e := range o.run.entries {
+				s.Entry = better(s.Entry, e)
+			}
+			continue
+		case !o.workload:
+			continue
+		}
+		s.Workloads++
+		r := o.run
+		s.Pods = append(s.Pods, r.pods...)
+		if r.deployed.After(s.Deployed) {
+			s.Deployed, s.DeployedBy = r.deployed, o.kind+"/"+o.name
+		}
+		if r.unknownDesired {
+			s.Unread = append(s.Unread, Part{Kind: o.kind, Name: o.name})
+			s.stopUnknown = true
+			continue
+		}
+		if !r.counted {
+			continue
+		}
+		s.Desired += r.desired
+		s.Ready += r.ready
+		if r.ready < r.desired {
+			s.degraded = true
+		}
+		if r.scalable {
+			s.scalable++
+			if r.desired == 0 {
+				s.scaledToZero++
+			}
+		}
+	}
+	for _, k := range healthKinds {
+		if unread[k] {
+			s.Unread = append(s.Unread, Part{Kind: k})
+		}
+	}
+	if unread[KindDeployment] || unread[KindStatefulSet] {
+		s.stopUnknown = true
+	}
+	if s.Entry == nil {
+		for _, k := range entryKinds {
+			if unread[k] {
+				s.EntryUnread = true
+			}
+		}
+	}
+	sort.Strings(s.Pods)
+	sortParts(s.Unread)
+	s.Health = s.health()
+	return s
+}
+
+// health decides from the tallies: stopped where every Deployment and
+// StatefulSet wants nothing and none went unread, then degraded, then
+// unknown where a part went unread, then healthy.
+func (s Status) health() Health {
+	switch {
+	case s.scalable > 0 && s.scaledToZero == s.scalable && !s.stopUnknown:
+		return Stopped
+	case s.degraded:
+		return Degraded
+	case len(s.Unread) > 0:
+		return Unknown
+	}
+	return Healthy
+}
+
+// better is the entry an application shows: an Ingress's before a
+// Service's, then the first by object name and text.
+func better(have *Entry, e Entry) *Entry {
+	if have == nil {
+		return &e
+	}
+	rank := func(x Entry) int {
+		if x.Kind == KindIngress {
+			return 0
+		}
+		return 1
+	}
+	if rank(e) != rank(*have) {
+		if rank(e) < rank(*have) {
+			return &e
+		}
+		return have
+	}
+	if e.Name+" "+e.Text < have.Name+" "+have.Text {
+		return &e
+	}
+	return have
+}
+
+func sortParts(parts []Part) {
+	sort.SliceStable(parts, func(i, j int) bool {
+		a, b := parts[i], parts[j]
+		if a.Kind != b.Kind {
+			return kindRank(a.Kind) < kindRank(b.Kind)
+		}
+		return a.Name < b.Name
+	})
+}
+
+// withParts adds parts to have, each kind and workload once: the state and
+// note of a whole kind are named afterwards, once (withKindStates).
+func withParts(have []Part, parts ...Part) []Part {
+	type id struct{ kind, name string }
+	seen := map[id]bool{}
+	for _, p := range have {
+		seen[id{p.Kind, p.Name}] = true
+	}
+	for _, p := range parts {
+		if !seen[id{p.Kind, p.Name}] {
+			seen[id{p.Kind, p.Name}] = true
+			have = append(have, p)
+		}
+	}
+	sortParts(have)
+	return have
+}
+
+// unreadAnywhere is a merged application's reading once the kinds a namespace
+// of the selection did not read are its own too: its members there of that
+// kind would be missing from it, wherever else it was seen, so it is never
+// healthy for them.
+func (s Status) unreadAnywhere(unread map[string]bool) Status {
+	for _, k := range healthKinds {
+		if unread[k] {
+			s.Unread = withParts(s.Unread, Part{Kind: k})
+		}
+	}
+	if unread[KindDeployment] || unread[KindStatefulSet] {
+		s.stopUnknown = true
+	}
+	if s.Entry == nil {
+		for _, k := range entryKinds {
+			s.EntryUnread = s.EntryUnread || unread[k]
+		}
+	}
+	s.Health = s.health()
+	return s
+}
+
+// merged is two readings of one application, from two namespaces.
+func merged(a, b Status) Status {
+	s := a
+	s.Workloads += b.Workloads
+	s.Ready += b.Ready
+	s.Desired += b.Desired
+	s.scalable += b.scalable
+	s.scaledToZero += b.scaledToZero
+	s.degraded = s.degraded || b.degraded
+	s.stopUnknown = s.stopUnknown || b.stopUnknown
+	s.Pods = append(append([]string(nil), a.Pods...), b.Pods...)
+	sort.Strings(s.Pods)
+	s.Unread = withParts(nil, append(append([]Part(nil), a.Unread...), b.Unread...)...)
+	if b.Entry != nil {
+		s.Entry = better(a.Entry, *b.Entry)
+	}
+	s.EntryUnread = s.Entry == nil && (a.EntryUnread || b.EntryUnread)
+	if b.Deployed.After(s.Deployed) {
+		s.Deployed, s.DeployedBy = b.Deployed, b.DeployedBy
+	}
+	s.Health = s.health()
+	return s
+}

@@ -948,6 +948,17 @@ function Groups({
         // is: its note is what says why. The deferred heading cannot know before
         // it is opened, and `Body` says so inside it once it is.
         if (hide !== undefined && !group.deferred && emptied(group, hide)) return null;
+        // A top-level entry (Applications): its row at the menu's top level,
+        // no disclosure, set apart as a heading is.
+        if (group.entry === true) {
+          return (
+            <div key={group.key} data-group={group.key} data-entry="" className="border-b border-line py-2">
+              {group.items.map((item) => (
+                <Entry key={item.href ?? item.text} item={item} inert={inert} heading={group.key} />
+              ))}
+            </div>
+          );
+        }
         return (
           <Group
             key={group.key}

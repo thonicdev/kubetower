@@ -113,7 +113,7 @@ const (
 
 // Kinds is every kind read, in the order members are listed.
 var Kinds = []string{KindDeployment, KindStatefulSet, KindDaemonSet, KindCronJob, KindPod,
-	KindService, KindIngress, KindPVC, KindSecret}
+	KindService, KindIngress, KindPVC, KindSecret, KindJob, KindReplicaSet, KindControllerRevision}
 
 func kindRank(kind string) int {
 	for i, k := range Kinds {
@@ -161,6 +161,9 @@ type App struct {
 	Namespaces []string `json:"namespaces"`
 	// Members is what it is made of, by kind (Kinds), namespace and name.
 	Members []Member `json:"members"`
+	// Status is its health, its pods ready and wanted, its entry point and
+	// its last rollout (status.go).
+	Status Status `json:"status"`
 }
 
 // State is what became of the read of one kind.
@@ -235,6 +238,11 @@ type object struct {
 	// ctrlKind and ctrlName are a pod's controller, empty for a bare pod;
 	// podHash its pod-template-hash label (a Deployment's ReplicaSet).
 	ctrlKind, ctrlName, podHash string
+	// run is what a workload's own status says of it (status.go).
+	run run
+	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
+	// card only and never grouped (signals.go).
+	signal *signal
 }
 
 func (o *object) id() string { return o.kind + "/" + o.namespace + "/" + o.name }
@@ -322,7 +330,9 @@ func fromTemplate(pvc string, sts *object) bool {
 // the kinds whose read did not happen: a pod whose controller would be one of
 // them is left out rather than grouped apart from a workload nobody saw.
 func group(objects []*object, unread map[string]bool) []App {
+	objects, signals := signalsOf(objects)
 	objects = owners(objects, unread)
+	signals.apply(objects)
 	// The Helm releases on the cluster, read off every object that names one,
 	// whatever places it: an instance of the same name and namespace is the
 	// release.
@@ -485,6 +495,7 @@ func group(objects []*object, unread map[string]bool) []App {
 	}
 
 	apps := map[Key]*App{}
+	held := map[Key][]*object{}
 	for _, o := range objects {
 		ms := member[o.id()]
 		for _, m := range ms {
@@ -493,6 +504,7 @@ func group(objects []*object, unread map[string]bool) []App {
 				app = &App{Key: m.key}
 				apps[m.key] = app
 			}
+			held[m.key] = append(held[m.key], o)
 			mem := Member{Kind: o.kind, Namespace: o.namespace, Name: o.name, Via: m.via}
 			for _, other := range ms {
 				if other.key != m.key {
@@ -505,6 +517,7 @@ func group(objects []*object, unread map[string]bool) []App {
 	}
 	out := make([]App, 0, len(apps))
 	for _, app := range apps {
+		app.Status = statusOf(held[app.Key], unread)
 		seen := map[string]bool{}
 		for _, m := range app.Members {
 			if !seen[m.Namespace] {
@@ -513,23 +526,28 @@ func group(objects []*object, unread map[string]bool) []App {
 			}
 		}
 		sort.Strings(app.Namespaces)
-		sort.Slice(app.Members, func(i, j int) bool {
-			a, b := app.Members[i], app.Members[j]
-			if a.Kind != b.Kind {
-				if kindRank(a.Kind) != kindRank(b.Kind) {
-					return kindRank(a.Kind) < kindRank(b.Kind)
-				}
-				return a.Kind < b.Kind
-			}
-			if a.Namespace != b.Namespace {
-				return a.Namespace < b.Namespace
-			}
-			return a.Name < b.Name
-		})
+		sortMembers(app.Members)
 		out = append(out, *app)
 	}
 	sort.Slice(out, func(i, j int) bool { return less(out[i].Key, out[j].Key) })
 	return out
+}
+
+// sortMembers orders members by kind (Kinds), namespace and name.
+func sortMembers(members []Member) {
+	sort.Slice(members, func(i, j int) bool {
+		a, b := members[i], members[j]
+		if a.Kind != b.Kind {
+			if kindRank(a.Kind) != kindRank(b.Kind) {
+				return kindRank(a.Kind) < kindRank(b.Kind)
+			}
+			return a.Kind < b.Kind
+		}
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		return a.Name < b.Name
+	})
 }
 
 func less(a, b Key) bool {
@@ -556,7 +574,6 @@ func owners(objects []*object, unread map[string]bool) []*object {
 			read[o.kind+"/"+o.namespace+"/"+o.name] = o
 		}
 	}
-	has := func(kind, ns, name string) bool { return read[kind+"/"+ns+"/"+name] != nil }
 	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
 	// ownerOf is what a controlled pod stands for. A ReplicaSet named
 	// <deployment>-<pod-template-hash> is a Deployment's, whether or not the
@@ -578,23 +595,24 @@ func owners(objects []*object, unread map[string]bool) []*object {
 	// A Job named <cronjob>-<digits> next to that CronJob is the CronJob's,
 	// as the CronJob controller names them; a bare Job named so is read as
 	// the CronJob's too.
-	covered := func(p *object, kind, name string) (yes, unknown bool) {
+	// owner is the workload read here that covers the pod, if one does.
+	covered := func(p *object, kind, name string) (owner *object, unknown bool) {
 		switch kind {
 		case KindDeployment:
-			return has(kind, p.namespace, name), false
+			return read[kind+"/"+p.namespace+"/"+name], false
 		case KindStatefulSet, KindDaemonSet:
-			return has(kind, p.namespace, name), unread[kind]
+			return read[kind+"/"+p.namespace+"/"+name], unread[kind]
 		case "Job":
 			for _, o := range objects {
 				if o.kind == KindCronJob && o.namespace == p.namespace {
 					if rest, ok := strings.CutPrefix(name, o.name+"-"); ok && digits(rest) {
-						return true, false
+						return o, false
 					}
 				}
 			}
-			return false, unread[KindCronJob]
+			return nil, unread[KindCronJob]
 		}
-		return false, false
+		return nil, false
 	}
 	out := make([]*object, 0, len(objects))
 	standing := map[string]*object{}
@@ -604,18 +622,23 @@ func owners(objects []*object, unread map[string]bool) []*object {
 			continue
 		}
 		kind, name := ownerOf(o)
-		if yes, unknown := covered(o, kind, name); yes || unknown {
+		if owner, unknown := covered(o, kind, name); owner != nil || unknown {
+			if owner != nil {
+				owner.absorb(o)
+			}
 			continue
 		}
 		id := kind + "/" + o.namespace + "/" + name
 		if held := standing[id]; held != nil {
 			held.secrets = union(held.secrets, o.secrets)
 			held.claims = union(held.claims, o.claims)
+			held.stand(o, false)
 			continue
 		}
 		owner := *o
 		owner.kind, owner.name = kind, name
 		owner.ctrlKind, owner.ctrlName = "", ""
+		owner.stand(o, true)
 		standing[id] = &owner
 		out = append(out, &owner)
 	}

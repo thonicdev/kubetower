@@ -155,6 +155,10 @@ func (f fakeClusters) Connection(ctx context.Context, name string, act Connectio
 // whose items are somewhere else entirely.
 func (fakeClusters) Nav(context.Context, string) (NavMenu, *Failure) {
 	return NavMenu{Groups: []NavGroup{{
+		// A top-level entry, as `internal/web` makes Applications.
+		Key: "apps", Label: "Applications", Entry: true,
+		Items: []Ref{{Text: "Applications", Href: "/c/prod/apps", Namespaced: true}},
+	}, {
 		Key: "workloads", Label: "Workloads",
 		// `namespaced`, as `internal/web` sets it on a namespaced kind's row.
 		Items: []Ref{{Text: "Pods", Href: "/c/prod/pods", Namespaced: true, Aliases: []string{"po", "pod", "pods"}}},
@@ -972,6 +976,31 @@ func (fakeReads) HelmReleases(context.Context, string, []string) (HelmReleaseRea
 			{Name: "sh.helm.release.v1.broken.v1", Namespace: "default",
 				State: StateUnreadable, Reason: &undecodable},
 		}}, nil
+}
+
+// Every member of `AppSummary`, `AppPart` and `AppEntry` carried at least
+// once, as `TestTheApplicationPayloadsCarryEveryMemberTheContractDeclares`
+// asserts against `api/openapi.yaml`: a healthy application reached through an
+// Ingress, and one whose Pods could not be read and whose Deployment's pods
+// stand for it.
+func (fakeReads) Applications(context.Context, string, []string) (AppReading, *Failure) {
+	deployed := testMoment
+	denied := AppPart{Kind: "Pod", State: "denied", Note: `pods is forbidden: cannot list resource "pods"`}
+	return AppReading{
+		Apps: []AppSummary{
+			{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
+				Health: "healthy", Workloads: 2, Ready: 2, Desired: 2,
+				Entry: &AppEntry{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
+				CPU:   "1.2", Memory: "3.1 GiB",
+				DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/server"},
+			{Name: "wiki", Origin: "instance", Namespace: "wiki", Namespaces: []string{"wiki"},
+				Health: "unknown", Workloads: 1, Ready: 0, Desired: 0,
+				Unread:      []AppPart{{Kind: "Deployment", Name: "wiki"}, denied},
+				EntryUnread: true},
+		},
+		Unread:     []AppPart{denied},
+		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
+	}, nil
 }
 
 // The release page, in its two shapes.

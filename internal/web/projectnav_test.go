@@ -310,7 +310,7 @@ func TestARefusedDiscoveryIsSaidInTheMenusDiscoveryState(t *testing.T) {
 	if menu.Discovery == nil || menu.Discovery.State != api.NavDiscoveryFailed || menu.Discovery.Detail == "" || strings.Contains(menu.Discovery.Detail, "\n") {
 		t.Errorf("the menu's discovery is %+v; a menu without these kinds must say it failed, in one line", menu.Discovery)
 	}
-	if note := menu.Groups[0].Note; note != "" {
+	if note := menuHeading(menu, "Cluster").Note; note != "" {
 		t.Errorf("the Cluster heading carries the sentence %q; the state is structured, never a note", note)
 	}
 	if holds(hrefsUnder(menuHeading(menu, "Storage")), "/c/prod/volumeattachments.storage.k8s.io") {
@@ -459,7 +459,7 @@ func TestACoreGroupDiscoveryAnsweredNothingForKeepsItsKindsAndIsSaid(t *testing.
 			if !tc.cluster.notFound.has(tc.hit) {
 				t.Fatalf("discovery never got the 404 on %s this case is for", tc.hit)
 			}
-			top := hrefsUnder(&menu.Groups[0])
+			top := hrefsUnder(menuHeading(menu, "Cluster"))
 			for _, href := range []string{"/c/prod/nodes", "/c/prod/namespaces", "/c/prod/events"} {
 				if !holds(top, href) {
 					t.Errorf("%s left the menu although the core group was never read: %v", href, top)
@@ -500,7 +500,7 @@ func TestASlowDiscoveryIsPendingNotAnErrorAndTheNextMenuHasItsKinds(t *testing.T
 	if first.Discovery == nil || first.Discovery.State != api.NavDiscoveryPending || first.Discovery.Detail == "" {
 		t.Fatalf("the first menu's discovery is %+v; want pending", first.Discovery)
 	}
-	if note := first.Groups[0].Note; note != "" {
+	if note := menuHeading(first, "Cluster").Note; note != "" {
 		t.Errorf("the Cluster heading carries %q while discovery runs", note)
 	}
 	if !holds(hrefsUnder(menuHeading(first, "Workloads")), "/c/prod/pods") {
@@ -521,7 +521,7 @@ func TestASlowDiscoveryIsPendingNotAnErrorAndTheNextMenuHasItsKinds(t *testing.T
 			if !holds(hrefsUnder(menuHeading(next, "Network")), "/c/prod/gateways.gateway.networking.k8s.io") {
 				t.Error("discovery is complete but the Gateway API kinds are not in the menu")
 			}
-			if note := next.Groups[0].Note; note != "" {
+			if note := menuHeading(next, "Cluster").Note; note != "" {
 				t.Errorf("the Cluster heading carries %q", note)
 			}
 			return

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -109,6 +111,28 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 				return secretMetadata(ctx, gate, client, namespace)
 			})
 		},
+		// Read for the card only (signals.go): when each workload was last
+		// rolled out, and how each Job ended.
+		func() error {
+			return readKind(k, KindJob, fromJob, func(ctx context.Context) ([]batchv1.Job, access.Visible, error) {
+				return resources.Listed(ctx, r, resources.InNamespace("batch", "v1", "jobs", namespace), opts,
+					c.BatchV1().Jobs(namespace).List, func(l *batchv1.JobList) []batchv1.Job { return l.Items })
+			})
+		},
+		func() error {
+			return readKind(k, KindReplicaSet, fromReplicaSet, func(ctx context.Context) ([]appsv1.ReplicaSet, access.Visible, error) {
+				return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "replicasets", namespace), opts,
+					c.AppsV1().ReplicaSets(namespace).List, func(l *appsv1.ReplicaSetList) []appsv1.ReplicaSet { return l.Items })
+			})
+		},
+		func() error {
+			return readKind(k, KindControllerRevision, fromControllerRevision,
+				func(ctx context.Context) ([]appsv1.ControllerRevision, access.Visible, error) {
+					return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "controllerrevisions", namespace), opts,
+						c.AppsV1().ControllerRevisions(namespace).List,
+						func(l *appsv1.ControllerRevisionList) []appsv1.ControllerRevision { return l.Items })
+				})
+		},
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -125,7 +149,110 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 		}
 	}
 	d.Apps = group(objects, unread)
+	withKindStates(d.Apps, d.Kinds)
 	return d, nil
+}
+
+// withKindStates names, on each application's unread kinds, what became of
+// the kind's read.
+func withKindStates(apps []App, kinds []KindRead) {
+	byKind := map[string]KindRead{}
+	for _, k := range kinds {
+		byKind[k.Kind] = k
+	}
+	for i := range apps {
+		for j, p := range apps[i].Status.Unread {
+			if p.Name == "" {
+				apps[i].Status.Unread[j].State = byKind[p.Kind].State
+				apps[i].Status.Unread[j].Note = byKind[p.Kind].Note
+			}
+		}
+	}
+}
+
+// Merge is several reads of one cluster, one namespace each, as one: an
+// application read in two of them (a Helm release whose objects sit in two
+// namespaces) is one application, and a kind is read only where every
+// namespace read it.
+func Merge(reads []Discovery) Discovery {
+	if len(reads) == 1 {
+		return reads[0]
+	}
+	var out Discovery
+	apps := map[Key]*App{}
+	var order []Key
+	kinds := map[string]*KindRead{}
+	var kindOrder []string
+	var namespaces []string
+	for _, d := range reads {
+		out.Cluster = d.Cluster
+		namespaces = append(namespaces, d.Namespace)
+		out.Access = out.Access.Merge(d.Access)
+		for _, k := range d.Kinds {
+			have := kinds[k.Kind]
+			switch {
+			case have == nil:
+				c := k
+				kinds[k.Kind] = &c
+				kindOrder = append(kindOrder, k.Kind)
+			case have.State == Read && k.State != Read:
+				*have = k
+			case have.State == Read:
+				have.Narrowed = have.Narrowed || k.Narrowed
+			}
+		}
+		for _, a := range d.Apps {
+			have := apps[a.Key]
+			if have == nil {
+				c := a
+				c.Members = append([]Member(nil), a.Members...)
+				c.Namespaces = append([]string(nil), a.Namespaces...)
+				apps[a.Key] = &c
+				order = append(order, a.Key)
+				continue
+			}
+			have.Members = append(have.Members, a.Members...)
+			for _, ns := range a.Namespaces {
+				if !slicesContain(have.Namespaces, ns) {
+					have.Namespaces = append(have.Namespaces, ns)
+				}
+			}
+			have.Status = merged(have.Status, a.Status)
+		}
+	}
+	out.Namespace = strings.Join(namespaces, ",")
+	for _, k := range kindOrder {
+		out.Kinds = append(out.Kinds, *kinds[k])
+	}
+	sort.SliceStable(out.Kinds, func(i, j int) bool { return kindRank(out.Kinds[i].Kind) < kindRank(out.Kinds[j].Kind) })
+	unread := map[string]bool{}
+	for _, k := range out.Kinds {
+		if k.State != Read {
+			unread[k.Kind] = true
+		}
+	}
+	out.Apps = make([]App, 0, len(order))
+	for _, k := range order {
+		a := apps[k]
+		sort.Strings(a.Namespaces)
+		sortMembers(a.Members)
+		// A kind one namespace did not read is unread for every application:
+		// one seen only elsewhere may have members there of that kind.
+		a.Status = a.Status.unreadAnywhere(unread)
+		out.Apps = append(out.Apps, *a)
+	}
+	sort.Slice(out.Apps, func(i, j int) bool { return less(out.Apps[i].Key, out.Apps[j].Key) })
+	withKindStates(out.Apps, out.Kinds)
+	return out
+}
+
+func slicesContain(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // kindReader is where readKind files what it read.

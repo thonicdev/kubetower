@@ -91,6 +91,47 @@ describe('the menu is a cluster read and is drawn as one', () => {
     expect(menu().querySelector('a[href="/c/prod/r/pods"]')).not.toBeNull();
   });
 
+  it('draws a top-level entry as its row, no disclosure, ahead of the headings', async () => {
+    stubFetch({
+      '/api/session': session,
+      '/api/clusters': clusters,
+      '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
+      '/api/c/prod/nav': {
+        body: {
+          state: 'ok',
+          data: {
+            groups: [
+              {
+                key: 'apps',
+                label: 'Applications',
+                entry: true,
+                deferred: false,
+                items: [{ text: 'Applications', href: '/c/prod/apps', namespaced: true }],
+              },
+              {
+                key: 'workloads',
+                label: 'Workloads',
+                deferred: false,
+                items: [{ text: 'Pods', href: '/c/prod/r/pods' }],
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    mountApp('/c/prod');
+
+    await waitFor(() => {
+      expect(menu().querySelector('a[href="/c/prod/apps"]')).not.toBeNull();
+    });
+    const entry = menu().querySelector('[data-group="apps"]');
+    expect(entry?.tagName).toBe('DIV');
+    expect(entry?.querySelector('details, summary')).toBeNull();
+    const groups = [...menu().querySelectorAll('[data-group]')].map((element) => element.getAttribute('data-group'));
+    expect(groups.indexOf('apps')).toBeLessThan(groups.indexOf('workloads'));
+  });
+
   it('says why the menu is short rather than being quietly short', async () => {
     stubFetch({
       '/api/session': session,

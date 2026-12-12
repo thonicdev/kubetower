@@ -42,6 +42,9 @@ import type { ComponentType } from 'react';
  * them to keep an extra's `/x/…` page out of the object chunk.
  */
 export const HELM = 'helm';
+/** The applications: workloads grouped by what deployed them. The server's
+ *  menu spells the same segment (`appsNavKey`, `internal/web/apireads_apps.go`). */
+export const APPS = 'apps';
 export const EXTENSION = 'x';
 /** The open port-forwards. Process state and not a kind;
  *  the server's menu spells the same segment (`forwardsNavKey`,
@@ -51,6 +54,7 @@ export const FORWARDS = 'port-forwards';
 export type PageKey =
   | 'settings'
   | 'overview'
+  | 'appsList'
   | 'helmList'
   | 'helmRelease'
   | 'forwards'
@@ -66,6 +70,7 @@ export type PageKey =
 const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   settings: async () => (await import('../pages/settings/Settings')).SettingsPage,
   overview: async () => (await import('../pages/overview/Overview')).Overview,
+  appsList: async () => (await import('../pages/apps/AppsList')).AppsList,
   helmList: async () => (await import('../pages/helm/HelmList')).HelmList,
   helmRelease: async () => (await import('../pages/helm/HelmRelease')).HelmReleasePage,
   forwards: async () => (await import('../pages/forwards/PortForwards')).PortForwards,
@@ -111,6 +116,7 @@ export function pageFor(pathname: string): PageKey | undefined {
     if (segments.length === 5) return 'helmRelease';
     return undefined;
   }
+  if (third === APPS) return segments.length === 3 ? 'appsList' : undefined;
   if (third === FORWARDS) return segments.length === 3 ? 'forwards' : undefined;
   if (segments.length === 3) return 'resourceList';
   if (segments.length === 4 || segments.length === 5) return 'object';

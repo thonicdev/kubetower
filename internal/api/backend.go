@@ -532,6 +532,11 @@ type Reads interface {
 	// Empty means every namespace the caller may read, which is not `default`.
 	HelmReleases(ctx context.Context, cluster string, namespaces []string) (HelmReleaseReading, *Failure)
 	HelmRelease(ctx context.Context, cluster, namespace, name string) (HelmReleaseDetail, *Failure)
+	// Applications is the cluster's applications in a selection of namespaces,
+	// as the person may read them; empty is every namespace. A list too large
+	// across the cluster is refused with `not_supported_here`: a namespace
+	// must be chosen.
+	Applications(ctx context.Context, cluster string, namespaces []string) (AppReading, *Failure)
 	// RevealHelmValues is the one door a release's supplied values reach a
 	// view through: reviewed for the person and recorded,
 	// like RevealEnv.

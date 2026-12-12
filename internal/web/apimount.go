@@ -836,6 +836,9 @@ func (c apiClusters) Nav(ctx context.Context, name string) (api.NavMenu, *api.Fa
 	items := make([]api.Ref, 0, len(top)+1)
 	items = append(items, api.Ref{Text: overviewNavLabel, Href: overviewPageURL(name)})
 	items = append(items, refsOf(top)...)
+	// Applications first, a top-level entry of its own: it groups the lists
+	// below into what was deployed.
+	menu.Groups = append(menu.Groups, appsNavGroup(name))
 	menu.Groups = append(menu.Groups, api.NavGroup{Key: "cluster", Label: "Cluster", Items: items})
 	for _, group := range groups {
 		menu.Groups = append(menu.Groups, navGroupOf(group))
