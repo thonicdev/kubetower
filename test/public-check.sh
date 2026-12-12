@@ -99,6 +99,7 @@ extra="${PUBLIC_CHECK_EXTRA:-}"
 r='R[1-6]'
 q='(`|\*\*)?'                                # `Rn` or **Rn**
 ws='[[:space:]]+'
+nt="n['’]t"                                    # isn't, doesn't, with ' or ’
 # ci WORDS: each letter as a two-case class, so a verb matches in any case
 # while the rule number itself stays case-sensitive.
 ci() { local w=$1 o='' c i; for ((i = 0; i < ${#w}; i++)); do c=${w:i:1}
@@ -113,8 +114,8 @@ rule_alts=(
   "\\b(as|under|per|see|by|violates|breaks|breaking|according to|cf\\.) $r\\b"
   "\\b[Rr]ules? $r\\b"                        # rule Rn, per rule Rn
   "\\b$r$q (forbids|requires|says|asks|states|allows|permits|prohibits|mandates|demands|wants|binds|governs|applies)\\b"
-  "\\b$r$q$ws($(ci '(does|did)')$ws$(ci not)$ws|$(ci '(still|now|not|no longer)')$ws)?$(ci '(holds?|held|stands|covers)')([[:space:]]*([.,;:!)]|$)|$ws$(ci '(here|there|true|again|for)')\\b)"
-  "\\b$r$q$ws$(ci '(is|was|are|were|stays|remains)')$ws($(ci '(still|now|not|no longer)')$ws)?$(ci '(met|satisfied|respected|followed|kept|broken|violated|enforced)')\\b"
+  "\\b$r$q$ws($(ci '(does|did)')($nt|$ws$(ci not))$ws)?($(ci '(still|now|not|no longer|yet|always|never|also)')$ws)*$(ci '(holds?|held|stands|covers)')([[:space:]]*([.,;:!)]|$)|$ws$(ci '(here|there|true|again|for)')\\b)"
+  "\\b$r$q$ws($(ci '(is|was|are|were)')($nt)?|$(ci '(stays|remains)')|$(ci '(has|have|had)')($nt)?$ws($(ci '(still|now|not|no longer|yet|fully|always|never|also)')$ws)*$(ci been))$ws($(ci '(still|now|not|no longer|yet|fully|always|never|also)')$ws)*$(ci '(met|satisfied|respected|followed|kept|broken|violated|enforced)')\\b"
   "\\b$r$q\\.([[:space:]]|$)"                    # checked Rn.
   "\\b$r \\(([Aa]ttribution|[Cc]ommits|[Ss]essions|[Ii]ssues|[Ww]ork items|[Dd]one|[Bb]ranches)\\)"
 )
@@ -462,6 +463,12 @@ self_test() {
            "stays followed" "remains kept" "was broken" "is violated" "is enforced" \
            "was not followed" "is no longer met" "IS MET" "Is Met"; do
     rule_plants+=("${R}4 $p" "\`${R}4\` $p" "**${R}4** $p")
+  done
+  for p in "isn't met" "isn’t met" "wasn't followed" "aren’t respected" "weren't kept" \
+           "has been met" "have been followed" "had been broken" "hasn't been met" \
+           "is not yet met" "is still not met" "is fully met" "has always been respected" \
+           "doesn't hold." "didn’t hold." "does not yet hold." "never held."; do
+    rule_plants+=("${R}4 $p")
   done
   rule_plants+=("${R}4." "Checked ${R}4." "\`${R}4\`.")
   for p in attribution commits sessions issues "work items" "done" branches; do
