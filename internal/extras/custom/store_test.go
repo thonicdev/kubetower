@@ -349,3 +349,89 @@ func TestANilStoreHoldsNothing(t *testing.T) {
 		t.Errorf("Path: %q", s.Path())
 	}
 }
+
+// A window lengthened in the text widens, however large the count.
+func TestALengthenedWindowWidensInEveryUnit(t *testing.T) {
+	week := &Manifest{Sources: Sources{Prometheus: []PromQuery{{ID: "q", Query: "up", Range: "7d", Step: "1h"}}}}
+	for _, rng := range []string{"8d", "2w", "106752d", "213504d", "15251w", "30501w", "99999999999999999999w"} {
+		update := &Manifest{Sources: Sources{Prometheus: []PromQuery{{ID: "q", Query: "up", Range: rng, Step: "1h"}}}}
+		if !Compare(week, update).Widens() {
+			t.Errorf("7d -> %s does not widen", rng)
+		}
+	}
+}
+
+// Spaces inside a string literal select other series: a change there widens;
+// spaces outside do not.
+func TestSpacesInsideALiteralAreKept(t *testing.T) {
+	q := func(text string) *Manifest {
+		return &Manifest{Sources: Sources{Prometheus: []PromQuery{{ID: "q", Query: text}}}}
+	}
+	installed := q(`sum (up{job="a b"})`)
+	for _, same := range []string{`sum   (up{job="a b"})`, "sum\n(up{job=\"a b\"})\n", `  sum (up{job="a b"})`} {
+		if Compare(installed, q(same)).Widens() {
+			t.Errorf("%q widens %q", same, installed.Sources.Prometheus[0].Query)
+		}
+	}
+	for _, other := range []string{`sum (up{job="a  b"})`, `sum (up{job="a\tb"})`, "sum (up{job=`a  b`})",
+		`sum (up{job='a  b'})`, `sum (up{job="a \" b"})`} {
+		if !Compare(installed, q(other)).Widens() {
+			t.Errorf("%q does not widen %q", other, installed.Sources.Prometheus[0].Query)
+		}
+	}
+	// An escaped quote does not end the literal: the spaces after it are in it.
+	if a, b := normalQuery(`{job="a\"  b"}`), normalQuery(`{job="a\" b"}`); a == b {
+		t.Errorf("an escaped quote ended the literal: both read %q", a)
+	}
+}
+
+// Installing the same bytes again puts back a file lost or changed since.
+func TestReinstallingTheSameBytesRepairsTheFile(t *testing.T) {
+	for name, damage := range map[string]func(path string) error{
+		"modified": func(path string) error { return os.WriteFile(path, []byte(validManifest+" "), 0o600) },
+		"missing":  os.Remove,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := Open(t.TempDir(), t.Logf)
+			install(t, s, []byte(validManifest))
+			path := s.ManifestPath("ingress-latency", "1.0.0")
+			if err := damage(path); err != nil {
+				t.Fatal(err)
+			}
+			if e := only(t, s); e.State == StateActive {
+				t.Fatalf("the damage did not show: %+v", e)
+			}
+			if e := install(t, s, []byte(validManifest)); e.State != StateActive || e.Manifest == nil {
+				t.Errorf("after reinstalling: %+v", e)
+			}
+			if raw, _ := os.ReadFile(path); string(raw) != validManifest {
+				t.Error("the file on disk is not the bytes installed")
+			}
+		})
+	}
+}
+
+// Two versions differing only by case are one directory where case is
+// ignored: the second is refused, against the installed and the held one.
+func TestAVersionDifferingOnlyByCaseIsRefused(t *testing.T) {
+	s := Open(t.TempDir(), t.Logf)
+	installedRaw := version(t, "1.0.0-RC", nil)
+	install(t, s, installedRaw)
+	if _, err := s.Install(version(t, "1.0.0-rc", nil)); !errors.Is(err, ErrVersionCase) {
+		t.Errorf("1.0.0-rc over 1.0.0-RC: %v, want ErrVersionCase", err)
+	}
+	held := version(t, "2.0.0-Beta", func(m map[string]any) {
+		at(m, "sources")["kinds"] = []any{map[string]any{"id": "ingresses", "version": "v1", "resource": "pods"}}
+	})
+	if e := install(t, s, held); e.Update == nil || e.Update.State != StateHeld {
+		t.Fatalf("2.0.0-Beta is not held: %+v", e.Update)
+	}
+	if _, err := s.Install(version(t, "2.0.0-beta", nil)); !errors.Is(err, ErrVersionCase) {
+		t.Errorf("2.0.0-beta beside a held 2.0.0-Beta: %v, want ErrVersionCase", err)
+	}
+	e := only(t, s)
+	if e.Version != "1.0.0-RC" || e.State != StateActive || e.SHA256 != Hash(installedRaw) ||
+		e.Update == nil || e.Update.Version != "2.0.0-Beta" || e.Update.State != StateHeld {
+		t.Errorf("Load: %+v", e)
+	}
+}

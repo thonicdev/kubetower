@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,6 +57,11 @@ var (
 	// ErrNotNewer refuses an update that is not a greater version than the
 	// installed one.
 	ErrNotNewer = errors.New("an update is a greater version than the installed one")
+	// ErrVersionCase refuses a version differing only by case from the
+	// installed one or the held one (1.0.0-RC, 1.0.0-rc): on a filesystem
+	// that ignores case both are one directory, and the second would
+	// overwrite the first's pinned file.
+	ErrVersionCase = errors.New("a version differing only by case from another of this extra")
 	// ErrNothingHeld is a confirmation with no matching update waiting.
 	ErrNothingHeld = errors.New("no such update is waiting for confirmation")
 	// ErrModified refuses a file whose sha256 is not the one pinned.
@@ -216,9 +222,18 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 	if installed {
 		switch {
 		case current.Version == m.Version && current.SHA256 == sum:
+			// The same bytes again: a file lost or changed since is put back,
+			// which is how the person repairs a modified or missing extra.
+			if _, state, _ := s.read(m.ID, current.Version, current.SHA256); state == StateModified || state == StateMissing {
+				if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
+					return Extra{}, err
+				}
+			}
 			return s.find(m.ID), nil
 		case current.Version == m.Version:
 			return Extra{}, fmt.Errorf("%w: %s %s", ErrSameVersion, m.ID, m.Version)
+		case sameButCase(m.Version, current.Version) || (current.Held != nil && sameButCase(m.Version, current.Held.Version)):
+			return Extra{}, fmt.Errorf("%w: %s %s", ErrVersionCase, m.ID, m.Version)
 		case !Newer(m.Version, current.Version):
 			return Extra{}, fmt.Errorf("%w: %s %s is installed, %s is not greater", ErrNotNewer, m.ID,
 				current.Version, m.Version)
@@ -360,6 +375,10 @@ func readCapped(path string) ([]byte, error) {
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, MaxManifestBytes+1))
 }
+
+// sameButCase says two different versions name one directory where case is
+// ignored.
+func sameButCase(a, b string) bool { return a != b && strings.EqualFold(a, b) }
 
 // save writes the state file. The caller holds the lock.
 func (s *Store) save() error {

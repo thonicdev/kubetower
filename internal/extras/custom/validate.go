@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -325,6 +326,12 @@ func widgetList() string {
 }
 
 // parseDuration reads a Prometheus duration of one unit, `90s` to `1w`.
+//
+// A count too large for its unit saturates at the longest Duration rather
+// than wrapping: 30501w would otherwise multiply round to about three days
+// and pass MaxRange, and an update lengthening its window that way would not
+// widen (Compare). Saturated, it is refused as longer than the cap, and it
+// widens whatever it is compared with.
 func parseDuration(text string) (time.Duration, bool) {
 	if !durationPattern.MatchString(text) {
 		return 0, false
@@ -332,11 +339,10 @@ func parseDuration(text string) (time.Duration, bool) {
 	unit := map[byte]time.Duration{
 		's': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour, 'w': 7 * 24 * time.Hour,
 	}[text[len(text)-1]]
+	// The pattern leaves only digits, so the one error is a count beyond int64.
 	n, err := strconv.ParseInt(text[:len(text)-1], 10, 64)
-	// Beyond a year in any unit is refused by MaxRange anyway; the bound keeps
-	// the multiplication from overflowing into a short window.
-	if err != nil || n > 1<<20 {
-		return 0, false
+	if err != nil || n > int64(math.MaxInt64/unit) {
+		return math.MaxInt64, true
 	}
 	return time.Duration(n) * unit, true
 }

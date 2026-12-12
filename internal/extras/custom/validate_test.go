@@ -326,3 +326,64 @@ func TestVersionsOrder(t *testing.T) {
 		t.Error("a version that does not parse is ordered")
 	}
 }
+
+// A count too large for its unit is refused as longer than the cap, never
+// wrapped round into a short window: at the cap, just over it, and far over
+// it, where n×unit overflows int64 (beyond 106751d, 15250w).
+func TestARangeBeyondTheCapIsRefusedInEveryUnit(t *testing.T) {
+	cases := []struct {
+		rng, step string
+		ok        bool
+	}{
+		{"7d", "10m", true},
+		{"1w", "10m", true},
+		{"8d", "10m", false},
+		{"2w", "10m", false},
+		{"106751d", "1h", false},
+		{"106752d", "1h", false},
+		{"213504d", "1h", false},
+		{"15250w", "1h", false},
+		{"15251w", "1h", false},
+		{"30501w", "10m", false},
+		{"99999999999999999999d", "1h", false},
+		{"168h", "10m", true},
+		{"2562047h", "1h", false},
+		{"2562048h", "1h", false},
+	}
+	for _, c := range cases {
+		raw := edit(t, func(m map[string]any) {
+			q := at(m, "sources", "prometheus", 0)
+			q["range"], q["step"] = c.rng, c.step
+		})
+		_, err := Parse(raw)
+		if c.ok {
+			if err != nil {
+				t.Errorf("range %s: %v", c.rng, err)
+			}
+			continue
+		}
+		found := false
+		for _, r := range Reasons(err) {
+			if r.Path == "sources.prometheus[0].range" && strings.Contains(r.Problem, "longer than the 1w") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("range %s: no reason saying it is longer than the cap; the reasons: %v", c.rng, Reasons(err))
+		}
+	}
+}
+
+// A step too large for its unit is longer than any range, not a short step.
+func TestAStepThatWouldOverflowIsLongerThanTheRange(t *testing.T) {
+	_, err := Parse(edit(t, func(m map[string]any) {
+		q := at(m, "sources", "prometheus", 0)
+		q["range"], q["step"] = "1h", "213504d"
+	}))
+	for _, r := range Reasons(err) {
+		if r.Path == "sources.prometheus[0].step" && strings.Contains(r.Problem, "longer than the range") {
+			return
+		}
+	}
+	t.Errorf("no reason at the step; the reasons: %v", Reasons(err))
+}

@@ -68,7 +68,51 @@ func queryCovered(q PromQuery, by []PromQuery) bool {
 	return false
 }
 
-func normalQuery(query string) string { return strings.Join(strings.Fields(query), " ") }
+// normalQuery collapses the spaces of an expression outside its string
+// literals: `{job="a  b"}` and `{job="a b"}` select different series, so a
+// literal is kept byte for byte, quotes and escapes included.
+func normalQuery(query string) string {
+	var out strings.Builder
+	space := false
+	for i := 0; i < len(query); i++ {
+		c := query[i]
+		switch c {
+		case '"', '\'', '`':
+			if space && out.Len() > 0 {
+				out.WriteByte(' ')
+			}
+			space = false
+			end := literalEnd(query, i)
+			out.WriteString(query[i:end])
+			i = end - 1
+		case ' ', '\t', '\n', '\r', '\v', '\f':
+			space = true
+		default:
+			if space && out.Len() > 0 {
+				out.WriteByte(' ')
+			}
+			space = false
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
+// literalEnd is the index just past the string literal opening at start: a
+// backtick string has no escapes, a quoted one has backslash escapes. An
+// unterminated literal runs to the end.
+func literalEnd(query string, start int) int {
+	quote := query[start]
+	for i := start + 1; i < len(query); i++ {
+		switch {
+		case quote != '`' && query[i] == '\\':
+			i++
+		case query[i] == quote:
+			return i + 1
+		}
+	}
+	return len(query)
+}
 
 // queryWindow is how far back a query reads: nothing before now for an
 // instant query.
