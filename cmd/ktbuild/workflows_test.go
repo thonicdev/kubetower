@@ -173,9 +173,9 @@ func TestTheReleaseChecksTheSetupItShips(t *testing.T) {
 }
 
 // TestTheReleaseWriteScopesAreHeldAndDropped. release.yml's image and draft
-// jobs hold its only write scopes, and may run on a self-hosted runner like
-// every other job (TestEveryJobRunsOnThePool pins where). Because a self-hosted
-// runner is not discarded, what is pinned here is what keeps a credential from outliving
+// jobs hold its only write scopes, and run on a GitHub-hosted runner
+// (TestEveryJobRunsOnThePool pins where). Should one ever run on a runner that
+// is not discarded, what is pinned here is what keeps a credential from outliving
 // the job: the workflow grants nothing, each holds exactly its
 // one write permission, the registry login goes into a directory of the job's
 // own and never ~/.docker, gh keeps its directory under runner.temp, and an
@@ -631,14 +631,16 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 // repository that sets nothing runs on hosted runners and needs no runner of
 // its own.
 //
-// **A pull request from a fork runs on a GitHub-hosted runner whatever the
-// variable says.** A self-hosted runner is not discarded after a job: it keeps
-// what the job left on disk and shares its machine with the next job, so code
-// nobody with write access has read must never reach one. The fork test comes
-// first in the expression, so no variable can undo it. A fork's head
-// repository may be gone (deleted after the pull request was opened); its
-// full_name is then null, which differs from github.repository, so it is still
-// read as a fork.
+// **The fork test in the expression does not keep a fork's code off the pool.**
+// A pull request from a fork runs the fork's own copy of the workflow, so the
+// fork can write any runs-on it likes and this expression binds nothing for
+// that run. What keeps a fork's code off a self-hosted runner - which is not
+// discarded after a job, keeps what the job left on disk and shares its machine
+// with the next job - is outside this repository's files: every run from an
+// outside contributor waits for a member's approval, and the runner group the
+// pool belongs to refuses public repositories. The fork test stays because it
+// costs nothing: a fork that leaves the expression as it is runs on a hosted
+// runner. It is not what guards the pool.
 const (
 	runsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
@@ -653,13 +655,17 @@ const (
 // which is why they take RUNS_ON_RELEASE for every caller: their steps need gh
 // and hfsprogs, which not every runner carries.
 // offPool are the jobs allowed off the pool, and the one runner each must
-// use. release.yml's sign job writes the release's private key to disk, and a
-// self-hosted VM keeps its disk (#46): it may not read RUNS_ON_RELEASE, so a
-// variable can never send the key to the pool. ci.yml's windows-update job
+// use; none of them may read RUNS_ON_RELEASE, so a variable can never send them
+// to the pool. release.yml's sign job writes the release's private key to disk,
+// and a self-hosted VM keeps its disk (#46). release.yml's image and draft hold
+// the release's two write scopes (packages and contents), and run after the
+// release's approval (#492). ci.yml's windows-update job
 // runs installers on Windows, which no runner of the pool is (#477); it holds
 // no secret, and runs on the full tier only (TestTheHeavyJobsAreFullTierOnly).
 var offPool = map[[2]string]string{
 	{"release.yml", "sign"}:      "ubuntu-latest",
+	{"release.yml", "image"}:     "ubuntu-latest",
+	{"release.yml", "draft"}:     "ubuntu-latest",
 	{"ci.yml", "windows-update"}: "windows-latest",
 }
 
@@ -867,14 +873,23 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"linux-packages with the release's expression", "linux-packages.yml", job(releaseRunsOn), false},
 		{"release's verify with the ordinary expression", "release.yml", job(runsOn), true},
 		{"dmg with the ordinary expression", "dmg.yml", job(runsOn), true},
-		{"release's image on ubuntu-latest", "release.yml", job("ubuntu-latest"), true},
-		{"release's draft on a self-hosted label list", "release.yml", job("[self-hosted, linux, release]"), true},
+		{"release's build on ubuntu-latest", "release.yml", job("ubuntu-latest"), true},
+		{"release's build on a self-hosted label list", "release.yml", job("[self-hosted, linux, release]"), true},
 		// The jobs off the pool: release.yml's sign, on ubuntu-latest only.
 		{"release's sign on ubuntu-latest", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", false},
 		{"release's sign on the release's expression", "release.yml", "jobs:\n  sign:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
 		{"release's sign on a self-hosted label list", "release.yml", "jobs:\n  sign:\n    runs-on: [self-hosted, linux]\n", true},
 		{"release's sign on another hosted image", "release.yml", "jobs:\n  sign:\n    runs-on: ubuntu-24.04\n", true},
 		{"a job named sign in another file on ubuntu-latest", "ci.yml", "jobs:\n  sign:\n    runs-on: ubuntu-latest\n", true},
+		// release.yml's image and draft, on ubuntu-latest only (#492): the
+		// release's runner variable may not send them to the pool.
+		{"release's image on ubuntu-latest", "release.yml", "jobs:\n  image:\n    runs-on: ubuntu-latest\n", false},
+		{"release's image on the release's expression", "release.yml", "jobs:\n  image:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
+		{"release's image on a self-hosted label list", "release.yml", "jobs:\n  image:\n    runs-on: [self-hosted, linux, release]\n", true},
+		{"release's draft on ubuntu-latest", "release.yml", "jobs:\n  draft:\n    runs-on: ubuntu-latest\n", false},
+		{"release's draft on the release's expression", "release.yml", "jobs:\n  draft:\n    runs-on: \"" + releaseRunsOn + "\"\n", true},
+		{"release's draft on a self-hosted label list", "release.yml", "jobs:\n  draft:\n    runs-on: [self-hosted, linux, release]\n", true},
+		{"a job named image in dmg.yml on ubuntu-latest", "dmg.yml", "jobs:\n  image:\n    runs-on: ubuntu-latest\n", true},
 		// And ci.yml's windows-update, on windows-latest only (#477).
 		{"ci's windows-update on windows-latest", "ci.yml", "jobs:\n  windows-update:\n    runs-on: windows-latest\n", false},
 		{"ci's windows-update on the pool's expression", "ci.yml", "jobs:\n  windows-update:\n    runs-on: \"" + runsOn + "\"\n", true},
@@ -2462,6 +2477,62 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 	if !strings.Contains(script, `if [ "$REF" != "refs/tags/$tag" ]; then`) {
 		t.Errorf("release.yml's verify job lets a run started by hand build from a branch; the release Environment would refuse its sign job at the end")
 	}
+}
+
+// TestTheImageWaitsForTheReleaseApproval (#492). release.yml's image job is
+// the one push a re-run cannot take back, so it runs in the release
+// Environment, which asks a person to approve before the job starts, and after
+// sign, so the registry receives nothing before the release is approved.
+// imageApprovalProblems is the rule, held to a refusal of each half below.
+func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
+	for _, problem := range imageApprovalProblems(workflowJobs(t, "release.yml")) {
+		t.Error(problem)
+	}
+	ok := map[string]any{"environment": "release", "needs": []any{"verify", "sign"}}
+	for _, tc := range []struct {
+		name    string
+		image   map[string]any
+		refused bool
+	}{
+		{"environment release, needs sign", ok, false},
+		{"environment release as a mapping", map[string]any{"environment": map[string]any{"name": "release"}, "needs": []any{"sign"}}, false},
+		{"needs sign alone, as a string", map[string]any{"environment": "release", "needs": "sign"}, false},
+		{"no environment", map[string]any{"needs": []any{"verify", "sign"}}, true},
+		{"another environment", map[string]any{"environment": "staging", "needs": []any{"verify", "sign"}}, true},
+		{"no needs", map[string]any{"environment": "release"}, true},
+		{"needs without sign", map[string]any{"environment": "release", "needs": []any{"verify", "archives"}}, true},
+	} {
+		got := imageApprovalProblems(map[string]map[string]any{"image": tc.image})
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+	if got := imageApprovalProblems(map[string]map[string]any{}); len(got) == 0 {
+		t.Error("a release.yml without an image job is not refused")
+	}
+}
+
+// imageApprovalProblems is what is wrong with release.yml's image job against
+// TestTheImageWaitsForTheReleaseApproval.
+func imageApprovalProblems(jobs map[string]map[string]any) []string {
+	image, ok := jobs["image"]
+	if !ok {
+		return []string{"release.yml has no image job"}
+	}
+	var out []string
+	env := image["environment"]
+	if m, ok := env.(map[string]any); ok {
+		env = m["name"]
+	}
+	if env != "release" {
+		out = append(out, fmt.Sprintf("release.yml's image job runs in environment %v, not release: it would push "+
+			"to the registry with no person's approval", image["environment"]))
+	}
+	if !slices.Contains(needs(image), "sign") {
+		out = append(out, fmt.Sprintf("release.yml's image job does not need sign (%v): it would push before the "+
+			"release is approved", needs(image)))
+	}
+	return out
 }
 
 // githubPathMatch reads a workflow's `paths` filter as GitHub does: each

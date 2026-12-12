@@ -358,8 +358,8 @@ is not.
 
 ## 20. A green tick is read with its tier
 
-*Specific to this repository.* Every Linux job, the release's `image` and
-`draft` included, runs on one self-hosted pool (the release's own jobs, and the
+*Specific to this repository.* Every Linux job but the release's `sign`, `image`
+and `draft` runs on one self-hosted pool (the release's own jobs, and the
 three workflows it calls, only on its `release`-labeled runners, which have `gh`
 and `hfsprogs`), so CI runs the strict
 minimum on each change and the heavy jobs at release, and **a green run proves
@@ -397,9 +397,9 @@ change done:
 
 > *Why the tiers exist:* every job shares one self-hosted pool, so a job
 > in the queue ahead of the tests is a review that waits on it. The release's
-> `image` and `draft` hold its only write scopes; the pool's runners persist, so
-> each keeps its credential in a directory of its own under `runner.temp` and an
-> `always()` step removes it and reads back that it is gone. What answers *did this
+> `sign`, `image` and `draft` hold its key and its only write scopes, so they run
+> on GitHub-hosted runners, and `image` waits for the release's approval like
+> `sign`. What answers *did this
 > change break something* runs on every change, in about six to eight minutes;
 > what answers *would this ship* runs where shipping is decided, at the tag, and
 > by hand before it when a change touches the build. Nothing that gates a

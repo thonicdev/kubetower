@@ -26,9 +26,13 @@
 #   appimage  appimage.yml: the x86_64 AppImage around the same binary,
 #             checked against the archives' checksums first, and run with
 #             --appimage-extract-and-run --version.
-#   image     builds the image once, asks it its version, scans it with trivy
-#             and pushes that image only if the scan passed; a re-run after its
-#             own push checks and scans the registry copy instead of building.
+#   sign      signs checksums.txt, in the release Environment: it waits for a
+#             person to approve the release.
+#   image     after sign, in the release Environment too: builds the image once,
+#             asks it its version, scans it with trivy and pushes that image only
+#             if the scan passed; a re-run after its own push checks and scans
+#             the registry copy instead of building. Nothing reaches the
+#             registry before the release is approved.
 #   draft     the draft release from the files above, each checked against the
 #             hash the job that made it computed.
 #
@@ -37,13 +41,12 @@
 # is recovered by re-running the failed jobs.
 #
 # WHERE: where the RUNS_ON_RELEASE variable says, on a GitHub-hosted runner when
-# it is unset (ci.yml's workflows test pins the expression). image and draft,
-# the two jobs holding a write scope, run there too. A self-hosted runner
-# persists, so the isolation is made by the job instead of by a discarded VM: each holds only its own permission, its
-# credential lives in a directory of its own under runner.temp (never the
-# runner user's home), and an always() step logs out, removes it and reads back
-# that it is gone. What a self-hosted runner cannot give is a VM no other job
-# shares: a job running beside these on the same runner VM runs as the same user.
+# it is unset (ci.yml's workflows test pins the expression). sign, image and
+# draft - the key and the two write scopes - run on ubuntu-latest whatever the
+# variable says: a self-hosted runner persists and shares its VM with the next
+# job, a hosted one is discarded. Each still holds only its own permission, its
+# credential lives in a directory of its own under runner.temp, and an always()
+# step logs out, removes it and reads back that it is gone.
 #
 # NOT YET: signing, a linux/arm64 image, a version derived from the history -
 # the tag is typed by a person. Every
@@ -808,19 +811,21 @@ jobs:
 
   image:
     name: build the image, scan it, and push the image that was scanned
-    # After setup, dmg, packages and appimage as well as archives: a push is
-    # the one step a re-run cannot take back, so it waits until every file the
-    # draft will carry exists.
-    needs: [verify, archives, setup, dmg, packages, appimage]
-    # On the pool, though it holds `packages: write`: see the header for what
-    # replaces the discarded VM. The registry credential is this job's own
-    # directory under runner.temp and the last step removes it.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON_RELEASE && fromJSON(vars.RUNS_ON_RELEASE) || 'ubuntu-latest' }}
-    # 90, not 60: the pool's runners are shared and start with little cached
-    # (pnpm install, the web gates, go mod download, the in-image vet and
-    # tests, the apk installs, trivy's database). The image took 14.5 min on the
-    # pool (rc.1); 90 leaves room for a 3- to 4-fold slowdown. A timeout pushes
-    # nothing, and a re-run rebuilds.
+    # After every file the draft will carry exists, and after sign: a push is
+    # the one step a re-run cannot take back, so it waits for the release to be
+    # approved (#492). Held by TestTheImageWaitsForTheReleaseApproval.
+    needs: [verify, archives, setup, dmg, packages, appimage, sign]
+    # The release Environment, as sign: it admits release tags only and asks
+    # for a person's approval before this job starts.
+    environment: release
+    # On a GitHub-hosted runner, never the pool: it holds `packages: write`,
+    # and a hosted VM is discarded after the job. The registry credential is
+    # still this job's own directory under runner.temp, removed by the last step.
+    runs-on: ubuntu-latest
+    # 90, not 60: a hosted runner starts with nothing cached (pnpm install,
+    # the web gates, go mod download, the in-image vet and tests, the apk
+    # installs, trivy's database). A timeout pushes nothing, and a re-run
+    # rebuilds.
     timeout-minutes: 90
     permissions:
       contents: read
@@ -844,7 +849,7 @@ jobs:
           docker buildx version >/dev/null 2>&1 || missing="$missing docker-buildx"
           docker info >/dev/null 2>&1 || missing="$missing docker-daemon"
           if [ -n "$missing" ]; then
-            echo "::error::this runner lacks:$missing. The job calls them and installs none; this job runs on the self-hosted pool: install them on the runner VM or in a step before this one, then re-run the failed jobs."
+            echo "::error::this runner lacks:$missing. The job calls them and installs none; install them in a step before this one, then re-run the failed jobs."
             exit 1
           fi
           echo "ok   $TOOLS docker-buildx docker-daemon"
@@ -924,7 +929,7 @@ jobs:
             esac
           fi
 
-      # The pool's own platform, linux/amd64, so no QEMU or binfmt is needed. The
+      # The runner's own platform, linux/amd64, so no QEMU or binfmt is needed. The
       # Dockerfile's build stage does not cross-compile (it vets and tests inside
       # itself), so a second architecture means emulation on the runner - a
       # decision with a cost in minutes, not a flag to add here. setup-buildx
@@ -1189,7 +1194,7 @@ jobs:
     needs: [verify, archives, setup, dmg, packages, appimage]
     # **On a GitHub-hosted runner, never the pool** (#46): the private key is
     # written to disk for one command, and a self-hosted VM keeps its disk.
-    # The one job of every workflow allowed off the pool, held by
+    # One of the jobs allowed off the pool (offPool), held by
     # TestEveryJobRunsOnThePool.
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1311,10 +1316,10 @@ jobs:
   draft:
     name: draft the release
     needs: [verify, archives, setup, dmg, packages, appimage, image, sign]
-    # On the pool, though it holds `contents: write`: see the header. The token
-    # is only in this job's environment and gh keeps its files in a directory
-    # of its own under runner.temp, removed by the last step.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON_RELEASE && fromJSON(vars.RUNS_ON_RELEASE) || 'ubuntu-latest' }}
+    # On a GitHub-hosted runner, never the pool: it holds `contents: write`.
+    # The token is only in this job's environment and gh keeps its files in a
+    # directory of its own under runner.temp, removed by the last step.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       # The draft and its assets. Nothing else in this job writes, and no
@@ -1333,12 +1338,12 @@ jobs:
             command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
           done
           if [ -n "$missing" ]; then
-            echo "::error::this runner lacks:$missing. The job calls them and installs none; this job runs on the self-hosted pool: install them on the runner VM or in a step before this one, then re-run the failed jobs."
+            echo "::error::this runner lacks:$missing. The job calls them and installs none; install them in a step before this one, then re-run the failed jobs."
             exit 1
           fi
           echo "ok   $TOOLS"
-      # draft has no checkout to reset its workspace: the pool's runners keep
-      # theirs, so a `dist` left by a killed run would fail the "dist holds other
+      # draft has no checkout to reset its workspace: a runner that is not
+      # discarded keeps it, so a `dist` left by a killed run would fail the "dist holds other
       # files" check below on every re-run. Start from an empty one.
       - name: Start from an empty dist
         run: |
@@ -1528,7 +1533,7 @@ jobs:
           fi
 
       # Whatever happened above: the assets and gh's directory are this job's,
-      # and the pool's runners are not discarded, so they keep what nobody removes. The token
+      # and a runner that is not discarded keeps what nobody removes. The token
       # was only ever in the environment; this checks that gh wrote none to
       # disk either.
       - name: Remove the assets and leave no token
