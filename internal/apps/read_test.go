@@ -15,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -26,6 +27,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
 )
 
 // withREST is a fake clientset whose core client answers raw requests (the
@@ -306,9 +308,21 @@ func TestARefusalIsToldApartFromAFailure(t *testing.T) {
 		err  error
 		want State
 	}{{denied, Denied}, {unreviewable, Unreviewable}, {errors.New("boom"), Failed}} {
-		if got := failedRead(KindPod, c.err); got.State != c.want {
+		if got := failedRead(KindPod, "", c.err); got.State != c.want {
 			t.Errorf("failedRead(%v) = %s, want %s", c.err, got.State, c.want)
 		}
+	}
+}
+
+// A list too large to read at once across the cluster asks for a namespace,
+// without claiming it was narrowed; within a chosen namespace there is no
+// narrower read to offer, and it failed.
+func TestAListTooLargeAsksForANamespaceOnlyAcrossTheCluster(t *testing.T) {
+	if got := failedRead(KindPod, "", &resources.TooLarge{}); got.State != ChooseNamespace || got.Narrowed {
+		t.Errorf("across the cluster: %+v, want choose-namespace, not narrowed", got)
+	}
+	if got := failedRead(KindPod, "shop", &resources.TooLarge{}); got.State != Failed {
+		t.Errorf("in one namespace: %+v, want failed", got)
 	}
 }
 
@@ -381,15 +395,15 @@ func TestEveryKindTooWideToNarrowAsksForANamespace(t *testing.T) {
 	}
 }
 
-// A pod whose Deployment could not be read is left out, not drawn as its
-// ReplicaSet in a second application.
-func TestAPodOfAnUnreadDeploymentIsLeftOut(t *testing.T) {
+// A pod whose StatefulSet could not be read is left out, not drawn as its
+// own application apart from a workload nobody saw.
+func TestAPodOfAnUnreadStatefulSetIsLeftOut(t *testing.T) {
 	reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
-		return q.Attributes.Resource != "deployments", nil
+		return q.Attributes.Resource != "statefulsets", nil
 	}}
-	pod := &corev1.Pod{ObjectMeta: om("games", "valheim-5d8b-a", kv("pod-template-hash=5d8b"), nil)}
-	pod.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "valheim-5d8b",
-		UID: "rs", Controller: &[]bool{true}[0]}}
+	pod := &corev1.Pod{ObjectMeta: om("games", "world-0", kv("app=world"), nil)}
+	pod.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "StatefulSet", Name: "world",
+		UID: "sts", Controller: &[]bool{true}[0]}}
 	client, _ := clientOf(&secretsAPI{}, append(fixtureCluster(), pod)...)
 	got, err := Discover(context.Background(), reviews.Gate(), client,
 		Options{ClusterNamespaces: []string{"games", "tools"}})
@@ -397,8 +411,39 @@ func TestAPodOfAnUnreadDeploymentIsLeftOut(t *testing.T) {
 		t.Fatalf("Discover: %v", err)
 	}
 	for _, line := range layout(got.Apps) {
-		if strings.Contains(line, "ReplicaSet") {
-			t.Errorf("a pod of a Deployment nobody could read was grouped: %s", line)
+		if strings.Contains(line, "games/world") {
+			t.Errorf("a pod of a StatefulSet nobody could read was grouped: %s", line)
 		}
 	}
+}
+
+// A person who may list the pods of a namespace but not its Deployments sees
+// each Deployment once, derived from its ReplicaSets' names, never one
+// member per rollout generation.
+func TestPodsOfADeploymentThePersonMayNotListAreThatDeployment(t *testing.T) {
+	reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Resource == "deployments" {
+			return q.Attributes.Namespace == "tools", nil
+		}
+		return true, nil
+	}}
+	var objects []runtime.Object
+	for _, rs := range []string{"5d8b", "6e9c"} {
+		pod := &corev1.Pod{ObjectMeta: om("games", "web-"+rs+"-a", kv(LabelInstance+"=web", "pod-template-hash="+rs), nil)}
+		pod.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: "web-" + rs,
+			UID: types.UID(rs), Controller: &[]bool{true}[0]}}
+		objects = append(objects, pod)
+	}
+	client, _ := clientOf(&secretsAPI{}, append(fixtureCluster(), objects...)...)
+	got, err := Discover(context.Background(), reviews.Gate(), client, Options{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	var web []string
+	for _, line := range layout(got.Apps) {
+		if strings.Contains(line, "games/web") {
+			web = append(web, line)
+		}
+	}
+	sameLines(t, "the Deployment behind the pods", web, []string{"instance:web@games Deployment games/web claim"})
 }

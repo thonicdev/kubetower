@@ -156,7 +156,7 @@ func readKind[T any](k kindReader, kind string,
 		if k.ctx.Err() != nil {
 			return k.ctx.Err()
 		}
-		k.d.Kinds = append(k.d.Kinds, failedRead(kind, err))
+		k.d.Kinds = append(k.d.Kinds, failedRead(kind, k.d.Namespace, err))
 		return nil
 	}
 	k.d.Access = k.d.Access.Merge(visible)
@@ -170,15 +170,20 @@ func readKind[T any](k kindReader, kind string,
 }
 
 // failedRead is a read that did not happen, told apart: the person refused,
-// the review not made, the list too wide to narrow or to read at once (a
-// namespace must be chosen), or the read itself failed.
-func failedRead(kind string, err error) KindRead {
+// the review not made, the list too wide to narrow to the person's
+// namespaces or too large to read at once across the cluster (a namespace
+// must be chosen), or the read itself failed. namespace is the one the read
+// asked, empty for every namespace: a list too large within a chosen
+// namespace has no narrower read to offer, and is failed.
+func failedRead(kind, namespace string, err error) KindRead {
 	note := textutil.FirstLineN(err.Error(), noteLength)
 	var notNarrowed *access.NotNarrowed
 	var tooLarge *resources.TooLarge
 	switch {
-	case errors.As(err, &notNarrowed), errors.As(err, &tooLarge):
+	case errors.As(err, &notNarrowed):
 		return KindRead{Kind: kind, State: ChooseNamespace, Narrowed: true, Note: note}
+	case errors.As(err, &tooLarge) && namespace == "":
+		return KindRead{Kind: kind, State: ChooseNamespace, Note: note}
 	case errors.Is(err, access.ErrDenied):
 		return KindRead{Kind: kind, State: Denied, Note: note}
 	case errors.Is(err, access.ErrUnreviewable):

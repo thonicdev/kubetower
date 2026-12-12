@@ -37,7 +37,8 @@
 // fill every namespace application with its service account tokens.
 //
 // A pod whose controller is none of the kinds read (a bare Job, a database
-// operator's cluster, a rollout's ReplicaSet) is grouped as that controller,
+// operator's cluster, a rollout's ReplicaSet) is grouped as that controller
+// (a Deployment's ReplicaSet as the Deployment),
 // by the pod's own claim or else its namespace, so its application is not
 // lost.
 //
@@ -173,9 +174,9 @@ const (
 	Denied State = "denied"
 	// Unreviewable: the review could not be made, and the rows were withheld.
 	Unreviewable State = "unreviewable"
-	// ChooseNamespace: the list was too wide for the console to narrow to
-	// the namespaces the person may list, or to read at once; read again with
-	// a namespace. Narrowed is set.
+	// ChooseNamespace: the list across every namespace was too wide for the
+	// console to narrow to the namespaces the person may list (Narrowed set),
+	// or too large to read at once; read again with a namespace.
 	ChooseNamespace State = "choose-namespace"
 	// Failed: the read did not complete; Note says why.
 	Failed State = "failed"
@@ -557,34 +558,43 @@ func owners(objects []*object, unread map[string]bool) []*object {
 	}
 	has := func(kind, ns, name string) bool { return read[kind+"/"+ns+"/"+name] != nil }
 	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
-	covered := func(p *object) (kind string, yes bool) {
-		switch p.ctrlKind {
-		case KindStatefulSet, KindDaemonSet:
-			return p.ctrlKind, has(p.ctrlKind, p.namespace, p.ctrlName)
-		case "ReplicaSet":
-			for _, o := range objects {
-				if o.kind != KindDeployment || o.namespace != p.namespace {
-					continue
-				}
-				if p.podHash != "" && p.ctrlName == o.name+"-"+p.podHash {
-					return KindDeployment, true
-				}
-				if p.podHash == "" && strings.HasPrefix(p.ctrlName, o.name+"-") {
-					return KindDeployment, true
-				}
+	// ownerOf is what a controlled pod stands for. A ReplicaSet named
+	// <deployment>-<pod-template-hash> is a Deployment's, whether or not the
+	// Deployment was read (a person may list the pods of a namespace whose
+	// Deployments they may not): every rollout generation is the one
+	// Deployment. A ReplicaSet without that label (an Argo Rollout's carries
+	// rollouts-pod-template-hash) stands for itself, whatever its name starts
+	// with.
+	ownerOf := func(p *object) (kind, name string) {
+		if p.ctrlKind == "ReplicaSet" && p.podHash != "" {
+			if d, ok := strings.CutSuffix(p.ctrlName, "-"+p.podHash); ok && d != "" {
+				return KindDeployment, d
 			}
-			return KindDeployment, false
+		}
+		return p.ctrlKind, p.ctrlName
+	}
+	// covered is a pod of a workload read here; unknown, one whose workload
+	// kind was not read, so it cannot be told from a pod of nothing read.
+	// A Job named <cronjob>-<digits> next to that CronJob is the CronJob's,
+	// as the CronJob controller names them; a bare Job named so is read as
+	// the CronJob's too.
+	covered := func(p *object, kind, name string) (yes, unknown bool) {
+		switch kind {
+		case KindDeployment:
+			return has(kind, p.namespace, name), false
+		case KindStatefulSet, KindDaemonSet:
+			return has(kind, p.namespace, name), unread[kind]
 		case "Job":
 			for _, o := range objects {
 				if o.kind == KindCronJob && o.namespace == p.namespace {
-					if rest, ok := strings.CutPrefix(p.ctrlName, o.name+"-"); ok && digits(rest) {
-						return KindCronJob, true
+					if rest, ok := strings.CutPrefix(name, o.name+"-"); ok && digits(rest) {
+						return true, false
 					}
 				}
 			}
-			return KindCronJob, false
+			return false, unread[KindCronJob]
 		}
-		return "", false
+		return false, false
 	}
 	out := make([]*object, 0, len(objects))
 	standing := map[string]*object{}
@@ -593,18 +603,18 @@ func owners(objects []*object, unread map[string]bool) []*object {
 			out = append(out, o)
 			continue
 		}
-		kind, yes := covered(o)
-		if yes || (kind != "" && unread[kind]) {
+		kind, name := ownerOf(o)
+		if yes, unknown := covered(o, kind, name); yes || unknown {
 			continue
 		}
-		id := o.ctrlKind + "/" + o.namespace + "/" + o.ctrlName
+		id := kind + "/" + o.namespace + "/" + name
 		if held := standing[id]; held != nil {
 			held.secrets = union(held.secrets, o.secrets)
 			held.claims = union(held.claims, o.claims)
 			continue
 		}
 		owner := *o
-		owner.kind, owner.name = o.ctrlKind, o.ctrlName
+		owner.kind, owner.name = kind, name
 		owner.ctrlKind, owner.ctrlName = "", ""
 		standing[id] = &owner
 		out = append(out, &owner)

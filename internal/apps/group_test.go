@@ -228,7 +228,7 @@ func TestAPodOfAControllerNotReadIsGroupedAsItsController(t *testing.T) {
 		controlled("db", "pg-2", "Cluster", "pg", kv("cnpg.io/cluster=pg"), corev1.PodSpec{}),
 		secret("db", "pg-app", nil, nil),
 		controlled("shop", "migrate-x1", "Job", "migrate", kv(LabelPartOf+"=shop"), corev1.PodSpec{}),
-		controlled("shop", "canary-7f9c-a", "ReplicaSet", "canary-7f9c", kv("pod-template-hash=7f9c"), corev1.PodSpec{}),
+		controlled("shop", "canary-7f9c-a", "ReplicaSet", "canary-7f9c", kv("rollouts-pod-template-hash=7f9c"), corev1.PodSpec{}),
 		deploy("shop", "web", kv(LabelPartOf+"=shop"), nil, nil, corev1.PodSpec{}),
 		controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{}),
 		cron("shop", "nightly", kv(LabelPartOf+"=shop"), corev1.PodSpec{}),
@@ -248,14 +248,60 @@ func TestAPodOfAControllerNotReadIsGroupedAsItsController(t *testing.T) {
 }
 
 // A pod whose covering kind was not read is left out: its workload is
-// unknown, and grouping it apart would draw a second application.
+// unknown, and grouping it apart would draw a second application. A
+// Deployment's pod is not: its ReplicaSet's name says which Deployment.
 func TestAPodWhoseWorkloadKindWasNotReadIsLeftOut(t *testing.T) {
 	got := group(objectsOf(t,
+		controlled("shop", "cache-0", "StatefulSet", "cache", nil, corev1.PodSpec{}),
+		controlled("shop", "nightly-29000000-a", "Job", "nightly-29000000", nil, corev1.PodSpec{}),
 		controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{}),
-	), map[string]bool{KindDeployment: true})
-	if len(got) != 0 {
-		t.Errorf("applications = %v, want none: the Deployments were not read", layout(got))
-	}
+	), map[string]bool{KindStatefulSet: true, KindCronJob: true, KindDeployment: true})
+	sameLines(t, "unread kinds", layout(got), []string{"namespace:shop@shop Deployment shop/web namespace"})
+}
+
+// A ReplicaSet without pod-template-hash (an Argo Rollout's) is never taken
+// for a Deployment whose name it starts with: the canary stays its own
+// application.
+func TestARolloutReplicaSetIsNotTakenForADeploymentItsNameStartsWith(t *testing.T) {
+	got := grouped(t,
+		deploy("shop", "web", kv(LabelPartOf+"=shop"), nil, nil, corev1.PodSpec{}),
+		controlled("shop", "web-canary-5c8d-a", "ReplicaSet", "web-canary-5c8d",
+			kv(LabelPartOf+"=canary", "rollouts-pod-template-hash=5c8d"), corev1.PodSpec{}),
+	)
+	sameLines(t, "rollout", layout(got), []string{
+		"part-of:canary@shop ReplicaSet shop/web-canary-5c8d claim",
+		"part-of:shop@shop Deployment shop/web claim",
+	})
+}
+
+// A Job next to a CronJob is the CronJob's only when named <cronjob>-<digits>,
+// as the CronJob controller names them: a Job run by hand stays apart.
+func TestABareJobNamedLikeACronJobIsKept(t *testing.T) {
+	got := grouped(t,
+		cron("ops", "backup", kv(LabelPartOf+"=backup"), corev1.PodSpec{}),
+		controlled("ops", "backup-29000000-a", "Job", "backup-29000000", nil, corev1.PodSpec{}),
+		controlled("ops", "backup-manual-a", "Job", "backup-manual", nil, corev1.PodSpec{}),
+	)
+	sameLines(t, "jobs", layout(got), []string{
+		"namespace:ops@ops Job ops/backup-manual namespace",
+		"part-of:backup@ops CronJob ops/backup claim",
+	})
+}
+
+// The pods of one controller are one member, carrying the Secrets every pod
+// references.
+func TestTheSecretsOfEveryPodOfAControllerAttach(t *testing.T) {
+	got := grouped(t,
+		controlled("db", "pg-1", "Cluster", "pg", nil, usesSecret("pg-app")),
+		controlled("db", "pg-2", "Cluster", "pg", nil, usesSecret("pg-replication")),
+		secret("db", "pg-app", nil, nil),
+		secret("db", "pg-replication", nil, nil),
+	)
+	sameLines(t, "secrets", layout(got), []string{
+		"namespace:db@db Cluster db/pg namespace",
+		"namespace:db@db Secret db/pg-app reference",
+		"namespace:db@db Secret db/pg-replication reference",
+	})
 }
 
 // Every reference a pod template makes to a Secret attaches it: a key, a
