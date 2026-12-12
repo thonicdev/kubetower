@@ -1,7 +1,6 @@
 package custom
 
 import (
-	"strings"
 	"time"
 )
 
@@ -55,63 +54,23 @@ func Compare(installed, update *Manifest) Diff {
 	return d
 }
 
-// queryCovered says one of by sends the same expression, spaces aside, over a
-// window at least as long. Ids do not count: renaming a source reads nothing
+// queryCovered says one of by sends the same expression, byte for byte, over
+// a window at least as long. Ids do not count: renaming a source reads nothing
 // new, and reusing an id for another expression does.
+//
+// Byte for byte, with no normalising: PromQL has comments, running from `#`
+// to the end of the line, and string literals, so a change of spacing can
+// change what is read. `sum(up) # x or y` reads up alone, and the same text
+// with the space before `or` turned into a newline also reads y. Any change
+// to the text is shown to the person, never judged equivalent here.
 func queryCovered(q PromQuery, by []PromQuery) bool {
-	text, window := normalQuery(q.Query), queryWindow(q)
+	window := queryWindow(q)
 	for _, b := range by {
-		if normalQuery(b.Query) == text && queryWindow(b) >= window {
+		if b.Query == q.Query && queryWindow(b) >= window {
 			return true
 		}
 	}
 	return false
-}
-
-// normalQuery collapses the spaces of an expression outside its string
-// literals: `{job="a  b"}` and `{job="a b"}` select different series, so a
-// literal is kept byte for byte, quotes and escapes included.
-func normalQuery(query string) string {
-	var out strings.Builder
-	space := false
-	for i := 0; i < len(query); i++ {
-		c := query[i]
-		switch c {
-		case '"', '\'', '`':
-			if space && out.Len() > 0 {
-				out.WriteByte(' ')
-			}
-			space = false
-			end := literalEnd(query, i)
-			out.WriteString(query[i:end])
-			i = end - 1
-		case ' ', '\t', '\n', '\r', '\v', '\f':
-			space = true
-		default:
-			if space && out.Len() > 0 {
-				out.WriteByte(' ')
-			}
-			space = false
-			out.WriteByte(c)
-		}
-	}
-	return out.String()
-}
-
-// literalEnd is the index just past the string literal opening at start: a
-// backtick string has no escapes, a quoted one has backslash escapes. An
-// unterminated literal runs to the end.
-func literalEnd(query string, start int) int {
-	quote := query[start]
-	for i := start + 1; i < len(query); i++ {
-		switch {
-		case quote != '`' && query[i] == '\\':
-			i++
-		case query[i] == quote:
-			return i + 1
-		}
-	}
-	return len(query)
 }
 
 // queryWindow is how far back a query reads: nothing before now for an

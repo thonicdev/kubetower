@@ -167,12 +167,12 @@ func TestAStateFileNamingAPathOutsideIsNotFollowed(t *testing.T) {
 func TestAnUpdateThatReadsNothingNewIsInstalled(t *testing.T) {
 	s := Open(t.TempDir(), t.Logf)
 	install(t, s, []byte(validManifest))
-	// Fewer sources, a shorter window, another id and spacing for the same
-	// expression: nothing new is read.
+	// Fewer sources, a shorter window and another id for the same expression:
+	// nothing new is read.
 	e := install(t, s, version(t, "1.1.0", func(m map[string]any) {
 		q := at(m, "sources", "prometheus", 0)
 		q["range"], q["id"] = "1h", "p99-short"
-		q["query"] = "histogram_quantile(0.99,  sum by (le) (rate(nginx_ingress_controller_request_duration_seconds_bucket[5m])))"
+		q["query"] = "histogram_quantile(0.99, sum by (le) (rate(nginx_ingress_controller_request_duration_seconds_bucket[5m])))"
 		at(m, "views", 0)["source"] = "p99-short"
 		delete(at(m, "sources"), "kinds")
 		m["views"] = m["views"].([]any)[:3]
@@ -361,27 +361,70 @@ func TestALengthenedWindowWidensInEveryUnit(t *testing.T) {
 	}
 }
 
-// Spaces inside a string literal select other series: a change there widens;
-// spaces outside do not.
-func TestSpacesInsideALiteralAreKept(t *testing.T) {
+// Any change to a query's text is shown to the person: spacing, a newline
+// or a comment can change what PromQL reads, so none is judged equivalent.
+// Each case is a pair that a normalising comparison would call the same.
+func TestAnyChangeToAQueryWidens(t *testing.T) {
 	q := func(text string) *Manifest {
 		return &Manifest{Sources: Sources{Prometheus: []PromQuery{{ID: "q", Query: text}}}}
 	}
-	installed := q(`sum (up{job="a b"})`)
-	for _, same := range []string{`sum   (up{job="a b"})`, "sum\n(up{job=\"a b\"})\n", `  sum (up{job="a b"})`} {
-		if Compare(installed, q(same)).Widens() {
-			t.Errorf("%q widens %q", same, installed.Sources.Prometheus[0].Query)
+	cases := []struct{ name, before, after string }{
+		// The comment runs to the end of the line: after the newline, `or`
+		// is read, and with it a series the installed version never read.
+		{"a comment ended by a newline", "sum(up) # x or node_secret_metric", "sum(up) # x\nor node_secret_metric"},
+		{"a comment holding a quote", `sum(up) # it's "x" or y`, "sum(up) # it's \"x\"\nor y"},
+		{"a comment at the end, no newline", "sum(up) # a", "sum(up) # b"},
+		{"CRLF and LF", "sum(up)\r\nor y", "sum(up)\nor y"},
+		{"spaces inside a literal", `sum(up{job="a b"})`, `sum(up{job="a  b"})`},
+		{"spaces outside a literal", `sum (up)`, `sum  (up)`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !Compare(q(c.before), q(c.after)).Widens() {
+				t.Errorf("%q -> %q does not widen", c.before, c.after)
+			}
+			if Compare(q(c.after), q(c.after)).Widens() {
+				t.Errorf("%q widens itself", c.after)
+			}
+		})
+	}
+}
+
+// The reviewer's pair through the store: 1.1.0 reads a series 1.0.0 did not,
+// and is held rather than installed.
+func TestACommentTurnedIntoAQueryIsHeld(t *testing.T) {
+	s := Open(t.TempDir(), t.Logf)
+	query := func(text string) func(m map[string]any) {
+		return func(m map[string]any) { at(m, "sources", "prometheus", 1)["query"] = text }
+	}
+	install(t, s, edit(t, query("sum(up) # x or node_secret_metric")))
+	e := install(t, s, version(t, "1.1.0", query("sum(up) # x\nor node_secret_metric")))
+	if e.Version != "1.0.0" || e.Update == nil || e.Update.State != StateHeld ||
+		len(e.Update.Diff.AddedQueries) != 1 {
+		t.Errorf("Install: version %s, update %+v; want 1.0.0 with 1.1.0 held", e.Version, e.Update)
+	}
+}
+
+// A held version never changes either: other bytes under it are refused, and
+// the held pin is the one the person was shown.
+func TestAHeldVersionIsNeverChanged(t *testing.T) {
+	s := Open(t.TempDir(), t.Logf)
+	install(t, s, []byte(validManifest))
+	widen := func(resource string) func(m map[string]any) {
+		return func(m map[string]any) {
+			at(m, "sources")["kinds"] = []any{map[string]any{"id": "ingresses", "version": "v1", "resource": resource}}
 		}
 	}
-	for _, other := range []string{`sum (up{job="a  b"})`, `sum (up{job="a\tb"})`, "sum (up{job=`a  b`})",
-		`sum (up{job='a  b'})`, `sum (up{job="a \" b"})`} {
-		if !Compare(installed, q(other)).Widens() {
-			t.Errorf("%q does not widen %q", other, installed.Sources.Prometheus[0].Query)
-		}
+	held := version(t, "1.1.0", widen("pods"))
+	install(t, s, held)
+	if _, err := s.Install(version(t, "1.1.0", widen("services"))); !errors.Is(err, ErrSameVersion) {
+		t.Errorf("other bytes under the held 1.1.0: %v, want ErrSameVersion", err)
 	}
-	// An escaped quote does not end the literal: the spaces after it are in it.
-	if a, b := normalQuery(`{job="a\"  b"}`), normalQuery(`{job="a\" b"}`); a == b {
-		t.Errorf("an escaped quote ended the literal: both read %q", a)
+	if e := install(t, s, held); e.Update == nil || e.Update.SHA256 != Hash(held) || e.Update.State != StateHeld {
+		t.Errorf("the same held bytes again: %+v", e.Update)
+	}
+	if e := only(t, s); e.Update == nil || e.Update.SHA256 != Hash(held) {
+		t.Errorf("Load: the held pin is %+v, want %s", e.Update, Hash(held))
 	}
 }
 

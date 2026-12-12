@@ -232,6 +232,8 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 			return s.find(m.ID), nil
 		case current.Version == m.Version:
 			return Extra{}, fmt.Errorf("%w: %s %s", ErrSameVersion, m.ID, m.Version)
+		case current.Held != nil && current.Held.Version == m.Version && current.Held.SHA256 != sum:
+			return Extra{}, fmt.Errorf("%w: %s %s is held with another content", ErrSameVersion, m.ID, m.Version)
 		case sameButCase(m.Version, current.Version) || (current.Held != nil && sameButCase(m.Version, current.Held.Version)):
 			return Extra{}, fmt.Errorf("%w: %s %s", ErrVersionCase, m.ID, m.Version)
 		case !Newer(m.Version, current.Version):
