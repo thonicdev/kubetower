@@ -169,18 +169,18 @@ func (a *API) runApp(w http.ResponseWriter, r *http.Request) {
 	if !a.actsOrMissing(w) {
 		return
 	}
+	request := *agreed.app
+	request.Precondition = agreed.facts.Precondition
 	fresh, err := a.deps.Acts.PreviewApp(r.Context(), agreed.cluster, *agreed.app)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	if !sameFacts(agreed.facts, fresh) {
+	if err == nil && !sameFacts(agreed.facts, fresh) {
 		a.reissue(w, r, &plan{kind: planApp, cluster: agreed.cluster, facts: fresh, app: agreed.app},
 			"the application changed since the plan was made")
 		return
 	}
-	request := *agreed.app
-	request.Precondition = agreed.facts.Precondition
+	// A plan that can no longer be made is still the act's to answer: RunApp
+	// decides again under the application's lock and writes the act's record
+	// of the refusal, which an answer from here would leave unwritten. It
+	// acts only on facts that still match the agreed pin.
 	outcome, err := a.deps.Acts.RunApp(r.Context(), agreed.cluster, request)
 	if err != nil {
 		fail(w, err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strconv"
 	"strings"
@@ -956,5 +957,56 @@ func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	}
 	if n, _, _ := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 {
 		t.Errorf("mc-map holds %d, want its kept 1500", n)
+	}
+}
+
+// Through the route: a plan agreed to, then refused at the act because an
+// Argo CD Application with selfHeal took the object over. The answer is the
+// refusal, nothing is written, and the act's record says refused.
+func TestARefusedActThroughTheRouteIsRecorded(t *testing.T) {
+	a := newStopAPI()
+	theApp(a)
+	rig := newStopRig(t, a, nil)
+	mux := http.NewServeMux()
+	rig.s.Mount(mux)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-KubeTower-Request", "1")
+		mux.ServeHTTP(rec, r.WithContext(identity.With(r.Context(), frank)))
+		return rec
+	}
+	base := "/api/c/prod/apps/part-of/" + stopNS + "/" + stopName
+	rec := post(base+"/preview", `{"verb":"stop"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview answered %d: %s", rec.Code, rec.Body.String())
+	}
+	var plan struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &plan)
+
+	a.put(stopWorkload("Deployment", "mc-server", 3, map[string]string{
+		"argocd.argoproj.io/tracking-id": "minecraft:apps/Deployment:games/mc-server"}))
+	a.put(map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
+		"spec":     map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true}}}})
+
+	rec = post(base+"/act", `{"token":`+strconv.Quote(plan.Token)+`}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "selfHeal") {
+		t.Errorf("the act answered %d: %s; want 409 naming selfHeal", rec.Code, rec.Body.String())
+	}
+	if p := a.realPatches(); len(p) != 0 {
+		t.Errorf("a refused act wrote %v", p)
+	}
+	var recorded bool
+	for _, r := range rig.log.records(t) {
+		if r.Act == audit.App && r.Verb == "stop" && r.Outcome == audit.Refused && r.Who == frank.Name {
+			recorded = true
+		}
+	}
+	if !recorded {
+		t.Errorf("no refused app record among %+v", rig.log.records(t))
 	}
 }
