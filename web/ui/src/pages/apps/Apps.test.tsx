@@ -55,7 +55,7 @@ function fact(el: HTMLElement, name: string): string {
 }
 
 describe('an application card', () => {
-  it('draws a healthy application: solid green dot, its facts, Stop', () => {
+  it('draws a healthy application: solid green dot, its facts, no Stop', () => {
     const el = card(HEALTHY);
     const dot = el.querySelector('[data-dot]');
     expect(dot?.className).toContain('bg-ok');
@@ -69,9 +69,8 @@ describe('an application card', () => {
     expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
     expect(fact(el, 'deployed')).toBe('3d');
     expect(el.querySelector('[data-partial]')).toBeNull();
-    const stop = el.querySelector<HTMLButtonElement>('[data-app-action="stop"]');
-    expect(stop?.disabled).toBe(true);
-    expect(el.querySelector('[data-app-action="start"]')).toBeNull();
+    // Stop and Start are on the application's page, never on its card.
+    expect(el.querySelector('button')).toBeNull();
   });
 
   it('draws a degraded application: warn dot and badge, both namespaces', () => {
@@ -104,17 +103,11 @@ describe('an application card', () => {
     expect(card(HEALTHY).querySelector('[data-usage-partial]')).toBeNull();
   });
 
-  it('draws a stopped application: grey dot, stopped badge, Start in place of Stop', () => {
+  it('draws a stopped application: grey dot, stopped badge, no Start', () => {
     const el = card(STOPPED);
     expect(el.querySelector('[data-dot]')?.className).toContain('bg-muted');
     expect(el.textContent).toContain('stopped');
-    expect(el.querySelector('[data-app-action="stop"]')).toBeNull();
-    const start = el.querySelector<HTMLButtonElement>('[data-app-action="start"]');
-    expect(start?.disabled).toBe(true);
-    // Drawn as a disabled button is, outlined and dimmed: never the filled
-    // primary that reads as one to press.
-    expect(start?.className).toContain('disabled:opacity-50');
-    expect(start?.className).not.toContain('bg-accent');
+    expect(el.querySelector('button')).toBeNull();
     // A LoadBalancer's address is shown and opens nothing.
     expect(el.querySelector('[data-fact="entry"] a')).toBeNull();
     expect(fact(el, 'entry')).toBe('10.0.40.12:2456');
