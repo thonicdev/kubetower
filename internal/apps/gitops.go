@@ -153,30 +153,39 @@ func fluxNamespace(ns string, step Step) string {
 
 // argoMark is the Application an object's marks name: the tracking
 // annotation `<app>:<group>/<kind>:<namespace>/<name>`, when it names this
-// object (a copied one names another, and Argo CD does not manage this one
-// through it), or else the instance label. An application outside Argo CD's
+// object, or else the instance label. A tracking annotation copied from
+// another object names that one: it is passed over, and the label - what
+// label tracking reads - still decides. An application outside Argo CD's
 // namespace is spelled `<namespace>_<name>`.
 func argoMark(step Step, marks map[string]string) (app, namespace string, ok bool) {
-	if raw := marks[AnnotationTracking]; raw != "" {
+	if raw := marks[AnnotationTracking]; raw != "" && tracksItself(step, raw) {
 		parts := strings.SplitN(raw, ":", 3)
-		if len(parts) == 3 {
-			_, kind, _ := strings.Cut(parts[1], "/")
-			ns, name, found := strings.Cut(parts[2], "/")
-			if !found {
-				ns, name = "", parts[2]
-			}
-			if kind != step.Kind || name != step.Name || (ns != "" && ns != step.Namespace) {
-				return "", "", false
-			}
-		}
 		namespace, app = appRef(parts[0])
-		return app, namespace, app != ""
+		if app != "" {
+			return app, namespace, true
+		}
 	}
 	if raw := marks[LabelArgo]; raw != "" {
 		namespace, app = appRef(raw)
 		return app, namespace, app != ""
 	}
 	return "", "", false
+}
+
+// tracksItself says whether a tracking annotation names the object it is on.
+// One that does not parse is taken as naming it: a mark read wrongly refuses
+// rather than lets through.
+func tracksItself(step Step, raw string) bool {
+	parts := strings.SplitN(raw, ":", 3)
+	if len(parts) != 3 {
+		return true
+	}
+	_, kind, _ := strings.Cut(parts[1], "/")
+	ns, name, found := strings.Cut(parts[2], "/")
+	if !found {
+		ns, name = "", parts[2]
+	}
+	return kind == step.Kind && name == step.Name && (ns == "" || ns == step.Namespace)
 }
 
 func appRef(s string) (string, string) {

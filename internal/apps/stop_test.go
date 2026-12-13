@@ -215,3 +215,16 @@ func TestManagersReadTheMarksOfWhatIsWritten(t *testing.T) {
 		t.Errorf("Managers is %+v, want argocd/games over web only", got)
 	}
 }
+
+// Under label tracking, a tracking annotation copied from another object does
+// not hide the instance label that names the real manager.
+func TestACopiedTrackingAnnotationDoesNotHideTheInstanceLabel(t *testing.T) {
+	web := Step{Kind: KindDeployment, Namespace: "games", Name: "web", Act: true}
+	marks := map[string]map[string]string{
+		"Deployment/games/web": {AnnotationTracking: "other:apps/Deployment:games/api", LabelArgo: "games"},
+	}
+	got := Managers([]Step{web}, marks)
+	if len(got) != 1 || got[0].Name != "games" {
+		t.Errorf("Managers is %+v, want the Application the label names", got)
+	}
+}
