@@ -41,6 +41,8 @@ type stopAPI struct {
 	// onPatch, when set, answers a real PATCH of that path instead: the
 	// status, after letting the hook move the store.
 	onPatch func(a *stopAPI, path string) int
+	// failList answers a list of that resource with that status.
+	failList map[string]int
 }
 
 func newStopAPI() *stopAPI { return &stopAPI{objects: map[string]map[string]any{}, version: 100} }
@@ -166,6 +168,10 @@ func (a *stopAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ns, plural, found := listOf(path, k.prefix)
 		if !found || plural != k.list {
 			continue
+		}
+		if code := a.failList[plural]; code != 0 {
+			stopStatus(w, code, metav1.StatusReasonInternalError, "the list failed")
+			return
 		}
 		items := []any{}
 		var keys []string
@@ -857,4 +863,69 @@ func actionOf(actions []api.DetailAction, verb string) *api.DetailAction {
 		}
 	}
 	return nil
+}
+
+// What a delivery tool holds that cannot be read refuses, as one that would
+// undo the act does: a list the person may not make, a list that fails, and
+// a read narrowed to some namespaces that does not know which one holds the
+// Application.
+func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
+	labelled := func(labels map[string]any) func(a *stopAPI) {
+		return func(a *stopAPI) {
+			d := stopWorkload("Deployment", "mc-server", 3, nil)
+			for k, v := range labels {
+				d["metadata"].(map[string]any)["labels"].(map[string]any)[k] = v
+			}
+			a.put(d)
+		}
+	}
+	argoApp := func(namespace string, selfHeal bool) map[string]any {
+		spec := map[string]any{}
+		if selfHeal {
+			spec["syncPolicy"] = map[string]any{"automated": map[string]any{"selfHeal": true}}
+		}
+		return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+			"metadata": map[string]any{"name": "minecraft", "namespace": namespace}, "spec": spec}
+	}
+	flux := map[string]any{"kustomize.toolkit.fluxcd.io/name": "games", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}
+	cases := []struct {
+		name   string
+		seed   func(a *stopAPI)
+		answer func(accesstest.Question) (bool, error)
+	}{
+		{name: "the person may not list Kustomizations", seed: labelled(flux),
+			answer: func(q accesstest.Question) (bool, error) {
+				return !(q.Attributes.Resource == "kustomizations" && q.Attributes.Verb == "list"), nil
+			}},
+		{name: "the Kustomizations list fails", seed: func(a *stopAPI) {
+			labelled(flux)(a)
+			a.failList = map[string]int{"kustomizations": 500}
+		}},
+		{name: "the Applications read is narrowed and the namespace is not known",
+			seed: func(a *stopAPI) {
+				labelled(map[string]any{"argocd.argoproj.io/instance": "minecraft"})(a)
+				a.put(argoApp("argocd", true))
+				a.put(argoApp("games", false))
+			},
+			answer: func(q accesstest.Question) (bool, error) {
+				if q.Attributes.Resource == "applications" && q.Attributes.Verb == "list" {
+					return q.Attributes.Namespace == "games", nil
+				}
+				return true, nil
+			}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStopAPI()
+			c.seed(a)
+			rig := newStopRig(t, a, c.answer)
+			_, err := rig.preview("stop")
+			if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "could not be read") {
+				t.Errorf("the plan answered %v, want a conflict saying it could not be read", err)
+			}
+			if p := a.realPatches(); len(p) != 0 {
+				t.Errorf("wrote %v", p)
+			}
+		})
+	}
 }

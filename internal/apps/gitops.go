@@ -327,7 +327,10 @@ func ReadManager(ctx context.Context, gate *access.Gate, client *cluster.Client,
 			named = append(named, item)
 		}
 	}
-	if len(named) == 0 && visible.Filtered() {
+	// Narrowed, a read across namespaces may have missed the one that
+	// matters - Argo CD's own, holding a same-named Application with selfHeal -
+	// while finding another: it says nothing, and refuses.
+	if visible.Filtered() && (len(named) == 0 || m.Namespace == "") {
 		return "", fmt.Errorf("%s could not be read: you may list %s only in some namespaces", m.Word(), q.Attrs.Resource)
 	}
 	return Blocks(m, named), nil
