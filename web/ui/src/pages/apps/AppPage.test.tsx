@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
@@ -233,8 +233,8 @@ describe('the page of one application', () => {
     expect(page().querySelector('[data-entry="Ingress"] a')?.getAttribute('href')).toBe('https://shop.example.com');
     expect(page().querySelector('[data-entry="Service"] a')).toBeNull();
     expect(page().querySelector('[data-app-health]')?.getAttribute('data-app-health')).toBe('healthy');
-    // Nothing to press here yet: no inert control.
-    expect(page().querySelector('[data-app-action]')).toBeNull();
+    // No verb offered: no control drawn.
+    expect(page().querySelector('[data-app-actions]')).toBeNull();
   });
 
   it('draws a part the person may not read as unreadable, apart from healthy and from failing', async () => {
@@ -335,5 +335,115 @@ describe('the page of one application while Applications is off', () => {
       expect(page().querySelector('[data-apps-off]')?.textContent).toBe('Not enabled');
     });
     expect(urls.some((url) => url.startsWith('/api/c/prod/apps'))).toBe(false);
+  });
+});
+
+const STOP_PLAN = {
+  token: 'tok-1',
+  expiresAt: '2999-01-01T00:00:00Z',
+  expiresIn: 120,
+  facts: {
+    verb: 'stop',
+    count: 2,
+    destructive: true,
+    button: 'Stop 2',
+    confirmation: { kind: 'acknowledge' },
+    precondition: '0123456789abcdef',
+    targets: [
+      { kind: 'Deployment', namespace: 'games', name: 'web', before: '3', after: '0' },
+      { kind: 'CronJob', namespace: 'games', name: 'backup', before: 'active', after: 'suspended' },
+      {
+        kind: 'DaemonSet', namespace: 'games', name: 'exporter', before: '2/2', after: 'left running', left: true,
+        note: 'a DaemonSet has no replica count: it runs one pod per node',
+      },
+    ],
+  },
+};
+
+const PARTIAL = {
+  succeeded: 1,
+  failed: 1,
+  summary: 'Stopped 1 of 2: partial.',
+  results: [
+    { target: { kind: 'Deployment', namespace: 'games', name: 'web' }, ok: true },
+    {
+      target: { kind: 'CronJob', namespace: 'games', name: 'backup' }, ok: false,
+      reason: { code: 'no_such_object', message: 'this cronjob no longer exists' },
+    },
+  ],
+};
+
+describe("an application's Stop and Start", () => {
+  const offered: AppDetail = {
+    ...DETAIL,
+    actions: [{ verb: 'stop', label: 'Stop', permitted: true, destructive: true, irreversible: false }],
+  };
+
+  it('confirms every object with its before and after, then reports a partial result as partial', async () => {
+    stubFetch(
+      shell({
+        [API]: { body: { state: 'ok', data: offered } },
+        [`${API}/preview`]: { body: STOP_PLAN },
+        [`${API}/act`]: { body: PARTIAL },
+      }),
+    );
+    const urls = asked();
+    mountApp(PAGE);
+    const stop = await waitFor(() => {
+      const found = page().querySelector<HTMLButtonElement>('[data-app-switch="stop"] button');
+      if (found === null) throw new Error('no Stop');
+      return found;
+    });
+    fireEvent.click(stop);
+    const table = await waitFor(() => {
+      const found = document.querySelector('[data-plan-changes]');
+      if (found === null) throw new Error('no plan');
+      return found;
+    });
+    const rows = [...table.querySelectorAll<HTMLElement>('tbody tr')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Deployment web3 → 0',
+      'CronJob backupactive → suspended',
+      'DaemonSet exporter2/2 · left running',
+    ]);
+    expect(rows[2]?.dataset['change']).toBe('left');
+    expect(rows[2]?.title).toContain('one pod per node');
+    expect(urls).toContain(`${API}/preview`);
+
+    const commit = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Stop 2');
+    expect(commit).toBeDefined();
+    if (commit !== undefined) fireEvent.click(commit);
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('Stopped 1 of 2: partial.');
+    });
+    expect(urls).toContain(`${API}/act`);
+    expect(document.querySelector('[data-refusal="no_such_object"]')).not.toBeNull();
+  });
+
+  it('draws a refused Stop disabled with its reason, and a press asks the server nothing', async () => {
+    const refused: AppDetail = {
+      ...DETAIL,
+      actions: [
+        {
+          verb: 'stop', label: 'Stop', permitted: false, destructive: true, irreversible: false,
+          reason: { code: 'not_supported_here', message: 'Argo CD Application argocd/shop has selfHeal: it would put Deployment web back' },
+        },
+      ],
+    };
+    stubFetch(shell({ [API]: { body: { state: 'ok', data: refused } } }));
+    const urls = asked();
+    mountApp(PAGE);
+    const stop = await waitFor(() => {
+      const found = page().querySelector<HTMLButtonElement>('[data-app-switch="stop"] button');
+      if (found === null) throw new Error('no Stop');
+      return found;
+    });
+    expect(stop.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(stop);
+    expect(page().querySelector('[data-app-reason]')?.textContent).toContain('selfHeal');
+    expect(page().querySelector('[data-app-reason]')?.className).not.toContain('sr-only');
+    // A preview would be asked on the next turn of the event loop: wait for it.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(urls.some((url) => url.endsWith('/preview'))).toBe(false);
   });
 });

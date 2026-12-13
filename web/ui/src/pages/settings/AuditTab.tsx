@@ -377,6 +377,7 @@ function ActName({ act }: { act: AuditAct }): ReactNode {
           force
         </Pill>
       ) : null}
+      <Operation act={act} />
     </>
   );
   if (act.act === 'mcp') {
@@ -399,6 +400,20 @@ function ActName({ act }: { act: AuditAct }): ReactNode {
       {act.tool !== undefined && act.tool !== '' ? <span className="font-mono text-muted">{act.tool}</span> : null}
       {marks}
     </>
+  );
+}
+
+/** The act a write was part of - an application's Stop or Start - and, on
+ *  that act's own record, the same mark: one short id joins them. */
+function Operation({ act }: { act: AuditAct }): ReactNode {
+  const id = act.operation !== undefined && act.operation !== '' ? act.operation : act.act === 'app' ? act.id : '';
+  if (id === '') return null;
+  return (
+    <span data-audit-operation={id}>
+      <Pill neutral="muted" title={id}>
+        {id.slice(0, 8)}
+      </Pill>
+    </span>
   );
 }
 

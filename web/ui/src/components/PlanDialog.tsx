@@ -6,6 +6,7 @@ import { btnDanger, btnPrimary, btnSecondary } from './buttons';
 import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { Icon } from './Icon';
+import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from './tableLook';
 
 /**
  * How long the commit control stays disabled after a fresh plan arrives that
@@ -336,6 +337,10 @@ export function PlanDialog({
     gesture.kind === 'acknowledge' ||
     (gesture.kind === 'number' ? typed.trim() !== '' : typed.trim() === expected.trim());
 
+  // A plan whose targets carry their before and after - an application's
+  // Stop or Start - is drawn as a table of them, left rows included.
+  const changes = (facts.targets ?? []).some((target) => target.after !== undefined && target.after !== '');
+
   if (outcome !== undefined) {
     return (
       // Keyed apart from the plan's dialog: the control that held the keyboard
@@ -406,7 +411,9 @@ export function PlanDialog({
             only where it repeats. Emptying the archive previews one target whose
             note is "4.0 MiB across 6 days" - the whole substance of that
             confirmation; `Settings.test.tsx` holds it. */}
-        {facts.count <= 1 ? null : (
+        {changes ? (
+          <ChangeTable targets={facts.targets ?? []} />
+        ) : facts.count <= 1 ? null : (
           <p className="text-muted">
             {facts.count} objects
             {(facts.targets ?? []).length > 0 && (facts.targets ?? []).length < facts.count
@@ -415,7 +422,8 @@ export function PlanDialog({
           </p>
         )}
 
-        {(facts.targets ?? []).length === 0 ||
+        {changes ||
+        (facts.targets ?? []).length === 0 ||
         (facts.count <= 1 &&
           !(facts.targets ?? []).some(
             (target) => target.note !== undefined && target.note !== '',
@@ -672,6 +680,56 @@ function Outcome({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+type PlanTarget = NonNullable<ConfirmationPlan['facts']['targets']>[number];
+
+/**
+ * Every object of the plan with its value before and after: the ones written
+ * first, then the ones left alone - muted - and the ones refused, in red,
+ * each with the server's reason on its hover.
+ */
+function ChangeTable({ targets }: { targets: readonly PlanTarget[] }): ReactNode {
+  return (
+    <div className="max-h-60 overflow-auto rounded border border-line">
+      <table className={`${TABLE} w-full`} data-plan-changes="">
+        <thead>
+          <tr className={HEAD_ROW}>
+            <th className={headCell()}>Object</th>
+            <th className={headCell()}>Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {targets.map((target) => {
+            const tone = target.refused === true ? 'text-bad' : target.left === true ? 'text-muted' : 'text-fg';
+            const hint = target.note === undefined || target.note === '' ? undefined : target.note;
+            return (
+              <tr
+                key={`${target.kind}/${target.namespace ?? ''}/${target.name}`}
+                className={`${ROW} ${tone}`}
+                data-change={target.refused === true ? 'refused' : target.left === true ? 'left' : 'act'}
+                title={hint}
+              >
+                <td className={bodyCell(true)}>
+                  <span className="text-muted">{target.kind}</span> <span className="font-mono">{target.name}</span>
+                </td>
+                <td className={`${bodyCell(true)} font-mono`}>
+                  {target.left === true || target.refused === true ? (
+                    <>
+                      {target.before === undefined || target.before === '' ? '' : `${target.before} · `}
+                      {target.after}
+                    </>
+                  ) : (
+                    `${target.before ?? ''} → ${target.after ?? ''}`
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
