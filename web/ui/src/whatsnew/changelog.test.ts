@@ -209,6 +209,14 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.8.0: Applications first, then its Stop and Start; no Fixed entry marked.
+    expect(RELEASES.find((one) => one.version === '0.8.0')?.highlights).toEqual([
+      { title: 'Applications, a new entry at the head of the menu', kind: 'added' },
+      { title: 'An application can be stopped and started from its page', kind: 'added' },
+      { title: "The Pods list can show each pod's IP", kind: 'added' },
+      { title: "Each list's search box finds an address or an image", kind: 'added' },
+      { title: "The menu's favorites can be put in order", kind: 'added' },
+    ]);
     // 0.7.1: no Added; the two `kubetower mcp` audit fixes, marked as highlights.
     expect(RELEASES.find((one) => one.version === '0.7.1')?.highlights).toEqual([
       { title: 'A kubetower mcp read whose record is lost is refused', kind: 'fixed' },

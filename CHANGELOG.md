@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.8.0 — Applications, and pods found by their address
+
 ### Added
 
 - **Applications, a new entry at the head of the menu.** One card per
@@ -20,20 +22,102 @@ dialog draws it first, as a New extra line.
   workloads labelled part of one system, or a namespace's leftovers - with its
   health, its pods ready of those wanted, its namespaces, its first entry
   point, what it uses and its last rollout (a new ReplicaSet or revision, never
-  a scale). Filters for running, stopped and degraded, and the list's search
-  box. A health that could not be read is drawn dashed, never as healthy; a
-  cluster too large to read at once asks for a namespace (#501). Off until it
-  is turned on, per cluster, in Settings > General: while it is off the menu
-  has no entry, the page says "Not enabled", `GET /api/c/{cluster}/apps`
-  answers 404 `not_enabled`, and nothing is read on the cluster's behalf. In a cluster,
-  turning it on takes `use` on `extras.kubetower.dev/applications` (#520).
-
+  a scale). An application gathers its workloads and what they use: the
+  Services that select their pods, the Ingresses in front of those, the
+  volume claims and Secrets they mount, and a backup CronJob that mounts the
+  same claim. Every name is read within its namespace, so two tenants'
+  `part-of=redis` are two applications, and an object two applications use is
+  marked shared. Everything is read with your own rights (#500). Filters for
+  running, stopped and degraded, and the list's search box. A health that
+  could not be read is drawn dashed, never as healthy; a cluster too large to
+  read at once asks for a namespace (#501). An application's name opens its
+  page: its workloads, Services, Ingresses and HTTPRoutes, volume claims,
+  Secrets (by name), CronJobs, NetworkPolicies, Certificates and CloudNativePG
+  clusters, each linking to its own page; its health over pods, rollouts,
+  certificates and databases, a part that could not be read drawn as
+  `unreadable`; its entry points, images and charts, CPU and memory (#502).
+  Off until it is turned on, per cluster, in Settings › General: while it is
+  off the menu has no entry, the page says "Not enabled",
+  `GET /api/c/{cluster}/apps` answers 404 `not_enabled`, and nothing is read
+  on the cluster's behalf. In a cluster, turning it on takes `use` on
+  `extras.kubetower.dev/applications` (#520).
+- **An application can be stopped and started from its page.** Stop scales
+  its Deployments and StatefulSets to 0 and suspends its CronJobs, keeping
+  what each held in the annotation `kubetower.dev/stopped-replicas`; Start puts
+  back exactly that and removes it. The confirmation lists every object with
+  its before and after; DaemonSets, bare pods, Jobs, CloudNativePG clusters, a
+  workload another controller owns and one another application shares are
+  left running, each with its reason. Both are refused before anything is
+  written on a read-only cluster, where you or the console may not patch an
+  object, where Argo CD's self-heal would undo it (unless the Application
+  ignores the field through `ignoreDifferences` with
+  `RespectIgnoreDifferences=true`), where a Flux Kustomization or HelmRelease
+  is not suspended, or where the delivery tool cannot be read; the disabled
+  button says why. An object whose kept value does not read is refused and
+  named, at Stop as at Start, and the others go ahead. Each object goes
+  through the console's own scale and suspend, with its review and audit
+  record, and Settings › Audit ties them to the Stop or Start they belong to.
+  Stop and Start are on an application's page only: the cards of the list
+  have no buttons (#503).
+- **The Pods list can show each pod's IP.** An IP column, offered in Columns
+  and hidden by default, drawn before Node - or last, where the Pods columns
+  were already reordered, until they are reset: both addresses of a
+  dual-stack pod, a `host` badge on a pod of the node's network, and `—` with
+  the reason on hover for a pod not scheduled, not given an address yet, or
+  finished. In `kubetower mcp`, `list_resources` rows carry that badge in a
+  `badges` map beside the cells (#490).
+- **Each list's search box finds an address or an image.** An IPv4 or IPv6
+  address finds the rows holding exactly that address - `10.0.1.7` no longer
+  finds `10.0.1.70` - and a range such as `10.0.0.0/16` every address inside
+  it, read from the objects themselves: pods, nodes, Services, Ingresses,
+  Endpoints and EndpointSlices. On the workload lists every image of the pod
+  spec is searched in full, registry included, init and ephemeral containers
+  too. Anything else is the search it was (#491). A finished pod is not found
+  by an address it has released, which a live pod may now hold (#516).
 - **The menu's favorites can be put in order.** A favorite is dragged by its
   grip in the Favorites section, with the mouse or a finger, and a line shows
   where it will land; Alt+↑ and Alt+↓ move the focused one. Kinds and extras
   move in one list, the Overview's favorite extras follow it, and the order is
   kept per cluster where the favorites already were: the desktop's state file,
   or each person's store under the server profile (#471).
+
+### Changed
+
+- **A release's image is pushed once the release is approved.** The image
+  `ghcr.io/thonicdev/kubetower:<version>` used to reach the registry before
+  the release was approved and signed; it now appears there only once it is
+  (#492).
+- **The Events column asks fewer namespaces after a narrowed read.** When a
+  read across every namespace came back narrowed to those you may list, the
+  column asked every other namespace with a one-object read on every build.
+  It now asks nothing where the read returned a row, keeps each answer a
+  minute (a refusal five), and asks at most 60 a build; a namespace not asked
+  yet reads partial (`n+`), never `0` (#514).
+- **The desktop checks the custom extras pinned in its state folder.** A
+  custom extra is a read-only `manifest.json` - the data it reads and the
+  views that draw it - with a validator that names every reason a manifest is
+  refused. At start the desktop checks each installed one against the sha256
+  pinned in `custom-extras.json` and logs it active, modified, missing or
+  invalid. Nothing installs or draws one yet (#494).
+
+### Fixed
+
+- **The Events column counts a recreated pod's own Warnings.** A pod deleted
+  and recreated under the same name, a StatefulSet's `db-0`, no longer counts
+  the earlier pod's Warnings, on its row as on its Activity tab; the
+  workload's row still counts both. Where the pods could not be read, or were
+  read narrowed away from the namespace, a pod row reads partial (`n+`)
+  rather than an exact count. Where a counted Warning first occurred
+  before the window, its hover says since when: `43 Warnings, since first
+  seen 2 h ago` (#224).
+- **Event Intelligence tells apart dotted names that share their start.** A
+  cut lane keeps as many whole leading labels as fit, so
+  `v1beta1.custom.metrics.k8s.io` and `v1beta1.external.metrics.k8s.io` read
+  `v1beta1.cu…` and `v1beta1.ex…` on a narrow screen rather than alike; the
+  full name is still the tooltip (#210).
+- **What's new reads a backslash-escaped backtick in the changelog as text.**
+  It no longer opens a code span, so a marker after it stays a marker, and a
+  title keeps a code span's backslashes and underscores as written (#210).
 
 ## 0.7.1 — MCP reads that are recorded, or refused
 
