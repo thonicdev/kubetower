@@ -70,25 +70,31 @@ func (r Recap) Stated() bool { return r.Field != "" }
 // with no pin for the act. A read failure is returned, because a
 // confirmation that silently loses its recap looks like a no-op.
 func (r *Runner) Preview(ctx context.Context, req Request) (Recap, error) {
+	recap, _, err := r.preview(ctx, req)
+	return recap, err
+}
+
+// preview is Preview, answering the object it read as well (Inspect).
+func (r *Runner) preview(ctx context.Context, req Request) (Recap, *unstructured.Unstructured, error) {
 	if r.writer == nil {
-		return Recap{}, edit.Refuse(edit.RefusedInput,
+		return Recap{}, nil, edit.Refuse(edit.RefusedInput,
 			"this build has no write path, so there is nothing to preview")
 	}
 	where, err := r.writer.Locate(ctx, req.Target)
 	if err != nil {
-		return Recap{}, err
+		return Recap{}, nil, err
 	}
 	// The plan of a write is shown only to whoever may make it: the preview
 	// shows a field and the version, so it is reviewed first with the verb's
 	// own questions (Needs). Refused, the person is shown nothing of it.
 	for _, question := range Needs(req.Verb, where, req.Target) {
 		if err := edit.CheckRecorded(ctx, where, question, true); err != nil {
-			return Recap{}, previewRefused(err)
+			return Recap{}, nil, previewRefused(err)
 		}
 	}
 	object, err := edit.Live(ctx, where, req.Target)
 	if err != nil {
-		return Recap{}, edit.WrapGet(err, where.Kind)
+		return Recap{}, nil, edit.WrapGet(err, where.Kind)
 	}
 	version := object.GetResourceVersion()
 	pin := PinOf(where.Kind, object)
@@ -96,7 +102,7 @@ func (r *Runner) Preview(ctx context.Context, req Request) (Recap, error) {
 
 	field, after, ok := FieldFor(req.Verb)
 	if !ok {
-		return Recap{Note: previewNote(req), ResourceVersion: version, Pin: pin, Subject: subject}, nil
+		return Recap{Note: previewNote(req), ResourceVersion: version, Pin: pin, Subject: subject}, object, nil
 	}
 	// Only where a count was stated. Otherwise FieldFor's placeholder stands,
 	// rather than the preview hiding the missing count behind a number.
@@ -114,7 +120,7 @@ func (r *Runner) Preview(ctx context.Context, req Request) (Recap, error) {
 		ResourceVersion: version,
 		Pin:             pin,
 		Subject:         subject,
-	}, nil
+	}, object, nil
 }
 
 // previewRefused is the review's refusal in this package's vocabulary, as the

@@ -125,6 +125,11 @@ type Request struct {
 	// --grace-period=0`. A single delete's only: Run refuses it on any other
 	// verb, so a pod restart (a delete) never carries it by accident.
 	Force bool
+	// Kept is an application's Stop or Start riding on a Scale, a Suspend
+	// or a Resume (kept.go): the annotation it writes in the same patch, and
+	// what the object must still hold when it is read just before it. nil
+	// on every other act; refused on any other verb.
+	Kept *Kept
 }
 
 // Result is what happened, in the words the panel puts on screen.
@@ -267,6 +272,9 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	if req.Force && req.Verb != Delete {
 		return Result{}, edit.Refuse(edit.RefusedInput, "force is a delete's, and %q is not a delete", string(req.Verb))
+	}
+	if req.Kept != nil && req.Verb != Scale && req.Verb != Suspend && req.Verb != Resume {
+		return Result{}, edit.Refuse(edit.RefusedInput, "a kept value rides on a scale, a suspend or a resume, and %q is none", string(req.Verb))
 	}
 
 	// Resolves the context name and refuses a read-only cluster: nothing
@@ -711,6 +719,11 @@ func (r *Runner) patch(ctx context.Context, where edit.Location, req Request, bo
 	// The object is in hand, so every patch verb gets the precondition.
 	if err := stale(req, object, where); err != nil {
 		return "", err
+	}
+	if req.Kept != nil {
+		if body, err = req.Kept.onto(body, object, where); err != nil {
+			return "", err
+		}
 	}
 	raw, err := marshal(body)
 	if err != nil {

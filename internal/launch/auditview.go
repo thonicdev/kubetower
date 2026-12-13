@@ -264,7 +264,7 @@ func auditAct(e audit.Entry) api.AuditAct {
 		Who: e.Who, Via: e.Via, OnBehalfOf: e.OnBehalfOf, Tool: e.Tool,
 		Cluster: e.Cluster, Verb: e.Verb, Group: e.Group, Resource: e.Resource, Subresource: e.Subresource,
 		Namespace: e.Namespace, Name: e.Name, Key: e.Key, Extension: e.Extension, Change: e.Change, Target: e.Target,
-		DryRun: e.DryRun, Force: e.Force,
+		Operation: e.Operation, DryRun: e.DryRun, Force: e.Force,
 		Decision: e.Decision, Outcome: e.Outcome, Reason: e.Reason,
 	}
 }
