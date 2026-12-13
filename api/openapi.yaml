@@ -2537,6 +2537,113 @@ paths:
         '503': { $ref: '#/components/responses/CouldNotAct' }
         '504': { $ref: '#/components/responses/NotAnswered' }
 
+  /api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview:
+    post:
+      operationId: previewApp
+      tags: [act]
+      summary: What an application's Stop or Start would do. Touches nothing.
+      description: >-
+        **Stop** scales every Deployment and StatefulSet of the application to 0
+        and suspends every CronJob, keeping what each held in the annotation
+        `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it.
+        **Start** puts back exactly what was kept and removes the annotation; an
+        object at 0 or suspended with nothing kept, or whose kept value does not
+        read, is `refused` and reported failed by the act. DaemonSets, bare pods,
+        Jobs, CloudNativePG clusters, workloads owned by another controller and
+        workloads another application shares are listed `left`, with the reason.
+        Every target carries `before` and `after`.
+
+
+        Every object is read again for the person, through the write door's own
+        review. **Refused before anything is written**: 403 `read_only` on a
+        cluster marked read-only; 403 `rbac_denied` where the person, or the console's
+        ServiceAccount, may not patch one of the objects; 409 `conflict` where an
+        Argo CD Application with `selfHeal` (unless `ignoreDifferences` covers
+        the field and `RespectIgnoreDifferences=true` is set) or a Flux Kustomization or HelmRelease that is not suspended
+        manages one of them, or where whether one does cannot be read; 503
+        `access_unreviewable` where a kind it writes could not be read. 400 where
+        there is nothing to do. Off until Applications is turned on: 404
+        `not_enabled`.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: origin
+          in: path
+          required: true
+          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
+        - $ref: '#/components/parameters/NamespacePath'
+        - $ref: '#/components/parameters/Name'
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AppActRequest' }
+      responses:
+        '200':
+          description: The plan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmationPlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >-
+            `conflict`: a delivery tool would undo it, the detail names which; or
+            `limit_reached`: the console holds as many plans as it keeps.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/CouldNotAct' }
+
+  /api/c/{cluster}/apps/{origin}/{namespace}/{name}/act:
+    post:
+      operationId: runApp
+      tags: [act]
+      summary: Run an application's Stop or Start, having previewed it.
+      description: >-
+        The plan is read and decided again under the application's lock and
+        compared with the one agreed to: changed, it is a 409 with the fresh plan.
+        A second Stop or Start of the same application while one runs is a 409
+        `conflict`, as is a delivery tool that would now undo it.
+        Each object is then written in turn through the same verbs as `runAction`
+        (`scale`, `suspend`, `resume`), the field and the kept value in one patch,
+        pinned to what the plan read and to the resourceVersion it is built on.
+        The outcome is per object: an object gone or changed since is that object's
+        failure, and the rest go on.
+
+
+        **Recorded**: one audit record for the act as a whole (act `app`, verb
+        `stop` or `start`, resource `applications.kubetower.dev`), and each write
+        its own record whose `operation` is that act's `id`.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: origin
+          in: path
+          required: true
+          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
+        - $ref: '#/components/parameters/NamespacePath'
+        - $ref: '#/components/parameters/Name'
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActRequest' }
+      responses:
+        '200':
+          description: The outcome, per object.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActOutcome' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/PlanStale' }
+        '503': { $ref: '#/components/responses/CouldNotAct' }
+
   /api/c/{cluster}/bulk/preview:
     post:
       operationId: previewBulk
@@ -5303,7 +5410,7 @@ components:
           description: >-
             `mcp` for an act made for a session of `kubetower mcp` (its records
             carry `"mcp":true`), `console` for one made from the console's pages.
-        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension or mcp.' }
+        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension, mcp or app.' }
         who: { type: string, maxLength: 2048 }
         via: { type: string, maxLength: 64 }
         onBehalfOf: { type: string, maxLength: 2048 }
@@ -5319,6 +5426,12 @@ components:
         extension: { type: string, maxLength: 512 }
         change: { type: string, maxLength: 2048 }
         target: { type: string, maxLength: 512 }
+        operation:
+          type: string
+          maxLength: 512
+          description: >-
+            The `id` of the act this one is part of: an application's Stop or
+            Start (act `app`), on each write it made.
         dryRun: { type: boolean }
         force: { type: boolean }
         decision: { type: string, maxLength: 2048 }
@@ -7847,6 +7960,26 @@ components:
         accessNote:
           type: string
           description: The access review narrowed a list, in one sentence.
+        actions:
+          type: array
+          items:
+            type: object
+            required: [verb, label, permitted]
+            properties:
+              verb: { type: string, enum: [stop, start] }
+              label: { type: string }
+              permitted: { type: boolean }
+              destructive: { type: boolean, default: false }
+              irreversible: { type: boolean, default: false }
+              reason: { $ref: '#/components/schemas/Reason' }
+          description: >-
+            `stop` and `start`, each where it has something to do: Stop where an
+            object runs or a CronJob is active, Start where an object keeps what
+            Stop wrote. `permitted: false` carries the reason - a cluster marked
+            read-only, a write the person or the console may not make, a delivery
+            tool that would undo it, a kind not read. The plan and the act refuse
+            for the same reasons whatever was drawn. Absent where this console has
+            no write path.
 
     AppDetailEnvelope:
       allOf:
@@ -9176,7 +9309,26 @@ components:
           type: boolean
           description: >-
             Set on a selection's preview for a target the person may not act on;
-            `note` then carries the refusal's reason.
+            `note` then carries the refusal's reason. On an application's Stop or
+            Start, an object neither may decide for (nothing kept, or a kept value
+            that does not read); it is reported failed in the outcome.
+        before:
+          type: string
+          description: >-
+            On an application's Stop or Start: the field as it is now ("3",
+            "active"), or what an object left alone holds.
+        after:
+          type: string
+          description: >-
+            On an application's Stop or Start: the field once written ("0",
+            "suspended"), or, on an object left alone or refused, the server's
+            word for why (`left running`, `stopped`, `nothing kept`) with
+            `note` the reason.
+        left:
+          type: boolean
+          description: >-
+            On an application's Stop or Start: the object is not written, and
+            `note` says why.
 
     Confirmation:
       type: object
@@ -9542,6 +9694,20 @@ components:
           minItems: 1
           maxItems: 5000
           items: { $ref: '#/components/schemas/PlanTarget' }
+
+    AppActRequest:
+      type: object
+      additionalProperties: false
+      required: [verb]
+      properties:
+        verb: { type: string, enum: [stop, start] }
+        namespaces:
+          type: array
+          maxItems: 256
+          items: { type: string, maxLength: 63 }
+          description: >-
+            The namespaces the application's page reads beside the one that scopes
+            its name, as `getApplication`'s `namespace`.
 
     NodeShellRequest:
       type: object

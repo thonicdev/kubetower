@@ -85,8 +85,11 @@ type AuditAct struct {
 	Extension   string `json:"extension,omitempty"`
 	Change      string `json:"change,omitempty"`
 	Target      string `json:"target,omitempty"`
-	DryRun      bool   `json:"dryRun,omitempty"`
-	Force       bool   `json:"force,omitempty"`
+	// Operation is the ID of the act this one is part of: an application's
+	// Stop or Start (act `app`), on each write it made.
+	Operation string `json:"operation,omitempty"`
+	DryRun    bool   `json:"dryRun,omitempty"`
+	Force     bool   `json:"force,omitempty"`
 
 	Decision string `json:"decision"`
 	Outcome  string `json:"outcome,omitempty"`

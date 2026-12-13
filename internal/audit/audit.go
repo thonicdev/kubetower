@@ -74,6 +74,11 @@ const (
 	// the route's cluster and object, and whether it was let through. Never
 	// what it read.
 	MCP = "mcp"
+	// App is an application's Stop or Start as a whole (Verb `stop` or
+	// `start`, Resource `applications`, the application's namespace and
+	// name, Change its origin and how many objects it writes). Each object it
+	// writes is a Write of its own whose Operation is this act's ID.
+	App = "app"
 )
 
 // The two phases.
@@ -120,7 +125,8 @@ type Record struct {
 	// Key is the one key a reveal named. Never its value.
 	Key string `json:"key,omitempty"`
 	// Change is what an Extension act changed, in the console's words
-	// (`enabled=true, was false`). Empty on every other act.
+	// (`enabled=true, was false`), or an App act's origin and the number of
+	// objects it writes (`origin=helm objects=3`). Empty on every other act.
 	Change string `json:"change,omitempty"`
 	// Extension is the key of the extension that asked, on an act made through
 	// extension.Host. Empty on the console's own.
@@ -133,6 +139,9 @@ type Record struct {
 	// Tool is the MCP tool a request of `kubetower mcp` was made for, in the
 	// tool's own name. Empty on every other act.
 	Tool string `json:"tool,omitempty"`
+	// Operation is the ID of the act this one is part of: an application's
+	// Stop or Start (App), on each write it made. Empty on every other act.
+	Operation string `json:"operation,omitempty"`
 	// Image, Target and Container are a debug container's, on the records of a
 	// debug session (the `patch pods/ephemeralcontainers` that adds it and the
 	// shell exec-ed into it): the image it runs, the container whose processes
@@ -408,7 +417,7 @@ const (
 // names, Image and Change as the rest.
 func (r *Record) bound() {
 	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb,
-		&r.Target, &r.Container, &r.Tool} {
+		&r.Target, &r.Container, &r.Tool, &r.Operation} {
 		*field = cut(*field, nameBound)
 	}
 	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command,

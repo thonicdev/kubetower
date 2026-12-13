@@ -656,7 +656,9 @@ func isDataKind(kind string) bool {
 // unexplained failure of a save.
 func wrapGet(err error, kind string) error {
 	if apierrors.IsNotFound(err) {
-		return refuse(RefusedInput, "this %s no longer exists", strings.ToLower(kind))
+		// The API server's 404 is kept underneath, so a caller can still
+		// tell an object gone from a request it refused.
+		return refuseFrom(err, RefusedInput, "this %s no longer exists", strings.ToLower(kind))
 	}
 	return err
 }

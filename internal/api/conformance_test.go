@@ -174,6 +174,7 @@ var order = []string{
 	"getCreateTemplate", "previewCreate", "applyCreate",
 	"previewAction", "runAction",
 	"previewBulk", "runBulk",
+	"previewApp", "runApp",
 	"previewNodeShell",
 	"previewDebug",
 	"getPrereq", "previewPrereq", "installPrereq",
@@ -293,6 +294,10 @@ func exercises() map[string]exercise {
 			body: func(state map[string]string) string {
 				return `{"token":` + strconv.Quote(state["bulk"]) + `,"confirmed":"2"}`
 			}},
+
+		"previewApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minecraft/preview"),
+			body: sends(`{"verb":"stop","namespaces":["games-data"]}`), keep: keepToken("app")},
+		"runApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minecraft/act"), body: spends("app")},
 
 		"previewNodeShell": {status: 200, path: at("/api/c/prod/nodeshell/preview"),
 			body: sends(`{"node":"node-1"}`)},

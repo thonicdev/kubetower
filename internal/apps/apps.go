@@ -162,6 +162,9 @@ type Member struct {
 	// Facts is what the application's page shows of it beside its name
 	// (detail.go).
 	Facts Facts `json:"facts"`
+	// Scalable is what Stop and Start read of a Deployment, a StatefulSet or
+	// a CronJob (stop.go); nil on every other kind.
+	Scalable *Scalable `json:"-"`
 }
 
 // Shared is an object that is a member of more than one application.
@@ -280,6 +283,9 @@ type object struct {
 	certFor  string
 	check    *Check
 	database *Check
+	// scalable is what Stop and Start read of a Deployment, a StatefulSet or
+	// a CronJob (stop.go).
+	scalable *Scalable
 }
 
 func (o *object) id() string { return o.kind + "/" + o.namespace + "/" + o.name }
@@ -646,6 +652,11 @@ func group(objects []*object, unread map[string]bool, now time.Time) []App {
 				}
 			}
 			sortKeys(mem.SharedWith)
+			if o.scalable != nil {
+				sc := *o.scalable
+				sc.SharedWith = mem.SharedWith
+				mem.Scalable = &sc
+			}
 			app.Members = append(app.Members, mem)
 		}
 	}

@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 
-import { asList, asValue, queryKeys, request, type ListResult, type ValueResult } from '../../api';
+import {
+  asList,
+  asValue,
+  queryKeys,
+  request,
+  type ActOutcome,
+  type ConfirmationPlan,
+  type ListResult,
+  type ValueResult,
+} from '../../api';
 import type { ListEnvelopeWire, ValueEnvelopeWire } from '../../api/envelope';
 import type { components } from '../../api/schema';
 import { clusterPath } from '../../clusters/clusterPath';
@@ -272,4 +281,37 @@ export function pageHealth(checks: readonly AppCheck[]): AppSummary['health'] {
 export function usageTitle(app: AppSummary): string | undefined {
   if (app.measured === undefined || app.pods === undefined) return undefined;
   return `${String(app.measured)} of ${String(app.pods)} pods measured`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Stop and Start                                                             */
+/* -------------------------------------------------------------------------- */
+
+export type AppAction = NonNullable<AppDetail['actions']>[number];
+export type AppSwitch = AppAction['verb'];
+
+function appActPath(cluster: string, key: AppKey, what: 'preview' | 'act'): string {
+  return `/api${clusterPath(cluster)}/apps/${encodeURIComponent(key.origin)}/${encodeURIComponent(
+    key.namespace,
+  )}/${encodeURIComponent(key.name)}/${what}`;
+}
+
+/** What a Stop or a Start would write, object by object. Touches nothing. */
+export function previewApp(
+  cluster: string,
+  key: AppKey,
+  verb: AppSwitch,
+  namespaces: readonly string[],
+): Promise<ConfirmationPlan> {
+  const more = namespaces.filter((namespace) => namespace !== key.namespace);
+  return request<ConfirmationPlan>(appActPath(cluster, key, 'preview'), {
+    method: 'POST',
+    body: more.length === 0 ? { verb } : { verb, namespaces: more },
+  });
+}
+
+/** Run the Stop or Start the plan was made for. A 409 carries the plan as
+ *  it stands now. */
+export function runApp(cluster: string, key: AppKey, token: string): Promise<ActOutcome> {
+  return request<ActOutcome>(appActPath(cluster, key, 'act'), { method: 'POST', body: { token } });
 }

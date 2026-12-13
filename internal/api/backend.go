@@ -604,6 +604,15 @@ type Acts interface {
 	// touches nothing: the change happens on the debug channel, which spends the
 	// plan.
 	PreviewDebug(ctx context.Context, cluster string, req DebugRequest) (PlanFacts, error)
+
+	// PreviewApp and RunApp are an application's Stop or Start: every object
+	// it writes before and after, the ones it leaves alone and why, refused
+	// before anything is written on a read-only cluster, without the rights
+	// to write every object, or where a delivery tool would undo it. RunApp
+	// writes one object at a time through the same verbs as RunAction, and
+	// answers per object: a Stop that half worked says which half.
+	PreviewApp(ctx context.Context, cluster string, req AppActRequest) (PlanFacts, error)
+	RunApp(ctx context.Context, cluster string, req AppActRequest) (ActOutcome, error)
 }
 
 // LogQuery is what the stream was asked for.

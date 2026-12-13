@@ -272,28 +272,13 @@ func (a *API) getApplication(w http.ResponseWriter, r *http.Request) {
 		appsOff(w)
 		return
 	}
-	key := AppKey{Origin: r.PathValue("origin"), Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
-	if !appOrigins[key.Origin] {
-		badRequest(w, "an origin is one of part-of, instance, helm, argo or namespace")
-		return
-	}
-	if !namespacePattern.MatchString(key.Namespace) {
-		badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
-		return
-	}
-	if _, ok := nameOf(w, key.Name); !ok {
+	key, ok := appKeyOf(w, r)
+	if !ok {
 		return
 	}
 	namespaces := r.URL.Query()["namespace"]
-	if len(namespaces) > maxListNamespaces {
-		badRequest(w, "too many namespaces")
+	if !appNamespacesValid(w, namespaces) {
 		return
-	}
-	for _, namespace := range namespaces {
-		if !namespacePattern.MatchString(namespace) {
-			badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
-			return
-		}
 	}
 	if a.deps.Reads == nil {
 		writeOK(w, ValueFailed[AppDetail](StateAbsent, absentReads("an application reader").Reason))
@@ -301,6 +286,39 @@ func (a *API) getApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	detail, f := a.deps.Reads.Application(r.Context(), AppQuery{Cluster: name, Key: key, Namespaces: namespaces})
 	writeOK(w, valueOf(detail, f))
+}
+
+// appKeyOf is the application a route names, or false with the 400 written.
+func appKeyOf(w http.ResponseWriter, r *http.Request) (AppKey, bool) {
+	key := AppKey{Origin: r.PathValue("origin"), Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if !appOrigins[key.Origin] {
+		badRequest(w, "an origin is one of part-of, instance, helm, argo or namespace")
+		return AppKey{}, false
+	}
+	if !namespacePattern.MatchString(key.Namespace) {
+		badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
+		return AppKey{}, false
+	}
+	if _, ok := nameOf(w, key.Name); !ok {
+		return AppKey{}, false
+	}
+	return key, true
+}
+
+// appNamespacesValid checks the namespaces an application's page adds, or
+// writes the 400.
+func appNamespacesValid(w http.ResponseWriter, namespaces []string) bool {
+	if len(namespaces) > maxListNamespaces {
+		badRequest(w, "too many namespaces")
+		return false
+	}
+	for _, namespace := range namespaces {
+		if !namespacePattern.MatchString(namespace) {
+			badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
+			return false
+		}
+	}
+	return true
 }
 
 // maxListNamespaces bounds the repeatable `namespace` parameter, as

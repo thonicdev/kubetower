@@ -110,6 +110,27 @@ describe('the audit tab', () => {
     expect(document.querySelector('[data-audit="kept"] > p')).toBeNull();
   });
 
+  it("marks an application's Stop and each write it made with one short id", async () => {
+    const id = '0123456789abcdef0123456789abcdef';
+    const stop = [
+      act('w2', { verb: 'patch', resource: 'deployments', group: 'apps', name: 'web', operation: id }),
+      act('w1', { verb: 'patch', resource: 'cronjobs', group: 'batch', name: 'backup', operation: id }),
+      act(id, { act: 'app', verb: 'stop', group: 'kubetower.dev', resource: 'applications', name: 'shop' }),
+      act('c9', {}),
+    ];
+    serve({ status: 200, body: { state: 'kept', acts: stop, truncated: false } });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toEqual(['w2', 'w1', id, 'c9']);
+    });
+    for (const row of ['w2', 'w1', id]) {
+      const mark = document.querySelector(`[data-audit-act="${row}"] [data-audit-operation]`);
+      expect(mark?.getAttribute('data-audit-operation')).toBe(id);
+      expect(mark?.textContent).toBe('01234567');
+    }
+    expect(document.querySelector('[data-audit-act="c9"] [data-audit-operation]')).toBeNull();
+  });
+
   it('keeps only the calls of kubetower mcp under the MCP filter, then narrows by tool and cluster', async () => {
     serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
     mountApp('/settings/audit');

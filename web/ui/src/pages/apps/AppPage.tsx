@@ -13,6 +13,7 @@ import { ValueView } from '../../state/Result';
 import { clusterPath } from '../../clusters/clusterPath';
 import { objectPath } from '../object/address';
 import { HealthDot, ORIGIN_TITLE, partsTitle, Usage } from './AppCard';
+import { AppActions } from './AppActions';
 import { AppsOff } from './AppsOff';
 import {
   originOf,
@@ -39,7 +40,8 @@ import {
  * the colour of a failing one. A kind not read is a row of the components
  * too, so nothing is missing from the table in silence.
  *
- * The header's actions are empty: the application's own controls go there.
+ * The header's actions are the application's Stop and Start (`AppActions`),
+ * as the server offers them.
  */
 export function AppPage(): ReactNode {
   const { cluster, origin, namespace, name } = useParams<{
@@ -74,6 +76,16 @@ function AppOn({ cluster, appKey, list }: { cluster: string; appKey: AppKey | un
         name={appKey?.name ?? ''}
         heading="h1"
         badges={detail === undefined ? null : <Badges detail={detail} />}
+        actions={
+          detail === undefined || appKey === undefined || (detail.actions ?? []).length === 0 ? null : (
+            <AppActions
+              cluster={cluster}
+              appKey={appKey}
+              namespaces={detail.app.namespaces}
+              actions={detail.actions ?? []}
+            />
+          )
+        }
       />
       <div id="panel" className="min-h-0 flex-1 overflow-auto p-3">
         <ValueView query={app} what="this application">

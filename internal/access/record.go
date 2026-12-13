@@ -94,6 +94,7 @@ func (g *Gate) Record(ctx context.Context, act, cluster string, attrs Attributes
 	if n, ok := ctx.Value(noteKey{}).(Note); ok {
 		r.Extension, r.Command = n.Extension, n.Command
 		r.Image, r.Target, r.Container = n.Image, n.Target, n.Container
+		r.Operation = n.Operation
 	}
 	if actingAsConsole(ctx) {
 		r.AttributeToConsole(ctx)
@@ -118,6 +119,9 @@ type Note struct {
 	Image     string
 	Target    string
 	Container string
+	// Operation is the ID of the act this request is part of: the record of
+	// an application's Stop or Start (audit.App), on each write it makes.
+	Operation string
 }
 
 type noteKey struct{}
