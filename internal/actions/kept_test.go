@@ -100,3 +100,26 @@ func TestKeptValueReadsTheFieldAsItIsInEffect(t *testing.T) {
 		t.Errorf("an unset suspend reads %q, want false", got)
 	}
 }
+
+// A Start puts back a count the object held, past the typo guard a typed
+// scale has; a typed one past it is still refused.
+func TestAStartPutsBackACountPastTheTypoGuard(t *testing.T) {
+	stopped := deployment("prod", "api")
+	stopped.Object["spec"].(map[string]any)["replicas"] = int64(0)
+	stopped.SetAnnotations(map[string]string{"kubetower.dev/stopped-replicas": "1500"})
+	h := newHarness(t, nil, stopped)
+	many := int64(1500)
+	if _, err := h.runner.Run(context.Background(), Request{
+		Target: target("deployments", "prod", "api"), Verb: Scale, Replicas: &many, Confirm: ConfirmToken,
+		Kept: &Kept{Annotation: "kubetower.dev/stopped-replicas", Field: "spec.replicas", Value: "0",
+			Was: "1500", Had: true, Drop: true},
+	}); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	_, err := h.runner.Run(context.Background(), Request{
+		Target: target("deployments", "prod", "api"), Verb: Scale, Replicas: &many, Confirm: ConfirmToken,
+	})
+	if out := refusal(t, err); out.Kind != edit.RefusedInput {
+		t.Fatalf("a typed 1500 refused as %v, want input", out.Kind)
+	}
+}

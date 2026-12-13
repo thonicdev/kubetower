@@ -695,7 +695,9 @@ func (r *Runner) scale(ctx context.Context, where edit.Location, req Request) (R
 	if replicas < 0 {
 		return Result{}, edit.Refuse(edit.RefusedInput, "a replica count cannot be negative")
 	}
-	if replicas > maxReplicas {
+	// A Start puts back a count the object itself held (Kept, dropped as it
+	// is written): no digit was typed, so the typo guard does not apply.
+	if replicas > maxReplicas && (req.Kept == nil || !req.Kept.Drop) {
 		return Result{}, edit.Refuse(edit.RefusedInput,
 			"%d replicas is past this field's ceiling of %d, which is here to catch a mis-typed digit. "+
 				"If you mean it, set spec.replicas in the manifest editor", replicas, maxReplicas)

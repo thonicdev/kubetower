@@ -931,3 +931,30 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 		})
 	}
 }
+
+// Start puts back the kept count over one set by hand since the Stop, as
+// its plan shows; a kept count past the scale verb's typo guard is put back
+// too, since nobody typed it.
+func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
+	a := newStopAPI()
+	a.put(stopWorkload("Deployment", "mc-server", 2, map[string]string{apps.StoppedAnnotation: "3"}))
+	a.put(stopWorkload("Deployment", "mc-map", 0, map[string]string{apps.StoppedAnnotation: "1500"}))
+	rig := newStopRig(t, a, nil)
+	facts, err := rig.preview("start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := targetNamed(t, facts.Targets, "mc-server"); got.Before != "2" || got.After != "3" {
+		t.Errorf("the plan shows %s -> %s, want 2 -> 3", got.Before, got.After)
+	}
+	out := rig.act(t, "start")
+	if out.Failed != 0 {
+		t.Fatalf("start: %+v", out.Results)
+	}
+	if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
+		t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+	}
+	if n, _, _ := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 {
+		t.Errorf("mc-map holds %d, want its kept 1500", n)
+	}
+}
