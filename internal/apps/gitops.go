@@ -1,0 +1,334 @@
+package apps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
+
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
+	"github.com/thonicdev/kubetower/textutil"
+)
+
+// Whether a delivery tool would undo a Stop or a Start.
+//
+// An object Argo CD heals, or Flux reconciles, is put back to what its
+// source says within minutes: a Stop that looks done and is quietly undone
+// is worse than a refusal. So Stop and Start are refused, before anything is
+// written, when an object they would write is
+//
+//   - Argo CD's, through an Application with `selfHeal`, unless that
+//     Application ignores the field (`ignoreDifferences` naming
+//     /spec/replicas, or /spec/suspend on a CronJob);
+//   - Flux's, through a Kustomization or a HelmRelease that is not
+//     suspended.
+//
+// An object is the tool's by the marks the tool writes on it: Argo CD's
+// tracking annotation or its instance label, Flux's name and namespace
+// labels. A mark naming an object the cluster does not serve or does not
+// have is stale and refuses nothing. **A mark whose object cannot be read
+// refuses**: whether it heals is then not known, and the safe answer is no.
+
+// The marks.
+const (
+	LabelFluxKustomization   = "kustomize.toolkit.fluxcd.io/name"
+	LabelFluxKustomizationNS = "kustomize.toolkit.fluxcd.io/namespace"
+	LabelFluxHelmRelease     = "helm.toolkit.fluxcd.io/name"
+	LabelFluxHelmReleaseNS   = "helm.toolkit.fluxcd.io/namespace"
+)
+
+// markKeys are the labels and annotations Marks keeps.
+var markKeys = []string{LabelArgo, AnnotationTracking, LabelFluxKustomization, LabelFluxKustomizationNS,
+	LabelFluxHelmRelease, LabelFluxHelmReleaseNS}
+
+// MarksOf keeps, out of an object's labels and annotations, those naming a
+// delivery tool.
+func MarksOf(labels, annotations map[string]string) map[string]string {
+	var out map[string]string
+	for _, m := range []map[string]string{labels, annotations} {
+		for _, k := range markKeys {
+			if v := strings.TrimSpace(m[k]); v != "" {
+				if out == nil {
+					out = map[string]string{}
+				}
+				out[k] = v
+			}
+		}
+	}
+	return out
+}
+
+// The tools' kinds, newest version first.
+var (
+	ArgoApplications   = []schema.GroupVersionResource{{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}}
+	FluxKustomizations = []schema.GroupVersionResource{
+		{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Resource: "kustomizations"},
+		{Group: "kustomize.toolkit.fluxcd.io", Version: "v1beta2", Resource: "kustomizations"},
+	}
+	FluxHelmReleases = []schema.GroupVersionResource{
+		{Group: "helm.toolkit.fluxcd.io", Version: "v2", Resource: "helmreleases"},
+		{Group: "helm.toolkit.fluxcd.io", Version: "v2beta2", Resource: "helmreleases"},
+		{Group: "helm.toolkit.fluxcd.io", Version: "v2beta1", Resource: "helmreleases"},
+	}
+)
+
+// Manager is one object of a delivery tool that marks objects Stop or Start
+// would write, and those objects.
+type Manager struct {
+	// Kind is "Application", "Kustomization" or "HelmRelease".
+	Kind string
+	// Namespace is empty for an Argo CD Application named without one: it
+	// is then in Argo CD's own namespace, which is not known here.
+	Namespace string
+	Name      string
+	Objects   []Step
+}
+
+func (m Manager) id() string { return m.Kind + "/" + m.Namespace + "/" + m.Name }
+
+// Word names it for a reason.
+func (m Manager) Word() string {
+	tool := "Flux"
+	if m.Kind == "Application" {
+		tool = "Argo CD"
+	}
+	if m.Namespace == "" {
+		return tool + " " + m.Kind + " " + m.Name
+	}
+	return tool + " " + m.Kind + " " + m.Namespace + "/" + m.Name
+}
+
+// Managers is every delivery-tool object marking a step that writes, each
+// once, in a stable order. marks is each step's marks, by "<Kind>/<ns>/<name>".
+func Managers(steps []Step, marks map[string]map[string]string) []Manager {
+	byID := map[string]*Manager{}
+	var order []string
+	add := func(m Manager, step Step) {
+		if have, ok := byID[m.id()]; ok {
+			have.Objects = append(have.Objects, step)
+			return
+		}
+		m.Objects = []Step{step}
+		byID[m.id()] = &m
+		order = append(order, m.id())
+	}
+	for _, step := range steps {
+		if !step.Act {
+			continue
+		}
+		mk := marks[step.Kind+"/"+step.Namespace+"/"+step.Name]
+		if app, ns, ok := argoMark(step, mk); ok {
+			add(Manager{Kind: "Application", Namespace: ns, Name: app}, step)
+		}
+		if name := mk[LabelFluxKustomization]; name != "" {
+			add(Manager{Kind: "Kustomization", Namespace: fluxNamespace(mk[LabelFluxKustomizationNS], step), Name: name}, step)
+		}
+		if name := mk[LabelFluxHelmRelease]; name != "" {
+			add(Manager{Kind: "HelmRelease", Namespace: fluxNamespace(mk[LabelFluxHelmReleaseNS], step), Name: name}, step)
+		}
+	}
+	sort.Strings(order)
+	out := make([]Manager, 0, len(order))
+	for _, id := range order {
+		out = append(out, *byID[id])
+	}
+	return out
+}
+
+func fluxNamespace(ns string, step Step) string {
+	if ns == "" {
+		return step.Namespace
+	}
+	return ns
+}
+
+// argoMark is the Application an object's marks name: the tracking
+// annotation `<app>:<group>/<kind>:<namespace>/<name>`, when it names this
+// object (a copied one names another, and Argo CD does not manage this one
+// through it), or else the instance label. An application outside Argo CD's
+// namespace is spelled `<namespace>_<name>`.
+func argoMark(step Step, marks map[string]string) (app, namespace string, ok bool) {
+	if raw := marks[AnnotationTracking]; raw != "" {
+		parts := strings.SplitN(raw, ":", 3)
+		if len(parts) == 3 {
+			_, kind, _ := strings.Cut(parts[1], "/")
+			ns, name, found := strings.Cut(parts[2], "/")
+			if !found {
+				ns, name = "", parts[2]
+			}
+			if kind != step.Kind || name != step.Name || (ns != "" && ns != step.Namespace) {
+				return "", "", false
+			}
+		}
+		namespace, app = appRef(parts[0])
+		return app, namespace, app != ""
+	}
+	if raw := marks[LabelArgo]; raw != "" {
+		namespace, app = appRef(raw)
+		return app, namespace, app != ""
+	}
+	return "", "", false
+}
+
+func appRef(s string) (string, string) {
+	if ns, name, ok := strings.Cut(s, "_"); ok {
+		return ns, name
+	}
+	return "", s
+}
+
+// Blocks is why m would undo sw on its objects, or "" when it would not.
+// found is every object of m's kind the read found under that name: none is
+// a stale mark.
+func Blocks(m Manager, found []unstructured.Unstructured) string {
+	var whys []string
+	for i := range found {
+		if why := blocks(m, &found[i]); why != "" {
+			whys = append(whys, why)
+		}
+	}
+	return strings.Join(whys, "; ")
+}
+
+func blocks(m Manager, obj *unstructured.Unstructured) string {
+	named := m
+	named.Namespace = obj.GetNamespace()
+	if m.Kind != "Application" {
+		if suspended, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); suspended {
+			return ""
+		}
+		return named.Word() + " is not suspended: it would put " + objectsWord(m.Objects) + " back"
+	}
+	automated, ok, _ := unstructured.NestedMap(obj.Object, "spec", "syncPolicy", "automated")
+	if !ok || automated == nil {
+		return ""
+	}
+	if enabled, set := automated["enabled"].(bool); set && !enabled {
+		return ""
+	}
+	if heal, _ := automated["selfHeal"].(bool); !heal {
+		return ""
+	}
+	ignored, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ignoreDifferences")
+	var healed []Step
+	for _, step := range m.Objects {
+		if !ignores(ignored, step) {
+			healed = append(healed, step)
+		}
+	}
+	if len(healed) == 0 {
+		return ""
+	}
+	return named.Word() + " has selfHeal: it would put " + objectsWord(healed) + " back"
+}
+
+// ignores says whether one of an Application's ignoreDifferences covers the
+// field a step writes on its object.
+func ignores(entries []any, step Step) bool {
+	pointer := "/" + strings.ReplaceAll(step.Field, ".", "/")
+	jq := "." + step.Field
+	group := "apps"
+	if step.Kind == KindCronJob {
+		group = "batch"
+	}
+	for _, e := range entries {
+		entry, ok := e.(map[string]any)
+		if !ok {
+			continue
+		}
+		str := func(k string) string { s, _ := entry[k].(string); return s }
+		if str("group") != group || str("kind") != step.Kind {
+			continue
+		}
+		if n := str("name"); n != "" && n != step.Name {
+			continue
+		}
+		if n := str("namespace"); n != "" && n != step.Namespace {
+			continue
+		}
+		for _, list := range []struct {
+			key, want string
+		}{{"jsonPointers", pointer}, {"jqPathExpressions", jq}} {
+			values, _ := entry[list.key].([]any)
+			for _, v := range values {
+				if s, _ := v.(string); strings.TrimSpace(s) == list.want {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func objectsWord(steps []Step) string {
+	names := make([]string, 0, len(steps))
+	for _, s := range steps {
+		names = append(names, s.Kind+" "+s.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// ReadManager reads the objects named like m, for the person behind ctx
+// (every list through the access review), and answers why m would undo the
+// act, or "" when it would not. An error is a read that did not say: denied,
+// not reviewable, narrowed to namespaces that do not hold it, or failed.
+func ReadManager(ctx context.Context, gate *access.Gate, client *cluster.Client, m Manager) (string, error) {
+	versions := FluxKustomizations
+	switch m.Kind {
+	case "Application":
+		versions = ArgoApplications
+	case "HelmRelease":
+		versions = FluxHelmReleases
+	}
+	if client.Dynamic == nil {
+		return "", errors.New("this cluster has no client for custom resources")
+	}
+	q := resources.InNamespace(versions[0].Group, versions[0].Version, versions[0].Resource, m.Namespace)
+	items, visible, err := access.List(ctx, gate, client.Context, q.Attrs,
+		func(item *unstructured.Unstructured) string { return item.GetNamespace() },
+		func(ctx context.Context) ([]unstructured.Unstructured, error) {
+			var unserved error
+			for _, gvr := range versions {
+				var api dynamic.ResourceInterface = client.Dynamic.Resource(gvr)
+				if m.Namespace != "" {
+					api = client.Dynamic.Resource(gvr).Namespace(m.Namespace)
+				}
+				list, err := api.List(ctx, metav1.ListOptions{FieldSelector: "metadata.name=" + m.Name})
+				if apierrors.IsNotFound(err) {
+					unserved = err
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				return list.Items, nil
+			}
+			return nil, unserved
+		})
+	if apierrors.IsNotFound(err) {
+		// The tool is not installed: the mark is stale.
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s could not be read: %s", m.Word(), textutil.FirstLineN(err.Error(), noteLength))
+	}
+	var named []unstructured.Unstructured
+	for _, item := range items {
+		if item.GetName() == m.Name && (m.Namespace == "" || item.GetNamespace() == m.Namespace) {
+			named = append(named, item)
+		}
+	}
+	if len(named) == 0 && visible.Filtered() {
+		return "", fmt.Errorf("%s could not be read: you may list %s only in some namespaces", m.Word(), q.Attrs.Resource)
+	}
+	return Blocks(m, named), nil
+}

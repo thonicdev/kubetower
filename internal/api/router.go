@@ -280,6 +280,8 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/c/{cluster}/actions", a.guard(a.runAction))
 	m.HandleFunc("POST /api/c/{cluster}/bulk/preview", a.guard(a.previewBulk))
 	m.HandleFunc("POST /api/c/{cluster}/bulk", a.guard(a.runBulk))
+	m.HandleFunc("POST /api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview", a.guard(a.previewApp))
+	m.HandleFunc("POST /api/c/{cluster}/apps/{origin}/{namespace}/{name}/act", a.guard(a.runApp))
 	if a.offersNodeShell() {
 		m.HandleFunc("POST /api/c/{cluster}/nodeshell/preview", a.guard(a.previewNodeShell))
 	}

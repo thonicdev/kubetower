@@ -1506,6 +1506,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an application's Stop or Start would do. Touches nothing.
+         * @description **Stop** scales every Deployment and StatefulSet of the application to 0 and suspends every CronJob, keeping what each held in the annotation `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it. **Start** puts back exactly what was kept and removes the annotation; an object at 0 or suspended with nothing kept, or whose kept value does not read, is `refused` and reported failed by the act. DaemonSets, bare pods, Jobs, CloudNativePG clusters, workloads owned by another controller and workloads another application shares are listed `left`, with the reason. Every target carries `before` and `after`.
+         *
+         *     Every object is read again for the person, through the write door's own review. **Refused before anything is written**: 403 `read_only` on a cluster marked read-only; 403 `rbac_denied` where the person, or the console's ServiceAccount, may not patch one of the objects; 409 `conflict` where an Argo CD Application with `selfHeal` (and no `ignoreDifferences` on the field) or a Flux Kustomization or HelmRelease that is not suspended manages one of them, or where whether one does cannot be read; 503 `access_unreviewable` where a kind it writes could not be read. 400 where there is nothing to do. Off until Applications is turned on: 404 `not_enabled`.
+         */
+        post: operations["previewApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run an application's Stop or Start, having previewed it.
+         * @description The plan is read and decided again under the application's lock and compared with the one agreed to: changed, it is a 409 with the fresh plan. A second Stop or Start of the same application while one runs is a 409 `conflict`, as is a delivery tool that would now undo it. Each object is then written in turn through the same verbs as `runAction` (`scale`, `suspend`, `resume`), the field and the kept value in one patch, pinned to what the plan read and to the resourceVersion it is built on. The outcome is per object: an object gone or changed since is that object's failure, and the rest go on.
+         *
+         *     **Recorded**: one audit record for the act as a whole (act `app`, verb `stop` or `start`, resource `applications.kubetower.dev`), and each write its own record whose `operation` is that act's `id`.
+         */
+        post: operations["runApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/bulk/preview": {
         parameters: {
             query?: never;
@@ -2925,7 +2969,7 @@ export interface components {
              * @enum {string}
              */
             source: "console" | "mcp";
-            /** @description write, exec, portforward, reveal, extension or mcp. */
+            /** @description write, exec, portforward, reveal, extension, mcp or app. */
             act: string;
             who: string;
             via: string;
@@ -2944,6 +2988,8 @@ export interface components {
             extension?: string;
             change?: string;
             target?: string;
+            /** @description The `id` of the act this one is part of: an application's Stop or Start (act `app`), on each write it made. */
+            operation?: string;
             dryRun?: boolean;
             force?: boolean;
             decision: string;
@@ -4208,6 +4254,18 @@ export interface components {
             unread?: components["schemas"]["AppPart"][];
             /** @description The access review narrowed a list, in one sentence. */
             accessNote?: string;
+            /** @description `stop` and `start`, each where it has something to do: Stop where an object runs or a CronJob is active, Start where an object keeps what Stop wrote. `permitted: false` carries the reason - a cluster marked read-only, a write the person or the console may not make, a delivery tool that would undo it, a kind not read. The plan and the act refuse for the same reasons whatever was drawn. Absent where this console has no write path. */
+            actions?: {
+                /** @enum {string} */
+                verb: "stop" | "start";
+                label: string;
+                permitted: boolean;
+                /** @default false */
+                destructive: boolean;
+                /** @default false */
+                irreversible: boolean;
+                reason?: components["schemas"]["Reason"];
+            }[];
         };
         AppDetailEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["AppDetail"];
@@ -4909,8 +4967,14 @@ export interface components {
             namespace?: string;
             name: string;
             note?: string;
-            /** @description Set on a selection's preview for a target the person may not act on; `note` then carries the refusal's reason. */
+            /** @description Set on a selection's preview for a target the person may not act on; `note` then carries the refusal's reason. On an application's Stop or Start, an object neither may decide for (nothing kept, or a kept value that does not read); it is reported failed in the outcome. */
             refused?: boolean;
+            /** @description On an application's Stop or Start: the field as it is now ("3", "active"), or what an object left alone holds. */
+            before?: string;
+            /** @description On an application's Stop or Start: the field once written ("0", "suspended"), or, on an object left alone or refused, the server's word for why (`left running`, `stopped`, `nothing kept`) with `note` the reason. */
+            after?: string;
+            /** @description On an application's Stop or Start: the object is not written, and `note` says why. */
+            left?: boolean;
         };
         /** @description How the person is asked to agree. `count` means they type or confirm the number of targets rather than a name - a decision already taken in this product, carried here so that the front end cannot quietly choose an easier gesture. `number` is for a scale, which asks for a replica count: a value the act needs rather than a gesture proving intent. */
         Confirmation: {
@@ -5089,6 +5153,12 @@ export interface components {
             verb: string;
             kind: string;
             targets: components["schemas"]["PlanTarget"][];
+        };
+        AppActRequest: {
+            /** @enum {string} */
+            verb: "stop" | "start";
+            /** @description The namespaces the application's page reads beside the one that scopes its name, as `getApplication`'s `namespace`. */
+            namespaces?: string[];
         };
         NodeShellRequest: {
             node: string;
@@ -7798,6 +7868,92 @@ export interface operations {
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
+        };
+    };
+    previewApp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
+                namespace: components["parameters"]["NamespacePath"];
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppActRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmationPlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+            /** @description `conflict`: a delivery tool would undo it, the detail names which; or `limit_reached`: the console holds as many plans as it keeps. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["CouldNotAct"];
+        };
+    };
+    runApp: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
+                namespace: components["parameters"]["NamespacePath"];
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActRequest"];
+            };
+        };
+        responses: {
+            /** @description The outcome, per object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActOutcome"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PlanStale"];
+            503: components["responses"]["CouldNotAct"];
         };
     };
     previewBulk: {

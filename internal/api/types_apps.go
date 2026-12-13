@@ -111,6 +111,11 @@ type AppDetail struct {
 	// Components. AccessNote is a list the access review narrowed.
 	Unread     []AppPart `json:"unread,omitempty"`
 	AccessNote string    `json:"accessNote,omitempty"`
+	// Actions are Stop and Start where each has something to do, permitted
+	// or disabled with the reason: a read-only cluster, a right missing on an
+	// object, a delivery tool that would undo it. Absent where this console
+	// has no write path.
+	Actions []DetailAction `json:"actions,omitempty"`
 }
 
 // AppComponent is one object an application is made of.

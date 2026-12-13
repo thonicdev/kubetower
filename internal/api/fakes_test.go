@@ -1040,6 +1040,13 @@ func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
 		},
 		Unread:     []AppPart{deniedCerts},
 		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
+		// Start offered, Stop disabled with its reason: both shapes a button takes.
+		Actions: []DetailAction{
+			{Verb: "start", Label: "Start", Permitted: true, Destructive: boolPtr(false), Irreversible: boolPtr(false)},
+			{Verb: "stop", Label: "Stop", Permitted: false, Destructive: boolPtr(true),
+				Reason: &Reason{Code: CodeNotSupportedHere,
+					Message: "Argo CD Application argocd/minecraft has selfHeal: it would put Deployment mc-server back"}},
+		},
 	}, nil
 }
 
@@ -1515,6 +1522,43 @@ func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (Pla
 		Verb: "debug", Targets: []PlanTarget{{Kind: "pods", Namespace: req.Namespace, Name: req.Pod}},
 		Count: 1, Destructive: true,
 		Confirmation: &Confirmation{Kind: "acknowledge"},
+	}, nil
+}
+
+// PreviewApp is a Stop over every shape a row takes: written, left running
+// with its reason, and refused, so the members' test finds each member set.
+func (fakeActs) PreviewApp(_ context.Context, _ string, req AppActRequest) (PlanFacts, error) {
+	if req.Verb != "stop" && req.Verb != "start" {
+		return PlanFacts{}, fmt.Errorf("%w: verb is stop or start", ErrInvalid)
+	}
+	return PlanFacts{
+		Verb: req.Verb, Count: 2, Destructive: req.Verb == "stop",
+		Targets: []PlanTarget{
+			{Kind: "Deployment", Namespace: req.Key.Namespace, Name: "api", Before: "3", After: "0"},
+			{Kind: "CronJob", Namespace: req.Key.Namespace, Name: "backup", Before: "active", After: "suspended"},
+			{Kind: "DaemonSet", Namespace: req.Key.Namespace, Name: "exporter", Before: "2/2", After: "left running",
+				Left: true, Note: "a DaemonSet has no replica count: it runs one pod per node"},
+			{Kind: "StatefulSet", Namespace: req.Key.Namespace, Name: "db", Before: "0", After: "kept value unreadable",
+				Refused: true, Note: "kubetower.dev/stopped-replicas holds \"x\", which is not a value of spec.replicas"},
+		},
+		Button:         "Stop 2",
+		Precondition:   "0123456789abcdef",
+		PreconditionOn: "the replica counts, suspend values and kept values of its objects",
+		Confirmation:   &Confirmation{Kind: "acknowledge"},
+	}, nil
+}
+
+// RunApp half works, as a Stop that half worked must be able to say.
+func (fakeActs) RunApp(_ context.Context, _ string, req AppActRequest) (ActOutcome, error) {
+	gone := Because(CodeNoSuchObject, "this cronjob no longer exists")
+	return ActOutcome{
+		Succeeded: 1, Failed: 1, Summary: "Stopped 1 of 2: partial.",
+		Results: []ActResult{
+			{Target: PlanTarget{Kind: "Deployment", Namespace: req.Key.Namespace, Name: "api", Before: "3", After: "0"}, OK: true,
+				Message: "Scaled Deployment api to 0 replica(s)."},
+			{Target: PlanTarget{Kind: "CronJob", Namespace: req.Key.Namespace, Name: "backup", Before: "active", After: "suspended"},
+				Message: gone.Message, Reason: &gone},
+		},
 	}, nil
 }
 

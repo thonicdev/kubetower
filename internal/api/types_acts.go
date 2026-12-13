@@ -127,8 +127,18 @@ type PlanTarget struct {
 	Name      string `json:"name"`
 	Note      string `json:"note,omitempty"`
 	// Refused is set on a selection's preview for a target the person may not
-	// act on; Note then carries the refusal's reason.
+	// act on; Note then carries the refusal's reason. On an application's
+	// Stop or Start, an object neither may decide for (nothing kept, or a kept
+	// value that does not read); the outcome reports it failed.
 	Refused bool `json:"refused,omitempty"`
+	// Before and After are an application's Stop or Start on this object:
+	// the field now and once written ("3" → "0", "active" → "suspended"), or
+	// on an object left alone (Left) or refused, what it holds and the word
+	// for why, Note the reason.
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+	// Left is an object an application's Stop or Start does not write.
+	Left bool `json:"left,omitempty"`
 }
 
 // Confirmation is how the operator is asked to agree, carried so that the front
@@ -297,6 +307,20 @@ type ActionRequest struct {
 	// Force is the act's `ActRequest.Force`, set by runAction after the plan
 	// said `forceable`. Off the wire: it is chosen at the click.
 	Force bool `json:"-"`
+}
+
+// AppActRequest previews an application's Stop or Start. The application is
+// the route's; Namespaces are the ones its page reads beside the one that
+// scopes its name, as `getApplication`'s `namespace`.
+type AppActRequest struct {
+	// Verb is `stop` or `start`.
+	Verb       string   `json:"verb"`
+	Namespaces []string `json:"namespaces,omitempty"`
+	// Key is the application, from the route. Off the wire.
+	Key AppKey `json:"-"`
+	// Precondition is the agreed plan's, which the act re-derives under its
+	// lock and compares. Server-held, as ActionRequest's.
+	Precondition string `json:"-"`
 }
 
 // BulkRequest previews one verb on a selection.

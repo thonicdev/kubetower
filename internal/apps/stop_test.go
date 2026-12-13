@@ -1,0 +1,217 @@
+package apps
+
+import (
+	"strings"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+func scalable(kind, name, value string, kept ...string) Scalable {
+	s := Scalable{Kind: kind, Namespace: "games", Name: name, Value: value}
+	if len(kept) > 0 {
+		s.Kept, s.Has = kept[0], true
+	}
+	return s
+}
+
+func stepNamed(t *testing.T, steps []Step, name string) Step {
+	t.Helper()
+	for _, s := range steps {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("no step %s among %+v", name, steps)
+	return Step{}
+}
+
+// Stop: every count to zero and every CronJob suspended, keeping what each
+// held - zero and suspended included, so Start puts back exactly that.
+func TestStopKeepsWhatEachObjectHeld(t *testing.T) {
+	steps := Plan(Stop, []Scalable{
+		scalable(KindDeployment, "web", "3"),
+		scalable(KindStatefulSet, "db", "0"),
+		scalable(KindCronJob, "backup", "false"),
+		scalable(KindCronJob, "report", "true"),
+	}, nil)
+	for name, want := range map[string]struct{ keep, after string }{
+		"web": {"3", "0"}, "db": {"0", "0"}, "backup": {"false", WordSuspended}, "report": {"true", WordSuspended},
+	} {
+		s := stepNamed(t, steps, name)
+		if !s.Act || s.Keep != want.keep || s.After != want.after {
+			t.Errorf("%s: act %v keep %q after %q; want act, %q, %q", name, s.Act, s.Keep, s.After, want.keep, want.after)
+		}
+	}
+	if s := stepNamed(t, steps, "web"); s.Replicas != 0 || !s.Changes() {
+		t.Errorf("web writes %d replicas, changes %v", s.Replicas, s.Changes())
+	}
+	if s := stepNamed(t, steps, "db"); s.Changes() {
+		t.Error("a StatefulSet already at 0 counts as a change, so Stop would be offered on a stopped application")
+	}
+	if s := stepNamed(t, steps, "backup"); !s.Suspend {
+		t.Error("the CronJob is not suspended")
+	}
+}
+
+// An object Stop already took down keeps its kept value: Stop again never
+// writes over it, and never with zero.
+func TestStopNeverWritesOverAKeptValue(t *testing.T) {
+	steps := Plan(Stop, []Scalable{
+		scalable(KindDeployment, "stopped", "0", "3"),
+		scalable(KindDeployment, "scaled-up-since", "2", "3"),
+	}, nil)
+	if s := stepNamed(t, steps, "stopped"); s.Act || s.After != WordStopped {
+		t.Errorf("a stopped Deployment is %+v, want left stopped", s)
+	}
+	if s := stepNamed(t, steps, "scaled-up-since"); !s.Act || s.Keep != "" {
+		t.Errorf("a Deployment scaled up since a stop is %+v: it goes to 0 and keeps the 3 it kept", s)
+	}
+}
+
+// Start: exactly what was kept, and the annotation removed.
+func TestStartPutsBackWhatWasKept(t *testing.T) {
+	steps := Plan(Start, []Scalable{
+		scalable(KindDeployment, "web", "0", "3"),
+		scalable(KindCronJob, "backup", "true", "false"),
+		scalable(KindCronJob, "report", "true", "true"),
+	}, nil)
+	if s := stepNamed(t, steps, "web"); !s.Act || !s.Drop || s.Replicas != 3 || s.After != "3" {
+		t.Errorf("web is %+v, want 3 and the annotation dropped", s)
+	}
+	if s := stepNamed(t, steps, "backup"); !s.Act || s.Suspend || s.After != WordActive {
+		t.Errorf("backup is %+v, want active", s)
+	}
+	if s := stepNamed(t, steps, "report"); !s.Act || !s.Suspend || !s.Drop {
+		t.Errorf("report, suspended before the stop, is %+v: it stays suspended, annotation dropped", s)
+	}
+	if !Offered(Start, steps) {
+		t.Error("Start is not offered")
+	}
+}
+
+// Start refuses an object it does not know what to start at.
+func TestStartRefusesWhatItCannotRead(t *testing.T) {
+	steps := Plan(Start, []Scalable{
+		scalable(KindDeployment, "none", "0"),
+		scalable(KindDeployment, "garbled", "0", "three"),
+		scalable(KindDeployment, "negative", "0", "-1"),
+		scalable(KindCronJob, "odd", "true", "maybe"),
+		scalable(KindDeployment, "running", "2"),
+	}, nil)
+	for _, name := range []string{"none", "garbled", "negative", "odd"} {
+		if s := stepNamed(t, steps, name); !s.Refused || s.Act || s.Why == "" {
+			t.Errorf("%s is %+v, want refused with a reason", name, s)
+		}
+	}
+	if s := stepNamed(t, steps, "running"); s.Act || s.Refused {
+		t.Errorf("a running Deployment with nothing kept is %+v, want left", s)
+	}
+	if Offered(Start, steps) {
+		t.Error("Start is offered with nothing to write")
+	}
+}
+
+// Left running, with the reason: owned, shared, and the kinds Stop does not
+// scale.
+func TestStopLeavesRunningWhatItMustNotScale(t *testing.T) {
+	owned := scalable(KindDeployment, "operand", "2")
+	owned.Owner = "Grafana grafana"
+	shared := scalable(KindDeployment, "proxy", "1")
+	shared.SharedWith = []Key{{Origin: PartOf, Namespace: "games", Name: "other"}}
+	steps := Plan(Stop, []Scalable{owned, shared}, []Member{
+		{Kind: KindDaemonSet, Namespace: "games", Name: "exporter"},
+		{Kind: KindPod, Namespace: "games", Name: "bare"},
+		{Kind: KindDatabase, Namespace: "games", Name: "pg"},
+		{Kind: KindService, Namespace: "games", Name: "svc"},
+	})
+	for _, name := range []string{"operand", "proxy", "exporter", "bare", "pg"} {
+		if s := stepNamed(t, steps, name); s.Act || s.After != WordLeftRunning || s.Why == "" {
+			t.Errorf("%s is %+v, want left running with a reason", name, s)
+		}
+	}
+	for _, s := range steps {
+		if s.Name == "svc" {
+			t.Error("a Service is listed")
+		}
+	}
+	if Offered(Stop, steps) {
+		t.Error("Stop is offered with nothing it may stop")
+	}
+}
+
+func argoApp(automated map[string]any, ignore ...map[string]any) unstructured.Unstructured {
+	spec := map[string]any{}
+	if automated != nil {
+		spec["syncPolicy"] = map[string]any{"automated": automated}
+	}
+	if len(ignore) > 0 {
+		list := []any{}
+		for _, i := range ignore {
+			list = append(list, i)
+		}
+		spec["ignoreDifferences"] = list
+	}
+	return unstructured.Unstructured{Object: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "games", "namespace": "argocd"}, "spec": spec}}
+}
+
+// What would undo a Stop refuses it; what would not does not.
+func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
+	web := Step{Kind: KindDeployment, Namespace: "games", Name: "web", Field: FieldReplicas, Act: true}
+	cron := Step{Kind: KindCronJob, Namespace: "games", Name: "backup", Field: FieldSuspend, Act: true}
+	argo := Manager{Kind: "Application", Namespace: "argocd", Name: "games", Objects: []Step{web, cron}}
+	replicas := map[string]any{"group": "apps", "kind": "Deployment", "jsonPointers": []any{"/spec/replicas"}}
+	suspend := map[string]any{"group": "batch", "kind": "CronJob", "jqPathExpressions": []any{".spec.suspend"}}
+	other := map[string]any{"group": "apps", "kind": "Deployment", "name": "api", "jsonPointers": []any{"/spec/replicas"}}
+	cases := []struct {
+		name  string
+		found unstructured.Unstructured
+		says  string
+	}{
+		{"selfHeal", argoApp(map[string]any{"selfHeal": true}), "selfHeal: it would put Deployment web, CronJob backup back"},
+		{"automated without selfHeal", argoApp(map[string]any{"prune": true}), ""},
+		{"automated turned off", argoApp(map[string]any{"selfHeal": true, "enabled": false}), ""},
+		{"manual sync", argoApp(nil), ""},
+		{"both fields ignored", argoApp(map[string]any{"selfHeal": true}, replicas, suspend), ""},
+		{"one field ignored", argoApp(map[string]any{"selfHeal": true}, replicas), "CronJob backup back"},
+		{"another object ignored", argoApp(map[string]any{"selfHeal": true}, other, suspend), "Deployment web back"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := Blocks(argo, []unstructured.Unstructured{c.found})
+			if (c.says == "") != (got == "") || !strings.Contains(got, c.says) {
+				t.Errorf("Blocks says %q, want %q", got, c.says)
+			}
+		})
+	}
+
+	flux := Manager{Kind: "Kustomization", Namespace: "flux-system", Name: "games", Objects: []Step{web}}
+	kustomization := func(suspend bool) unstructured.Unstructured {
+		return unstructured.Unstructured{Object: map[string]any{"kind": "Kustomization",
+			"metadata": map[string]any{"name": "games", "namespace": "flux-system"}, "spec": map[string]any{"suspend": suspend}}}
+	}
+	if got := Blocks(flux, []unstructured.Unstructured{kustomization(false)}); !strings.Contains(got, "not suspended") {
+		t.Errorf("a Kustomization that is not suspended says %q", got)
+	}
+	if got := Blocks(flux, []unstructured.Unstructured{kustomization(true)}); got != "" {
+		t.Errorf("a suspended Kustomization says %q", got)
+	}
+}
+
+// A tracking annotation copied from another object does not make Argo CD
+// manage this one; the instance label does.
+func TestManagersReadTheMarksOfWhatIsWritten(t *testing.T) {
+	web := Step{Kind: KindDeployment, Namespace: "games", Name: "web", Act: true}
+	copied := Step{Kind: KindDeployment, Namespace: "games", Name: "copy", Act: true}
+	left := Step{Kind: KindDeployment, Namespace: "games", Name: "left"}
+	marks := map[string]map[string]string{
+		"Deployment/games/web":  {AnnotationTracking: "argocd_games:apps/Deployment:games/web"},
+		"Deployment/games/copy": {AnnotationTracking: "games:apps/Deployment:games/web"},
+		"Deployment/games/left": {LabelArgo: "games"},
+	}
+	got := Managers([]Step{web, copied, left}, marks)
+	if len(got) != 1 || got[0].Name != "games" || got[0].Namespace != "argocd" || len(got[0].Objects) != 1 {
+		t.Errorf("Managers is %+v, want argocd/games over web only", got)
+	}
+}

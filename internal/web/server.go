@@ -461,6 +461,9 @@ type Server struct {
 	// store's is taken by every page that asks whether an extra is on. Writes
 	// are rare, one person's act each; serializing them costs nothing.
 	extrasWrites sync.Mutex
+	// appLocks holds the applications a Stop or a Start is running on
+	// (appstop.go).
+	appLocks appLocks
 	// tunnels is what extension.Host.Forward opens with, or nil.
 	tunnels metrics.Tunneller
 	// execs counts the commands extensions run through extension.Host.Exec;

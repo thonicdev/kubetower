@@ -98,3 +98,93 @@ func (a *API) setAppsSetting(w http.ResponseWriter, r *http.Request) {
 	consoleWrite(r, "applications on %q set enabled=%t", name, *body.Enabled)
 	writeOK(w, a.deps.Apps.AppsSetting(r.Context(), name))
 }
+
+// previewApp is an application's Stop or Start as a plan: every object it
+// writes before and after, the ones it leaves alone and why. Refused on a
+// cluster where Applications is off, before anything is read.
+func (a *API) previewApp(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	if !a.appsOn(name) {
+		appsOff(w)
+		return
+	}
+	key, ok := appKeyOf(w, r)
+	if !ok {
+		return
+	}
+	var body AppActRequest
+	if !decode(w, r, maxBody, &body) {
+		return
+	}
+	if body.Verb != "stop" && body.Verb != "start" {
+		badRequest(w, "verb is stop or start")
+		return
+	}
+	if !appNamespacesValid(w, body.Namespaces) {
+		return
+	}
+	if !a.actsOrMissing(w) {
+		return
+	}
+	body.Key = key
+	facts, err := a.deps.Acts.PreviewApp(r.Context(), name, body)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	a.answerPlan(w, r, &plan{kind: planApp, cluster: name, facts: facts, app: &body})
+}
+
+// runApp is the act: the plan re-derived and compared, as every act's, then
+// each object written in turn. The token names the application; a token
+// spent at another application's address is refused.
+func (a *API) runApp(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	if !a.appsOn(name) {
+		appsOff(w)
+		return
+	}
+	key, ok := appKeyOf(w, r)
+	if !ok {
+		return
+	}
+	var body ActRequest
+	if !decode(w, r, maxBody, &body) {
+		return
+	}
+	agreed, ok := a.spendConfirmed(w, r, body.Token, planApp, body.Confirmed, body.Force)
+	if !ok || !a.sameCluster(w, agreed, name) {
+		return
+	}
+	if agreed.app == nil || agreed.app.Key != key {
+		planStale(w, ProblemPlanChanged, "this plan was made for another application", nil)
+		return
+	}
+	if !a.actsOrMissing(w) {
+		return
+	}
+	fresh, err := a.deps.Acts.PreviewApp(r.Context(), agreed.cluster, *agreed.app)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !sameFacts(agreed.facts, fresh) {
+		a.reissue(w, r, &plan{kind: planApp, cluster: agreed.cluster, facts: fresh, app: agreed.app},
+			"the application changed since the plan was made")
+		return
+	}
+	request := *agreed.app
+	request.Precondition = agreed.facts.Precondition
+	outcome, err := a.deps.Acts.RunApp(r.Context(), agreed.cluster, request)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeOK(w, outcome)
+}

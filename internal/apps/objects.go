@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"strconv"
+
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -93,6 +95,7 @@ func references(spec *corev1.PodSpec) (secrets, claims []string) {
 
 func fromDeployment(d *appsv1.Deployment) *object {
 	o := workload(KindDeployment, &d.ObjectMeta, &d.Spec.Template)
+	o.scalable = scalableOf(KindDeployment, &d.ObjectMeta, strconv.Itoa(replicas(d.Spec.Replicas)))
 	o.run = deploymentRun(d)
 	o.check = deploymentRollout(d)
 	return o
@@ -100,6 +103,7 @@ func fromDeployment(d *appsv1.Deployment) *object {
 
 func fromStatefulSet(s *appsv1.StatefulSet) *object {
 	o := workload(KindStatefulSet, &s.ObjectMeta, &s.Spec.Template)
+	o.scalable = scalableOf(KindStatefulSet, &s.ObjectMeta, strconv.Itoa(replicas(s.Spec.Replicas)))
 	for _, t := range s.Spec.VolumeClaimTemplates {
 		o.claimTpls = append(o.claimTpls, t.Name)
 	}
@@ -117,6 +121,7 @@ func fromDaemonSet(d *appsv1.DaemonSet) *object {
 
 func fromCronJob(c *batchv1.CronJob) *object {
 	o := workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
+	o.scalable = scalableOf(KindCronJob, &c.ObjectMeta, strconv.FormatBool(c.Spec.Suspend != nil && *c.Spec.Suspend))
 	o.state = c.Spec.Schedule
 	if c.Spec.Suspend != nil && *c.Spec.Suspend {
 		o.state += " · suspended"
@@ -126,6 +131,18 @@ func fromCronJob(c *batchv1.CronJob) *object {
 
 // fromPod is a pod: grouped itself when no controller owns it, otherwise
 // as its controller when that controller is none of the kinds read (owners).
+// scalableOf is what Stop and Start read of a Deployment, a StatefulSet or a
+// CronJob (stop.go), value being the field they write as it is in effect.
+func scalableOf(kind string, m *metav1.ObjectMeta, value string) *Scalable {
+	s := &Scalable{Kind: kind, Namespace: m.Namespace, Name: m.Name, Value: value,
+		Marks: MarksOf(m.Labels, m.Annotations)}
+	s.Kept, s.Has = m.Annotations[StoppedAnnotation]
+	if c := metav1.GetControllerOf(m); c != nil {
+		s.Owner = c.Kind + " " + c.Name
+	}
+	return s
+}
+
 func fromPod(p *corev1.Pod) *object {
 	o := workload(KindPod, &p.ObjectMeta, &corev1.PodTemplateSpec{ObjectMeta: p.ObjectMeta, Spec: p.Spec})
 	o.run = podRun(p)
