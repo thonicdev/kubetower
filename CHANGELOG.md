@@ -54,10 +54,11 @@ dialog draws it first, as a New extra line.
   `RespectIgnoreDifferences=true`), where a Flux Kustomization or HelmRelease
   is not suspended, or where the delivery tool cannot be read; the disabled
   button says why. An object whose kept value does not read is refused and
-  named, at Stop as at Start, and the others go ahead. Each object goes through the
-  console's own scale and suspend, with its review and audit record, and
-  Settings › Audit ties them to the Stop or Start they belong to. On a card in
-  the list the two buttons stay disabled (#503).
+  named, at Stop as at Start, and the others go ahead. Each object goes
+  through the console's own scale and suspend, with its review and audit
+  record, and Settings › Audit ties them to the Stop or Start they belong to.
+  Stop and Start are on an application's page only: the cards of the list
+  have no buttons (#503).
 - **The Pods list can show each pod's IP.** An IP column, offered in Columns
   and hidden by default, drawn before Node - or last, where the Pods columns
   were already reordered, until they are reset: both addresses of a
