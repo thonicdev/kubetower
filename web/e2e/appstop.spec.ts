@@ -16,6 +16,9 @@ import { MUTATION_HEADER, PASSWORD, sessionFile } from './session';
  * What it proves: Stop takes the counts to 0 and suspends the CronJob, the
  * page then offers Start, and Start puts back exactly 3, 1 and 2 and resumes
  * the CronJob, each read back from the cluster through the console.
+ *
+ * It waits for its namespace to be gone before it ends, so nothing of it is
+ * left for a spec that runs after it.
  */
 
 const CLUSTER = process.env.KT_E2E_CLUSTER ?? '';
@@ -67,6 +70,7 @@ function workload(kind: 'Deployment' | 'StatefulSet', name: string, replicas: nu
     '  template:',
     `    metadata: {labels: {app: ${name}}}`,
     '    spec:',
+    '      terminationGracePeriodSeconds: 0',
     '      containers: [{name: c, image: "registry.k8s.io/pause:3.10", resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {memory: 16Mi}}}]',
   ].join('\n');
 }
@@ -117,7 +121,7 @@ function changes(made: Plan): Record<string, string> {
 
 test('an application stops to 0 and suspended, and starts back to exactly what it ran', async ({ page }) => {
   test.skip(CLUSTER === '', 'KT_E2E_CLUSTER is not set');
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   const request = page.request;
 
   const switchPath = api('/settings/apps');
@@ -175,6 +179,19 @@ test('an application stops to 0 and suspended, and starts back to exactly what i
           data: confirmed === undefined ? { token: made.token } : { token: made.token, confirmed },
         });
       }
+      // Gone before the next spec: its pods, terminating, would otherwise be
+      // the first rows of a list another spec opens.
+      await expect
+        .poll(
+          async () => {
+            const read = await request.get(api(`/r/namespaces/${NAMESPACE}`));
+            if (read.status() === 404) return 'gone';
+            const body = (await read.json()) as { state?: string };
+            return body.state === 'absent' ? 'gone' : 'there';
+          },
+          { timeout: 120_000, intervals: [1_000] },
+        )
+        .toBe('gone');
     }
     if (!before.enabled) await request.put(switchPath, { headers: write, data: { enabled: false } });
   }
