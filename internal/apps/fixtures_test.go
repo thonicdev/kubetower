@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -122,6 +123,19 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 			got = fromReplicaSet(v)
 		case *appsv1.ControllerRevision:
 			got = fromControllerRevision(v)
+		case *networkingv1.NetworkPolicy:
+			got = fromNetworkPolicy(v)
+		case *unstructured.Unstructured:
+			switch v.GetKind() {
+			case KindHTTPRoute:
+				got = fromHTTPRoute(v)
+			case KindCertificate:
+				got = fromCertificate(v)
+			case KindDatabase:
+				got = fromDatabase(v)
+			default:
+				t.Fatalf("no fixture conversion for a %s", v.GetKind())
+			}
 		default:
 			t.Fatalf("no fixture conversion for %T", o)
 		}
@@ -132,10 +146,10 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 	return out
 }
 
-// grouped is the applications the fixtures make, every kind read.
+// grouped is the applications the fixtures make, every kind read, at now.
 func grouped(t *testing.T, in ...runtime.Object) []App {
 	t.Helper()
-	return group(objectsOf(t, in...), nil)
+	return group(objectsOf(t, in...), nil, now)
 }
 
 // layout is the applications as lines, one per member, for a test to compare

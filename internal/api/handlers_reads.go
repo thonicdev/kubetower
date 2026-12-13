@@ -254,6 +254,55 @@ func (a *API) listApplications(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, appList(reading, f))
 }
 
+// appOrigins are the sources an application is read from (internal/apps):
+// an origin outside them names no application.
+var appOrigins = map[string]bool{"part-of": true, "instance": true, "helm": true, "argo": true, "namespace": true}
+
+// getApplication is the page of one application. Its name is one path
+// segment, percent-encoded: a part-of value or an Argo CD application name may
+// hold what a path would otherwise split on, and net/http decodes the segment
+// exactly once.
+func (a *API) getApplication(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	// Off on this cluster: refused before anything is read on its behalf.
+	if !a.appsOn(name) {
+		appsOff(w)
+		return
+	}
+	key := AppKey{Origin: r.PathValue("origin"), Namespace: r.PathValue("namespace"), Name: r.PathValue("name")}
+	if !appOrigins[key.Origin] {
+		badRequest(w, "an origin is one of part-of, instance, helm, argo or namespace")
+		return
+	}
+	if !namespacePattern.MatchString(key.Namespace) {
+		badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
+		return
+	}
+	if _, ok := nameOf(w, key.Name); !ok {
+		return
+	}
+	namespaces := r.URL.Query()["namespace"]
+	if len(namespaces) > maxListNamespaces {
+		badRequest(w, "too many namespaces")
+		return
+	}
+	for _, namespace := range namespaces {
+		if !namespacePattern.MatchString(namespace) {
+			badRequest(w, "a namespace is a DNS label: lower-case letters, digits and '-', at most 63")
+			return
+		}
+	}
+	if a.deps.Reads == nil {
+		writeOK(w, ValueFailed[AppDetail](StateAbsent, absentReads("an application reader").Reason))
+		return
+	}
+	detail, f := a.deps.Reads.Application(r.Context(), AppQuery{Cluster: name, Key: key, Namespaces: namespaces})
+	writeOK(w, valueOf(detail, f))
+}
+
 // maxListNamespaces bounds the repeatable `namespace` parameter, as
 // api/openapi.yaml's Namespace parameter does.
 const maxListNamespaces = 256

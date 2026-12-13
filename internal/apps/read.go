@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/scheme"
 
 	"github.com/thonicdev/kubetower/internal/access"
@@ -36,6 +42,14 @@ type Options struct {
 	// nowhere (access.Gate.ListableIn), the second a denial. Without them the
 	// kind stays read and narrowed: never denied on a guess, never whole.
 	ClusterNamespaces []string
+	// Detail also reads the kinds the page of one application shows and the
+	// list does not (DetailKinds): NetworkPolicies, HTTPRoutes, Certificates
+	// and database clusters.
+	Detail bool
+	// Only, read across every namespace (Namespace empty), keeps the objects
+	// of these namespaces alone before anything is grouped: one read for
+	// several namespaces, grouped as if each had been read on its own.
+	Only []string
 }
 
 // Discover reads a cluster's applications as the person behind ctx may see
@@ -134,6 +148,21 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 				})
 		},
 	}
+	if o.Detail {
+		steps = append(steps,
+			func() error {
+				return readKind(k, KindNetworkPolicy, fromNetworkPolicy,
+					func(ctx context.Context) ([]networkingv1.NetworkPolicy, access.Visible, error) {
+						return resources.Listed(ctx, r, resources.InNamespace("networking.k8s.io", "v1", "networkpolicies", namespace), opts,
+							c.NetworkingV1().NetworkPolicies(namespace).List,
+							func(l *networkingv1.NetworkPolicyList) []networkingv1.NetworkPolicy { return l.Items })
+					})
+			},
+			func() error { return readCustom(k, client, KindHTTPRoute, fromHTTPRoute, HTTPRouteVersions...) },
+			func() error { return readCustom(k, client, KindCertificate, fromCertificate, CertificateResource) },
+			func() error { return readCustom(k, client, KindDatabase, fromDatabase, DatabaseResource) },
+		)
+	}
 	for _, step := range steps {
 		if err := step(); err != nil {
 			return Discovery{}, err
@@ -148,7 +177,10 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 			unread[k.Kind] = true
 		}
 	}
-	d.Apps = group(objects, unread)
+	if len(o.Only) > 0 {
+		objects = slices.DeleteFunc(objects, func(obj *object) bool { return !slices.Contains(o.Only, obj.namespace) })
+	}
+	d.Apps = group(objects, unread, time.Now())
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
 }
@@ -294,6 +326,46 @@ func readKind[T any](k kindReader, kind string,
 		}
 	}
 	return nil
+}
+
+// readCustom reads one custom kind through the dynamic client, behind the
+// same review as every list, at the first of its versions the cluster
+// serves (newest first). A cluster that serves none of them has none of it:
+// the lists' 404 is an empty answer, the kind read. Any other failure of a
+// version is the kind's, not read.
+func readCustom(k kindReader, client *cluster.Client, kind string,
+	convert func(*unstructured.Unstructured) *object, versions ...schema.GroupVersionResource) error {
+	namespace := k.d.Namespace
+	return readKind(k, kind, convert, func(ctx context.Context) ([]unstructured.Unstructured, access.Visible, error) {
+		if client.Dynamic == nil {
+			return nil, access.Visible{}, errors.New("this cluster has no client for custom resources")
+		}
+		// The review is of the group and resource, whatever the version.
+		q := resources.InNamespace(versions[0].Group, versions[0].Version, versions[0].Resource, namespace)
+		items, visible, err := access.List(ctx, k.gate, client.Context, q.Attrs,
+			func(item *unstructured.Unstructured) string { return item.GetNamespace() },
+			func(ctx context.Context) ([]unstructured.Unstructured, error) {
+				var unserved error
+				for _, resource := range versions {
+					var api dynamic.ResourceInterface = client.Dynamic.Resource(resource)
+					if namespace != "" {
+						api = client.Dynamic.Resource(resource).Namespace(namespace)
+					}
+					items, err := resources.Paged(ctx, resources.Cached(), api.List,
+						func(l *unstructured.UnstructuredList) []unstructured.Unstructured { return l.Items })
+					if apierrors.IsNotFound(err) {
+						unserved = err
+						continue
+					}
+					return items, err
+				}
+				return nil, unserved
+			})
+		if apierrors.IsNotFound(err) {
+			return nil, visible, nil
+		}
+		return items, visible, err
+	})
 }
 
 // failedRead is a read that did not happen, told apart: the person refused,

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 
 import { btnDanger, btnSecondary } from '../../components/buttons';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
-import type { AppPart, AppSummary } from './data';
+import { focusRing } from '../../focus';
+import { appPath, usageTitle, type AppPart, type AppSummary } from './data';
 
 /**
  * One application, as a card: its health, name and origin, its workloads with
@@ -17,7 +19,7 @@ import type { AppPart, AppSummary } from './data';
  *
  * Stop and Start are placed and inert until they are wired.
  */
-export function AppCard({ app }: { app: AppSummary }): ReactNode {
+export function AppCard({ app, cluster }: { app: AppSummary; cluster: string }): ReactNode {
   const unread = app.unread ?? [];
   const unknown = app.health === 'unknown';
   return (
@@ -30,14 +32,20 @@ export function AppCard({ app }: { app: AppSummary }): ReactNode {
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <HealthDot health={app.health} unread={unread} />
-        <span className="min-w-0 truncate font-semibold" title={app.name}>
+        <Link
+          to={appPath(cluster, app, app.namespaces)}
+          data-app-link=""
+          title={app.name}
+          className={`min-w-0 truncate rounded-xs font-semibold underline-offset-2 hover:underline ${focusRing}`}
+        >
           {app.name}
-        </span>
+        </Link>
         <Pill neutral="muted" title={ORIGIN_TITLE[app.origin]}>
           {app.origin}
         </Pill>
         {app.health === 'stopped' ? <Pill neutral="muted">stopped</Pill> : null}
         {app.health === 'degraded' ? <Pill tone="warn">degraded</Pill> : null}
+        {app.health === 'progressing' ? <Pill tone="info">progressing</Pill> : null}
         {unread.length > 0 && !unknown ? (
           <span
             data-partial=""
@@ -69,7 +77,7 @@ export function AppCard({ app }: { app: AppSummary }): ReactNode {
           <Entry app={app} />
         </Fact>
         <Fact label="CPU · Mem" name="usage">
-          {app.cpu ?? '—'} · {app.memory ?? '—'}
+          <Usage app={app} />
         </Fact>
         <Fact label="Deployed" name="deployed">
           <span title={deployedTitle(app)}>{app.deployedAge ?? '—'}</span>
@@ -92,12 +100,13 @@ function Fact({ label, name, children }: { label: string; name: string; children
 
 const DOT: Readonly<Record<string, string>> = {
   healthy: 'bg-ok',
+  progressing: 'bg-accent',
   degraded: 'bg-warn',
   stopped: 'bg-muted',
   unknown: 'border-2 border-dashed border-muted',
 };
 
-function HealthDot({ health, unread }: { health: string; unread: readonly AppPart[] }): ReactNode {
+export function HealthDot({ health, unread }: { health: string; unread: readonly AppPart[] }): ReactNode {
   const title = health === 'unknown' || unread.length > 0 ? `${health} · ${partsTitle(unread)}` : health;
   return (
     <span
@@ -107,6 +116,19 @@ function HealthDot({ health, unread }: { health: string; unread: readonly AppPar
       data-dot={health}
       className={`inline-block size-2.5 shrink-0 rounded-full ${DOT[health] ?? DOT['unknown'] ?? ''}`}
     />
+  );
+}
+
+/** CPU and memory, a dashed underline and how many pods on the hover where
+ *  only some of them were measured. */
+export function Usage({ app, part }: { app: AppSummary; part?: 'cpu' | 'memory' }): ReactNode {
+  const title = usageTitle(app);
+  const value = part === undefined ? `${app.cpu ?? '—'} · ${app.memory ?? '—'}` : (app[part] ?? '—');
+  if (title === undefined) return value;
+  return (
+    <span data-usage-partial="" title={title} className="underline decoration-muted decoration-dashed underline-offset-2">
+      {value}
+    </span>
   );
 }
 
@@ -149,7 +171,7 @@ function deployedTitle(app: AppSummary): string | undefined {
   return app.deployedBy === undefined ? at : `${at} · ${app.deployedBy}`;
 }
 
-const ORIGIN_TITLE: Readonly<Record<string, string>> = {
+export const ORIGIN_TITLE: Readonly<Record<string, string>> = {
   'part-of': 'app.kubernetes.io/part-of',
   instance: 'app.kubernetes.io/instance',
   helm: 'meta.helm.sh/release-name',

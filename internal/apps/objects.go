@@ -41,6 +41,7 @@ func workload(kind string, m *metav1.ObjectMeta, template *corev1.PodTemplateSpe
 	o.workload = true
 	o.template = template.Labels
 	o.secrets, o.claims = references(&template.Spec)
+	o.images = imagesOf(&template.Spec)
 	return o
 }
 
@@ -93,6 +94,7 @@ func references(spec *corev1.PodSpec) (secrets, claims []string) {
 func fromDeployment(d *appsv1.Deployment) *object {
 	o := workload(KindDeployment, &d.ObjectMeta, &d.Spec.Template)
 	o.run = deploymentRun(d)
+	o.check = deploymentRollout(d)
 	return o
 }
 
@@ -102,17 +104,23 @@ func fromStatefulSet(s *appsv1.StatefulSet) *object {
 		o.claimTpls = append(o.claimTpls, t.Name)
 	}
 	o.run = statefulSetRun(s)
+	o.check = statefulSetRollout(s)
 	return o
 }
 
 func fromDaemonSet(d *appsv1.DaemonSet) *object {
 	o := workload(KindDaemonSet, &d.ObjectMeta, &d.Spec.Template)
 	o.run = daemonSetRun(d)
+	o.check = daemonSetRollout(d)
 	return o
 }
 
 func fromCronJob(c *batchv1.CronJob) *object {
 	o := workload(KindCronJob, &c.ObjectMeta, &c.Spec.JobTemplate.Spec.Template)
+	o.state = c.Spec.Schedule
+	if c.Spec.Suspend != nil && *c.Spec.Suspend {
+		o.state += " · suspended"
+	}
 	return o
 }
 
@@ -132,6 +140,7 @@ func fromService(s *corev1.Service) *object {
 	o := meta(KindService, &s.ObjectMeta)
 	o.selector = s.Spec.Selector
 	o.run.entries = serviceEntries(s)
+	o.state = serviceState(s)
 	return o
 }
 
@@ -161,11 +170,14 @@ func fromIngress(in *networkingv1.Ingress) *object {
 		}
 	}
 	o.run.entries = ingressEntries(in)
+	o.hosts = ingressHosts(in)
 	return o
 }
 
 func fromPVC(p *corev1.PersistentVolumeClaim) *object {
-	return meta(KindPVC, &p.ObjectMeta)
+	o := meta(KindPVC, &p.ObjectMeta)
+	o.state = claimState(p)
+	return o
 }
 
 func fromSecret(s *metav1.PartialObjectMetadata) *object {

@@ -960,6 +960,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The page of one application.
+         * @description One application of `listApplications`, named by its origin, the namespace that scopes its name and its name - one path segment, percent-encoded, since a label or an Argo CD application name may hold what a path splits on. It is read in that namespace and in each `namespace` added (a Helm release's objects elsewhere), with the person's own rights, together with the NetworkPolicies, HTTPRoutes, cert-manager Certificates and CloudNativePG clusters the list does not read. A kind a cluster does not serve is read and empty; one the person may not list is named in `unread`, and every health part it feeds is unreadable.
+         *     Not found answers `absent` with `no_such_object`, or `unreadable` where a kind of workload could not be read. **Off until it is turned on, per cluster**: where it is off this answers 404 `not_enabled` and nothing is read.
+         */
+        get: operations["getApplication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/helm/{namespace}/{name}": {
         parameters: {
             query?: never;
@@ -4063,10 +4084,10 @@ export interface components {
             /** @description Where its objects are, sorted. */
             namespaces: string[];
             /**
-             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded. Never `healthy` over a part that was not read.
+             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants with no rollout to account for it, a rollout failed or a pod is crashing; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded; `progressing` where a workload is rolling out and nothing else is amiss. Never `healthy` over a part that was not read.
              * @enum {string}
              */
-            health: "healthy" | "degraded" | "stopped" | "unknown";
+            health: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
             workloads: number;
             /** @description The pods its workloads have ready, over the workloads whose wanted count was read. */
             ready: number;
@@ -4081,6 +4102,10 @@ export interface components {
             cpu?: string;
             /** @description The same for memory. */
             memory?: string;
+            /** @description How many of its pods `cpu` and `memory` are summed over, present only where that is fewer than all of them (`pods`). */
+            measured?: number;
+            /** @description How many pods it has, present beside `measured`. */
+            pods?: number;
             /**
              * Format: date-time
              * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
@@ -4105,10 +4130,10 @@ export interface components {
         };
         AppEntry: {
             text: string;
-            /** @description The address a browser opens, for an Ingress host that is not a wildcard. */
+            /** @description The address a browser opens, for an Ingress or HTTPRoute host that is not a wildcard. */
             href?: string;
             /** @enum {string} */
-            kind: "Ingress" | "Service";
+            kind: "Ingress" | "HTTPRoute" | "Service";
             name: string;
         };
         AppListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
@@ -4117,6 +4142,75 @@ export interface components {
             unread?: components["schemas"]["AppPart"][];
             /** @description The access review narrowed a list, in one sentence. Absent on the cluster's whole answer, and on a failure. Built from the question, never from the rows. */
             accessNote?: string;
+        };
+        AppKey: {
+            /** @enum {string} */
+            origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
+            namespace: string;
+            name: string;
+        };
+        AppCheckItem: {
+            kind: string;
+            namespace: string;
+            name: string;
+            /** @enum {string} */
+            state: "ok" | "progressing" | "failing";
+            /** @description The item's own words, "1/3 updated", "Ready", a database cluster's phase. */
+            text?: string;
+        };
+        AppCheck: {
+            /** @enum {string} */
+            part: "pods" | "rollouts" | "certificates" | "databases";
+            /**
+             * @description The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
+             * @enum {string}
+             */
+            health?: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
+            items: components["schemas"]["AppCheckItem"][];
+            /** @description What the part could not be read from. Set, the part is unreadable: neither healthy nor failing. */
+            unread?: components["schemas"]["AppPart"][];
+        };
+        AppComponent: {
+            kind: string;
+            namespace: string;
+            name: string;
+            /** @description Its kind as the console's addresses spell it, `deployments` or `certificates.cert-manager.io`. Absent where the console has no page for it. */
+            resource?: string;
+            /** @enum {string} */
+            via: "claim" | "namespace" | "selector" | "reference";
+            /** @description The other applications it is part of. */
+            sharedWith?: components["schemas"]["AppKey"][];
+            /** @description A workload's pods ready. */
+            ready?: number;
+            /** @description The pods it wants. */
+            desired?: number;
+            /**
+             * @description How its pods stand, beside `ready` and `desired`: `failing` where one is crashing, or they are short with no rollout to account for it; `progressing` while it rolls out.
+             * @enum {string}
+             */
+            pods?: "ok" | "progressing" | "failing";
+            images?: string[];
+            /** @description Its `helm.sh/chart` label, the chart and its version. */
+            chart?: string;
+            /** @description A short reading of a kind without pods - a Service's type, a claim's phase and size, a CronJob's schedule, a policy's directions. Never a Secret's content: a Secret is its name. */
+            state?: string;
+            hosts?: string[];
+            check?: components["schemas"]["AppCheckItem"];
+        };
+        AppDetail: {
+            app: components["schemas"]["AppSummary"];
+            components: components["schemas"]["AppComponent"][];
+            /** @description Its pods, rollouts, Certificates and database clusters, in that order. */
+            health: components["schemas"]["AppCheck"][];
+            /** @description Every entry point, Ingresses first, then HTTPRoutes, then LoadBalancers. */
+            entries: components["schemas"]["AppEntry"][];
+            /** @description The kinds not read, their objects missing from `components`. */
+            unread?: components["schemas"]["AppPart"][];
+            /** @description The access review narrowed a list, in one sentence. */
+            accessNote?: string;
+        };
+        AppDetailEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["AppDetail"];
         };
         HelmRevision: {
             revision: number;
@@ -6916,6 +7010,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppListEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getApplication: {
+        parameters: {
+            query?: {
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
+                namespace: components["parameters"]["NamespacePath"];
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The application. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppDetailEnvelope"];
                 };
             };
             400: components["responses"]["BadRequest"];

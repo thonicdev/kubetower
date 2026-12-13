@@ -96,7 +96,18 @@ import {
 import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, applicationsSwitchAnswers, monitoringAnswers } from './metricsource.fixture';
-import { APPS_ANSWERS, APPS_CHOOSE_ANSWERS, APPS_DENIED_ANSWERS, APPS_OFF_MENU_ANSWERS, APPS_ON_MENU_ANSWERS, APPS_PATH } from './apps.fixture';
+import {
+  APP_DEGRADED,
+  APP_HEALTHY,
+  APP_OFF,
+  APP_UNREADABLE,
+  APPS_ANSWERS,
+  APPS_CHOOSE_ANSWERS,
+  APPS_DENIED_ANSWERS,
+  APPS_OFF_MENU_ANSWERS,
+  APPS_ON_MENU_ANSWERS,
+  APPS_PATH,
+} from './apps.fixture';
 import { AUDIT_BROKEN, AUDIT_BROKEN_UNREADABLE, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
@@ -1579,6 +1590,12 @@ const CONSOLES: Readonly<
   'console-apps': { at: APPS_PATH, answers: APPS_ANSWERS },
   'console-apps-choose': { at: APPS_PATH, answers: APPS_CHOOSE_ANSWERS },
   'console-apps-denied': { at: APPS_PATH, answers: APPS_DENIED_ANSWERS },
+  // The page of one application (#502): healthy, a degraded part, a part the
+  // person may not read, and Applications off on the cluster.
+  'console-app-healthy': APP_HEALTHY,
+  'console-app-degraded': APP_DEGRADED,
+  'console-app-unreadable': APP_UNREADABLE,
+  'console-app-off': APP_OFF,
   // The menu with Applications off on the cluster, and on (#520).
   'console-menu-apps-off': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_OFF_MENU_ANSWERS },
   'console-menu-apps-on': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_ON_MENU_ANSWERS },

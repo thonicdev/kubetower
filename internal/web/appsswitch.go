@@ -22,7 +22,7 @@ import (
 // reads answer `not_enabled`, and nothing is read on the cluster's behalf.
 
 // appsPagePattern is the Applications page's address, which the shell serves
-// only where the page is on.
+// only where the page is on; the page of one application is under it.
 const appsPagePattern = "/c/{cluster}/" + appsNavKey
 
 // appsEnabled is the one answer to whether Applications is on for cluster:

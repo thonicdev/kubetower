@@ -12,6 +12,7 @@ import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { ListView } from '../../state/Result';
 import { PANEL_BOX } from '../../state/StateNotice';
 import { AppCard, partsTitle } from './AppCard';
+import { AppsOff } from './AppsOff';
 import { APP_FILTERS, inFilter, matching, parseFilter, useApplications, useAppsSwitch, type AppSummary } from './data';
 
 /**
@@ -38,20 +39,6 @@ export function AppsList(): ReactNode {
   // A switch that could not be read leaves the list to answer for itself.
   if (setting.data === undefined && !setting.isError) return null;
   return <AppsOn cluster={cluster} />;
-}
-
-/** Applications off on this cluster. */
-function AppsOff(): ReactNode {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
-        <h1 className="text-lg font-medium">Applications</h1>
-      </header>
-      <p data-apps-off="" className="p-3 text-sm text-muted">
-        Not enabled
-      </p>
-    </div>
-  );
 }
 
 function AppsOn({ cluster }: { cluster: string | undefined }): ReactNode {
@@ -170,7 +157,7 @@ function AppsOn({ cluster }: { cluster: string | undefined }): ReactNode {
               ) : (
                 <ul className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   {cards.map((app) => (
-                    <AppCard key={`${app.origin}/${app.namespace}/${app.name}`} app={app} />
+                    <AppCard key={`${app.origin}/${app.namespace}/${app.name}`} app={app} cluster={cluster ?? ''} />
                   ))}
                 </ul>
               );

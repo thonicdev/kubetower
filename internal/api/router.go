@@ -251,6 +251,7 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{namespace}/{name}", a.getNamespacedResource)
 	m.HandleFunc("GET /api/c/{cluster}/helm", a.listHelmReleases)
 	m.HandleFunc("GET /api/c/{cluster}/apps", a.listApplications)
+	m.HandleFunc("GET /api/c/{cluster}/apps/{origin}/{namespace}/{name}", a.getApplication)
 	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}", a.getHelmRelease)
 	// The reveals are recorded in the person's audit trail, so a GET another
 	// site started is refused like a write (sameSite): the Lax cookie rides it.

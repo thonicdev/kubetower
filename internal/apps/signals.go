@@ -133,7 +133,8 @@ func (s signals) apply(objects []*object) {
 // its success criteria, or its completions), failed once it is Failed, and
 // otherwise wanting its active pods ready. A pod that failed and was retried
 // is not held against a Job that then succeeded. pods is the reading off its
-// pods, kept for the pods and for the ready count a Job may not report.
+// pods, kept for the pods, for the ready count a Job may not report, and,
+// while it runs, for what its pods say: crashing, starting, leaving.
 func jobRun(j *batchv1.Job, pods run) run {
 	r := run{counted: true, pods: pods.pods}
 	completions := int32(1)
@@ -157,6 +158,7 @@ func jobRun(j *batchv1.Job, pods run) run {
 	}
 	r.desired = int(j.Status.Active)
 	r.ready = pods.ready
+	r.carry(pods)
 	if j.Status.Ready != nil {
 		r.ready = int(*j.Status.Ready)
 	}

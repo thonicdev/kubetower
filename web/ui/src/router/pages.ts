@@ -55,6 +55,7 @@ export type PageKey =
   | 'settings'
   | 'overview'
   | 'appsList'
+  | 'appPage'
   | 'helmList'
   | 'helmRelease'
   | 'forwards'
@@ -71,6 +72,7 @@ const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   settings: async () => (await import('../pages/settings/Settings')).SettingsPage,
   overview: async () => (await import('../pages/overview/Overview')).Overview,
   appsList: async () => (await import('../pages/apps/AppsList')).AppsList,
+  appPage: async () => (await import('../pages/apps/AppPage')).AppPage,
   helmList: async () => (await import('../pages/helm/HelmList')).HelmList,
   helmRelease: async () => (await import('../pages/helm/HelmRelease')).HelmReleasePage,
   forwards: async () => (await import('../pages/forwards/PortForwards')).PortForwards,
@@ -116,7 +118,11 @@ export function pageFor(pathname: string): PageKey | undefined {
     if (segments.length === 5) return 'helmRelease';
     return undefined;
   }
-  if (third === APPS) return segments.length === 3 ? 'appsList' : undefined;
+  if (third === APPS) {
+    if (segments.length === 3) return 'appsList';
+    if (segments.length === 6) return 'appPage';
+    return undefined;
+  }
   if (third === FORWARDS) return segments.length === 3 ? 'forwards' : undefined;
   if (segments.length === 3) return 'resourceList';
   if (segments.length === 4 || segments.length === 5) return 'object';

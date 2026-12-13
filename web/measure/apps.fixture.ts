@@ -115,3 +115,147 @@ export const APPS_DENIED_ANSWERS = appsAnswers({
   state: 'unreadable',
   reason: { code: 'read_denied', message: 'you may not list Deployment, StatefulSet, DaemonSet, CronJob and Pod' },
 });
+
+/* -------------------------------------------------------------------------- */
+/* The page of one application (#502)                                         */
+/* -------------------------------------------------------------------------- */
+
+/** One application's page address, its name one encoded segment. */
+export const appPagePath = (origin: string, namespace: string, name: string, also: readonly string[] = []): string => {
+  const base = `${APPS_PATH}/${origin}/${namespace}/${encodeURIComponent(name)}`;
+  return also.length === 0 ? base : `${base}?${also.map((ns) => `namespace=${ns}`).join('&')}`;
+};
+
+const check = (kind: string, namespace: string, name: string, state: string, text?: string) => ({
+  kind, namespace, name, state, ...(text === undefined ? {} : { text }),
+});
+
+const MINECRAFT = {
+  app: APPS[0],
+  components: [
+    {
+      kind: 'Deployment', namespace: 'games', name: 'mc-server', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
+      images: ['itzg/minecraft-server:2026.12'], chart: 'minecraft-4.26.1', check: check('Deployment', 'games', 'mc-server', 'ok'),
+    },
+    {
+      kind: 'Deployment', namespace: 'games', name: 'mc-backup', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
+      images: ['itzg/mc-backup:1.6'], chart: 'minecraft-4.26.1', check: check('Deployment', 'games', 'mc-backup', 'ok'),
+    },
+    {
+      kind: 'CronJob', namespace: 'games', name: 'mc-restart', resource: 'cronjobs', via: 'reference',
+      images: ['bitnami/kubectl:1.34'], state: '0 5 * * *',
+    },
+    { kind: 'Service', namespace: 'games', name: 'mc', resource: 'services', via: 'selector', state: 'LoadBalancer' },
+    { kind: 'Ingress', namespace: 'games', name: 'map', resource: 'ingresses', via: 'selector', hosts: ['map.home.lan'] },
+    { kind: 'PersistentVolumeClaim', namespace: 'games', name: 'mc-data', resource: 'persistentvolumeclaims', via: 'reference', state: 'Bound · 20Gi' },
+    { kind: 'Secret', namespace: 'games', name: 'mc-rcon', resource: 'secrets', via: 'reference' },
+    { kind: 'Secret', namespace: 'games', name: 'map-tls', resource: 'secrets', via: 'reference' },
+    {
+      kind: 'Certificate', namespace: 'games', name: 'map', resource: 'certificates.cert-manager.io', via: 'reference',
+      state: 'Ready', check: check('Certificate', 'games', 'map', 'ok', 'Ready'),
+    },
+    {
+      kind: 'NetworkPolicy', namespace: 'games', name: 'default-deny', resource: 'networkpolicies', via: 'selector', state: 'Ingress',
+      sharedWith: [{ origin: 'helm', namespace: 'games', name: 'valheim' }],
+    },
+  ],
+  health: [
+    {
+      part: 'pods', health: 'healthy',
+      items: [check('Deployment', 'games', 'mc-server', 'ok', '1/1'), check('Deployment', 'games', 'mc-backup', 'ok', '1/1')],
+    },
+    { part: 'rollouts', items: [check('Deployment', 'games', 'mc-server', 'ok'), check('Deployment', 'games', 'mc-backup', 'ok')] },
+    { part: 'certificates', items: [check('Certificate', 'games', 'map', 'ok', 'Ready')] },
+    { part: 'databases', items: [] },
+  ],
+  entries: [
+    { text: 'map.home.lan', href: 'https://map.home.lan', kind: 'Ingress', name: 'map' },
+    { text: 'mc.home.lan:25565', kind: 'Service', name: 'mc' },
+  ],
+};
+
+const SHOP = {
+  app: { ...APPS[2], health: 'progressing', measured: 5, pods: 6 },
+  components: [
+    {
+      kind: 'Deployment', namespace: 'shop', name: 'shop-api', resource: 'deployments', via: 'claim', ready: 1, desired: 2,
+      pods: 'progressing', images: ['ghcr.io/example/shop-api:2.14.0'],
+      check: check('Deployment', 'shop', 'shop-api', 'progressing', '1/2 updated'),
+    },
+    {
+      kind: 'Deployment', namespace: 'shop', name: 'shop-web', resource: 'deployments', via: 'claim', ready: 2, desired: 2,
+      images: ['ghcr.io/example/shop-web:2.14.0'], check: check('Deployment', 'shop', 'shop-web', 'ok'),
+    },
+    {
+      kind: 'Cluster', namespace: 'shop-db', name: 'shop-pg', resource: 'clusters.postgresql.cnpg.io', via: 'claim', ready: 2, desired: 2,
+      images: ['ghcr.io/cloudnative-pg/postgresql:17.2'], state: '2/3 · Waiting for the instances to become active',
+      check: check('Cluster', 'shop-db', 'shop-pg', 'failing', '2/3 · Waiting for the instances to become active'),
+    },
+    { kind: 'Service', namespace: 'shop', name: 'shop-api', resource: 'services', via: 'selector', state: 'ClusterIP' },
+    { kind: 'Ingress', namespace: 'shop', name: 'shop', resource: 'ingresses', via: 'selector', hosts: ['shop.example.com'] },
+    {
+      kind: 'HTTPRoute', namespace: 'shop', name: 'shop-api', resource: 'httproutes.gateway.networking.k8s.io', via: 'selector',
+      hosts: ['api.shop.example.com'],
+    },
+    { kind: 'Secret', namespace: 'shop', name: 'shop-api-env', resource: 'secrets', via: 'reference' },
+    {
+      kind: 'Certificate', namespace: 'shop', name: 'shop', resource: 'certificates.cert-manager.io', via: 'reference',
+      state: 'Not ready: Failed', check: check('Certificate', 'shop', 'shop', 'failing', 'Not ready: Failed'),
+    },
+  ],
+  health: [
+    {
+      part: 'pods', health: 'progressing',
+      items: [check('Deployment', 'shop', 'shop-api', 'progressing', '1/2'), check('Deployment', 'shop', 'shop-web', 'ok', '2/2'),
+        check('Cluster', 'shop-db', 'shop-pg', 'ok', '2/2')],
+    },
+    {
+      part: 'rollouts',
+      items: [check('Deployment', 'shop', 'shop-api', 'progressing', '1/2 updated'), check('Deployment', 'shop', 'shop-web', 'ok')],
+    },
+    { part: 'certificates', items: [check('Certificate', 'shop', 'shop', 'failing', 'Not ready: Failed')] },
+    { part: 'databases', items: [check('Cluster', 'shop-db', 'shop-pg', 'failing', '2/3 · Waiting for the instances to become active')] },
+  ],
+  entries: [
+    { text: 'shop.example.com', href: 'https://shop.example.com', kind: 'Ingress', name: 'shop' },
+    { text: 'api.shop.example.com', href: 'https://api.shop.example.com', kind: 'HTTPRoute', name: 'shop-api' },
+  ],
+};
+
+const denied = (kind: string, resource: string) => ({ kind, state: 'denied', note: `${resource} is forbidden: User "frank" cannot list resource "${resource}"` });
+
+const WIKI = {
+  app: { ...APPS[4], unread: [denied('Pod', 'pods')] },
+  components: [
+    {
+      kind: 'StatefulSet', namespace: 'wiki', name: 'wiki', resource: 'statefulsets', via: 'claim', ready: 1, desired: 1,
+      images: ['requarks/wiki:2.5'], check: check('StatefulSet', 'wiki', 'wiki', 'ok'),
+    },
+    { kind: 'Service', namespace: 'wiki', name: 'wiki', resource: 'services', via: 'selector', state: 'ClusterIP' },
+    { kind: 'Ingress', namespace: 'wiki', name: 'wiki', resource: 'ingresses', via: 'selector', hosts: ['wiki.home.lan'] },
+    { kind: 'PersistentVolumeClaim', namespace: 'wiki', name: 'data-wiki-0', resource: 'persistentvolumeclaims', via: 'reference', state: 'Bound · 5Gi' },
+  ],
+  health: [
+    { part: 'pods', health: 'unknown', items: [check('StatefulSet', 'wiki', 'wiki', 'ok', '1/1')], unread: [denied('Pod', 'pods')] },
+    { part: 'rollouts', items: [check('StatefulSet', 'wiki', 'wiki', 'ok')] },
+    { part: 'certificates', items: [], unread: [denied('Certificate', 'certificates')] },
+    { part: 'databases', items: [], unread: [denied('Pod', 'pods')] },
+  ],
+  entries: [{ text: 'wiki.home.lan', href: 'https://wiki.home.lan', kind: 'Ingress', name: 'wiki' }],
+  unread: [denied('Pod', 'pods'), denied('NetworkPolicy', 'networkpolicies'), denied('Certificate', 'certificates')],
+};
+
+function appPageAnswers(origin: string, namespace: string, name: string, detail: unknown): Readonly<Record<string, unknown>> {
+  return {
+    ...appsAnswers({ state: 'ok', items: APPS }),
+    [`/api/c/${CLUSTER}/apps/${origin}/${namespace}/${name}`]: { state: 'ok', data: detail },
+  };
+}
+
+export const APP_HEALTHY = { at: appPagePath('part-of', 'games', 'minecraft'), answers: appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT) };
+export const APP_DEGRADED = { at: appPagePath('argo', 'shop', 'shop', ['shop-db']), answers: appPageAnswers('argo', 'shop', 'shop', SHOP) };
+export const APP_UNREADABLE = { at: appPagePath('instance', 'wiki', 'wiki'), answers: appPageAnswers('instance', 'wiki', 'wiki', WIKI) };
+export const APP_OFF = {
+  at: appPagePath('part-of', 'games', 'minecraft'),
+  answers: { ...appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT), ...appsSwitch(false) },
+};

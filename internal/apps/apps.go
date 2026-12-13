@@ -29,7 +29,9 @@
 //     beyond their own claim, they attach to the applications of the
 //     workloads they serve (a Service by its pod selector, an Ingress through
 //     its backends' Services, a claim or a Secret by the pod templates that
-//     reference it). One that serves two applications is a member of both,
+//     reference it). On the page of one application (Options.Detail), so do
+//     an HTTPRoute through its backends' Services, a NetworkPolicy by its pod
+//     selector and a Certificate through the Secret it writes. One that serves two applications is a member of both,
 //     marked Shared, since stopping either touches what the other uses.
 //
 // Grouping is by workload: a supporting object that nothing claims and no
@@ -51,6 +53,9 @@ package apps
 import (
 	"sort"
 	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/thonicdev/kubetower/internal/access"
 )
@@ -121,7 +126,12 @@ func kindRank(kind string) int {
 			return i
 		}
 	}
-	return len(Kinds)
+	for i, k := range DetailKinds {
+		if k == kind {
+			return len(Kinds) + i
+		}
+	}
+	return len(Kinds) + len(DetailKinds)
 }
 
 // Via is how a member joined its application.
@@ -149,6 +159,9 @@ type Member struct {
 	// SharedWith is the other applications this object is a member of; set,
 	// the object is Shared.
 	SharedWith []Key `json:"sharedWith,omitempty"`
+	// Facts is what the application's page shows of it beside its name
+	// (detail.go).
+	Facts Facts `json:"facts"`
 }
 
 // Shared is an object that is a member of more than one application.
@@ -221,6 +234,16 @@ func (d Discovery) Unreadable() []KindRead {
 	return out
 }
 
+// Find is the application named k, and whether it was found.
+func (d Discovery) Find(k Key) (App, bool) {
+	for _, a := range d.Apps {
+		if a.Key == k {
+			return a, true
+		}
+	}
+	return App{}, false
+}
+
 // object is one object as the grouping reads it, whatever its kind.
 type object struct {
 	kind, namespace, name string
@@ -238,11 +261,25 @@ type object struct {
 	// ctrlKind and ctrlName are a pod's controller, empty for a bare pod;
 	// podHash its pod-template-hash label (a Deployment's ReplicaSet).
 	ctrlKind, ctrlName, podHash string
-	// run is what a workload's own status says of it (status.go).
-	run run
+	// run is what a workload's own status says of it (status.go); pods its
+	// pods' state, judged once at the time of the read (podsState).
+	run  run
+	pods CheckState
 	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
 	// card only and never grouped (signals.go).
 	signal *signal
+	// The page's own reading of it (detail.go): the images its pods run, a
+	// short state for a kind without pods, a NetworkPolicy's pod selector,
+	// the Services an HTTPRoute sends to ("<namespace>/<name>"), a
+	// Certificate's Secret, a database cluster's own reading.
+	images   []string
+	state    string
+	hosts    []string
+	policy   *metav1.LabelSelector
+	routeTo  []string
+	certFor  string
+	check    *Check
+	database *Check
 }
 
 func (o *object) id() string { return o.kind + "/" + o.namespace + "/" + o.name }
@@ -329,15 +366,26 @@ func fromTemplate(pvc string, sts *object) bool {
 // group places every object and answers the applications, sorted. unread is
 // the kinds whose read did not happen: a pod whose controller would be one of
 // them is left out rather than grouped apart from a workload nobody saw.
-func group(objects []*object, unread map[string]bool) []App {
+// now is the time pods are aged against.
+func group(objects []*object, unread map[string]bool, now time.Time) []App {
 	objects, signals := signalsOf(objects)
+	objects, databases := databasesOf(objects)
 	objects = owners(objects, unread)
+	objects = withDatabases(objects, databases)
 	signals.apply(objects)
+	for _, o := range objects {
+		if o.workload && o.run.counted && !o.run.unknownDesired {
+			o.pods = podsState(o, now)
+		}
+	}
 	// The Helm releases on the cluster, read off every object that names one,
 	// whatever places it: an instance of the same name and namespace is the
 	// release.
 	releases := map[Key]bool{}
 	for _, o := range objects {
+		if o.pageOnly() {
+			continue // never names an application the list does not
+		}
 		if k, ok := o.release(); ok {
 			releases[k] = true
 		}
@@ -368,6 +416,22 @@ func group(objects []*object, unread map[string]bool) []App {
 		}
 		member[o.id()] = append(member[o.id()], membership{key: k, via: via})
 	}
+	// claim is a claim found after the object was joined by reference or
+	// selector: the claim is what it says it is.
+	claim := func(o *object, k Key) {
+		for i, m := range member[o.id()] {
+			if m.key == k {
+				member[o.id()][i].via = ViaClaim
+				return
+			}
+		}
+		member[o.id()] = append(member[o.id()], membership{key: k, via: ViaClaim})
+	}
+	type pageClaim struct {
+		o *object
+		k Key
+	}
+	var claims []pageClaim
 
 	// Workloads first: each is placed by its own claim, or its namespace.
 	byNamespace := map[string][]*object{}
@@ -457,6 +521,28 @@ func group(objects []*object, unread map[string]bool) []App {
 					}
 				}
 			}
+		case KindHTTPRoute:
+			if k, ok := o.claim(); ok {
+				claims = append(claims, pageClaim{o, k})
+			}
+			for _, id := range o.routeTo {
+				if svc := services[id]; svc != nil {
+					for _, k := range appsOf(svc) {
+						add(o, k, ViaSelector)
+					}
+				}
+			}
+		case KindNetworkPolicy:
+			if k, ok := o.claim(); ok {
+				claims = append(claims, pageClaim{o, k})
+			}
+			for _, w := range byNamespace[o.namespace] {
+				if policySelects(o.policy, w.template) {
+					for _, k := range appsOf(w) {
+						add(o, k, ViaSelector)
+					}
+				}
+			}
 		case KindPVC:
 			if k, ok := o.claim(); ok {
 				add(o, placed(o, k), ViaClaim)
@@ -493,6 +579,54 @@ func group(objects []*object, unread map[string]bool) []App {
 			}
 		}
 	}
+	// A Certificate follows the Secret it writes: the applications whose
+	// workloads or Ingresses use it, and those the Secret itself is in. A
+	// database cluster no pod stands for is placed by its own claim alone.
+	for _, o := range objects {
+		switch {
+		case o.kind == KindCertificate:
+			if k, ok := o.claim(); ok {
+				claims = append(claims, pageClaim{o, k})
+			}
+			if o.certFor == "" {
+				continue
+			}
+			for _, user := range usedBy[o.namespace+"/"+o.certFor] {
+				for _, k := range appsOf(user) {
+					add(o, k, ViaReference)
+				}
+			}
+			for _, m := range member[KindSecret+"/"+o.namespace+"/"+o.certFor] {
+				add(o, m.key, ViaReference)
+			}
+		case o.kind == KindDatabase && !o.workload:
+			if k, ok := o.claim(); ok {
+				claims = append(claims, pageClaim{o, k})
+			}
+		}
+	}
+	// The page's own kinds join, by their claims, only applications the list
+	// draws: the list's grouping is the page's, and a key the card links to
+	// is found on the page. Placed as any claim, or as claimed where that
+	// names no application the list draws (its own Helm release the list
+	// never saw); otherwise left out.
+	drawn := map[Key]bool{}
+	for _, o := range objects {
+		if o.pageOnly() {
+			continue
+		}
+		for _, m := range member[o.id()] {
+			drawn[m.key] = true
+		}
+	}
+	for _, c := range claims {
+		for _, k := range []Key{placed(c.o, c.k), c.k} {
+			if drawn[k] {
+				claim(c.o, k)
+				break
+			}
+		}
+	}
 
 	apps := map[Key]*App{}
 	held := map[Key][]*object{}
@@ -505,7 +639,7 @@ func group(objects []*object, unread map[string]bool) []App {
 				apps[m.key] = app
 			}
 			held[m.key] = append(held[m.key], o)
-			mem := Member{Kind: o.kind, Namespace: o.namespace, Name: o.name, Via: m.via}
+			mem := Member{Kind: o.kind, Namespace: o.namespace, Name: o.name, Via: m.via, Facts: factsOf(o)}
 			for _, other := range ms {
 				if other.key != m.key {
 					mem.SharedWith = append(mem.SharedWith, other.key)

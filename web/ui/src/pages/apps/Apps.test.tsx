@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
-import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
+import { mountApp, renderInRouter, stubFetch, type StubRoutes } from '../../testing/harness';
 import { AppCard } from './AppCard';
-import type { AppSummary } from './data';
+import { inFilter, type AppSummary } from './data';
 
 /**
  * The Applications list: the four card states, the filters, the search box,
@@ -40,9 +40,9 @@ const UNREADABLE: AppSummary = {
 };
 
 function card(app: AppSummary): HTMLElement {
-  const { container } = render(
+  const { container } = renderInRouter(
     <ul>
-      <AppCard app={app} />
+      <AppCard app={app} cluster="prod" />
     </ul>,
   );
   const found = container.querySelector<HTMLElement>('[data-app]');
@@ -65,6 +65,7 @@ describe('an application card', () => {
     expect(fact(el, 'workloads')).toBe('2 · 2/2');
     expect(fact(el, 'namespaces')).toBe('games');
     expect(el.querySelector('[data-fact="entry"] a')?.getAttribute('href')).toBe('https://map.home.lan');
+    expect(el.querySelector('[data-app-link]')?.getAttribute('href')).toBe('/c/prod/apps/part-of/games/minecraft');
     expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
     expect(fact(el, 'deployed')).toBe('3d');
     expect(el.querySelector('[data-partial]')).toBeNull();
@@ -79,10 +80,28 @@ describe('an application card', () => {
     expect(el.querySelector('[data-pill="warn"]')?.textContent).toBe('degraded');
     expect(fact(el, 'workloads')).toBe('4 · 5/6');
     expect(fact(el, 'namespaces')).toBe('shop, shop-db');
+    // Its page reads it in both namespaces.
+    expect(el.querySelector('[data-app-link]')?.getAttribute('href')).toBe('/c/prod/apps/argo/shop/shop?namespace=shop-db');
     expect(el.textContent).toContain('Namespaces');
     // Nothing measured: dashes, never a zero.
     expect(fact(el, 'usage')).toBe('— · —');
     expect(fact(el, 'entry')).toBe('—');
+  });
+
+  it('draws an application rolling out apart from a degraded one: accent dot and badge', () => {
+    const el = card({ ...HEALTHY, health: 'progressing', ready: 1, desired: 2 });
+    const dot = el.querySelector('[data-dot]');
+    expect(dot?.className).toContain('bg-accent');
+    expect(dot?.className).not.toContain('bg-warn');
+    expect(el.querySelector('[data-pill="info"]')?.textContent).toBe('progressing');
+    expect(el.querySelector('[data-pill="warn"]')).toBeNull();
+  });
+
+  it('says how many pods its usage was summed over where some were not measured', () => {
+    const el = card({ ...HEALTHY, measured: 2, pods: 3 });
+    expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
+    expect(el.querySelector('[data-usage-partial]')?.getAttribute('title')).toBe('2 of 3 pods measured');
+    expect(card(HEALTHY).querySelector('[data-usage-partial]')).toBeNull();
   });
 
   it('draws a stopped application: grey dot, stopped badge, Start in place of Stop', () => {
@@ -146,6 +165,14 @@ function names(): string[] {
 }
 
 const listed = { body: { state: 'ok', items: [HEALTHY, DEGRADED, STOPPED, UNREADABLE] } };
+
+describe('the filters', () => {
+  it('counts an application rolling out as running, never as degraded', () => {
+    const rolling: AppSummary = { ...HEALTHY, health: 'progressing' };
+    expect(inFilter(rolling, 'running')).toBe(true);
+    expect(inFilter(rolling, 'degraded')).toBe(false);
+  });
+});
 
 describe('the applications list', () => {
   it('draws one card per application and counts each filter', async () => {

@@ -40,7 +40,8 @@ func (c appsCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				CreationTimestamp: metav1.NewTime(time.Now().Add(-400 * time.Hour))},
 			Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(2)), Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web"}}}},
-			Status: appsv1.DeploymentStatus{ReadyReplicas: 1},
+			// Its rollout done: one pod short with nothing to account for it.
+			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 1},
 		}})
 	case strings.HasSuffix(r.URL.Path, "/replicasets"):
 		// Its one rollout, three days ago.
@@ -52,8 +53,10 @@ func (c appsCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/pods"):
 		var pods []corev1.Pod
 		for _, name := range []string{"web-5d8b-a", "web-5d8b-b"} {
+			// Made by that rollout: the one not ready has been so for days.
 			pods = append(pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop",
-				Labels: map[string]string{"app": "web", "pod-template-hash": "5d8b"},
+				CreationTimestamp: metav1.NewTime(time.Now().Add(-72 * time.Hour)),
+				Labels:            map[string]string{"app": "web", "pod-template-hash": "5d8b"},
 				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet",
 					Name: "web-5d8b", UID: "u", Controller: ptr.To(true)}}}})
 		}

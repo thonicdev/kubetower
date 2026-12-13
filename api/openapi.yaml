@@ -1708,6 +1708,43 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/apps/{origin}/{namespace}/{name}:
+    get:
+      operationId: getApplication
+      tags: [resources]
+      summary: The page of one application.
+      description: >-
+        One application of `listApplications`, named by its origin, the namespace
+        that scopes its name and its name - one path segment, percent-encoded, since
+        a label or an Argo CD application name may hold what a path splits on. It is
+        read in that namespace and in each `namespace` added (a Helm release's objects
+        elsewhere), with the person's own rights, together with the NetworkPolicies,
+        HTTPRoutes, cert-manager Certificates and CloudNativePG clusters the list does
+        not read. A kind a cluster does not serve is read and empty; one the person may
+        not list is named in `unread`, and every health part it feeds is unreadable.
+
+        Not found answers `absent` with `no_such_object`, or `unreadable` where a kind
+        of workload could not be read. **Off until it is turned on, per cluster**: where
+        it is off this answers 404 `not_enabled` and nothing is read.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: origin
+          in: path
+          required: true
+          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
+        - $ref: '#/components/parameters/NamespacePath'
+        - $ref: '#/components/parameters/Name'
+        - $ref: '#/components/parameters/Namespace'
+      responses:
+        '200':
+          description: The application.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppDetailEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/helm/{namespace}/{name}:
     get:
       operationId: getHelmRelease
@@ -7595,11 +7632,13 @@ components:
           description: Where its objects are, sorted.
         health:
           type: string
-          enum: [healthy, degraded, stopped, unknown]
+          enum: [healthy, degraded, progressing, stopped, unknown]
           description: >-
             `stopped` where every Deployment and StatefulSet wants no pod; `degraded`
-            where a workload has fewer ready pods than it wants; `unknown` where a part
-            it is read from could not be read (`unread`) and nothing read is degraded.
+            where a workload has fewer ready pods than it wants with no rollout to
+            account for it, a rollout failed or a pod is crashing; `unknown` where a part
+            it is read from could not be read (`unread`) and nothing read is degraded;
+            `progressing` where a workload is rolling out and nothing else is amiss.
             Never `healthy` over a part that was not read.
         workloads: { type: integer, minimum: 0 }
         ready:
@@ -7626,6 +7665,16 @@ components:
         memory:
           type: string
           description: The same for memory.
+        measured:
+          type: integer
+          minimum: 1
+          description: >-
+            How many of its pods `cpu` and `memory` are summed over, present only where
+            that is fewer than all of them (`pods`).
+        pods:
+          type: integer
+          minimum: 1
+          description: How many pods it has, present beside `measured`.
         deployedAt:
           type: string
           format: date-time
@@ -7662,8 +7711,8 @@ components:
         text: { type: string }
         href:
           type: string
-          description: The address a browser opens, for an Ingress host that is not a wildcard.
-        kind: { type: string, enum: [Ingress, Service] }
+          description: The address a browser opens, for an Ingress or HTTPRoute host that is not a wildcard.
+        kind: { type: string, enum: [Ingress, HTTPRoute, Service] }
         name: { type: string }
 
     AppListEnvelope:
@@ -7687,6 +7736,125 @@ components:
                 The access review narrowed a list, in one sentence. Absent on the
                 cluster's whole answer, and on a failure. Built from the question,
                 never from the rows.
+
+    AppKey:
+      type: object
+      required: [origin, namespace, name]
+      properties:
+        origin: { type: string, enum: [part-of, instance, helm, argo, namespace] }
+        namespace: { type: string }
+        name: { type: string }
+
+    AppCheckItem:
+      type: object
+      required: [kind, namespace, name, state]
+      properties:
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        state:
+          type: string
+          enum: [ok, progressing, failing]
+        text:
+          type: string
+          description: The item's own words, "1/3 updated", "Ready", a database cluster's phase.
+
+    AppCheck:
+      type: object
+      required: [part, items]
+      properties:
+        part:
+          type: string
+          enum: [pods, rollouts, certificates, databases]
+        health:
+          type: string
+          enum: [healthy, degraded, progressing, stopped, unknown]
+          description: The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AppCheckItem' }
+        unread:
+          type: array
+          items: { $ref: '#/components/schemas/AppPart' }
+          description: >-
+            What the part could not be read from. Set, the part is unreadable: neither
+            healthy nor failing.
+
+    AppComponent:
+      type: object
+      required: [kind, namespace, name, via]
+      properties:
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        resource:
+          type: string
+          description: >-
+            Its kind as the console's addresses spell it, `deployments` or
+            `certificates.cert-manager.io`. Absent where the console has no page for it.
+        via:
+          type: string
+          enum: [claim, namespace, selector, reference]
+        sharedWith:
+          type: array
+          items: { $ref: '#/components/schemas/AppKey' }
+          description: The other applications it is part of.
+        ready: { type: integer, minimum: 0, description: A workload's pods ready. }
+        desired: { type: integer, minimum: 0, description: The pods it wants. }
+        pods:
+          type: string
+          enum: [ok, progressing, failing]
+          description: >-
+            How its pods stand, beside `ready` and `desired`: `failing` where one is crashing,
+            or they are short with no rollout to account for it; `progressing` while it rolls out.
+        images:
+          type: array
+          items: { type: string }
+        chart:
+          type: string
+          description: Its `helm.sh/chart` label, the chart and its version.
+        state:
+          type: string
+          description: >-
+            A short reading of a kind without pods - a Service's type, a claim's phase
+            and size, a CronJob's schedule, a policy's directions. Never a Secret's
+            content: a Secret is its name.
+        hosts:
+          type: array
+          items: { type: string }
+        check: { $ref: '#/components/schemas/AppCheckItem' }
+
+    AppDetail:
+      type: object
+      required: [app, components, health, entries]
+      properties:
+        app: { $ref: '#/components/schemas/AppSummary' }
+        components:
+          type: array
+          items: { $ref: '#/components/schemas/AppComponent' }
+        health:
+          type: array
+          items: { $ref: '#/components/schemas/AppCheck' }
+          description: Its pods, rollouts, Certificates and database clusters, in that order.
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/AppEntry' }
+          description: Every entry point, Ingresses first, then HTTPRoutes, then LoadBalancers.
+        unread:
+          type: array
+          items: { $ref: '#/components/schemas/AppPart' }
+          description: The kinds not read, their objects missing from `components`.
+        accessNote:
+          type: string
+          description: The access review narrowed a list, in one sentence.
+
+    AppDetailEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/AppDetail' }
 
     HelmRevision:
       type: object

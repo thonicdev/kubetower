@@ -9,6 +9,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // This file reads what an application's card shows beside its members: how
@@ -24,9 +25,13 @@ const (
 	// Healthy: every workload read has the pods it wants, and nothing the
 	// health is drawn from went unread.
 	Healthy Health = "healthy"
-	// Degraded: a workload has fewer ready pods than it wants, or a pod of
-	// its own is not ready.
+	// Degraded: a workload has fewer ready pods than it wants and no rollout
+	// accounts for it, a rollout failed, a pod of its own is not ready, or a
+	// pod is crashing.
 	Degraded Health = "degraded"
+	// Progressing: nothing is degraded, and a workload is rolling out - its
+	// pods short of those it wants on the way, never a fault.
+	Progressing Health = "progressing"
 	// Stopped: every Deployment and StatefulSet it has wants no pod.
 	Stopped Health = "stopped"
 	// Unknown: nothing read is degraded, but a part of it could not be read
@@ -50,7 +55,7 @@ func IsWorkload(kind string) bool {
 }
 
 // entryKinds are the kinds an entry point is read from.
-var entryKinds = []string{KindIngress, KindService}
+var entryKinds = []string{KindIngress, KindHTTPRoute, KindService}
 
 // Part is what an application's health could not be read from: a whole kind
 // (Name empty), or one workload whose wanted count is unknown (the pods of a
@@ -105,11 +110,21 @@ type Status struct {
 	// Pods is the pods its workloads run, "<namespace>/<name>": what its CPU
 	// and memory are summed over.
 	Pods []string `json:"pods,omitempty"`
+	// Entries is every entry point, Entry first among them.
+	Entries []Entry `json:"entries,omitempty"`
+	// Rollouts, Certificates and Databases are what its page aggregates its
+	// health over beside its pods: each workload's rollout, its cert-manager
+	// Certificates and its CloudNativePG clusters (detail.go). The last two
+	// are read for the page alone.
+	Rollouts     []Check `json:"rollouts,omitempty"`
+	Certificates []Check `json:"certificates,omitempty"`
+	Databases    []Check `json:"databases,omitempty"`
 
 	// The tallies Health is decided from, kept so that two readings of one
 	// application (two namespaces) merge into one (Merge).
 	scalable, scaledToZero int
 	degraded               bool
+	rolling                bool
 	stopUnknown            bool
 }
 
@@ -125,6 +140,39 @@ type run struct {
 	entries         []Entry
 	pods            []string
 	podsReadyNeeded bool // counted off pods: a pod not ready is degraded
+	// crashing: a live pod of it cannot run - its container waits on a
+	// crash loop, an image it cannot pull, a configuration it cannot make. A
+	// rollout under way never excuses it.
+	crashing bool
+	// waiting is when each of its live pods not ready yet, none crashing,
+	// was created; leaving is when each of its pods being deleted is due to
+	// go. moved is its newest pod's creation or deletion: the last thing its
+	// controller did to its pods. A zero time is one not known.
+	waiting, leaving []time.Time
+	moved            time.Time
+}
+
+// startBound is how long a pod may take to become ready before its being
+// short is a fault rather than a start: a Deployment's own default
+// progressDeadlineSeconds.
+const startBound = 10 * time.Minute
+
+// age is how long ago t was, at now: an unknown t (zero) is no age at all.
+// A t ahead of now (a clock skewed against the cluster's) is a negative age,
+// young until the skew and startBound have passed.
+func age(now, t time.Time) time.Duration {
+	if t.IsZero() {
+		return 0
+	}
+	return now.Sub(t)
+}
+
+// later is the later of two times.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func replicas(n *int32) int {
@@ -148,10 +196,23 @@ func daemonSetRun(d *appsv1.DaemonSet) run {
 
 // podRun is one pod as its own workload: it wants itself running and ready
 // until it has finished.
+//
+// A pod that has finished - Succeeded, or Failed (evicted, say) - and that a
+// controller owns wants nothing: the controller has replaced it, and it
+// stays only until it is collected. A Failed pod no controller owns is its
+// own workload, failed, and is wanted still; so is a Job's, which a Job
+// does not replace once it gives up, and which is its only word where the
+// Job itself was not read.
 func podRun(p *corev1.Pod) run {
 	r := run{counted: true, podsReadyNeeded: true, deployed: p.CreationTimestamp.Time,
 		pods: []string{p.Namespace + "/" + p.Name}}
-	if p.Status.Phase == corev1.PodSucceeded {
+	switch p.Status.Phase {
+	case corev1.PodSucceeded:
+		return r
+	case corev1.PodFailed:
+		if c := metav1.GetControllerOf(p); c == nil || c.Kind == "Job" {
+			r.desired = 1
+		}
 		return r
 	}
 	r.desired = 1
@@ -159,6 +220,18 @@ func podRun(p *corev1.Pod) run {
 		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
 			r.ready = 1
 		}
+	}
+	r.moved = p.CreationTimestamp.Time
+	if p.DeletionTimestamp != nil {
+		// On its way out, replaced by its controller once gone: whatever
+		// it does meanwhile is not its workload's fault.
+		r.leaving = []time.Time{p.DeletionTimestamp.Time}
+		r.moved = later(r.moved, p.DeletionTimestamp.Time)
+		return r
+	}
+	r.crashing = podCrashing(p)
+	if r.ready == 0 && !r.crashing {
+		r.waiting = []time.Time{p.CreationTimestamp.Time}
 	}
 	return r
 }
@@ -250,6 +323,15 @@ func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
 // absorb takes a pod into the workload that runs it.
 func (o *object) absorb(p *object) {
 	o.run.pods = append(o.run.pods, p.run.pods...)
+	o.run.carry(p.run)
+}
+
+// carry takes a further pod's signals into the reading of its workload.
+func (r *run) carry(p run) {
+	r.crashing = r.crashing || p.crashing
+	r.waiting = append(r.waiting, p.waiting...)
+	r.leaving = append(r.leaving, p.leaving...)
+	r.moved = later(r.moved, p.moved)
 }
 
 // stand makes a standing controller of its first pod's reading, or adds a
@@ -265,6 +347,7 @@ func (o *object) stand(p *object, first bool) {
 		o.run.pods = append(o.run.pods, p.run.pods...)
 		o.run.desired += p.run.desired
 		o.run.ready += p.run.ready
+		o.run.carry(p.run)
 	}
 	if o.kind == KindDeployment {
 		// A Deployment that was not read: its pods are seen, how many it wants
@@ -279,9 +362,10 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	var s Status
 	for _, o := range objects {
 		switch {
-		case o.kind == KindIngress || o.kind == KindService:
+		case o.kind == KindIngress || o.kind == KindService || o.kind == KindHTTPRoute:
 			for _, e := range o.run.entries {
 				s.Entry = better(s.Entry, e)
+				s.Entries = append(s.Entries, e)
 			}
 			continue
 		case !o.workload:
@@ -303,7 +387,13 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 		}
 		s.Desired += r.desired
 		s.Ready += r.ready
-		if r.ready < r.desired {
+		switch o.pods {
+		case CheckFailing:
+			s.degraded = true
+		case CheckProgressing:
+			s.rolling = true
+		}
+		if o.check != nil && o.check.State == CheckFailing {
 			s.degraded = true
 		}
 		if r.scalable {
@@ -330,8 +420,32 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	}
 	sort.Strings(s.Pods)
 	sortParts(s.Unread)
+	sortEntries(s.Entries)
+	s.Rollouts, s.Certificates, s.Databases = checksOf(objects)
 	s.Health = s.health()
 	return s
+}
+
+// sortEntries orders entry points as better ranks them: Ingresses, then
+// HTTPRoutes, then Services, each by object name and text.
+func sortEntries(entries []Entry) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if entryRank(a) != entryRank(b) {
+			return entryRank(a) < entryRank(b)
+		}
+		return a.Name+" "+a.Text < b.Name+" "+b.Text
+	})
+}
+
+func entryRank(e Entry) int {
+	switch e.Kind {
+	case KindIngress:
+		return 0
+	case KindHTTPRoute:
+		return 1
+	}
+	return 2
 }
 
 // health decides from the tallies: stopped where every Deployment and
@@ -345,22 +459,19 @@ func (s Status) health() Health {
 		return Degraded
 	case len(s.Unread) > 0:
 		return Unknown
+	case s.rolling:
+		return Progressing
 	}
 	return Healthy
 }
 
-// better is the entry an application shows: an Ingress's before a
-// Service's, then the first by object name and text.
+// better is the entry an application shows: an Ingress's before an
+// HTTPRoute's before a Service's, then the first by object name and text.
 func better(have *Entry, e Entry) *Entry {
 	if have == nil {
 		return &e
 	}
-	rank := func(x Entry) int {
-		if x.Kind == KindIngress {
-			return 0
-		}
-		return 1
-	}
+	rank := entryRank
 	if rank(e) != rank(*have) {
 		if rank(e) < rank(*have) {
 			return &e
@@ -435,6 +546,14 @@ func merged(a, b Status) Status {
 	s.stopUnknown = s.stopUnknown || b.stopUnknown
 	s.Pods = append(append([]string(nil), a.Pods...), b.Pods...)
 	sort.Strings(s.Pods)
+	s.Entries = append(append([]Entry(nil), a.Entries...), b.Entries...)
+	sortEntries(s.Entries)
+	s.Rollouts = append(append([]Check(nil), a.Rollouts...), b.Rollouts...)
+	sortChecks(s.Rollouts)
+	s.Certificates = append(append([]Check(nil), a.Certificates...), b.Certificates...)
+	sortChecks(s.Certificates)
+	s.Databases = append(append([]Check(nil), a.Databases...), b.Databases...)
+	sortChecks(s.Databases)
 	s.Unread = withParts(nil, append(append([]Part(nil), a.Unread...), b.Unread...)...)
 	if b.Entry != nil {
 		s.Entry = better(a.Entry, *b.Entry)
@@ -445,4 +564,70 @@ func merged(a, b Status) Status {
 	}
 	s.Health = s.health()
 	return s
+}
+
+// podsState is a counted workload's pods at now, by one rule:
+//
+//   - failing where a live pod crashes, whatever else is under way;
+//   - all ready: progressing while a rollout replaces old pods, else ok;
+//   - short: progressing while the shortfall is on its way, failing once
+//     it is not.
+//
+// On its way, for a Deployment rolling out, is its own word: its Progressing
+// condition, which fails at its own deadline. For a controller that has not
+// yet seen its new spec, it is that: the controller has not acted, so
+// nothing has a date to bound it by. Otherwise it is pods: those not ready
+// yet and those being deleted, every one within startBound (of its creation,
+// or of the time its deletion was due), at least as many as are missing. A
+// StatefulSet or a DaemonSet rolling out deletes a pod before it makes its
+// replacement, so while it rolls out a missing pod with no object yet is on
+// its way too, as long as its controller last moved (a new revision, a pod
+// made or deleted) within startBound.
+func podsState(o *object, now time.Time) CheckState {
+	r := o.run
+	rolling := o.check != nil && o.check.State == CheckProgressing
+	short := r.desired - r.ready
+	switch {
+	case r.crashing:
+		return CheckFailing
+	case short <= 0 && rolling:
+		return CheckProgressing
+	case short <= 0:
+		return CheckOK
+	case o.check != nil && o.check.Text == notObserved:
+		return CheckProgressing
+	case o.kind == KindDeployment && rolling:
+		return CheckProgressing
+	}
+	for _, t := range append(append([]time.Time(nil), r.waiting...), r.leaving...) {
+		if age(now, t) >= startBound {
+			return CheckFailing
+		}
+	}
+	switch {
+	case len(r.waiting)+len(r.leaving) >= short:
+		return CheckProgressing
+	case rolling && age(now, later(r.deployed, r.moved)) < startBound:
+		return CheckProgressing
+	}
+	return CheckFailing
+}
+
+// crashReasons are the reasons a container waits on that it will not get
+// past by itself.
+var crashReasons = map[string]bool{
+	"CrashLoopBackOff": true, "ImagePullBackOff": true, "ErrImagePull": true, "InvalidImageName": true,
+	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
+}
+
+// podCrashing: a live pod one of whose containers waits on a crashReason.
+func podCrashing(p *corev1.Pod) bool {
+	for _, list := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for _, c := range list {
+			if c.State.Waiting != nil && crashReasons[c.State.Waiting.Reason] {
+				return true
+			}
+		}
+	}
+	return false
 }
