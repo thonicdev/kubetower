@@ -49,18 +49,22 @@ dialog draws it first, as a New extra line.
   workload another controller owns and one another application shares are
   left running, each with its reason. Both are refused before anything is
   written on a read-only cluster, where you or the console may not patch an
-  object, where Argo CD's self-heal would undo it, where a Flux Kustomization
-  or HelmRelease is not suspended, or where the delivery tool cannot be read;
-  the disabled button says why. An object Start cannot read a kept value from
-  is refused and named, and the others start. Each object goes through the
+  object, where Argo CD's self-heal would undo it (unless the Application
+  ignores the field through `ignoreDifferences` with
+  `RespectIgnoreDifferences=true`), where a Flux Kustomization or HelmRelease
+  is not suspended, or where the delivery tool cannot be read; the disabled
+  button says why. An object whose kept value does not read is refused and
+  named, at Stop as at Start, and the others go ahead. Each object goes through the
   console's own scale and suspend, with its review and audit record, and
   Settings › Audit ties them to the Stop or Start they belong to. On a card in
   the list the two buttons stay disabled (#503).
 - **The Pods list can show each pod's IP.** An IP column, offered in Columns
-  and hidden by default, drawn before Node: both addresses of a dual-stack
-  pod, a `host` badge on a pod of the node's network, and `—` with the reason
-  on hover for a pod not scheduled, not given an address yet, or finished
-  (#490).
+  and hidden by default, drawn before Node - or last, where the Pods columns
+  were already reordered, until they are reset: both addresses of a
+  dual-stack pod, a `host` badge on a pod of the node's network, and `—` with
+  the reason on hover for a pod not scheduled, not given an address yet, or
+  finished. In `kubetower mcp`, `list_resources` rows carry that badge in a
+  `badges` map beside the cells (#490).
 - **Each list's search box finds an address or an image.** An IPv4 or IPv6
   address finds the rows holding exactly that address - `10.0.1.7` no longer
   finds `10.0.1.70` - and a range such as `10.0.0.0/16` every address inside
@@ -100,7 +104,9 @@ dialog draws it first, as a New extra line.
 - **The Events column counts a recreated pod's own Warnings.** A pod deleted
   and recreated under the same name, a StatefulSet's `db-0`, no longer counts
   the earlier pod's Warnings, on its row as on its Activity tab; the
-  workload's row still counts both. Where a counted Warning first occurred
+  workload's row still counts both. Where the pods could not be read, or were
+  read narrowed away from the namespace, a pod row reads partial (`n+`)
+  rather than an exact count. Where a counted Warning first occurred
   before the window, its hover says since when: `43 Warnings, since first
   seen 2 h ago` (#224).
 - **Event Intelligence tells apart dotted names that share their start.** A
