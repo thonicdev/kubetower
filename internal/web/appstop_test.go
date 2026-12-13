@@ -694,7 +694,8 @@ func TestOneStopOrStartAtATimePerApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lock := "prod\x00part-of\x00" + stopNS + "\x00" + stopName
+	resolved, _ := rig.s.clusters.Resolve("prod")
+	lock := appLock(resolved, stopKey)
 	if !rig.s.appLocks.take(lock) {
 		t.Fatal("the lock was already held")
 	}

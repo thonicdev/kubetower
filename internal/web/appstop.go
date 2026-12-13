@@ -75,6 +75,11 @@ func (l *appLocks) release(key string) {
 	delete(l.held, key)
 }
 
+// appLock is the lock of one application on one resolved cluster.
+func appLock(cluster string, key api.AppKey) string {
+	return cluster + "\x00" + key.Origin + "\x00" + key.Namespace + "\x00" + key.Name
+}
+
 // appAnnotation is the kept value's annotation.
 const appAnnotation = apps.StoppedAnnotation
 
@@ -404,17 +409,18 @@ func (a apiActs) PreviewApp(ctx context.Context, cluster string, req api.AppActR
 // each object in turn; a failure is that object's, and the others go on.
 func (a apiActs) RunApp(ctx context.Context, cluster string, req api.AppActRequest) (api.ActOutcome, error) {
 	s := a.s
-	lock := cluster + "\x00" + req.Key.Origin + "\x00" + req.Key.Namespace + "\x00" + req.Key.Name
+	// Keyed on the resolved context: two names of one cluster are one lock.
+	resolved := cluster
+	if name, ok := s.clusters.Resolve(cluster); ok {
+		resolved = name
+	}
+	lock := appLock(resolved, req.Key)
 	if !s.appLocks.take(lock) {
 		return api.ActOutcome{}, fmt.Errorf("%w: a stop or a start of %s is already running; read the page again once it is done",
 			api.ErrConflict, req.Key.Name)
 	}
 	defer s.appLocks.release(lock)
 
-	resolved := cluster
-	if name, ok := s.clusters.Resolve(cluster); ok {
-		resolved = name
-	}
 	record := s.gate.Record(ctx, audit.App, resolved, access.Attributes{
 		Verb: req.Verb, Group: "kubetower.dev", Resource: "applications", Namespace: req.Key.Namespace, Name: req.Key.Name,
 	}, access.Allowed)
