@@ -294,15 +294,17 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 const pageReadsApart = 3
 
 // pageDiscovery reads the page's namespaces: each apart while they are few,
-// else the whole cluster at once - and apart after all where a kind is too
-// large to read across the cluster.
+// else the whole cluster at once, kept to those namespaces before anything
+// is grouped - and apart after all where a kind is too large to read across
+// the cluster.
 func (r apiReads) pageDiscovery(ctx context.Context, name string, client *cluster.Client, selection []string) (apps.Discovery, error) {
 	if len(selection) > pageReadsApart {
 		var clusterNamespaces []string
 		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
 			clusterNamespaces = held.names
 		}
-		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{ClusterNamespaces: clusterNamespaces, Detail: true})
+		d, err := apps.Discover(ctx, r.s.gate, client,
+			apps.Options{ClusterNamespaces: clusterNamespaces, Detail: true, Only: selection})
 		if err != nil || chooseNamespace(d.Kinds) == "" {
 			return d, err
 		}

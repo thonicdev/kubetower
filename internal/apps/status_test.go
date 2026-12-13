@@ -473,10 +473,12 @@ func TestAWorkloadMidRolloutIsProgressingNotDegraded(t *testing.T) {
 	api := scaled("shop", "api", shop, 2, 0)
 	api.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
 		Status: corev1.ConditionTrue, Reason: "NewReplicaSetCreated"}}
-	// One pod at a time, the second of three.
+	// One pod at a time, the second of three: its new pod is starting.
+	at(t, t0.Add(time.Hour))
 	db := scaledSts("shop", "db", shop, 3, 2)
 	db.Status.UpdatedReplicas = 1
-	got := grouped(t, web, api, db)
+	starting := agedPod(controlled("shop", "db-1", "StatefulSet", "db", nil, corev1.PodSpec{}), 2*time.Minute)
+	got := grouped(t, web, api, db, starting)
 	if s := statusByName(t, got)["shop"]; s.Health != Progressing || s.Ready != 5 || s.Desired != 9 {
 		t.Errorf("status = %+v, want progressing 5/9", s)
 	}
@@ -514,5 +516,125 @@ func TestARealFaultIsDegradedWhateverTheRollout(t *testing.T) {
 	got := grouped(t, crashing, pod)
 	if f := memberOf(t, got, "shop", KindDeployment, "web").Facts; f.Pods != CheckFailing {
 		t.Errorf("crashing web's pods = %q, want failing", f.Pods)
+	}
+}
+
+// at sets the clock pods are aged against, for the test.
+func at(t *testing.T, now time.Time) {
+	t.Helper()
+	was := clock
+	clock = func() time.Time { return now }
+	t.Cleanup(func() { clock = was })
+}
+
+// agedPod is p created age before the clock, running and not ready.
+func agedPod(p *corev1.Pod, age time.Duration) *corev1.Pod {
+	p.CreationTimestamp = metav1.NewTime(clock().Add(-age))
+	p.Status.Phase = corev1.PodRunning
+	return p
+}
+
+// A pod that finished and that a controller owns wants nothing: a
+// Deployment at 3/3 beside one evicted pod is healthy, and so are its pods.
+// A Failed pod no controller owns is still its own workload, failed.
+func TestAFinishedPodOfAControllerCountsForNothing(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	web := scaled("shop", "web", shop, 3, 3)
+	evicted := finished(controlled("shop", "web-5d8b-x", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b", "app=web"),
+		corev1.PodSpec{}), corev1.PodFailed)
+	evicted.Status.Reason = "Evicted"
+	got := grouped(t, web, evicted)
+	if s := statusByName(t, got)["shop"]; s.Health != Healthy || s.Ready != 3 || s.Desired != 3 {
+		t.Errorf("3/3 beside an evicted pod = %+v, want healthy 3/3", s)
+	}
+	if f := memberOf(t, got, "shop", KindDeployment, "web").Facts; f.Pods != CheckOK {
+		t.Errorf("web's pods = %q, want ok", f.Pods)
+	}
+	// An operator's pods stand for it: one evicted beside its ready one is
+	// not one of those it wants.
+	pg := statusByName(t, grouped(t,
+		readyPod(controlled("shop", "pg-1", "Cluster", "pg", shop, corev1.PodSpec{}), true),
+		finished(controlled("shop", "pg-2", "Cluster", "pg", shop, corev1.PodSpec{}), corev1.PodFailed),
+	))["shop"]
+	if pg.Health != Healthy || pg.Ready != 1 || pg.Desired != 1 {
+		t.Errorf("an operator's ready pod beside an evicted one = %+v, want healthy 1/1", pg)
+	}
+	bare := finished(&corev1.Pod{ObjectMeta: om("shop", "once", shop, nil)}, corev1.PodFailed)
+	if s := statusByName(t, grouped(t, bare))["shop"]; s.Health != Degraded {
+		t.Errorf("a bare failed pod = %+v, want degraded", s)
+	}
+}
+
+// Pods short, by one rule bounded by startBound: missing pods on their way -
+// not ready, none crashing, every one younger than the bound - are
+// progressing; older, the shortfall is a fault. A StatefulSet's and a
+// DaemonSet's rollout, a scale-up with no rollout at all, and an operator's
+// pods alike.
+func TestPodsShortAreProgressingUntilTheBound(t *testing.T) {
+	at(t, t0.Add(time.Hour))
+	shop := kv(LabelPartOf + "=shop")
+	young, old := 2*time.Minute, startBound+time.Minute
+	cases := map[string]func(age time.Duration) []runtime.Object{
+		"StatefulSet rolling, its updated pod not ready": func(age time.Duration) []runtime.Object {
+			s := scaledSts("shop", "db", shop, 3, 2)
+			s.Status.UpdatedReplicas = 1
+			return []runtime.Object{s, agedPod(controlled("shop", "db-2", "StatefulSet", "db", nil, corev1.PodSpec{}), age)}
+		},
+		"DaemonSet rolling, an updated pod not ready": func(age time.Duration) []runtime.Object {
+			d := &appsv1.DaemonSet{ObjectMeta: om("shop", "agent", shop, nil),
+				Spec:   appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})},
+				Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 3, NumberReady: 2, UpdatedNumberScheduled: 2}}
+			return []runtime.Object{d, agedPod(controlled("shop", "agent-x", "DaemonSet", "agent", nil, corev1.PodSpec{}), age)}
+		},
+		"a Deployment scaled up 3 to 5, no rollout": func(age time.Duration) []runtime.Object {
+			d := scaled("shop", "web", shop, 5, 3)
+			d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+				Status: corev1.ConditionTrue, Reason: "NewReplicaSetAvailable"}}
+			hash := kv("pod-template-hash=5d8b", "app=web")
+			return []runtime.Object{d,
+				agedPod(controlled("shop", "web-5d8b-d", "ReplicaSet", "web-5d8b", hash, corev1.PodSpec{}), age),
+				agedPod(controlled("shop", "web-5d8b-e", "ReplicaSet", "web-5d8b", hash, corev1.PodSpec{}), age)}
+		},
+		"an operator's pod starting": func(age time.Duration) []runtime.Object {
+			return []runtime.Object{
+				readyPod(controlled("shop", "pg-1", "Cluster", "pg", shop, corev1.PodSpec{}), true),
+				agedPod(controlled("shop", "pg-2", "Cluster", "pg", shop, corev1.PodSpec{}), age)}
+		},
+	}
+	for name, objects := range cases {
+		for age, want := range map[time.Duration]Health{young: Progressing, old: Degraded} {
+			if s := statusByName(t, grouped(t, objects(age)...))["shop"]; s.Health != want {
+				t.Errorf("%s, pods %s old: %+v, want %s", name, age, s, want)
+			}
+		}
+	}
+	// Fewer pods on their way than are missing: the rest is a fault now.
+	d := scaled("shop", "web", shop, 5, 3)
+	one := agedPod(controlled("shop", "web-5d8b-d", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b", "app=web"),
+		corev1.PodSpec{}), young)
+	if s := statusByName(t, grouped(t, d, one))["shop"]; s.Health != Degraded {
+		t.Errorf("2 missing, 1 starting: %+v, want degraded", s)
+	}
+	// One missing and one starting, but beside it a pod not ready for longer
+	// than the bound: that one is no start.
+	d = scaled("shop", "web", shop, 4, 3)
+	stuck := agedPod(controlled("shop", "web-5d8b-s", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b", "app=web"),
+		corev1.PodSpec{}), old)
+	if s := statusByName(t, grouped(t, d, one, stuck))["shop"]; s.Health != Degraded {
+		t.Errorf("1 missing, 1 starting beside one stuck: %+v, want degraded", s)
+	}
+}
+
+// A controller that has not yet seen its new spec has not acted: there is
+// no time to bound it by, and it reads progressing.
+func TestASpecNotYetObservedIsProgressing(t *testing.T) {
+	set := scaledSts("shop", "db", kv(LabelPartOf+"=shop"), 3, 0)
+	set.Generation, set.Status.ObservedGeneration = 2, 1
+	if s := statusByName(t, grouped(t, set))["shop"]; s.Health != Progressing {
+		t.Errorf("not yet observed: %+v, want progressing", s)
+	}
+	set.Status.ObservedGeneration = 2
+	if s := statusByName(t, grouped(t, set))["shop"]; s.Health != Degraded {
+		t.Errorf("observed, 0/3 with no pod on its way: %+v, want degraded", s)
 	}
 }

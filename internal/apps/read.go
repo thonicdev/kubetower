@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,6 +45,10 @@ type Options struct {
 	// list does not (DetailKinds): NetworkPolicies, HTTPRoutes, Certificates
 	// and database clusters.
 	Detail bool
+	// Only, read across every namespace (Namespace empty), keeps the objects
+	// of these namespaces alone before anything is grouped: one read for
+	// several namespaces, grouped as if each had been read on its own.
+	Only []string
 }
 
 // Discover reads a cluster's applications as the person behind ctx may see
@@ -170,6 +175,9 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 		if k.State != Read {
 			unread[k.Kind] = true
 		}
+	}
+	if len(o.Only) > 0 {
+		objects = slices.DeleteFunc(objects, func(obj *object) bool { return !slices.Contains(o.Only, obj.namespace) })
 	}
 	d.Apps = group(objects, unread)
 	withKindStates(d.Apps, d.Kinds)

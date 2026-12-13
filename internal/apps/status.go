@@ -9,6 +9,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // This file reads what an application's card shows beside its members: how
@@ -139,11 +140,22 @@ type run struct {
 	entries         []Entry
 	pods            []string
 	podsReadyNeeded bool // counted off pods: a pod not ready is degraded
-	// crashing: a pod of it cannot run - its container waits on a crash
-	// loop, an image it cannot pull, a configuration it cannot make - or
-	// failed. A rollout under way never excuses it.
+	// crashing: a live pod of it cannot run - its container waits on a
+	// crash loop, an image it cannot pull, a configuration it cannot make. A
+	// rollout under way never excuses it.
 	crashing bool
+	// starting is its live pods not ready yet and younger than startBound,
+	// none of them crashing: pods on their way. stale is those older.
+	starting, stale int
 }
+
+// startBound is how long a pod may take to become ready before its being
+// short is a fault rather than a start: a Deployment's own default
+// progressDeadlineSeconds.
+const startBound = 10 * time.Minute
+
+// clock is the time pods are aged against; a test sets it.
+var clock = time.Now
 
 func replicas(n *int32) int {
 	if n == nil {
@@ -166,17 +178,37 @@ func daemonSetRun(d *appsv1.DaemonSet) run {
 
 // podRun is one pod as its own workload: it wants itself running and ready
 // until it has finished.
+//
+// A pod that has finished - Succeeded, or Failed (evicted, say) - and that a
+// controller owns wants nothing: the controller has replaced it, and it
+// stays only until it is collected. A Failed pod no controller owns is its
+// own workload, failed, and is wanted still; so is a Job's, which a Job
+// does not replace once it gives up, and which is its only word where the
+// Job itself was not read.
 func podRun(p *corev1.Pod) run {
 	r := run{counted: true, podsReadyNeeded: true, deployed: p.CreationTimestamp.Time,
 		pods: []string{p.Namespace + "/" + p.Name}}
-	if p.Status.Phase == corev1.PodSucceeded {
+	switch p.Status.Phase {
+	case corev1.PodSucceeded:
+		return r
+	case corev1.PodFailed:
+		if c := metav1.GetControllerOf(p); c == nil || c.Kind == "Job" {
+			r.desired = 1
+		}
 		return r
 	}
-	r.crashing = podCrashing(p)
 	r.desired = 1
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
 			r.ready = 1
+		}
+	}
+	r.crashing = podCrashing(p)
+	if r.ready == 0 && !r.crashing {
+		if clock().Sub(p.CreationTimestamp.Time) < startBound {
+			r.starting = 1
+		} else {
+			r.stale = 1
 		}
 	}
 	return r
@@ -270,6 +302,8 @@ func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
 func (o *object) absorb(p *object) {
 	o.run.pods = append(o.run.pods, p.run.pods...)
 	o.run.crashing = o.run.crashing || p.run.crashing
+	o.run.starting += p.run.starting
+	o.run.stale += p.run.stale
 }
 
 // stand makes a standing controller of its first pod's reading, or adds a
@@ -286,6 +320,8 @@ func (o *object) stand(p *object, first bool) {
 		o.run.desired += p.run.desired
 		o.run.ready += p.run.ready
 		o.run.crashing = o.run.crashing || p.run.crashing
+		o.run.starting += p.run.starting
+		o.run.stale += p.run.stale
 	}
 	if o.kind == KindDeployment {
 		// A Deployment that was not read: its pods are seen, how many it wants
@@ -504,22 +540,37 @@ func merged(a, b Status) Status {
 	return s
 }
 
-// podsState is a counted workload's pods: failing where one crashes, or
-// where fewer are ready than it wants and no rollout is under way to
-// explain it; progressing where a rollout is (or, all ready, still
-// replacing old pods); ok otherwise.
+// podsState is a counted workload's pods, by one rule:
+//
+//   - failing where a live pod crashes, whatever else is under way;
+//   - all ready: progressing while a rollout replaces old pods, else ok;
+//   - short: progressing while the shortfall is on its way, failing once
+//     it is not. On its way is a Deployment rolling out by its own word
+//     (its Progressing condition, which fails at its own deadline); a
+//     controller that has not yet seen its new spec (no time to bound it
+//     by: the controller has not acted, so its pods tell nothing yet); or,
+//     for any workload - a StatefulSet's or a DaemonSet's rollout, a
+//     scale-up, an operator's pods - pods not ready yet, none crashing, at
+//     least as many as are missing, and every one younger than startBound.
 func podsState(o *object) CheckState {
 	r := o.run
 	rolling := o.check != nil && o.check.State == CheckProgressing
+	short := r.desired - r.ready
 	switch {
 	case r.crashing:
 		return CheckFailing
-	case r.ready < r.desired && !rolling:
-		return CheckFailing
-	case rolling:
+	case short <= 0 && rolling:
+		return CheckProgressing
+	case short <= 0:
+		return CheckOK
+	case o.check != nil && o.check.Text == notObserved:
+		return CheckProgressing
+	case o.kind == KindDeployment && rolling:
+		return CheckProgressing
+	case r.stale == 0 && r.starting >= short:
 		return CheckProgressing
 	}
-	return CheckOK
+	return CheckFailing
 }
 
 // crashReasons are the reasons a container waits on that it will not get
@@ -529,10 +580,8 @@ var crashReasons = map[string]bool{
 	"CreateContainerConfigError": true, "CreateContainerError": true, "RunContainerError": true,
 }
 
+// podCrashing: a live pod one of whose containers waits on a crashReason.
 func podCrashing(p *corev1.Pod) bool {
-	if p.Status.Phase == corev1.PodFailed {
-		return true
-	}
 	for _, list := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
 		for _, c := range list {
 			if c.State.Waiting != nil && crashReasons[c.State.Waiting.Reason] {

@@ -170,7 +170,7 @@ func deploymentRollout(d *appsv1.Deployment) *Check {
 		// its way anywhere.
 		c.Text = "paused"
 	case d.Generation > d.Status.ObservedGeneration:
-		c.State, c.Text = CheckProgressing, "not yet observed"
+		c.State, c.Text = CheckProgressing, notObserved
 	case d.Status.UpdatedReplicas < want:
 		c.State, c.Text = CheckProgressing, updated(d.Status.UpdatedReplicas, want)
 	case d.Status.Replicas > d.Status.UpdatedReplicas:
@@ -181,6 +181,10 @@ func deploymentRollout(d *appsv1.Deployment) *Check {
 	return c
 }
 
+// notObserved is a rollout's text while its controller has not yet read
+// the spec it was given (generation ahead of observedGeneration).
+const notObserved = "not yet observed"
+
 // rolloutReasons are the Progressing condition's reasons while a Deployment
 // brings a ReplicaSet up; NewReplicaSetAvailable is the one at rest.
 var rolloutReasons = map[string]bool{"NewReplicaSetCreated": true, "FoundNewReplicaSet": true, "ReplicaSetUpdated": true}
@@ -190,7 +194,7 @@ func statefulSetRollout(s *appsv1.StatefulSet) *Check {
 	want := int32(replicas(s.Spec.Replicas))
 	switch {
 	case s.Generation > s.Status.ObservedGeneration:
-		c.State, c.Text = CheckProgressing, "not yet observed"
+		c.State, c.Text = CheckProgressing, notObserved
 	case s.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType:
 		// Pods are replaced by hand: an old revision is not a rollout under way.
 	case s.Status.UpdatedReplicas < want-partition(s):
@@ -217,7 +221,7 @@ func daemonSetRollout(d *appsv1.DaemonSet) *Check {
 	c := &Check{Kind: KindDaemonSet, Namespace: d.Namespace, Name: d.Name, State: CheckOK}
 	switch {
 	case d.Generation > d.Status.ObservedGeneration:
-		c.State, c.Text = CheckProgressing, "not yet observed"
+		c.State, c.Text = CheckProgressing, notObserved
 	case d.Status.UpdatedNumberScheduled < d.Status.DesiredNumberScheduled:
 		c.State, c.Text = CheckProgressing, updated(d.Status.UpdatedNumberScheduled, d.Status.DesiredNumberScheduled)
 	}

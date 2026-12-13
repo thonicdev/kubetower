@@ -38,7 +38,11 @@ import (
 // path asked.
 type pageCluster struct {
 	failing, rolling, unmeasured, instance bool
-	paths                                  *pathLog
+	// evicted leaves one evicted pod of web's beside its two ready ones;
+	// elsewhere adds a Helm release rel's Deployment api in shop and in
+	// zone-z, served on every list.
+	evicted, elsewhere bool
+	paths              *pathLog
 }
 
 // pathLog is every path a cluster was asked, in order.
@@ -95,7 +99,17 @@ func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet:
 		http.Error(w, "read only", http.StatusMethodNotAllowed)
 	case strings.HasSuffix(path, "/deployments"):
-		list("DeploymentList", "apps/v1", []appsv1.Deployment{{
+		release := func(ns string) appsv1.Deployment {
+			return appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "api", Namespace: ns,
+				Annotations: map[string]string{apps.AnnotationRelease: "rel", apps.AnnotationReleaseNS: "shop"}},
+				Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(0)), Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "api"}}}}}
+		}
+		var more []appsv1.Deployment
+		if c.elsewhere {
+			more = []appsv1.Deployment{release("shop"), release("zone-z")}
+		}
+		list("DeploymentList", "apps/v1", append([]appsv1.Deployment{{
 			ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop", Labels: claim},
 			Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(2)), Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web"}},
@@ -103,7 +117,7 @@ func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					Volumes: []corev1.Volume{{Name: "creds", VolumeSource: corev1.VolumeSource{
 						Secret: &corev1.SecretVolumeSource{SecretName: "web-creds"}}}}}}},
 			Status: status,
-		}})
+		}}, more...))
 	case strings.HasSuffix(path, "/pods"):
 		var pods []corev1.Pod
 		names := []string{"web-5d8b-a", "web-5d8b-b"}
@@ -115,6 +129,13 @@ func (c pageCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Labels: map[string]string{"app": "web", "pod-template-hash": "5d8b"},
 				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet",
 					Name: "web-5d8b", UID: "u", Controller: ptr.To(true)}}}})
+		}
+		if c.evicted {
+			pods = append(pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "web-5d8b-x", Namespace: "shop",
+				Labels: map[string]string{"app": "web", "pod-template-hash": "5d8b"},
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet",
+					Name: "web-5d8b", UID: "u", Controller: ptr.To(true)}}},
+				Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted"}})
 		}
 		list("PodList", "v1", pods)
 	case strings.HasSuffix(path, "/services"):
@@ -542,5 +563,53 @@ func TestManyNamespacesAreReadOnce(t *testing.T) {
 	}
 	if got.App.Name != pageApp || len(got.Components) == 0 {
 		t.Errorf("read across the cluster: %+v", got.App)
+	}
+}
+
+// A pod left behind by an eviction is no fault: web at 2/2 beside it is
+// healthy on the list's card and on the page, its pods too.
+func TestAnEvictedPodLeavesItsWorkloadHealthy(t *testing.T) {
+	s, _ := pageServer(t, pageCluster{evicted: true})
+	listed, fail := apiReads{s}.Applications(context.Background(), "prod", []string{"shop"})
+	if fail != nil || len(listed.Apps) != 1 || listed.Apps[0].Health != "healthy" {
+		t.Errorf("the card = %+v (%v), want healthy", listed.Apps, fail)
+	}
+	got, fail := apiReads{s}.Application(context.Background(), pageQuery)
+	if fail != nil {
+		t.Fatalf("the page failed: %+v", fail.Reason)
+	}
+	if got.App.Health != "healthy" || healthPart(t, got, "pods").Health != "healthy" {
+		t.Errorf("the page = %+v, pods %+v, want healthy", got.App, healthPart(t, got, "pods"))
+	}
+	if web := componentNamed(t, got, "Deployment", "web"); web.Pods != "ok" || *web.Ready != 2 || *web.Desired != 2 {
+		t.Errorf("web = %+v, want 2/2, its pods ok", web)
+	}
+}
+
+// Read across the cluster for many namespaces, the page holds the requested
+// namespaces alone: a release's Deployment in a namespace not asked for is
+// not on it - and is, once that namespace is asked for.
+func TestManyNamespacesHoldOnlyThoseAsked(t *testing.T) {
+	s, _ := pageServer(t, pageCluster{elsewhere: true})
+	q := api.AppQuery{Cluster: "prod", Key: api.AppKey{Origin: "helm", Namespace: "shop", Name: "rel"},
+		Namespaces: []string{"a", "b", "c", "d"}}
+	where := func(q api.AppQuery) []string {
+		t.Helper()
+		got, fail := apiReads{s}.Application(context.Background(), q)
+		if fail != nil {
+			t.Fatalf("the page failed: %+v", fail.Reason)
+		}
+		var out []string
+		for _, c := range got.Components {
+			out = append(out, c.Namespace+"/"+c.Name)
+		}
+		return out
+	}
+	if got := where(q); strings.Join(got, ",") != "shop/api" {
+		t.Errorf("asked shop and a to d: %v, want shop/api alone", got)
+	}
+	q.Namespaces = append(q.Namespaces, "zone-z")
+	if got := where(q); strings.Join(got, ",") != "shop/api,zone-z/api" {
+		t.Errorf("asked zone-z too: %v, want both", got)
 	}
 }
