@@ -807,7 +807,8 @@ func TestADeliveryToolThatLeavesTheFieldAloneDoesNotRefuse(t *testing.T) {
 				"argocd.argoproj.io/tracking-id": "minecraft:apps/Deployment:games/mc-server"}))
 			a.put(map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 				"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
-				"spec": map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true}},
+				"spec": map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true},
+					"syncOptions": []any{"RespectIgnoreDifferences=true"}},
 					"ignoreDifferences": []any{map[string]any{"group": "apps", "kind": "Deployment",
 						"jsonPointers": []any{"/spec/replicas"}}}}})
 		},

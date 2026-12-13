@@ -227,7 +227,13 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 	if heal, _ := automated["selfHeal"].(bool); !heal {
 		return ""
 	}
-	ignored, _, _ := unstructured.NestedSlice(obj.Object, "spec", "ignoreDifferences")
+	// ignoreDifferences keeps a field from making the Application out of
+	// sync, yet any sync - the next commit's - still writes the whole
+	// manifest back unless RespectIgnoreDifferences=true says otherwise.
+	var ignored []any
+	if respectsIgnored(obj) {
+		ignored, _, _ = unstructured.NestedSlice(obj.Object, "spec", "ignoreDifferences")
+	}
 	var healed []Step
 	for _, step := range m.Objects {
 		if !ignores(ignored, step) {
@@ -238,6 +244,18 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 		return ""
 	}
 	return named.Word() + " has selfHeal: it would put " + objectsWord(healed) + " back"
+}
+
+// respectsIgnored says whether an Application's syncs leave the fields its
+// ignoreDifferences names as they are.
+func respectsIgnored(obj *unstructured.Unstructured) bool {
+	options, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "syncPolicy", "syncOptions")
+	for _, o := range options {
+		if strings.EqualFold(strings.ReplaceAll(o, " ", ""), "RespectIgnoreDifferences=true") {
+			return true
+		}
+	}
+	return false
 }
 
 // ignores says whether one of an Application's ignoreDifferences covers the

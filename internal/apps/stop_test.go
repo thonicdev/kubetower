@@ -143,7 +143,8 @@ func TestStopLeavesRunningWhatItMustNotScale(t *testing.T) {
 func argoApp(automated map[string]any, ignore ...map[string]any) unstructured.Unstructured {
 	spec := map[string]any{}
 	if automated != nil {
-		spec["syncPolicy"] = map[string]any{"automated": automated}
+		spec["syncPolicy"] = map[string]any{"automated": automated,
+			"syncOptions": []any{"CreateNamespace=true", "RespectIgnoreDifferences=true"}}
 	}
 	if len(ignore) > 0 {
 		list := []any{}
@@ -176,6 +177,14 @@ func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 		{"both fields ignored", argoApp(map[string]any{"selfHeal": true}, replicas, suspend), ""},
 		{"one field ignored", argoApp(map[string]any{"selfHeal": true}, replicas), "CronJob backup back"},
 		{"another object ignored", argoApp(map[string]any{"selfHeal": true}, other, suspend), "Deployment web back"},
+		{"ignored but written back by the next sync", func() unstructured.Unstructured {
+			app := argoApp(map[string]any{"selfHeal": true}, replicas, suspend)
+			_ = unstructured.SetNestedStringSlice(app.Object, []string{"CreateNamespace=true"}, "spec", "syncPolicy", "syncOptions")
+			return app
+		}(), "Deployment web, CronJob backup back"},
+		{"another group ignored", argoApp(map[string]any{"selfHeal": true},
+			map[string]any{"group": "batch", "kind": "Deployment", "jsonPointers": []any{"/spec/replicas"}}, suspend),
+			"Deployment web back"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
