@@ -51,10 +51,8 @@ for (const width of [1280, 390]) {
       await expect(page.locator(`[data-app][data-health="${health}"]`).first()).toBeVisible();
     }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    // A disabled Start is drawn dimmed, as Stop is.
-    const start = page.locator('[data-app-action="start"]').first();
-    await expect(start).toBeDisabled();
-    expect(await start.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(1);
+    // Stop and Start are on an application's page, never on the cards.
+    await expect(page.locator('[data-app] button')).toHaveCount(0);
     // Every card inside the viewport's width.
     for (const box of await page.locator('[data-app]').evaluateAll((els) =>
       els.map((el) => el.getBoundingClientRect().right),

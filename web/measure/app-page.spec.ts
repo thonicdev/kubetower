@@ -49,7 +49,6 @@ for (const width of [1280, 390]) {
     await expect(page.locator('[data-part="databases"]')).toHaveAttribute('data-part-state', 'none');
     await expect(page.locator('[data-entry="Ingress"] a')).toHaveAttribute('href', 'https://map.home.lan');
     await expect(page.locator('[data-chart="minecraft-4.26.1"]')).toBeVisible();
-    await expect(page.locator('[data-app-action]')).toHaveCount(0);
     // No sentence in the page's body: labels, values and badges.
     await expect(page.locator('#panel p')).toHaveCount(0);
     expect(await sideways(page)).toBeLessThanOrEqual(0);

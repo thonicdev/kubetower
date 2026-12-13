@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { btnDanger, btnSecondary } from '../../components/buttons';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
 import { focusRing } from '../../focus';
@@ -10,14 +9,12 @@ import { appPath, usageTitle, type AppPart, type AppSummary } from './data';
 /**
  * One application, as a card: its health, name and origin, its workloads with
  * the pods ready of those wanted, its namespaces, its first entry point, what
- * it uses and its last rollout, and Stop or Start.
+ * it uses and its last rollout. Stop and Start are on the application's page.
  *
  * **A health that could not be read is drawn apart from a healthy one**: a
  * dashed dot and a dashed card, the parts not read on the dot's hover. An
  * unread part beside a degraded one keeps the degraded dot and adds the
  * dashed `partial` mark, so a known fault is never hidden behind an unknown.
- *
- * Stop and Start are placed and inert until they are wired.
  */
 export function AppCard({ app, cluster }: { app: AppSummary; cluster: string }): ReactNode {
   const unread = app.unread ?? [];
@@ -55,16 +52,6 @@ export function AppCard({ app, cluster }: { app: AppSummary; cluster: string }):
             partial
           </span>
         ) : null}
-        <span className="flex-1" />
-        {app.health === 'stopped' ? (
-          <button type="button" disabled className={btnSecondary} title="Not wired yet" data-app-action="start">
-            Start
-          </button>
-        ) : (
-          <button type="button" disabled className={btnDanger} title="Not wired yet" data-app-action="stop">
-            Stop
-          </button>
-        )}
       </div>
       <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
         <Fact label="Workloads" name="workloads">
