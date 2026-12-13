@@ -122,7 +122,7 @@ func factsOf(o *object) Facts {
 	f := Facts{Images: o.images, Chart: strings.TrimSpace(o.labels[LabelChart]), State: o.state, Hosts: o.hosts}
 	if o.workload && o.run.counted && !o.run.unknownDesired {
 		f.Counted, f.Ready, f.Desired = true, o.run.ready, o.run.desired
-		f.Pods = podsState(o)
+		f.Pods = o.pods
 	}
 	switch {
 	case o.database != nil:

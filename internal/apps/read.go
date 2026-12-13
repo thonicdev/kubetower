@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -179,7 +180,7 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 	if len(o.Only) > 0 {
 		objects = slices.DeleteFunc(objects, func(obj *object) bool { return !slices.Contains(o.Only, obj.namespace) })
 	}
-	d.Apps = group(objects, unread)
+	d.Apps = group(objects, unread, time.Now())
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
 }

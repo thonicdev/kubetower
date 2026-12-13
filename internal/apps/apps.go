@@ -53,6 +53,7 @@ package apps
 import (
 	"sort"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -260,8 +261,10 @@ type object struct {
 	// ctrlKind and ctrlName are a pod's controller, empty for a bare pod;
 	// podHash its pod-template-hash label (a Deployment's ReplicaSet).
 	ctrlKind, ctrlName, podHash string
-	// run is what a workload's own status says of it (status.go).
-	run run
+	// run is what a workload's own status says of it (status.go); pods its
+	// pods' state, judged once at the time of the read (podsState).
+	run  run
+	pods CheckState
 	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
 	// card only and never grouped (signals.go).
 	signal *signal
@@ -363,12 +366,18 @@ func fromTemplate(pvc string, sts *object) bool {
 // group places every object and answers the applications, sorted. unread is
 // the kinds whose read did not happen: a pod whose controller would be one of
 // them is left out rather than grouped apart from a workload nobody saw.
-func group(objects []*object, unread map[string]bool) []App {
+// now is the time pods are aged against.
+func group(objects []*object, unread map[string]bool, now time.Time) []App {
 	objects, signals := signalsOf(objects)
 	objects, databases := databasesOf(objects)
 	objects = owners(objects, unread)
 	objects = withDatabases(objects, databases)
 	signals.apply(objects)
+	for _, o := range objects {
+		if o.workload && o.run.counted && !o.run.unknownDesired {
+			o.pods = podsState(o, now)
+		}
+	}
 	// The Helm releases on the cluster, read off every object that names one,
 	// whatever places it: an instance of the same name and namespace is the
 	// release.

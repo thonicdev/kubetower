@@ -53,8 +53,10 @@ func (c appsCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/pods"):
 		var pods []corev1.Pod
 		for _, name := range []string{"web-5d8b-a", "web-5d8b-b"} {
+			// Made by that rollout: the one not ready has been so for days.
 			pods = append(pods, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop",
-				Labels: map[string]string{"app": "web", "pod-template-hash": "5d8b"},
+				CreationTimestamp: metav1.NewTime(time.Now().Add(-72 * time.Hour)),
+				Labels:            map[string]string{"app": "web", "pod-template-hash": "5d8b"},
 				OwnerReferences: []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet",
 					Name: "web-5d8b", UID: "u", Controller: ptr.To(true)}}}})
 		}

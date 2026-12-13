@@ -255,7 +255,7 @@ func TestAPodWhoseWorkloadKindWasNotReadIsLeftOut(t *testing.T) {
 		controlled("shop", "cache-0", "StatefulSet", "cache", nil, corev1.PodSpec{}),
 		controlled("shop", "nightly-29000000-a", "Job", "nightly-29000000", nil, corev1.PodSpec{}),
 		controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{}),
-	), map[string]bool{KindStatefulSet: true, KindCronJob: true, KindDeployment: true})
+	), map[string]bool{KindStatefulSet: true, KindCronJob: true, KindDeployment: true}, now)
 	sameLines(t, "unread kinds", layout(got), []string{"namespace:shop@shop Deployment shop/web namespace"})
 }
 

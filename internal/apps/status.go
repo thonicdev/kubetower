@@ -144,9 +144,12 @@ type run struct {
 	// crash loop, an image it cannot pull, a configuration it cannot make. A
 	// rollout under way never excuses it.
 	crashing bool
-	// starting is its live pods not ready yet and younger than startBound,
-	// none of them crashing: pods on their way. stale is those older.
-	starting, stale int
+	// waiting is when each of its live pods not ready yet, none crashing,
+	// was created; leaving is when each of its pods being deleted is due to
+	// go. moved is its newest pod's creation or deletion: the last thing its
+	// controller did to its pods. A zero time is one not known.
+	waiting, leaving []time.Time
+	moved            time.Time
 }
 
 // startBound is how long a pod may take to become ready before its being
@@ -154,8 +157,23 @@ type run struct {
 // progressDeadlineSeconds.
 const startBound = 10 * time.Minute
 
-// clock is the time pods are aged against; a test sets it.
-var clock = time.Now
+// age is how long ago t was, at now: an unknown t (zero) is no age at all.
+// A t ahead of now (a clock skewed against the cluster's) is a negative age,
+// young until the skew and startBound have passed.
+func age(now, t time.Time) time.Duration {
+	if t.IsZero() {
+		return 0
+	}
+	return now.Sub(t)
+}
+
+// later is the later of two times.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
 
 func replicas(n *int32) int {
 	if n == nil {
@@ -203,13 +221,17 @@ func podRun(p *corev1.Pod) run {
 			r.ready = 1
 		}
 	}
+	r.moved = p.CreationTimestamp.Time
+	if p.DeletionTimestamp != nil {
+		// On its way out, replaced by its controller once gone: whatever
+		// it does meanwhile is not its workload's fault.
+		r.leaving = []time.Time{p.DeletionTimestamp.Time}
+		r.moved = later(r.moved, p.DeletionTimestamp.Time)
+		return r
+	}
 	r.crashing = podCrashing(p)
 	if r.ready == 0 && !r.crashing {
-		if clock().Sub(p.CreationTimestamp.Time) < startBound {
-			r.starting = 1
-		} else {
-			r.stale = 1
-		}
+		r.waiting = []time.Time{p.CreationTimestamp.Time}
 	}
 	return r
 }
@@ -301,9 +323,15 @@ func tlsCovers(tls []networkingv1.IngressTLS, host string) bool {
 // absorb takes a pod into the workload that runs it.
 func (o *object) absorb(p *object) {
 	o.run.pods = append(o.run.pods, p.run.pods...)
-	o.run.crashing = o.run.crashing || p.run.crashing
-	o.run.starting += p.run.starting
-	o.run.stale += p.run.stale
+	o.run.carry(p.run)
+}
+
+// carry takes a further pod's signals into the reading of its workload.
+func (r *run) carry(p run) {
+	r.crashing = r.crashing || p.crashing
+	r.waiting = append(r.waiting, p.waiting...)
+	r.leaving = append(r.leaving, p.leaving...)
+	r.moved = later(r.moved, p.moved)
 }
 
 // stand makes a standing controller of its first pod's reading, or adds a
@@ -319,9 +347,7 @@ func (o *object) stand(p *object, first bool) {
 		o.run.pods = append(o.run.pods, p.run.pods...)
 		o.run.desired += p.run.desired
 		o.run.ready += p.run.ready
-		o.run.crashing = o.run.crashing || p.run.crashing
-		o.run.starting += p.run.starting
-		o.run.stale += p.run.stale
+		o.run.carry(p.run)
 	}
 	if o.kind == KindDeployment {
 		// A Deployment that was not read: its pods are seen, how many it wants
@@ -361,7 +387,7 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 		}
 		s.Desired += r.desired
 		s.Ready += r.ready
-		switch podsState(o) {
+		switch o.pods {
 		case CheckFailing:
 			s.degraded = true
 		case CheckProgressing:
@@ -540,19 +566,24 @@ func merged(a, b Status) Status {
 	return s
 }
 
-// podsState is a counted workload's pods, by one rule:
+// podsState is a counted workload's pods at now, by one rule:
 //
 //   - failing where a live pod crashes, whatever else is under way;
 //   - all ready: progressing while a rollout replaces old pods, else ok;
 //   - short: progressing while the shortfall is on its way, failing once
-//     it is not. On its way is a Deployment rolling out by its own word
-//     (its Progressing condition, which fails at its own deadline); a
-//     controller that has not yet seen its new spec (no time to bound it
-//     by: the controller has not acted, so its pods tell nothing yet); or,
-//     for any workload - a StatefulSet's or a DaemonSet's rollout, a
-//     scale-up, an operator's pods - pods not ready yet, none crashing, at
-//     least as many as are missing, and every one younger than startBound.
-func podsState(o *object) CheckState {
+//     it is not.
+//
+// On its way, for a Deployment rolling out, is its own word: its Progressing
+// condition, which fails at its own deadline. For a controller that has not
+// yet seen its new spec, it is that: the controller has not acted, so
+// nothing has a date to bound it by. Otherwise it is pods: those not ready
+// yet and those being deleted, every one within startBound (of its creation,
+// or of the time its deletion was due), at least as many as are missing. A
+// StatefulSet or a DaemonSet rolling out deletes a pod before it makes its
+// replacement, so while it rolls out a missing pod with no object yet is on
+// its way too, as long as its controller last moved (a new revision, a pod
+// made or deleted) within startBound.
+func podsState(o *object, now time.Time) CheckState {
 	r := o.run
 	rolling := o.check != nil && o.check.State == CheckProgressing
 	short := r.desired - r.ready
@@ -567,7 +598,16 @@ func podsState(o *object) CheckState {
 		return CheckProgressing
 	case o.kind == KindDeployment && rolling:
 		return CheckProgressing
-	case r.stale == 0 && r.starting >= short:
+	}
+	for _, t := range append(append([]time.Time(nil), r.waiting...), r.leaving...) {
+		if age(now, t) >= startBound {
+			return CheckFailing
+		}
+	}
+	switch {
+	case len(r.waiting)+len(r.leaving) >= short:
+		return CheckProgressing
+	case rolling && age(now, later(r.deployed, r.moved)) < startBound:
 		return CheckProgressing
 	}
 	return CheckFailing
