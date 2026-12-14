@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, waitFor } from '@testing-library/react';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,7 +41,7 @@ function view(widget: CustomView['widget'], more: Partial<CustomView> = {}): Cus
 
 describe('a custom view', () => {
   it('draws a time series as the server placed it, y flipped for the screen', () => {
-    renderWithClient(<Widget view={view('timeseries')} />);
+    renderWithClient(<Widget view={view('timeseries')} source="up" />);
     const line = document.querySelector('[data-custom-line="job=api"]');
     expect(line?.getAttribute('points')).toBe('0,1 1,0');
     expect(document.querySelector('[data-custom-max]')?.textContent).toBe('3');
@@ -49,18 +49,18 @@ describe('a custom view', () => {
   });
 
   it('draws a value as its last point', () => {
-    renderWithClient(<Widget view={view('value')} />);
+    renderWithClient(<Widget view={view('value')} source="up" />);
     expect(document.querySelector('[data-custom-value]')?.getAttribute('data-custom-value')).toBe('3');
   });
 
   it('draws a table one row per series', () => {
-    renderWithClient(<Widget view={view('table')} />);
+    renderWithClient(<Widget view={view('table')} source="up" />);
     expect(document.querySelector('[data-custom-table]')?.textContent).toBe('job=api3');
   });
 
   it('draws objects with their columns, and marks a cut list', () => {
     renderWithClient(
-      <Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [['web', 'shop']], cut: true })} />,
+      <Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [['web', 'shop']], cut: true })} source="up" />,
     );
     expect(document.querySelector('[data-custom-objects] thead')?.textContent).toBe('NameNamespace');
     expect(document.querySelector('[data-custom-objects] tbody')?.textContent).toBe('webshop');
@@ -68,19 +68,33 @@ describe('a custom view', () => {
   });
 
   it('marks an objects list narrowed to nothing as cut, never as No data', () => {
-    renderWithClient(<Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [], cut: true })} />);
+    renderWithClient(<Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [], cut: true })} source="up" />);
     expect(document.querySelector('[data-custom-cut]')).not.toBeNull();
     expect(document.querySelector('[data-custom-empty]')).toBeNull();
   });
 
   it('says No data when nothing came back', () => {
-    renderWithClient(<Widget view={view('timeseries', { series: [] })} />);
+    renderWithClient(<Widget view={view('timeseries', { series: [] })} source="up" />);
     expect(document.querySelector('[data-custom-empty]')?.textContent).toBe('No data');
   });
 
-  it('labels and numbers as a reader expects', () => {
-    expect(seriesLabel({ labels: { __name__: 'up', job: 'api', instance: 'a' }, points: [] })).toBe('job=api, instance=a');
-    expect(seriesLabel({ labels: {}, points: [] })).toBe('{}');
+  it('names a series with labels key=value, and one without after its source', () => {
+    expect(seriesLabel({ labels: { __name__: 'up', job: 'api', instance: 'a' }, points: [] }, 'up')).toBe('job=api, instance=a');
+    expect(seriesLabel({ labels: {}, points: [] }, 'cpu')).toBe('cpu');
+    expect(seriesLabel({ labels: { __name__: 'up' }, points: [] }, 'cpu')).toBe('cpu');
+  });
+
+  it('draws a label-less row and line under the name of their source', () => {
+    const bare = { series: [{ labels: {}, points: [{ t: 0, v: 7, x: 1, y: 1 }] }] };
+    renderWithClient(<Widget view={view('table', bare)} source="cpu" />);
+    expect(document.querySelector('[data-custom-table]')?.textContent).toBe('cpu7');
+    cleanup();
+    renderWithClient(<Widget view={view('timeseries', bare)} source="cpu" />);
+    expect(document.querySelector('[data-custom-line="cpu"]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-chart] ul')?.textContent).toBe('cpu');
+  });
+
+  it('numbers as a reader expects', () => {
     expect(formatValue(0.123456)).toBe('0.123');
     expect(formatValue(1234.56)).toBe('1234.6');
     expect(formatValue(0)).toBe('0');
@@ -133,6 +147,12 @@ describe('a custom extra page', () => {
     page();
     await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull());
     expect(document.querySelector('[data-custom-page]')?.textContent).toContain('Up board');
+  });
+
+  it('names a label-less series after the source its manifest declares', async () => {
+    serve('active', { state: 'ok', data: view('table', { series: [{ labels: {}, points: [{ t: 0, v: 2, x: 1, y: 1 }] }] }) });
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-table]')?.textContent).toBe('up2'));
   });
 
   it('says in one line what a view could not draw', async () => {

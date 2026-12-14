@@ -113,3 +113,63 @@ for (const width of [1280, 390]) {
     await shot(page, `${w}-custom-page-narrowed-v2`);
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/* An update's added and dropped views, a label-less series (#535)            */
+/* -------------------------------------------------------------------------- */
+
+for (const width of [1280, 390]) {
+  const w = String(width);
+
+  test(`an update's views marked in its review, and a label-less row named, at ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=custom-extras-updates');
+    const section = page.locator('[data-custom-extras]');
+    await section.waitFor();
+
+    // 1.3.0 over 1.2.0 adds the errors view: marked, and only it.
+    const latency = page.locator('[data-custom-extra="api-latency"][data-custom-version="1.3.0"]');
+    await latency.scrollIntoViewIfNeeded();
+    await latency.locator('[data-custom-review]').click();
+    const review = page.locator('[data-custom-review-dialog]');
+    await expect(review.locator('[data-custom-view-mark]')).toHaveCount(1);
+    await expect(review.locator('[data-custom-view-row="errors"]')).toHaveAttribute('data-custom-view-mark', 'added');
+    await expect(review.locator('[data-custom-view-row="errors"] [data-pill="info"]')).toHaveText('added');
+    await expect(review.locator('[data-custom-diff-row]')).toHaveCount(1);
+    await noProse(page, '[data-custom-review-dialog]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-review-added-view`);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+
+    // 0.2.0 over 0.1.0 drops the load view: drawn, marked removed.
+    const pressure = page.locator('[data-custom-extra="node-pressure"][data-custom-version="0.2.0"]');
+    await pressure.scrollIntoViewIfNeeded();
+    await pressure.locator('[data-custom-review]').click();
+    await expect(review.locator('[data-custom-view-mark]')).toHaveCount(1);
+    await expect(review.locator('[data-custom-view-row="load"]')).toHaveAttribute('data-custom-view-mark', 'removed');
+    await expect(review.locator('[data-custom-view-row]')).toHaveCount(4);
+    await noProse(page, '[data-custom-review-dialog]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-review-removed-view`);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+
+    // 1.3.0 installed: its new table's one series, with no label, is named
+    // after its query.
+    await latency.locator('[data-custom-review]').click();
+    await review.locator('[data-custom-install]').click();
+    await expect(review).toHaveCount(0);
+    const installed = page.locator('[data-custom-extra="api-latency"]');
+    await expect(installed).toHaveCount(1);
+    await installed.locator('[data-custom-open]').click();
+    const drawn = page.locator('[data-custom-page="api-latency"]');
+    await drawn.waitFor();
+    const row = drawn.locator('[data-custom-view="errors"] [data-custom-table] tr');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('td').first()).toHaveText('errors');
+    await expect(drawn.locator('[data-custom-view="p99"] [data-custom-line]')).toHaveCount(3);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-page-labelless-row`);
+  });
+}

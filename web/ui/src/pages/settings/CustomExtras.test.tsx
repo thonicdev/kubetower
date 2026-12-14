@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { renderInRouter } from '../../testing/harness';
-import type { CustomExtra } from '../custom/data';
+import type { CustomExtra, CustomViewDecl } from '../custom/data';
 import { CustomExtras } from './CustomExtras';
 
 /**
@@ -174,6 +174,62 @@ describe('the custom extras section', () => {
     const rows = [...document.querySelectorAll('[data-custom-diff-row]')].map((row) => row.getAttribute('data-custom-diff-row'));
     expect(rows).toEqual(['added', 'removed']);
     expect(button(document, 'data-custom-install').textContent).toBe('Update');
+  });
+
+  const CPU: CustomViewDecl = { id: 'cpu', title: 'CPU', widget: 'value', source: 'up' };
+  const NO_DIFF = { addedQueries: [], removedQueries: [], addedKinds: [], removedKinds: [] };
+
+  /** The review of 1.1.0, proposed over the installed 1.0.0. */
+  async function reviewed(installed: CustomViewDecl[], proposed: CustomViewDecl[]): Promise<Element[]> {
+    serve([
+      extra('active', { manifest: { ...MANIFEST, views: installed } }),
+      extra('review', { version: '1.1.0', sha256: NEXT, updates: '1.0.0', diff: NO_DIFF, manifest: { ...MANIFEST, views: proposed } }),
+    ]);
+    await mounted();
+    const proposal = document.querySelector<HTMLElement>('[data-custom-version="1.1.0"]');
+    if (proposal === null) throw new Error('no proposal');
+    fireEvent.click(button(proposal, 'data-custom-review'));
+    return [...document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-mark]')];
+  }
+
+  it('marks exactly the view an update adds', async () => {
+    const marked = await reviewed(MANIFEST.views, [...MANIFEST.views, CPU]);
+    expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([['cpu', 'added']]);
+    expect(marked[0]?.querySelector('[data-pill]')?.textContent).toBe('added');
+    expect(document.querySelector('[data-custom-diff]')).toBeNull();
+  });
+
+  it('marks the view an update removes', async () => {
+    const marked = await reviewed([...MANIFEST.views, CPU], MANIFEST.views);
+    expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([['cpu', 'removed']]);
+    expect(marked[0]?.textContent).toContain('CPU');
+    expect(document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-row]')).toHaveLength(2);
+  });
+
+  it('marks no view when an update keeps the same views', async () => {
+    const marked = await reviewed(MANIFEST.views, MANIFEST.views);
+    expect(marked).toHaveLength(0);
+    expect(document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-row]')).toHaveLength(1);
+  });
+
+  it('marks no view on a first install', async () => {
+    serve([extra('review')]);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-review'));
+    expect(document.querySelector('[data-custom-view-row="jobs"]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-view-mark]')).toBeNull();
+  });
+
+  it('marks the view a held update adds', async () => {
+    serve([
+      extra('active', {
+        update: { version: '2.0.0', sha256: NEXT, state: 'held', diff: NO_DIFF, manifest: { ...MANIFEST, views: [...MANIFEST.views, CPU] } },
+      }),
+    ]);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-update'));
+    const marked = [...document.querySelectorAll('[data-custom-update-dialog] [data-custom-view-mark]')];
+    expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([['cpu', 'added']]);
   });
 
   it('confirms a held update after showing its difference', async () => {

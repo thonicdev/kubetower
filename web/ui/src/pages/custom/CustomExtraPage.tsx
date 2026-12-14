@@ -96,20 +96,22 @@ function ViewTile({ cluster, id, view }: { cluster: string; id: string; view: Cu
           {drawn.data.reason.message}
         </p>
       ) : (
-        <Widget view={drawn.data.data} />
+        <Widget view={drawn.data.data} source={view.source} />
       )}
     </li>
   );
 }
 
-export function Widget({ view }: { view: CustomView }): ReactNode {
+/** `source` is the id of the query the view reads: a series with no label is
+ *  named after it. */
+export function Widget({ view, source }: { view: CustomView; source: string }): ReactNode {
   switch (view.widget) {
     case 'timeseries':
-      return <TimeSeries view={view} />;
+      return <TimeSeries view={view} source={source} />;
     case 'value':
       return <Value view={view} />;
     case 'table':
-      return <SeriesTable view={view} />;
+      return <SeriesTable view={view} source={source} />;
     case 'objects':
       return <Objects view={view} />;
   }
@@ -120,9 +122,11 @@ export function Widget({ view }: { view: CustomView }): ReactNode {
 const STROKES = ['stroke-accent', 'stroke-ok', 'stroke-warn', 'stroke-bad', 'stroke-plate-violet-pale', 'stroke-plate-teal-pale'];
 const DOTS = ['bg-accent', 'bg-ok', 'bg-warn', 'bg-bad', 'bg-plate-violet-pale', 'bg-plate-teal-pale'];
 
-export function seriesLabel(series: CustomSeries): string {
+/** A series' name: its labels, `key=value, …`; one with none (a `sum(...)`)
+ *  takes the id of the query it came from. */
+export function seriesLabel(series: CustomSeries, source: string): string {
   const entries = Object.entries(series.labels).filter(([key]) => key !== '__name__');
-  return entries.length === 0 ? '{}' : entries.map(([key, value]) => `${key}=${value}`).join(', ');
+  return entries.length === 0 ? source : entries.map(([key, value]) => `${key}=${value}`).join(', ');
 }
 
 /** A number as a view draws it: at most four significant digits past the
@@ -139,7 +143,7 @@ export function formatValue(value: number): string {
  * from 0 to 1 (the arithmetic stays in Go), so the drawing only flips
  * `y` for the screen.
  */
-function TimeSeries({ view }: { view: CustomView }): ReactNode {
+function TimeSeries({ view, source }: { view: CustomView; source: string }): ReactNode {
   if (view.series.length === 0) return <Empty />;
   return (
     <div className="flex min-w-0 flex-col gap-2" data-custom-chart="">
@@ -157,8 +161,8 @@ function TimeSeries({ view }: { view: CustomView }): ReactNode {
         >
           {view.series.map((series, index) => (
             <polyline
-              key={seriesLabel(series)}
-              data-custom-line={seriesLabel(series)}
+              key={seriesLabel(series, source)}
+              data-custom-line={seriesLabel(series, source)}
               points={series.points.map((point) => `${point.x},${1 - point.y}`).join(' ')}
               fill="none"
               vectorEffect="non-scaling-stroke"
@@ -168,17 +172,17 @@ function TimeSeries({ view }: { view: CustomView }): ReactNode {
           ))}
         </svg>
       </div>
-      <Legend series={view.series} />
+      <Legend series={view.series} source={source} />
       {view.cut ? <Cut /> : null}
     </div>
   );
 }
 
-function Legend({ series }: { series: readonly CustomSeries[] }): ReactNode {
+function Legend({ series, source }: { series: readonly CustomSeries[]; source: string }): ReactNode {
   return (
     <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-2xs text-muted">
       {series.map((one, index) => {
-        const label = seriesLabel(one);
+        const label = seriesLabel(one, source);
         return (
           <li key={label} className="flex min-w-0 items-center gap-1">
             <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${DOTS[index % DOTS.length]}`} />
@@ -208,14 +212,14 @@ function Value({ view }: { view: CustomView }): ReactNode {
   );
 }
 
-function SeriesTable({ view }: { view: CustomView }): ReactNode {
+function SeriesTable({ view, source }: { view: CustomView; source: string }): ReactNode {
   if (view.series.length === 0) return <Empty />;
   return (
     <div className="min-w-0 overflow-x-auto">
       <table className={`${TABLE} w-full`} data-custom-table="">
         <tbody>
           {view.series.map((series) => {
-            const label = seriesLabel(series);
+            const label = seriesLabel(series, source);
             const value = last(series);
             return (
               <tr key={label} className={ROW}>

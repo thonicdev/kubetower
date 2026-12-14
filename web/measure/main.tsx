@@ -1458,6 +1458,16 @@ const CONSOLES: Readonly<
       [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: SETTINGS_EXTRA_ITEMS },
     },
   },
+  // Two updates to review over installed custom extras, one adding a view
+  // and one dropping a view (#535).
+  'custom-extras-updates': {
+    at: `/settings/extra?cluster=${OVERVIEW_CLUSTER}`,
+    answers: {
+      ...OVERVIEW_ANSWERS,
+      '/api/settings': monitoringAnswers('prometheus')['/api/settings'],
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: SETTINGS_EXTRA_ITEMS },
+    },
+  },
   // A custom extra's page when the list cannot be read, and an objects view
   // narrowed to nothing (#496).
   'custom-extras-failed': {
@@ -1767,6 +1777,7 @@ if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
 if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
 if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { narrowed: true });
+if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
 if (scene === 'menu-favourites') answerKindsKept();
 if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);

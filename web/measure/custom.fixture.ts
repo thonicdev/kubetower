@@ -56,6 +56,55 @@ const PRESSURE: CustomExtra = {
   },
 };
 
+const SUM_C = '5be08d7f1a2c3e4d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6';
+const SUM_D = '0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6';
+
+/** API latency 1.3.0 over the installed 1.2.0: one query and one view more,
+ *  a table whose query answers a single series with no label. */
+const LATENCY_UPDATE: CustomExtra = {
+  ...LATENCY,
+  version: '1.3.0',
+  origin: 'claude',
+  sha256: SUM_C,
+  state: 'review',
+  proposedAt: '2026-12-14T10:05:00Z',
+  updates: '1.2.0',
+  diff: {
+    addedQueries: [{ id: 'errors', query: 'sum(rate(http_requests_total{code=~"5.."}[5m]))' }],
+    removedQueries: [],
+    addedKinds: [],
+    removedKinds: [],
+  },
+  manifest: {
+    queries: [...(LATENCY.manifest?.queries ?? []), { id: 'errors', query: 'sum(rate(http_requests_total{code=~"5.."}[5m]))' }],
+    kinds: [],
+    views: [...(LATENCY.manifest?.views ?? []), { id: 'errors', title: '5xx per second', widget: 'table', source: 'errors' }],
+  },
+};
+
+/** Node pressure, installed, and its 0.2.0 that drops the load table and its
+ *  query. */
+const PRESSURE_ON: CustomExtra = { ...PRESSURE, state: 'active', installedAt: '2026-12-14T09:00:00Z' };
+delete PRESSURE_ON.proposedAt;
+const PRESSURE_UPDATE: CustomExtra = {
+  ...PRESSURE,
+  version: '0.2.0',
+  sha256: SUM_D,
+  proposedAt: '2026-12-14T10:20:00Z',
+  updates: '0.1.0',
+  diff: {
+    addedQueries: [],
+    removedQueries: [{ id: 'load', query: 'node_load5' }],
+    addedKinds: [],
+    removedKinds: [],
+  },
+  manifest: {
+    queries: (PRESSURE.manifest?.queries ?? []).filter((query) => query.id !== 'load'),
+    kinds: PRESSURE.manifest?.kinds ?? [],
+    views: (PRESSURE.manifest?.views ?? []).filter((view) => view.id !== 'load'),
+  },
+};
+
 /** A series of `n` points along a wave, placed from 0 to 1 as the server does. */
 function wave(labels: Record<string, string>, phase: number, n = 36): components['schemas']['CustomSeries'] {
   const values = Array.from({ length: n }, (_, i) => 0.4 + 0.25 * Math.sin(i / 5 + phase) + 0.05 * phase);
@@ -74,6 +123,19 @@ const VIEWS: Readonly<Record<string, CustomView>> = {
     min: 0,
     max: 1,
     start: 1765700000,
+    end: 1765710500,
+    columns: [],
+    rows: [],
+    cut: false,
+  },
+  'api-latency/errors': {
+    id: 'errors',
+    title: '5xx per second',
+    widget: 'table',
+    series: [{ labels: {}, points: [{ t: 1765710500, v: 0.42, x: 0.5, y: 0.5 }] }],
+    min: 0.42,
+    max: 0.42,
+    start: 1765710500,
     end: 1765710500,
     columns: [],
     rows: [],
@@ -155,10 +217,19 @@ const json = (status: number, body: unknown): Promise<Response> =>
  * away. The cluster's menu gains an entry for each active one, as `nav()`
  * appends it. Installed after the scene's fixture, so it answers first.
  */
-export function answerCustomExtras(cluster: string, how: { failList?: boolean; narrowed?: boolean } = {}): void {
+export function answerCustomExtras(
+  cluster: string,
+  how: { failList?: boolean; narrowed?: boolean; updates?: boolean } = {},
+): void {
   // Narrowed: the proposal already installed, and its objects view narrowed
-  // to namespaces that hold none.
-  let items: CustomExtra[] = how.narrowed === true ? [LATENCY, { ...PRESSURE, state: 'active' }] : [LATENCY, PRESSURE];
+  // to namespaces that hold none. Updates: both installed, each with a
+  // proposal over it.
+  let items: CustomExtra[] =
+    how.narrowed === true
+      ? [LATENCY, { ...PRESSURE, state: 'active' }]
+      : how.updates === true
+        ? [LATENCY, LATENCY_UPDATE, PRESSURE_ON, PRESSURE_UPDATE]
+        : [LATENCY, PRESSURE];
   const navPath = `/api/c/${cluster}/nav`;
   const views = new RegExp(`^/api/c/${cluster}/extras/custom/([^/]+)/views/([^/]+)$`);
   const real = window.fetch.bind(window);
@@ -199,9 +270,14 @@ export function answerCustomExtras(cluster: string, how: { failList?: boolean; n
     const found = items[at];
     if (found === undefined) return json(404, { status: 404, title: 'Not Found', code: 'not_found', detail: `no custom extra ${id ?? ''}` });
     if (what === 'install' && method === 'POST') {
-      const next: CustomExtra = { ...found, state: 'active', installedAt: '2026-12-14T09:00:00Z' };
+      // The version sent: a proposal over an installed version replaces it.
+      const version = (JSON.parse(String(init?.body ?? '{}')) as { version?: string }).version;
+      const chosen = items.find((one) => one.id === id && one.version === version) ?? found;
+      const next: CustomExtra = { ...chosen, state: 'active', installedAt: '2026-12-14T09:00:00Z' };
       delete next.proposedAt;
-      items = items.map((one, i) => (i === at ? next : one));
+      delete next.updates;
+      delete next.diff;
+      items = [...items.slice(0, at), next, ...items.slice(at).filter((one) => one.id !== id)];
       return json(200, next);
     }
     if (what === 'enabled' && method === 'PUT') {

@@ -133,3 +133,18 @@ export function dayOf(iso: string): string {
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
+
+/** The views an update adds (by id) and the ones it drops, from the installed
+ *  manifest and the new one. Nothing is marked where either is not known. */
+export function viewChanges(
+  before: CustomManifest | undefined,
+  after: CustomManifest | undefined,
+): { added: ReadonlySet<string>; removed: CustomViewDecl[] } {
+  if (before === undefined || after === undefined) return { added: new Set(), removed: [] };
+  const had = new Set(before.views.map((view) => view.id));
+  const has = new Set(after.views.map((view) => view.id));
+  return {
+    added: new Set(after.views.filter((view) => !had.has(view.id)).map((view) => view.id)),
+    removed: before.views.filter((view) => !has.has(view.id)),
+  };
+}
