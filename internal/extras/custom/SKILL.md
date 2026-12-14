@@ -1,6 +1,6 @@
 ---
 name: kubetower-custom-extra
-description: Build a KubeTower custom extra - a read-only dashboard of Prometheus queries and Kubernetes object lists that KubeTower draws on the person's own machine - and propose it for them to review. Use when the person asks for a KubeTower extra, dashboard, page or view of their own ("a Prometheus dashboard of my ingress latency in KubeTower"). Needs the kubetower MCP server (`kubetower mcp`, switched on in KubeTower's Settings) and its tools extra_schema, extra_validate and extra_propose.
+description: Build a KubeTower custom extra - a read-only dashboard of Prometheus queries and Kubernetes object lists that KubeTower draws on the person's own machine - and propose it for them to review. Use when the person asks for a KubeTower extra, dashboard, page or view of their own ("a Prometheus dashboard of my ingress latency in KubeTower"). Needs the kubetower MCP server (`kubetower mcp`, switched on in KubeTower's Settings) and its tools extra_installed, extra_schema, extra_validate and extra_propose.
 ---
 
 # Build a KubeTower custom extra
@@ -17,12 +17,13 @@ Never say it is installed or live.
 
 ## The tools
 
-All three come from `kubetower mcp`, through the KubeTower running on this
+All of them come from `kubetower mcp`, through the KubeTower running on this
 machine. If they fail with "KubeTower is not running" or "the MCP server is
 off", tell the person; do not work around it.
 
 | Tool | Does | Changes |
 |---|---|---|
+| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state, the update held and the proposal waiting for review, with their versions | nothing |
 | `extra_schema` | The contract: the JSON Schema, the widget catalogue and the caps | nothing |
 | `extra_validate` | Runs KubeTower's own validator on a manifest, every reason at once | nothing |
 | `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Extras | one proposal |
@@ -34,6 +35,12 @@ that their exporters are known to publish, and say which you assumed.
 
 ## The loop
 
+0. **`extra_installed`** before anything else when the person asks to change,
+   update or fix an extra, and before proposing any version: it says what is
+   installed, held and waiting. Name the installed version to the person as
+   installed ("API server latency 1.0.0 is installed"), never as missing, and
+   start from the extra they have. A disabled, modified, invalid or missing
+   one is the person's to sort out in Extras: say which.
 1. **`extra_schema`** first, every time: the contract below may be older than
    the KubeTower you are talking to, and the tool is the truth.
 2. **Write** the manifest, as JSON text.
@@ -43,8 +50,9 @@ that their exporters are known to publish, and say which you assumed.
    version, and that it waits for them in KubeTower's Extras page.
 
 A new proposal of an extra replaces its previous proposal. To change an
-extra that is already installed, propose a greater `version`; the installed
-version, or an older one, is refused.
+extra that is already installed, keep its `id` and propose a `version` greater
+than the installed one and than any update held for it (`extra_installed`
+gives both); the installed version, or an older one, is refused.
 
 ## The contract
 

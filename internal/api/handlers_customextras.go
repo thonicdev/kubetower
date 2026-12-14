@@ -95,6 +95,7 @@ type CustomExtraProposal struct {
 
 // The custom extras' addresses.
 const (
+	CustomExtrasPath         = "/api/extras/custom"
 	CustomExtraSchemaPath    = "/api/extras/custom/schema"
 	CustomExtraValidatePath  = "/api/extras/custom/validate"
 	CustomExtraProposalsPath = "/api/extras/custom/proposals"

@@ -3,13 +3,17 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/extras/custom"
+	"github.com/thonicdev/kubetower/internal/extras/custom/customapi"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 )
 
@@ -108,12 +112,13 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	named := map[string]bool{ToolExtraSchema: true, ToolExtraValidate: true, ToolExtraPropose: true, ToolExtraInstalled: true}
 	for _, tool := range list.Tools {
-		if customExtraTool(tool.Name) {
+		if customExtraTool(tool.Name) || named[tool.Name] {
 			t.Errorf("%s is listed by a console that serves no custom extras", tool.Name)
 		}
 	}
-	for tool, args := range map[string]map[string]any{ToolExtraSchema: nil,
+	for tool, args := range map[string]map[string]any{ToolExtraSchema: nil, ToolExtraInstalled: nil,
 		ToolExtraValidate: {"manifest": apiServerExtra}, ToolExtraPropose: {"manifest": apiServerExtra}} {
 		text, failed := call(t, cs, tool, args)
 		if !failed || !strings.Contains(text, "not available") {
@@ -134,5 +139,182 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 	}
 	if all := f.customExtras.Load(); len(all) != 0 {
 		t.Errorf("a proposal was kept under the server profile: %+v", all)
+	}
+}
+
+// listedStore serves the console's list of custom extras over a store, with
+// the conversion Settings' list uses (customapi.List). Nothing else of the
+// store's routes is reached by a tool.
+type listedStore struct{ store *custom.Store }
+
+func (l listedStore) List() (api.CustomExtraList, error) { return customapi.List(l.store), nil }
+
+func (listedStore) Install(string, string, string) (api.CustomExtra, error) {
+	return api.CustomExtra{}, errors.New("not served to a tool")
+}
+
+func (listedStore) SetEnabled(string, bool) (api.CustomExtra, error) {
+	return api.CustomExtra{}, errors.New("not served to a tool")
+}
+
+func (listedStore) Remove(string, string) error { return errors.New("not served to a tool") }
+
+func (listedStore) Draw(context.Context, string, string, string) (api.CustomView, *api.Failure) {
+	return api.CustomView{}, api.Absent("not served to a tool")
+}
+
+// customManifest is apiServerExtra as id at version; wider adds a query the
+// installed version does not read, so installing it from a file holds it.
+func customManifest(id, version string, wider bool) []byte {
+	m := strings.Replace(apiServerExtra, `"id":"apiserver-requests"`, `"id":"`+id+`"`, 1)
+	m = strings.Replace(m, `"version":"1.0.0"`, `"version":"`+version+`"`, 1)
+	if wider {
+		m = strings.Replace(m, `"prometheus":[`, `"prometheus":[{"id":"by-code","query":"sum by (code) (rate(apiserver_request_total[5m]))"},`, 1)
+	}
+	return []byte(m)
+}
+
+func installCustom(t *testing.T, s *custom.Store, raw []byte) custom.Extra {
+	t.Helper()
+	e, err := s.Install(raw)
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	return e
+}
+
+func TestExtraInstalledListsEachExtraWithItsVersionsAndState(t *testing.T) {
+	f := newFakeConsole(t)
+	s := f.customExtras
+	installCustom(t, s, customManifest("a-active", "1.0.0", false))
+
+	installCustom(t, s, customManifest("b-disabled", "1.2.0", false))
+	if _, err := s.Enable("b-disabled", false); err != nil {
+		t.Fatal(err)
+	}
+
+	installCustom(t, s, customManifest("c-held", "1.0.0", false))
+	if e := installCustom(t, s, customManifest("c-held", "1.1.0", true)); e.Update == nil || e.Update.State != custom.StateHeld {
+		t.Fatalf("the wider 1.1.0 was not held: %+v", e)
+	}
+
+	installCustom(t, s, customManifest("d-proposed", "1.0.0", false))
+	if _, err := s.Propose(customManifest("d-proposed", "1.1.0", false), custom.OriginClaude); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Propose(customManifest("e-only-proposed", "0.1.0", false), custom.OriginFile); err != nil {
+		t.Fatal(err)
+	}
+
+	installCustom(t, s, customManifest("f-modified", "1.0.0", false))
+	if err := os.WriteFile(s.ManifestPath("f-modified", "1.0.0"), append(customManifest("f-modified", "1.0.0", false), ' '), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	installCustom(t, s, customManifest("g-missing", "2.0.0", false))
+	if err := os.Remove(s.ManifestPath("g-missing", "2.0.0")); err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := json.Marshal(s.Load())
+	cs := session(t, f.console())
+	text, failed := call(t, cs, ToolExtraInstalled, nil)
+	if failed {
+		t.Fatalf("extra_installed: %s", text)
+	}
+	got := decode[ExtrasInstalledOut](t, text)
+	want := []CustomExtraOut{
+		{ID: "a-active", Name: "API server requests", Version: "1.0.0", State: "active"},
+		{ID: "b-disabled", Name: "API server requests", Version: "1.2.0", State: "disabled"},
+		{ID: "c-held", Name: "API server requests", Version: "1.0.0", State: "active",
+			Update: &HeldOut{Version: "1.1.0", State: "held"}},
+		{ID: "d-proposed", Name: "API server requests", Version: "1.0.0", State: "active",
+			Proposal: &PendingOut{Version: "1.1.0", Origin: "claude"}},
+		{ID: "e-only-proposed", Name: "API server requests", Proposal: &PendingOut{Version: "0.1.0", Origin: "file"}},
+		{ID: "f-modified", Name: "f-modified", Version: "1.0.0", State: "modified"},
+		{ID: "g-missing", Name: "g-missing", Version: "2.0.0", State: "missing"},
+	}
+	if !reflect.DeepEqual(got.Extras, want) {
+		w, _ := json.Marshal(want)
+		t.Fatalf("extra_installed:\n got  %s\n want %s", text, w)
+	}
+	// What the page shows of a manifest stays on the page: no query, no view.
+	for _, leak := range []string{"apiserver_request_total", "by-verb", "timeseries", "sha256"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("extra_installed hands over %q: %s", leak, text)
+		}
+	}
+	// One read, recorded; nothing written.
+	records := f.recorded(t)
+	if last := records[len(records)-1]; last.Tool != ToolExtraInstalled || last.Act != audit.MCP || last.Verb != "get" ||
+		last.Resource != "extras/custom" || last.Decision != mcpgate.Allowed {
+		t.Errorf("the read was recorded as %+v", last)
+	}
+	if after, _ := json.Marshal(s.Load()); string(after) != string(before) {
+		t.Errorf("reading changed the store:\n before %s\n after  %s", before, after)
+	}
+}
+
+// With nothing installed nor proposed, the answer is an empty list, not a
+// failure.
+func TestExtraInstalledWithNothingIsAnEmptyList(t *testing.T) {
+	cs := session(t, newFakeConsole(t).console())
+	text, failed := call(t, cs, ToolExtraInstalled, nil)
+	if got := decode[ExtrasInstalledOut](t, text); failed || got.Extras == nil || len(got.Extras) != 0 {
+		t.Fatalf("extra_installed on an empty store: %v %s", failed, text)
+	}
+}
+
+func TestTheReviewStateIsTheStoresProposalState(t *testing.T) {
+	if stateReview != string(custom.StateReview) {
+		t.Fatalf("stateReview %q, the store's %q", stateReview, custom.StateReview)
+	}
+}
+
+// The desktop lists extra_installed, as a read.
+func TestExtraInstalledIsListedOnTheDesktopAsARead(t *testing.T) {
+	cs := session(t, newFakeConsole(t).console())
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == ToolExtraInstalled {
+			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+				t.Errorf("%s is not marked read-only: %+v", tool.Name, tool.Annotations)
+			}
+			return
+		}
+	}
+	t.Fatalf("%s is not listed on the desktop", ToolExtraInstalled)
+}
+
+// The shipped skill names every custom extras' tool the desktop lists, and
+// reads extra_installed before it proposes.
+func TestTheSkillUsesEveryCustomExtraTool(t *testing.T) {
+	cs := session(t, newFakeConsole(t).console())
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := string(custom.Skill())
+	listed := 0
+	for _, tool := range list.Tools {
+		if !customExtraTool(tool.Name) {
+			continue
+		}
+		listed++
+		if !strings.Contains(skill, "`"+tool.Name+"`") {
+			t.Errorf("the skill never names %s", tool.Name)
+		}
+	}
+	if listed < 4 {
+		t.Fatalf("%d custom extras' tools listed", listed)
+	}
+	_, loop, _ := strings.Cut(skill, "## The loop")
+	installed, propose := strings.Index(loop, "`"+ToolExtraInstalled+"`"), strings.Index(loop, "`"+ToolExtraPropose+"`")
+	if installed < 0 || propose < 0 || installed > propose {
+		t.Errorf("the skill's loop does not read %s before %s", ToolExtraInstalled, ToolExtraPropose)
 	}
 }
