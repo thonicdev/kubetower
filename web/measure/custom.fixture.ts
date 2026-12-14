@@ -60,7 +60,8 @@ const SUM_C = '5be08d7f1a2c3e4d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6'
 const SUM_D = '0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6';
 
 /** API latency 1.3.0 over the installed 1.2.0: one query and one view more,
- *  a table whose query answers a single series with no label. */
+ *  a table whose query answers a single series with no label, and the p99
+ *  view renamed. */
 const LATENCY_UPDATE: CustomExtra = {
   ...LATENCY,
   version: '1.3.0',
@@ -78,7 +79,46 @@ const LATENCY_UPDATE: CustomExtra = {
   manifest: {
     queries: [...(LATENCY.manifest?.queries ?? []), { id: 'errors', query: 'sum(rate(http_requests_total{code=~"5.."}[5m]))' }],
     kinds: [],
-    views: [...(LATENCY.manifest?.views ?? []), { id: 'errors', title: '5xx per second', widget: 'table', source: 'errors' }],
+    views: [
+      { id: 'p99', title: 'p99 latency by service', widget: 'timeseries', source: 'p99' },
+      { id: 'errors', title: '5xx per second', widget: 'table', source: 'errors' },
+    ],
+  },
+};
+
+/** DNS errors, installed but its file changed on disk (no manifest is sent),
+ *  and a 0.2.0 over it: every query and every view counts as added. */
+const DNS_QUERIES = [
+  { id: 'servfail', query: 'sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[5m]))' },
+  { id: 'nxdomain', query: 'sum by (zone) (rate(coredns_dns_responses_total{rcode="NXDOMAIN"}[5m]))' },
+];
+const DNS_ON: CustomExtra = {
+  id: 'dns-errors',
+  name: 'DNS errors',
+  version: '0.1.0',
+  origin: 'file',
+  sha256: '9c8b7a6f5e4d3c2b1a09f8e7d6c5b4a3928170f6e5d4c3b2a1908f7e6d5c4b3a',
+  state: 'modified',
+  reasons: ['manifest.json: sha256 is not the one pinned'],
+  installedAt: '2026-12-11T15:00:00Z',
+};
+const DNS_UPDATE: CustomExtra = {
+  id: 'dns-errors',
+  name: 'DNS errors',
+  version: '0.2.0',
+  origin: 'claude',
+  sha256: 'e1d2c3b4a5968778695a4b3c2d1e0f9e8d7c6b5a49382716f5e4d3c2b1a0f9e8',
+  state: 'review',
+  proposedAt: '2026-12-14T10:40:00Z',
+  updates: '0.1.0',
+  diff: { addedQueries: DNS_QUERIES, removedQueries: [], addedKinds: [], removedKinds: [] },
+  manifest: {
+    queries: DNS_QUERIES,
+    kinds: [],
+    views: [
+      { id: 'servfail', title: 'SERVFAIL per second', widget: 'value', source: 'servfail' },
+      { id: 'nxdomain', title: 'NXDOMAIN by zone', widget: 'table', source: 'nxdomain' },
+    ],
   },
 };
 
@@ -228,7 +268,7 @@ export function answerCustomExtras(
     how.narrowed === true
       ? [LATENCY, { ...PRESSURE, state: 'active' }]
       : how.updates === true
-        ? [LATENCY, LATENCY_UPDATE, PRESSURE_ON, PRESSURE_UPDATE]
+        ? [LATENCY, LATENCY_UPDATE, PRESSURE_ON, PRESSURE_UPDATE, DNS_ON, DNS_UPDATE]
         : [LATENCY, PRESSURE];
   const navPath = `/api/c/${cluster}/nav`;
   const views = new RegExp(`^/api/c/${cluster}/extras/custom/([^/]+)/views/([^/]+)$`);

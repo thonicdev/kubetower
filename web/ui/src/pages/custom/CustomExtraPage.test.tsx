@@ -81,7 +81,25 @@ describe('a custom view', () => {
   it('names a series with labels key=value, and one without after its source', () => {
     expect(seriesLabel({ labels: { __name__: 'up', job: 'api', instance: 'a' }, points: [] }, 'up')).toBe('job=api, instance=a');
     expect(seriesLabel({ labels: {}, points: [] }, 'cpu')).toBe('cpu');
-    expect(seriesLabel({ labels: { __name__: 'up' }, points: [] }, 'cpu')).toBe('cpu');
+    expect(seriesLabel({ labels: { __name__: 'up' }, points: [] }, 'cpu')).toBe('up');
+  });
+
+  it('draws every series that shares a name, each under its own key', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const point = [{ t: 0, v: 1, x: 1, y: 1 }];
+    const twins = { series: [{ labels: {}, points: point }, { labels: {}, points: point }] };
+    renderWithClient(<Widget view={view('table', twins)} source="cpu" />);
+    expect(document.querySelectorAll('[data-custom-table] tr')).toHaveLength(2);
+    cleanup();
+    renderWithClient(<Widget view={view('timeseries', twins)} source="cpu" />);
+    expect(document.querySelectorAll('[data-custom-line="cpu"]')).toHaveLength(2);
+    expect(document.querySelectorAll('[data-custom-chart] li')).toHaveLength(2);
+    cleanup();
+    const named = { series: [{ labels: { __name__: 'a' }, points: point }, { labels: { __name__: 'b' }, points: point }] };
+    renderWithClient(<Widget view={view('table', named)} source="cpu" />);
+    expect(document.querySelector('[data-custom-table]')?.textContent).toBe('a1b1');
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([]);
+    errors.mockRestore();
   });
 
   it('draws a label-less row and line under the name of their source', () => {

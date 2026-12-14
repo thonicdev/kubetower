@@ -203,6 +203,7 @@ describe('the custom extras section', () => {
     const marked = await reviewed([...MANIFEST.views, CPU], MANIFEST.views);
     expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([['cpu', 'removed']]);
     expect(marked[0]?.textContent).toContain('CPU');
+    expect(marked[0]?.querySelector('[data-pill]')?.textContent).toBe('removed');
     expect(document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-row]')).toHaveLength(2);
   });
 
@@ -210,6 +211,58 @@ describe('the custom extras section', () => {
     const marked = await reviewed(MANIFEST.views, MANIFEST.views);
     expect(marked).toHaveLength(0);
     expect(document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-row]')).toHaveLength(1);
+  });
+
+  it('marks added, changed and removed views together, and leaves a kept view unmarked', async () => {
+    const mem: CustomViewDecl = { id: 'mem', title: 'Memory', widget: 'value', source: 'up' };
+    const fresh: CustomViewDecl = { id: 'fresh', title: 'Fresh', widget: 'table', source: 'up' };
+    const marked = await reviewed([...MANIFEST.views, CPU, mem], [...MANIFEST.views, { ...CPU, widget: 'table' }, fresh]);
+    expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([
+      ['cpu', 'changed'],
+      ['fresh', 'added'],
+      ['mem', 'removed'],
+    ]);
+    const changed = marked[0]?.querySelector('[data-pill]');
+    expect(changed?.textContent).toBe('changed');
+    expect(changed?.getAttribute('title')).toBe('widget');
+    expect(document.querySelector('[data-custom-view-row="jobs"]')?.hasAttribute('data-custom-view-mark')).toBe(false);
+  });
+
+  const CHANGES: [string, Partial<CustomViewDecl>][] = [
+    ['title', { title: 'CPU now' }],
+    ['source', { source: 'mem' }],
+    ['columns', { columns: ['.metadata.name'] }],
+    ['labelSelector', { labelSelector: 'app=web' }],
+  ];
+  it.each(CHANGES)('marks a view whose %s changed', async (field, change) => {
+    const marked = await reviewed([CPU], [{ ...CPU, ...change }]);
+    expect(marked.map((row) => row.getAttribute('data-custom-view-mark'))).toEqual(['changed']);
+    expect(marked[0]?.querySelector('[data-pill]')?.getAttribute('title')).toBe(field);
+  });
+
+  it('marks every view added, as Changes lists every query, when the installed file cannot be read', async () => {
+    const unread = extra('modified');
+    delete unread.manifest;
+    serve([
+      unread,
+      extra('review', {
+        version: '1.1.0',
+        sha256: NEXT,
+        updates: '1.0.0',
+        diff: { ...NO_DIFF, addedQueries: MANIFEST.queries, addedKinds: MANIFEST.kinds },
+        manifest: { ...MANIFEST, views: [...MANIFEST.views, CPU] },
+      }),
+    ]);
+    await mounted();
+    const proposal = document.querySelector<HTMLElement>('[data-custom-version="1.1.0"]');
+    if (proposal === null) throw new Error('no proposal');
+    fireEvent.click(button(proposal, 'data-custom-review'));
+    const marked = [...document.querySelectorAll('[data-custom-review-dialog] [data-custom-view-mark]')];
+    expect(marked.map((row) => [row.getAttribute('data-custom-view-row'), row.getAttribute('data-custom-view-mark')])).toEqual([
+      ['jobs', 'added'],
+      ['cpu', 'added'],
+    ]);
+    expect(document.querySelectorAll('[data-custom-diff-row="added"]')).toHaveLength(2);
   });
 
   it('marks no view on a first install', async () => {

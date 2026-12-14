@@ -122,11 +122,13 @@ export function Widget({ view, source }: { view: CustomView; source: string }): 
 const STROKES = ['stroke-accent', 'stroke-ok', 'stroke-warn', 'stroke-bad', 'stroke-plate-violet-pale', 'stroke-plate-teal-pale'];
 const DOTS = ['bg-accent', 'bg-ok', 'bg-warn', 'bg-bad', 'bg-plate-violet-pale', 'bg-plate-teal-pale'];
 
-/** A series' name: its labels, `key=value, …`; one with none (a `sum(...)`)
- *  takes the id of the query it came from. */
+/** A series' name: its labels, `key=value, …`; one with only a metric name
+ *  takes that name, and one with none (a `sum(...)`) the id of the query it
+ *  came from. */
 export function seriesLabel(series: CustomSeries, source: string): string {
   const entries = Object.entries(series.labels).filter(([key]) => key !== '__name__');
-  return entries.length === 0 ? source : entries.map(([key, value]) => `${key}=${value}`).join(', ');
+  if (entries.length === 0) return series.labels['__name__'] ?? source;
+  return entries.map(([key, value]) => `${key}=${value}`).join(', ');
 }
 
 /** A number as a view draws it: at most four significant digits past the
@@ -161,7 +163,7 @@ function TimeSeries({ view, source }: { view: CustomView; source: string }): Rea
         >
           {view.series.map((series, index) => (
             <polyline
-              key={seriesLabel(series, source)}
+              key={`${String(index)}:${seriesLabel(series, source)}`}
               data-custom-line={seriesLabel(series, source)}
               points={series.points.map((point) => `${point.x},${1 - point.y}`).join(' ')}
               fill="none"
@@ -184,7 +186,7 @@ function Legend({ series, source }: { series: readonly CustomSeries[]; source: s
       {series.map((one, index) => {
         const label = seriesLabel(one, source);
         return (
-          <li key={label} className="flex min-w-0 items-center gap-1">
+          <li key={`${String(index)}:${label}`} className="flex min-w-0 items-center gap-1">
             <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${DOTS[index % DOTS.length]}`} />
             <span className="truncate font-mono" title={label}>
               {label}
@@ -218,11 +220,11 @@ function SeriesTable({ view, source }: { view: CustomView; source: string }): Re
     <div className="min-w-0 overflow-x-auto">
       <table className={`${TABLE} w-full`} data-custom-table="">
         <tbody>
-          {view.series.map((series) => {
+          {view.series.map((series, index) => {
             const label = seriesLabel(series, source);
             const value = last(series);
             return (
-              <tr key={label} className={ROW}>
+              <tr key={`${String(index)}:${label}`} className={ROW}>
                 <td className={`${bodyCell(true)} truncate font-mono text-muted`} title={label}>
                   {label}
                 </td>

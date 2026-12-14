@@ -127,18 +127,20 @@ for (const width of [1280, 390]) {
     const section = page.locator('[data-custom-extras]');
     await section.waitFor();
 
-    // 1.3.0 over 1.2.0 adds the errors view: marked, and only it.
+    // 1.3.0 over 1.2.0 adds the errors view and renames p99: each marked.
     const latency = page.locator('[data-custom-extra="api-latency"][data-custom-version="1.3.0"]');
     await latency.scrollIntoViewIfNeeded();
     await latency.locator('[data-custom-review]').click();
     const review = page.locator('[data-custom-review-dialog]');
-    await expect(review.locator('[data-custom-view-mark]')).toHaveCount(1);
+    await expect(review.locator('[data-custom-view-mark]')).toHaveCount(2);
     await expect(review.locator('[data-custom-view-row="errors"]')).toHaveAttribute('data-custom-view-mark', 'added');
     await expect(review.locator('[data-custom-view-row="errors"] [data-pill="info"]')).toHaveText('added');
+    await expect(review.locator('[data-custom-view-row="p99"]')).toHaveAttribute('data-custom-view-mark', 'changed');
+    await expect(review.locator('[data-custom-view-row="p99"] [data-pill="normal"]')).toHaveAttribute('title', 'title');
     await expect(review.locator('[data-custom-diff-row]')).toHaveCount(1);
     await noProse(page, '[data-custom-review-dialog]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await shot(page, `${w}-review-added-view`);
+    await shot(page, `${w}-review-added-changed-view-v2`);
     await page.keyboard.press('Escape');
     await expect(review).toHaveCount(0);
 
@@ -148,10 +150,29 @@ for (const width of [1280, 390]) {
     await pressure.locator('[data-custom-review]').click();
     await expect(review.locator('[data-custom-view-mark]')).toHaveCount(1);
     await expect(review.locator('[data-custom-view-row="load"]')).toHaveAttribute('data-custom-view-mark', 'removed');
+    await expect(review.locator('[data-custom-view-row="load"] [data-pill="muted"]').first()).toHaveText('removed');
     await expect(review.locator('[data-custom-view-row]')).toHaveCount(4);
     await noProse(page, '[data-custom-review-dialog]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await shot(page, `${w}-review-removed-view`);
+    await shot(page, `${w}-review-removed-view-v2`);
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+
+    // 0.2.0 over a 0.1.0 whose file changed on disk: as Changes lists every
+    // query, every view is marked added.
+    const dns = page.locator('[data-custom-extra="dns-errors"][data-custom-version="0.2.0"]');
+    await expect(page.locator('[data-custom-extra="dns-errors"][data-custom-version="0.1.0"] [data-custom-state]')).toHaveAttribute(
+      'data-custom-state',
+      'modified',
+    );
+    await dns.scrollIntoViewIfNeeded();
+    await dns.locator('[data-custom-review]').click();
+    await expect(review.locator('[data-custom-diff-row="added"]')).toHaveCount(2);
+    await expect(review.locator('[data-custom-view-mark="added"]')).toHaveCount(2);
+    await expect(review.locator('[data-custom-view-row]')).toHaveCount(2);
+    await noProse(page, '[data-custom-review-dialog]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-review-installed-unknown-v2`);
     await page.keyboard.press('Escape');
     await expect(review).toHaveCount(0);
 
@@ -170,6 +191,6 @@ for (const width of [1280, 390]) {
     await expect(row.locator('td').first()).toHaveText('errors');
     await expect(drawn.locator('[data-custom-view="p99"] [data-custom-line]')).toHaveCount(3);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await shot(page, `${w}-page-labelless-row`);
+    await shot(page, `${w}-page-labelless-row-v2`);
   });
 }

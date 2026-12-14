@@ -16,6 +16,7 @@ import {
   STARTING_PROMPT,
   useCustomExtras,
   useCustomWrite,
+  NO_MANIFEST,
   viewChanges,
   type CustomDiff,
   type CustomExtra,
@@ -158,9 +159,12 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
         <ReviewDialog
           extra={opened}
           installed={
-            opened.updates === undefined
+            // The server sends a difference only over an installed version;
+            // one whose file cannot be read declares nothing, as there.
+            opened.diff === undefined
               ? undefined
-              : items.find((one) => one.id === opened.id && one.version === opened.updates && one.state !== 'review')?.manifest
+              : (items.find((one) => one.id === opened.id && one.version === opened.updates && one.state !== 'review')?.manifest ??
+                NO_MANIFEST)
           }
           pending={write.isPending}
           onClose={() => setOpen(null)}
@@ -360,7 +364,7 @@ function Heading({ children }: { children: ReactNode }): ReactNode {
 }
 
 /** Every query, kind and view a manifest declares; with `before`, the
- *  installed version's manifest, each view it adds or drops is marked. */
+ *  installed version's manifest, each view it adds, changes or drops is marked. */
 export function ManifestTables({ manifest, before }: { manifest: CustomManifest; before?: CustomManifest | undefined }): ReactNode {
   const views = viewChanges(before, manifest);
   return (
@@ -400,10 +404,15 @@ export function ManifestTables({ manifest, before }: { manifest: CustomManifest;
         <Heading>Views</Heading>
         <ul className="mt-1 flex flex-col gap-1">
           {manifest.views.map((view) => (
-            <ViewRow key={view.id} view={view} mark={views.added.has(view.id) ? 'added' : undefined} />
+            <ViewRow
+              key={view.id}
+              view={view}
+              mark={views.added.has(view.id) ? 'added' : views.changed.has(view.id) ? 'changed' : undefined}
+              changed={views.changed.get(view.id)}
+            />
           ))}
           {views.removed.map((view) => (
-            <ViewRow key={`-${view.id}`} view={view} mark="removed" />
+            <ViewRow key={`-${view.id}`} view={view} mark="removed" changed={undefined} />
           ))}
         </ul>
       </div>
@@ -411,7 +420,15 @@ export function ManifestTables({ manifest, before }: { manifest: CustomManifest;
   );
 }
 
-function ViewRow({ view, mark }: { view: CustomViewDecl; mark: 'added' | 'removed' | undefined }): ReactNode {
+function ViewRow({
+  view,
+  mark,
+  changed,
+}: {
+  view: CustomViewDecl;
+  mark: 'added' | 'changed' | 'removed' | undefined;
+  changed: string[] | undefined;
+}): ReactNode {
   return (
     <li
       {...(mark === undefined ? {} : { 'data-custom-view-mark': mark })}
@@ -423,6 +440,10 @@ function ViewRow({ view, mark }: { view: CustomViewDecl; mark: 'added' | 'remove
       <span className={`font-medium ${mark === 'removed' ? 'line-through' : ''}`}>{view.title}</span>
       {mark === 'added' ? (
         <Pill tone="info">added</Pill>
+      ) : mark === 'changed' ? (
+        <Pill neutral="normal" title={changed?.join(', ')}>
+          changed
+        </Pill>
       ) : mark === 'removed' ? (
         <Pill neutral="muted">removed</Pill>
       ) : null}

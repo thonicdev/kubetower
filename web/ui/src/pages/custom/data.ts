@@ -134,17 +134,34 @@ export function dayOf(iso: string): string {
   return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
-/** The views an update adds (by id) and the ones it drops, from the installed
- *  manifest and the new one. Nothing is marked where either is not known. */
+/** A manifest that declares nothing: the installed version when its file
+ *  cannot be read, so that, as the server's difference does, everything the
+ *  update declares counts as added. */
+export const NO_MANIFEST: CustomManifest = { queries: [], kinds: [], views: [] };
+
+/** The fields of a view, other than its id, an update can change. */
+const VIEW_FIELDS = ['title', 'widget', 'source', 'columns', 'labelSelector'] as const;
+
+/** What an update does to the views, matched by id: the ones it adds, the
+ *  ones it keeps but changes (with the fields that changed), the ones it
+ *  drops. `before` undefined is no installed version: nothing is marked. */
 export function viewChanges(
   before: CustomManifest | undefined,
   after: CustomManifest | undefined,
-): { added: ReadonlySet<string>; removed: CustomViewDecl[] } {
-  if (before === undefined || after === undefined) return { added: new Set(), removed: [] };
-  const had = new Set(before.views.map((view) => view.id));
+): { added: ReadonlySet<string>; changed: ReadonlyMap<string, string[]>; removed: CustomViewDecl[] } {
+  if (before === undefined || after === undefined) return { added: new Set(), changed: new Map(), removed: [] };
+  const had = new Map(before.views.map((view) => [view.id, view]));
   const has = new Set(after.views.map((view) => view.id));
-  return {
-    added: new Set(after.views.filter((view) => !had.has(view.id)).map((view) => view.id)),
-    removed: before.views.filter((view) => !has.has(view.id)),
-  };
+  const added = new Set<string>();
+  const changed = new Map<string, string[]>();
+  for (const view of after.views) {
+    const old = had.get(view.id);
+    if (old === undefined) {
+      added.add(view.id);
+      continue;
+    }
+    const fields = VIEW_FIELDS.filter((field) => JSON.stringify(old[field] ?? null) !== JSON.stringify(view[field] ?? null));
+    if (fields.length > 0) changed.set(view.id, fields);
+  }
+  return { added, changed, removed: before.views.filter((view) => !has.has(view.id)) };
 }
