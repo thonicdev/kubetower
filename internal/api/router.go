@@ -227,6 +227,17 @@ func (a *API) routes() {
 		m.HandleFunc("GET /api/settings/mcp", a.getMCPSettings)
 		m.HandleFunc("PUT /api/settings/mcp", a.guard(a.setMCPSettings))
 	}
+	// Custom extras' contract, validator, proposals and skill: the desktop's
+	// alone. Never under the server profile, whatever Deps holds: a custom
+	// extra sends its raw queries to a Prometheus, which has no RBAC.
+	// Unregistered rather than refusing, so a walk of the router shows it.
+	// Validate and propose take the manifest's bytes as the body.
+	if a.deps.CustomExtras != nil && !a.deps.InCluster {
+		m.HandleFunc("GET "+CustomExtraSchemaPath, a.getCustomExtraSchema)
+		m.HandleFunc("POST "+CustomExtraValidatePath, a.guard(a.validateCustomExtra))
+		m.HandleFunc("POST "+CustomExtraProposalsPath, a.guard(a.proposeCustomExtra))
+		m.HandleFunc("GET "+CustomExtraSkillPath, a.downloadCustomExtraSkill)
+	}
 	// The audit view's records, on every profile: under the server profile
 	// the answer says they went to standard output, where this process cannot
 	// read them back.

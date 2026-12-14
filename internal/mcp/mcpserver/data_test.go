@@ -119,6 +119,11 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 		}
 	}
 	for _, name := range names {
+		// The custom extras' tools read no cluster: what they hand back is
+		// the contract, and the validator's word on the assistant's own text.
+		if customExtraTool(name) {
+			continue
+		}
 		check(name, name, calls[name])
 	}
 	// A read the cluster refused, its reason in the cluster's words.

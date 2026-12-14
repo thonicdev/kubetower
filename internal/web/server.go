@@ -69,6 +69,9 @@ type Options struct {
 	// Audit reads the audit records back for the console's audit view. Nil
 	// leaves its route unregistered.
 	Audit api.AuditReader
+	// CustomExtras is the custom extras' contract and proposals, the
+	// desktop's alone. Nil leaves their routes unregistered.
+	CustomExtras api.CustomExtras
 	// Tunnels opens a local address onto a Service inside a cluster. Nil is
 	// valid and means `extension.Host.Forward` answers with a sentence rather
 	// than an address — a page that reaches a workload on a build with no
@@ -383,6 +386,8 @@ type Server struct {
 	mcp api.MCPSwitch
 	// audit is Options.Audit.
 	audit api.AuditReader
+	// customExtras is Options.CustomExtras.
+	customExtras api.CustomExtras
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -614,6 +619,7 @@ func New(opts Options) (*Server, error) {
 		series:         opts.Series,
 		metricsSources: opts.MetricsSources,
 		mcp:            opts.MCP,
+		customExtras:   opts.CustomExtras,
 		audit:          opts.Audit,
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),

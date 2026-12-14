@@ -48,7 +48,22 @@ const (
 	// StateInvalid is a pinned file that does not validate any more - a build
 	// with another contract range - or a pin the state file names wrongly.
 	StateInvalid State = "invalid"
+	// StateReview is a proposal (Store.Propose) waiting for the person: shown
+	// as "to review", never active and never loaded as an extra.
+	StateReview State = "review"
 )
+
+// Origin is who wrote a proposal: the person's assistant, through
+// `kubetower mcp`, or the person, from a file.
+type Origin string
+
+const (
+	OriginClaude Origin = "claude"
+	OriginFile   Origin = "file"
+)
+
+// valid is one of the origins above.
+func (o Origin) valid() bool { return o == OriginClaude || o == OriginFile }
 
 var (
 	// ErrSameVersion refuses different bytes under a version already
@@ -69,6 +84,11 @@ var (
 	// ErrStateUnreadable refuses every install while the state file cannot
 	// be read: writing would replace the pins it holds.
 	ErrStateUnreadable = errors.New("the custom extras' state file cannot be read")
+	// ErrInstalled refuses a proposal of the version installed, or of the
+	// update waiting for the person: those bytes are pinned already.
+	ErrInstalled = errors.New("this version is already installed or waiting for confirmation")
+	// ErrOrigin refuses a proposal whose origin is not one of the Origins.
+	ErrOrigin = errors.New("a proposal comes from claude or from a file")
 	// ErrUnavailable is every call on a nil Store: there is none under the
 	// server profile.
 	ErrUnavailable = errors.New("custom extras are not available here")
@@ -88,22 +108,41 @@ type held struct {
 	SHA256  string `json:"sha256"`
 }
 
+// proposal is a version proposed for the person to review, one per extra:
+// written and pinned like an install, and never loaded as an extra.
+type proposal struct {
+	Version    string    `json:"version"`
+	SHA256     string    `json:"sha256"`
+	Origin     Origin    `json:"origin"`
+	ProposedAt time.Time `json:"proposedAt"`
+}
+
 type stateDoc struct {
 	Format int            `json:"format"`
 	Extras map[string]pin `json:"extras"`
+	// Proposals are by extra id. An older build ignores the key and keeps
+	// nothing of it; that loses proposals, never installs one.
+	Proposals map[string]proposal `json:"proposals,omitempty"`
 }
 
-// Extra is an installed extra as Load finds it.
+// Extra is an installed extra, or a proposal, as Load finds it.
 type Extra struct {
 	ID          string    `json:"id"`
 	Version     string    `json:"version"`
 	SHA256      string    `json:"sha256"`
 	InstalledAt time.Time `json:"installedAt"`
 	State       State     `json:"state"`
-	// Reasons says why it is not active.
+	// Origin is who wrote a proposal; empty for an extra installed directly.
+	Origin Origin `json:"origin,omitempty"`
+	// ProposedAt is when a proposal was made, nil for an installed extra.
+	ProposedAt *time.Time `json:"proposedAt,omitempty"`
+	// Reasons says why it is not active, or not to review.
 	Reasons []Reason `json:"reasons,omitempty"`
 	// Manifest is set when State is active, and only then.
 	Manifest *Manifest `json:"manifest,omitempty"`
+	// Proposed is a proposal's manifest, set when State is review, and only
+	// then: what the person reviews, never what the console draws.
+	Proposed *Manifest `json:"proposed,omitempty"`
 	// Update is a version waiting for the person, nil when none is.
 	Update *Update `json:"update,omitempty"`
 }
@@ -141,7 +180,7 @@ func Open(dir string, logf func(string, ...any)) *Store {
 		dir:  dir,
 		path: filepath.Join(dir, FileName),
 		say:  statefile.NewComplainer(logf),
-		doc:  stateDoc{Format: format, Extras: map[string]pin{}},
+		doc:  stateDoc{Format: format, Extras: map[string]pin{}, Proposals: map[string]proposal{}},
 	}
 	raw, err := os.ReadFile(s.path)
 	switch {
@@ -158,6 +197,9 @@ func Open(dir string, logf func(string, ...any)) *Store {
 		} else {
 			if doc.Extras == nil {
 				doc.Extras = map[string]pin{}
+			}
+			if doc.Proposals == nil {
+				doc.Proposals = map[string]proposal{}
 			}
 			doc.Format = format
 			s.doc = doc
@@ -241,6 +283,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 				current.Version, m.Version)
 		}
 	}
+	// The proposal's own version is how it is accepted; one differing from
+	// it only by case is the same folder on a case-insensitive disk.
+	if p, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, p.Version) {
+		return Extra{}, fmt.Errorf("%w: %s %s is proposed as %s", ErrVersionCase, m.ID, m.Version, p.Version)
+	}
 
 	if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
 		return Extra{}, err
@@ -258,6 +305,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 		}
 	}
 	s.doc.Extras[m.ID] = next
+	// A proposal at this version has just been written over: it is the
+	// installed extra's file now, and no longer a proposal.
+	if p, ok := s.doc.Proposals[m.ID]; ok && p.Version == m.Version {
+		delete(s.doc.Proposals, m.ID)
+	}
 	err = s.save()
 	return s.find(m.ID), err
 }
@@ -290,8 +342,11 @@ func (s *Store) Confirm(id, version, sum string) (Extra, error) {
 	return s.find(id), err
 }
 
-// Load reads every installed extra from disk, checking each file against its
-// pin, in id order. Only an extra whose State is active carries a Manifest.
+// Load reads every installed extra and every proposal from disk, checking
+// each file against its pin, in id order; an extra installed and proposed
+// again is listed twice, the installed one first. Only an extra whose State
+// is active carries a Manifest; a proposal's State is review at best, and its
+// manifest is in Proposed.
 func (s *Store) Load() []Extra {
 	if s == nil {
 		return nil
@@ -301,16 +356,130 @@ func (s *Store) Load() []Extra {
 	if s.unreadable != nil {
 		return nil
 	}
-	ids := make([]string, 0, len(s.doc.Extras))
+	seen := map[string]bool{}
+	ids := make([]string, 0, len(s.doc.Extras)+len(s.doc.Proposals))
 	for id := range s.doc.Extras {
+		seen[id] = true
 		ids = append(ids, id)
+	}
+	for id := range s.doc.Proposals {
+		if !seen[id] {
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
 	out := make([]Extra, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, s.find(id))
+		if _, ok := s.doc.Extras[id]; ok {
+			out = append(out, s.find(id))
+		}
+		if _, ok := s.doc.Proposals[id]; ok {
+			out = append(out, s.findProposal(id))
+		}
 	}
 	return out
+}
+
+// Propose validates a manifest and keeps it for the person to review: its
+// bytes written to ManifestPath as they came, their sha256 pinned as the
+// extra's proposal, with who wrote it. A proposal is never active and never
+// loaded as an extra; Load lists it with State review. Installing it is the
+// person's act, in the console, never this one's.
+//
+// One proposal per extra: a new one replaces the one before, whatever its
+// version. A proposal of the version installed, or of the update waiting,
+// is refused (ErrInstalled), and so is one that is not a greater version than
+// the installed one (ErrNotNewer) or differs from one of them only by case
+// (ErrVersionCase): it could never be installed.
+func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
+	if s == nil {
+		return Extra{}, ErrUnavailable
+	}
+	if !origin.valid() {
+		return Extra{}, fmt.Errorf("%w: %q", ErrOrigin, origin)
+	}
+	m, err := Parse(raw)
+	if err != nil {
+		return Extra{}, err
+	}
+	sum := Hash(raw)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unreadable != nil {
+		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	if current, installed := s.doc.Extras[m.ID]; installed {
+		switch {
+		case current.Version == m.Version || (current.Held != nil && current.Held.Version == m.Version):
+			return Extra{}, fmt.Errorf("%w: %s %s", ErrInstalled, m.ID, m.Version)
+		case sameButCase(m.Version, current.Version) || (current.Held != nil && sameButCase(m.Version, current.Held.Version)):
+			return Extra{}, fmt.Errorf("%w: %s %s", ErrVersionCase, m.ID, m.Version)
+		case !Newer(m.Version, current.Version):
+			return Extra{}, fmt.Errorf("%w: %s %s is installed, %s is not greater", ErrNotNewer, m.ID,
+				current.Version, m.Version)
+		}
+	}
+	if before, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, before.Version) {
+		return Extra{}, fmt.Errorf("%w: %s %s is proposed as %s", ErrVersionCase, m.ID, m.Version, before.Version)
+	}
+	if before, ok := s.doc.Proposals[m.ID]; ok && before.Version == m.Version && before.SHA256 == sum &&
+		before.Origin == origin {
+		// The same proposal again: put back a file lost or changed since.
+		if _, state, _ := s.read(m.ID, m.Version, sum); state == StateModified || state == StateMissing {
+			if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
+				return Extra{}, err
+			}
+		}
+		return s.findProposal(m.ID), nil
+	}
+	if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
+		return Extra{}, err
+	}
+	before, replaced := s.doc.Proposals[m.ID]
+	s.doc.Proposals[m.ID] = proposal{Version: m.Version, SHA256: sum, Origin: origin, ProposedAt: time.Now().UTC()}
+	if err = s.save(); err == nil && replaced && !strings.EqualFold(before.Version, m.Version) &&
+		!s.pinned(m.ID, before.Version) {
+		// The proposal replaced, at another version, leaves nothing behind.
+		// Versions are compared regardless of case: on a case-insensitive
+		// disk two that differ only by case are one folder, one file.
+		s.removeManifest(m.ID, before.Version)
+	}
+	return s.findProposal(m.ID), err
+}
+
+// pinned says whether id's installed or held version is version, whatever
+// the case: its file is not a proposal's to remove. The caller holds the lock.
+func (s *Store) pinned(id, version string) bool {
+	current, ok := s.doc.Extras[id]
+	return ok && (strings.EqualFold(current.Version, version) ||
+		(current.Held != nil && strings.EqualFold(current.Held.Version, version)))
+}
+
+// removeManifest deletes id's manifest at version and its folder once empty,
+// saying in the log what could not be removed. The caller holds the lock.
+func (s *Store) removeManifest(id, version string) {
+	path := s.ManifestPath(id, version)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		s.say.Log("custom extras: %s could not be removed: %v", path, err)
+		return
+	}
+	_ = os.Remove(filepath.Dir(path))
+}
+
+// findProposal is id's proposal as the disk has it now. The caller holds the
+// lock.
+func (s *Store) findProposal(id string) Extra {
+	p := s.doc.Proposals[id]
+	at := p.ProposedAt
+	e := Extra{ID: id, Version: p.Version, SHA256: p.SHA256, Origin: p.Origin, ProposedAt: &at}
+	e.Proposed, e.State, e.Reasons = s.read(id, p.Version, p.SHA256)
+	if e.State == StateActive {
+		e.State = StateReview
+	} else {
+		e.Proposed = nil
+	}
+	return e
 }
 
 // find is id as the disk has it now. The caller holds the lock.

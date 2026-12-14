@@ -76,6 +76,23 @@ func TestTheDesktopLoadsItsCustomExtras(t *testing.T) {
 	}
 }
 
+func TestTheStartupLogCountsProposalsApart(t *testing.T) {
+	dir := installed(t)
+	next := strings.Replace(strings.Replace(customFixture, `"1.0.0"`, `"1.1.0"`, 1), "sum(up)", "sum(up) > 0", 1)
+	if _, err := custom.Open(dir, t.Logf).Propose([]byte(next), custom.OriginClaude); err != nil {
+		t.Fatal(err)
+	}
+	said := captureStartupLog(t)
+	if all := openCustomExtras(false, dir, t.Logf).Load(); len(all) != 2 {
+		t.Fatalf("Load: %+v", all)
+	}
+	for _, want := range []string{"custom extras: 1 installed, 1 proposed,", "custom extra up-board 1.1.0: review"} {
+		if !strings.Contains(said.String(), want) {
+			t.Errorf("the startup log does not say %q: %q", want, said.String())
+		}
+	}
+}
+
 func TestAModifiedCustomExtraIsSaidAtStartup(t *testing.T) {
 	dir := installed(t)
 	path := custom.Open(dir, t.Logf).ManifestPath("up-board", "1.0.0")

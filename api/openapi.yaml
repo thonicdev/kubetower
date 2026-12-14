@@ -1140,6 +1140,96 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
+  /api/extras/custom/schema:
+    get:
+      operationId: getCustomExtraSchema
+      tags: [session]
+      summary: The custom extra contract this build loads.
+      description: >-
+        The manifest's JSON Schema, the widget catalogue with the kind of source
+        each widget draws, and the caps. Desktop only: not registered under the
+        `shared` profile, which has no custom extras. Not enveloped: the
+        console's own state.
+      responses:
+        '200':
+          description: The contract.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtraSchema' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /api/extras/custom/validate:
+    post:
+      operationId: validateCustomExtra
+      tags: [session]
+      summary: Validate a custom extra's manifest, keeping nothing.
+      description: >-
+        The body is the manifest's bytes. A manifest refused is still a 200,
+        `valid: false` with every reason at once. Desktop only. One of the two
+        POSTs a session of `kubetower mcp` may make here.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: Valid, or every reason not.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtraCheck' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+  /api/extras/custom/proposals:
+    post:
+      operationId: proposeCustomExtra
+      tags: [session]
+      summary: Keep a custom extra's manifest for the person to review.
+      description: >-
+        The body is the manifest's bytes, written under its version and pinned
+        by its sha256 as the extra's proposal: `review`, never active, never
+        loaded as an extra. Nothing is installed; installing is the person's,
+        in the console. `origin` is `claude` for a session of `kubetower mcp`,
+        `file` otherwise. One proposal per extra: a new one replaces the one
+        before. 400 for a manifest the validator refuses, with its reasons;
+        409 for the version installed or waiting for confirmation, an older one,
+        or one differing from them only by case. Desktop only.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: Kept, to review.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtraProposal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+  /api/extras/custom/skill:
+    get:
+      operationId: downloadCustomExtraSkill
+      tags: [session]
+      summary: The skill KubeTower ships to build a custom extra, as a file.
+      description: >-
+        `SKILL.md`, for the person's assistant: the contract, the loop
+        write, validate, propose through `kubetower mcp`, and a worked example.
+        The same file `kubetower skill install` writes. Desktop only.
+      responses:
+        '200':
+          description: SKILL.md, as an attachment.
+          content:
+            text/markdown:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
   /api/settings/clear:
     post:
       operationId: clearState
@@ -5437,6 +5527,80 @@ components:
         decision: { type: string, maxLength: 2048 }
         outcome: { type: string, enum: [applied, refused, failed] }
         reason: { type: string, maxLength: 2048 }
+    CustomExtraSchema:
+      type: object
+      additionalProperties: false
+      required: [contract, minContract, maxContract, schema, widgets, caps]
+      properties:
+        contract: { type: integer }
+        minContract: { type: integer }
+        maxContract: { type: integer }
+        schema:
+          type: object
+          description: The manifest's JSON Schema (draft 2020-12), as the console enforces it.
+        widgets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [widget, draws]
+            properties:
+              widget: { type: string }
+              draws:
+                type: string
+                description: The kind of source it draws.
+                enum: [range query, instant query, kind]
+        caps:
+          type: object
+          additionalProperties: false
+          required: [manifestBytes, maxRange, minStep, maxPoints, queryBytes, sources, views, columns, selectorBytes, nameLength]
+          properties:
+            manifestBytes: { type: integer }
+            maxRange: { type: string }
+            minStep: { type: string }
+            maxPoints: { type: integer }
+            queryBytes: { type: integer }
+            sources: { type: integer }
+            views: { type: integer }
+            columns: { type: integer }
+            selectorBytes: { type: integer }
+            nameLength: { type: integer }
+    CustomExtraCheck:
+      type: object
+      additionalProperties: false
+      required: [valid, reasons]
+      properties:
+        valid: { type: boolean }
+        id: { type: string }
+        version: { type: string }
+        reasons:
+          type: array
+          description: Every reason the manifest is refused; empty when it is valid.
+          items:
+            type: object
+            additionalProperties: false
+            required: [problem]
+            properties:
+              path:
+                type: string
+                description: The field, `views[2].source`; absent for the file as a whole.
+              problem: { type: string }
+    CustomExtraProposal:
+      type: object
+      additionalProperties: false
+      required: [id, name, version, sha256, state, origin, proposedAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        state:
+          type: string
+          enum: [review]
+        origin:
+          type: string
+          enum: [claude, file]
+        proposedAt: { type: string, format: date-time }
     MCPSettings:
       type: object
       additionalProperties: false

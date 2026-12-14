@@ -525,3 +525,44 @@ func TestACredentialIsUsedForAnMCPSessionOnTheListedRoutesOnly(t *testing.T) {
 		}
 	}
 }
+
+// The custom extras' validator and proposals are the two other POSTs: the
+// first keeps nothing, the second keeps a manifest to review. No other
+// custom extras' route, and no other method on those two.
+func TestAnMCPSessionPostsToTheCustomExtrasValidatorAndProposalsOnly(t *testing.T) {
+	h := newHarness()
+	for i, target := range []string{api.CustomExtraValidatePath, api.CustomExtraProposalsPath} {
+		rec := h.do(mcpSession, http.MethodPost, target, http.Header{ToolHeader: {"extra_propose"}})
+		if rec.Code != http.StatusTeapot || h.reached != i+1 {
+			t.Fatalf("POST %s answered %d, reached %d", target, rec.Code, h.reached)
+		}
+	}
+	if got := h.lines(t); len(got) != 2 || got[1].Decision != Allowed || got[1].Verb != "post" ||
+		got[1].Resource != "extras/custom/proposals" || got[1].Tool != "extra_propose" {
+		t.Fatalf("the proposal was recorded as %+v", got)
+	}
+	for _, target := range []string{
+		"/api/extras/custom/install",
+		"/api/extras/custom/proposals/node-cpu/accept",
+		"/api/extras/custom/proposals/",
+		"/api/extras/custom/schema",
+		"/api/extras/custom",
+		"/api/extras/custom/validate/../install",
+		"/api/extras/custom%2Fproposals",
+		"/x/prod/custom/proposals",
+	} {
+		if rec := h.do(mcpSession, http.MethodPost, target, nil); rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("POST %s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		for _, target := range []string{api.CustomExtraValidatePath, api.CustomExtraProposalsPath} {
+			if rec := h.do(mcpSession, method, target, nil); rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s answered %d", method, target, rec.Code)
+			}
+		}
+	}
+	if h.reached != 2 {
+		t.Fatalf("a refused request reached the handler (%d)", h.reached)
+	}
+}
