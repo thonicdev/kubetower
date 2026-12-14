@@ -141,6 +141,9 @@ type Deps struct {
 	// cluster: the applications are refused `not_enabled` and the switch's
 	// routes are not registered.
 	Apps AppsSwitch
+	// CustomExtraStore is the desktop's installed custom extras. Nil under the server
+	// profile, and their routes are then not registered.
+	CustomExtraStore CustomExtraStore
 
 	// Now is the clock, held here so the plan store's expiry can be tested at
 	// its boundaries rather than by waiting.

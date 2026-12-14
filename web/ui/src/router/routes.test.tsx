@@ -145,6 +145,7 @@ describe('the pages arrive as chunks of their own', () => {
       '/c/:cluster/:kind',
       '/c/:cluster/:kind/:name',
       '/c/:cluster/:kind/:namespace/:name',
+      '/c/:cluster/x/custom/:id',
       '/c/:cluster/x',
       '/c/:cluster/x/:key/*',
     ]);

@@ -1,0 +1,97 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/* -------------------------------------------------------------------------- */
+/* Custom extras (#496)                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `?scene=custom-extras`, at 1280 and 390 in the dark theme: Settings › Extra
+ * › Custom with one active extra and one proposal; the proposal reviewed and
+ * installed, its page drawn, then turned off and removed. Nothing scrolls
+ * sideways at either width. `CUSTOM_EXTRAS_SHOTS=<dir>` writes the captures.
+ */
+
+test.use({ colorScheme: 'dark' });
+
+const SHOTS = process.env['CUSTOM_EXTRAS_SHOTS'];
+
+async function sideways(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const doc = document.scrollingElement as HTMLElement;
+    return doc.scrollWidth - doc.clientWidth;
+  });
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+}
+
+/** No text in the section but labels, values and states: no paragraph longer
+ *  than one short line. */
+async function noProse(page: Page, selector: string): Promise<void> {
+  const long = await page.locator(`${selector} p`).evaluateAll((all) =>
+    all.map((p) => p.textContent ?? '').filter((text) => text.split(/\s+/).length > 6),
+  );
+  expect(long).toEqual([]);
+}
+
+for (const width of [1280, 390]) {
+  const w = String(width);
+
+  test(`a proposal reviewed, installed, drawn, disabled and removed at ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=custom-extras');
+    const section = page.locator('[data-custom-extras]');
+    await section.waitFor();
+    await section.scrollIntoViewIfNeeded();
+
+    const proposal = page.locator('[data-custom-extra="node-pressure"]');
+    await expect(proposal.locator('[data-custom-state]')).toHaveAttribute('data-custom-state', 'to review');
+    await expect(proposal.locator('[data-custom-origin]')).toHaveText('Claude');
+    await expect(page.locator('[data-custom-extra="api-latency"] [data-custom-state]')).toHaveAttribute('data-custom-state', 'active');
+    await noProse(page, '[data-custom-extras]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-section`);
+
+    // Review, then install exactly what was reviewed.
+    await proposal.locator('[data-custom-review]').click();
+    const review = page.locator('[data-custom-review-dialog]');
+    await expect(review.locator('[data-custom-queries]')).toContainText('node_cpu_seconds_total');
+    await expect(review.locator('[data-custom-kinds]')).toContainText('v1 nodes');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-review`);
+    await review.locator('[data-custom-install]').click();
+    await expect(review).toHaveCount(0);
+    await expect(proposal.locator('[data-custom-state]')).toHaveAttribute('data-custom-state', 'active');
+    await shot(page, `${w}-custom-installed`);
+
+    // Drawn on its own page.
+    await proposal.locator('[data-custom-open]').click();
+    const drawn = page.locator('[data-custom-page="node-pressure"]');
+    await drawn.waitFor();
+    await expect(drawn.locator('[data-custom-view="cpu"] [data-custom-line]')).toHaveCount(3);
+    await expect(drawn.locator('[data-custom-view="mem"] [data-custom-value]')).toHaveText(/0\.683/);
+    await expect(drawn.locator('[data-custom-view="load"] [data-custom-table] tr')).toHaveCount(3);
+    await expect(drawn.locator('[data-custom-view="nodes"] [data-custom-objects] tbody tr')).toHaveCount(3);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-page`);
+
+    // Back to Settings: off, then removed.
+    await page.getByRole('link', { name: 'Settings', exact: true }).first().click();
+    await page.locator('a[href^="/settings/extra"]').first().click();
+    await section.waitFor();
+    const installed = page.locator('[data-custom-extra="node-pressure"]');
+    await installed.locator('[data-custom-disable]').click();
+    await expect(installed.locator('[data-custom-state]')).toHaveAttribute('data-custom-state', 'disabled');
+    await installed.scrollIntoViewIfNeeded();
+    await shot(page, `${w}-custom-disabled`);
+    await installed.locator('[data-custom-remove]').click();
+    const remove = page.locator('[data-custom-remove-dialog]');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-remove`);
+    await remove.locator('[data-custom-confirm-remove]').click();
+    await expect(page.locator('[data-custom-extra="node-pressure"]')).toHaveCount(0);
+    await expect(page.locator('[data-custom-count]')).toHaveText('1/1 active');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+}

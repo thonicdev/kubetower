@@ -48,6 +48,10 @@ const (
 	// StateInvalid is a pinned file that does not validate any more - a build
 	// with another contract range - or a pin the state file names wrongly.
 	StateInvalid State = "invalid"
+	// StateDisabled is an installed extra the person turned off (Store.Enable):
+	// its file is the one pinned and validates, and nothing of it is drawn,
+	// listed in the menu or sent.
+	StateDisabled State = "disabled"
 )
 
 var (
@@ -69,6 +73,8 @@ var (
 	// ErrStateUnreadable refuses every install while the state file cannot
 	// be read: writing would replace the pins it holds.
 	ErrStateUnreadable = errors.New("the custom extras' state file cannot be read")
+	// ErrNotInstalled is an act on an extra that is not installed.
+	ErrNotInstalled = errors.New("no such custom extra is installed")
 	// ErrUnavailable is every call on a nil Store: there is none under the
 	// server profile.
 	ErrUnavailable = errors.New("custom extras are not available here")
@@ -81,6 +87,9 @@ type pin struct {
 	InstalledAt time.Time `json:"installedAt"`
 	// Held is an update waiting for the person.
 	Held *held `json:"held,omitempty"`
+	// Disabled is the person's Disable: kept pinned, never drawn. An older
+	// build ignores the key and loads the extra.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 type held struct {
@@ -102,7 +111,8 @@ type Extra struct {
 	State       State     `json:"state"`
 	// Reasons says why it is not active.
 	Reasons []Reason `json:"reasons,omitempty"`
-	// Manifest is set when State is active, and only then.
+	// Manifest is set when State is active or disabled, and only then: the
+	// file is the one pinned and validates. Only an active one is drawn.
 	Manifest *Manifest `json:"manifest,omitempty"`
 	// Update is a version waiting for the person, nil when none is.
 	Update *Update `json:"update,omitempty"`
@@ -248,6 +258,8 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 
 	next := pin{Version: m.Version, SHA256: sum, InstalledAt: time.Now().UTC()}
 	if installed {
+		// A disabled extra stays disabled across an update.
+		next.Disabled = current.Disabled
 		// Against the installed version as it is on disk now: one that was
 		// modified or lost counts as reading nothing, so everything the
 		// update reads is shown to the person.
@@ -285,9 +297,83 @@ func (s *Store) Confirm(id, version, sum string) (Extra, error) {
 		}
 		return Extra{}, &InvalidError{Reasons: reasons}
 	}
-	s.doc.Extras[id] = pin{Version: version, SHA256: sum, InstalledAt: time.Now().UTC()}
+	s.doc.Extras[id] = pin{Version: version, SHA256: sum, InstalledAt: time.Now().UTC(), Disabled: current.Disabled}
 	err := s.save()
 	return s.find(id), err
+}
+
+// Enable turns an installed extra on or off, as the person's act. Off, its
+// pin stays and its file is still checked; nothing of it is drawn, listed in
+// the menu or sent until it is turned on again.
+func (s *Store) Enable(id string, on bool) (Extra, error) {
+	if s == nil {
+		return Extra{}, ErrUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unreadable != nil {
+		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	current, ok := s.doc.Extras[id]
+	if !ok {
+		return Extra{}, fmt.Errorf("%w: %s", ErrNotInstalled, id)
+	}
+	if current.Disabled == !on {
+		return s.find(id), nil
+	}
+	current.Disabled = !on
+	s.doc.Extras[id] = current
+	err := s.save()
+	return s.find(id), err
+}
+
+// Remove uninstalls an extra, as the person's act: its pin goes first, then
+// the files of its installed version and of an update waiting for it. A file
+// that cannot be deleted is left unpinned, and an unpinned file is never read.
+func (s *Store) Remove(id string) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unreadable != nil {
+		return fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	current, ok := s.doc.Extras[id]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotInstalled, id)
+	}
+	delete(s.doc.Extras, id)
+	if err := s.save(); err != nil {
+		s.doc.Extras[id] = current
+		return err
+	}
+	versions := []string{current.Version}
+	if current.Held != nil {
+		versions = append(versions, current.Held.Version)
+	}
+	s.forget(id, versions...)
+	return nil
+}
+
+// forget deletes the files of id's versions named, and its directory once it
+// is empty. Only paths a pin named properly are touched. The caller holds the
+// lock.
+func (s *Store) forget(id string, versions ...string) {
+	if !idPattern.MatchString(id) {
+		return
+	}
+	for _, v := range versions {
+		if _, ok := parseSemver(v); !ok {
+			continue
+		}
+		dir := filepath.Dir(s.ManifestPath(id, v))
+		if err := os.RemoveAll(dir); err != nil {
+			s.say.Log("custom extras: %s is unpinned and could not be deleted: %v", dir, err)
+		}
+	}
+	// Only once empty: another version's file may still be there.
+	_ = os.Remove(filepath.Join(s.dir, DirName, id))
 }
 
 // Load reads every installed extra from disk, checking each file against its
@@ -318,6 +404,9 @@ func (s *Store) find(id string) Extra {
 	p := s.doc.Extras[id]
 	e := Extra{ID: id, Version: p.Version, SHA256: p.SHA256, InstalledAt: p.InstalledAt}
 	e.Manifest, e.State, e.Reasons = s.read(id, p.Version, p.SHA256)
+	if e.State == StateActive && p.Disabled {
+		e.State = StateDisabled
+	}
 	if p.Held != nil {
 		u := &Update{Version: p.Held.Version, SHA256: p.Held.SHA256}
 		u.Manifest, u.State, u.Reasons = s.read(id, p.Held.Version, p.Held.SHA256)
@@ -327,7 +416,7 @@ func (s *Store) find(id string) Extra {
 		u.Diff = Compare(e.Manifest, u.Manifest)
 		e.Update = u
 	}
-	if e.State != StateActive {
+	if e.State != StateActive && e.State != StateDisabled {
 		e.Manifest = nil
 	}
 	if e.Update != nil && e.Update.State != StateHeld {

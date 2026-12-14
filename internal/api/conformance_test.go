@@ -161,6 +161,8 @@ var order = []string{
 	"getMetricsSource", "saveMetricsSource",
 	"getMCPSettings", "setMCPSettings",
 	"getAppsSetting", "setAppsSetting",
+	"listCustomExtras", "installCustomExtra", "setCustomExtraEnabled", "getCustomView",
+	"removeCustomExtra",
 	"getAuditTrail",
 	"listNamespaces",
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
@@ -233,11 +235,17 @@ func exercises() map[string]exercise {
 		"getMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source")},
 		"saveMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source"),
 			body: sends(`{"source":"vm/vmselect-main:8481/select/0/prometheus"}`)},
-		"getMCPSettings": {status: 200, path: at("/api/settings/mcp")},
-		"setMCPSettings": {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
-		"getAuditTrail":  {status: 200, path: at("/api/audit")},
-		"getAppsSetting": {status: 200, path: at("/api/c/prod/settings/apps")},
-		"setAppsSetting": {status: 200, path: at("/api/c/prod/settings/apps"), body: sends(`{"enabled":true}`)},
+		"getMCPSettings":   {status: 200, path: at("/api/settings/mcp")},
+		"setMCPSettings":   {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
+		"getAuditTrail":    {status: 200, path: at("/api/audit")},
+		"getAppsSetting":   {status: 200, path: at("/api/c/prod/settings/apps")},
+		"setAppsSetting":   {status: 200, path: at("/api/c/prod/settings/apps"), body: sends(`{"enabled":true}`)},
+		"listCustomExtras": {status: 200, path: at("/api/extras/custom")},
+		"installCustomExtra": {status: 200, path: at("/api/extras/custom/up-board/install"),
+			body: sends(`{"version":"1.0.0","sha256":"` + fakeSum + `"}`)},
+		"setCustomExtraEnabled": {status: 200, path: at("/api/extras/custom/up-board/enabled"), body: sends(`{"enabled":false}`)},
+		"getCustomView":         {status: 200, path: at("/api/c/prod/extras/custom/up-board/views/up")},
+		"removeCustomExtra":     {status: 204, path: at("/api/extras/custom/up-board/1.0.0")},
 
 		"listNamespaces":           {status: 200, path: at("/api/c/prod/namespaces")},
 		"listResources":            {status: 200, path: at("/api/c/prod/r/pods?namespace=default")},
@@ -472,6 +480,7 @@ func walkContract(t *testing.T, spec map[string]any,
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		CustomExtraStore: fakeCustomStore{},
 		// Every channel on offer: this exercises every operation the contract
 		// declares, and two of them - the node-shell preview and its setting -
 		// exist only where the node-shell channel does. A build offering no
@@ -954,6 +963,7 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		CustomExtraStore: fakeCustomStore{},
 	}).Mount(mux)
 
 	planned := exercises()

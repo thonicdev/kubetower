@@ -79,6 +79,13 @@ const (
 	// name, Change its origin and how many objects it writes). Each object it
 	// writes is a Write of its own whose Operation is this act's ID.
 	App = "app"
+	// Custom is one read a custom extra's view sends (internal/extras/custom):
+	// a PromQL query to the cluster's Prometheus, Verb `query` or
+	// `query_range` and Resource `prometheus`, or a list of a kind it
+	// declares, Verb `list`. One record (phase Once), under the person,
+	// Extension the extra's id and ExtraVersion its version, Name the source's
+	// id. Never the query's text or what it read.
+	Custom = "custom"
 )
 
 // The two phases.
@@ -131,6 +138,9 @@ type Record struct {
 	// Extension is the key of the extension that asked, on an act made through
 	// extension.Host. Empty on the console's own.
 	Extension string `json:"extension,omitempty"`
+	// ExtraVersion is the version of the custom extra that asked, on a Custom
+	// act. Empty on every other act.
+	ExtraVersion string `json:"extraVersion,omitempty"`
 	// Command is the argv of a command an extension ran through
 	// extension.Host.Exec, each argument quoted. Empty on every other act, the
 	// console's own shells included: what a person types in a shell is theirs,
@@ -417,7 +427,7 @@ const (
 // names, Image and Change as the rest.
 func (r *Record) bound() {
 	for _, field := range []*string{&r.Namespace, &r.Name, &r.Key, &r.Extension, &r.Resource, &r.Subresource, &r.Group, &r.Version, &r.Verb,
-		&r.Target, &r.Container, &r.Tool, &r.Operation} {
+		&r.Target, &r.Container, &r.Tool, &r.Operation, &r.ExtraVersion} {
 		*field = cut(*field, nameBound)
 	}
 	for _, field := range []*string{&r.Cluster, &r.Who, &r.OnBehalfOf, &r.Reason, &r.Decision, &r.Act, &r.Via, &r.Outcome, &r.Command,

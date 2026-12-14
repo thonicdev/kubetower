@@ -136,6 +136,12 @@ func (s *Server) nav(ctx context.Context, name, current string) ([]navLink, []na
 	// (extrasInMenu, refuseExtraUnused).
 	enabled, unreviewable := s.extrasInMenu(ctx, name)
 	group := extraNav(name, current, enabled)
+	// The person's custom extras that are active, after the shipped ones: the
+	// desktop's alone (customextras.go).
+	for _, link := range s.customExtraLinks(name, current) {
+		group.Open = group.Open || link.Current
+		group.Links = append(group.Links, link)
+	}
 	// An extra left out because its review could not be made is said on the heading,
 	// not dropped as if refused.
 	group.Note = unreviewable

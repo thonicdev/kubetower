@@ -1,0 +1,127 @@
+import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+
+import { ApiError, asValue, request, type ValueResult } from '../../api';
+import type { ValueEnvelopeWire } from '../../api/envelope';
+import type { components } from '../../api/schema';
+
+/**
+ * The custom extras (`/api/extras/custom`): declarative manifests the person
+ * reviews, installs, turns off and removes in Settings › Extra, each view
+ * drawn by the console (`/api/c/{cluster}/extras/custom/{id}/views/{view}`).
+ * The desktop's alone: under the server profile every address answers 404,
+ * and `useCustomExtras` then answers `null`, so nothing of them is drawn.
+ */
+
+type Schemas = components['schemas'];
+
+export type CustomExtra = Schemas['CustomExtra'];
+export type CustomManifest = Schemas['CustomManifest'];
+export type CustomDiff = Schemas['CustomDiff'];
+export type CustomView = Schemas['CustomView'];
+export type CustomViewDecl = Schemas['CustomViewDecl'];
+export type CustomSeries = Schemas['CustomSeries'];
+
+export const customExtrasKey = ['custom-extras'] as const;
+
+const BASE = '/api/extras/custom';
+/** Where a manifest from a file is kept for review (`proposeCustomExtra`). */
+const PROPOSALS = `${BASE}/proposals`;
+/** The skill the console ships for an assistant (`downloadCustomExtraSkill`). */
+export const SKILL_PATH = `${BASE}/skill`;
+
+function one(id: string): string {
+  return `${BASE}/${encodeURIComponent(id)}`;
+}
+
+/** The custom extras, or `null` where the console has none to offer (404). */
+export async function getCustomExtras(signal?: AbortSignal): Promise<CustomExtra[] | null> {
+  try {
+    const list = await request<Schemas['CustomExtraList']>(BASE, signal ? { signal } : {});
+    return list.items;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export function useCustomExtras(): UseQueryResult<CustomExtra[] | null> {
+  return useQuery({ queryKey: customExtrasKey, queryFn: ({ signal }) => getCustomExtras(signal), retry: false });
+}
+
+/** What the four writes do. */
+export type CustomAct =
+  | { act: 'propose'; manifest: unknown }
+  | { act: 'install'; id: string; version: string; sha256: string }
+  | { act: 'enable'; id: string; enabled: boolean }
+  | { act: 'remove'; id: string; version: string };
+
+export function customWrite(act: CustomAct): Promise<CustomExtra | undefined> {
+  switch (act.act) {
+    case 'propose':
+      return request<CustomExtra>(PROPOSALS, { method: 'POST', body: act.manifest });
+    case 'install':
+      return request<CustomExtra>(`${one(act.id)}/install`, {
+        method: 'POST',
+        body: { version: act.version, sha256: act.sha256 },
+      });
+    case 'enable':
+      return request<CustomExtra>(`${one(act.id)}/enabled`, { method: 'PUT', body: { enabled: act.enabled } });
+    case 'remove':
+      return request<undefined>(`${one(act.id)}/${encodeURIComponent(act.version)}`, { method: 'DELETE' });
+  }
+}
+
+/** One write; the list and every cluster's menu are read again after it. */
+export function useCustomWrite(): UseMutationResult<CustomExtra | undefined, Error, CustomAct> {
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: customWrite,
+    onSettled: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: customExtrasKey }),
+        cache.invalidateQueries({ queryKey: ['nav'] }),
+        cache.invalidateQueries({ queryKey: ['custom-view'] }),
+      ]);
+    },
+  });
+}
+
+export const customViewKey = (cluster: string, id: string, view: string) => ['custom-view', cluster, id, view] as const;
+
+/** A view is drawn again on the lists' pace. */
+const REFRESH_MS = 30_000;
+
+export function useCustomView(cluster: string, id: string, view: string): UseQueryResult<ValueResult<CustomView>> {
+  return useQuery({
+    queryKey: customViewKey(cluster, id, view),
+    queryFn: async ({ signal }) =>
+      asValue(
+        await request<ValueEnvelopeWire<CustomView>>(
+          `/api/c/${encodeURIComponent(cluster)}/extras/custom/${encodeURIComponent(id)}/views/${encodeURIComponent(view)}`,
+          { signal },
+        ),
+      ),
+    refetchInterval: REFRESH_MS,
+    retry: false,
+  });
+}
+
+/** The first twelve characters of a sha256, as the card draws it. */
+export function shortHash(sha256: string): string {
+  return sha256.slice(0, 12);
+}
+
+/** The state a card shows, by the list's word. */
+export type ShownState = 'active' | 'disabled' | 'to review' | 'modified' | 'missing' | 'invalid';
+
+export function shownState(extra: CustomExtra): ShownState {
+  return extra.state === 'review' ? 'to review' : extra.state;
+}
+
+/** The starting prompt "New extra with Claude" copies. */
+export const STARTING_PROMPT = [
+  'Write a KubeTower custom extra for this cluster.',
+  'It is one manifest.json: id, name, version, contract 1, the Prometheus queries and Kubernetes kinds it reads,',
+  'and its views (timeseries, value, table or objects). Read-only, no code.',
+  'Check every query against the cluster first, then propose the manifest to the console for my review.',
+].join(' ');
