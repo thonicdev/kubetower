@@ -52,6 +52,7 @@ func TestSkillInstallGoesToTheHomeSkillsByDefault(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir()) // a ~ left unexpanded lands here, never in the tree
 	var out bytes.Buffer
 	if err := runSkill([]string{"install"}, &out); err != nil {
 		t.Fatal(err)
