@@ -160,6 +160,7 @@ var order = []string{
 	"getSettings", "listKubeconfigContexts", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
 	"getMCPSettings", "setMCPSettings",
+	"getCustomExtraSchema", "validateCustomExtra", "proposeCustomExtra", "downloadCustomExtraSkill",
 	"getAppsSetting", "setAppsSetting",
 	"listCustomExtras", "installCustomExtra", "setCustomExtraEnabled", "getCustomView",
 	"removeCustomExtra",
@@ -235,12 +236,18 @@ func exercises() map[string]exercise {
 		"getMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source")},
 		"saveMetricsSource": {status: 200, path: at("/api/c/prod/metrics/source"),
 			body: sends(`{"source":"vm/vmselect-main:8481/select/0/prometheus"}`)},
-		"getMCPSettings":   {status: 200, path: at("/api/settings/mcp")},
-		"setMCPSettings":   {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
-		"getAuditTrail":    {status: 200, path: at("/api/audit")},
-		"getAppsSetting":   {status: 200, path: at("/api/c/prod/settings/apps")},
-		"setAppsSetting":   {status: 200, path: at("/api/c/prod/settings/apps"), body: sends(`{"enabled":true}`)},
-		"listCustomExtras": {status: 200, path: at("/api/extras/custom")},
+		"getMCPSettings":       {status: 200, path: at("/api/settings/mcp")},
+		"getCustomExtraSchema": {status: 200, path: at("/api/extras/custom/schema")},
+		"validateCustomExtra": {status: 200, path: at("/api/extras/custom/validate"),
+			body: sends(`{"id":"node-cpu","contract":2}`)},
+		"proposeCustomExtra": {status: 200, path: at("/api/extras/custom/proposals"),
+			body: sends(`{"id":"node-cpu","version":"1.0.0"}`)},
+		"downloadCustomExtraSkill": {status: 200, path: at("/api/extras/custom/skill")},
+		"setMCPSettings":           {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
+		"getAuditTrail":            {status: 200, path: at("/api/audit")},
+		"getAppsSetting":           {status: 200, path: at("/api/c/prod/settings/apps")},
+		"setAppsSetting":           {status: 200, path: at("/api/c/prod/settings/apps"), body: sends(`{"enabled":true}`)},
+		"listCustomExtras":         {status: 200, path: at("/api/extras/custom")},
 		"installCustomExtra": {status: 200, path: at("/api/extras/custom/up-board/install"),
 			body: sends(`{"version":"1.0.0","sha256":"` + fakeSum + `"}`)},
 		"setCustomExtraEnabled": {status: 200, path: at("/api/extras/custom/up-board/enabled"), body: sends(`{"enabled":false}`)},
@@ -480,6 +487,7 @@ func walkContract(t *testing.T, spec map[string]any,
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		CustomExtras:     fakeCustomExtras{},
 		CustomExtraStore: fakeCustomStore{},
 		// Every channel on offer: this exercises every operation the contract
 		// declares, and two of them - the node-shell preview and its setting -
@@ -599,6 +607,10 @@ func validateBody(check *validator, s schema, mediaType string, payload []byte) 
 			return []string{"the stream carried no events at all"}
 		}
 		return problems
+	}
+	if strings.HasPrefix(mediaType, "text/") {
+		// A file served as text, SKILL.md: the body is the string.
+		return check.validate(string(payload), s, "body")
 	}
 	return validateJSON(check, s, payload, "body")
 }
@@ -963,6 +975,7 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
 		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		CustomExtras:     fakeCustomExtras{},
 		CustomExtraStore: fakeCustomStore{},
 	}).Mount(mux)
 

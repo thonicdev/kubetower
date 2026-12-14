@@ -95,6 +95,9 @@ func usage() string {
   kubetower mcp               a read-only MCP server on stdin and stdout, for your own
                               assistant, reading through the KubeTower running here
                               (off until turned on in Settings)
+  kubetower skill install     write the skill your assistant builds a custom extra with
+                              into ~/.claude/skills (--dir <folder> for another,
+                              --force to replace one that differs)
   kubetower --no-window       serve and open nothing, whatever the launch looks like
   kubetower --unattended      nobody is watching: never open the first-run box
   kubetower --install         put this binary where your applications live (macOS, Linux)

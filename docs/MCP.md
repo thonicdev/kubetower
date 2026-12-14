@@ -151,7 +151,8 @@ Naming KubeTower in the question helps when other servers are connected.
 
 ## The tools
 
-Every tool reads. The console's own tools answer with the state of what they
+Every tool reads, but `extra_propose` ([Building a custom extra](#building-a-custom-extra)).
+The console's own tools answer with the state of what they
 read: `ok`, or why not (`forbidden`, `unreachable`…) — so "nothing there" and
 "could not look" are two different answers. An answer about an object, or
 from an extra, includes the link that opens it in KubeTower.
@@ -222,6 +223,36 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 ¹ This read reaches a backend with a credential: see
 [What it can and cannot do](#what-it-can-and-cannot-do).
 
+### Building a custom extra
+
+A custom extra is a page of your own: Prometheus queries and lists of
+Kubernetes objects, drawn by KubeTower's own widgets, read-only. Your
+assistant writes it, checks it and proposes it; you review it and install it
+in KubeTower, or not. These three tools are offered by the desktop console
+only.
+
+| Tool | What it does |
+|---|---|
+| `extra_schema` | The contract: the manifest's JSON Schema, the widgets and the caps. Changes nothing |
+| `extra_validate` | KubeTower's validator on a manifest: valid, or every reason not. Changes nothing |
+| `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's Extras page. Installs nothing |
+
+KubeTower ships a skill that teaches your assistant the contract and the
+loop write, validate, propose. For Claude Code:
+
+```sh
+kubetower skill install
+```
+
+It writes `~/.claude/skills/kubetower-custom-extra/SKILL.md`;
+`kubetower skill install --dir <folder>` writes it under another skills
+folder, such as a project's `.claude/skills`. A `SKILL.md` already there
+that differs, edited by you or written by another version, is left alone
+unless you add `--force`. The Extras page offers the same file to download. Then ask, for example:
+
+> Build me a KubeTower extra with a Prometheus dashboard of the API server's
+> request rate.
+
 ## Troubleshooting
 
 | The assistant says | What to do |
@@ -242,7 +273,8 @@ Extra**. On a cluster where it cannot run, its tools answer why, and
 - **It reads, as you.** Every call goes through KubeTower with your access:
   what you may not read, the assistant may not either.
 - **It never changes anything.** KubeTower refuses anything from the assistant
-  that is not a read, whatever the assistant asks: no edit, no delete, no
+  that is not a read, whatever the assistant asks, but a custom extra's
+  proposal, which waits for you and installs nothing: no edit, no delete, no
   shell, no pod exec, no port-forward. Nothing of an extra that runs a command
   in a container is offered either: the Runtime Inspector reads its overview,
   a pod's page and its history, but takes no thread dump, heap dump, flight

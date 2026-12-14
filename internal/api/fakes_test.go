@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -1780,3 +1782,30 @@ func (f *fakeMCP) SetMCPEnabled(on bool) (MCPSettings, error) {
 	f.on = on
 	return f.MCPSettings(), nil
 }
+
+// fakeCustomExtras is the custom extras' contract and one proposal.
+type fakeCustomExtras struct{}
+
+func (fakeCustomExtras) Schema() CustomExtraSchema {
+	return CustomExtraSchema{Contract: 1, MinContract: 1, MaxContract: 1,
+		Schema:  json.RawMessage(`{"type":"object","additionalProperties":false}`),
+		Widgets: []CustomExtraWidget{{Widget: "timeseries", Draws: "range query"}, {Widget: "objects", Draws: "kind"}},
+		Caps: CustomExtraCaps{ManifestBytes: 65536, MaxRange: "1w", MinStep: "10s", MaxPoints: 1440, QueryBytes: 2048,
+			Sources: 32, Views: 24, Columns: 16, SelectorBytes: 512, NameLength: 80}}
+}
+
+func (fakeCustomExtras) Check([]byte) CustomExtraCheck {
+	return CustomExtraCheck{Reasons: []CustomExtraReason{{Path: "contract", Problem: "contract 2 is outside what this build loads (1 to 1)"},
+		{Problem: "not one JSON document"}}}
+}
+
+func (fakeCustomExtras) Propose(_ []byte, byAssistant bool) (CustomExtraProposal, error) {
+	origin := "file"
+	if byAssistant {
+		origin = "claude"
+	}
+	return CustomExtraProposal{ID: "node-cpu", Name: "Node CPU", Version: "1.0.0",
+		SHA256: strings.Repeat("ab", 32), State: "review", Origin: origin, ProposedAt: time.Unix(0, 0).UTC()}, nil
+}
+
+func (fakeCustomExtras) Skill() []byte { return []byte("---\nname: kubetower-custom-extra\n---\n") }

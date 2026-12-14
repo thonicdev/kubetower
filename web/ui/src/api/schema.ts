@@ -566,6 +566,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/extras/custom/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The custom extra contract this build loads.
+         * @description The manifest's JSON Schema, the widget catalogue with the kind of source each widget draws, and the caps. Desktop only: not registered under the `shared` profile, which has no custom extras. Not enveloped: the console's own state.
+         */
+        get: operations["getCustomExtraSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate a custom extra's manifest, keeping nothing.
+         * @description The body is the manifest's bytes. A manifest refused is still a 200, `valid: false` with every reason at once. Desktop only. One of the two POSTs a session of `kubetower mcp` may make here.
+         */
+        post: operations["validateCustomExtra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a custom extra's manifest for the person to review.
+         * @description The body is the manifest's bytes, written under its version and pinned by its sha256 as the extra's proposal: `review`, never active, never loaded as an extra. Nothing is installed; installing is the person's, in the console. `origin` is `claude` for a session of `kubetower mcp`, `file` otherwise. One proposal per extra: a new one replaces the one before. 400 for a manifest the validator refuses, with its reasons; 409 for the version installed or waiting for confirmation, an older one, or one differing from them only by case. Desktop only.
+         */
+        post: operations["proposeCustomExtra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The skill KubeTower ships to build a custom extra, as a file.
+         * @description `SKILL.md`, for the person's assistant: the contract, the loop write, validate, propose through `kubetower mcp`, and a worked example. The same file `kubetower skill install` writes. Desktop only.
+         */
+        get: operations["downloadCustomExtraSkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/clear": {
         parameters: {
             query?: never;
@@ -3096,6 +3176,56 @@ export interface components {
             /** @enum {string} */
             outcome?: "applied" | "refused" | "failed";
             reason?: string;
+        };
+        CustomExtraSchema: {
+            contract: number;
+            minContract: number;
+            maxContract: number;
+            /** @description The manifest's JSON Schema (draft 2020-12), as the console enforces it. */
+            schema: Record<string, never>;
+            widgets: {
+                widget: string;
+                /**
+                 * @description The kind of source it draws.
+                 * @enum {string}
+                 */
+                draws: "range query" | "instant query" | "kind";
+            }[];
+            caps: {
+                manifestBytes: number;
+                maxRange: string;
+                minStep: string;
+                maxPoints: number;
+                queryBytes: number;
+                sources: number;
+                views: number;
+                columns: number;
+                selectorBytes: number;
+                nameLength: number;
+            };
+        };
+        CustomExtraCheck: {
+            valid: boolean;
+            id?: string;
+            version?: string;
+            /** @description Every reason the manifest is refused; empty when it is valid. */
+            reasons: {
+                /** @description The field, `views[2].source`; absent for the file as a whole. */
+                path?: string;
+                problem: string;
+            }[];
+        };
+        CustomExtraProposal: {
+            id: string;
+            name: string;
+            version: string;
+            sha256: string;
+            /** @enum {string} */
+            state: "review";
+            /** @enum {string} */
+            origin: "claude" | "file";
+            /** Format: date-time */
+            proposedAt: string;
         };
         MCPSettings: {
             /** @description The loopback desktop, where `kubetower mcp` is handed its session. False under the `shared` profile: no switch is drawn. */
@@ -6754,6 +6884,109 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
+        };
+    };
+    getCustomExtraSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contract. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtraSchema"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    validateCustomExtra: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Valid, or every reason not. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtraCheck"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+        };
+    };
+    proposeCustomExtra: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Kept, to review. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtraProposal"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    downloadCustomExtraSkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SKILL.md, as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
         };
     };
     clearState: {

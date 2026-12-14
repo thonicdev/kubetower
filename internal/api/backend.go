@@ -145,6 +145,11 @@ type Deps struct {
 	// profile, and their routes are then not registered.
 	CustomExtraStore CustomExtraStore
 
+	// CustomExtras is the custom extras' contract and proposals, the
+	// desktop's alone. Nil, or under the server profile, leaves their routes
+	// unregistered.
+	CustomExtras CustomExtras
+
 	// Now is the clock, held here so the plan store's expiry can be tested at
 	// its boundaries rather than by waiting.
 	Now func() time.Time

@@ -390,7 +390,8 @@ func (t tools) switchedOn(ctx context.Context) map[string]bool {
 }
 
 // offeredTools leaves out of a tool list the tools of the extras switched
-// off: an extra off in Settings has no tool. One that is on but cannot run on
+// off, and the custom extras' tools where the console serves no custom
+// extras (customExtrasServed): an extra off in Settings has no tool. One that is on but cannot run on
 // a cluster is listed, and list_clusters says where it runs; a call to it
 // there is refused with the console's reason.
 func (t tools) offeredTools(next mcp.MethodHandler) mcp.MethodHandler {
@@ -401,8 +402,12 @@ func (t tools) offeredTools(next mcp.MethodHandler) mcp.MethodHandler {
 			return result, err
 		}
 		on := t.switchedOn(ctx)
+		custom := t.customExtrasServed(ctx)
 		kept := list.Tools[:0]
 		for _, tool := range list.Tools {
+			if customExtraTool(tool.Name) && !custom {
+				continue
+			}
 			if key := ToolExtension(tool.Name); key == "" || on[key] {
 				kept = append(kept, tool)
 			}
