@@ -113,36 +113,74 @@ func TestTheGeneratedExtraIsDrawnOnAReadOnlyClusterOneRecordAQuery(t *testing.T)
 	}
 }
 
+// generatedVersion is the generated extra at version, under another name:
+// an update that reads nothing more.
+func generatedVersion(t *testing.T, version string) []byte {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(generatedExtra(t), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["version"], m["name"] = version, "API server requests "+version
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 // **The server profile**: not one address of custom extras answers - the
-// contract, the validator, the proposals, the skill, the list, an install,
-// the switch, a removal or a view - and the generated extra handed to them
-// is kept by nobody.
+// contract, the validator, the skill, the list, a view, an install of the
+// proposal waiting with the sha256 the person reviewed, a new proposal, the
+// switch or a removal - and the store is left as it was. The same requests on
+// the desktop succeed, each with its own answer, so every row would fail if
+// its route were registered under the server profile.
 func TestNoAddressTakesTheGeneratedExtraUnderTheServerProfile(t *testing.T) {
-	store := generatedStore(t)
-	s := &Server{customStore: store, inCluster: true}
-	raw := string(generatedExtra(t))
-	mux := http.NewServeMux()
-	api.New(api.Deps{CustomExtras: customapi.New(store), CustomExtraStore: s.customStoreAPI(), InCluster: true}).Mount(mux)
-	for _, c := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/extras/custom/schema", ""},
-		{http.MethodPost, "/api/extras/custom/validate", raw},
-		{http.MethodPost, "/api/extras/custom/proposals", raw},
-		{http.MethodGet, "/api/extras/custom/skill", ""},
-		{http.MethodGet, "/api/extras/custom", ""},
-		{http.MethodPost, "/api/extras/custom/apiserver-requests/install", `{"version":"1.0.0","sha256":"x"}`},
-		{http.MethodPut, "/api/extras/custom/apiserver-requests/enabled", `{"enabled":false}`},
-		{http.MethodDelete, "/api/extras/custom/apiserver-requests/1.0.0", ""},
-		{http.MethodGet, "/api/c/prod/extras/custom/apiserver-requests/views/total", ""},
-	} {
-		if rec := serveCustom(t, mux, c.method, c.path, c.body); rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s under the server profile: %d %s", c.method, c.path, rec.Code, rec.Body.String())
+	next, later := generatedVersion(t, "1.1.0"), generatedVersion(t, "1.2.0")
+	install := `{"version":"1.1.0","sha256":"` + custom.Hash(next) + `"}`
+	rows := []struct {
+		method, path, body string
+		desktop            int
+	}{
+		{http.MethodGet, "/api/extras/custom/schema", "", http.StatusOK},
+		{http.MethodPost, "/api/extras/custom/validate", string(generatedExtra(t)), http.StatusOK},
+		{http.MethodGet, "/api/extras/custom/skill", "", http.StatusOK},
+		{http.MethodGet, "/api/extras/custom", "", http.StatusOK},
+		{http.MethodGet, "/api/c/prod/extras/custom/apiserver-requests/views/total", "", http.StatusOK},
+		{http.MethodPost, "/api/extras/custom/apiserver-requests/install", install, http.StatusOK},
+		{http.MethodPost, "/api/extras/custom/proposals", string(later), http.StatusOK},
+		{http.MethodPut, "/api/extras/custom/apiserver-requests/enabled", `{"enabled":false}`, http.StatusOK},
+		{http.MethodDelete, "/api/extras/custom/apiserver-requests/1.1.0", "", http.StatusNoContent},
+	}
+	for _, server := range []bool{false, true} {
+		store := generatedStore(t)
+		if _, err := store.Propose(next, custom.OriginClaude); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if all := store.Load(); len(all) != 1 || all[0].State != custom.StateActive || all[0].ProposedAt != nil {
-		t.Errorf("the store changed: %+v", all)
-	}
-	if links := s.customExtraLinks("prod", ""); len(links) != 0 {
-		t.Errorf("a menu entry under the server profile: %+v", links)
+		s := &Server{customStore: store, inCluster: server, series: &promReads{},
+			gate: access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(&bytes.Buffer{})})}
+		mux := http.NewServeMux()
+		api.New(api.Deps{CustomExtras: customapi.New(store), CustomExtraStore: s.customStoreAPI(), InCluster: server}).Mount(mux)
+		for _, c := range rows {
+			want := c.desktop
+			if server {
+				want = http.StatusNotFound
+			}
+			if rec := serveCustom(t, mux, c.method, c.path, c.body); rec.Code != want {
+				t.Errorf("%s %s, server profile %v: %d %s, want %d", c.method, c.path, server, rec.Code, rec.Body.String(), want)
+			}
+		}
+		if !server {
+			continue
+		}
+		all := store.Load()
+		if len(all) != 2 || all[0].State != custom.StateActive || all[0].Version != "1.0.0" ||
+			all[1].State != custom.StateReview || all[1].Version != "1.1.0" {
+			t.Errorf("the store changed under the server profile: %+v", all)
+		}
+		if links := s.customExtraLinks("prod", ""); len(links) != 0 {
+			t.Errorf("a menu entry under the server profile: %+v", links)
+		}
 	}
 }
 
