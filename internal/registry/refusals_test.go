@@ -323,3 +323,7 @@ func TestEveryInTreeExtraRegisters(t *testing.T) {
 		t.Errorf("registered %q", got)
 	}
 }
+
+func TestAKeyThatIsTheCustomExtrasSegmentIsRefused(t *testing.T) {
+	refused(t, "custom extras' segment", page{key: extras.CustomSegment})
+}

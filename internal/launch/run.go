@@ -1401,9 +1401,11 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAud
 		Nameplates: p.plates,
 		Extras:     p.xtra,
 		KindPrefs:  p.kinds,
-		Seen:       p.seen,
-		Archive:    w.archives,
-		Forwards:   w.forwards,
+		// The desktop's custom extras; nil under the server profile.
+		CustomExtraStore: p.customExtras,
+		Seen:             p.seen,
+		Archive:          w.archives,
+		Forwards:         w.forwards,
 		// The same object, in its other role. Usage is metrics-server's instant
 		// figures for the table columns; Series is Prometheus for the overview's
 		// history charts. Two fields because they are two backends, and a

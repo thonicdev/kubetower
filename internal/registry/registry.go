@@ -102,6 +102,10 @@ func Register(exts ...extension.Extension) error {
 			return fmt.Errorf("extension %s has the key %q, and a key is lower case, digits and inner hyphens, 2 to 40 characters: it is a segment of every URL the page answers on and the name its switch is stored under",
 				e.Label(), key)
 		}
+		if key == extras.CustomSegment {
+			return fmt.Errorf("extension %s has the key %q, which is the custom extras' segment (/x/%s/<id>)",
+				e.Label(), key, key)
+		}
 		settings, err := settingsOf(e)
 		if err != nil {
 			return fmt.Errorf("extension %q: %w", key, err)

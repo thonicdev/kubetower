@@ -2141,6 +2141,139 @@ paths:
         '500': { $ref: '#/components/responses/NotSaved' }
         '503': { $ref: '#/components/responses/CouldNotAct' }
 
+  /api/extras/custom:
+    get:
+      operationId: listCustomExtras
+      tags: [session]
+      summary: The custom extras installed, and the proposals waiting for review.
+      description: >-
+        A custom extra is a declarative `manifest.json`: the Prometheus queries
+        and kinds it reads and the views that draw them, from a fixed widget
+        catalogue, pinned by sha256 under the state directory. **Desktop only**:
+        under the `shared` profile none of the custom extras' addresses is
+        registered, and each answers the contract's 404. An extra installed and
+        proposed again (`proposeCustomExtra`) is listed twice, the installed
+        one first. Not enveloped:
+        the console's own state.
+      responses:
+        '200':
+          description: Every custom extra, in id order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtraList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/extras/custom/{id}/install:
+    post:
+      operationId: installCustomExtra
+      tags: [session]
+      summary: Install what the person reviewed.
+      description: >-
+        `version` and `sha256` name the proposal, or the update held for the
+        person, they reviewed: one replaced in between is not installed in its
+        place (404). A proposal that updates an installed extra is installed
+        with what it adds, its difference having been shown. The file is
+        checked against its pin again first.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+        - $ref: '#/components/parameters/CustomExtraID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomInstall' }
+      responses:
+        '200':
+          description: Installed. The extra as it now stands.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtra' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/extras/custom/{id}/enabled:
+    put:
+      operationId: setCustomExtraEnabled
+      tags: [session]
+      summary: Turn an installed custom extra on or off.
+      description: >-
+        Off, the extra stays pinned: its views are not drawn, its menu entry is
+        gone and nothing of it is sent until it is turned on again.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+        - $ref: '#/components/parameters/CustomExtraID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomEnabled' }
+      responses:
+        '200':
+          description: Set. The extra as it now stands.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomExtra' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/extras/custom/{id}/{version}:
+    delete:
+      operationId: removeCustomExtra
+      tags: [session]
+      summary: Remove an installed custom extra, or discard a proposal.
+      description: >-
+        `version` is the installed version, which uninstalls the extra and
+        deletes its files (an update held for it included), or a proposal's,
+        which discards it.
+      parameters:
+        - $ref: '#/components/parameters/RequestMarker'
+        - $ref: '#/components/parameters/CustomExtraID'
+        - name: version
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9A-Za-z.+-]{1,128}$' }
+      responses:
+        '204': { description: Removed. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/NotSaved' }
+
+  /api/c/{cluster}/extras/custom/{id}/views/{view}:
+    get:
+      operationId: getCustomView
+      tags: [panels]
+      summary: One view of an active custom extra, drawn on a cluster.
+      description: >-
+        The view's source is sent as the manifest declares it: a PromQL query
+        to the Prometheus the console found, through its own tunnel (so also on
+        a cluster marked read-only), on `query` or `query_range`; or a list of
+        the declared kind with the person's own rights. The caps are checked
+        before anything is sent (400). Each read is one audit record under the
+        person, naming the extra's id and version. `absent` for a view an
+        active extra does not declare, or an extra that is not active.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - $ref: '#/components/parameters/CustomExtraID'
+        - name: view
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$' }
+      responses:
+        '200':
+          description: The view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomViewEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/changes:
     get:
       operationId: getChangesPanel
@@ -3753,6 +3886,13 @@ components:
         A key and nothing else - no chart, version or namespace - so
         everything that reaches a cluster is the console's own.
       schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,62}$' }
+
+    CustomExtraID:
+      name: id
+      in: path
+      required: true
+      description: A custom extra's id.
+      schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$' }
 
     RequestMarker:
       name: X-KubeTower-Request
@@ -5634,6 +5774,194 @@ components:
             Why `writable` is false, absent where it is true: `replicas` -
             several replicas; `ephemeral` - no state volume; `forbidden` - no
             `use` on `extras.kubetower.dev/applications` for the person asking.
+    CustomExtraList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CustomExtra' }
+    CustomExtra:
+      type: object
+      additionalProperties: false
+      required: [id, name, version, sha256, state]
+      description: >-
+        One installed custom extra, or one proposal. `name` is the manifest's,
+        or the id where the file cannot be read.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        origin:
+          type: string
+          enum: [claude, file]
+          description: Who wrote it. Absent when not known.
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        state:
+          type: string
+          enum: [active, disabled, review, modified, missing, invalid]
+          description: >-
+            `review` is a proposal: never active, never drawn. `modified` is a
+            file whose sha256 is not the one pinned; `missing` a file gone;
+            `invalid` one that no longer validates. None of the three is drawn.
+        reasons:
+          type: array
+          items: { type: string }
+        installedAt: { type: string, format: date-time }
+        proposedAt: { type: string, format: date-time }
+        manifest: { $ref: '#/components/schemas/CustomManifest' }
+        updates:
+          type: string
+          description: The version installed that this proposal replaces.
+        diff: { $ref: '#/components/schemas/CustomDiff' }
+        update: { $ref: '#/components/schemas/CustomUpdate' }
+    CustomUpdate:
+      type: object
+      additionalProperties: false
+      required: [version, sha256, state, diff]
+      description: An update held until the person confirms what it adds.
+      properties:
+        version: { type: string }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        state: { type: string, enum: [held, modified, missing, invalid] }
+        reasons:
+          type: array
+          items: { type: string }
+        manifest: { $ref: '#/components/schemas/CustomManifest' }
+        diff: { $ref: '#/components/schemas/CustomDiff' }
+    CustomManifest:
+      type: object
+      additionalProperties: false
+      required: [queries, kinds, views]
+      properties:
+        queries:
+          type: array
+          items: { $ref: '#/components/schemas/CustomQuery' }
+        kinds:
+          type: array
+          items: { $ref: '#/components/schemas/CustomKind' }
+        views:
+          type: array
+          items: { $ref: '#/components/schemas/CustomViewDecl' }
+    CustomQuery:
+      type: object
+      additionalProperties: false
+      required: [id, query]
+      properties:
+        id: { type: string }
+        query: { type: string }
+        range: { type: string }
+        step: { type: string }
+    CustomKind:
+      type: object
+      additionalProperties: false
+      required: [id, version, resource]
+      properties:
+        id: { type: string }
+        group: { type: string }
+        version: { type: string }
+        resource: { type: string }
+        namespace: { type: string }
+    CustomViewDecl:
+      type: object
+      additionalProperties: false
+      required: [id, title, widget, source]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        widget: { type: string, enum: [timeseries, value, table, objects] }
+        source: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        labelSelector: { type: string }
+    CustomDiff:
+      type: object
+      additionalProperties: false
+      required: [addedQueries, removedQueries, addedKinds, removedKinds]
+      properties:
+        addedQueries:
+          type: array
+          items: { $ref: '#/components/schemas/CustomQuery' }
+        removedQueries:
+          type: array
+          items: { $ref: '#/components/schemas/CustomQuery' }
+        addedKinds:
+          type: array
+          items: { $ref: '#/components/schemas/CustomKind' }
+        removedKinds:
+          type: array
+          items: { $ref: '#/components/schemas/CustomKind' }
+    CustomInstall:
+      type: object
+      additionalProperties: false
+      required: [version, sha256]
+      properties:
+        version: { type: string }
+        sha256: { type: string }
+    CustomEnabled:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    CustomView:
+      type: object
+      additionalProperties: false
+      required: [id, title, widget, series, min, max, columns, rows, cut]
+      description: >-
+        One view drawn. `series` is a Prometheus view's, each point placed in
+        the view from 0 to 1 (`x` across the window, `y` from `min` to `max`)
+        so the browser draws without scaling; `columns` and `rows` an objects
+        view's. `cut` says more was answered than is drawn.
+      properties:
+        id: { type: string }
+        title: { type: string }
+        widget: { type: string, enum: [timeseries, value, table, objects] }
+        series:
+          type: array
+          items: { $ref: '#/components/schemas/CustomSeries' }
+        min: { type: number }
+        max: { type: number }
+        start: { type: number }
+        end: { type: number }
+        columns:
+          type: array
+          items: { type: string }
+        rows:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+        cut: { type: boolean }
+    CustomSeries:
+      type: object
+      additionalProperties: false
+      required: [labels, points]
+      properties:
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        points:
+          type: array
+          items: { $ref: '#/components/schemas/CustomPoint' }
+    CustomPoint:
+      type: object
+      additionalProperties: false
+      required: ['t', 'v', 'x', 'y']
+      properties:
+        't': { type: number }
+        'v': { type: number }
+        'x': { type: number }
+        'y': { type: number }
+    CustomViewEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/CustomView' }
     AppsSettingWrite:
       type: object
       additionalProperties: false

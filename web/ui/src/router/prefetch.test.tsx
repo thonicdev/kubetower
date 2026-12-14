@@ -256,6 +256,7 @@ describe('which chunk an address needs', () => {
     ['/c/prod/nodes/node-1', 'object'],
     ['/c/prod/pods/default/api-1', 'object'],
     ['/c/my%20cluster/pods', 'resourceList'],
+    ['/c/prod/x/custom/node-pressure', 'customExtra'],
   ] as const)('%s needs %s', (pathname, key) => {
     expect(pageFor(pathname)).toBe(key);
   });
@@ -275,6 +276,8 @@ describe('which chunk an address needs', () => {
     // `extension.routes`, and the object page is the wrong download for it.
     '/c/prod/x/security',
     '/c/prod/x/security/deep',
+    '/c/prod/x/custom',
+    '/c/prod/x/custom/node-pressure/more',
   ])('%s needs nothing here', (pathname) => {
     expect(pageFor(pathname)).toBeUndefined();
   });

@@ -244,6 +244,15 @@ func (a *API) routes() {
 	if a.deps.Audit != nil {
 		m.HandleFunc("GET /api/audit", a.getAuditTrail)
 	}
+	// The custom extras, the desktop's alone: under the server profile there
+	// is no store, and none of these addresses exists.
+	if a.deps.CustomExtraStore != nil && !a.deps.InCluster {
+		m.HandleFunc("GET /api/extras/custom", a.listCustomExtras)
+		m.HandleFunc("POST /api/extras/custom/{id}/install", a.guard(a.installCustomExtra))
+		m.HandleFunc("PUT /api/extras/custom/{id}/enabled", a.guard(a.setCustomExtraEnabled))
+		m.HandleFunc("DELETE /api/extras/custom/{id}/{version}", a.guard(a.removeCustomExtra))
+		m.HandleFunc("GET /api/c/{cluster}/extras/custom/{id}/views/{view}", a.getCustomView)
+	}
 	m.HandleFunc("GET /api/health", a.getHealth)
 	if a.deps.MetricsSources != nil {
 		m.HandleFunc("GET /api/c/{cluster}/metrics/source", a.getMetricsSource)

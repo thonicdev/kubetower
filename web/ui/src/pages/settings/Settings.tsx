@@ -11,6 +11,7 @@ import { useNoteSettingsScroll, useSettingsBack } from '../../shell/settingsOrig
 import { CLUSTER_PARAM, useExtraTab, useSettings, type ExtraTab as ExtraTabState } from './data';
 import { AuditTab } from './AuditTab';
 import { ColumnsTab } from './ColumnsTab';
+import { CustomExtras } from './CustomExtras';
 import { ExtraTab } from './ExtraTab';
 import { GeneralTab } from './GeneralTab';
 import { InfosTab } from './InfosTab';
@@ -221,7 +222,10 @@ function Tab({
   switch (tab) {
     case 'extra':
       return extra.state === 'shown' ? (
-        <ExtraTab cluster={extra.cluster} clusters={extra.clusters} items={extra.items} />
+        <div className="flex flex-col gap-6">
+          <ExtraTab cluster={extra.cluster} clusters={extra.clusters} items={extra.items} />
+          <CustomExtras cluster={extra.cluster} />
+        </div>
       ) : (
         <p role="status" className="text-sm text-muted">
           Reading which extra pages this console carries…

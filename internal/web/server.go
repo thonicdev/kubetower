@@ -25,6 +25,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/detail"
 	"github.com/thonicdev/kubetower/internal/edit"
 	"github.com/thonicdev/kubetower/internal/extras"
+	"github.com/thonicdev/kubetower/internal/extras/custom"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/helm"
 	"github.com/thonicdev/kubetower/internal/hotbars"
@@ -114,6 +115,10 @@ type Options struct {
 	// not_available_in_this_profile and the browser keeps them. Kept only
 	// where kindPrefsOffered says, even when one is handed in.
 	KindPrefs *kindprefs.Store
+	// CustomExtraStore is the desktop's installed custom extras
+	// (internal/extras/custom). Nil under the server profile: no route, no
+	// menu entry, nothing drawn.
+	CustomExtraStore *custom.Store
 	// Archive is the kept window of events and logs. Nil is valid and means the
 	// settings page says so rather than the console refusing to start.
 	Archive Archives
@@ -388,6 +393,8 @@ type Server struct {
 	audit api.AuditReader
 	// customExtras is Options.CustomExtras.
 	customExtras api.CustomExtras
+	// customStore is Options.CustomExtraStore, nil under the server profile.
+	customStore *custom.Store
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -621,6 +628,7 @@ func New(opts Options) (*Server, error) {
 		mcp:            opts.MCP,
 		customExtras:   opts.CustomExtras,
 		audit:          opts.Audit,
+		customStore:    opts.CustomExtraStore,
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),
 		claude:         opts.Terminal,

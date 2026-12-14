@@ -46,6 +46,9 @@ export const HELM = 'helm';
  *  menu spells the same segment (`appsNavKey`, `internal/web/apireads_apps.go`). */
 export const APPS = 'apps';
 export const EXTENSION = 'x';
+/** The custom extras' pages, under `x`: `/c/:cluster/x/custom/:id`. The
+ *  server reserves the same segment (`extras.CustomSegment`). */
+export const CUSTOM = 'custom';
 /** The open port-forwards. Process state and not a kind;
  *  the server's menu spells the same segment (`forwardsNavKey`,
  *  `internal/web/forwardsnav.go`). */
@@ -61,7 +64,8 @@ export type PageKey =
   | 'forwards'
   | 'resourceList'
   | 'object'
-  | 'noExtension';
+  | 'noExtension'
+  | 'customExtra';
 
 /**
  * One import per page module. Written out rather than derived from a path,
@@ -79,6 +83,7 @@ const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   resourceList: async () => (await import('../pages/resources/ResourceList')).ResourceList,
   object: async () => (await import('../pages/object/ObjectPage')).ObjectPage,
   noExtension: async () => (await import('../pages/extension/NoExtensionPage')).NoExtensionPage,
+  customExtra: async () => (await import('../pages/custom/CustomExtraPage')).CustomExtraPage,
 };
 
 const asked = new Set<PageKey>();
@@ -112,7 +117,7 @@ export function pageFor(pathname: string): PageKey | undefined {
   if (head !== 'c' || segments.length < 2) return undefined;
 
   if (segments.length === 2) return 'overview';
-  if (third === EXTENSION) return undefined;
+  if (third === EXTENSION) return segments[3] === CUSTOM && segments.length === 5 ? 'customExtra' : undefined;
   if (third === HELM) {
     if (segments.length === 3) return 'helmList';
     if (segments.length === 5) return 'helmRelease';

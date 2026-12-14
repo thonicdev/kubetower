@@ -1,0 +1,245 @@
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { renderInRouter } from '../../testing/harness';
+import type { CustomExtra } from '../custom/data';
+import { CustomExtras } from './CustomExtras';
+
+/**
+ * Settings › Extra › Custom: one card per custom extra, the state and the
+ * buttons it allows, each act one request, the list read again after it.
+ */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+});
+
+const SUM = 'ab'.repeat(32);
+const NEXT = 'cd'.repeat(32);
+
+const MANIFEST = {
+  queries: [{ id: 'up', query: 'sum by (job) (up)', range: '1h', step: '1m' }],
+  kinds: [{ id: 'cms', version: 'v1', resource: 'configmaps' }],
+  views: [{ id: 'jobs', title: 'Jobs up', widget: 'timeseries' as const, source: 'up' }],
+};
+
+function extra(state: CustomExtra['state'], more: Partial<CustomExtra> = {}): CustomExtra {
+  return { id: 'up-board', name: 'Up board', version: '1.0.0', origin: 'claude', sha256: SUM, state, manifest: MANIFEST, ...more };
+}
+
+interface Sent {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+/** The list at `items`, and every write recorded; each write answers `answer`
+ *  and the list then reads `after`. */
+function serve(items: CustomExtra[] | 'absent', after?: CustomExtra[], fail?: { status: number; detail: string }): Sent[] {
+  const sent: Sent[] = [];
+  let now = items;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+    const path = decodeURIComponent(raw.split('?')[0] ?? raw);
+    const json = (status: number, body: unknown) =>
+      Promise.resolve(
+        new Response(status === 204 ? null : JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
+        }),
+      );
+    const method = init?.method ?? 'GET';
+    if (method !== 'GET') {
+      sent.push({ method, path, body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
+      if (fail !== undefined) return json(fail.status, { status: fail.status, title: 'refused', code: 'invalid', detail: fail.detail });
+      if (after !== undefined) now = after;
+      if (method === 'DELETE') return json(204, null);
+      return json(200, (after ?? [])[0] ?? extra('active'));
+    }
+    if (path === '/api/extras/custom') {
+      return now === 'absent'
+        ? json(404, { status: 404, title: 'Not Found', code: 'not_found', detail: 'no route' })
+        : json(200, { items: now });
+    }
+    return json(404, { status: 404, title: 'Not Found', code: 'not_found', detail: path });
+  });
+  return sent;
+}
+
+function card(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-custom-extra="up-board"]');
+  if (found === null) throw new Error('no card');
+  return found;
+}
+
+function button(within: ParentNode, attr: string): HTMLButtonElement {
+  const found = within.querySelector<HTMLButtonElement>(`[${attr}]`);
+  if (found === null) throw new Error(`no ${attr}`);
+  return found;
+}
+
+async function mounted(): Promise<void> {
+  renderInRouter(<CustomExtras cluster="prod" />);
+  await waitFor(() => expect(document.querySelector('[data-custom-extras]')).not.toBeNull());
+}
+
+describe('the custom extras section', () => {
+  it('draws nothing where the console offers no custom extras', async () => {
+    serve('absent');
+    renderInRouter(<CustomExtras cluster="prod" />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector('[data-custom-extras]')).toBeNull();
+  });
+
+  it('draws an empty section with its two ways in', async () => {
+    serve([]);
+    await mounted();
+    expect(document.querySelector('[data-custom-count]')?.textContent).toBe('0/0 active');
+    expect(document.querySelector('[data-custom-from-file]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-skill]')?.getAttribute('href')).toBe('/api/extras/custom/skill');
+    expect(screen.getByRole('button', { name: /New extra with Claude/ })).not.toBeNull();
+    expect(document.querySelector('[data-custom-extra]')).toBeNull();
+  });
+
+  it.each([
+    ['active', 'active', ['data-custom-disable', 'data-custom-remove', 'data-custom-open']],
+    ['disabled', 'disabled', ['data-custom-enable', 'data-custom-remove']],
+    ['review', 'to review', ['data-custom-review', 'data-custom-remove']],
+    ['modified', 'modified', ['data-custom-remove']],
+  ] as const)('a card %s says %s and offers only its own buttons', async (state, shown, offered) => {
+    serve([extra(state)]);
+    await mounted();
+    expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe(shown);
+    expect(card().querySelector('[data-custom-hash]')?.textContent).toBe(SUM.slice(0, 12));
+    expect(card().querySelector('[data-custom-origin]')?.textContent).toBe('Claude');
+    expect(card().textContent).toContain('up-board · 1.0.0');
+    const all = ['data-custom-review', 'data-custom-update', 'data-custom-disable', 'data-custom-enable', 'data-custom-remove', 'data-custom-open'];
+    for (const attr of all) {
+      expect(card().querySelector(`[${attr}]`) !== null, attr).toBe((offered as readonly string[]).includes(attr));
+    }
+  });
+
+  it('reviews a proposal and installs exactly what was reviewed', async () => {
+    const sent = serve([extra('review')], [extra('active')]);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-review'));
+    const dialog = document.querySelector<HTMLElement>('[data-custom-review-dialog]');
+    expect(dialog?.querySelector('[data-custom-queries]')?.textContent).toContain('sum by (job) (up)');
+    expect(dialog?.querySelector('[data-custom-kinds]')?.textContent).toContain('v1 configmaps');
+    expect(dialog?.querySelector('[data-custom-views]')?.textContent).toContain('Jobs up');
+    fireEvent.click(button(document, 'data-custom-install'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      path: '/api/extras/custom/up-board/install',
+      body: { version: '1.0.0', sha256: SUM },
+    });
+    await waitFor(() => expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('active'));
+    expect(document.querySelector('[data-custom-review-dialog]')).toBeNull();
+  });
+
+  it('dates a proposal to review, and only a proposal', async () => {
+    const at = new Date(2026, 11, 3, 9, 30).toISOString();
+    serve([extra('review', { proposedAt: at })]);
+    await mounted();
+    const date = card().querySelector('[data-custom-proposed]');
+    expect(date?.textContent).toBe('2026-12-03');
+    expect(date?.querySelector('[title]')?.getAttribute('title')).toBe(at);
+
+    cleanup();
+    vi.unstubAllGlobals();
+    serve([extra('active', { proposedAt: at })]);
+    await mounted();
+    expect(card().querySelector('[data-custom-proposed]')).toBeNull();
+  });
+
+  it('shows what a proposal that updates an installed extra adds', async () => {
+    serve([
+      extra('review', {
+        version: '1.1.0',
+        updates: '1.0.0',
+        diff: {
+          addedQueries: [{ id: 'cpu', query: 'sum(rate(container_cpu_usage_seconds_total[5m]))' }],
+          removedQueries: [],
+          addedKinds: [],
+          removedKinds: [{ id: 'cms', version: 'v1', resource: 'configmaps' }],
+        },
+      }),
+    ]);
+    await mounted();
+    expect(card().querySelector('[data-custom-updates]')?.textContent).toContain('1.0.0');
+    fireEvent.click(button(card(), 'data-custom-review'));
+    const rows = [...document.querySelectorAll('[data-custom-diff-row]')].map((row) => row.getAttribute('data-custom-diff-row'));
+    expect(rows).toEqual(['added', 'removed']);
+    expect(button(document, 'data-custom-install').textContent).toBe('Update');
+  });
+
+  it('confirms a held update after showing its difference', async () => {
+    const held = extra('active', {
+      update: {
+        version: '2.0.0',
+        sha256: NEXT,
+        state: 'held',
+        diff: { addedQueries: [{ id: 'mem', query: 'sum(container_memory_working_set_bytes)' }], removedQueries: [], addedKinds: [], removedKinds: [] },
+      },
+    });
+    const sent = serve([held], [extra('active', { version: '2.0.0', sha256: NEXT })]);
+    await mounted();
+    expect(card().querySelector('[data-custom-held]')?.textContent).toBe('2.0.0 held');
+    fireEvent.click(button(card(), 'data-custom-update'));
+    expect(document.querySelector('[data-custom-update-dialog] [data-custom-diff]')?.textContent).toContain('container_memory_working_set_bytes');
+    fireEvent.click(button(document, 'data-custom-confirm-update'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ version: '2.0.0', sha256: NEXT });
+  });
+
+  it('turns an extra off and on', async () => {
+    const sent = serve([extra('active')], [extra('disabled')]);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-disable'));
+    await waitFor(() => expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('disabled'));
+    expect(sent[0]).toEqual({ method: 'PUT', path: '/api/extras/custom/up-board/enabled', body: { enabled: false } });
+  });
+
+  it('removes an extra only once confirmed', async () => {
+    const sent = serve([extra('active')], []);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-remove'));
+    expect(sent).toHaveLength(0);
+    fireEvent.click(button(document, 'data-custom-confirm-remove'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ method: 'DELETE', path: '/api/extras/custom/up-board/1.0.0', body: undefined });
+    await waitFor(() => expect(document.querySelector('[data-custom-extra]')).toBeNull());
+  });
+
+  it('sends a file as a proposal and opens its review', async () => {
+    const sent = serve([], [extra('review', { origin: 'file' })]);
+    await mounted();
+    const input = document.querySelector<HTMLInputElement>('[data-custom-file]');
+    if (input === null) throw new Error('no file input');
+    const file = new File([JSON.stringify({ id: 'up-board', version: '1.0.0' })], 'manifest.json', { type: 'application/json' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ method: 'POST', path: '/api/extras/custom/proposals', body: { id: 'up-board', version: '1.0.0' } });
+    await waitFor(() => expect(document.querySelector('[data-custom-review-dialog]')).not.toBeNull());
+  });
+
+  it('says in one line that a file is not JSON, and sends nothing', async () => {
+    const sent = serve([]);
+    await mounted();
+    const input = document.querySelector<HTMLInputElement>('[data-custom-file]');
+    if (input === null) throw new Error('no file input');
+    fireEvent.change(input, { target: { files: [new File(['{nope'], 'manifest.json')] } });
+    await waitFor(() => expect(document.querySelector('[data-custom-unread]')?.textContent).toBe('Not a JSON file'));
+    expect(sent).toHaveLength(0);
+  });
+
+  it('draws a refused write in one line', async () => {
+    serve([extra('active')], undefined, { status: 400, detail: 'the manifest is not valid' });
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-disable'));
+    await waitFor(() => expect(document.querySelector('[data-extra-failure]')).not.toBeNull());
+  });
+});

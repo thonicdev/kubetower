@@ -9,7 +9,7 @@ import { OneClusterLanding } from '../clusters/OneClusterLanding';
 import type { Extension } from '../extension';
 import { Shell } from '../shell/Shell';
 import { Pending } from '../state/StateNotice';
-import { APPS, EXTENSION, FORWARDS, HELM, loadPage, type PageKey } from './pages';
+import { APPS, CUSTOM, EXTENSION, FORWARDS, HELM, loadPage, type PageKey } from './pages';
 import { RouteError } from './RouteError';
 
 /**
@@ -223,6 +223,8 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // this page, not the kind. Only a typed address can reach it: every
             // link the console builds spells a custom kind as `plural.group`,
             // which has a dot and is never `x`.
+            // The custom extras' pages: a static `custom` outranks `x/:key/*`.
+            { path: `${EXTENSION}/${CUSTOM}/:id`, ...page('customExtra') },
             { path: EXTENSION, ...page('noExtension') },
             { path: `${EXTENSION}/:key/*`, ...page('noExtension') },
             // Extensions are mounted here and nowhere else, so their paths are

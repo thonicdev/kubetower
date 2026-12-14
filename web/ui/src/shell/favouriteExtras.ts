@@ -12,9 +12,13 @@ export function extraFavourite(key: string): string {
   return `${PREFIX}${key}`;
 }
 
-/** The extra a menu row opens, from its href: `/c/<cluster>/x/<key>[/...]`. */
+/** The extra a menu row opens, from its href: `/c/<cluster>/x/<key>[/...]`,
+ *  or `custom/<id>` for a custom extra's page (`/c/<cluster>/x/custom/<id>`),
+ *  so each custom extra is a favourite of its own. */
 export function extraKeyOfHref(href: string | undefined): string | undefined {
   if (href === undefined) return undefined;
+  const custom = /^\/c\/[^/]+\/x\/custom\/([^/?#]+)/.exec(href)?.[1];
+  if (custom !== undefined) return `custom/${custom}`;
   return /^\/c\/[^/]+\/x\/([^/?#]+)/.exec(href)?.[1];
 }
 

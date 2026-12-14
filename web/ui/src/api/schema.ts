@@ -1259,6 +1259,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/extras/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The custom extras installed, and the proposals waiting for review.
+         * @description A custom extra is a declarative `manifest.json`: the Prometheus queries and kinds it reads and the views that draw them, from a fixed widget catalogue, pinned by sha256 under the state directory. **Desktop only**: under the `shared` profile none of the custom extras' addresses is registered, and each answers the contract's 404. An extra installed and proposed again (`proposeCustomExtra`) is listed twice, the installed one first. Not enveloped: the console's own state.
+         */
+        get: operations["listCustomExtras"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install what the person reviewed.
+         * @description `version` and `sha256` name the proposal, or the update held for the person, they reviewed: one replaced in between is not installed in its place (404). A proposal that updates an installed extra is installed with what it adds, its difference having been shown. The file is checked against its pin again first.
+         */
+        post: operations["installCustomExtra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn an installed custom extra on or off.
+         * @description Off, the extra stays pinned: its views are not drawn, its menu entry is gone and nothing of it is sent until it is turned on again.
+         */
+        put: operations["setCustomExtraEnabled"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extras/custom/{id}/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an installed custom extra, or discard a proposal.
+         * @description `version` is the installed version, which uninstalls the extra and deletes its files (an update held for it included), or a proposal's, which discards it.
+         */
+        delete: operations["removeCustomExtra"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/extras/custom/{id}/views/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One view of an active custom extra, drawn on a cluster.
+         * @description The view's source is sent as the manifest declares it: a PromQL query to the Prometheus the console found, through its own tunnel (so also on a cluster marked read-only), on `query` or `query_range`; or a list of the declared kind with the person's own rights. The caps are checked before anything is sent (400). Each read is one audit record under the person, naming the extra's id and version. `absent` for a view an active extra does not declare, or an extra that is not active.
+         */
+        get: operations["getCustomView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/changes": {
         parameters: {
             query?: never;
@@ -3142,6 +3242,116 @@ export interface components {
              * @enum {string}
              */
             locked?: "replicas" | "ephemeral" | "forbidden";
+        };
+        CustomExtraList: {
+            items: components["schemas"]["CustomExtra"][];
+        };
+        /** @description One installed custom extra, or one proposal. `name` is the manifest's, or the id where the file cannot be read. */
+        CustomExtra: {
+            id: string;
+            name: string;
+            version: string;
+            /**
+             * @description Who wrote it. Absent when not known.
+             * @enum {string}
+             */
+            origin?: "claude" | "file";
+            sha256: string;
+            /**
+             * @description `review` is a proposal: never active, never drawn. `modified` is a file whose sha256 is not the one pinned; `missing` a file gone; `invalid` one that no longer validates. None of the three is drawn.
+             * @enum {string}
+             */
+            state: "active" | "disabled" | "review" | "modified" | "missing" | "invalid";
+            reasons?: string[];
+            /** Format: date-time */
+            installedAt?: string;
+            /** Format: date-time */
+            proposedAt?: string;
+            manifest?: components["schemas"]["CustomManifest"];
+            /** @description The version installed that this proposal replaces. */
+            updates?: string;
+            diff?: components["schemas"]["CustomDiff"];
+            update?: components["schemas"]["CustomUpdate"];
+        };
+        /** @description An update held until the person confirms what it adds. */
+        CustomUpdate: {
+            version: string;
+            sha256: string;
+            /** @enum {string} */
+            state: "held" | "modified" | "missing" | "invalid";
+            reasons?: string[];
+            manifest?: components["schemas"]["CustomManifest"];
+            diff: components["schemas"]["CustomDiff"];
+        };
+        CustomManifest: {
+            queries: components["schemas"]["CustomQuery"][];
+            kinds: components["schemas"]["CustomKind"][];
+            views: components["schemas"]["CustomViewDecl"][];
+        };
+        CustomQuery: {
+            id: string;
+            query: string;
+            range?: string;
+            step?: string;
+        };
+        CustomKind: {
+            id: string;
+            group?: string;
+            version: string;
+            resource: string;
+            namespace?: string;
+        };
+        CustomViewDecl: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            widget: "timeseries" | "value" | "table" | "objects";
+            source: string;
+            columns?: string[];
+            labelSelector?: string;
+        };
+        CustomDiff: {
+            addedQueries: components["schemas"]["CustomQuery"][];
+            removedQueries: components["schemas"]["CustomQuery"][];
+            addedKinds: components["schemas"]["CustomKind"][];
+            removedKinds: components["schemas"]["CustomKind"][];
+        };
+        CustomInstall: {
+            version: string;
+            sha256: string;
+        };
+        CustomEnabled: {
+            enabled: boolean;
+        };
+        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. */
+        CustomView: {
+            id: string;
+            title: string;
+            /** @enum {string} */
+            widget: "timeseries" | "value" | "table" | "objects";
+            series: components["schemas"]["CustomSeries"][];
+            min: number;
+            max: number;
+            start?: number;
+            end?: number;
+            columns: string[];
+            rows: string[][];
+            cut: boolean;
+        };
+        CustomSeries: {
+            labels: {
+                [key: string]: string;
+            };
+            points: components["schemas"]["CustomPoint"][];
+        };
+        CustomPoint: {
+            t: number;
+            v: number;
+            x: number;
+            y: number;
+        };
+        CustomViewEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["CustomView"];
         };
         AppsSettingWrite: {
             enabled: boolean;
@@ -5860,6 +6070,8 @@ export interface components {
         NameQuery: string;
         /** @description A prerequisite this console installs, by its key: `trivy-operator`. A key and nothing else - no chart, version or namespace - so everything that reaches a cluster is the console's own. */
         PrereqKey: string;
+        /** @description A custom extra's id. */
+        CustomExtraID: string;
         /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
         RequestMarker: "1";
     };
@@ -7649,6 +7861,154 @@ export interface operations {
             404: components["responses"]["NotFound"];
             500: components["responses"]["NotSaved"];
             503: components["responses"]["CouldNotAct"];
+        };
+    };
+    listCustomExtras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every custom extra, in id order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtraList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    installCustomExtra: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description A custom extra's id. */
+                id: components["parameters"]["CustomExtraID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomInstall"];
+            };
+        };
+        responses: {
+            /** @description Installed. The extra as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtra"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    setCustomExtraEnabled: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description A custom extra's id. */
+                id: components["parameters"]["CustomExtraID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomEnabled"];
+            };
+        };
+        responses: {
+            /** @description Set. The extra as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomExtra"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    removeCustomExtra: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description A custom extra's id. */
+                id: components["parameters"]["CustomExtraID"];
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["NotSaved"];
+        };
+    };
+    getCustomView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+                /** @description A custom extra's id. */
+                id: components["parameters"]["CustomExtraID"];
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomViewEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
         };
     };
     getChangesPanel: {

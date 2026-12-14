@@ -16,3 +16,8 @@ import "regexp"
 // under another prefix, a `{` or `}` would make it a ServeMux wildcard, and a
 // space ends the pattern where ServeMux reads a host.
 var KeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$`)
+
+// CustomSegment is the segment under `/x/` the custom extras' pages share
+// (internal/extras/custom): `/c/{cluster}/x/custom/{id}`. No shipped
+// extension may take it as its key.
+const CustomSegment = "custom"

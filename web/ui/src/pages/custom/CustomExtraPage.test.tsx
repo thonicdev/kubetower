@@ -1,0 +1,167 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createQueryClient } from '../../query/client';
+import { renderWithClient } from '../../testing/harness';
+import { CustomExtraPage, formatValue, seriesLabel, Widget } from './CustomExtraPage';
+import type { CustomView } from './data';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const SUM = 'ab'.repeat(32);
+
+function view(widget: CustomView['widget'], more: Partial<CustomView> = {}): CustomView {
+  return {
+    id: 'v',
+    title: 'V',
+    widget,
+    series: [
+      {
+        labels: { job: 'api' },
+        points: [
+          { t: 0, v: 1, x: 0, y: 0 },
+          { t: 60, v: 3, x: 1, y: 1 },
+        ],
+      },
+    ],
+    min: 1,
+    max: 3,
+    start: 0,
+    end: 60,
+    columns: [],
+    rows: [],
+    cut: false,
+    ...more,
+  };
+}
+
+describe('a custom view', () => {
+  it('draws a time series as the server placed it, y flipped for the screen', () => {
+    renderWithClient(<Widget view={view('timeseries')} />);
+    const line = document.querySelector('[data-custom-line="job=api"]');
+    expect(line?.getAttribute('points')).toBe('0,1 1,0');
+    expect(document.querySelector('[data-custom-max]')?.textContent).toBe('3');
+    expect(document.querySelector('[data-custom-min]')?.textContent).toBe('1');
+  });
+
+  it('draws a value as its last point', () => {
+    renderWithClient(<Widget view={view('value')} />);
+    expect(document.querySelector('[data-custom-value]')?.getAttribute('data-custom-value')).toBe('3');
+  });
+
+  it('draws a table one row per series', () => {
+    renderWithClient(<Widget view={view('table')} />);
+    expect(document.querySelector('[data-custom-table]')?.textContent).toBe('job=api3');
+  });
+
+  it('draws objects with their columns, and marks a cut list', () => {
+    renderWithClient(
+      <Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [['web', 'shop']], cut: true })} />,
+    );
+    expect(document.querySelector('[data-custom-objects] thead')?.textContent).toBe('NameNamespace');
+    expect(document.querySelector('[data-custom-objects] tbody')?.textContent).toBe('webshop');
+    expect(document.querySelector('[data-custom-cut]')).not.toBeNull();
+  });
+
+  it('marks an objects list narrowed to nothing as cut, never as No data', () => {
+    renderWithClient(<Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [], cut: true })} />);
+    expect(document.querySelector('[data-custom-cut]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-empty]')).toBeNull();
+  });
+
+  it('says No data when nothing came back', () => {
+    renderWithClient(<Widget view={view('timeseries', { series: [] })} />);
+    expect(document.querySelector('[data-custom-empty]')?.textContent).toBe('No data');
+  });
+
+  it('labels and numbers as a reader expects', () => {
+    expect(seriesLabel({ labels: { __name__: 'up', job: 'api', instance: 'a' }, points: [] })).toBe('job=api, instance=a');
+    expect(seriesLabel({ labels: {}, points: [] })).toBe('{}');
+    expect(formatValue(0.123456)).toBe('0.123');
+    expect(formatValue(1234.56)).toBe('1234.6');
+    expect(formatValue(0)).toBe('0');
+    expect(formatValue(2e10)).toBe('2.00e+10');
+  });
+});
+
+function serve(state: string, viewAnswer: unknown): string[] {
+  const read: string[] = [];
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+    const path = decodeURIComponent(raw.split('?')[0] ?? raw);
+    read.push(path);
+    const json = (status: number, body: unknown) =>
+      Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    if (path === '/api/extras/custom') {
+      return json(200, {
+        items: [
+          {
+            id: 'up-board',
+            name: 'Up board',
+            version: '1.0.0',
+            sha256: SUM,
+            state,
+            manifest: { queries: [], kinds: [], views: [{ id: 'jobs', title: 'Jobs up', widget: 'value', source: 'up' }] },
+          },
+        ],
+      });
+    }
+    if (path === '/api/c/prod/extras/custom/up-board/views/jobs') return json(200, viewAnswer);
+    return json(404, { status: 404, title: 'Not Found', code: 'not_found', detail: path });
+  });
+  return read;
+}
+
+function page(): void {
+  const router = createMemoryRouter([{ path: '/c/:cluster/x/custom/:id', element: <CustomExtraPage /> }], {
+    initialEntries: ['/c/prod/x/custom/up-board'],
+  });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('a custom extra page', () => {
+  it('draws each view of an active extra', async () => {
+    serve('active', { state: 'ok', data: view('value') });
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull());
+    expect(document.querySelector('[data-custom-page]')?.textContent).toContain('Up board');
+  });
+
+  it('says in one line what a view could not draw', async () => {
+    serve('active', { state: 'unreadable', reason: { code: 'unclassified', message: 'Prometheus refused the query' } });
+    page();
+    await waitFor(() =>
+      expect(document.querySelector('[data-custom-view-state="unreadable"]')?.textContent).toBe('Prometheus refused the query'),
+    );
+  });
+
+  it('says in one line that the list could not be read, never that the extra is absent', async () => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 500, title: 'Internal Server Error', code: 'unclassified', detail: 'store unreadable' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+    );
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-page-failed]')).not.toBeNull());
+    expect(document.querySelector('[data-custom-page-failed]')?.getAttribute('role')).toBe('alert');
+    expect(document.querySelector('[data-custom-page-absent]')).toBeNull();
+  });
+
+  it('draws nothing of an extra that is not active, and asks for no view', async () => {
+    const read = serve('disabled', { state: 'ok', data: view('value') });
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-page-absent="up-board"]')).not.toBeNull());
+    expect(read.filter((path) => path.includes('/views/'))).toEqual([]);
+  });
+});

@@ -161,6 +161,24 @@ func (g *Gate) Begin(ctx context.Context, r audit.Record) (*audit.Pending, error
 	return pending, nil
 }
 
+// Once writes the single record of an act that only reads (audit.Log.Once),
+// as Begin writes an attempt: a non-nil error is an *Unrecorded, already
+// logged, and the read must not be sent. Under the server profile a gate with
+// no log answers one for every read.
+func (g *Gate) Once(ctx context.Context, r audit.Record) error {
+	var log *audit.Log
+	if g != nil {
+		log = g.audit
+	}
+	if log == nil && g != nil && g.inCluster {
+		return g.unrecorded(ctx, r, errNoLog)
+	}
+	if err := log.Once(r); err != nil {
+		return g.unrecorded(ctx, r, err)
+	}
+	return nil
+}
+
 // End writes the outcome record of an act Begin recorded. A failure is only
 // logged: the act has happened, and refusing its result would say it did not.
 func (g *Gate) End(ctx context.Context, p *audit.Pending, outcome, reason string) {
