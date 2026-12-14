@@ -423,9 +423,31 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 	if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
 		return Extra{}, err
 	}
+	before, replaced := s.doc.Proposals[m.ID]
 	s.doc.Proposals[m.ID] = proposal{Version: m.Version, SHA256: sum, Origin: origin, ProposedAt: time.Now().UTC()}
-	err = s.save()
+	if err = s.save(); err == nil && replaced && before.Version != m.Version && !s.pinned(m.ID, before.Version) {
+		// The proposal replaced, at another version, leaves nothing behind.
+		s.removeManifest(m.ID, before.Version)
+	}
 	return s.findProposal(m.ID), err
+}
+
+// pinned says whether id's installed or held version is version: its file is
+// not a proposal's to remove. The caller holds the lock.
+func (s *Store) pinned(id, version string) bool {
+	current, ok := s.doc.Extras[id]
+	return ok && (current.Version == version || (current.Held != nil && current.Held.Version == version))
+}
+
+// removeManifest deletes id's manifest at version and its folder once empty,
+// saying in the log what could not be removed. The caller holds the lock.
+func (s *Store) removeManifest(id, version string) {
+	path := s.ManifestPath(id, version)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		s.say.Log("custom extras: %s could not be removed: %v", path, err)
+		return
+	}
+	_ = os.Remove(filepath.Dir(path))
 }
 
 // findProposal is id's proposal as the disk has it now. The caller holds the

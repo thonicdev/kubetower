@@ -2,6 +2,7 @@ package launch
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,9 +62,60 @@ func TestSkillInstallGoesToTheHomeSkillsByDefault(t *testing.T) {
 }
 
 func TestSkillAnythingElseIsItsUsage(t *testing.T) {
-	for _, args := range [][]string{nil, {"remove"}, {"install", "--dir"}, {"install", "--force"}} {
+	for _, args := range [][]string{nil, {"remove"}, {"install", "--dir"}, {"install", "--overwrite"}} {
 		if err := runSkill(args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "usage: kubetower skill install") {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestSkillInstallNeverReplacesAnEditedSkillUnlessForced(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, custom.SkillName, custom.SkillFile)
+	if err := runSkill([]string{"install", "--dir", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	// The same file again: nothing to do, and no complaint.
+	before, _ := os.Stat(path)
+	if err := runSkill([]string{"install", "--dir", dir}, &bytes.Buffer{}); err != nil {
+		t.Fatalf("the same skill again: %v", err)
+	}
+	if after, _ := os.Stat(path); !after.ModTime().Equal(before.ModTime()) {
+		t.Error("the same skill was written again")
+	}
+
+	edited := append(custom.Skill(), []byte("\nMy own note.\n")...)
+	if err := os.WriteFile(path, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runSkill([]string{"install", "--dir", dir}, &bytes.Buffer{})
+	if !errors.Is(err, errSkillChanged) || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("over an edited skill: %v, want a refusal naming --force", err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, edited) {
+		t.Fatal("the edited skill was replaced without --force")
+	}
+	if err := runSkill([]string{"install", "--dir", dir, "--force"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, custom.Skill()) {
+		t.Error("--force did not replace the edited skill")
+	}
+}
+
+func TestSkillInstallExpandsTheHomeTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	if err := runSkill([]string{"install", "--dir=~/skills"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "skills", custom.SkillName, custom.SkillFile)); err != nil {
+		t.Errorf("not written under the home folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cwd, "~")); !os.IsNotExist(err) {
+		t.Errorf("a folder named ~ was made: %v", err)
 	}
 }

@@ -246,8 +246,9 @@ kubetower skill install
 
 It writes `~/.claude/skills/kubetower-custom-extra/SKILL.md`;
 `kubetower skill install --dir <folder>` writes it under another skills
-folder, such as a project's `.claude/skills`. The Extras page offers the same
-file to download. Then ask, for example:
+folder, such as a project's `.claude/skills`. A `SKILL.md` already there
+that differs, edited by you or written by another version, is left alone
+unless you add `--force`. The Extras page offers the same file to download. Then ask, for example:
 
 > Build me a KubeTower extra with a Prometheus dashboard of the API server's
 > request rate.

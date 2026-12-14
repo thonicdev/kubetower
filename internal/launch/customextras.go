@@ -26,14 +26,26 @@ func openCustomExtras(inCluster bool, dir string, logf func(string, ...any)) *cu
 	if len(all) == 0 {
 		return store
 	}
-	log.Printf("[kubetower] custom extras: %d installed, pinned in %s", len(all), store.Path())
+	log.Printf("[kubetower] custom extras: %s, pinned in %s", customExtrasCount(all), store.Path())
 	for _, e := range all {
 		log.Printf("[kubetower] custom extra %s", customExtraLine(e))
 	}
 	return store
 }
 
-// customExtraLine is one installed extra at startup: `<id> <version>: <state>`,
+// customExtrasCount is how many extras are installed and how many proposals
+// wait for review: Load lists both, and a proposal is not installed.
+func customExtrasCount(all []custom.Extra) string {
+	proposals := 0
+	for _, e := range all {
+		if e.ProposedAt != nil {
+			proposals++
+		}
+	}
+	return fmt.Sprintf("%d installed, %d proposed", len(all)-proposals, proposals)
+}
+
+// customExtraLine is one extra at startup, installed or proposed: `<id> <version>: <state>`,
 // with the reasons when it is not active and the update waiting, if any.
 func customExtraLine(e custom.Extra) string {
 	line := fmt.Sprintf("%s %s: %s", e.ID, e.Version, e.State)

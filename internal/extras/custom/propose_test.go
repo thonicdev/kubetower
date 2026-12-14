@@ -165,3 +165,46 @@ func TestAnUnreadableStateFileRefusesProposals(t *testing.T) {
 		t.Errorf("Propose: %v, want ErrStateUnreadable", err)
 	}
 }
+
+// A version differing from the installed one only by case is one folder on a
+// case-insensitive disk: proposing it would write over the installed manifest.
+func TestAProposalInTheInstalledVersionsOtherCaseIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	installed := version(t, "1.0.0-RC", nil)
+	install(t, s, installed)
+	if _, err := s.Propose(version(t, "1.0.0-rc", nil), OriginClaude); !errors.Is(err, ErrVersionCase) {
+		t.Fatalf("Propose the installed version in other case: %v, want ErrVersionCase", err)
+	}
+	if _, err := os.Stat(s.ManifestPath("ingress-latency", "1.0.0-rc")); !os.IsNotExist(err) {
+		t.Errorf("the refused proposal was written: %v", err)
+	}
+	if got := only(t, Open(dir, t.Logf)); got.Version != "1.0.0-RC" || got.State != StateActive {
+		t.Errorf("Load: %+v", got)
+	}
+}
+
+func TestAReplacedProposalLeavesNoManifestBehind(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	first := propose(t, s, []byte(validManifest), OriginClaude)
+	old := s.ManifestPath(first.ID, first.Version)
+	propose(t, s, version(t, "1.0.1", nil), OriginClaude)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the replaced proposal's manifest is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(old)); !os.IsNotExist(err) {
+		t.Errorf("the replaced proposal's folder is still there: %v", err)
+	}
+	if got := only(t, Open(dir, t.Logf)); got.Version != "1.0.1" || got.State != StateReview {
+		t.Errorf("Load: %+v", got)
+	}
+
+	// A proposal whose version was installed since keeps its file: it is
+	// the installed extra's now.
+	install(t, s, version(t, "1.0.1", nil))
+	propose(t, s, version(t, "1.0.2", nil), OriginClaude)
+	if _, err := os.Stat(s.ManifestPath(first.ID, "1.0.1")); err != nil {
+		t.Errorf("the installed version's manifest was removed: %v", err)
+	}
+}
