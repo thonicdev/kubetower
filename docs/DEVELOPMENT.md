@@ -783,6 +783,14 @@ command-line check and the stop races above are covered by
   without echo.
 - **`task build:web` in a synchronized tree** — run it once when checking the
   embed (§6).
+- **A custom extra end to end**: three requests to a real Claude (`claude -p`)
+  and the console in a browser between them, on a cluster with a Prometheus.
+  `bash test/custom-extras-e2e.sh <run dir> <context> [<metrics source>]` runs
+  it and keeps the prompts, manifests, transcripts and captures in the run
+  folder, which must be new or empty (one holding an earlier run is refused).
+  Each request has the skill and the console's MCP tools only, none of the
+  person's settings, and a kubeconfig holding that one context.
+  `web/e2e/custom-extras.spec.ts` skips itself anywhere else.
 
 ---
 
