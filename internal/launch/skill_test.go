@@ -120,3 +120,21 @@ func TestSkillInstallExpandsTheHomeTilde(t *testing.T) {
 		t.Errorf("a folder named ~ was made: %v", err)
 	}
 }
+
+// A SKILL.md that cannot be read cannot be told from the person's own: it is
+// not replaced without --force.
+func TestSkillInstallNeverReplacesAnUnreadableSkillUnlessForced(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, custom.SkillName, custom.SkillFile)
+	// A folder where the file goes reads as an error other than absence.
+	if err := os.MkdirAll(filepath.Join(path, "kept"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := runSkill([]string{"install", "--dir", dir}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "could not be read") || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("over an unreadable skill: %v, want a refusal naming --force", err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "kept")); err != nil {
+		t.Errorf("what was there was touched: %v", err)
+	}
+}

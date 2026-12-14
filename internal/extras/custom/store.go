@@ -283,6 +283,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 				current.Version, m.Version)
 		}
 	}
+	// The proposal's own version is how it is accepted; one differing from
+	// it only by case is the same folder on a case-insensitive disk.
+	if p, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, p.Version) {
+		return Extra{}, fmt.Errorf("%w: %s %s is proposed as %s", ErrVersionCase, m.ID, m.Version, p.Version)
+	}
 
 	if err := statefile.Write(s.ManifestPath(m.ID, m.Version), raw); err != nil {
 		return Extra{}, err
@@ -300,6 +305,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 		}
 	}
 	s.doc.Extras[m.ID] = next
+	// A proposal at this version has just been written over: it is the
+	// installed extra's file now, and no longer a proposal.
+	if p, ok := s.doc.Proposals[m.ID]; ok && p.Version == m.Version {
+		delete(s.doc.Proposals, m.ID)
+	}
 	err = s.save()
 	return s.find(m.ID), err
 }
@@ -410,6 +420,9 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 				current.Version, m.Version)
 		}
 	}
+	if before, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, before.Version) {
+		return Extra{}, fmt.Errorf("%w: %s %s is proposed as %s", ErrVersionCase, m.ID, m.Version, before.Version)
+	}
 	if before, ok := s.doc.Proposals[m.ID]; ok && before.Version == m.Version && before.SHA256 == sum &&
 		before.Origin == origin {
 		// The same proposal again: put back a file lost or changed since.
@@ -425,18 +438,22 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 	}
 	before, replaced := s.doc.Proposals[m.ID]
 	s.doc.Proposals[m.ID] = proposal{Version: m.Version, SHA256: sum, Origin: origin, ProposedAt: time.Now().UTC()}
-	if err = s.save(); err == nil && replaced && before.Version != m.Version && !s.pinned(m.ID, before.Version) {
+	if err = s.save(); err == nil && replaced && !strings.EqualFold(before.Version, m.Version) &&
+		!s.pinned(m.ID, before.Version) {
 		// The proposal replaced, at another version, leaves nothing behind.
+		// Versions are compared regardless of case: on a case-insensitive
+		// disk two that differ only by case are one folder, one file.
 		s.removeManifest(m.ID, before.Version)
 	}
 	return s.findProposal(m.ID), err
 }
 
-// pinned says whether id's installed or held version is version: its file is
-// not a proposal's to remove. The caller holds the lock.
+// pinned says whether id's installed or held version is version, whatever
+// the case: its file is not a proposal's to remove. The caller holds the lock.
 func (s *Store) pinned(id, version string) bool {
 	current, ok := s.doc.Extras[id]
-	return ok && (current.Version == version || (current.Held != nil && current.Held.Version == version))
+	return ok && (strings.EqualFold(current.Version, version) ||
+		(current.Held != nil && strings.EqualFold(current.Held.Version, version)))
 }
 
 // removeManifest deletes id's manifest at version and its folder once empty,

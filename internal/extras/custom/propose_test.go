@@ -208,3 +208,116 @@ func TestAReplacedProposalLeavesNoManifestBehind(t *testing.T) {
 		t.Errorf("the installed version's manifest was removed: %v", err)
 	}
 }
+
+// caseInsensitive makes the folder of id's version `as` the folder of
+// `version`, as a case-insensitive disk (macOS, Windows) does on its own.
+func caseInsensitive(t *testing.T, s *Store, id, version, as string) {
+	t.Helper()
+	dir := filepath.Dir(s.ManifestPath(id, version))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Dir(s.ManifestPath(id, as))); err != nil {
+		t.Skipf("no symlink here: %v", err)
+	}
+}
+
+// A proposal differing from the pending one only by case is refused: on a
+// case-insensitive disk it is the same file, which replacing the proposal
+// would then remove.
+func TestAProposalInThePendingProposalsOtherCaseIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	caseInsensitive(t, s, "ingress-latency", "1.1.0-RC", "1.1.0-rc")
+	propose(t, s, version(t, "1.1.0-RC", nil), OriginClaude)
+	other := version(t, "1.1.0-rc", func(m map[string]any) { m["name"] = "Ingress latency, again" })
+	if _, err := s.Propose(other, OriginClaude); !errors.Is(err, ErrVersionCase) {
+		t.Fatalf("Propose the pending version in other case: %v, want ErrVersionCase", err)
+	}
+	if got := only(t, Open(dir, t.Logf)); got.Version != "1.1.0-RC" || got.State != StateReview {
+		t.Errorf("Load: %+v", got)
+	}
+}
+
+// Installing a case variant of the pending proposal is refused likewise: it
+// would write into the proposal's folder, and the next proposal would remove
+// what was installed.
+func TestAnInstallInThePendingProposalsOtherCaseIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	caseInsensitive(t, s, "ingress-latency", "1.1.0-rc", "1.1.0-RC")
+	propose(t, s, version(t, "1.1.0-rc", nil), OriginClaude)
+	if _, err := s.Install(version(t, "1.1.0-RC", nil)); !errors.Is(err, ErrVersionCase) {
+		t.Fatalf("Install the pending version in other case: %v, want ErrVersionCase", err)
+	}
+	// The proposal's own version is how it is accepted, and the proposal
+	// is gone with it.
+	install(t, s, version(t, "1.1.0-rc", nil))
+	if all := Open(dir, t.Logf).Load(); len(all) != 1 || all[0].State != StateActive || all[0].Version != "1.1.0-rc" {
+		t.Errorf("Load after installing the proposal: %+v", all)
+	}
+}
+
+// Installing the proposal's version with other content writes over its file:
+// the proposal goes, rather than reading modified beside the installed extra.
+func TestAnInstallAtTheProposalsVersionEndsTheProposal(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	propose(t, s, []byte(validManifest), OriginClaude)
+	install(t, s, version(t, "1.0.0", func(m map[string]any) { m["name"] = "Mine" }))
+	all := Open(dir, t.Logf).Load()
+	if len(all) != 1 || all[0].State != StateActive || all[0].Manifest == nil || all[0].Manifest.Name != "Mine" {
+		t.Errorf("Load: %+v", all)
+	}
+}
+
+// Whatever got the installed or held version into the old proposal's folder
+// in other case (a state file from before these refusals, edited by hand),
+// replacing the proposal never removes it.
+func TestReplacingAProposalKeepsAPinnedFileInOtherCase(t *testing.T) {
+	for _, asHeld := range []bool{false, true} {
+		dir := t.TempDir()
+		s := Open(dir, t.Logf)
+		caseInsensitive(t, s, "ingress-latency", "1.1.0-rc", "1.1.0-RC")
+		propose(t, s, version(t, "1.1.0-rc", nil), OriginClaude)
+		pinnedRaw := version(t, "1.1.0-RC", nil)
+		if err := os.WriteFile(s.ManifestPath("ingress-latency", "1.1.0-RC"), pinnedRaw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.mu.Lock()
+		if asHeld {
+			s.doc.Extras["ingress-latency"] = pin{Version: "1.0.0", SHA256: Hash([]byte(validManifest)),
+				Held: &held{Version: "1.1.0-RC", SHA256: Hash(pinnedRaw)}}
+		} else {
+			s.doc.Extras["ingress-latency"] = pin{Version: "1.1.0-RC", SHA256: Hash(pinnedRaw)}
+		}
+		s.mu.Unlock()
+		propose(t, s, version(t, "1.2.0", nil), OriginClaude)
+		if _, err := os.Stat(s.ManifestPath("ingress-latency", "1.1.0-RC")); err != nil {
+			t.Errorf("held %v: the pinned manifest was removed: %v", asHeld, err)
+		}
+	}
+}
+
+// A proposal installed as a held update is no longer a proposal, and the next
+// proposal leaves the held update's file alone.
+func TestReplacingAProposalKeepsAHeldUpdatesFile(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	install(t, s, []byte(validManifest))
+	update := version(t, "1.1.0", func(m map[string]any) {
+		m["sources"].(map[string]any)["prometheus"].([]any)[1].(map[string]any)["query"] = "up"
+	})
+	propose(t, s, update, OriginClaude)
+	install(t, s, update)
+	if e := only(t, s); e.Update == nil || e.Update.State != StateHeld {
+		t.Fatalf("no held update: %+v", e)
+	}
+	propose(t, s, version(t, "1.2.0", nil), OriginClaude)
+	if _, err := os.Stat(s.ManifestPath("ingress-latency", "1.1.0")); err != nil {
+		t.Errorf("the held update's manifest was removed: %v", err)
+	}
+	if all := Open(dir, t.Logf).Load(); len(all) != 2 || all[0].Update == nil || all[0].Update.State != StateHeld {
+		t.Errorf("after the next proposal: %+v", all)
+	}
+}
