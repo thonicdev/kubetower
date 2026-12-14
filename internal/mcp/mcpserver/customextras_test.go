@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -116,6 +118,18 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 		text, failed := call(t, cs, tool, args)
 		if !failed || !strings.Contains(text, "not available") {
 			t.Errorf("%s under the server profile: %v %q", tool, failed, text)
+		}
+	}
+	// The generated extra (internal/extras/custom/testdata), the manifest the
+	// recorded run proposed, is taken by neither tool there.
+	generated, err := os.ReadFile(filepath.Join("..", "..", "extras", "custom", "testdata", "generated-extra.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{ToolExtraValidate, ToolExtraPropose} {
+		text, failed := call(t, cs, tool, map[string]any{"manifest": string(generated)})
+		if !failed || !strings.Contains(text, "not available") {
+			t.Errorf("%s of the generated extra under the server profile: %v %q", tool, failed, text)
 		}
 	}
 	if all := f.customExtras.Load(); len(all) != 0 {
