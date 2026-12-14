@@ -16,9 +16,12 @@ import {
   STARTING_PROMPT,
   useCustomExtras,
   useCustomWrite,
+  NO_MANIFEST,
+  viewChanges,
   type CustomDiff,
   type CustomExtra,
   type CustomManifest,
+  type CustomViewDecl,
   type ShownState,
 } from '../custom/data';
 import { ExtraGlyph, WriteFailure } from './extraParts';
@@ -155,6 +158,14 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
       {opened === undefined || open === null ? null : open.what === 'review' ? (
         <ReviewDialog
           extra={opened}
+          installed={
+            // The server sends a difference only over an installed version;
+            // one whose file cannot be read declares nothing, as there.
+            opened.diff === undefined
+              ? undefined
+              : (items.find((one) => one.id === opened.id && one.version === opened.updates && one.state !== 'review')?.manifest ??
+                NO_MANIFEST)
+          }
           pending={write.isPending}
           onClose={() => setOpen(null)}
           onInstall={() =>
@@ -352,8 +363,10 @@ function Heading({ children }: { children: ReactNode }): ReactNode {
   return <h3 className="text-2xs tracking-eyebrow text-muted uppercase">{children}</h3>;
 }
 
-/** Every query, kind and view a manifest declares. */
-export function ManifestTables({ manifest }: { manifest: CustomManifest }): ReactNode {
+/** Every query, kind and view a manifest declares; with `before`, the
+ *  installed version's manifest, each view it adds, changes or drops is marked. */
+export function ManifestTables({ manifest, before }: { manifest: CustomManifest; before?: CustomManifest | undefined }): ReactNode {
+  const views = viewChanges(before, manifest);
   return (
     <div className="flex min-w-0 flex-col gap-3" data-custom-manifest="">
       {manifest.queries.length === 0 ? null : (
@@ -391,15 +404,52 @@ export function ManifestTables({ manifest }: { manifest: CustomManifest }): Reac
         <Heading>Views</Heading>
         <ul className="mt-1 flex flex-col gap-1">
           {manifest.views.map((view) => (
-            <li key={view.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line px-2 py-1 text-xs">
-              <span className="font-medium">{view.title}</span>
-              <Pill neutral="muted">{view.widget}</Pill>
-              <code className="font-mono text-muted">{view.source}</code>
-            </li>
+            <ViewRow
+              key={view.id}
+              view={view}
+              mark={views.added.has(view.id) ? 'added' : views.changed.has(view.id) ? 'changed' : undefined}
+              changed={views.changed.get(view.id)}
+            />
+          ))}
+          {views.removed.map((view) => (
+            <ViewRow key={`-${view.id}`} view={view} mark="removed" changed={undefined} />
           ))}
         </ul>
       </div>
     </div>
+  );
+}
+
+function ViewRow({
+  view,
+  mark,
+  changed,
+}: {
+  view: CustomViewDecl;
+  mark: 'added' | 'changed' | 'removed' | undefined;
+  changed: string[] | undefined;
+}): ReactNode {
+  return (
+    <li
+      {...(mark === undefined ? {} : { 'data-custom-view-mark': mark })}
+      data-custom-view-row={view.id}
+      className={`flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-line px-2 py-1 text-xs ${
+        mark === 'removed' ? 'text-muted' : ''
+      }`}
+    >
+      <span className={`font-medium ${mark === 'removed' ? 'line-through' : ''}`}>{view.title}</span>
+      {mark === 'added' ? (
+        <Pill tone="info">added</Pill>
+      ) : mark === 'changed' ? (
+        <Pill neutral="normal" title={changed?.join(', ')}>
+          changed
+        </Pill>
+      ) : mark === 'removed' ? (
+        <Pill neutral="muted">removed</Pill>
+      ) : null}
+      <Pill neutral="muted">{view.widget}</Pill>
+      <code className="font-mono text-muted">{view.source}</code>
+    </li>
   );
 }
 
@@ -457,11 +507,13 @@ function Identity({ extra, version, sha256 }: { extra: CustomExtra; version: str
 
 function ReviewDialog({
   extra,
+  installed,
   pending,
   onClose,
   onInstall,
 }: {
   extra: CustomExtra;
+  installed: CustomManifest | undefined;
   pending: boolean;
   onClose: () => void;
   onInstall: () => void;
@@ -471,7 +523,7 @@ function ReviewDialog({
       <div className="flex min-w-0 flex-col gap-3" data-custom-review-dialog="">
         <Identity extra={extra} version={extra.version} sha256={extra.sha256} />
         {extra.diff === undefined ? null : <DiffList diff={extra.diff} />}
-        {extra.manifest === undefined ? null : <ManifestTables manifest={extra.manifest} />}
+        {extra.manifest === undefined ? null : <ManifestTables manifest={extra.manifest} before={installed} />}
         <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
           <button type="button" onClick={onClose} className={CANCEL}>
             Cancel
@@ -503,7 +555,7 @@ function UpdateDialog({
       <div className="flex min-w-0 flex-col gap-3" data-custom-update-dialog="">
         <Identity extra={extra} version={`${extra.version} → ${update.version}`} sha256={update.sha256} />
         <DiffList diff={update.diff} />
-        {update.manifest === undefined ? null : <ManifestTables manifest={update.manifest} />}
+        {update.manifest === undefined ? null : <ManifestTables manifest={update.manifest} before={extra.manifest} />}
         <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
           <button type="button" onClick={onClose} className={CANCEL}>
             Cancel
