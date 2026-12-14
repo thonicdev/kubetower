@@ -180,3 +180,60 @@ func TestOpenProfileLoadsTheCustomExtras(t *testing.T) {
 		t.Errorf("the startup log does not say it:\n%s", said.String())
 	}
 }
+
+// **The server profile never reads a manifest placed in the state
+// directory**: the generated custom extra (internal/extras/custom/testdata),
+// proposed and accepted there, and the same manifest dropped by hand under a
+// version nobody pinned. Every one of those paths is made unreadable, so a
+// read would be a complaint; the desktop, over the same directory, complains.
+func TestAManifestInTheStateDirectoryIsNeverReadUnderTheServerProfile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "extras", "custom", "testdata", "generated-extra.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	store := custom.Open(dir, t.Logf)
+	p, err := store.Propose(raw, custom.OriginClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Accept(p.ID, p.Version, custom.Hash(raw)); err != nil {
+		t.Fatal(err)
+	}
+	dropped := store.ManifestPath("apiserver-requests", "9.0.0")
+	if err := os.MkdirAll(filepath.Dir(dropped), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dropped, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := []string{filepath.Join(dir, custom.FileName), store.ManifestPath("apiserver-requests", "1.0.0"), dropped}
+	for _, path := range locked {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, path := range locked {
+			_ = os.Chmod(path, 0o600)
+		}
+	})
+
+	said := captureStartupLog(t)
+	complaints := 0
+	if store := openCustomExtras(true, dir, func(string, ...any) { complaints++ }); store != nil || store.Load() != nil {
+		t.Fatalf("the server profile has a custom extras store: %+v", store.Load())
+	}
+	if complaints != 0 || said.Len() != 0 {
+		t.Errorf("the server profile read the state directory: %d complaints, log %q", complaints, said.String())
+	}
+
+	// The control: the desktop reads it, and the lock is noticed.
+	complaints = 0
+	if all := openCustomExtras(false, dir, func(string, ...any) { complaints++ }).Load(); len(all) != 0 || complaints == 0 {
+		t.Errorf("the desktop over a locked state file: %+v, %d complaints", all, complaints)
+	}
+}

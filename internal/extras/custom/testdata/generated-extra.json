@@ -1,0 +1,66 @@
+{
+  "id": "apiserver-requests",
+  "name": "API server requests",
+  "version": "1.0.0",
+  "contract": 1,
+  "sources": {
+    "prometheus": [
+      {
+        "id": "rate-by-verb",
+        "query": "sum by (verb) (rate(apiserver_request_total[5m]))",
+        "range": "6h",
+        "step": "1m"
+      },
+      {
+        "id": "rate-by-code",
+        "query": "sum by (code) (rate(apiserver_request_total[5m]))",
+        "range": "6h",
+        "step": "1m"
+      },
+      {
+        "id": "rate-now",
+        "query": "sum(rate(apiserver_request_total[5m]))"
+      },
+      {
+        "id": "errors-now",
+        "query": "sum(rate(apiserver_request_total{code=~\"5..\"}[5m]))"
+      },
+      {
+        "id": "top-resources",
+        "query": "topk(10, sum by (resource, verb) (rate(apiserver_request_total[5m])))"
+      }
+    ]
+  },
+  "views": [
+    {
+      "id": "total",
+      "title": "Requests/s",
+      "widget": "value",
+      "source": "rate-now"
+    },
+    {
+      "id": "errors",
+      "title": "5xx/s",
+      "widget": "value",
+      "source": "errors-now"
+    },
+    {
+      "id": "by-verb",
+      "title": "Requests/s by verb",
+      "widget": "timeseries",
+      "source": "rate-by-verb"
+    },
+    {
+      "id": "by-code",
+      "title": "Requests/s by code",
+      "widget": "timeseries",
+      "source": "rate-by-code"
+    },
+    {
+      "id": "top",
+      "title": "Top resources",
+      "widget": "table",
+      "source": "top-resources"
+    }
+  ]
+}
