@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { clusterPath } from '../ui/src/clusters/clusterPath';
@@ -9,7 +9,8 @@ import { MUTATION_HEADER, PASSWORD, sessionFile } from './session';
  * it can reach, with the person's own Claude writing every version.
  *
  * Run by `test/custom-extras-e2e.sh`, which starts the console, installs the
- * skill and hands this spec `KT_E2E_CUSTOM_PROPOSE`: the command that sends
+ * skill and hands this spec `KT_E2E_CUSTOM_PROPOSE`: the command, a JSON array
+ * of its program and arguments, that sends
  * request 1, 2 or 3 to Claude (`claude -p`, `kubetower mcp` as its MCP
  * server). Skipped wherever that is not set, so the smoke job, which has
  * neither a Prometheus nor a Claude, passes it by.
@@ -30,6 +31,8 @@ import { MUTATION_HEADER, PASSWORD, sessionFile } from './session';
 
 const PROPOSE = process.env.KT_E2E_CUSTOM_PROPOSE ?? '';
 const SHOTS = process.env.KT_E2E_CUSTOM_SHOTS ?? '';
+/** Past the script's own 540 s limit on `claude -p`. */
+const REQUEST_MS = 600_000;
 const CLUSTER = process.env.KT_E2E_CLUSTER ?? '';
 const SOURCE = process.env.KT_E2E_METRICS_SOURCE ?? '';
 
@@ -67,10 +70,41 @@ function addedViews(before: Extra, after: Extra): string[] {
   return (after.manifest?.views ?? []).map((v) => v.id).filter((id) => !had.has(id));
 }
 
+/** The command, from its JSON array: paths may hold spaces or quotes. */
+function proposeCommand(): string[] {
+  const parsed: unknown = JSON.parse(PROPOSE);
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((a) => typeof a === 'string')) {
+    throw new Error('KT_E2E_CUSTOM_PROPOSE is not a JSON array of strings');
+  }
+  return parsed as string[];
+}
+
+/** Runs one request in a process group of its own, and on the deadline kills
+ *  the whole group, so a request that ran too long cannot propose later. */
+async function run(command: string[], step: number): Promise<void> {
+  const [program = '', ...args] = command;
+  const child = spawn(program, [...args, String(step)], { stdio: 'inherit', detached: true });
+  const group = child.pid;
+  await new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => {
+      if (group !== undefined) process.kill(-group, 'SIGKILL');
+      reject(new Error(`request ${String(step)} ran past ${String(REQUEST_MS / 1000)} s: killed`));
+    }, REQUEST_MS);
+    child.on('error', (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
+    child.on('exit', (code, signal) => {
+      clearTimeout(deadline);
+      if (code === 0) resolve();
+      else reject(new Error(`request ${String(step)} failed: ${String(code ?? signal)}`));
+    });
+  });
+}
+
 /** The one request to Claude for this step, then the proposal it made. */
 async function propose(api: APIRequestContext, step: number, before: string | undefined): Promise<Extra> {
-  const [cmd = '', ...args] = PROPOSE.split(' ');
-  execFileSync(cmd, [...args, String(step)], { stdio: 'inherit', timeout: 600_000 });
+  await run(proposeCommand(), step);
   const answer = await api.get('/api/extras/custom');
   expect(answer.status()).toBe(200);
   const { items } = (await answer.json()) as { items: Extra[] };

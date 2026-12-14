@@ -11,6 +11,7 @@
 #   3  an update adding a query: its difference shown before it is installed
 #   then the extra is removed
 #
+# <run dir> must be new or empty: a folder holding an earlier run is refused.
 # <metrics source> (`namespace/service:port[/path]`) is set as the cluster's
 # source before the first step, as Settings sets it, where discovery cannot
 # choose one alone.
@@ -20,11 +21,18 @@
 # the one context, the password (600), the prompts, each request's transcript,
 # each proposed manifest, and the captures at 1280 and 390 (shots/).
 #
+# Each request gets the Skill tool and the console's MCP tools only: no other
+# built-in tool, none of the person's settings files (so none of their allow
+# rules), and KUBECONFIG pointing at the run's one-context copy.
+#
+# The console, the browser run and any request still running are stopped on
+# exit, Ctrl-C or TERM.
+#
 # Never run by CI: it asks a real Claude, three times.
 #
 #   bash test/custom-extras-e2e.sh propose <run dir> <1|2|3>   one request, alone
 
-set -uo pipefail
+set -euo pipefail
 
 prompt() {
   case "$1" in
@@ -35,25 +43,39 @@ prompt() {
   esac
 }
 
+# The tools a request may use: the skill, and the console's tools for building
+# an extra. Everything else built in is absent (--tools) and denied besides.
+MCP_TOOLS=(mcp__kubetower__extra_schema mcp__kubetower__extra_validate mcp__kubetower__extra_propose
+  mcp__kubetower__list_clusters mcp__kubetower__list_extras)
+DENIED=(Bash Read Write Edit MultiEdit Glob Grep NotebookEdit WebFetch WebSearch Task Agent)
+
 propose() {
   local run=$1 step=$2 cont=()
+  [ -r "$run/run.env" ] || { echo "$run holds no run (run.env)" >&2; return 2; }
   # shellcheck disable=SC1091
   . "$run/run.env"
   prompt "$step" "$KT_CUSTOM_CONTEXT" > "$run/prompt-$step.txt" || { echo "no step $step" >&2; return 2; }
   [ "$step" = 1 ] || cont=(--continue)
-  (cd "$run/project" && claude -p "$(cat "$run/prompt-$step.txt")" "${cont[@]}" \
-    --mcp-config "$run/mcp.json" --strict-mcp-config \
-    --allowedTools 'Skill' 'mcp__kubetower__extra_schema' 'mcp__kubetower__extra_validate' \
-      'mcp__kubetower__extra_propose' 'mcp__kubetower__list_clusters' 'mcp__kubetower__list_extras' \
-    --output-format stream-json --verbose \
-    > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr") || {
-      echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; }
+  (
+    cd "$run/project"
+    export KUBECONFIG="$run/kubeconfig"
+    exec timeout -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" "${cont[@]}" \
+      --setting-sources '' --settings "$run/claude-settings.json" \
+      --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
+      --allowedTools Skill "${MCP_TOOLS[@]}" \
+      --mcp-config "$run/mcp.json" --strict-mcp-config \
+      --output-format stream-json --verbose \
+      > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr"
+  ) || { echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; }
   # What was proposed, as the console keeps it.
   python3 - "$run" "$step" <<'PY'
 import json, pathlib, sys
 run, step = pathlib.Path(sys.argv[1]), sys.argv[2]
 doc = json.loads((run / "state" / "custom-extras.json").read_text())
-for eid, p in (doc.get("proposals") or {}).items():
+proposals = doc.get("proposals") or {}
+if not proposals:
+    sys.exit(f"step {step}: nothing proposed")
+for eid, p in proposals.items():
     src = run / "state" / "extras" / eid / p["version"] / "manifest.json"
     (run / f"manifest-{step}.json").write_bytes(src.read_bytes())
     print(f"step {step}: {eid} {p['version']} proposed, sha256 {p['sha256'][:12]}")
@@ -65,22 +87,42 @@ if [ "${1:-}" = propose ]; then
   exit $?
 fi
 
-run=${1:?usage: $0 <run dir> <kube context>}
-context=${2:?usage: $0 <run dir> <kube context>}
+run=${1:?usage: $0 <run dir> <kube context> [<metrics source>]}
+context=${2:?usage: $0 <run dir> <kube context> [<metrics source>]}
 source=${3:-}
-root=$(git rev-parse --show-toplevel) || exit 2
+root=$(git rev-parse --show-toplevel)
 command -v claude >/dev/null || { echo "claude is not on PATH" >&2; exit 2; }
+if [ -e "$run" ] && [ -n "$(ls -A "$run")" ]; then
+  echo "$run is not empty: give a new or empty folder" >&2
+  exit 2
+fi
 install -d -m 700 "$run" "$run/state" "$run/shots" "$run/project"
 run=$(cd "$run" && pwd)
 
+console_pid='' browser_pid=''
+cleanup() {
+  trap - EXIT INT TERM HUP
+  # Each in its own process group; a pid as well, should setsid have forked.
+  if [ -n "$browser_pid" ]; then kill -- "-$browser_pid" "$browser_pid" 2>/dev/null || true; fi
+  # A request the browser run started, still running.
+  pkill -f -- "--mcp-config $run/mcp.json" 2>/dev/null || true
+  if [ -n "$console_pid" ]; then kill -- "-$console_pid" "$console_pid" 2>/dev/null || true; fi
+  wait 2>/dev/null || true
+  return 0
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM HUP
+
 bin=${KT_CUSTOM_BIN:-$run/kubetower}
 if [ -z "${KT_CUSTOM_BIN:-}" ]; then
-  (cd "$root" && go build -o "$bin" ./cmd/kubetower) || { echo "build failed" >&2; exit 1; }
+  (cd "$root" && go build -o "$bin" ./cmd/kubetower)
 fi
 "$bin" --version
 
-kubectl config view --minify --flatten --context "$context" > "$run/kubeconfig" || exit 1
+kubectl config view --minify --flatten --context "$context" > "$run/kubeconfig"
 chmod 600 "$run/kubeconfig"
+[ -s "$run/kubeconfig" ] || { echo "no kubeconfig for $context" >&2; exit 1; }
 # The MCP switch, as Settings writes it.
 printf '{"enabled":true}\n' > "$run/state/mcp.json"
 
@@ -89,38 +131,52 @@ printf '{"enabled":true}\n' > "$run/state/mcp.json"
 umask 077
 openssl rand -hex 24 > "$run/password"
 printf "KT_STATE_DIR='%s'\n" "$run/state" > "$run/console.env"
-(cd "$root" && go run ./cmd/devpassword -env "$run/console.env" < "$run/password") >/dev/null || exit 1
+(cd "$root" && go run ./cmd/devpassword -env "$run/console.env" < "$run/password") > /dev/null
+grep -q '^KT_PASSWORD_HASH=' "$run/console.env" || { echo "no password hash written" >&2; exit 1; }
 umask 022
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 console="http://127.0.0.1:$port"
-(
-  set -a; . "$run/console.env"; set +a
-  export KUBECONFIG="$run/kubeconfig" KT_LISTEN="127.0.0.1:$port" KT_UPDATE_CHECK=0
-  exec "$bin" --unattended --no-window > "$run/console.log" 2>&1
-) &
-pid=$!
-trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null' EXIT
+# Its own process group, so the cleanup stops it with whatever it started.
+setsid bash -c '
+  set -a; . "$1/console.env"; set +a
+  export KUBECONFIG="$1/kubeconfig" KT_LISTEN="$2" KT_UPDATE_CHECK=0
+  exec "$3" --unattended --no-window > "$1/console.log" 2>&1
+' console "$run" "127.0.0.1:$port" "$bin" &
+console_pid=$!
 for _ in $(seq 1 90); do
-  curl -fsS "$console/kt-healthz" >/dev/null 2>&1 && break
-  kill -0 "$pid" 2>/dev/null || { echo "the console exited" >&2; cat "$run/console.log" >&2; exit 1; }
+  curl -fsS "$console/kt-healthz" > /dev/null 2>&1 && break
+  kill -0 "$console_pid" 2>/dev/null || { echo "the console exited" >&2; cat "$run/console.log" >&2; exit 1; }
   sleep 1
 done
-curl -fsS "$console/kt-healthz" >/dev/null || { echo "no answer on $console" >&2; exit 1; }
+curl -fsS "$console/kt-healthz" > /dev/null || { echo "no answer on $console" >&2; exit 1; }
 
-"$bin" skill install --dir "$run/project/.claude/skills" || exit 1
-cat > "$run/mcp.json" <<JSON
-{"mcpServers":{"kubetower":{"command":"$bin","args":["mcp"],
-  "env":{"KT_STATE_DIR":"$run/state","KT_LISTEN":"127.0.0.1:$port"}}}}
-JSON
+"$bin" skill install --dir "$run/project/.claude/skills"
+[ -s "$run/project/.claude/skills/kubetower-custom-extra/SKILL.md" ] || { echo "the skill was not installed" >&2; exit 1; }
+
+# The MCP server, this run's settings and the propose command, written as JSON.
+python3 - "$run" "$bin" "127.0.0.1:$port" "$root/test/custom-extras-e2e.sh" "${MCP_TOOLS[@]}" <<'PY'
+import json, pathlib, sys
+run, binary, listen, script, tools = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+(run / "mcp.json").write_text(json.dumps({"mcpServers": {"kubetower": {
+    "command": binary, "args": ["mcp"],
+    "env": {"KT_STATE_DIR": str(run / "state"), "KT_LISTEN": listen}}}}, indent=1))
+(run / "claude-settings.json").write_text(json.dumps({"permissions": {
+    "allow": ["Skill", *tools], "deny": ["Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"]}}, indent=1))
+(run / "propose.json").write_text(json.dumps(["bash", script, "propose", str(run)]))
+PY
 printf 'KT_CUSTOM_CONTEXT=%q\n' "$context" > "$run/run.env"
 
-cd "$root/web" || exit 2
+cd "$root/web"
+status=0
 KT_E2E_PASSWORD=$(cat "$run/password") \
 KT_E2E_URL=$console KT_E2E_CLUSTER=$context KT_E2E_METRICS_SOURCE=$source \
-KT_E2E_CUSTOM_PROPOSE="bash $root/test/custom-extras-e2e.sh propose $run" \
+KT_E2E_CUSTOM_PROPOSE=$(cat "$run/propose.json") \
 KT_E2E_CUSTOM_SHOTS="$run/shots" \
-  pnpm exec playwright test e2e/custom-extras.spec.ts --reporter=list
-status=$?
+  setsid pnpm exec playwright test e2e/custom-extras.spec.ts --reporter=list &
+browser_pid=$!
+# `wait` returns on a signal, where a foreground command would hold it.
+wait "$browser_pid" || status=$?
+browser_pid=''
 ls "$run/shots"
 exit "$status"
