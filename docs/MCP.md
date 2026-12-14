@@ -233,7 +233,7 @@ only.
 
 | Tool | What it does |
 |---|---|
-| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state (`active`, `disabled`, `modified`, `invalid`, `missing`), the update held and the proposal to review, with their versions. Nothing of what a manifest reads. Changes nothing |
+| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state (`active`, `disabled`, `modified`, `invalid`, `missing`), the update held and the proposal to review, with their versions. Nothing of what a manifest reads. Fails, never answers an empty list, when KubeTower cannot read its custom extras. Changes nothing |
 | `extra_schema` | The contract: the manifest's JSON Schema, the widgets and the caps. Changes nothing |
 | `extra_validate` | KubeTower's validator on a manifest: valid, or every reason not. Changes nothing |
 | `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's Extras page. Installs nothing |

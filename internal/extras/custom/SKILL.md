@@ -40,7 +40,8 @@ that their exporters are known to publish, and say which you assumed.
    installed, held and waiting. Name the installed version to the person as
    installed ("API server latency 1.0.0 is installed"), never as missing, and
    start from the extra they have. A disabled, modified, invalid or missing
-   one is the person's to sort out in Extras: say which.
+   one is the person's to sort out in Extras: say which. If the tool fails,
+   what is installed is not known: say so, never that nothing is installed.
 1. **`extra_schema`** first, every time: the contract below may be older than
    the KubeTower you are talking to, and the tool is the truth.
 2. **Write** the manifest, as JSON text.

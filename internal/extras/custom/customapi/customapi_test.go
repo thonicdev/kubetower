@@ -2,8 +2,11 @@ package customapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -182,5 +185,24 @@ func TestNoCustomExtraRouteUnderTheServerProfile(t *testing.T) {
 				t.Errorf("%s: %s %s answered %d", name, route.method, route.path, rec.Code)
 			}
 		}
+	}
+}
+
+// The list of a store whose state file cannot be read is an error, never an
+// empty list.
+func TestTheListOfAnUnreadableStateFileIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := custom.Open(dir, t.Logf).Install([]byte(manifest("1.0.0"))); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := List(custom.Open(dir, t.Logf)); err != nil || len(got.Items) != 1 {
+		t.Fatalf("a readable store: %+v %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, custom.FileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(custom.Open(dir, t.Logf))
+	if !errors.Is(err, custom.ErrStateUnreadable) || got.Items != nil {
+		t.Fatalf("an unreadable store: %+v %v", got, err)
 	}
 }

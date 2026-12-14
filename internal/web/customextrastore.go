@@ -159,7 +159,8 @@ func customQuestion(k custom.Kind) access.Attributes {
 type apiCustomStore struct{ s *Server }
 
 func (c apiCustomStore) List() (api.CustomExtraList, error) {
-	return customapi.List(c.s.customStore), nil
+	// An unreadable state file is the API's 500, never an empty list.
+	return customapi.List(c.s.customStore)
 }
 
 // Install is the person's act on what they reviewed: the proposal of id at
@@ -220,7 +221,7 @@ func (c apiCustomStore) Draw(ctx context.Context, cluster, id, view string) (api
 		return api.CustomView{}, api.Absent(err.Error())
 	case errors.Is(err, custom.ErrCap):
 		return api.CustomView{}, api.InvalidRequest(err.Error())
-	case errors.Is(err, custom.ErrPrometheus):
+	case errors.Is(err, custom.ErrPrometheus), errors.Is(err, custom.ErrStateUnreadable):
 		return api.CustomView{}, api.Unreadable(err.Error())
 	}
 	return api.CustomView{}, stateOf(err, api.Scope{Cluster: cluster, Verb: "list"})

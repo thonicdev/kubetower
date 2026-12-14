@@ -7,7 +7,12 @@ import (
 
 // List is every installed extra and every proposal of store, in id order, as
 // the API draws them: Settings' list, and what `kubetower mcp` reads of it.
-func List(store *custom.Store) api.CustomExtraList {
+// A state file that cannot be read is an error (custom.ErrStateUnreadable),
+// never an empty list: nothing listed would read as nothing installed.
+func List(store *custom.Store) (api.CustomExtraList, error) {
+	if err := store.Unreadable(); err != nil {
+		return api.CustomExtraList{}, err
+	}
 	all := store.Load()
 	installed := map[string]custom.Extra{}
 	for _, e := range all {
@@ -19,7 +24,7 @@ func List(store *custom.Store) api.CustomExtraList {
 	for _, e := range all {
 		out.Items = append(out.Items, Extra(e, installed))
 	}
-	return out
+	return out, nil
 }
 
 // Extra is one extra as the API draws it. installed holds the installed

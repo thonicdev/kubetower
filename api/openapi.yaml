@@ -2162,6 +2162,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CustomExtraList' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500':
+          description: >-
+            `internal`: the custom extras' state file cannot be read (damaged,
+            or written by a newer build); `detail` names it and why. Never
+            answered as an empty list, which would read as nothing installed.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /api/extras/custom/{id}/install:
     post:

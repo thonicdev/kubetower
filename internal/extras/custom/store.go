@@ -227,6 +227,22 @@ func Open(dir string, logf func(string, ...any)) *Store {
 	return s
 }
 
+// Unreadable is why the state file could not be read, wrapping
+// ErrStateUnreadable; nil when it could, and for a nil Store. While it is
+// not nil Load lists nothing, and that nothing is not an empty store: a
+// caller that lists says this instead.
+func (s *Store) Unreadable() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unreadable == nil {
+		return nil
+	}
+	return fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+}
+
 // Path is the state file.
 func (s *Store) Path() string {
 	if s == nil {
@@ -515,7 +531,8 @@ func (s *Store) forget(id string, versions ...string) {
 // each file against its pin, in id order; an extra installed and proposed
 // again is listed twice, the installed one first. Only an extra whose State
 // is active carries a Manifest; a proposal's State is review at best, and its
-// manifest is in Proposed.
+// manifest is in Proposed. A state file that cannot be read lists nothing:
+// Unreadable says so.
 func (s *Store) Load() []Extra {
 	if s == nil {
 		return nil

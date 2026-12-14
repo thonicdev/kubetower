@@ -114,6 +114,9 @@ type fakeConsole struct {
 	// server profile does, which registers none.
 	customExtras  *custom.Store
 	serverProfile bool
+	// customList, when set, is the console's answer to its list of custom
+	// extras, in place of the store's.
+	customList string
 }
 
 // extraMessage is a free text every extra's answer holds, and
@@ -304,6 +307,11 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 	special.HandleFunc("GET /x/{cluster}/{key}/", f.extra)
 	f.customExtras = custom.Open(t.TempDir(), t.Logf)
 	customRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.customList != "" && r.Method == http.MethodGet && r.URL.Path == api.CustomExtrasPath {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(f.customList))
+			return
+		}
 		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), CustomExtraStore: listedStore{f.customExtras},
 			InCluster: f.serverProfile}).ServeHTTP(w, r)
 	})

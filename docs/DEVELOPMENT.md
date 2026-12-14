@@ -789,8 +789,12 @@ command-line check and the stop races above are covered by
   it and keeps the prompts, manifests, transcripts and captures in the run
   folder, which must be new or empty (one holding an earlier run is refused).
   Each request has the skill and the console's MCP tools only, none of the
-  person's settings, and a kubeconfig holding that one context. The two
-  updates fail unless Claude read `extra_installed` before proposing.
+  person's settings, and a kubeconfig holding that one context. The skill
+  reaches it as a plugin of the session (`--plugin-dir <run dir>/plugin`):
+  with no setting source Claude Code reads no project's `.claude/skills`,
+  and the project source would also load the person's `CLAUDE.md` files.
+  The first request fails unless it loads that skill, and the two updates
+  fail unless Claude read `extra_installed` before proposing.
   `web/e2e/custom-extras.spec.ts` skips itself anywhere else.
 
 ---

@@ -147,7 +147,7 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 // store's routes is reached by a tool.
 type listedStore struct{ store *custom.Store }
 
-func (l listedStore) List() (api.CustomExtraList, error) { return customapi.List(l.store), nil }
+func (l listedStore) List() (api.CustomExtraList, error) { return customapi.List(l.store) }
 
 func (listedStore) Install(string, string, string) (api.CustomExtra, error) {
 	return api.CustomExtra{}, errors.New("not served to a tool")
@@ -316,5 +316,35 @@ func TestTheSkillUsesEveryCustomExtraTool(t *testing.T) {
 	installed, propose := strings.Index(loop, "`"+ToolExtraInstalled+"`"), strings.Index(loop, "`"+ToolExtraPropose+"`")
 	if installed < 0 || propose < 0 || installed > propose {
 		t.Errorf("the skill's loop does not read %s before %s", ToolExtraInstalled, ToolExtraPropose)
+	}
+}
+
+// A state file that cannot be read is never answered as nothing installed:
+// extra_installed fails, saying what is installed is not known and why.
+func TestExtraInstalledOnAnUnreadableStateFileSaysItIsNotKnown(t *testing.T) {
+	f := newFakeConsole(t)
+	installCustom(t, f.customExtras, customManifest("a-active", "1.0.0", false))
+	if err := os.WriteFile(f.customExtras.Path(), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.customExtras = custom.Open(filepath.Dir(f.customExtras.Path()), t.Logf)
+	cs := session(t, f.console())
+	text, failed := call(t, cs, ToolExtraInstalled, nil)
+	if !failed || !strings.Contains(text, "not known") || !strings.Contains(text, "cannot be read") ||
+		strings.Contains(text, `"extras"`) {
+		t.Fatalf("extra_installed on an unreadable state file: %v %q", failed, text)
+	}
+}
+
+// An answer that holds no list is not an empty list.
+func TestExtraInstalledRefusesAnAnswerWithNoList(t *testing.T) {
+	for _, body := range []string{`{}`, `{"items":null}`, `[]`, `not json`} {
+		f := newFakeConsole(t)
+		f.customList = body
+		cs := session(t, f.console())
+		text, failed := call(t, cs, ToolExtraInstalled, nil)
+		if !failed || !strings.Contains(text, "not known") {
+			t.Errorf("extra_installed on %s: %v %q", body, failed, text)
+		}
 	}
 }
