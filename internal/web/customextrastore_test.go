@@ -239,3 +239,61 @@ func TestACustomListIsReadWithThePersonsRights(t *testing.T) {
 		t.Errorf("cut: %d objects, more %v, %v", len(objects), more, err)
 	}
 }
+
+func TestAProposalIsReviewedThenInstalledOrDiscardedThroughTheAPI(t *testing.T) {
+	store := custom.Open(t.TempDir(), t.Logf)
+	s := &Server{customStore: store}
+	p, err := store.Propose([]byte(customBoard), custom.OriginClaude)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := customThrough(t, s, false, http.MethodGet, "/api/extras/custom", "")
+	var list api.CustomExtraList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Items) != 1 {
+		t.Fatalf("list: %s", rec.Body.String())
+	}
+	if one := list.Items[0]; one.State != "review" || one.Origin != "claude" || one.Name != "Up board" ||
+		one.Manifest == nil || one.ProposedAt == nil {
+		t.Errorf("the proposal listed %+v", one)
+	}
+	if links := s.customExtraLinks("prod", ""); len(links) != 0 {
+		t.Errorf("a proposal in the menu: %+v", links)
+	}
+
+	// Another content than the one reviewed is not installed.
+	other := strings.Repeat("0", 64)
+	if rec = customThrough(t, s, false, http.MethodPost, "/api/extras/custom/up-board/install",
+		`{"version":"1.0.0","sha256":"`+other+`"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("another sha256: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = customThrough(t, s, false, http.MethodPost, "/api/extras/custom/up-board/install",
+		`{"version":"1.0.0","sha256":"`+p.SHA256+`"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"active"`) ||
+		!strings.Contains(rec.Body.String(), `"origin":"claude"`) {
+		t.Fatalf("installed: %d %s", rec.Code, rec.Body.String())
+	}
+	if all := store.Load(); len(all) != 1 || all[0].State != custom.StateActive {
+		t.Errorf("after install: %+v", all)
+	}
+
+	// An update proposed beside it: listed with what it changes, then discarded.
+	update := strings.Replace(customBoard, `"version": "1.0.0"`, `"version": "1.1.0"`, 1)
+	update = strings.Replace(update, `"kinds": [{"id": "cms", "version": "v1", "resource": "configmaps"}]`,
+		`"kinds": [{"id": "cms", "version": "v1", "resource": "configmaps"}, {"id": "pods", "version": "v1", "resource": "pods"}]`, 1)
+	if _, err := store.Propose([]byte(update), custom.OriginFile); err != nil {
+		t.Fatal(err)
+	}
+	rec = customThrough(t, s, false, http.MethodGet, "/api/extras/custom", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Items) != 2 {
+		t.Fatalf("list: %s", rec.Body.String())
+	}
+	if pr := list.Items[1]; pr.Updates != "1.0.0" || pr.Diff == nil || len(pr.Diff.AddedKinds) != 1 || pr.Diff.AddedKinds[0].ID != "pods" {
+		t.Errorf("the update proposed %+v", pr)
+	}
+	if rec = customThrough(t, s, false, http.MethodDelete, "/api/extras/custom/up-board/1.1.0", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("discard: %d %s", rec.Code, rec.Body.String())
+	}
+	if all := store.Load(); len(all) != 1 || all[0].Version != "1.0.0" || all[0].State != custom.StateActive {
+		t.Errorf("after discarding: %+v", all)
+	}
+}

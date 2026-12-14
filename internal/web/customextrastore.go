@@ -137,7 +137,9 @@ func (c apiCustomStore) List() (api.CustomExtraList, error) {
 	all := c.s.customStore.Load()
 	installed := map[string]custom.Extra{}
 	for _, e := range all {
-		installed[e.ID] = e
+		if e.State != custom.StateReview {
+			installed[e.ID] = e
+		}
 	}
 	out := api.CustomExtraList{Items: make([]api.CustomExtra, 0, len(all))}
 	for _, e := range all {
@@ -146,8 +148,17 @@ func (c apiCustomStore) List() (api.CustomExtraList, error) {
 	return out, nil
 }
 
+// Install is the person's act on what they reviewed: the proposal of id at
+// version and sha256 (Accept, which also ends it), or else the update held
+// for them (Confirm).
 func (c apiCustomStore) Install(id, version, sum string) (api.CustomExtra, error) {
-	e, err := c.s.customStore.Confirm(id, version, sum)
+	var e custom.Extra
+	var err error
+	if c.proposed(id, version) {
+		e, err = c.s.customStore.Accept(id, version, sum)
+	} else {
+		e, err = c.s.customStore.Confirm(id, version, sum)
+	}
 	if err != nil {
 		return api.CustomExtra{}, customErr(err)
 	}
@@ -162,9 +173,24 @@ func (c apiCustomStore) SetEnabled(id string, on bool) (api.CustomExtra, error) 
 	return customExtraOf(e, nil), nil
 }
 
-func (c apiCustomStore) Remove(id, version string) error {
+// proposed says whether a proposal of id at version waits for review.
+func (c apiCustomStore) proposed(id, version string) bool {
 	for _, e := range c.s.customStore.Load() {
-		if e.ID == id && e.Version == version {
+		if e.ID == id && e.Version == version && e.State == custom.StateReview {
+			return true
+		}
+	}
+	return false
+}
+
+// Remove discards the proposal of id at version, or uninstalls id when
+// version is the installed one.
+func (c apiCustomStore) Remove(id, version string) error {
+	if c.proposed(id, version) {
+		return customErr(c.s.customStore.Discard(id, version))
+	}
+	for _, e := range c.s.customStore.Load() {
+		if e.ID == id && e.Version == version && e.State != custom.StateReview {
 			return customErr(c.s.customStore.Remove(id))
 		}
 	}
@@ -193,9 +219,10 @@ func customErr(err error) error {
 		return nil
 	case errors.Is(err, custom.ErrInvalid):
 		return fmt.Errorf("%w: %v", api.ErrInvalid, err)
-	case errors.Is(err, custom.ErrNotInstalled), errors.Is(err, custom.ErrNothingHeld):
+	case errors.Is(err, custom.ErrNotInstalled), errors.Is(err, custom.ErrNothingHeld), errors.Is(err, custom.ErrNoProposal):
 		return fmt.Errorf("%w: %v", api.ErrNotFound, err)
 	case errors.Is(err, custom.ErrSameVersion), errors.Is(err, custom.ErrNotNewer), errors.Is(err, custom.ErrVersionCase), errors.Is(err, custom.ErrModified),
+		errors.Is(err, custom.ErrInstalled),
 		errors.Is(err, custom.ErrStateUnreadable):
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	case errors.Is(err, custom.ErrUnavailable):
@@ -214,14 +241,26 @@ func customErr(err error) error {
 // installed extras by id, for a proposal's difference; nil skips it.
 func customExtraOf(e custom.Extra, installed map[string]custom.Extra) api.CustomExtra {
 	out := api.CustomExtra{
-		ID: e.ID, Name: e.ID, Version: e.Version, SHA256: e.SHA256,
+		ID: e.ID, Name: e.ID, Version: e.Version, Origin: string(e.Origin), SHA256: e.SHA256,
 		State: string(e.State), Reasons: reasonsOf(e.Reasons),
 	}
 	if !e.InstalledAt.IsZero() {
 		at := e.InstalledAt
 		out.InstalledAt = &at
 	}
+	if e.ProposedAt != nil {
+		at := *e.ProposedAt
+		out.ProposedAt = &at
+	}
 	m := e.Manifest
+	if e.State == custom.StateReview {
+		m = e.Proposed
+		if before, ok := installed[e.ID]; ok {
+			out.Updates = before.Version
+			d := customDiffOf(custom.Compare(before.Manifest, m))
+			out.Diff = &d
+		}
+	}
 	if m != nil {
 		out.Name = m.Name
 		out.Manifest = customManifestOf(m)

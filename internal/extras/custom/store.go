@@ -90,6 +90,8 @@ var (
 	ErrStateUnreadable = errors.New("the custom extras' state file cannot be read")
 	// ErrNotInstalled is an act on an extra that is not installed.
 	ErrNotInstalled = errors.New("no such custom extra is installed")
+	// ErrNoProposal is an act on a proposal that is not the one waiting.
+	ErrNoProposal = errors.New("no such proposal is waiting for review")
 	// ErrInstalled refuses a proposal of the version installed, or of the
 	// update waiting for the person: those bytes are pinned already.
 	ErrInstalled = errors.New("this version is already installed or waiting for confirmation")
@@ -110,6 +112,9 @@ type pin struct {
 	// Disabled is the person's Disable: kept pinned, never drawn. An older
 	// build ignores the key and loads the extra.
 	Disabled bool `json:"disabled,omitempty"`
+	// Origin is who wrote the proposal the person accepted (Accept); empty
+	// for an extra installed otherwise.
+	Origin Origin `json:"origin,omitempty"`
 }
 
 type held struct {
@@ -408,6 +413,84 @@ func (s *Store) Remove(id string) error {
 	return nil
 }
 
+// Accept installs the proposal of id the person reviewed, as their act:
+// version and sha256 name the one they saw, so a proposal replaced in between
+// is not installed in its place, and the file is checked against them again.
+// Installing at the proposal's own version ends the proposal (Install). An
+// update that reads more than the installed version is confirmed at once:
+// the review showed its difference. The pin keeps who wrote it.
+func (s *Store) Accept(id, version, sum string) (Extra, error) {
+	if s == nil {
+		return Extra{}, ErrUnavailable
+	}
+	s.mu.Lock()
+	p, ok := s.doc.Proposals[id]
+	s.mu.Unlock()
+	if !ok || p.Version != version || p.SHA256 != sum {
+		return Extra{}, fmt.Errorf("%w: %s %s", ErrNoProposal, id, version)
+	}
+	if !idPattern.MatchString(id) {
+		return Extra{}, fmt.Errorf("%w: %s", ErrNoProposal, id)
+	}
+	if _, ok := parseSemver(version); !ok {
+		return Extra{}, fmt.Errorf("%w: %s %s", ErrNoProposal, id, version)
+	}
+	raw, err := readCapped(s.ManifestPath(id, version))
+	if err != nil {
+		return Extra{}, err
+	}
+	if Hash(raw) != sum {
+		return Extra{}, fmt.Errorf("%w: %s %s", ErrModified, id, version)
+	}
+	e, err := s.Install(raw)
+	if err != nil && e.ID == "" {
+		return Extra{}, err
+	}
+	if e.Update != nil && e.Update.Version == version && e.Update.SHA256 == sum {
+		if e, err = s.Confirm(id, version, sum); err != nil && e.ID == "" {
+			return Extra{}, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.doc.Extras[id]
+	if !ok || current.Version != version {
+		return s.find(id), err
+	}
+	current.Origin = p.Origin
+	s.doc.Extras[id] = current
+	if serr := s.save(); serr != nil {
+		err = serr
+	}
+	return s.find(id), err
+}
+
+// Discard drops the proposal of id at version, as the person's act, with its
+// file unless an installed or held version shares it.
+func (s *Store) Discard(id, version string) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unreadable != nil {
+		return fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	p, ok := s.doc.Proposals[id]
+	if !ok || p.Version != version {
+		return fmt.Errorf("%w: %s %s", ErrNoProposal, id, version)
+	}
+	delete(s.doc.Proposals, id)
+	if err := s.save(); err != nil {
+		s.doc.Proposals[id] = p
+		return err
+	}
+	if !s.pinned(id, version) {
+		s.removeManifest(id, version)
+	}
+	return nil
+}
+
 // forget deletes the files of id's versions named, and its directory once it
 // is empty. Only paths a pin named properly are touched. The caller holds the
 // lock.
@@ -571,7 +654,7 @@ func (s *Store) findProposal(id string) Extra {
 // find is id as the disk has it now. The caller holds the lock.
 func (s *Store) find(id string) Extra {
 	p := s.doc.Extras[id]
-	e := Extra{ID: id, Version: p.Version, SHA256: p.SHA256, InstalledAt: p.InstalledAt}
+	e := Extra{ID: id, Version: p.Version, SHA256: p.SHA256, InstalledAt: p.InstalledAt, Origin: p.Origin}
 	e.Manifest, e.State, e.Reasons = s.read(id, p.Version, p.SHA256)
 	if e.State == StateActive && p.Disabled {
 		e.State = StateDisabled
