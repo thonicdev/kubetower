@@ -445,3 +445,7 @@ func checkShape(value any, s *shape, path string, out *[]Reason) {
 		}
 	}
 }
+
+// FormatDuration writes d as a manifest writes a duration, in its largest
+// whole unit: `1w`, `10s`.
+func FormatDuration(d time.Duration) string { return promDuration(d) }

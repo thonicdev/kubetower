@@ -27,6 +27,8 @@ import (
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/auth"
+	"github.com/thonicdev/kubetower/internal/extras/custom"
+	"github.com/thonicdev/kubetower/internal/extras/custom/customapi"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
 )
@@ -106,6 +108,12 @@ type fakeConsole struct {
 	unavailable map[string]map[string]bool
 	// huge are extension addresses that answer past MaxExtraBytes.
 	huge map[string]bool
+
+	// customExtras is the store behind the custom extras' routes, served by
+	// the console's own API (customapi); serverProfile serves them as the
+	// server profile does, which registers none.
+	customExtras  *custom.Store
+	serverProfile bool
 }
 
 // extraMessage is a free text every extra's answer holds, and
@@ -178,6 +186,7 @@ func (f *fakeConsole) extra(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeConsole) took(r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, r)
@@ -293,6 +302,10 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 	special.HandleFunc("POST /x/{cluster}/cnpg/clusters/{namespace}/{name}/statement", f.statement)
 	special.HandleFunc("GET /api/c/{cluster}/extensions", f.extensions)
 	special.HandleFunc("GET /x/{cluster}/{key}/", f.extra)
+	f.customExtras = custom.Open(t.TempDir(), t.Logf)
+	special.Handle("/api/extras/custom/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), InCluster: f.serverProfile}).ServeHTTP(w, r)
+	}))
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
 		if _, pattern := special.Handler(r); pattern != "" {
@@ -404,12 +417,19 @@ func TestEveryToolIsReadOnlyAndListed(t *testing.T) {
 	var names []string
 	for _, tool := range list.Tools {
 		names = append(names, tool.Name)
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+		switch {
+		case tool.Name == ToolExtraPropose:
+			// The one that keeps something: a proposal, never destructive.
+			if tool.Annotations == nil || tool.Annotations.ReadOnlyHint || tool.Annotations.DestructiveHint == nil ||
+				*tool.Annotations.DestructiveHint {
+				t.Errorf("%s is not marked as keeping something, never destroying", tool.Name)
+			}
+		case tool.Annotations == nil || !tool.Annotations.ReadOnlyHint:
 			t.Errorf("%s is not marked read-only", tool.Name)
 		}
 	}
 	want := []string{ToolArgoApplications, ToolGetResource, ToolListClusters, ToolListEvents, ToolListExtras,
-		ToolListResources, ToolReadLogs, ToolRunSQL}
+		ToolListResources, ToolReadLogs, ToolRunSQL, ToolExtraSchema, ToolExtraValidate, ToolExtraPropose}
 	for _, v := range ExtraViews {
 		want = append(want, v.Tool)
 	}
@@ -700,6 +720,9 @@ func everyTool() map[string]map[string]any {
 		ToolGetResource:      {"cluster": "prod", "kind": "pods", "namespace": "default", "name": "api-1"},
 		ToolListEvents:       {"cluster": "prod"},
 		ToolArgoApplications: {"cluster": "prod"},
+		ToolExtraSchema:      nil,
+		ToolExtraValidate:    {"manifest": "{}"},
+		ToolExtraPropose:     {"manifest": "{}"},
 	}
 }
 

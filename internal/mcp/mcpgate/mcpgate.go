@@ -23,9 +23,13 @@
 //     segments step up or aside (`..`, `.`, an escaped slash). The audit
 //     records (`/api/audit`) are refused too: the person reads them in
 //     Settings, their assistant never does. The one POST let
-//     through is CloudNativePG's statement route (SQLRoute), which runs one
-//     read-only statement and refuses any other itself. Its record names the
-//     database the body asks for (Target), never the statement.
+//     through for a cluster is CloudNativePG's statement route (SQLRoute),
+//     which runs one read-only statement and refuses any other itself. Its
+//     record names the database the body asks for (Target), never the
+//     statement. The two others are the custom extras' validator and
+//     proposals (CustomExtraRoute), on the desktop only: the first keeps
+//     nothing, the second keeps a manifest for the person to review and
+//     installs nothing; installing is the person's, in the console.
 //   - **Credentials used, never returned.** An MCP session reveals no Secret,
 //     except on CredentialRoutes, where the console's extension host
 //     (internal/web, mcpCredential) lets the route read the token or password
@@ -54,6 +58,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -256,7 +261,7 @@ func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, re
 	if g.on == nil || !g.on() {
 		return api.ProblemMCPOff, "the MCP server is off in Settings", release
 	}
-	statement := r.Method == http.MethodPost && SQLRoute(r)
+	statement := r.Method == http.MethodPost && (SQLRoute(r) || CustomExtraRoute(r))
 	if !statement && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return api.ProblemMCPReadOnly, "kubetower mcp only reads: " + r.Method + " is refused", release
 	}
@@ -356,6 +361,23 @@ func SQLRoute(r *http.Request) bool {
 	parts := segments(r)
 	return len(parts) == 7 && parts[0] == "x" && parts[1] != "" && parts[2] == SQLExtension &&
 		parts[3] == "clusters" && parts[4] != "" && parts[5] != "" && parts[6] == "statement"
+}
+
+// CustomExtraRoute is one of the two custom extras' routes an MCP session
+// may post to, exactly: the validator, which keeps nothing, and the
+// proposals, which keep a manifest for the person to review
+// (`/api/extras/custom/validate`, `/api/extras/custom/proposals`). No route
+// that installs, enables or removes a custom extra is ever one of them.
+func CustomExtraRoute(r *http.Request) bool {
+	// Segment by segment: an escaped slash stays inside its segment, so
+	// `custom%2Fproposals` is one segment here as it is to the router.
+	parts := segments(r)
+	for _, path := range []string{api.CustomExtraValidatePath, api.CustomExtraProposalsPath} {
+		if slices.Equal(parts, strings.Split(strings.TrimPrefix(path, "/"), "/")) {
+			return true
+		}
+	}
+	return false
 }
 
 // upgrade is a request asking for another protocol: a WebSocket or a SPDY

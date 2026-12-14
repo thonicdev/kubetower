@@ -61,6 +61,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/columns"
 	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/extras/custom"
+	"github.com/thonicdev/kubetower/internal/extras/custom/customapi"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/health"
 	"github.com/thonicdev/kubetower/internal/hotbars"
@@ -161,6 +162,11 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	// of its own, and writes no log file. See mcp.go.
 	if o.mcp {
 		return runMCP(ctx, os.Stdin, os.Stdout)
+	}
+	// `kubetower skill install` writes the skill for the person's assistant
+	// and leaves, before anything else. See skill.go.
+	if o.skill != nil {
+		return runSkill(o.skill, os.Stdout)
 	}
 	inCluster := o.inCluster
 
@@ -498,13 +504,16 @@ type runOptions struct {
 	// mcp is `kubetower mcp`: the MCP server on standard input and output,
 	// reading through the console already running (mcp.go).
 	mcp bool
+	// skill is what follows `kubetower skill`, never nil once it was given:
+	// `install` writes the custom extras' skill (skill.go).
+	skill []string
 }
 
 // readRunOptions reads the command line into runOptions. answered is true when
 // a flag answered and leaves (`--version`, `--notices`, `--help`); err is then
 // what Run returns.
 func readRunOptions(args []string, bundle fs.FS) (o runOptions, answered bool, err error) {
-	for _, arg := range args {
+	for i, arg := range args {
 		switch arg {
 		case "--version", "-version", "version", "-v":
 			fmt.Println(versionLine())
@@ -522,6 +531,12 @@ func readRunOptions(args []string, bundle fs.FS) (o runOptions, answered bool, e
 			// `kubetower mcp`: the read-only MCP server a person's own
 			// assistant starts. Nothing else on the line applies to it.
 			o.mcp = true
+			return o, false, nil
+		case "skill":
+			// `kubetower skill install`: the custom extras' skill, written
+			// for the person's assistant. What follows is its own, so its
+			// `install` is not --install's.
+			o.skill = append([]string{}, args[i+1:]...)
 			return o, false, nil
 		case "open", "--open", "-open":
 			// `kubetower open`: a signed-in window, on
@@ -1479,6 +1494,10 @@ func wireEntryGate(ctx context.Context, front *auth.Auth, shared sharedstate.Sto
 	// same handoff: available exactly where the handoff is, off until the
 	// person turns it on. See mcp.go.
 	opts.MCP = wireMCP(front)
+	// The custom extras' contract, validator and proposals, which
+	// `kubetower mcp` reaches: nil under the server profile, where there is no
+	// store (openCustomExtras), and their routes are then not registered.
+	opts.CustomExtras = customapi.New(p.customExtras)
 	// The sealed store, when there is one, is the plan store's too: a preview
 	// and its confirmation are two requests, and two replicas may answer them.
 	opts.Shared = shared
