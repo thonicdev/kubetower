@@ -2,8 +2,10 @@ package custom
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -40,12 +42,21 @@ type fakeObjects struct {
 	sent     []string
 	selector string
 	limit    int
+	decision string
+	err      error
+}
+
+func (f *fakeObjects) Review(context.Context, string, Kind) string {
+	if f.decision == "" {
+		return "allowed"
+	}
+	return f.decision
 }
 
 func (f *fakeObjects) List(_ context.Context, cluster string, k Kind, selector string, limit int) ([]map[string]any, bool, error) {
 	f.sent = append(f.sent, cluster+" list "+k.Group+"/"+k.Resource)
 	f.selector, f.limit = selector, limit
-	return f.objects, f.more, nil
+	return f.objects, f.more, f.err
 }
 
 // records keeps every record, or refuses each with err.
@@ -300,5 +311,94 @@ func TestAnEngineMissingAPartSendsNothing(t *testing.T) {
 	}
 	if len(rec.got) != 0 {
 		t.Errorf("recorded %d reads that were never sent", len(rec.got))
+	}
+}
+
+func TestAnObjectsReadIsRecordedWithThePersonsReview(t *testing.T) {
+	for _, decision := range []string{"allowed", "denied", "unreviewable"} {
+		e, _, objs, rec := engine(t, validManifest)
+		objs.decision = decision
+		if decision != "allowed" {
+			objs.err = errors.New("access denied")
+		}
+		_, err := e.Draw(anna(), "prod", "ingress-latency", "list")
+		if (decision == "allowed") != (err == nil) {
+			t.Errorf("%s: %v", decision, err)
+		}
+		if len(rec.got) != 1 || rec.got[0].Decision != decision {
+			t.Errorf("%s: recorded %+v", decision, rec.got)
+		}
+	}
+}
+
+func TestEveryPointIsPlacedInsideItsView(t *testing.T) {
+	encodes := func(name string, d Drawn) {
+		t.Helper()
+		if _, err := json.Marshal(d); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, s := range d.Series {
+			for _, p := range s.Points {
+				if !(p.X >= 0 && p.X <= 1 && p.Y >= 0 && p.Y <= 1) {
+					t.Errorf("%s: %+v outside the view", name, p)
+				}
+			}
+		}
+	}
+	series := func(pts ...Point) []Series { return []Series{{Points: pts}} }
+
+	d := Drawn{Series: series(Point{T: 0, V: -1.7e308}, Point{T: 1, V: 1.7e308}, Point{T: 2, V: 0})}
+	place(&d)
+	encodes("the widest finite span", d)
+	if y := d.Series[0].Points; y[0].Y != 0 || y[1].Y != 1 || y[2].Y != 0.5 {
+		t.Errorf("the widest span: %+v", y)
+	}
+
+	d = Drawn{Series: series(Point{T: 0, V: math.Inf(-1)}, Point{T: 1, V: math.Inf(1)}, Point{T: 2, V: math.NaN()}, Point{T: 3, V: 4}, Point{T: 4, V: 2})}
+	place(&d)
+	if d.Min != 2 || d.Max != 4 {
+		t.Errorf("Inf and NaN took part: %v to %v", d.Min, d.Max)
+	}
+	if p := d.Series[0].Points; p[0].Y != 0.5 || p[1].Y != 0.5 || p[2].Y != 0.5 || p[3].Y != 1 || p[4].Y != 0 {
+		t.Errorf("Inf and NaN placed: %+v", p)
+	}
+	for i := range d.Series[0].Points {
+		d.Series[0].Points[i].V = 0 // json refuses Inf in V itself; points never lets one through.
+	}
+	encodes("Inf and NaN", d)
+
+	// A first point at t=0 is the start of the span, not "nothing seen yet".
+	d = Drawn{Series: series(Point{T: 0, V: 1}, Point{T: 5, V: 2})}
+	place(&d)
+	if p := d.Series[0].Points; p[0].X != 0 || p[1].X != 1 {
+		t.Errorf("from t=0: %+v", p)
+	}
+	d = Drawn{Series: series(Point{T: 5, V: 1}, Point{T: 0, V: 2})}
+	place(&d)
+	if p := d.Series[0].Points; p[0].X != 1 || p[1].X != 0 {
+		t.Errorf("t=0 last: %+v", p)
+	}
+
+	// Negative values and times.
+	d = Drawn{Series: series(Point{T: -10, V: -3}, Point{T: -5, V: -1}, Point{T: 0, V: -2})}
+	place(&d)
+	encodes("negative", d)
+	if p := d.Series[0].Points; d.Min != -3 || d.Max != -1 || p[0].Y != 0 || p[1].Y != 1 || p[2].Y != 0.5 ||
+		p[0].X != 0 || p[1].X != 0.5 || p[2].X != 1 {
+		t.Errorf("negative: %v to %v, %+v", d.Min, d.Max, p)
+	}
+}
+
+func TestInfiniteValuesAreLeftOutOfAnAnswer(t *testing.T) {
+	series, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+		`{"metric":{"a":"1"},"value":[1,"+Inf"]},{"metric":{"a":"2"},"value":[1,"-1.7e308"]},` +
+		`{"metric":{"a":"3"},"value":[2,"1.7e308"]},{"metric":{"a":"4"},"value":[3,"NaN"]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Drawn{Series: series}
+	place(&d)
+	if _, err := json.Marshal(d); err != nil {
+		t.Errorf("the view does not encode: %v", err)
 	}
 }

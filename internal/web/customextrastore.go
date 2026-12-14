@@ -80,6 +80,25 @@ func (s *Server) customEngine() *custom.Engine {
 // customObjects lists a custom extra's kind with the person's rights.
 type customObjects struct{ s *Server }
 
+// Review is the person's review of the list listCustomObjects reads: the
+// gate's answer, held for the list that follows. A desktop console that lets
+// an unreviewable self review through answers allowed, as the list does.
+func (o customObjects) Review(ctx context.Context, cluster string, k custom.Kind) string {
+	client, err := o.s.clusters.Client(cluster)
+	if err != nil {
+		return string(access.Unreviewable)
+	}
+	return reviewCustomList(ctx, o.s.gate, client.Context, k)
+}
+
+func reviewCustomList(ctx context.Context, gate *access.Gate, kubeContext string, k custom.Kind) string {
+	answer := gate.Review(ctx, kubeContext, customQuestion(k))
+	if gate.LetsThrough(answer) {
+		return string(access.Allowed)
+	}
+	return string(answer.Decision)
+}
+
 func (o customObjects) List(ctx context.Context, cluster string, k custom.Kind, selector string, limit int) ([]map[string]any, bool, error) {
 	client, err := o.s.clusters.Client(cluster)
 	if err != nil {
@@ -94,7 +113,7 @@ func (o customObjects) List(ctx context.Context, cluster string, k custom.Kind, 
 func listCustomObjects(ctx context.Context, gate *access.Gate, client *cluster.Client, k custom.Kind, selector string,
 	limit int) ([]map[string]any, bool, error) {
 	gvr := schema.GroupVersionResource{Group: k.Group, Version: k.Version, Resource: k.Resource}
-	question := access.Attributes{Verb: "list", Group: k.Group, Version: k.Version, Resource: k.Resource, Namespace: k.Namespace}
+	question := customQuestion(k)
 	// One more than drawn, so a cut list says so.
 	opts := metav1.ListOptions{LabelSelector: selector, Limit: int64(limit) + 1}
 	more := false
@@ -128,6 +147,11 @@ func listCustomObjects(ctx context.Context, gate *access.Gate, client *cluster.C
 		out, more = out[:limit], true
 	}
 	return out, more || seen.Filtered(), nil
+}
+
+// customQuestion is the review a list of k is asked under.
+func customQuestion(k custom.Kind) access.Attributes {
+	return access.Attributes{Verb: "list", Group: k.Group, Version: k.Version, Resource: k.Resource, Namespace: k.Namespace}
 }
 
 // apiCustomStore is api.CustomExtraStore over the store.

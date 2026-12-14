@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -230,6 +231,22 @@ func TestACustomListIsReadWithThePersonsRights(t *testing.T) {
 	}
 	if len(objects) != 1 || !more {
 		t.Fatalf("narrowed: %d objects, more %v", len(objects), more)
+	}
+
+	// The review the read's record carries: the person's answer, never a
+	// bare "allowed".
+	for name, c := range map[string]struct {
+		allow func(accesstest.Question) (bool, error)
+		want  access.Decision
+	}{
+		"allowed":      {func(accesstest.Question) (bool, error) { return true, nil }, access.Allowed},
+		"denied":       {func(accesstest.Question) (bool, error) { return false, nil }, access.Denied},
+		"unreviewable": {func(accesstest.Question) (bool, error) { return false, errors.New("no answer") }, access.Unreviewable},
+	} {
+		gate := access.New(access.Options{Reviews: (&accesstest.Reviews{Answer: c.allow}).For, InCluster: true, Audit: audit.New(nopSink{})})
+		if got := reviewCustomList(ctx, gate, "prod", custom.Kind{ID: "cms", Version: "v1", Resource: "configmaps"}); got != string(c.want) {
+			t.Errorf("%s: recorded decision %q, want %q", name, got, c.want)
+		}
 	}
 
 	// Cut at the limit.

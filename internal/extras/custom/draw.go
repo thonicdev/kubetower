@@ -39,7 +39,11 @@ type Prometheus interface {
 // own rights, in k.Namespace or, empty, every namespace they may list, by
 // label selector, at most limit objects. more says the list was cut there or
 // narrowed to the namespaces they may list.
+//
+// Review answers the person's review of that list - allowed, denied or
+// unreviewable - before it is read, so the read's record carries it.
 type Objects interface {
+	Review(ctx context.Context, cluster string, k Kind) (decision string)
 	List(ctx context.Context, cluster string, k Kind, selector string, limit int) (objects []map[string]any, more bool, err error)
 }
 
@@ -255,8 +259,12 @@ func (e *Engine) drawObjects(ctx context.Context, cluster string, extra Extra, k
 	if e.Objects == nil {
 		return Drawn{}, errors.New("this console lists no objects")
 	}
+	// The record carries the review's own answer, asked before the read; the
+	// list then enforces it (a denial across every namespace is narrowed to
+	// the person's namespaces, any other refusal is answered as an error).
 	if err := e.record(ctx, cluster, extra, audit.Record{
 		Verb: VerbList, Group: k.Group, Version: k.Version, Resource: k.Resource, Namespace: k.Namespace, Name: k.ID,
+		Decision: e.Objects.Review(ctx, cluster, k),
 	}); err != nil {
 		return Drawn{}, err
 	}
@@ -298,7 +306,11 @@ func (e *Engine) record(ctx context.Context, cluster string, extra Extra, r audi
 	r.Cluster = cluster
 	r.Extension = extra.ID
 	r.ExtraVersion = extra.Version
-	r.Decision = "allowed"
+	if r.Decision == "" {
+		// A query to Prometheus: no review of the person's rights stands
+		// before it; the extra's installation is what lets it go.
+		r.Decision = "allowed"
+	}
 	r.Attribute(ctx)
 	// No log is no read: a read nothing records is not sent.
 	if e.Records == nil {
@@ -419,22 +431,28 @@ func labelKey(labels map[string]string) string {
 
 // place sets Min and Max over every point, and each point's X and Y: X across
 // the window (or the points' own span), Y from Min to Max. A flat view sits
-// at the middle.
+// at the middle. points leaves out a value that is not finite; one that
+// reached here anyway would take no part in Min and Max and sit at the middle.
+// A span too wide for a float64 is scaled by halves, so no X or Y is ever NaN
+// or Inf, and the view always encodes.
 func place(d *Drawn) {
-	first := true
+	seen, tseen := false, false
 	lo, hi := 0.0, 0.0
 	tlo, thi := d.Start, d.End
+	window := d.Start != 0 || d.End != 0
 	for _, s := range d.Series {
 		for _, p := range s.Points {
-			if first {
-				lo, hi, first = p.V, p.V, false
-			}
-			lo, hi = math.Min(lo, p.V), math.Max(hi, p.V)
-			if d.Start == 0 && d.End == 0 {
-				if tlo == 0 || p.T < tlo {
-					tlo = p.T
+			if finite(p.V) {
+				if !seen {
+					lo, hi, seen = p.V, p.V, true
 				}
-				thi = math.Max(thi, p.T)
+				lo, hi = math.Min(lo, p.V), math.Max(hi, p.V)
+			}
+			if !window && finite(p.T) {
+				if !tseen {
+					tlo, thi, tseen = p.T, p.T, true
+				}
+				tlo, thi = math.Min(tlo, p.T), math.Max(thi, p.T)
 			}
 		}
 	}
@@ -442,13 +460,23 @@ func place(d *Drawn) {
 	for si := range d.Series {
 		for pi := range d.Series[si].Points {
 			p := &d.Series[si].Points[pi]
-			p.X, p.Y = 0.5, 0.5
-			if thi > tlo {
-				p.X = (p.T - tlo) / (thi - tlo)
-			}
-			if hi > lo {
-				p.Y = (p.V - lo) / (hi - lo)
-			}
+			p.X, p.Y = across(p.T, tlo, thi), across(p.V, lo, hi)
 		}
 	}
 }
+
+// across is where v sits from lo to hi, from 0 to 1: the middle when the span
+// is empty or v is not finite.
+func across(v, lo, hi float64) float64 {
+	if !finite(v) || !(hi > lo) {
+		return 0.5
+	}
+	at := (v - lo) / (hi - lo)
+	if !finite(hi - lo) {
+		// A span past the largest float64: the same ratio, every term halved.
+		at = (v/2 - lo/2) / (hi/2 - lo/2)
+	}
+	return math.Min(1, math.Max(0, at))
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
