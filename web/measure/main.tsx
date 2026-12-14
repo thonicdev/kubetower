@@ -1458,6 +1458,16 @@ const CONSOLES: Readonly<
       [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: SETTINGS_EXTRA_ITEMS },
     },
   },
+  // A custom extra's page when the list cannot be read, and an objects view
+  // narrowed to nothing (#496).
+  'custom-extras-failed': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/custom/api-latency`,
+    answers: OVERVIEW_ANSWERS,
+  },
+  'custom-extras-narrowed': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/custom/node-pressure`,
+    answers: OVERVIEW_ANSWERS,
+  },
   // Settings > Extra over two clusters: the rail's icons switch the cluster.
   'settings-switch': {
     at: `/settings/extra?cluster=${OVERVIEW_CLUSTER}`,
@@ -1755,6 +1765,8 @@ const CONSOLES: Readonly<
 const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
+if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
+if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { narrowed: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
 if (scene === 'menu-favourites') answerKindsKept();
 if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);

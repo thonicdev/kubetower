@@ -67,6 +67,12 @@ describe('a custom view', () => {
     expect(document.querySelector('[data-custom-cut]')).not.toBeNull();
   });
 
+  it('marks an objects list narrowed to nothing as cut, never as No data', () => {
+    renderWithClient(<Widget view={view('objects', { series: [], columns: ['Name', 'Namespace'], rows: [], cut: true })} />);
+    expect(document.querySelector('[data-custom-cut]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-empty]')).toBeNull();
+  });
+
   it('says No data when nothing came back', () => {
     renderWithClient(<Widget view={view('timeseries', { series: [] })} />);
     expect(document.querySelector('[data-custom-empty]')?.textContent).toBe('No data');
@@ -135,6 +141,21 @@ describe('a custom extra page', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-custom-view-state="unreadable"]')?.textContent).toBe('Prometheus refused the query'),
     );
+  });
+
+  it('says in one line that the list could not be read, never that the extra is absent', async () => {
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 500, title: 'Internal Server Error', code: 'unclassified', detail: 'store unreadable' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+    );
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-page-failed]')).not.toBeNull());
+    expect(document.querySelector('[data-custom-page-failed]')?.getAttribute('role')).toBe('alert');
+    expect(document.querySelector('[data-custom-page-absent]')).toBeNull();
   });
 
   it('draws nothing of an extra that is not active, and asks for no view', async () => {

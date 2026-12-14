@@ -51,7 +51,8 @@ for (const width of [1280, 390]) {
     await expect(page.locator('[data-custom-extra="api-latency"] [data-custom-state]')).toHaveAttribute('data-custom-state', 'active');
     await noProse(page, '[data-custom-extras]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await shot(page, `${w}-custom-section`);
+    await expect(proposal.locator('[data-custom-proposed]')).toHaveText(/^2026-12-14$/);
+    await shot(page, `${w}-custom-section-v2`);
 
     // Review, then install exactly what was reviewed.
     await proposal.locator('[data-custom-review]').click();
@@ -93,5 +94,22 @@ for (const width of [1280, 390]) {
     await expect(page.locator('[data-custom-extra="node-pressure"]')).toHaveCount(0);
     await expect(page.locator('[data-custom-count]')).toHaveText('1/1 active');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+
+  test(`a page whose list cannot be read, and a list narrowed to nothing, at ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=custom-extras-failed');
+    const failed = page.locator('[data-custom-page-failed]');
+    await failed.waitFor();
+    await expect(page.locator('[data-custom-page-absent]')).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-page-failed-v2`);
+
+    await page.goto('/?scene=custom-extras-narrowed');
+    const nodes = page.locator('[data-custom-page="node-pressure"] [data-custom-view="nodes"]');
+    await nodes.locator('[data-custom-cut]').waitFor();
+    await expect(nodes.locator('[data-custom-empty]')).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-page-narrowed-v2`);
   });
 }

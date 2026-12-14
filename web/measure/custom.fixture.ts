@@ -155,8 +155,10 @@ const json = (status: number, body: unknown): Promise<Response> =>
  * away. The cluster's menu gains an entry for each active one, as `nav()`
  * appends it. Installed after the scene's fixture, so it answers first.
  */
-export function answerCustomExtras(cluster: string): void {
-  let items: CustomExtra[] = [LATENCY, PRESSURE];
+export function answerCustomExtras(cluster: string, how: { failList?: boolean; narrowed?: boolean } = {}): void {
+  // Narrowed: the proposal already installed, and its objects view narrowed
+  // to namespaces that hold none.
+  let items: CustomExtra[] = how.narrowed === true ? [LATENCY, { ...PRESSURE, state: 'active' }] : [LATENCY, PRESSURE];
   const navPath = `/api/c/${cluster}/nav`;
   const views = new RegExp(`^/api/c/${cluster}/extras/custom/([^/]+)/views/([^/]+)$`);
   const real = window.fetch.bind(window);
@@ -182,11 +184,17 @@ export function answerCustomExtras(cluster: string): void {
       const active = items.some((one) => one.id === drawn[1] && one.state === 'active');
       const view = VIEWS[`${drawn[1] ?? ''}/${drawn[2] ?? ''}`];
       if (!active || view === undefined) return json(200, { state: 'absent', reason: { code: 'unclassified', message: 'no such view' } });
+      if (how.narrowed === true && view.widget === 'objects') return json(200, { state: 'ok', data: { ...view, rows: [], cut: true } });
       return json(200, { state: 'ok', data: view });
     }
     if (!path.startsWith('/api/extras/custom')) return real(input, init);
     const [, , , , id, what] = path.split('/');
-    if (path === '/api/extras/custom' && method === 'GET') return json(200, { items });
+    if (path === '/api/extras/custom' && method === 'GET') {
+      if (how.failList === true) {
+        return json(500, { status: 500, title: 'Internal Server Error', code: 'unclassified', detail: 'custom-extras.json: permission denied' });
+      }
+      return json(200, { items });
+    }
     const at = items.findIndex((one) => one.id === id);
     const found = items[at];
     if (found === undefined) return json(404, { status: 404, title: 'Not Found', code: 'not_found', detail: `no custom extra ${id ?? ''}` });

@@ -125,3 +125,11 @@ export const STARTING_PROMPT = [
   'and its views (timeseries, value, table or objects). Read-only, no code.',
   'Check every query against the cluster first, then propose the manifest to the console for my review.',
 ].join(' ');
+
+/** The local day of an instant, `YYYY-MM-DD`; the text itself when it does not read. */
+export function dayOf(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}

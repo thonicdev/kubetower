@@ -11,6 +11,7 @@ import { KeyLayer } from '../../keyboard/layers';
 import {
   shortHash,
   shownState,
+  dayOf,
   SKILL_PATH,
   STARTING_PROMPT,
   useCustomExtras,
@@ -267,6 +268,13 @@ function CustomCard({
                 <Pill neutral="muted">{extra.origin === 'claude' ? 'Claude' : 'file'}</Pill>
               </span>
             )}
+            {state === 'to review' && extra.proposedAt !== undefined ? (
+              <span data-custom-proposed={extra.proposedAt} className="font-mono">
+                <Pill neutral="muted" title={extra.proposedAt}>
+                  {dayOf(extra.proposedAt)}
+                </Pill>
+              </span>
+            ) : null}
             <span data-custom-hash={extra.sha256} className="font-mono">
               <Pill neutral="muted" title={`sha256 ${extra.sha256}`}>
                 {shortHash(extra.sha256)}

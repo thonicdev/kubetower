@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
@@ -138,6 +138,21 @@ describe('the custom extras section', () => {
     });
     await waitFor(() => expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('active'));
     expect(document.querySelector('[data-custom-review-dialog]')).toBeNull();
+  });
+
+  it('dates a proposal to review, and only a proposal', async () => {
+    const at = new Date(2026, 11, 3, 9, 30).toISOString();
+    serve([extra('review', { proposedAt: at })]);
+    await mounted();
+    const date = card().querySelector('[data-custom-proposed]');
+    expect(date?.textContent).toBe('2026-12-03');
+    expect(date?.querySelector('[title]')?.getAttribute('title')).toBe(at);
+
+    cleanup();
+    vi.unstubAllGlobals();
+    serve([extra('active', { proposedAt: at })]);
+    await mounted();
+    expect(card().querySelector('[data-custom-proposed]')).toBeNull();
   });
 
   it('shows what a proposal that updates an installed extra adds', async () => {

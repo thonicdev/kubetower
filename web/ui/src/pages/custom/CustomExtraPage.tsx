@@ -24,6 +24,13 @@ export function CustomExtraPage(): ReactNode {
       </p>
     );
   }
+  if (list.isError) {
+    return (
+      <p role="alert" className="truncate p-3 text-sm text-bad" data-custom-page-failed="" title={list.error.message}>
+        {list.error.message}
+      </p>
+    );
+  }
   if (extra?.manifest === undefined) {
     return (
       <p role="status" className="p-3 text-sm text-muted" data-custom-page-absent={id}>
@@ -227,7 +234,9 @@ function SeriesTable({ view }: { view: CustomView }): ReactNode {
 }
 
 function Objects({ view }: { view: CustomView }): ReactNode {
-  if (view.rows.length === 0) return <Empty />;
+  // Narrowed to the namespaces the person may list and left with nothing:
+  // the mark says so, where "No data" would say the cluster holds none.
+  if (view.rows.length === 0) return view.cut ? <Cut /> : <Empty />;
   return (
     <div className="min-w-0 overflow-x-auto">
       <table className={`${TABLE} w-full`} data-custom-objects="">
