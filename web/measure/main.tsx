@@ -67,6 +67,7 @@ import {
   podsLongStatusAnswers,
   podsIPAnswers,
   podsManyAnswers,
+  podsBulkAnswers,
   podsTallAnswers,
 } from './pods.fixture';
 import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
@@ -1638,6 +1639,12 @@ const CONSOLES: Readonly<
     answers: podsAnswers(true),
   },
   'console-ingresses': { at: INGRESS_PATH, answers: ingressAnswers() },
+  // Thirty of forty pods to delete, over a log open in the dock (#538).
+  'console-pods-bulk': {
+    at: `/c/${OVERVIEW_CLUSTER}/pods`,
+    answers: podsBulkAnswers(),
+    logs: { lines: SITE_LOG_LINES, container: 'app' },
+  },
   // A pod taller than the window, in the drawer and as a page, over a list
   // longer than one: only the drawer body and the list's
   // own panel scroll, never the document.
