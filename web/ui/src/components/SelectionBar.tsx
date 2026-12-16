@@ -289,11 +289,11 @@ export function SelectionBar({
         </span>
       )}
 
-      {/* On the page's body and never inside this bar. The bar is `z-10` in the
-          list's scroller, so a dialog drawn here would be held at the bar's
-          level whatever its own `z-40` says, and laid out inside a scroller
-          beside the dock's. It is also a `role="status"` region, and a question
-          is not part of what it announces. */}
+      {/* On the document's body and never inside this bar. The bar is `z-10`,
+          so a dialog drawn here is held at that level whatever its own `z-40`
+          says, and the dock's scope menu, `z-20`, is drawn over it. The bar is
+          also a `role="status"` region, and a question is not part of what it
+          announces. */}
       {plan === undefined
         ? null
         : createPortal(
