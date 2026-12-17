@@ -526,9 +526,51 @@ func TestACredentialIsUsedForAnMCPSessionOnTheListedRoutesOnly(t *testing.T) {
 	}
 }
 
-// The custom extras' validator and proposals are the two other POSTs: the
-// first keeps nothing, the second keeps a manifest to review. No other
-// custom extras' route, and no other method on those two.
+// The preview of a draft's query is the last of the POSTs: let through at its
+// exact address on a named cluster, at no other address and no other method,
+// and recorded with its cluster and its tool.
+func TestAnMCPSessionPostsToTheCustomExtrasPreviewOnItsExactAddressOnly(t *testing.T) {
+	h := newHarness()
+	for i, target := range []string{"/api/c/prod/extras/custom/preview?query=now", "/api/c/ctx%2Fprod/extras/custom/preview?query=now"} {
+		if rec := h.do(mcpSession, http.MethodPost, target, http.Header{ToolHeader: {"extra_query"}}); rec.Code != http.StatusTeapot ||
+			h.reached != i+1 {
+			t.Fatalf("POST %s answered %d, reached %d", target, rec.Code, h.reached)
+		}
+	}
+	if got := h.lines(t); len(got) != 2 || got[0].Decision != Allowed || got[0].Verb != "post" || got[0].Cluster != "prod" ||
+		got[0].Tool != "extra_query" || got[1].Cluster != "ctx/prod" {
+		t.Fatalf("the previews were recorded as %+v", got)
+	}
+	for _, target := range []string{
+		"/api/c/prod/extras/custom/preview/",
+		"/api/c/prod/extras/custom/preview/now",
+		"/api/c/prod/extras/custom",
+		"/api/c/prod/extras/custom/install",
+		"/api/c/prod/extras/shipped/preview",
+		"/api/c/prod/r/pods/preview",
+		"/api/c//extras/custom/preview",
+		"/api/c/%2e%2e/extras/custom/preview",
+		"/api/c/prod/extras/custom%2Fpreview",
+		"/api/extras/custom/preview",
+		"/x/prod/extras/custom/preview",
+	} {
+		if rec := h.do(mcpSession, http.MethodPost, target, nil); rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("POST %s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		if rec := h.do(mcpSession, method, "/api/c/prod/extras/custom/preview", nil); rec.Code != http.StatusForbidden {
+			t.Errorf("%s answered %d", method, rec.Code)
+		}
+	}
+	if h.reached != 2 {
+		t.Fatalf("a refused request reached the handler (%d)", h.reached)
+	}
+}
+
+// The custom extras' validator keeps nothing and their proposals keep a
+// manifest to review: both are let through. No other custom extras' route
+// without a cluster, and no other method on those two.
 func TestAnMCPSessionPostsToTheCustomExtrasValidatorAndProposalsOnly(t *testing.T) {
 	h := newHarness()
 	for i, target := range []string{api.CustomExtraValidatePath, api.CustomExtraProposalsPath} {

@@ -26,10 +26,12 @@
 //     through for a cluster is CloudNativePG's statement route (SQLRoute),
 //     which runs one read-only statement and refuses any other itself. Its
 //     record names the database the body asks for (Target), never the
-//     statement. The two others are the custom extras' validator and
-//     proposals (CustomExtraRoute), on the desktop only: the first keeps
-//     nothing, the second keeps a manifest for the person to review and
-//     installs nothing; installing is the person's, in the console.
+//     statement. The three others are the custom extras'
+//     (CustomExtraRoute), on the desktop only: the validator, which keeps
+//     nothing; the preview, which runs one query of a draft against a
+//     cluster's Prometheus and keeps nothing; and the proposals, which keep a
+//     manifest for the person to review and install nothing; installing is the
+//     person's, in the console.
 //   - **Credentials used, never returned.** An MCP session reveals no Secret,
 //     except on CredentialRoutes, where the console's extension host
 //     (internal/web, mcpCredential) lets the route read the token or password
@@ -363,11 +365,13 @@ func SQLRoute(r *http.Request) bool {
 		parts[3] == "clusters" && parts[4] != "" && parts[5] != "" && parts[6] == "statement"
 }
 
-// CustomExtraRoute is one of the two custom extras' routes an MCP session
-// may post to, exactly: the validator, which keeps nothing, and the
-// proposals, which keep a manifest for the person to review
-// (`/api/extras/custom/validate`, `/api/extras/custom/proposals`). No route
-// that installs, enables or removes a custom extra is ever one of them.
+// CustomExtraRoute is one of the three custom extras' routes an MCP session
+// may post to, exactly: the validator, which keeps nothing, the proposals,
+// which keep a manifest for the person to review
+// (`/api/extras/custom/validate`, `/api/extras/custom/proposals`), and the
+// preview of a draft's query on a cluster, which reads
+// (`/api/c/{cluster}/extras/custom/preview`). No route that installs, enables
+// or removes a custom extra is ever one of them.
 func CustomExtraRoute(r *http.Request) bool {
 	// Segment by segment: an escaped slash stays inside its segment, so
 	// `custom%2Fproposals` is one segment here as it is to the router.
@@ -377,7 +381,26 @@ func CustomExtraRoute(r *http.Request) bool {
 			return true
 		}
 	}
-	return false
+	return customPreview(parts)
+}
+
+// customPreview is whether parts are api.CustomExtraPreviewPath's, its
+// cluster named.
+func customPreview(parts []string) bool {
+	want := strings.Split(strings.TrimPrefix(api.CustomExtraPreviewPath, "/"), "/")
+	if len(parts) != len(want) {
+		return false
+	}
+	for i, part := range parts {
+		if want[i] == "{cluster}" {
+			if part == "" || part == "." || part == ".." {
+				return false
+			}
+		} else if part != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // upgrade is a request asking for another protocol: a WebSocket or a SPDY

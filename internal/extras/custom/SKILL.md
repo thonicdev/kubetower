@@ -1,6 +1,6 @@
 ---
 name: kubetower-custom-extra
-description: Build a KubeTower custom extra - a read-only dashboard of Prometheus queries and Kubernetes object lists that KubeTower draws on the person's own machine - and propose it for them to review. Use when the person asks for a KubeTower extra, dashboard, page or view of their own ("a Prometheus dashboard of my ingress latency in KubeTower"). Needs the kubetower MCP server (`kubetower mcp`, switched on in KubeTower's Settings) and its tools extra_installed, extra_schema, extra_validate and extra_propose.
+description: Build a KubeTower custom extra - a read-only dashboard of Prometheus queries and Kubernetes object lists that KubeTower draws on the person's own machine - and propose it for them to review. Use when the person asks for a KubeTower extra, dashboard, page or view of their own ("a Prometheus dashboard of my ingress latency in KubeTower"). Needs the kubetower MCP server (`kubetower mcp`, switched on in KubeTower's Settings) and its tools extra_installed, extra_schema, extra_validate, extra_query and extra_propose.
 ---
 
 # Build a KubeTower custom extra
@@ -23,15 +23,17 @@ off", tell the person; do not work around it.
 
 | Tool | Does | Changes |
 |---|---|---|
-| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state, the update held and the proposal waiting for review, with their versions | nothing |
+| `extra_installed` | Every custom extra KubeTower holds: the version installed, its state and its content (queries, kinds, views), the update held with the same, and the proposal waiting for review | nothing |
 | `extra_schema` | The contract: the JSON Schema, the widget catalogue and the caps | nothing |
 | `extra_validate` | Runs KubeTower's own validator on a manifest, every reason at once | nothing |
+| `extra_query` | Runs one Prometheus query of a valid manifest on a cluster, as the page would: its series, or why it was not answered | nothing |
 | `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Extras | one proposal |
 
 The read tools of the same server (`list_clusters`, `list_resources`,
-`get_resource`) help find namespaces, kinds and labels. No tool runs a
-PromQL query: write queries from the metric names the person gives you or
-that their exporters are known to publish, and say which you assumed.
+`get_resource`) help find namespaces, kinds and labels. Write queries from the
+metric names the person gives you or that their exporters are known to
+publish, and let `extra_query` tell you whether this cluster has them: a
+label's value (`job="apiserver"`) differs from one Prometheus to the next.
 
 ## The loop
 
@@ -39,16 +41,39 @@ that their exporters are known to publish, and say which you assumed.
    update or fix an extra, and before proposing any version: it says what is
    installed, held and waiting. Name the installed version to the person as
    installed ("API server latency 1.0.0 is installed"), never as missing, and
-   start from the extra they have. A disabled, modified, invalid or missing
-   one is the person's to sort out in Extras: say which. If the tool fails,
+   start from the extra they have: its `content` is what the manifest holds,
+   `queries` its `sources.prometheus`, `kinds` its `sources.kinds`, `views` its
+   `views`. Copy every one of them, unchanged and in the same order, then make
+   the one change asked for. **Keep the queries, kinds and views you were not
+   asked to change.** Where an update is held, ask which of the two to start
+   from. A modified, invalid or missing one has no content and is the
+   person's to sort out in Extras, as is turning a disabled one on: say which.
+   If the tool fails,
    what is installed is not known: say so, never that nothing is installed.
 1. **`extra_schema`** first, every time: the contract below may be older than
    the KubeTower you are talking to, and the tool is the truth.
 2. **Write** the manifest, as JSON text.
 3. **`extra_validate`** with that exact text. Fix every reason it returns,
    all of them, then validate again. Repeat until `valid` is true.
-4. **`extra_propose`** with the same text. Tell the person its id and
-   version, and that it waits for them in KubeTower's Extras page.
+4. **`extra_query`** for each entry of `sources.prometheus`, with that same
+   text, on the cluster the person means (`list_clusters` names them; ask when
+   several fit). It answers `state` `ok` and `total`, how many series:
+   - `total` 0: the query matches nothing there. Most often a label's value or
+     a metric's name is not this cluster's. Find the real values with a scratch copy of the manifest whose
+     query counts the metric by that label, `count by (job) (<metric>)`.
+     Correct the query, then go back to 3. Where the person gave the value,
+     tell them what it is here.
+   - every series with `samples` 0: it answers no number (a division by
+     zero, a quantile of nothing), and a view draws nothing of it.
+   - any other `state`: it was not answered, which is not "no series"; `reason`
+     says why (a PromQL error, no Prometheus found).
+
+   A query that still answers no series after that is reported to the person
+   **before** you propose: name it, say what it answered, and propose only if
+   they want it so (an error count can rightly be empty).
+5. **`extra_propose`** with the same text, once every query has been run. Tell
+   the person its id and version, and that it waits for them in KubeTower's
+   Extras page.
 
 A new proposal of an extra replaces its previous proposal. To change an
 extra that is already installed, keep its `id` and propose a `version` greater
@@ -216,7 +241,17 @@ The person asks: "a KubeTower page with the CPU of my nodes".
 3. `extra_validate` answers `valid: true`. Had the range been `2d` at `1m`,
    it would have answered `sources.prometheus[0]: 2d at 1m steps is 2881
    points a series; at most 1440`, and the fix is a coarser step (`5m`).
-4. `extra_propose` answers id `node-cpu`, version `1.0.0`, state `review`.
+4. `extra_query` for `busy-by-node`, `busy-now` and `busiest`, on the person's
+   cluster: `total` 3, 1 and 3, every series with samples. Had `busy-now`
+   answered `total` 0, node_exporter would not be there, or not under that
+   name: say so before proposing anything.
+5. `extra_propose` answers id `node-cpu`, version `1.0.0`, state `review`.
    Say: "Node CPU 1.0.0 is proposed. Review it in KubeTower, Extras, and
-   install it from there if it is what you wanted. It assumes node_exporter's
-   `node_cpu_seconds_total`."
+   install it from there if it is what you wanted. Its three queries answer on
+   this cluster."
+
+Later, in another conversation: "add the memory of my nodes to that page".
+`extra_installed` answers `node-cpu` 1.0.0, active, with its three queries, its
+kind and its four views. The new manifest holds all of them as they are, one
+more query and one more view, and `version` `1.1.0`; it is validated, its
+four queries are run, then it is proposed.

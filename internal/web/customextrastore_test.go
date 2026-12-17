@@ -177,6 +177,7 @@ func TestNoCustomExtraAddressExistsUnderTheServerProfile(t *testing.T) {
 		{http.MethodPut, "/api/extras/custom/up-board/enabled", `{"enabled":false}`},
 		{http.MethodDelete, "/api/extras/custom/up-board/1.0.0", ""},
 		{http.MethodGet, "/api/c/prod/extras/custom/up-board/views/jobs", ""},
+		{http.MethodPost, "/api/c/prod/extras/custom/preview?query=up", "{}"},
 	} {
 		if rec := customThrough(t, s, true, c.method, c.path, c.body); rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s under the server profile: %d", c.method, c.path, rec.Code)

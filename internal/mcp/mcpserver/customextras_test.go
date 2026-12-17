@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
@@ -103,7 +104,7 @@ func TestExtraProposeKeepsAProposalToReviewAndInstallsNothing(t *testing.T) {
 }
 
 // Under the server profile the console registers no custom extras' route: the
-// three tools are not listed, and a call says why, having kept nothing.
+// tools are not listed, and a call says why, having kept nothing.
 func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 	f := newFakeConsole(t)
 	f.serverProfile = true
@@ -112,14 +113,16 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := map[string]bool{ToolExtraSchema: true, ToolExtraValidate: true, ToolExtraPropose: true, ToolExtraInstalled: true}
+	named := map[string]bool{ToolExtraSchema: true, ToolExtraValidate: true, ToolExtraPropose: true, ToolExtraInstalled: true,
+		ToolExtraQuery: true}
 	for _, tool := range list.Tools {
 		if customExtraTool(tool.Name) || named[tool.Name] {
 			t.Errorf("%s is listed by a console that serves no custom extras", tool.Name)
 		}
 	}
 	for tool, args := range map[string]map[string]any{ToolExtraSchema: nil, ToolExtraInstalled: nil,
-		ToolExtraValidate: {"manifest": apiServerExtra}, ToolExtraPropose: {"manifest": apiServerExtra}} {
+		ToolExtraValidate: {"manifest": apiServerExtra}, ToolExtraPropose: {"manifest": apiServerExtra},
+		ToolExtraQuery: {"cluster": "prod", "manifest": apiServerExtra, "query": "by-verb"}} {
 		text, failed := call(t, cs, tool, args)
 		if !failed || !strings.Contains(text, "not available") {
 			t.Errorf("%s under the server profile: %v %q", tool, failed, text)
@@ -140,12 +143,57 @@ func TestNoCustomExtraToolUnderTheServerProfile(t *testing.T) {
 	if all := f.customExtras.Load(); len(all) != 0 {
 		t.Errorf("a proposal was kept under the server profile: %+v", all)
 	}
+	if len(f.prom.sent) != 0 {
+		t.Errorf("a query was sent under the server profile: %q", f.prom.sent)
+	}
 }
 
 // listedStore serves the console's list of custom extras over a store, with
 // the conversion Settings' list uses (customapi.List). Nothing else of the
 // store's routes is reached by a tool.
-type listedStore struct{ store *custom.Store }
+type listedStore struct {
+	store *custom.Store
+	prom  *fakeProm
+	f     *fakeConsole
+}
+
+// promMatrix is one series of two samples.
+const promMatrix = `{"status":"success","data":{"resultType":"matrix","result":[
+  {"metric":{"verb":"GET"},"values":[[1000,"1"],[1060,"2"]]}]}}`
+
+// fakeProm answers every query with body and remembers what it was sent.
+type fakeProm struct {
+	body string
+	sent []string
+}
+
+func (p *fakeProm) Query(_ context.Context, cluster, promQL string) ([]byte, error) {
+	p.sent = append(p.sent, cluster+" query "+promQL)
+	return []byte(p.body), nil
+}
+
+func (p *fakeProm) QueryRange(_ context.Context, cluster, promQL string, start, end time.Time, step time.Duration) ([]byte, error) {
+	p.sent = append(p.sent, cluster+" query_range "+promQL+" "+end.Sub(start).String()+" "+step.String())
+	return []byte(p.body), nil
+}
+
+// once writes the engine's records beside the gate's, in the fake's log.
+type once struct{ log *audit.Log }
+
+func (o once) Once(_ context.Context, r audit.Record) error { return o.log.Once(r) }
+
+// Preview is the engine's, with the API's words for its refusals.
+func (l listedStore) Preview(ctx context.Context, cluster string, raw []byte, query string) (api.CustomPreview, *api.Failure) {
+	e := &custom.Engine{Prometheus: l.prom, Records: once{audit.New(l.f)}}
+	p, err := e.Preview(ctx, cluster, raw, query)
+	switch {
+	case errors.Is(err, custom.ErrPrometheus):
+		return api.CustomPreview{}, api.Unreadable(err.Error())
+	case err != nil:
+		return api.CustomPreview{}, api.InvalidRequest(err.Error())
+	}
+	return customapi.Preview(p), nil
+}
 
 func (l listedStore) List() (api.CustomExtraList, error) { return customapi.List(l.store) }
 
@@ -217,6 +265,23 @@ func TestExtraInstalledListsEachExtraWithItsVersionsAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Pinned as it is, and no longer a manifest this build loads.
+	installCustom(t, s, customManifest("h-invalid", "1.0.0", false))
+	invalid := strings.Replace(string(customManifest("h-invalid", "1.0.0", false)), `"contract":1`, `"contract":2`, 1)
+	if err := os.WriteFile(s.ManifestPath("h-invalid", "1.0.0"), []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := os.ReadFile(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repinned := strings.Replace(string(state), custom.Hash(customManifest("h-invalid", "1.0.0", false)), custom.Hash([]byte(invalid)), 1)
+	if err := os.WriteFile(s.Path(), []byte(repinned), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = custom.Open(filepath.Dir(s.Path()), t.Logf)
+	f.customExtras = s
+
 	before, _ := json.Marshal(s.Load())
 	cs := session(t, f.console())
 	text, failed := call(t, cs, ToolExtraInstalled, nil)
@@ -224,26 +289,29 @@ func TestExtraInstalledListsEachExtraWithItsVersionsAndState(t *testing.T) {
 		t.Fatalf("extra_installed: %s", text)
 	}
 	got := decode[ExtrasInstalledOut](t, text)
+	// What the installed version reads and draws, and the held one's one
+	// query more; nothing of a file modified or missing.
+	byVerb := QueryOut{ID: "by-verb", Query: "sum by (verb) (rate(apiserver_request_total[5m]))", Range: "6h", Step: "1m"}
+	content := func(more ...QueryOut) *ContentOut {
+		return &ContentOut{Queries: append(more, byVerb), Kinds: []KindOut{},
+			Views: []ViewOut{{ID: "rate", Title: "Requests by verb", Widget: "timeseries", Source: "by-verb"}}}
+	}
 	want := []CustomExtraOut{
-		{ID: "a-active", Name: "API server requests", Version: "1.0.0", State: "active"},
-		{ID: "b-disabled", Name: "API server requests", Version: "1.2.0", State: "disabled"},
-		{ID: "c-held", Name: "API server requests", Version: "1.0.0", State: "active",
-			Update: &HeldOut{Version: "1.1.0", State: "held"}},
-		{ID: "d-proposed", Name: "API server requests", Version: "1.0.0", State: "active",
+		{ID: "a-active", Name: "API server requests", Version: "1.0.0", State: "active", Content: content()},
+		{ID: "b-disabled", Name: "API server requests", Version: "1.2.0", State: "disabled", Content: content()},
+		{ID: "c-held", Name: "API server requests", Version: "1.0.0", State: "active", Content: content(),
+			Update: &HeldOut{Version: "1.1.0", State: "held",
+				Content: content(QueryOut{ID: "by-code", Query: "sum by (code) (rate(apiserver_request_total[5m]))"})}},
+		{ID: "d-proposed", Name: "API server requests", Version: "1.0.0", State: "active", Content: content(),
 			Proposal: &PendingOut{Version: "1.1.0", Origin: "claude"}},
 		{ID: "e-only-proposed", Name: "API server requests", Proposal: &PendingOut{Version: "0.1.0", Origin: "file"}},
 		{ID: "f-modified", Name: "f-modified", Version: "1.0.0", State: "modified"},
 		{ID: "g-missing", Name: "g-missing", Version: "2.0.0", State: "missing"},
+		{ID: "h-invalid", Name: "h-invalid", Version: "1.0.0", State: "invalid"},
 	}
 	if !reflect.DeepEqual(got.Extras, want) {
 		w, _ := json.Marshal(want)
 		t.Fatalf("extra_installed:\n got  %s\n want %s", text, w)
-	}
-	// What the page shows of a manifest stays on the page: no query, no view.
-	for _, leak := range []string{"apiserver_request_total", "by-verb", "timeseries", "sha256"} {
-		if strings.Contains(text, leak) {
-			t.Errorf("extra_installed hands over %q: %s", leak, text)
-		}
 	}
 	// One read, recorded; nothing written.
 	records := f.recorded(t)
@@ -309,13 +377,22 @@ func TestTheSkillUsesEveryCustomExtraTool(t *testing.T) {
 			t.Errorf("the skill never names %s", tool.Name)
 		}
 	}
-	if listed < 4 {
+	if listed < 5 {
 		t.Fatalf("%d custom extras' tools listed", listed)
 	}
 	_, loop, _ := strings.Cut(skill, "## The loop")
-	installed, propose := strings.Index(loop, "`"+ToolExtraInstalled+"`"), strings.Index(loop, "`"+ToolExtraPropose+"`")
-	if installed < 0 || propose < 0 || installed > propose {
-		t.Errorf("the skill's loop does not read %s before %s", ToolExtraInstalled, ToolExtraPropose)
+	// The loop's steps, each named first in its order.
+	last := -1
+	for _, tool := range []string{ToolExtraInstalled, ToolExtraSchema, ToolExtraValidate, ToolExtraQuery, ToolExtraPropose} {
+		at := strings.Index(loop, "**`"+tool+"`**")
+		if at <= last {
+			t.Errorf("the skill's loop names %s at %d, after %d wanted", tool, at, last)
+		}
+		last = at
+	}
+	_, example, _ := strings.Cut(skill, "## A worked example")
+	if query, propose := strings.Index(example, "`"+ToolExtraQuery+"`"), strings.Index(example, "`"+ToolExtraPropose+"`"); query < 0 || query > propose {
+		t.Errorf("the skill's example does not run %s before %s", ToolExtraQuery, ToolExtraPropose)
 	}
 }
 
@@ -346,5 +423,124 @@ func TestExtraInstalledRefusesAnAnswerWithNoList(t *testing.T) {
 		if !failed || !strings.Contains(text, "not known") {
 			t.Errorf("extra_installed on %s: %v %q", body, failed, text)
 		}
+	}
+}
+
+// Every field of a manifest the page shows comes back with the installed
+// version and with a held update, in the manifest's own words.
+func TestExtraInstalledReturnsTheContentThePageShows(t *testing.T) {
+	const full = `{"id":"full","name":"Full","version":"1.0.0","contract":1,
+	  "sources":{"prometheus":[{"id":"now","query":"sum(up)"},{"id":"over-time","query":"up","range":"6h","step":"1m"}],
+	    "kinds":[{"id":"apps","group":"apps","version":"v1","resource":"deployments","namespace":"shop"},{"id":"nodes","version":"v1","resource":"nodes"}]},
+	  "views":[{"id":"up","title":"Up","widget":"value","source":"now"},{"id":"line","title":"Line","widget":"timeseries","source":"over-time"},
+	    {"id":"apps","title":"Apps","widget":"objects","source":"apps","columns":["value:.status.readyReplicas"],"labelSelector":"tier=web"},
+	    {"id":"nodes","title":"Nodes","widget":"objects","source":"nodes"}]}`
+	f := newFakeConsole(t)
+	installCustom(t, f.customExtras, []byte(full))
+	held := strings.Replace(strings.Replace(full, `"version":"1.0.0"`, `"version":"1.1.0"`, 1),
+		`{"id":"nodes","version":"v1","resource":"nodes"}`,
+		`{"id":"nodes","version":"v1","resource":"nodes"},{"id":"pods","version":"v1","resource":"pods"}`, 1)
+	installCustom(t, f.customExtras, []byte(held))
+
+	text, failed := call(t, session(t, f.console()), ToolExtraInstalled, nil)
+	got := decode[ExtrasInstalledOut](t, text)
+	if failed || len(got.Extras) != 1 || got.Extras[0].Update == nil {
+		t.Fatalf("extra_installed: %s", text)
+	}
+	want := ContentOut{
+		Queries: []QueryOut{{ID: "now", Query: "sum(up)"}, {ID: "over-time", Query: "up", Range: "6h", Step: "1m"}},
+		Kinds: []KindOut{{ID: "apps", Group: "apps", Version: "v1", Resource: "deployments", Namespace: "shop"},
+			{ID: "nodes", Version: "v1", Resource: "nodes"}},
+		Views: []ViewOut{{ID: "up", Title: "Up", Widget: "value", Source: "now"},
+			{ID: "line", Title: "Line", Widget: "timeseries", Source: "over-time"},
+			{ID: "apps", Title: "Apps", Widget: "objects", Source: "apps", Columns: []string{"value:.status.readyReplicas"}, LabelSelector: "tier=web"},
+			{ID: "nodes", Title: "Nodes", Widget: "objects", Source: "nodes"}},
+	}
+	if !reflect.DeepEqual(got.Extras[0].Content, &want) {
+		t.Errorf("the installed content is %+v, want %+v", got.Extras[0].Content, want)
+	}
+	want.Kinds = append(want.Kinds, KindOut{ID: "pods", Version: "v1", Resource: "pods"})
+	if !reflect.DeepEqual(got.Extras[0].Update.Content, &want) {
+		t.Errorf("the held content is %+v, want %+v", got.Extras[0].Update.Content, want)
+	}
+}
+
+// extra_query runs the draft's query on the cluster, through the gate: the
+// series, one record of the gate and one of the read with the draft's id and
+// version, and nothing kept.
+func TestExtraQueryRunsADraftsQueryAndKeepsNothing(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	text, failed := call(t, cs, ToolExtraQuery, map[string]any{"cluster": "prod", "manifest": apiServerExtra, "query": "by-verb"})
+	got := decode[ExtraQueryOut](t, text)
+	if failed || got.State != "ok" || got.Kind != "range query" || got.Total == nil || *got.Total != 1 || len(got.Series) != 1 ||
+		got.Series[0].Labels["verb"] != "GET" || got.Series[0].Samples != 2 ||
+		!reflect.DeepEqual(got.Series[0].Points, []PointOut{{1000, 1}, {1060, 2}}) {
+		t.Fatalf("extra_query: %v %s", failed, text)
+	}
+	if want := []string{"prod query_range sum by (verb) (rate(apiserver_request_total[5m])) 6h0m0s 1m0s"}; !reflect.DeepEqual(f.prom.sent, want) {
+		t.Errorf("sent %q, want %q", f.prom.sent, want)
+	}
+	var gate, read []audit.Record
+	for _, r := range f.recorded(t) {
+		switch r.Act {
+		case audit.Custom:
+			read = append(read, r)
+		case audit.MCP:
+			if r.Tool == ToolExtraQuery {
+				gate = append(gate, r)
+			}
+		}
+	}
+	if len(gate) != 1 || gate[0].Decision != mcpgate.Allowed || gate[0].Cluster != "prod" {
+		t.Errorf("the request was recorded as %+v", gate)
+	}
+	if len(read) != 1 || read[0].Extension != "apiserver-requests" || read[0].ExtraVersion != "1.0.0" || read[0].Name != "by-verb" {
+		t.Errorf("the read was recorded as %+v", read)
+	}
+	if all := f.customExtras.Load(); len(all) != 0 {
+		t.Errorf("running a query kept something: %+v", all)
+	}
+}
+
+// No series is zero, said; Prometheus's refusal is a state and its reason,
+// with no count; a draft or a query refused fails, sending nothing.
+func TestExtraQueryTellsNoSeriesFromNoAnswer(t *testing.T) {
+	f := newFakeConsole(t)
+	cs := session(t, f.console())
+	args := map[string]any{"cluster": "prod", "manifest": apiServerExtra, "query": "by-verb"}
+
+	f.prom.body = `{"status":"success","data":{"resultType":"matrix","result":[]}}`
+	text, failed := call(t, cs, ToolExtraQuery, args)
+	if got := decode[ExtraQueryOut](t, text); failed || got.State != "ok" || got.Total == nil || *got.Total != 0 {
+		t.Errorf("no series: %v %s", failed, text)
+	}
+	f.prom.body = `{"status":"error","error":"parse error: unexpected end of input"}`
+	text, failed = call(t, cs, ToolExtraQuery, args)
+	if got := decode[ExtraQueryOut](t, text); failed || got.State != "unreadable" || got.Total != nil ||
+		!strings.Contains(got.Reason, "unexpected end of input") {
+		t.Errorf("refused by Prometheus: %v %s", failed, text)
+	}
+
+	f.prom.sent = nil
+	for name, c := range map[string]struct{ manifest, query, says string }{
+		"past a cap":           {strings.Replace(apiServerExtra, `"range":"6h"`, `"range":"2d"`, 1), "by-verb", "2881 points"},
+		"a query not declared": {apiServerExtra, "by-code", "it declares by-verb"},
+		"not a manifest":       {"{}", "by-verb", "400"},
+		"not an id":            {apiServerExtra, "sum(up)", "by its id"},
+	} {
+		text, failed := call(t, cs, ToolExtraQuery, map[string]any{"cluster": "prod", "manifest": c.manifest, "query": c.query})
+		if !failed || !strings.Contains(text, c.says) || strings.Contains(text, "not available") {
+			t.Errorf("%s: %v %q", name, failed, text)
+		}
+	}
+	if len(f.prom.sent) != 0 {
+		t.Errorf("sent %q", f.prom.sent)
+	}
+}
+
+func TestExtraQueryIsTheToolItsRecordNames(t *testing.T) {
+	if ToolExtraQuery != custom.PreviewTool {
+		t.Fatalf("the tool is %q, the record names %q", ToolExtraQuery, custom.PreviewTool)
 	}
 }

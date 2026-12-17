@@ -102,6 +102,11 @@ const (
 	CustomExtraSkillPath     = "/api/extras/custom/skill"
 )
 
+// CustomExtraPreviewPath is where a draft's query is run on a cluster, as the
+// router reads it and, the cluster named, as `kubetower mcp` and its gate
+// spell it.
+const CustomExtraPreviewPath = "/api/c/{cluster}/extras/custom/preview"
+
 // maxCustomManifest is what is read of a manifest's body: more than any
 // manifest the validator accepts, so the validator says it is too large.
 const maxCustomManifest = 128 << 10

@@ -113,6 +113,77 @@ func TestTheGeneratedExtraIsDrawnOnAReadOnlyClusterOneRecordAQuery(t *testing.T)
 	}
 }
 
+// **A draft's query on a cluster marked read-only** is answered as a view is:
+// nothing is written, one record under the person with the draft's id and
+// version, and the store left as it was. Past a cap, 400 and nothing sent.
+func TestADraftsQueryIsRunOnAReadOnlyCluster(t *testing.T) {
+	var records bytes.Buffer
+	series := &promReads{}
+	s := &Server{customStore: generatedStore(t), series: series,
+		readOnly: func(string) bool { return true },
+		gate:     access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(&records)})}
+	before, _ := json.Marshal(s.customStore.Load())
+	draft := strings.Replace(string(generatedVersion(t, "9.0.0")), `"id":"apiserver-requests"`, `"id":"a-draft"`, 1)
+
+	rec := customThrough(t, s, false, http.MethodPost, "/api/c/kind-kubetower/extras/custom/preview?query=rate-now", draft)
+	var got struct {
+		State string            `json:"state"`
+		Data  api.CustomPreview `json:"data"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.State != "ok" || got.Data.Total == 0 ||
+		got.Data.Query != "rate-now" || len(series.asked) != 1 {
+		t.Fatalf("the preview: %d %s, asked %q", rec.Code, rec.Body.String(), series.asked)
+	}
+	var r audit.Record
+	if err := json.Unmarshal(records.Bytes(), &r); err != nil {
+		t.Fatalf("not one record: %v\n%s", err, records.String())
+	}
+	if r.Act != audit.Custom || r.Phase != audit.Once || r.Who != "anna" || r.Extension != "a-draft" || r.ExtraVersion != "9.0.0" ||
+		r.Name != "rate-now" || r.Cluster != "kind-kubetower" {
+		t.Errorf("recorded %+v", r)
+	}
+
+	var past map[string]any
+	if err := json.Unmarshal([]byte(draft), &past); err != nil {
+		t.Fatal(err)
+	}
+	total := past["sources"].(map[string]any)["prometheus"].([]any)[0].(map[string]any)
+	total["range"], total["step"] = "8d", "1h"
+	raw, _ := json.Marshal(past)
+	for path, body := range map[string]string{
+		"/api/c/kind-kubetower/extras/custom/preview?query=" + total["id"].(string): string(raw),
+		"/api/c/kind-kubetower/extras/custom/preview?query=not-declared":            draft,
+		"/api/c/kind-kubetower/extras/custom/preview":                               draft,
+	} {
+		if rec := customThrough(t, s, false, http.MethodPost, path, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("POST %s: %d %s, want 400", path, rec.Code, rec.Body.String())
+		}
+	}
+	if len(series.asked) != 1 || strings.Count(records.String(), "\n") != 1 {
+		t.Errorf("a refused query was sent or recorded: %q\n%s", series.asked, records.String())
+	}
+	if after, _ := json.Marshal(s.customStore.Load()); string(after) != string(before) {
+		t.Errorf("a draft's query changed the store:\n before %s\n after  %s", before, after)
+	}
+}
+
+// A draft's query another site's page sends, without the console's own
+// marker, is refused before anything is sent or recorded.
+func TestADraftsQueryWithoutTheRequestMarkerIsRefused(t *testing.T) {
+	var records bytes.Buffer
+	series := &promReads{}
+	s := &Server{customStore: generatedStore(t), series: series,
+		gate: access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(&records)})}
+	mux := http.NewServeMux()
+	api.New(api.Deps{CustomExtraStore: s.customStoreAPI()}).Mount(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/c/prod/extras/custom/preview?query=rate-now",
+		bytes.NewReader(generatedExtra(t))))
+	if rec.Code != http.StatusForbidden || len(series.asked) != 0 || records.Len() != 0 {
+		t.Errorf("answered %d, asked %q, recorded %q", rec.Code, series.asked, records.String())
+	}
+}
+
 // generatedVersion is the generated extra at version, under another name:
 // an update that reads nothing more.
 func generatedVersion(t *testing.T, version string) []byte {
@@ -147,6 +218,7 @@ func TestNoAddressTakesTheGeneratedExtraUnderTheServerProfile(t *testing.T) {
 		{http.MethodGet, "/api/extras/custom/skill", "", http.StatusOK},
 		{http.MethodGet, "/api/extras/custom", "", http.StatusOK},
 		{http.MethodGet, "/api/c/prod/extras/custom/apiserver-requests/views/total", "", http.StatusOK},
+		{http.MethodPost, "/api/c/prod/extras/custom/preview?query=rate-now", string(generatedExtra(t)), http.StatusOK},
 		{http.MethodPost, "/api/extras/custom/apiserver-requests/install", install, http.StatusOK},
 		{http.MethodPost, "/api/extras/custom/proposals", string(later), http.StatusOK},
 		{http.MethodPut, "/api/extras/custom/apiserver-requests/enabled", `{"enabled":false}`, http.StatusOK},

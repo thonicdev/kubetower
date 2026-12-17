@@ -252,6 +252,7 @@ func (a *API) routes() {
 		m.HandleFunc("PUT /api/extras/custom/{id}/enabled", a.guard(a.setCustomExtraEnabled))
 		m.HandleFunc("DELETE /api/extras/custom/{id}/{version}", a.guard(a.removeCustomExtra))
 		m.HandleFunc("GET /api/c/{cluster}/extras/custom/{id}/views/{view}", a.getCustomView)
+		m.HandleFunc("POST "+CustomExtraPreviewPath, a.guard(a.previewCustomQuery))
 	}
 	m.HandleFunc("GET /api/health", a.getHealth)
 	if a.deps.MetricsSources != nil {

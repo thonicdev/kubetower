@@ -58,3 +58,12 @@ func (fakeCustomStore) Draw(_ context.Context, _, id, view string) (CustomView, 
 			Points: []CustomPoint{{T: 1000, V: 0, X: 0, Y: 0}, {T: 4600, V: 1, X: 1, Y: 1}}}},
 	}, nil
 }
+
+func (fakeCustomStore) Preview(_ context.Context, _ string, _ []byte, query string) (CustomPreview, *Failure) {
+	if query != "up" {
+		return CustomPreview{}, InvalidRequest("the manifest declares no such Prometheus query")
+	}
+	return CustomPreview{Query: "up", Kind: "range query", Total: 1, Start: 1000, End: 4600,
+		Series: []CustomPreviewSeries{{Labels: map[string]string{"job": "api"}, Samples: 61,
+			Points: []CustomPreviewPoint{{T: 1000, V: 0}, {T: 4600, V: 1}}}}}, nil
+}

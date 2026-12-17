@@ -76,6 +76,8 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	calls[ToolReadLogs] = map[string]any{"cluster": "prod", "namespace": "default", "pod": "api-1"}
 	calls[ToolRunSQL] = map[string]any{"cluster": "prod", "namespace": "db", "name": "pg", "database": "shop",
 		"statement": "SELECT id, note FROM orders"}
+	// A series' labels are the cluster's own words.
+	f.prom.body = strings.Replace(promMatrix, `"verb":"GET"`, `"verb":"`+injected+`"`, 1)
 	calls[ToolListExtras] = map[string]any{"cluster": "edge"}
 	view := map[string]any{"cluster": "prod", "namespace": "shop", "name": "api", "kind": "Deployment",
 		"from": "shop/api-1", "to": "svc:shop/db", "port": "5432", "protocol": "TCP", "database": "orders",

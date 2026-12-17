@@ -11,6 +11,13 @@
 #   3  an update adding a query: its difference shown before it is installed
 #   then the extra is removed
 #
+# Each request is a conversation of its own: an update knows the extra only by
+# what extra_installed answers. Every query a request adds must have been run
+# (extra_query) and have answered at least one series before the manifest
+# holding it is proposed; a query that answered none on the way is printed.
+# Request 1 names the scrape job `apiserver`: on a cluster whose Prometheus
+# names it otherwise (kind's, `kubernetes-api-servers`), a label to correct.
+#
 # <run dir> must be new or empty: a folder holding an earlier run is refused.
 # <metrics source> (`namespace/service:port[/path]`) is set as the cluster's
 # source before the first step, as Settings sets it, where discovery cannot
@@ -36,9 +43,9 @@ set -euo pipefail
 
 prompt() {
   case "$1" in
-    1) printf '%s' "Build me a KubeTower custom extra: a Prometheus dashboard of my Kubernetes API server's request latency on my cluster, $2. Propose it so I can review it in KubeTower." ;;
-    2) printf '%s' "Add one view to that extra, built only on the queries it already has, and propose it as a new version." ;;
-    3) printf '%s' "Add the API server's request rate by response code to that extra, as a new query with its own view, and propose it as a new version." ;;
+    1) printf '%s' "Build me a KubeTower custom extra: a Prometheus dashboard of my Kubernetes API server's request latency on my cluster, $2. Its scrape job is apiserver. Propose it so I can review it in KubeTower." ;;
+    2) printf '%s' "Add one view to the API server extra installed in my KubeTower, built only on the queries it already has, and propose it as a new version." ;;
+    3) printf '%s' "Add the API server's request rate by response code to the API server extra installed in my KubeTower, as a new query with its own view, and propose it as a new version." ;;
     *) return 2 ;;
   esac
 }
@@ -46,20 +53,19 @@ prompt() {
 # The tools a request may use: the skill, and the console's tools for building
 # an extra. Everything else built in is absent (--tools) and denied besides.
 MCP_TOOLS=(mcp__kubetower__extra_installed mcp__kubetower__extra_schema mcp__kubetower__extra_validate
-  mcp__kubetower__extra_propose mcp__kubetower__list_clusters mcp__kubetower__list_extras)
+  mcp__kubetower__extra_query mcp__kubetower__extra_propose mcp__kubetower__list_clusters mcp__kubetower__list_extras)
 DENIED=(Bash Read Write Edit MultiEdit Glob Grep NotebookEdit WebFetch WebSearch Task Agent)
 
 propose() {
-  local run=$1 step=$2 cont=()
+  local run=$1 step=$2
   [ -r "$run/run.env" ] || { echo "$run holds no run (run.env)" >&2; return 2; }
   # shellcheck disable=SC1091
   . "$run/run.env"
   prompt "$step" "$KT_CUSTOM_CONTEXT" > "$run/prompt-$step.txt" || { echo "no step $step" >&2; return 2; }
-  [ "$step" = 1 ] || cont=(--continue)
   (
     cd "$run/project"
     export KUBECONFIG="$run/kubeconfig"
-    exec timeout -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" "${cont[@]}" \
+    exec timeout -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" \
       --setting-sources '' --settings "$run/claude-settings.json" \
       --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
       --allowedTools Skill "${MCP_TOOLS[@]}" \
@@ -68,25 +74,67 @@ propose() {
       --output-format stream-json --verbose \
       > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr"
   ) || { echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; }
-  # What was proposed, as the console keeps it. The first request loads the
-  # shipped skill; an update (2, 3) reads what is installed (extra_installed)
-  # before it proposes.
+  # What was proposed, as the console keeps it. Each request loads the shipped
+  # skill; an update (2, 3) reads what is installed (extra_installed) before it
+  # proposes; and each query the update adds, or the new extra holds, answered
+  # series before its manifest was proposed.
   python3 - "$run" "$step" <<'PY'
 import json, pathlib, sys
 run, step = pathlib.Path(sys.argv[1]), sys.argv[2]
-calls = []
+calls, asked, answered = [], {}, {}
+
+
+def sent(q):
+    """A query as it is sent: its text, range and step."""
+    return q.get("query"), q.get("range"), q.get("step")
+
+
+def queries(text):
+    """A manifest's queries by id, or none where the text is not one."""
+    try:
+        found = json.loads(text)["sources"].get("prometheus") or []
+        return {q["id"]: q for q in found}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def total(part):
+    """How many series an extra_query answered; None when it failed."""
+    content = part.get("content")
+    text = content if isinstance(content, str) else "".join(
+        c.get("text", "") for c in content or [] if isinstance(c, dict))
+    try:
+        return json.loads(text).get("total")
+    except (ValueError, AttributeError):
+        return None
+
+
 for line in (run / f"transcript-{step}.jsonl").read_text().splitlines():
     msg = json.loads(line).get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
     for part in content if isinstance(content, list) else []:
-        if isinstance(part, dict) and part.get("type") == "tool_use":
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") == "tool_use":
+            given = part.get("input") or {}
             name = part["name"].removeprefix("mcp__kubetower__")
             if name == "Skill":
-                name += " " + str((part.get("input") or {}).get("skill"))
+                name += " " + str(given.get("skill"))
+            if name == "extra_query":
+                q = queries(given.get("manifest")).get(given.get("query"))
+                asked[part["id"]] = sent(q) if q else None
+            if name == "extra_propose":
+                # Only what was answered before the proposal counts.
+                before = dict(answered)
             calls.append(name)
+        elif part.get("type") == "tool_result" and asked.get(part.get("tool_use_id")):
+            q, n = asked[part["tool_use_id"]], total(part)
+            answered[q] = n
+            if not n:
+                print(f"step {step}: " + ("no answer" if n is None else "no series") + f": {q[0]}")
 print(f"step {step}: " + ", ".join(calls))
-if step == "1" and "Skill kubetower-run:kubetower-custom-extra" not in calls:
-    sys.exit("step 1: the shipped skill was not loaded")
+if "Skill kubetower-run:kubetower-custom-extra" not in calls:
+    sys.exit(f"step {step}: the shipped skill was not loaded")
 if step != "1" and ("extra_installed" not in calls or "extra_propose" not in calls
                     or calls.index("extra_installed") > calls.index("extra_propose")):
     sys.exit(f"step {step}: extra_installed was not read before extra_propose")
@@ -96,6 +144,11 @@ if not proposals:
     sys.exit(f"step {step}: nothing proposed")
 for eid, p in proposals.items():
     src = run / "state" / "extras" / eid / p["version"] / "manifest.json"
+    had = run / f"manifest-{int(step) - 1}.json"
+    kept = {sent(q) for q in queries(had.read_text()).values()} if had.exists() else set()
+    for qid, q in queries(src.read_text()).items():
+        if sent(q) not in kept and not before.get(sent(q)):
+            sys.exit(f"step {step}: {qid} was proposed without having answered series: {q['query']}")
     (run / f"manifest-{step}.json").write_bytes(src.read_bytes())
     print(f"step {step}: {eid} {p['version']} proposed, sha256 {p['sha256'][:12]}")
 PY

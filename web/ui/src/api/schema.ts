@@ -597,7 +597,7 @@ export interface paths {
         put?: never;
         /**
          * Validate a custom extra's manifest, keeping nothing.
-         * @description The body is the manifest's bytes. A manifest refused is still a 200, `valid: false` with every reason at once. Desktop only. One of the two POSTs a session of `kubetower mcp` may make here.
+         * @description The body is the manifest's bytes. A manifest refused is still a 200, `valid: false` with every reason at once. Desktop only. One of the three POSTs a session of `kubetower mcp` may make to custom extras.
          */
         post: operations["validateCustomExtra"];
         delete?: never;
@@ -1353,6 +1353,26 @@ export interface paths {
         get: operations["getCustomView"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/c/{cluster}/extras/custom/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One Prometheus query of a draft custom extra, run on a cluster.
+         * @description The body is the draft's manifest, which the validator must accept; `query` the id of one of its Prometheus sources. The query is sent as a drawn view's is: the caps checked first (400, nothing sent), through the console's own tunnel (so also on a cluster marked read-only), one audit record under the person naming the draft's id and version. Nothing is kept. Answers the first series and some points of each, and counts them all. Desktop only. One of the three POSTs a session of `kubetower mcp` may make to custom extras.
+         */
+        post: operations["previewCustomQuery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3352,6 +3372,31 @@ export interface components {
         };
         CustomViewEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["CustomView"];
+        };
+        /** @description What one query of a draft answered. `total` counts every series Prometheus answered, `series` holds the first 20. `start` and `end` are a range query's window. */
+        CustomPreview: {
+            query: string;
+            /** @enum {string} */
+            kind: "instant query" | "range query";
+            total: number;
+            series: components["schemas"]["CustomPreviewSeries"][];
+            start?: number;
+            end?: number;
+        };
+        /** @description One series: how many finite samples it holds, and at most 10 of them, spread over the window. */
+        CustomPreviewSeries: {
+            labels: {
+                [key: string]: string;
+            };
+            samples: number;
+            points: components["schemas"]["CustomPreviewPoint"][];
+        };
+        CustomPreviewPoint: {
+            t: number;
+            v: number;
+        };
+        CustomPreviewEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["CustomPreview"];
         };
         AppsSettingWrite: {
             enabled: boolean;
@@ -8017,6 +8062,42 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewCustomQuery: {
+        parameters: {
+            query: {
+                query: string;
+            };
+            header: {
+                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
+                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
+            };
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description What the query answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomPreviewEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };

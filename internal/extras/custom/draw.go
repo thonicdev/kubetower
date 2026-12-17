@@ -199,51 +199,70 @@ func window(q PromQuery) (time.Duration, time.Duration, error) {
 }
 
 func (e *Engine) drawQuery(ctx context.Context, cluster string, extra Extra, q PromQuery, out Drawn) (Drawn, error) {
-	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
-		return Drawn{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
-	}
-	ranged := q.Range != "" || q.Step != ""
-	if ranged != (out.Widget == WidgetTimeSeries) {
+	if q.ranged() != (out.Widget == WidgetTimeSeries) {
 		return Drawn{}, fmt.Errorf("%w: %s %s", ErrNoSuchView, extra.ID, out.ID)
+	}
+	got, err := e.send(ctx, cluster, extra, q, "")
+	if err != nil {
+		return Drawn{}, err
+	}
+	out.Series, out.Start, out.End = got.series, got.start, got.end
+	if len(out.Series) > MaxSeries {
+		out.Series, out.Cut = out.Series[:MaxSeries], true
+	}
+	place(&out)
+	return out, nil
+}
+
+// ranged says whether q is a range query: one with a range or a step.
+func (q PromQuery) ranged() bool { return q.Range != "" || q.Step != "" }
+
+// answer is what Prometheus answered one query: its series, and a range
+// query's window.
+type answer struct {
+	series     []Series
+	start, end float64
+}
+
+// send sends one query of extra to the cluster's Prometheus: the caps
+// checked, then its record written, then the query. A view drawn and a
+// draft's query (Preview) are both sent here and nowhere else. tool is the
+// MCP tool it is sent for, empty for a view.
+func (e *Engine) send(ctx context.Context, cluster string, extra Extra, q PromQuery, tool string) (answer, error) {
+	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
+		return answer{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
 	}
 	var span, step time.Duration
 	verb := VerbQuery
-	if ranged {
+	if q.ranged() {
 		var err error
 		if span, step, err = window(q); err != nil {
-			return Drawn{}, err
+			return answer{}, err
 		}
 		verb = VerbQueryRange
 	}
 	if e.Prometheus == nil {
-		return Drawn{}, fmt.Errorf("%w: this console reads no Prometheus", ErrPrometheus)
+		return answer{}, fmt.Errorf("%w: this console reads no Prometheus", ErrPrometheus)
 	}
-	if err := e.record(ctx, cluster, extra, audit.Record{Verb: verb, Resource: PrometheusResource, Name: q.ID}); err != nil {
-		return Drawn{}, err
+	if err := e.record(ctx, cluster, extra, audit.Record{Verb: verb, Resource: PrometheusResource, Name: q.ID, Tool: tool}); err != nil {
+		return answer{}, err
 	}
+	var out answer
 	var body []byte
 	var err error
-	if ranged {
+	if q.ranged() {
 		end := e.now()
 		start := end.Add(-span)
-		out.Start, out.End = unix(start), unix(end)
+		out.start, out.end = unix(start), unix(end)
 		body, err = e.Prometheus.QueryRange(ctx, cluster, q.Query, start, end, step)
 	} else {
 		body, err = e.Prometheus.Query(ctx, cluster, q.Query)
 	}
 	if err != nil {
-		return Drawn{}, err
+		return answer{}, err
 	}
-	series, err := parseAnswer(body)
-	if err != nil {
-		return Drawn{}, err
-	}
-	if len(series) > MaxSeries {
-		series, out.Cut = series[:MaxSeries], true
-	}
-	out.Series = series
-	place(&out)
-	return out, nil
+	out.series, err = parseAnswer(body)
+	return out, err
 }
 
 func (e *Engine) drawObjects(ctx context.Context, cluster string, extra Extra, k Kind, view View, out Drawn) (Drawn, error) {
