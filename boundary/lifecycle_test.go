@@ -2,9 +2,13 @@ package boundary_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -126,4 +130,61 @@ func TestRunLeavesNothingRunningOnceItReturns(t *testing.T) {
 		goleak.IgnoreTopFunction("os/signal.signal_recv"),
 		goleak.IgnoreAnyFunction("os/signal.loop"),
 	)
+}
+
+// The console marks itself live under the AWS homes as it starts
+// (the sweep), and takes the marker back out when app.Run returns: a marker
+// left behind, its pid later reused, would hold off every later sweep.
+func TestRunTakesItsAWSHomesMarkerOutWhenItReturns(t *testing.T) {
+	addr := isolatedConsole(t)
+	root, err := os.MkdirTemp("", "kubetower-cache-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	t.Setenv("XDG_CACHE_HOME", root)
+	t.Setenv("LocalAppData", root)
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", root)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The base exists before the start, as it does once any AWS home was
+	// built: the sweep reads it and writes the marker.
+	base := filepath.Join(cache, "kubetower", "aws")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{cache, filepath.Dir(base), base} {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(base, ".live-"+strconv.Itoa(os.Getpid()))
+
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		done <- app.Run(ctx, app.Options{Args: []string{"--no-window", "--unattended"}})
+	}()
+	waitForConsole(t, "http://"+addr, done)
+	if _, err := os.Lstat(marker); err != nil {
+		t.Fatalf("the running console wrote no marker under %s (%v): the cache directory under %s is not one it may use", base, err, root)
+	}
+
+	stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("app.Run returned %v after its context was canceled, want nil", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("app.Run did not return within 15s of its context being canceled")
+	}
+	if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("after app.Run returned, its marker %s is still there (%v)", marker, err)
+	}
 }
