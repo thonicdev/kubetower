@@ -97,27 +97,53 @@ func privateTempDir(t *testing.T) string {
 
 // cacheTempDir is privateTempDir where a cache directory can be: one no other
 // account can change, above it included (trustedCacheDir). A temporary root
-// under a directory open to the group, as a umask of 002 makes, is none, and
-// the test that needs one is skipped rather than failed.
+// under a directory open to the group, as a umask of 002 makes, is none: the
+// directory is then made under the system's own temporary directory (`/tmp`,
+// sticky), and where that does not qualify either the test fails and says
+// why. It never skips: a skipped test reports `ok` without having run.
 //
 // Read here on its own rather than through trustedCacheDir, so a mutation of
 // the check skips nothing.
 func cacheTempDir(t *testing.T) string {
 	t.Helper()
 	dir := privateTempDir(t)
+	open := openAbove(t, dir)
+	if open == "" {
+		return dir
+	}
+	if runtime.GOOS == "windows" {
+		t.Fatalf("the temporary directory is under %s, which others can change: no cache directory can be here", open)
+	}
+	root, err := os.MkdirTemp("/tmp", "kubetower-cache-test-")
+	if err != nil {
+		t.Fatalf("the temporary directory is under %s, which others can change, and /tmp takes none: %v", open, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if other := openAbove(t, root); other != "" {
+		t.Fatalf("the temporary directory is under %s and /tmp under %s, which others can change: no cache directory can be made", open, other)
+	}
+	return root
+}
+
+// openAbove is the first directory above dir that the group or others may
+// write to without the sticky bit, or "" when there is none.
+func openAbove(t *testing.T, dir string) string {
+	t.Helper()
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		info, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
-			t.Skipf("the temporary directory is under %s, mode %#o: no cache directory can be here", p, info.Mode().Perm())
+			return fmt.Sprintf("%s, mode %#o", p, info.Mode().Perm())
 		}
 		if filepath.Dir(p) == p {
-			break
+			return ""
 		}
 	}
-	return dir
 }
 
 func entries(t *testing.T, dir string) []string {
