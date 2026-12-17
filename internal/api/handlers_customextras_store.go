@@ -30,6 +30,11 @@ type CustomExtraStore interface {
 	Remove(id, version string) error
 	// Draw is one view of an active extra on a cluster.
 	Draw(ctx context.Context, cluster, id, view string) (CustomView, *Failure)
+	// Preview is one Prometheus query of a draft manifest, by the query's
+	// id, run on a cluster as a drawn view's is. Keeps nothing. Invalid for a
+	// manifest the validator refuses, a query it does not declare and one past
+	// a cap: nothing is then sent.
+	Preview(ctx context.Context, cluster string, raw []byte, query string) (CustomPreview, *Failure)
 }
 
 // CustomExtraList is every custom extra.
@@ -155,6 +160,39 @@ type CustomPoint struct {
 	Y float64 `json:"y"`
 }
 
+// CustomPreview is what one query of a draft manifest answered: enough to see
+// whether it answers and what its series are, not the data.
+type CustomPreview struct {
+	// Query is the query's id in the draft, and Kind how it was sent: an
+	// `instant query` or a `range query`.
+	Query string `json:"query"`
+	Kind  string `json:"kind"`
+	// Total is how many series Prometheus answered; Series the first of them.
+	Total  int                   `json:"total"`
+	Series []CustomPreviewSeries `json:"series"`
+	Start  float64               `json:"start,omitempty"`
+	End    float64               `json:"end,omitempty"`
+	// Warnings are Prometheus's own: the answer may be partial, so no series
+	// is then not a query that matches nothing.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// CustomPreviewSeries is one series: its labels, whether any was shortened or
+// left out, how many finite samples it holds, and some of them spread over
+// the window.
+type CustomPreviewSeries struct {
+	Labels    map[string]string    `json:"labels"`
+	LabelsCut bool                 `json:"labelsCut,omitempty"`
+	Samples   int                  `json:"samples"`
+	Points    []CustomPreviewPoint `json:"points"`
+}
+
+// CustomPreviewPoint is one sample: Unix seconds and the value.
+type CustomPreviewPoint struct {
+	T float64 `json:"t"`
+	V float64 `json:"v"`
+}
+
 // customIDPattern is an extra's id or a view's: the extras' key pattern, as
 // the manifest's validator holds them to it.
 var customIDPattern = extras.KeyPattern
@@ -267,6 +305,33 @@ func (a *API) getCustomView(w http.ResponseWriter, r *http.Request) {
 		if out.Rows == nil {
 			out.Rows = [][]string{}
 		}
+	}
+	writeOK(w, valueOf(out, f))
+}
+
+// previewCustomQuery runs one query of the draft in the body. A POST for the
+// body's sake: it reads, and keeps nothing.
+func (a *API) previewCustomQuery(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query().Get("query")
+	if !customIDPattern.MatchString(query) {
+		badRequest(w, "query names one of the manifest's Prometheus queries, by its id")
+		return
+	}
+	raw, ok := customManifest(w, r)
+	if !ok {
+		return
+	}
+	out, f := a.deps.CustomExtraStore.Preview(r.Context(), name, raw, query)
+	if f.Invalid() {
+		badRequest(w, f.Reason.Message)
+		return
+	}
+	if f == nil && out.Series == nil {
+		out.Series = []CustomPreviewSeries{}
 	}
 	writeOK(w, valueOf(out, f))
 }

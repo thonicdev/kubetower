@@ -117,6 +117,8 @@ type fakeConsole struct {
 	// customList, when set, is the console's answer to its list of custom
 	// extras, in place of the store's.
 	customList string
+	// prom answers a draft's query, through the console's own engine.
+	prom *fakeProm
 }
 
 // extraMessage is a free text every extra's answer holds, and
@@ -312,9 +314,11 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 			_, _ = w.Write([]byte(f.customList))
 			return
 		}
-		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), CustomExtraStore: listedStore{f.customExtras},
+		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), CustomExtraStore: listedStore{f.customExtras, f.prom, f},
 			InCluster: f.serverProfile}).ServeHTTP(w, r)
 	})
+	f.prom = &fakeProm{body: promMatrix}
+	special.Handle("POST "+api.CustomExtraPreviewPath, customRoutes)
 	special.Handle("/api/extras/custom/", customRoutes)
 	special.Handle("/api/extras/custom", customRoutes)
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -440,7 +444,8 @@ func TestEveryToolIsReadOnlyAndListed(t *testing.T) {
 		}
 	}
 	want := []string{ToolArgoApplications, ToolGetResource, ToolListClusters, ToolListEvents, ToolListExtras,
-		ToolListResources, ToolReadLogs, ToolRunSQL, ToolExtraSchema, ToolExtraValidate, ToolExtraPropose, ToolExtraInstalled}
+		ToolListResources, ToolReadLogs, ToolRunSQL, ToolExtraSchema, ToolExtraValidate, ToolExtraQuery,
+		ToolExtraPropose, ToolExtraInstalled}
 	for _, v := range ExtraViews {
 		want = append(want, v.Tool)
 	}
@@ -733,6 +738,7 @@ func everyTool() map[string]map[string]any {
 		ToolArgoApplications: {"cluster": "prod"},
 		ToolExtraSchema:      nil,
 		ToolExtraValidate:    {"manifest": "{}"},
+		ToolExtraQuery:       {"cluster": "prod", "manifest": apiServerExtra, "query": "by-verb"},
 		ToolExtraPropose:     {"manifest": "{}"},
 		ToolExtraInstalled:   nil,
 	}

@@ -21,6 +21,8 @@ import { MUTATION_HEADER, PASSWORD, sessionFile } from './session';
  *      change to what it reads, and it installs as it is.
  *   3. An update adding a query: the review shows the added query before it
  *      installs.
+ *      Each update is asked in a new conversation, and keeps every query, kind
+ *      and view of the version installed.
  *   4. The extra is removed.
  *
  * `KT_E2E_METRICS_SOURCE`, when set, is the cluster's metrics source, set as
@@ -61,7 +63,14 @@ interface Extra {
   updates?: string;
   update?: { version: string };
   diff?: { addedQueries: Query[]; addedKinds: unknown[]; removedQueries: Query[]; removedKinds: unknown[] };
-  manifest?: { queries: Query[]; views: { id: string; widget: string; source: string }[] };
+  manifest?: { queries: Query[]; kinds: { id: string }[]; views: { id: string; widget: string; source: string }[] };
+}
+
+/** Everything `before` reads and draws is in `after`, unchanged. */
+function keeps(before: Extra, after: Extra): void {
+  expect(after.manifest?.queries).toEqual(expect.arrayContaining(before.manifest?.queries ?? []));
+  expect(after.manifest?.kinds).toEqual(expect.arrayContaining(before.manifest?.kinds ?? []));
+  expect(after.manifest?.views).toEqual(expect.arrayContaining(before.manifest?.views ?? []));
 }
 
 /** The views of `after` that `before` does not have. */
@@ -228,6 +237,7 @@ test('2. an update adding a view: nothing more read, installed as it is', async 
   expect(proposal.id).toBe(before.id);
   expect(proposal.diff?.addedQueries ?? []).toEqual([]);
   expect(proposal.diff?.addedKinds ?? []).toEqual([]);
+  keeps(before, proposal);
   expect(proposal.manifest?.views.length).toBe((before.manifest?.views.length ?? 0) + 1);
 
   await settings(page);
@@ -256,6 +266,7 @@ test('3. an update adding a query: its difference shown, then installed', async 
   const before = current as Extra;
   const proposal = await propose(request, 3, before.version);
   expect(proposal.id).toBe(before.id);
+  keeps(before, proposal);
   const added = proposal.diff?.addedQueries ?? [];
   expect(added.length).toBeGreaterThan(0);
 

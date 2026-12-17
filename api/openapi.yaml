@@ -1164,8 +1164,8 @@ paths:
       summary: Validate a custom extra's manifest, keeping nothing.
       description: >-
         The body is the manifest's bytes. A manifest refused is still a 200,
-        `valid: false` with every reason at once. Desktop only. One of the two
-        POSTs a session of `kubetower mcp` may make here.
+        `valid: false` with every reason at once. Desktop only. One of the
+        three POSTs a session of `kubetower mcp` may make to custom extras.
       parameters:
         - $ref: '#/components/parameters/RequestMarker'
       requestBody:
@@ -2280,6 +2280,43 @@ paths:
               schema: { $ref: '#/components/schemas/CustomViewEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/c/{cluster}/extras/custom/preview:
+    post:
+      operationId: previewCustomQuery
+      tags: [panels]
+      summary: One Prometheus query of a draft custom extra, run on a cluster.
+      description: >-
+        The body is the draft's manifest, which the validator must accept;
+        `query` the id of one of its Prometheus sources. The query is sent as a
+        drawn view's is: the caps checked first (400, nothing sent), through
+        the console's own tunnel (so also on a cluster marked read-only), one
+        audit record under the person naming the draft's id and version.
+        Nothing is kept. Answers the first series and some points of each, and
+        counts them all. Desktop only. One of the three POSTs a session of
+        `kubetower mcp` may make to custom extras.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: query
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$' }
+        - $ref: '#/components/parameters/RequestMarker'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: What the query answered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomPreviewEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/changes:
@@ -5970,6 +6007,59 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/CustomView' }
+    CustomPreview:
+      type: object
+      additionalProperties: false
+      required: [query, kind, total, series]
+      description: >-
+        What one query of a draft answered. `total` counts every series
+        Prometheus answered, `series` holds the first 20. `start` and `end` are a
+        range query's window. `warnings`, at most 5, are Prometheus's own: the
+        answer may be partial, so a `total` of 0 beside one does not say the
+        query matches nothing.
+      properties:
+        query: { type: string }
+        kind: { type: string, enum: [instant query, range query] }
+        total: { type: integer }
+        series:
+          type: array
+          items: { $ref: '#/components/schemas/CustomPreviewSeries' }
+        start: { type: number }
+        end: { type: number }
+        warnings:
+          type: array
+          items: { type: string }
+    CustomPreviewSeries:
+      type: object
+      additionalProperties: false
+      required: [labels, samples, points]
+      description: >-
+        One series: how many finite samples it holds, and at most 10 of them,
+        spread over the window. `labelsCut` says a label's value was shortened
+        to 200 characters, or labels past 4 KiB left out.
+      properties:
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        labelsCut: { type: boolean }
+        samples: { type: integer }
+        points:
+          type: array
+          items: { $ref: '#/components/schemas/CustomPreviewPoint' }
+    CustomPreviewPoint:
+      type: object
+      additionalProperties: false
+      required: ['t', 'v']
+      properties:
+        't': { type: number }
+        'v': { type: number }
+    CustomPreviewEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/CustomPreview' }
     AppsSettingWrite:
       type: object
       additionalProperties: false

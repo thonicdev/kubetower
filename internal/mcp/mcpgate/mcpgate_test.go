@@ -414,6 +414,55 @@ func TestAnMCPSessionsLogReadsAreRateLimitedPerPerson(t *testing.T) {
 	}
 }
 
+// At most PreviewsPerMinute queries of drafts a person in any minute, on
+// every cluster together: the next is refused 429, reaches nothing and is
+// recorded. They are counted apart from the logs, per person, and one whose
+// record could not be written is not counted.
+func TestAnMCPSessionsPreviewsAreRateLimitedPerPerson(t *testing.T) {
+	h := newHarness()
+	now := time.Unix(1_800_000_000, 0)
+	h.gate.now = func() time.Time { return now }
+	ask := func(who identity.Who, cluster string) *httptest.ResponseRecorder {
+		return h.do(who, http.MethodPost, "/api/c/"+cluster+"/extras/custom/preview?query=now", nil)
+	}
+	for i := 0; i < PreviewsPerMinute; i++ {
+		if rec := ask(mcpSession, []string{"prod", "staging"}[i%2]); rec.Code != http.StatusTeapot {
+			t.Fatalf("preview %d answered %d", i+1, rec.Code)
+		}
+	}
+	now = now.Add(59 * time.Second)
+	reached := h.reached
+	if rec := ask(mcpSession, "prod"); rec.Code != http.StatusTooManyRequests || codeOf(t, rec) != api.ProblemRateLimited || h.reached != reached {
+		t.Fatalf("preview %d within a minute answered %d, reached %d", PreviewsPerMinute+1, rec.Code, h.reached-reached)
+	}
+	if last := h.lines(t); last[len(last)-1].Outcome != audit.Refused || last[len(last)-1].Cluster != "prod" {
+		t.Fatalf("the refused preview was recorded as %+v", last[len(last)-1])
+	}
+	const read = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1&follow=false&tailLines=10"
+	if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a log read after them answered %d", rec.Code)
+	}
+	if rec := h.do(mcpSession, http.MethodPost, api.CustomExtraValidatePath, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a validation after them answered %d", rec.Code)
+	}
+	other := mcpSession
+	other.Name = "someone-else"
+	if rec := ask(other, "prod"); rec.Code != http.StatusTeapot {
+		t.Fatalf("another person's preview answered %d", rec.Code)
+	}
+	now = now.Add(time.Second)
+	if rec := ask(mcpSession, "prod"); rec.Code != http.StatusTeapot {
+		t.Fatalf("a preview a minute after the first answered %d", rec.Code)
+	}
+
+	broken := New(func() bool { return true }, audit.New(failing{}), nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/c/prod/extras/custom/preview?query=now", nil)
+	broken.Wrap(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), req.WithContext(identity.With(context.Background(), mcpSession)))
+	if n := len(broken.previews[mcpSession.Name]); n != 0 {
+		t.Fatalf("%d previews never made were counted", n)
+	}
+}
+
 // A statement's record names its CloudNativePG cluster and the database the
 // body asks for, never the statement; and the route reads the body the
 // client sent, byte for byte.
@@ -526,9 +575,51 @@ func TestACredentialIsUsedForAnMCPSessionOnTheListedRoutesOnly(t *testing.T) {
 	}
 }
 
-// The custom extras' validator and proposals are the two other POSTs: the
-// first keeps nothing, the second keeps a manifest to review. No other
-// custom extras' route, and no other method on those two.
+// The preview of a draft's query is the last of the POSTs: let through at its
+// exact address on a named cluster, at no other address and no other method,
+// and recorded with its cluster and its tool.
+func TestAnMCPSessionPostsToTheCustomExtrasPreviewOnItsExactAddressOnly(t *testing.T) {
+	h := newHarness()
+	for i, target := range []string{"/api/c/prod/extras/custom/preview?query=now", "/api/c/ctx%2Fprod/extras/custom/preview?query=now"} {
+		if rec := h.do(mcpSession, http.MethodPost, target, http.Header{ToolHeader: {"extra_query"}}); rec.Code != http.StatusTeapot ||
+			h.reached != i+1 {
+			t.Fatalf("POST %s answered %d, reached %d", target, rec.Code, h.reached)
+		}
+	}
+	if got := h.lines(t); len(got) != 2 || got[0].Decision != Allowed || got[0].Verb != "post" || got[0].Cluster != "prod" ||
+		got[0].Tool != "extra_query" || got[1].Cluster != "ctx/prod" {
+		t.Fatalf("the previews were recorded as %+v", got)
+	}
+	for _, target := range []string{
+		"/api/c/prod/extras/custom/preview/",
+		"/api/c/prod/extras/custom/preview/now",
+		"/api/c/prod/extras/custom",
+		"/api/c/prod/extras/custom/install",
+		"/api/c/prod/extras/shipped/preview",
+		"/api/c/prod/r/pods/preview",
+		"/api/c//extras/custom/preview",
+		"/api/c/%2e%2e/extras/custom/preview",
+		"/api/c/prod/extras/custom%2Fpreview",
+		"/api/extras/custom/preview",
+		"/x/prod/extras/custom/preview",
+	} {
+		if rec := h.do(mcpSession, http.MethodPost, target, nil); rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("POST %s answered %d; want 403 mcp_read_only", target, rec.Code)
+		}
+	}
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		if rec := h.do(mcpSession, method, "/api/c/prod/extras/custom/preview", nil); rec.Code != http.StatusForbidden {
+			t.Errorf("%s answered %d", method, rec.Code)
+		}
+	}
+	if h.reached != 2 {
+		t.Fatalf("a refused request reached the handler (%d)", h.reached)
+	}
+}
+
+// The custom extras' validator keeps nothing and their proposals keep a
+// manifest to review: both are let through. No other custom extras' route
+// without a cluster, and no other method on those two.
 func TestAnMCPSessionPostsToTheCustomExtrasValidatorAndProposalsOnly(t *testing.T) {
 	h := newHarness()
 	for i, target := range []string{api.CustomExtraValidatePath, api.CustomExtraProposalsPath} {

@@ -199,51 +199,73 @@ func window(q PromQuery) (time.Duration, time.Duration, error) {
 }
 
 func (e *Engine) drawQuery(ctx context.Context, cluster string, extra Extra, q PromQuery, out Drawn) (Drawn, error) {
-	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
-		return Drawn{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
-	}
-	ranged := q.Range != "" || q.Step != ""
-	if ranged != (out.Widget == WidgetTimeSeries) {
+	if q.ranged() != (out.Widget == WidgetTimeSeries) {
 		return Drawn{}, fmt.Errorf("%w: %s %s", ErrNoSuchView, extra.ID, out.ID)
+	}
+	got, err := e.send(ctx, cluster, extra, q, "")
+	if err != nil {
+		return Drawn{}, err
+	}
+	out.Series, out.Start, out.End = got.series, got.start, got.end
+	if len(out.Series) > MaxSeries {
+		out.Series, out.Cut = out.Series[:MaxSeries], true
+	}
+	place(&out)
+	return out, nil
+}
+
+// ranged says whether q is a range query: one with a range or a step.
+func (q PromQuery) ranged() bool { return q.Range != "" || q.Step != "" }
+
+// answer is what Prometheus answered one query: its series, and a range
+// query's window.
+type answer struct {
+	series     []Series
+	start, end float64
+	// warnings are Prometheus's own on an answer it gave all the same: a
+	// partial one, a store it could not read.
+	warnings []string
+}
+
+// send sends one query of extra to the cluster's Prometheus: the caps
+// checked, then its record written, then the query. A view drawn and a
+// draft's query (Preview) are both sent here and nowhere else. tool is the
+// MCP tool it is sent for, empty for a view.
+func (e *Engine) send(ctx context.Context, cluster string, extra Extra, q PromQuery, tool string) (answer, error) {
+	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
+		return answer{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
 	}
 	var span, step time.Duration
 	verb := VerbQuery
-	if ranged {
+	if q.ranged() {
 		var err error
 		if span, step, err = window(q); err != nil {
-			return Drawn{}, err
+			return answer{}, err
 		}
 		verb = VerbQueryRange
 	}
 	if e.Prometheus == nil {
-		return Drawn{}, fmt.Errorf("%w: this console reads no Prometheus", ErrPrometheus)
+		return answer{}, fmt.Errorf("%w: this console reads no Prometheus", ErrPrometheus)
 	}
-	if err := e.record(ctx, cluster, extra, audit.Record{Verb: verb, Resource: PrometheusResource, Name: q.ID}); err != nil {
-		return Drawn{}, err
+	if err := e.record(ctx, cluster, extra, audit.Record{Verb: verb, Resource: PrometheusResource, Name: q.ID, Tool: tool}); err != nil {
+		return answer{}, err
 	}
+	var out answer
 	var body []byte
 	var err error
-	if ranged {
+	if q.ranged() {
 		end := e.now()
 		start := end.Add(-span)
-		out.Start, out.End = unix(start), unix(end)
+		out.start, out.end = unix(start), unix(end)
 		body, err = e.Prometheus.QueryRange(ctx, cluster, q.Query, start, end, step)
 	} else {
 		body, err = e.Prometheus.Query(ctx, cluster, q.Query)
 	}
 	if err != nil {
-		return Drawn{}, err
+		return answer{}, err
 	}
-	series, err := parseAnswer(body)
-	if err != nil {
-		return Drawn{}, err
-	}
-	if len(series) > MaxSeries {
-		series, out.Cut = series[:MaxSeries], true
-	}
-	out.Series = series
-	place(&out)
-	return out, nil
+	out.series, out.warnings, err = parseAnswer(body)
+	return out, err
 }
 
 func (e *Engine) drawObjects(ctx context.Context, cluster string, extra Extra, k Kind, view View, out Drawn) (Drawn, error) {
@@ -336,21 +358,23 @@ func (e *Engine) now() time.Time {
 
 func unix(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
 
-// parseAnswer reads Prometheus's answer: a matrix, a vector or a scalar.
-func parseAnswer(body []byte) ([]Series, error) {
+// parseAnswer reads Prometheus's answer, a matrix, a vector or a scalar, and
+// the warnings it came with.
+func parseAnswer(body []byte) ([]Series, []string, error) {
 	var envelope struct {
-		Status string `json:"status"`
-		Error  string `json:"error"`
-		Data   struct {
+		Status   string   `json:"status"`
+		Error    string   `json:"error"`
+		Warnings []string `json:"warnings"`
+		Data     struct {
 			ResultType string          `json:"resultType"`
 			Result     json.RawMessage `json:"result"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
-		return nil, fmt.Errorf("%w: the answer is not Prometheus's JSON", ErrPrometheus)
+		return nil, nil, fmt.Errorf("%w: the answer is not Prometheus's JSON", ErrPrometheus)
 	}
 	if envelope.Status != "success" {
-		return nil, fmt.Errorf("%w: %s", ErrPrometheus, textutil.FirstLineN(envelope.Error, 300))
+		return nil, nil, fmt.Errorf("%w: %s", ErrPrometheus, textutil.FirstLineN(envelope.Error, 300))
 	}
 	switch envelope.Data.ResultType {
 	case "matrix":
@@ -359,34 +383,34 @@ func parseAnswer(body []byte) ([]Series, error) {
 			Values [][2]any          `json:"values"`
 		}
 		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, fmt.Errorf("%w: a matrix that does not read", ErrPrometheus)
+			return nil, nil, fmt.Errorf("%w: a matrix that does not read", ErrPrometheus)
 		}
 		out := make([]Series, 0, len(result))
 		for _, r := range result {
 			out = append(out, Series{Labels: labelsOf(r.Metric), Points: points(r.Values...)})
 		}
-		return sorted(out), nil
+		return sorted(out), envelope.Warnings, nil
 	case "vector":
 		var result []struct {
 			Metric map[string]string `json:"metric"`
 			Value  [2]any            `json:"value"`
 		}
 		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, fmt.Errorf("%w: a vector that does not read", ErrPrometheus)
+			return nil, nil, fmt.Errorf("%w: a vector that does not read", ErrPrometheus)
 		}
 		out := make([]Series, 0, len(result))
 		for _, r := range result {
 			out = append(out, Series{Labels: labelsOf(r.Metric), Points: points(r.Value)})
 		}
-		return sorted(out), nil
+		return sorted(out), envelope.Warnings, nil
 	case "scalar":
 		var result [2]any
 		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, fmt.Errorf("%w: a scalar that does not read", ErrPrometheus)
+			return nil, nil, fmt.Errorf("%w: a scalar that does not read", ErrPrometheus)
 		}
-		return []Series{{Labels: map[string]string{}, Points: points(result)}}, nil
+		return []Series{{Labels: map[string]string{}, Points: points(result)}}, envelope.Warnings, nil
 	}
-	return nil, fmt.Errorf("%w: an answer of type %q", ErrPrometheus, envelope.Data.ResultType)
+	return nil, nil, fmt.Errorf("%w: an answer of type %q", ErrPrometheus, envelope.Data.ResultType)
 }
 
 func labelsOf(m map[string]string) map[string]string {

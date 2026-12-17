@@ -793,8 +793,10 @@ command-line check and the stop races above are covered by
   reaches it as a plugin of the session (`--plugin-dir <run dir>/plugin`):
   with no setting source Claude Code reads no project's `.claude/skills`,
   and the project source would also load the person's `CLAUDE.md` files.
-  The first request fails unless it loads that skill, and the two updates
-  fail unless Claude read `extra_installed` before proposing.
+  Each request is a new conversation and fails unless it loads that skill and
+  ran every query it adds (`extra_query`), each answering series, before
+  proposing. The two updates also fail unless Claude read `extra_installed`
+  before proposing and kept what the installed version reads and draws.
   `web/e2e/custom-extras.spec.ts` skips itself anywhere else.
 
 ---

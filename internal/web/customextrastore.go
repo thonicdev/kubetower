@@ -214,17 +214,32 @@ func (c apiCustomStore) Remove(id, version string) error {
 
 func (c apiCustomStore) Draw(ctx context.Context, cluster, id, view string) (api.CustomView, *api.Failure) {
 	d, err := c.s.customEngine().Draw(ctx, cluster, id, view)
-	switch {
-	case err == nil:
-		return customViewOf(d), nil
-	case errors.Is(err, custom.ErrNoSuchView):
-		return api.CustomView{}, api.Absent(err.Error())
-	case errors.Is(err, custom.ErrCap):
-		return api.CustomView{}, api.InvalidRequest(err.Error())
-	case errors.Is(err, custom.ErrPrometheus), errors.Is(err, custom.ErrStateUnreadable):
-		return api.CustomView{}, api.Unreadable(err.Error())
+	if err != nil {
+		return api.CustomView{}, customReadFailure(err, cluster)
 	}
-	return api.CustomView{}, stateOf(err, api.Scope{Cluster: cluster, Verb: "list"})
+	return customViewOf(d), nil
+}
+
+func (c apiCustomStore) Preview(ctx context.Context, cluster string, raw []byte, query string) (api.CustomPreview, *api.Failure) {
+	p, err := c.s.customEngine().Preview(ctx, cluster, raw, query)
+	if err != nil {
+		return api.CustomPreview{}, customReadFailure(err, cluster)
+	}
+	return customapi.Preview(p), nil
+}
+
+// customReadFailure is why the engine's read of cluster was not made or not
+// answered, in the API's words.
+func customReadFailure(err error, cluster string) *api.Failure {
+	switch {
+	case errors.Is(err, custom.ErrNoSuchView):
+		return api.Absent(err.Error())
+	case errors.Is(err, custom.ErrCap), errors.Is(err, custom.ErrInvalid), errors.Is(err, custom.ErrNoSuchQuery):
+		return api.InvalidRequest(err.Error())
+	case errors.Is(err, custom.ErrPrometheus), errors.Is(err, custom.ErrStateUnreadable):
+		return api.Unreadable(err.Error())
+	}
+	return stateOf(err, api.Scope{Cluster: cluster, Verb: "list"})
 }
 
 // customErr is the store's refusal in the API's words.
