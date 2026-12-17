@@ -810,13 +810,12 @@ func (s *Store) migrate(doc stored, original []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The file as it was, first, and only once: a second conversion after a
-	// failed rewrite must not replace the copy with a half-converted file.
-	before := filepath.Join(filepath.Dir(s.path), BeforeGlobalName)
-	var err error
-	if _, statErr := os.Stat(before); os.IsNotExist(statErr) {
-		err = statefile.Write(before, original)
-	}
+	// The file as it was, first, on every conversion: one put back after a
+	// downgrade carries the choices made since, and is what the next one has
+	// to restore. Never a half-converted file: statefile.Write is atomic, so a
+	// failed rewrite leaves the original in place, and a converted file is in
+	// the current format, which is never converted again.
+	err := statefile.Write(filepath.Join(filepath.Dir(s.path), BeforeGlobalName), original)
 	var raw []byte
 	if err == nil {
 		raw, err = s.document()

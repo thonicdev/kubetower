@@ -240,9 +240,11 @@ func TestUnderTheServerProfileTheChartsValuesAreTheSwitch(t *testing.T) {
 	}
 }
 
-// A conversion keeps the file as it was, once, so going back to a build that
-// reads only the per-cluster format has something to put back.
-func TestAConversionKeepsTheOriginalBesideIt(t *testing.T) {
+// Every conversion keeps the file it converts, so going back to a build that
+// reads only the per-cluster format has something to put back: after a
+// downgrade, the copy put back and changed, and an upgrade again, the copy is
+// the changed file, not the first one.
+func TestEveryConversionKeepsTheFileItConverts(t *testing.T) {
 	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
 	dir := stateDir(t, original)
 	New(dir, threeClusters(), nil)
@@ -250,14 +252,20 @@ func TestAConversionKeepsTheOriginalBesideIt(t *testing.T) {
 	if err != nil || string(kept) != original {
 		t.Fatalf("the original kept as %q, %v", kept, err)
 	}
-	// A second conversion (here, the same file written back by hand) does not
-	// replace the first copy.
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"format":2,"on":{"beta":{"bravo":true}}}`), 0o600); err != nil {
+	changed := `{"format":2,"on":{"alpha":{"alfa":true},"beta":{"bravo":true}}}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(changed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	New(dir, threeClusters(), nil)
-	if again, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(again) != original {
-		t.Errorf("the copy was replaced with %q", again)
+	second, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName))
+	if string(second) != changed {
+		t.Errorf("the second conversion kept %q, want the file it converted, %q", second, changed)
+	}
+	// The converted file is never converted again: a start on it leaves the
+	// copy as it is.
+	New(dir, threeClusters(), nil)
+	if again, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(again) != string(second) {
+		t.Errorf("a start on the converted file replaced the copy with %q", again)
 	}
 }
 
