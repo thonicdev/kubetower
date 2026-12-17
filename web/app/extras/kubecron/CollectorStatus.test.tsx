@@ -144,7 +144,7 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(command('install')).toBe(installCommand('prod'));
     expect(command('install')).toContain('--set mode=server');
     expect(command('install')).toContain('--kube-context prod');
-    expect(command('install')).toContain('--set clusterID=prod');
+    expect(command('install')).toContain('--set-string clusterID=prod');
     expect(command('check')).toBe('kubectl --context prod get svc -A -l kubecron.io/collector=true');
     expect(screen.getByRole('button', { name: 'Copy the install command' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy the check command' })).toBeTruthy();
@@ -167,6 +167,37 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(installCommand('in-cluster')).not.toContain('--kube-context');
   });
 
+  it('names the cluster to Helm as it is, whatever is in its name', () => {
+    const id = (cluster: string) => /--set-string clusterID=(.*) \\$/m.exec(installCommand(cluster))?.[1];
+    expect(id('arn:aws:eks:eu-west-3:1234:cluster/shop')).toBe('arn:aws:eks:eu-west-3:1234:cluster/shop');
+    expect(id('a,b')).toBe("'a\\,b'");
+    expect(id('DOM\\user')).toBe("'DOM\\\\user'");
+    expect(id('{x}')).toBe("'\\{x}'");
+  });
+
+  it('offers no install where the settings for it cannot be used', async () => {
+    stub([{ collector: { state: 'misconfigured', detail: 'not <namespace>/<service>' } }]);
+    mount();
+    expect(await screen.findByText('Collector: invalid settings')).toBeTruthy();
+    expect(document.querySelector('pre')).toBeNull();
+  });
+
+  it('says a collector found and not asked as such, never as read', async () => {
+    stub([
+      {
+        collector: {
+          state: 'ok',
+          detail: 'There is no CronJob here this console may show, so the collector was not asked.',
+          checks: [{ step: 'collector', state: 'ok', detail: "the collector's Service ops/cron", value: 'ops/cron' }],
+        },
+      },
+    ]);
+    mount();
+    const headline = await screen.findByText('Collector: ops/cron · not asked');
+    expect(headline.className).not.toContain('text-ok');
+    expect(headline.getAttribute('title')).toContain('was not asked');
+  });
+
   it('rechecks on request', async () => {
     const asked = stub([{ collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster' } }]);
     mount();
@@ -174,6 +205,52 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     await waitFor(() => {
       expect(asked).toHaveLength(2);
     });
+  });
+});
+
+describe('the one line a collector that is not read is said in', () => {
+  const line = (state: CollectorState): string | undefined => {
+    render(
+      <MemoryRouter>
+        <CollectorNotice cluster="prod" state={state} />
+      </MemoryRouter>,
+    );
+    return document.querySelector('[data-collector-line]')?.firstChild?.textContent ?? undefined;
+  };
+  const secret = {
+    step: 'secret',
+    state: 'missing',
+    detail: "the token's Secret ops/kubecron-api, the default, was not found; none is sent",
+    value: 'ops/kubecron-api',
+  } as const;
+
+  it('never blames a step that stopped nothing', () => {
+    const detail = 'the collector at ops/cron answered 500';
+    const reach = { step: 'reach', state: 'ok', detail: 'the collector at ops/cron answers' } as const;
+    expect(line({ state: 'unusable', detail, checks: [secret, reach] })).toBe(`Collector: not read · ${detail}`);
+  });
+
+  it('names the step that stopped it, after one that did not', () => {
+    const detail = 'its Service ops/cron exposes no port';
+    const stop = { step: 'collector', state: 'failed', detail, value: 'ops/cron' } as const;
+    expect(line({ state: 'unusable', detail, checks: [secret, stop] })).toBe('Collector: not read · Collector ops/cron · failed');
+  });
+
+  it('says none the person may list apart from none', () => {
+    const detail = 'no Service you may list is labeled kubecron.io/collector=true';
+    expect(line({ state: 'absent', detail, checks: [{ step: 'collector', state: 'unlisted', detail }] })).toBe('No collector you may list');
+  });
+
+  it('names the variable a shared console needs', () => {
+    const detail = 'KT_KUBECRON_COLLECTOR is not set';
+    const unset = { step: 'collector', state: 'unset', detail, value: 'KT_KUBECRON_COLLECTOR' } as const;
+    expect(line({ state: 'absent', detail, checks: [unset] })).toBe('Collector: KT_KUBECRON_COLLECTOR not set');
+  });
+
+  it('says a state it does not know as not read, never as nothing', () => {
+    expect(line({ state: 'resting', detail: 'the collector rests' } as unknown as CollectorState)).toBe(
+      'Collector: not read · the collector rests',
+    );
   });
 });
 

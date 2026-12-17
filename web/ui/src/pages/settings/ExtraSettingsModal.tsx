@@ -1,5 +1,5 @@
 import { Contained } from '../../components/Contained';
-import { Suspense, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import {
@@ -91,6 +91,16 @@ export function ExtraSettingsModal({
     Object.fromEntries(columns.map((column) => [column.key, extraColumnShown(item.key, column.key)])),
   );
   const [saving, setSaving] = useState(false);
+  // A save can outlive the window (the browser's Back while it is pending): it
+  // then closes nothing, since what closing changes is the address, which is
+  // another page's by then.
+  const drawn = useRef(false);
+  useEffect(() => {
+    drawn.current = true;
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
   const [refusal, setRefusal] = useState<string | null>(null);
   const Status = item.enabled ? own?.SettingsStatus : undefined;
   const [revision, setRevision] = useState(0);
@@ -116,7 +126,7 @@ export function ExtraSettingsModal({
         if (wanted !== extraColumnShown(item.key, column.key)) setExtraColumnShown(item.key, column.key, wanted);
       }
       await reread();
-      onClose();
+      if (drawn.current) onClose();
     } catch (error) {
       setRefusal(failure(error));
       await reread();

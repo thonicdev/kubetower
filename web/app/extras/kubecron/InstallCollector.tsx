@@ -20,9 +20,15 @@ export const COLLECTOR_REPO = 'https://github.com/schmitech-fr/kubecron';
 const IN_CLUSTER = 'in-cluster';
 
 /** A value as one word of a POSIX shell: as it is where nothing in it is
- *  special, else between single quotes. A context can be named anything. */
+ *  special, else between single quotes. */
 export function shellWord(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** A value as Helm's `--set-string` reads it back whole: a comma would start
+ *  another value, a backslash escapes, and a leading brace opens a list. */
+function helmValue(value: string): string {
+  return value.replace(/[\\,]/g, '\\$&').replace(/^\{/, '\\{');
 }
 
 /** The option naming the cluster's own context, so that a copied command never
@@ -42,7 +48,7 @@ export function installCommand(cluster: string): string {
     'helm install kubecron kubecron/charts/kubecron \\',
     ` ${onContext('--kube-context', cluster)} -n kubecron --create-namespace \\`,
     '  --set mode=server \\',
-    `  --set clusterID=${shellWord(cluster)} \\`,
+    `  --set-string clusterID=${shellWord(helmValue(cluster))} \\`,
     '  --set api.token="$(openssl rand -hex 32)" \\',
     '  --set image.tag=main',
   ].join('\n');
@@ -63,6 +69,8 @@ const MARK: Record<CollectorCheck['state'], { mark: string; tone: string; said: 
   failed: { mark: '✕', tone: 'text-bad', said: 'failed' },
   // Not a failure: the marking holds, and nothing in Settings lifts it.
   read_only: { mark: '⊘', tone: 'text-warn', said: 'read-only cluster' },
+  unlisted: { mark: '✕', tone: 'text-warn', said: 'none you may list' },
+  unset: { mark: '✕', tone: 'text-warn', said: 'not set' },
 };
 
 /** Whether a check was stopped by the cluster's read-only marking. */
@@ -140,8 +148,8 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
 }
 
 /**
- * A collector that is not read, as a short label: none, not found where it was
- * named, invalid settings, read-only, several (naming each labelled Service) or
+ * A collector that is not read, as a short label: none, none the person may
+ * list, not found where it was named, its variable not set, invalid settings, read-only, several (naming each labelled Service) or
  * not read.
  *
  * One function for the pages, the object tab and the Settings tile's headline:
@@ -151,7 +159,10 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
 export function collectorLabel(state: CollectorState): string {
   if (state.state === 'absent') {
     const named = given(state.configured) ?? given(state.checks?.find((one) => one.step === 'collector' && one.state === 'missing')?.value);
-    return named === undefined ? 'No collector' : `Collector: not found · ${named}`;
+    if (named !== undefined) return `Collector: not found · ${named}`;
+    const unset = state.checks?.find((one) => one.state === 'unset');
+    if (unset !== undefined) return `Collector: ${given(unset.value) ?? 'its variable'} not set`;
+    return state.checks?.some((one) => one.state === 'unlisted') === true ? 'No collector you may list' : 'No collector';
   }
   if (state.state === 'misconfigured') return 'Collector: invalid settings';
   if (readOnlyCheck(state)) return 'Collector: read-only cluster';
@@ -163,12 +174,18 @@ export function collectorLabel(state: CollectorState): string {
 
 /** What stopped a collector whose label does not say it: the step, by what it
  *  looked for, or the route's own words where the step names nothing (the
- *  settings, the tunnel, the token). */
+ *  settings, the tunnel, the token) and where no step failed (a collector that
+ *  answered what this build cannot use).
+ *
+ *  **The step that stopped it is the one whose sentence is the state's.** A
+ *  step can fail and stop nothing - a token's Secret that is not there, for a
+ *  collector that may want none - and is then never the cause. */
 function stoppedBy(state: CollectorState): string | undefined {
   if (state.state === 'absent' || readOnlyCheck(state) || (state.candidates ?? []).length > 0) return undefined;
-  const last = state.checks?.findLast((one) => one.state !== 'ok' && one.state !== 'skipped');
-  if (last === undefined || given(last.value) === undefined) return given(state.detail);
-  return `${STEP[last.step] ?? last.step} ${checkValue(last)}`;
+  const detail = given(state.detail);
+  const stop = state.checks?.find((one) => one.state !== 'ok' && one.state !== 'skipped' && one.detail === detail);
+  if (stop === undefined || given(stop.value) === undefined) return detail;
+  return `${STEP[stop.step] ?? stop.step} ${checkValue(stop)}`;
 }
 
 /**
@@ -185,7 +202,7 @@ export function CollectorNotice({ cluster, state }: { cluster: string; state: Co
   const why = detail === undefined ? undefined : sentence(detail);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm" data-collector={state.state}>
-      <span className={`min-w-0 break-words ${line === 'No collector' ? 'text-muted' : 'text-warn'}`} title={why} data-collector-line="">
+      <span className={`min-w-0 break-words ${line.startsWith('No collector') ? 'text-muted' : 'text-warn'}`} title={why} data-collector-line="">
         {line}
         {why === undefined || reason === detail ? null : <span className="sr-only">: {why}</span>}
       </span>

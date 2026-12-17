@@ -40,6 +40,9 @@ func TestACollectorFoundByItsLabelIsFoundOnlyForAPersonWhoMayListIt(t *testing.T
 		!strings.Contains(got.Detail, "no Service you may list") {
 		t.Errorf("for the person refused in its namespace: %+v", got)
 	}
+	if c := lastCheck(got.Checks); c.State != checkUnlisted {
+		t.Errorf("check %+v, want %q: the cluster may hold one", c, checkUnlisted)
+	}
 	if h.forwards != 0 || len(h.revealed) != 0 || len(h.consoleReads) != 0 {
 		t.Errorf("tunnels %d, reveals %v, console reads %v: a collector the person may not list was reached",
 			h.forwards, h.revealed, h.consoleReads)

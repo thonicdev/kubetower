@@ -1,9 +1,10 @@
-import { fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Extension } from '../../extension';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp, stubFetch, type StubReply, type StubRoutes } from '../../testing/harness';
+import { originOf } from '../../shell/settingsOrigin';
 
 /**
  * The settings page: its tabs, the archive's controls, the node shell's image,
@@ -1386,6 +1387,67 @@ describe('on the desktop, Extra has a tile per extension with a switch and its s
       expect(document.querySelector('[data-extra-modal]')).toBeNull();
     });
     expect(router.state.location.search).toBe('?cluster=staging');
+  });
+
+  it('closes in place and keeps the way back to the page it was opened from', async () => {
+    console();
+    const { router } = mountApp('/c/staging');
+    await act(() => router.navigate('/settings/extra?cluster=staging&extra=bravo', { state: { from: { path: '/c/staging', key: 'k' } } }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-extra-modal="bravo"]')).not.toBeNull();
+    });
+    fireEvent.click([...document.querySelectorAll('[data-extra-modal] button')].find((each) => each.textContent === 'Cancel') as Element);
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?cluster=staging');
+    });
+    expect(originOf(router.state.location)?.path).toBe('/c/staging');
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname.startsWith('/c/staging')).toBe(true);
+  });
+
+  it("draws the window pressed over the one the address names", async () => {
+    console();
+    mountApp('/settings/extra?cluster=staging&extra=bravo');
+    await waitFor(() => {
+      expect(document.querySelector('[data-extra-modal="bravo"]')).not.toBeNull();
+    });
+    fireEvent.click(tile('alfa').querySelector('[data-extra-edit]') as Element);
+    await waitFor(() => {
+      expect(document.querySelector('[data-extra-modal="alfa"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-extra-modal="bravo"]')).toBeNull();
+  });
+
+  it('a save that ends after the page was left changes nothing of the page returned to', async () => {
+    console();
+    const stubbed = globalThis.fetch;
+    let end: (answer: Response) => void = () => undefined;
+    let written = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') !== 'PUT') return stubbed(input, init);
+      written += 1;
+      return new Promise<Response>((resolve) => {
+        end = resolve;
+      });
+    });
+    const { router } = mountApp('/c/staging?panel=kept');
+    await act(() => router.navigate('/settings/extra?cluster=staging&extra=alfa'));
+    await waitFor(() => {
+      expect(document.querySelector('[data-extra-modal="alfa"]')).not.toBeNull();
+    });
+    fireEvent.click(modal().querySelector('[role="switch"]') as Element);
+    fireEvent.click([...modal().querySelectorAll('button')].find((each) => each.textContent === 'Save') as Element);
+    await waitFor(() => {
+      expect(written).toBe(1);
+    });
+    await act(() => router.navigate(-1));
+    const left = `${router.state.location.pathname}${router.state.location.search}`;
+    expect(left).toContain('panel=kept');
+    await act(async () => {
+      end(new Response(null, { status: 204 }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(left);
   });
 
   it('opens no window for an extra this build does not carry, nor on another cluster than the one named', async () => {
