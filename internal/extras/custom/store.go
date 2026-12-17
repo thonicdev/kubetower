@@ -1,6 +1,7 @@
 package custom
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,10 +22,14 @@ import (
 //
 //	<dir>/extras/<id>/<version>/manifest.json
 //	<dir>/custom-extras.json        which version of each is installed, and its sha256
+//	<dir>/custom-extras.lock        held by the process writing the file above
 const (
 	DirName      = "extras"
 	ManifestName = "manifest.json"
 	FileName     = "custom-extras.json"
+	// LockName is not FileName plus a suffix: statefile.Write sweeps every
+	// `custom-extras.json.*` as a stranded temporary file.
+	LockName = "custom-extras.lock"
 )
 
 // format is the state file's format; a newer one is left alone (Store.Load).
@@ -74,8 +79,8 @@ var (
 	// installed: a version is never changed, an update is a new one.
 	ErrSameVersion = errors.New("this version is installed with another content; an update is a new version")
 	// ErrNotNewer refuses an update that is not a greater version than the
-	// installed one.
-	ErrNotNewer = errors.New("an update is a greater version than the installed one")
+	// installed one and than the one held.
+	ErrNotNewer = errors.New("an update is a greater version than the installed one and the one held")
 	// ErrVersionCase refuses a version differing only by case from the
 	// installed one or the held one (1.0.0-RC, 1.0.0-rc): on a filesystem
 	// that ignores case both are one directory, and the second would
@@ -183,6 +188,9 @@ type Store struct {
 
 	mu  sync.Mutex
 	doc stateDoc
+	// seen is the state file's bytes as this process last read or wrote them,
+	// nil when there was none: another process's write differs from it.
+	seen []byte
 	// unreadable is why the state file could not be read, nil when it could.
 	unreadable error
 }
@@ -204,27 +212,84 @@ func Open(dir string, logf func(string, ...any)) *Store {
 	case err != nil:
 		s.unreadable = err
 	default:
-		var doc stateDoc
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			s.unreadable = err
-		} else if doc.Format > format {
-			s.unreadable = fmt.Errorf("written by a newer build (format %d)", doc.Format)
-		} else {
-			if doc.Extras == nil {
-				doc.Extras = map[string]pin{}
-			}
-			if doc.Proposals == nil {
-				doc.Proposals = map[string]proposal{}
-			}
-			doc.Format = format
-			s.doc = doc
-		}
+		s.take(raw)
 	}
 	if s.unreadable != nil {
 		s.say.Log("custom extras: %s cannot be read, none is loaded and none can be installed; "+
 			"it is left as it is: %v", s.path, s.unreadable)
 	}
 	return s
+}
+
+// take makes raw, the state file's bytes (nil for none), the store's doc; one
+// that cannot be read sets unreadable instead.
+func (s *Store) take(raw []byte) {
+	doc := stateDoc{Format: format}
+	if raw != nil {
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			s.unreadable = err
+			return
+		}
+		if doc.Format > format {
+			s.unreadable = fmt.Errorf("written by a newer build (format %d)", doc.Format)
+			return
+		}
+	}
+	if doc.Extras == nil {
+		doc.Extras = map[string]pin{}
+	}
+	if doc.Proposals == nil {
+		doc.Proposals = map[string]proposal{}
+	}
+	doc.Format = format
+	s.doc = doc
+	s.seen = raw
+}
+
+// acquire takes the state directory's lock against another process on it,
+// and reads the state file again when that process wrote it since: every act
+// that saves starts from the pins on disk, never from older ones it would
+// write over. release lets the lock go. The caller holds mu, until release.
+//
+// The file unchanged, the doc in memory stays, so an act this process could
+// not save is not lost to the next one.
+func (s *Store) acquire() (release func(), err error) {
+	if s.unreadable != nil {
+		return nil, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	if err := os.MkdirAll(s.dir, statefile.DirPerm); err != nil {
+		return nil, fmt.Errorf("%w: %s cannot be created (%v)", statefile.ErrNotSaved, s.dir, err)
+	}
+	lock := filepath.Join(s.dir, LockName)
+	f, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, statefile.FilePerm)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s cannot be opened (%v)", statefile.ErrNotSaved, lock, err)
+	}
+	if err := lockFile(f); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("%w: %s cannot be locked (%v)", statefile.ErrNotSaved, lock, err)
+	}
+	release = func() {
+		_ = unlockFile(f)
+		f.Close()
+	}
+	raw, err := os.ReadFile(s.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		raw, err = nil, nil
+	case err != nil:
+		s.unreadable = err
+	}
+	if err == nil && !bytes.Equal(raw, s.seen) {
+		s.take(raw)
+	}
+	if s.unreadable != nil {
+		release()
+		s.say.Log("custom extras: %s cannot be read, none is loaded and none can be installed; "+
+			"it is left as it is: %v", s.path, s.unreadable)
+		return nil, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	}
+	return release, nil
 }
 
 // Unreadable is why the state file could not be read, wrapping
@@ -287,9 +352,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return Extra{}, err
 	}
+	defer release()
 
 	current, installed := s.doc.Extras[m.ID]
 	if installed {
@@ -312,6 +379,11 @@ func (s *Store) Install(raw []byte) (Extra, error) {
 		case !Newer(m.Version, current.Version):
 			return Extra{}, fmt.Errorf("%w: %s %s is installed, %s is not greater", ErrNotNewer, m.ID,
 				current.Version, m.Version)
+		case current.Held != nil && current.Held.Version != m.Version && !Newer(m.Version, current.Held.Version):
+			// Replacing the held update with an older one would let the held
+			// version come back later with other bytes.
+			return Extra{}, fmt.Errorf("%w: %s %s is held, %s is not greater", ErrNotNewer, m.ID,
+				current.Held.Version, m.Version)
 		}
 	}
 	// The proposal's own version is how it is accepted; one differing from
@@ -357,9 +429,11 @@ func (s *Store) Confirm(id, version, sum string) (Extra, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return Extra{}, err
 	}
+	defer release()
 	current, ok := s.doc.Extras[id]
 	if !ok || current.Held == nil || current.Held.Version != version || current.Held.SHA256 != sum {
 		return Extra{}, fmt.Errorf("%w: %s %s", ErrNothingHeld, id, version)
@@ -371,7 +445,7 @@ func (s *Store) Confirm(id, version, sum string) (Extra, error) {
 		return Extra{}, &InvalidError{Reasons: reasons}
 	}
 	s.doc.Extras[id] = pin{Version: version, SHA256: sum, InstalledAt: time.Now().UTC(), Disabled: current.Disabled}
-	err := s.save()
+	err = s.save()
 	return s.find(id), err
 }
 
@@ -384,9 +458,11 @@ func (s *Store) Enable(id string, on bool) (Extra, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return Extra{}, err
 	}
+	defer release()
 	current, ok := s.doc.Extras[id]
 	if !ok {
 		return Extra{}, fmt.Errorf("%w: %s", ErrNotInstalled, id)
@@ -396,7 +472,7 @@ func (s *Store) Enable(id string, on bool) (Extra, error) {
 	}
 	current.Disabled = !on
 	s.doc.Extras[id] = current
-	err := s.save()
+	err = s.save()
 	return s.find(id), err
 }
 
@@ -409,9 +485,11 @@ func (s *Store) Remove(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return err
 	}
+	defer release()
 	current, ok := s.doc.Extras[id]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotInstalled, id)
@@ -440,7 +518,13 @@ func (s *Store) Accept(id, version, sum string) (Extra, error) {
 		return Extra{}, ErrUnavailable
 	}
 	s.mu.Lock()
+	release, err := s.acquire()
+	if err != nil {
+		s.mu.Unlock()
+		return Extra{}, err
+	}
 	p, ok := s.doc.Proposals[id]
+	release()
 	s.mu.Unlock()
 	if !ok || p.Version != version || p.SHA256 != sum {
 		return Extra{}, fmt.Errorf("%w: %s %s", ErrNoProposal, id, version)
@@ -469,6 +553,11 @@ func (s *Store) Accept(id, version, sum string) (Extra, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	release, lerr := s.acquire()
+	if lerr != nil {
+		return s.find(id), lerr
+	}
+	defer release()
 	current, ok := s.doc.Extras[id]
 	if !ok || current.Version != version {
 		return s.find(id), err
@@ -489,9 +578,11 @@ func (s *Store) Discard(id, version string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return err
 	}
+	defer release()
 	p, ok := s.doc.Proposals[id]
 	if !ok || p.Version != version {
 		return fmt.Errorf("%w: %s %s", ErrNoProposal, id, version)
@@ -575,7 +666,7 @@ func (s *Store) Load() []Extra {
 // One proposal per extra: a new one replaces the one before, whatever its
 // version. A proposal of the version installed, or of the update waiting,
 // is refused (ErrInstalled), and so is one that is not a greater version than
-// the installed one (ErrNotNewer) or differs from one of them only by case
+// the installed one and the held one (ErrNotNewer) or differs from one of them only by case
 // (ErrVersionCase): it could never be installed.
 func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 	if s == nil {
@@ -592,9 +683,11 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.unreadable != nil {
-		return Extra{}, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
+	release, err := s.acquire()
+	if err != nil {
+		return Extra{}, err
 	}
+	defer release()
 	if current, installed := s.doc.Extras[m.ID]; installed {
 		switch {
 		case current.Version == m.Version || (current.Held != nil && current.Held.Version == m.Version):
@@ -604,6 +697,9 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 		case !Newer(m.Version, current.Version):
 			return Extra{}, fmt.Errorf("%w: %s %s is installed, %s is not greater", ErrNotNewer, m.ID,
 				current.Version, m.Version)
+		case current.Held != nil && !Newer(m.Version, current.Held.Version):
+			return Extra{}, fmt.Errorf("%w: %s %s is held, %s is not greater", ErrNotNewer, m.ID,
+				current.Held.Version, m.Version)
 		}
 	}
 	if before, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, before.Version) {
@@ -746,10 +842,12 @@ func (s *Store) save() error {
 	if err != nil {
 		return err
 	}
-	if err := statefile.Write(s.path, append(raw, '\n')); err != nil {
+	raw = append(raw, '\n')
+	if err := statefile.Write(s.path, raw); err != nil {
 		s.say.Once("custom extras: %v", err)
 		return err
 	}
+	s.seen = raw
 	s.say.Clear()
 	return nil
 }
