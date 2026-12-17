@@ -75,6 +75,8 @@ export { NoMetrics, NO_METRICS, type NoMetricsProps } from './state/NoMetrics';
 
 // The Shell, for the extras that need to put something in the drawer.
 export { useShell } from './shell/ShellContext';
+// The button to an extra's own window in Settings › Extra.
+export { ExtraSettingsLink } from './shell/ExtraSettingsLink';
 
 // Saying out loud what an action did, into the console's one live region.
 //

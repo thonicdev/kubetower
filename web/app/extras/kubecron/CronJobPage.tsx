@@ -18,7 +18,7 @@ import {
 
 import { backOf, detailQuery, kubeCronPagePath, leaveFor, neighbours, type Daily, type Detail, type RunRecord } from './data';
 import { bytes, duration, moment, momentOn, relative } from './format';
-import { CollectorStanding } from './InstallCollector';
+import { CollectorNotice } from './InstallCollector';
 import { NextWhenSuspended, RunsCell, VerdictPill } from './KubeCron';
 import { Heatmap } from './Heatmap';
 import { STATE_FILTERS, grid, knownFrom, sumDays, todayUTC, type StateFilter } from './calendar';
@@ -117,7 +117,7 @@ export function CronJobPage(): ReactNode {
         {(d) => (
           <>
             <Head detail={d} />
-            <CollectorStanding cluster={cluster} state={d.collector} />
+            <CollectorNotice cluster={cluster} state={d.collector} />
             {d.collector.state === 'ok' ? (
               <>
                 <Calendar

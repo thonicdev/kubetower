@@ -368,6 +368,12 @@ const (
 	// read-only (KT_READONLY_CLUSTERS): its own state, since no setting of
 	// the collector can change it, unlike a token the collector refused.
 	checkReadOnly = "read_only"
+	// checkUnlisted is no collector among the Services the person may list,
+	// where they may not list them all: not the same as none in the cluster.
+	checkUnlisted = "unlisted"
+	// checkUnset is the variable a shared console reads the collector's name
+	// from, which is not set.
+	checkUnset = "unset"
 )
 
 // check is one step of finding and reading the collector, as the page and the
@@ -563,7 +569,7 @@ func discover(ctx context.Context, rd reads, w wanted) found {
 				Detail: fmt.Sprintf("the collector's Service %s, %s", value, sourceWords(w.CollectorFrom))})
 		}
 	} else if w.Confined {
-		return f.stop("absent", check{Step: stepCollector, State: checkMissing, Source: fromDefault,
+		return f.stop("absent", check{Step: stepCollector, State: checkUnset, Value: CollectorEnv, Source: fromDefault,
 			Detail: CollectorEnv + " is not set"})
 	} else {
 		if svc, f = byLabel(ctx, rd, f, settingsAdvice); svc == nil {
@@ -610,7 +616,7 @@ func byLabel(ctx context.Context, rd reads, f found, advice string) (*corev1.Ser
 		if narrowed != "" {
 			// What the person may not list is not looked in: a collector there
 			// is not theirs to be told of.
-			return nil, f.stop("absent", check{Step: stepCollector, State: checkMissing, Source: fromDefault,
+			return nil, f.stop("absent", check{Step: stepCollector, State: checkUnlisted, Source: fromDefault,
 				Detail: "no Service you may list is labeled " + collectorLabel + " (" + strings.TrimSuffix(narrowed, ".") +
 					"), so runs Kubernetes has already collected cannot be shown; " + advice})
 		}

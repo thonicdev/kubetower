@@ -1,23 +1,41 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
-import { CopyButton } from '@kubetower/ui';
+import { CopyButton, ExtraSettingsLink, focusRing } from '@kubetower/ui';
 
-import type { CollectorCheck, CollectorState } from './data';
-
-import howItWorks from './assets/how-it-works.svg';
-import pageWithHistory from './assets/page-with-history.png';
+import { KEY, type CollectorCheck, type CollectorState } from './data';
 
 /**
- * What to install before the history columns can fill: the KubeCron collector,
- * one per cluster. Drawn where somebody meets the absence, on this page, rather
- * than in a document they would have to know to look for.
+ * The KubeCron collector where it is not read: one per cluster, and what the
+ * run history comes from.
  *
- * **No collector is the ordinary case and not an error.** The verdicts above
- * this panel need nothing; what is missing is history, and the panel says so in
- * those words rather than in a warning color.
+ * **No collector is the ordinary case and not an error.** The verdicts need
+ * nothing; what is missing is history. So the pages and the object tab draw a
+ * short state and a button (`CollectorNotice`), and everything needed to
+ * install one is in KubeCron's window in Settings (`InstallCommands`).
  */
 
 export const COLLECTOR_REPO = 'https://github.com/schmitech-fr/kubecron';
+
+/** The name the server gives the cluster it runs in (`InClusterContext`),
+ *  which is no context of anybody's kubeconfig. */
+const IN_CLUSTER = 'in-cluster';
+
+/** A value as one word of a POSIX shell: as it is where nothing in it is
+ *  special, else between single quotes. */
+export function shellWord(value: string): string {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** A value as Helm's `--set-string` reads it back whole: a comma would start
+ *  another value, a backslash escapes, and a leading brace opens a list. */
+function helmValue(value: string): string {
+  return value.replace(/[\\,]/g, '\\$&').replace(/^\{/, '\\{');
+}
+
+/** The option naming the cluster's own context, so that a copied command never
+ *  lands on whichever cluster the terminal happens to be on. */
+function onContext(option: string, cluster: string): string {
+  return cluster === IN_CLUSTER ? '' : ` ${option} ${shellWord(cluster)}`;
+}
 
 /**
  * The chart's own install, in server mode. `image.tag=main` because the chart's
@@ -27,28 +45,18 @@ export const COLLECTOR_REPO = 'https://github.com/schmitech-fr/kubecron';
 export function installCommand(cluster: string): string {
   return [
     `git clone ${COLLECTOR_REPO}.git`,
-    'helm install kubecron kubecron/charts/kubecron -n kubecron --create-namespace \\',
+    'helm install kubecron kubecron/charts/kubecron \\',
+    ` ${onContext('--kube-context', cluster)} -n kubecron --create-namespace \\`,
     '  --set mode=server \\',
-    `  --set clusterID=${cluster} \\`,
+    `  --set-string clusterID=${shellWord(helmValue(cluster))} \\`,
     '  --set api.token="$(openssl rand -hex 32)" \\',
     '  --set image.tag=main',
   ].join('\n');
 }
 
-const CHECK = 'kubectl get svc -A -l kubecron.io/collector=true';
-
-/** Where this cluster's collector is set: the Settings page's Extra tab, on
- *  this cluster. */
-export function settingsHref(cluster: string): string {
-  return `/settings/extra?cluster=${encodeURIComponent(cluster)}`;
-}
-
-export function SettingsLink({ cluster }: { cluster: string }): ReactNode {
-  return (
-    <Link to={settingsHref(cluster)} className="underline" data-collector-settings="">
-      Settings › Extra › KubeCron
-    </Link>
-  );
+/** What lists the collector's Service once it is installed. */
+export function checkCommand(cluster: string): string {
+  return `kubectl${onContext('--context', cluster)} get svc -A -l kubecron.io/collector=true`;
 }
 
 const MARK: Record<CollectorCheck['state'], { mark: string; tone: string; said: string }> = {
@@ -61,6 +69,8 @@ const MARK: Record<CollectorCheck['state'], { mark: string; tone: string; said: 
   failed: { mark: '✕', tone: 'text-bad', said: 'failed' },
   // Not a failure: the marking holds, and nothing in Settings lifts it.
   read_only: { mark: '⊘', tone: 'text-warn', said: 'read-only cluster' },
+  unlisted: { mark: '✕', tone: 'text-warn', said: 'none you may list' },
+  unset: { mark: '✕', tone: 'text-warn', said: 'not set' },
 };
 
 /** Whether a check was stopped by the cluster's read-only marking. */
@@ -137,62 +147,23 @@ export function CollectorChecks({ state, cluster }: { state: CollectorState; clu
   );
 }
 
-/** Where the collector is set, for the tooltip of the Settings link. */
-export const SETTINGS_TITLE =
-  "Where the collector and its token are: set there, with no restart. The deployment's KT_KUBECRON_COLLECTOR and KT_KUBECRON_TOKEN_SECRET, where set, win over it.";
-
 /**
- * What a collector that is not read needs from the person, under the sentence
- * that says why: each step, and where to set it - the cluster's settings, or
- * the deployment's variables when they are what decided. The install for none.
- */
-export function CollectorHelp({ cluster, state }: { cluster: string; state: CollectorState }): ReactNode {
-  if (state.state === 'absent') {
-    const fromEnvironment = state.checks?.some((one) => one.step === 'collector' && one.source === 'environment') === true;
-    return (
-      <InstallCollector
-        cluster={cluster}
-        detail={state.detail}
-        configured={state.configured}
-        fromEnvironment={fromEnvironment}
-      />
-    );
-  }
-  if (state.state === 'ok') return null;
-  return (
-    <section data-collector-help={state.state} className="flex flex-col gap-2 rounded-lg border border-line bg-panel-2 p-4 text-sm">
-      <CollectorChecks state={state} cluster={cluster} />
-      {/* A read-only cluster is not something Settings can change. */}
-      {readOnlyCheck(state) ? null : (
-        <p className="text-xs text-muted" data-collector-where="" title={SETTINGS_TITLE}>
-          <SettingsLink cluster={cluster} />
-          <span className="sr-only">: {SETTINGS_TITLE}</span>
-        </p>
-      )}
-    </section>
-  );
-}
-
-/** A short label on screen, the route's sentence as its tooltip and read out
- *  to a screen reader. */
-function Short({ label, why, tone, data }: { label: string; why: string; tone: string; data: Record<string, string> }): ReactNode {
-  return (
-    <span className={tone} title={why === '' ? undefined : why} {...data}>
-      {label}
-      {why === '' ? null : <span className="sr-only">: {why}</span>}
-    </span>
-  );
-}
-
-/**
- * Why a collector is not read, as a short label: invalid settings, read-only,
- * several (naming each labelled Service) or not read.
+ * A collector that is not read, as a short label: none, none the person may
+ * list, not found where it was named, its variable not set, invalid settings, read-only, several (naming each labelled Service) or
+ * not read.
  *
- * One function for the KubeCron page's line and the Settings tile's headline:
- * each once had its own chain, and the tile's lacked `several`, so the same
- * cluster read "several · a/…, b/…" on one screen and "not read" on the other.
+ * One function for the pages, the object tab and the Settings tile's headline:
+ * each once had its own chain, and the same cluster read "several · a/…, b/…"
+ * on one screen and "not read" on the other.
  */
-export function notReadLabel(state: CollectorState): string {
+export function collectorLabel(state: CollectorState): string {
+  if (state.state === 'absent') {
+    const named = given(state.configured) ?? given(state.checks?.find((one) => one.step === 'collector' && one.state === 'missing')?.value);
+    if (named !== undefined) return `Collector: not found · ${named}`;
+    const unset = state.checks?.find((one) => one.state === 'unset');
+    if (unset !== undefined) return `Collector: ${given(unset.value) ?? 'its variable'} not set`;
+    return state.checks?.some((one) => one.state === 'unlisted') === true ? 'No collector you may list' : 'No collector';
+  }
   if (state.state === 'misconfigured') return 'Collector: invalid settings';
   if (readOnlyCheck(state)) return 'Collector: read-only cluster';
   if (state.candidates !== undefined && state.candidates.length > 0) {
@@ -201,17 +172,44 @@ export function notReadLabel(state: CollectorState): string {
   return 'Collector: not read';
 }
 
-/** Why a collector is not read, as a short label (`notReadLabel`). The route's
- *  words, and `after`, are its tooltip. Nothing for `ok` and `absent`, which
- *  the history line and the install panel say. */
-export function CollectorSentence({ state, after }: { state: CollectorState; after?: string }): ReactNode {
-  if (state.state !== 'unusable' && state.state !== 'misconfigured') return null;
-  const lead = state.state === 'misconfigured' ? "KubeTower's KubeCron configuration is invalid" : 'The KubeCron collector could not be read';
-  const why = [`${lead}: ${state.detail ?? ''}`, after].filter(Boolean).join('. ');
-  const label = notReadLabel(state);
-  const data: Record<string, string> = { 'data-collector-line': state.state };
-  if (readOnlyCheck(state)) data['data-collector-read-only'] = '';
-  return <Short label={label} why={why} tone="text-warn" data={data} />;
+/** What stopped a collector whose label does not say it: the step, by what it
+ *  looked for, or the route's own words where the step names nothing (the
+ *  settings, the tunnel, the token) and where no step failed (a collector that
+ *  answered what this build cannot use).
+ *
+ *  **The step that stopped it is the one whose sentence is the state's.** A
+ *  step can fail and stop nothing - a token's Secret that is not there, for a
+ *  collector that may want none - and is then never the cause. */
+function stoppedBy(state: CollectorState): string | undefined {
+  if (state.state === 'absent' || readOnlyCheck(state) || (state.candidates ?? []).length > 0) return undefined;
+  const detail = given(state.detail);
+  const stop = state.checks?.find((one) => one.state !== 'ok' && one.state !== 'skipped' && one.detail === detail);
+  if (stop === undefined || given(stop.value) === undefined) return detail;
+  return `${STEP[stop.step] ?? stop.step} ${checkValue(stop)}`;
+}
+
+/**
+ * Where the history would be, when no collector is read: the state and what
+ * stopped it in one line, and the button to KubeCron's window in Settings,
+ * where the install commands, the settings and every check are. The route's
+ * sentence is the line's tooltip.
+ */
+export function CollectorNotice({ cluster, state }: { cluster: string; state: CollectorState }): ReactNode {
+  if (state.state === 'ok') return null;
+  const reason = stoppedBy(state);
+  const line = [collectorLabel(state), reason].filter(Boolean).join(' · ');
+  const detail = given(state.detail);
+  const why = detail === undefined ? undefined : sentence(detail);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-collector={state.state}>
+      <span className={`min-w-0 break-words ${line.startsWith('No collector') ? 'text-muted' : 'text-warn'}`} title={why} data-collector-line="">
+        {line}
+        {why === undefined || reason === detail ? null : <span className="sr-only">: {why}</span>}
+      </span>
+      {/* A read-only cluster is not something Settings can change. */}
+      {readOnlyCheck(state) ? null : <ExtraSettingsLink cluster={cluster} extra={KEY} label="KubeCron" />}
+    </div>
+  );
 }
 
 /** A value the route sent, or undefined where it sent none or an empty one. */
@@ -253,22 +251,6 @@ export function CollectorSource({ state, className }: { state: CollectorState; c
   );
 }
 
-/** The collector's standing where it is not read: the sentence, and the help. */
-export function CollectorStanding({ cluster, state }: { cluster: string; state: CollectorState }): ReactNode {
-  if (state.state === 'ok') return null;
-  return (
-    <>
-      {state.state === 'absent' ? null : (
-        <p className="text-sm">
-          <CollectorSentence state={state} />
-        </p>
-      )}
-      <CollectorSource state={state} />
-      <CollectorHelp cluster={cluster} state={state} />
-    </>
-  );
-}
-
 /** The route's sentence as the opening of a paragraph: Go writes it lower-case
  *  and unterminated, to sit inside other sentences. */
 export function sentence(text: string): string {
@@ -278,108 +260,31 @@ export function sentence(text: string): string {
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
 
-export function InstallCollector({
-  cluster,
-  detail,
-  configured,
-  fromEnvironment = false,
-}: {
-  cluster: string;
-  detail?: string | undefined;
-  /** `configured` is the environment's, not this cluster's setting. */
-  fromEnvironment?: boolean;
-  /** The Service the environment or this cluster's setting names, which this
-   *  cluster does not have. */
-  configured?: string | undefined;
-}): ReactNode {
-  const command = installCommand(cluster);
+/** Installing the collector on this cluster: the commands, each to copy, and
+ *  the project they come from. */
+export function InstallCommands({ cluster }: { cluster: string }): ReactNode {
   return (
-    <section data-collector="absent" aria-labelledby="kc-install" className="rounded-lg border border-line bg-panel-2 p-4 text-sm">
-      <h2 id="kc-install" className="text-base font-medium">
-        Run history needs the KubeCron collector
-      </h2>
-      <p className="mt-1 text-muted">
-        {sentence(detail ?? 'No KubeCron collector runs in this cluster')} The verdicts on this page need nothing more: they come
-        from the CronJobs themselves. What the collector adds is what Kubernetes throws away within minutes of a run
-        ending — outcomes, durations, exit codes, logs and resource use, kept for weeks.
+    <div className="flex flex-col gap-2 text-xs" data-collector-install="">
+      <Command label="Install" name="install" value={installCommand(cluster)} />
+      <Command label="Check" name="check" value={checkCommand(cluster)} />
+      <p className="flex gap-2">
+        <span className="text-muted">Project</span>
+        <a href={COLLECTOR_REPO} target="_blank" rel="noreferrer" className={`min-w-0 break-words text-accent hover:underline ${focusRing}`}>
+          {COLLECTOR_REPO.replace('https://', '')}
+        </a>
       </p>
+    </div>
+  );
+}
 
-      <figure className="mt-4">
-        <img src={howItWorks} alt="" className="w-full max-w-3xl" width={720} height={220} />
-        <figcaption className="mt-1 text-xs text-muted">
-          The collector runs in the cluster, read-only, and KubeTower reads it through a port-forward. Its token is read
-          from a Secret in the collector&apos;s own namespace, and sent only to that collector.
-        </figcaption>
-      </figure>
-
-      <ol className="mt-4 flex list-decimal flex-col gap-3 pl-5">
-        <li>
-          <p>
-            Install the collector from the{' '}
-            <a href={COLLECTOR_REPO} target="_blank" rel="noreferrer" className="underline">
-              KubeCron project
-            </a>{' '}
-            (Apache-2.0), with its chart, in <strong>server</strong> mode:
-          </p>
-          <div className="mt-2 flex items-start gap-2">
-            <pre className="flex-1 overflow-x-auto rounded-md bg-panel p-2 font-mono text-xs">{command}</pre>
-            <CopyButton value={command} label="Copy the install command" />
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Server mode serves only the read-only API and the chart grants it no write.
-          </p>
-        </li>
-        {configured === undefined ? (
-          <li data-install-step="configure">
-            <p>
-              Nothing to configure: KubeTower reads the Service labeled <code>kubecron.io/collector=true</code>, and its
-              token from the <code>api-token</code> key of the Secret <code>kubecron-api</code> in that Service&apos;s
-              namespace - what the command above creates. Installed under another name, or with several collectors in
-              the cluster, set it in <SettingsLink cluster={cluster} />.
-            </p>
-          </li>
-        ) : (
-          <li data-install-step="configured">
-            <p>
-              KubeTower is set to read <code>{configured}</code>, which this cluster does not have: install the collector
-              so that its Service is <code>{configured}</code>, or{' '}
-              {fromEnvironment ? (
-                // The variable decides it on every cluster, and the Settings
-                // page refuses the write while it is set.
-                <>
-                  change <code>KT_KUBECRON_COLLECTOR</code> in KubeTower&apos;s environment.
-                </>
-              ) : (
-                <>
-                  change it in <SettingsLink cluster={cluster} />.
-                </>
-              )}
-            </p>
-          </li>
-        )}
-        <li>
-          <p>Check that its Service is there:</p>
-          <div className="mt-2 flex items-start gap-2">
-            <pre className="flex-1 overflow-x-auto rounded-md bg-panel p-2 font-mono text-xs">{CHECK}</pre>
-            <CopyButton value={CHECK} label="Copy the check" />
-          </div>
-        </li>
-        <li>
-          <p>
-            Press <strong>Refresh</strong>. History starts from the moment the collector starts watching: it does not
-            invent the past, and days before it are drawn as not watched rather than as days nothing ran.
-          </p>
-        </li>
-      </ol>
-
-      <figure className="mt-4">
-        <img
-          src={pageWithHistory}
-          alt="The KubeCron page once a collector answers: each CronJob with its verdict, its failure rate and its durations."
-          className="w-full max-w-3xl rounded-md border border-line"
-        />
-        <figcaption className="mt-1 text-xs text-muted">What this page shows once the collector answers.</figcaption>
-      </figure>
-    </section>
+function Command({ label, name, value }: { label: string; name: string; value: string }): ReactNode {
+  return (
+    <div className="flex flex-col gap-1" data-command={name}>
+      <span className="text-muted">{label}</span>
+      <div className="flex items-start gap-2">
+        <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-panel-2 p-2 font-mono text-xs">{value}</pre>
+        <CopyButton value={value} label={`Copy the ${name} command`} />
+      </div>
+    </div>
   );
 }

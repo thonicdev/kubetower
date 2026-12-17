@@ -20,7 +20,7 @@ func TestOnASharedConsoleNoCollectorIsLookedForByItsLabel(t *testing.T) {
 	if f.Ref != nil || f.State != "absent" {
 		t.Fatalf("%+v", f)
 	}
-	if c := lastCheck(f.Checks); c.State != checkMissing || !strings.Contains(c.Detail, CollectorEnv) {
+	if c := lastCheck(f.Checks); c.State != checkUnset || c.Value != CollectorEnv || !strings.Contains(c.Detail, CollectorEnv) {
 		t.Errorf("check %+v", c)
 	}
 	if secrets, listed := secretsRead(clients); listed || len(secrets) != 0 {

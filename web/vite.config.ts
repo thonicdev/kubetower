@@ -51,6 +51,11 @@ export default defineConfig(({ mode }) => ({
     // `ui/index.html` to decide whether a bundle is present.
     outDir: 'dist/ui',
     emptyOutDir: true,
+    // **Every asset is a file, whatever its size.** Vite inlines one under 4 KB
+    // as a `data:` address, and the console's policy has no `img-src` nor
+    // `font-src`: `default-src 'self'` blocks it, and the picture is drawn
+    // broken (internal/web/headers.go). scripts/assets.test.ts holds it.
+    assetsInlineLimit: 0,
     // **No sourcemap in a build that can ship.** The bundle is embedded whole
     // (`//go:embed all:dist`) and served, and a map carries `sourcesContent`:
     // every comment of the TypeScript source, which is written for this

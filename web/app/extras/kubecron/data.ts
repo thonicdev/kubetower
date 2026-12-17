@@ -31,8 +31,8 @@ export interface Availability {
   detail?: string;
 }
 
-/** The collector's standing for this request. `absent` is the ordinary case and
- *  the one the page answers with install instructions. */
+/** The collector's standing for this request. `absent` is the ordinary case:
+ *  one line on the pages, and the install commands in Settings. */
 export interface CollectorState {
   /** `misconfigured` is KubeTower's own settings for the collector, not the
    *  collector: said in its own words, never as "a collector is here". */
@@ -60,8 +60,10 @@ export interface CollectorState {
 export interface CollectorCheck {
   step: 'collector' | 'secret' | 'reach' | 'token';
   /** `read_only`: the port-forward refused because the cluster is marked
-   *  read-only, which no setting of the collector changes. */
-  state: 'ok' | 'missing' | 'several' | 'denied' | 'failed' | 'refused' | 'skipped' | 'read_only';
+   *  read-only, which no setting of the collector changes. `unlisted`: none
+   *  among the Services the person may list, who may not list them all.
+   *  `unset`: the variable (`value`) a shared console is to name it with. */
+  state: 'ok' | 'missing' | 'several' | 'denied' | 'failed' | 'refused' | 'skipped' | 'read_only' | 'unlisted' | 'unset';
   detail: string;
   /** What was looked for, namespace/name, and where that came from. */
   value?: string;

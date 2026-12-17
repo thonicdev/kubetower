@@ -269,8 +269,9 @@ type statusAnswer struct {
 // status finds and opens the collector, as every page read does, and closes it
 // at once: the Settings tile's diagnosis. It reads no CronJob from the
 // collector, so it shows nothing a person could not see on the page itself.
-// The collector's tunnel is the console's (openSession), so a person who may
-// list no CronJob here is answered before it is opened, as for a run.
+// The collector's tunnel is the console's (openSession), so for a person who
+// may list no CronJob here none is opened: where the collector is, or that
+// there is none to install one, is still said, as the page says it.
 func (k KubeCron) status(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cluster := r.PathValue("cluster")
@@ -278,7 +279,11 @@ func (k KubeCron) status(h extension.Host) http.Handler {
 			writeListFailure(w, cluster, err)
 			return
 		} else if len(page.Items) == 0 {
-			writeProblem(w, http.StatusNotFound, CodeCronJobNotFound, "There is no CronJob here this console may show, so its collector is not asked.", nil)
+			state := k.locate(r, h, cluster).collectorState
+			if state.State == "ok" {
+				state.Detail = nothingToAsk
+			}
+			writeJSON(w, http.StatusOK, statusAnswer{Collector: state})
 			return
 		}
 		_, state, stop := k.openSession(r, h, cluster)

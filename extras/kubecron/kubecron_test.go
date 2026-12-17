@@ -316,7 +316,8 @@ func TestASettingAppliesOnTheNextRequest(t *testing.T) {
 }
 
 // The status route opens the console's tunnel only for a person who may list a
-// CronJob here, and answers a refused list with the list's own answer.
+// CronJob here. With none, it still says where the collector is, or that there
+// is none to install one; a refused list is answered with the list's own.
 func TestTheStatusRouteOpensNoTunnelForAPersonWhoMayListNoCronJob(t *testing.T) {
 	h, _ := hostWithCollector(t)
 	h.hiddenNames = map[string]bool{}
@@ -324,8 +325,15 @@ func TestTheStatusRouteOpensNoTunnelForAPersonWhoMayListNoCronJob(t *testing.T) 
 		h.hiddenNames[o.GetNamespace()+"/"+o.GetName()] = true
 	}
 	k := testExtra()
-	if rec := serve(t, k.status(h), "/x/docker-desktop/kubecron/status", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("status %d, want 404: %s", rec.Code, rec.Body)
+	if got := statusOf(t, k, h); got.State != "ok" || got.Where != "" || got.Detail != nothingToAsk || checkOf(got.Checks, stepReach).State != "" {
+		t.Errorf("with a collector: %+v, want it found and not asked", got)
+	}
+	none := *h
+	none.clients = fake.NewClientset()
+	bare := testExtra()
+	bare.collector = collectorConfig{}
+	if got := statusOf(t, bare, &none); got.State != "absent" || none.forwards != 0 {
+		t.Errorf("with none: %+v, %d tunnels, want absent and none", got, none.forwards)
 	}
 	h.hiddenNames, h.listErr = nil, errors.New("refused")
 	if rec := serve(t, k.status(h), "/x/docker-desktop/kubecron/status", nil); rec.Code == http.StatusOK {

@@ -190,6 +190,9 @@ const NONE: ExtraTab = { state: 'none' };
 /** The `?cluster=` the Extra tab reads and writes. */
 export const CLUSTER_PARAM = 'cluster';
 
+/** The `?extra=` that opens one extra's window on the Extra tab. */
+export const EXTRA_PARAM = 'extra';
+
 export function useExtraTab(): ExtraTab {
   const profileRead = useProfileRead();
   const capabilities = useCapabilities().data;
