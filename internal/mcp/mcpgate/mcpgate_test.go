@@ -566,3 +566,43 @@ func TestAnMCPSessionPostsToTheCustomExtrasValidatorAndProposalsOnly(t *testing.
 		t.Fatalf("a refused request reached the handler (%d)", h.reached)
 	}
 }
+
+// Of the custom extras' store, an MCP session reads the list
+// (`GET /api/extras/custom`, extra_installed) and nothing else: installing,
+// turning on or off and removing are refused, at every method, before the
+// handler, each refusal recorded.
+func TestAnMCPSessionReadsTheCustomExtrasListAndChangesNothing(t *testing.T) {
+	h := newHarness()
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		rec := h.do(mcpSession, method, api.CustomExtrasPath, http.Header{ToolHeader: {"extra_installed"}})
+		if rec.Code != http.StatusTeapot {
+			t.Fatalf("%s %s answered %d", method, api.CustomExtrasPath, rec.Code)
+		}
+	}
+	if got := h.lines(t); len(got) != 2 || got[0].Decision != Allowed || got[0].Verb != "get" ||
+		got[0].Resource != "extras/custom" || got[0].Tool != "extra_installed" {
+		t.Fatalf("the list was recorded as %+v", got)
+	}
+	for _, c := range []struct{ method, target string }{
+		{http.MethodPost, "/api/extras/custom/node-cpu/install"},
+		{http.MethodPut, "/api/extras/custom/node-cpu/enabled"},
+		{http.MethodDelete, "/api/extras/custom/node-cpu/1.0.0"},
+		{http.MethodPost, api.CustomExtrasPath},
+		{http.MethodPut, api.CustomExtrasPath},
+		{http.MethodDelete, api.CustomExtrasPath},
+		{http.MethodPatch, api.CustomExtrasPath},
+		{http.MethodPost, "/api/extras/custom/node-cpu%2Finstall"},
+		{http.MethodPost, "/api/extras/custom/validate/../node-cpu/install"},
+	} {
+		if rec := h.do(mcpSession, c.method, c.target, http.Header{ToolHeader: {"extra_installed"}}); rec.Code != http.StatusForbidden ||
+			codeOf(t, rec) != api.ProblemMCPReadOnly {
+			t.Errorf("%s %s answered %d; want 403 mcp_read_only", c.method, c.target, rec.Code)
+		}
+	}
+	if h.reached != 2 {
+		t.Fatalf("a refused request reached the handler (%d)", h.reached)
+	}
+	if got := h.lines(t); len(got) != 11 || got[len(got)-1].Decision != string(api.ProblemMCPReadOnly) {
+		t.Fatalf("the refusals were recorded as %+v", got)
+	}
+}

@@ -152,6 +152,11 @@ func (e *Engine) Draw(ctx context.Context, cluster, id, viewID string) (Drawn, e
 
 // find is the active extra id, its view and the source the view draws.
 func (e *Engine) find(id, viewID string) (Extra, View, any, error) {
+	// A state file that cannot be read is said, never taken for an extra
+	// that is not installed.
+	if err := e.Store.Unreadable(); err != nil {
+		return Extra{}, View{}, nil, err
+	}
 	for _, x := range e.Store.Load() {
 		if x.ID != id || x.State != StateActive || x.Manifest == nil {
 			continue

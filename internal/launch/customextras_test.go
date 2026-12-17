@@ -2,6 +2,7 @@ package launch
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -233,5 +234,28 @@ func TestAManifestInTheStateDirectoryIsNeverReadUnderTheServerProfile(t *testing
 	complaints = 0
 	if all := openCustomExtras(false, dir, func(string, ...any) { complaints++ }).Load(); len(all) != 0 || complaints == 0 {
 		t.Errorf("the desktop over a locked state file: %+v, %d complaints", all, complaints)
+	}
+}
+
+// On the desktop a state file that cannot be read is said at startup, once,
+// and never counted as nothing installed.
+func TestAnUnreadableStateFileIsSaidAtStartup(t *testing.T) {
+	dir := installed(t)
+	if err := os.WriteFile(filepath.Join(dir, custom.FileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	said := captureStartupLog(t)
+	var complaints []string
+	store := openCustomExtras(false, dir, func(format string, args ...any) {
+		complaints = append(complaints, fmt.Sprintf(format, args...))
+	})
+	if store == nil || store.Unreadable() == nil {
+		t.Fatalf("the store does not say its state file is unreadable: %v", store.Unreadable())
+	}
+	if len(complaints) != 1 || !strings.Contains(complaints[0], "cannot be read") {
+		t.Errorf("complaints %q", complaints)
+	}
+	if strings.Contains(said.String(), "installed") {
+		t.Errorf("the startup log counts an unreadable state file: %q", said.String())
 	}
 }

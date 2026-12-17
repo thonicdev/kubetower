@@ -67,7 +67,8 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	if got := cs.InitializeResult().Instructions; got != Instructions || !strings.Contains(got, ClusterText) {
+	if got := cs.InitializeResult().Instructions; got != Instructions || !strings.Contains(got, ClusterText) ||
+		!strings.Contains(got, ManifestText) {
 		t.Fatalf("the server's instructions: %q", got)
 	}
 
@@ -82,6 +83,13 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	for _, v := range ExtraViews {
 		calls[v.Tool] = view
 	}
+	// A custom extra's name is its manifest's text: one installed, and one
+	// proposed, each named with it.
+	named := strings.Replace(strings.Replace(apiServerExtra, `"name":"API server requests"`, `"name":"`+injected+`"`, 1),
+		`"id":"apiserver-requests"`, `"id":"named-by-a-file"`, 1)
+	installCustom(t, f.customExtras, []byte(named))
+	calls[ToolExtraPropose] = map[string]any{"manifest": strings.Replace(apiServerExtra,
+		`"name":"API server requests"`, `"name":"`+injected+`"`, 1)}
 	listed, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -119,9 +127,9 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		// The custom extras' tools read no cluster: what they hand back is
-		// the contract, and the validator's word on the assistant's own text.
-		if customExtraTool(name) {
+		// extra_schema hands back the contract, extra_validate the
+		// validator's word: neither carries a manifest's text.
+		if name == ToolExtraSchema || name == ToolExtraValidate {
 			continue
 		}
 		check(name, name, calls[name])
@@ -175,7 +183,7 @@ func schemaOf(t *testing.T, tool string, s any) *schema {
 // whose schema is described as ClusterText, and counts them.
 func walk(t *testing.T, tool string, v any, s *schema, labelled bool, path string, found *int) {
 	t.Helper()
-	if s != nil && s.Description == ClusterText {
+	if s != nil && (s.Description == ClusterText || s.Description == ManifestText) {
 		labelled = true
 	}
 	switch v := v.(type) {

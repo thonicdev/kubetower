@@ -24,7 +24,7 @@ import {
   type CustomViewDecl,
   type ShownState,
 } from '../custom/data';
-import { ExtraGlyph, WriteFailure } from './extraParts';
+import { ExtraGlyph, failure, WriteFailure } from './extraParts';
 
 /**
  * Settings › Extra › Custom: the person's own extras (`pages/custom/data.ts`).
@@ -47,7 +47,9 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
     return list.isError ? (
       <section data-custom-extras="" className="flex flex-col gap-3">
         <h2 className="text-base font-medium">Custom</h2>
-        <WriteFailure error={list.error} />
+        <p role="alert" className="truncate text-xs text-bad" data-extra-failure="" title={failure(list.error)}>
+          {failure(list.error)}
+        </p>
       </section>
     ) : null;
   }

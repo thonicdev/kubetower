@@ -103,6 +103,27 @@ describe('the custom extras section', () => {
     expect(document.querySelector('[data-custom-extra]')).toBeNull();
   });
 
+  it('draws a list that could not be read as one line, never as an empty section', async () => {
+    const detail = "the custom extras' state file cannot be read (/state/custom-extras.json): invalid character";
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 500, title: 'Internal error', code: 'internal', detail }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+    );
+    await mounted();
+    await waitFor(() => expect(document.querySelectorAll('[data-extra-failure]')).toHaveLength(1));
+    expect(document.querySelector('[data-extra-failure]')?.getAttribute('role')).toBe('alert');
+    expect(document.querySelector('[data-extra-failure]')?.textContent).toBe(detail);
+    expect(document.querySelector('[data-extra-failure]')?.getAttribute('title')).toBe(detail);
+    expect(document.querySelector('[data-extra-failure]')?.className).toContain('truncate');
+    expect(document.querySelector('[data-custom-count]')).toBeNull();
+    expect(document.querySelector('[data-custom-from-file]')).toBeNull();
+    expect(document.querySelector('[data-custom-extra]')).toBeNull();
+  });
+
   it.each([
     ['active', 'active', ['data-custom-disable', 'data-custom-remove', 'data-custom-open']],
     ['disabled', 'disabled', ['data-custom-enable', 'data-custom-remove']],

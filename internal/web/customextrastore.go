@@ -15,6 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/extras/custom"
+	"github.com/thonicdev/kubetower/internal/extras/custom/customapi"
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
 
@@ -158,18 +159,8 @@ func customQuestion(k custom.Kind) access.Attributes {
 type apiCustomStore struct{ s *Server }
 
 func (c apiCustomStore) List() (api.CustomExtraList, error) {
-	all := c.s.customStore.Load()
-	installed := map[string]custom.Extra{}
-	for _, e := range all {
-		if e.State != custom.StateReview {
-			installed[e.ID] = e
-		}
-	}
-	out := api.CustomExtraList{Items: make([]api.CustomExtra, 0, len(all))}
-	for _, e := range all {
-		out.Items = append(out.Items, customExtraOf(e, installed))
-	}
-	return out, nil
+	// An unreadable state file is the API's 500, never an empty list.
+	return customapi.List(c.s.customStore)
 }
 
 // Install is the person's act on what they reviewed: the proposal of id at
@@ -186,7 +177,7 @@ func (c apiCustomStore) Install(id, version, sum string) (api.CustomExtra, error
 	if err != nil {
 		return api.CustomExtra{}, customErr(err)
 	}
-	return customExtraOf(e, nil), nil
+	return customapi.Extra(e, nil), nil
 }
 
 func (c apiCustomStore) SetEnabled(id string, on bool) (api.CustomExtra, error) {
@@ -194,7 +185,7 @@ func (c apiCustomStore) SetEnabled(id string, on bool) (api.CustomExtra, error) 
 	if err != nil {
 		return api.CustomExtra{}, customErr(err)
 	}
-	return customExtraOf(e, nil), nil
+	return customapi.Extra(e, nil), nil
 }
 
 // proposed says whether a proposal of id at version waits for review.
@@ -230,7 +221,7 @@ func (c apiCustomStore) Draw(ctx context.Context, cluster, id, view string) (api
 		return api.CustomView{}, api.Absent(err.Error())
 	case errors.Is(err, custom.ErrCap):
 		return api.CustomView{}, api.InvalidRequest(err.Error())
-	case errors.Is(err, custom.ErrPrometheus):
+	case errors.Is(err, custom.ErrPrometheus), errors.Is(err, custom.ErrStateUnreadable):
 		return api.CustomView{}, api.Unreadable(err.Error())
 	}
 	return api.CustomView{}, stateOf(err, api.Scope{Cluster: cluster, Verb: "list"})
@@ -259,95 +250,6 @@ func customErr(err error) error {
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	}
 	return err
-}
-
-// customExtraOf is one extra as the API draws it. installed holds the
-// installed extras by id, for a proposal's difference; nil skips it.
-func customExtraOf(e custom.Extra, installed map[string]custom.Extra) api.CustomExtra {
-	out := api.CustomExtra{
-		ID: e.ID, Name: e.ID, Version: e.Version, Origin: string(e.Origin), SHA256: e.SHA256,
-		State: string(e.State), Reasons: reasonsOf(e.Reasons),
-	}
-	if !e.InstalledAt.IsZero() {
-		at := e.InstalledAt
-		out.InstalledAt = &at
-	}
-	if e.ProposedAt != nil {
-		at := *e.ProposedAt
-		out.ProposedAt = &at
-	}
-	m := e.Manifest
-	if e.State == custom.StateReview {
-		m = e.Proposed
-		if before, ok := installed[e.ID]; ok {
-			out.Updates = before.Version
-			d := customDiffOf(custom.Compare(before.Manifest, m))
-			out.Diff = &d
-		}
-	}
-	if m != nil {
-		out.Name = m.Name
-		out.Manifest = customManifestOf(m)
-	}
-	if u := e.Update; u != nil {
-		out.Update = &api.CustomUpdate{
-			Version: u.Version, SHA256: u.SHA256, State: string(u.State), Reasons: reasonsOf(u.Reasons),
-			Diff: customDiffOf(u.Diff),
-		}
-		if u.Manifest != nil {
-			out.Update.Manifest = customManifestOf(u.Manifest)
-		}
-	}
-	return out
-}
-
-func reasonsOf(reasons []custom.Reason) []string {
-	if len(reasons) == 0 {
-		return nil
-	}
-	out := make([]string, len(reasons))
-	for i, r := range reasons {
-		out[i] = r.String()
-	}
-	return out
-}
-
-func customManifestOf(m *custom.Manifest) *api.CustomManifest {
-	out := &api.CustomManifest{
-		Queries: customQueriesOf(m.Sources.Prometheus),
-		Kinds:   customKindsOf(m.Sources.Kinds),
-		Views:   make([]api.CustomViewDecl, 0, len(m.Views)),
-	}
-	for _, v := range m.Views {
-		out.Views = append(out.Views, api.CustomViewDecl{
-			ID: v.ID, Title: v.Title, Widget: string(v.Widget), Source: v.Source,
-			Columns: v.Columns, LabelSelector: v.LabelSelector,
-		})
-	}
-	return out
-}
-
-func customQueriesOf(qs []custom.PromQuery) []api.CustomQuery {
-	out := make([]api.CustomQuery, 0, len(qs))
-	for _, q := range qs {
-		out = append(out, api.CustomQuery{ID: q.ID, Query: q.Query, Range: q.Range, Step: q.Step})
-	}
-	return out
-}
-
-func customKindsOf(ks []custom.Kind) []api.CustomKind {
-	out := make([]api.CustomKind, 0, len(ks))
-	for _, k := range ks {
-		out = append(out, api.CustomKind{ID: k.ID, Group: k.Group, Version: k.Version, Resource: k.Resource, Namespace: k.Namespace})
-	}
-	return out
-}
-
-func customDiffOf(d custom.Diff) api.CustomDiff {
-	return api.CustomDiff{
-		AddedQueries: customQueriesOf(d.AddedQueries), RemovedQueries: customQueriesOf(d.RemovedQueries),
-		AddedKinds: customKindsOf(d.AddedKinds), RemovedKinds: customKindsOf(d.RemovedKinds),
-	}
 }
 
 func customViewOf(d custom.Drawn) api.CustomView {

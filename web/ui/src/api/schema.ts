@@ -7882,6 +7882,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description `internal`: the custom extras' state file cannot be read (damaged, or written by a newer build); `detail` names it and why. Never answered as an empty list, which would read as nothing installed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     installCustomExtra: {

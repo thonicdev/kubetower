@@ -114,6 +114,9 @@ type fakeConsole struct {
 	// server profile does, which registers none.
 	customExtras  *custom.Store
 	serverProfile bool
+	// customList, when set, is the console's answer to its list of custom
+	// extras, in place of the store's.
+	customList string
 }
 
 // extraMessage is a free text every extra's answer holds, and
@@ -303,9 +306,17 @@ func newFakeConsole(t *testing.T) *fakeConsole {
 	special.HandleFunc("GET /api/c/{cluster}/extensions", f.extensions)
 	special.HandleFunc("GET /x/{cluster}/{key}/", f.extra)
 	f.customExtras = custom.Open(t.TempDir(), t.Logf)
-	special.Handle("/api/extras/custom/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), InCluster: f.serverProfile}).ServeHTTP(w, r)
-	}))
+	customRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.customList != "" && r.Method == http.MethodGet && r.URL.Path == api.CustomExtrasPath {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(f.customList))
+			return
+		}
+		api.New(api.Deps{CustomExtras: customapi.New(f.customExtras), CustomExtraStore: listedStore{f.customExtras},
+			InCluster: f.serverProfile}).ServeHTTP(w, r)
+	})
+	special.Handle("/api/extras/custom/", customRoutes)
+	special.Handle("/api/extras/custom", customRoutes)
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
 		if _, pattern := special.Handler(r); pattern != "" {
@@ -429,7 +440,7 @@ func TestEveryToolIsReadOnlyAndListed(t *testing.T) {
 		}
 	}
 	want := []string{ToolArgoApplications, ToolGetResource, ToolListClusters, ToolListEvents, ToolListExtras,
-		ToolListResources, ToolReadLogs, ToolRunSQL, ToolExtraSchema, ToolExtraValidate, ToolExtraPropose}
+		ToolListResources, ToolReadLogs, ToolRunSQL, ToolExtraSchema, ToolExtraValidate, ToolExtraPropose, ToolExtraInstalled}
 	for _, v := range ExtraViews {
 		want = append(want, v.Tool)
 	}
@@ -723,6 +734,7 @@ func everyTool() map[string]map[string]any {
 		ToolExtraSchema:      nil,
 		ToolExtraValidate:    {"manifest": "{}"},
 		ToolExtraPropose:     {"manifest": "{}"},
+		ToolExtraInstalled:   nil,
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -312,5 +314,56 @@ func TestAProposalIsReviewedThenInstalledOrDiscardedThroughTheAPI(t *testing.T) 
 	}
 	if all := store.Load(); len(all) != 1 || all[0].Version != "1.0.0" || all[0].State != custom.StateActive {
 		t.Errorf("after discarding: %+v", all)
+	}
+}
+
+// unreadableStore is a store whose state file cannot be read: an extra was
+// installed, then the file was damaged.
+func unreadableStore(t *testing.T) *custom.Store {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := custom.Open(dir, t.Logf).Install([]byte(customBoard)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, custom.FileName), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := custom.Open(dir, t.Logf)
+	if !errors.Is(s.Unreadable(), custom.ErrStateUnreadable) {
+		t.Fatalf("the damaged state file reads as %v", s.Unreadable())
+	}
+	return s
+}
+
+// A state file that cannot be read is said by the list and by a view, never
+// taken for nothing installed: the list answers 500 with the reason, a view
+// is unreadable with it, and the menu has no entry to follow.
+func TestAnUnreadableStateFileIsSaidNeverAnEmptyList(t *testing.T) {
+	series := &upSeries{}
+	s := &Server{customStore: unreadableStore(t), series: series,
+		gate: access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(&bytes.Buffer{})})}
+
+	rec := customThrough(t, s, false, http.MethodGet, "/api/extras/custom", "")
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "cannot be read") ||
+		strings.Contains(rec.Body.String(), `"items"`) {
+		t.Fatalf("GET list: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = customThrough(t, s, false, http.MethodGet, "/api/c/prod/extras/custom/up-board/views/jobs", "")
+	var got struct {
+		State  string `json:"state"`
+		Reason struct {
+			Message string `json:"message"`
+		} `json:"reason"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.State != "unreadable" ||
+		!strings.Contains(got.Reason.Message, "cannot be read") {
+		t.Fatalf("GET view: %d %s (%v)", rec.Code, rec.Body.String(), err)
+	}
+	if len(series.asked) != 0 {
+		t.Errorf("a query was sent: %q", series.asked)
+	}
+	if links := s.customExtraLinks("prod", ""); len(links) != 0 {
+		t.Errorf("menu entries from an unreadable state file: %+v", links)
 	}
 }

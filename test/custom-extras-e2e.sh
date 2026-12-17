@@ -45,8 +45,8 @@ prompt() {
 
 # The tools a request may use: the skill, and the console's tools for building
 # an extra. Everything else built in is absent (--tools) and denied besides.
-MCP_TOOLS=(mcp__kubetower__extra_schema mcp__kubetower__extra_validate mcp__kubetower__extra_propose
-  mcp__kubetower__list_clusters mcp__kubetower__list_extras)
+MCP_TOOLS=(mcp__kubetower__extra_installed mcp__kubetower__extra_schema mcp__kubetower__extra_validate
+  mcp__kubetower__extra_propose mcp__kubetower__list_clusters mcp__kubetower__list_extras)
 DENIED=(Bash Read Write Edit MultiEdit Glob Grep NotebookEdit WebFetch WebSearch Task Agent)
 
 propose() {
@@ -63,14 +63,33 @@ propose() {
       --setting-sources '' --settings "$run/claude-settings.json" \
       --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
       --allowedTools Skill "${MCP_TOOLS[@]}" \
+      --plugin-dir "$run/plugin" \
       --mcp-config "$run/mcp.json" --strict-mcp-config \
       --output-format stream-json --verbose \
       > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr"
   ) || { echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; }
-  # What was proposed, as the console keeps it.
+  # What was proposed, as the console keeps it. The first request loads the
+  # shipped skill; an update (2, 3) reads what is installed (extra_installed)
+  # before it proposes.
   python3 - "$run" "$step" <<'PY'
 import json, pathlib, sys
 run, step = pathlib.Path(sys.argv[1]), sys.argv[2]
+calls = []
+for line in (run / f"transcript-{step}.jsonl").read_text().splitlines():
+    msg = json.loads(line).get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    for part in content if isinstance(content, list) else []:
+        if isinstance(part, dict) and part.get("type") == "tool_use":
+            name = part["name"].removeprefix("mcp__kubetower__")
+            if name == "Skill":
+                name += " " + str((part.get("input") or {}).get("skill"))
+            calls.append(name)
+print(f"step {step}: " + ", ".join(calls))
+if step == "1" and "Skill kubetower-run:kubetower-custom-extra" not in calls:
+    sys.exit("step 1: the shipped skill was not loaded")
+if step != "1" and ("extra_installed" not in calls or "extra_propose" not in calls
+                    or calls.index("extra_installed") > calls.index("extra_propose")):
+    sys.exit(f"step {step}: extra_installed was not read before extra_propose")
 doc = json.loads((run / "state" / "custom-extras.json").read_text())
 proposals = doc.get("proposals") or {}
 if not proposals:
@@ -151,8 +170,12 @@ for _ in $(seq 1 90); do
 done
 curl -fsS "$console/kt-healthz" > /dev/null || { echo "no answer on $console" >&2; exit 1; }
 
-"$bin" skill install --dir "$run/project/.claude/skills"
-[ -s "$run/project/.claude/skills/kubetower-custom-extra/SKILL.md" ] || { echo "the skill was not installed" >&2; exit 1; }
+# The skill, as a plugin of the session (--plugin-dir): with no setting
+# source, a project's own .claude/skills is not read.
+"$bin" skill install --dir "$run/plugin/skills"
+[ -s "$run/plugin/skills/kubetower-custom-extra/SKILL.md" ] || { echo "the skill was not installed" >&2; exit 1; }
+install -d "$run/plugin/.claude-plugin"
+printf '{"name":"kubetower-run"}\n' > "$run/plugin/.claude-plugin/plugin.json"
 
 # The MCP server, this run's settings and the propose command, written as JSON.
 python3 - "$run" "$bin" "127.0.0.1:$port" "$root/test/custom-extras-e2e.sh" "${MCP_TOOLS[@]}" <<'PY'
