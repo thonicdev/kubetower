@@ -548,6 +548,70 @@ func TestExpandHomeExpandsOnlyTheOperatorsOwnTilde(t *testing.T) {
 	}
 }
 
+// A reference to the home the operator wrote as a variable, HOME or
+// USERPROFILE, is their own home too: the CLI expands variables before `~`,
+// and the private environment sets both. Any other variable, and a longer
+// name, are left to the CLI; `%USERPROFILE%` is a variable on Windows only.
+func TestExpandHomeExpandsAVariableNamingTheHome(t *testing.T) {
+	env := map[string]string{"HOME": "/home/op", "USERPROFILE": `C:\Users\op`}
+	getenv := func(name string) string { return env[name] }
+	for _, c := range []struct {
+		path    string
+		windows bool
+		want    string
+	}{
+		{"$HOME/.aws/config", false, "/home/op/.aws/config"},
+		{"${HOME}/.aws/config", false, "/home/op/.aws/config"},
+		{"$HOME", false, "/home/op"},
+		{"$USERPROFILE/.aws/config", false, `C:\Users\op/.aws/config`},
+		{`%USERPROFILE%\.aws\config`, true, `C:\Users\op\.aws\config`},
+		{`%userprofile%\.aws\config`, true, `C:\Users\op\.aws\config`},
+		{`${home}\x`, true, `/home/op\x`},
+		{`%USERPROFILE%/x`, false, `%USERPROFILE%/x`},
+		{"${home}/x", false, "${home}/x"},
+		{"$HOMEDIR/x", false, "$HOMEDIR/x"},
+		{"$HOME_X", false, "$HOME_X"},
+		{"$XDG_CONFIG_HOME/aws", false, "$XDG_CONFIG_HOME/aws"},
+		{"/etc/$HOME/x", false, "/etc/$HOME/x"},
+		{"${HOME", false, "${HOME"},
+		{"${HOME/x", false, "${HOME/x"},
+		{`%USERPROFILE\x`, true, `%USERPROFILE\x`},
+		{"%USERPROFILE", true, "%USERPROFILE"},
+	} {
+		got, ok := expandHome(c.path, c.windows, getenv)
+		if !ok || got != c.want {
+			t.Errorf("expandHome(%q, windows %v) = %q, %v; want %q", c.path, c.windows, got, ok, c.want)
+		}
+	}
+}
+
+// Inherited by the console, or written in the exec block itself, a value
+// that starts with $HOME reaches the plugin as the operator's path.
+func TestAnAWSFileWrittenWithTheHomeVariableIsTheOperators(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, v := range []string{"$HOME/.aws/config", "${HOME}/.aws/config", "~/.aws/config"} {
+		getenv := func(name string) string {
+			if name == "AWS_CONFIG_FILE" {
+				return v
+			}
+			return ""
+		}
+		if got := AWSFileFor("AWS_CONFIG_FILE", "/shared/config", getenv); got != home+"/.aws/config" {
+			t.Errorf("inherited %q reaches the plugin as %q", v, got)
+		}
+		env := []clientcmdapi.ExecEnvVar{{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: v}, {Name: "OTHER", Value: v}}
+		ExpandExecHomes(env)
+		if env[0].Value != home+"/.aws/config" || env[1].Value != v {
+			t.Errorf("in the exec block, %q became %+v", v, env)
+		}
+	}
+	if got := AWSFileFor("AWS_CONFIG_FILE", "/shared/config", func(string) string { return "$AWS_DIR/config" }); got != "" {
+		t.Errorf("another variable is the CLI's to expand, got %q", got)
+	}
+}
+
 // An empty profile list names no profile, and does not panic.
 func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
 	if sso, profile := AnyProfileUsesSSO("", nil); sso || profile != "" {

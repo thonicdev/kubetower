@@ -76,7 +76,8 @@ type sessionAWSHome struct {
 	// (cluster.ShareSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials, or this process's own value with its `~` expanded
+	// ~/.aws/credentials, or this process's own value with its reference to the
+	// home (`~`, `$HOME`, `%USERPROFILE%`) expanded
 	// (cluster.AWSFileFor): the plugin inherits this environment and runs with
 	// a private HOME. Empty when the value is any other: a value already
 	// supplied must not be second-guessed.
