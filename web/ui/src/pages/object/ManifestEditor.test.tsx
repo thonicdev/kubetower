@@ -457,6 +457,20 @@ describe('the editor', () => {
     expect(() => token('Deployment')).toThrow();
   });
 
+  it('colors a scalar by the server\'s rule where the grammar\'s core schema differs', async () => {
+    recorder({});
+    await mount();
+    type('a: true\nb: null\nc: yes\nd: 0x1F\n');
+
+    // `true` and `null` are core-schema literals and server keywords alike.
+    expect(colourOf(token('true'))).toBe('var(--color-warn)');
+    expect(colourOf(token('null'))).toBe('var(--color-warn)');
+    // `yes` is a plain `Literal` to the grammar, a keyword to the server.
+    expect(colourOf(token('yes'))).toBe('var(--color-warn)');
+    // `0x1F` is an `IntLiteral` to the grammar, plain text to the server.
+    expect(() => token('0x1F')).toThrow();
+  });
+
   it('draws punctuation as the read view does: a key\'s colon in the text color, a dash muted', async () => {
     recorder({});
     await mount();
