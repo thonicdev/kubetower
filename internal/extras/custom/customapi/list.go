@@ -118,14 +118,14 @@ func diffOf(d custom.Diff) api.CustomDiff {
 
 // Preview is what a draft's query answered, as the API hands it over.
 func Preview(p custom.Preview) api.CustomPreview {
-	out := api.CustomPreview{Query: p.Query, Kind: string(p.Kind), Total: p.Total, Start: p.Start, End: p.End,
+	out := api.CustomPreview{Query: p.Query, Kind: string(p.Kind), Total: p.Total, Start: p.Start, End: p.End, Warnings: p.Warnings,
 		Series: make([]api.CustomPreviewSeries, 0, len(p.Series))}
 	for _, s := range p.Series {
 		points := make([]api.CustomPreviewPoint, len(s.Points))
 		for i, at := range s.Points {
 			points[i] = api.CustomPreviewPoint{T: at.T, V: at.V}
 		}
-		out.Series = append(out.Series, api.CustomPreviewSeries{Labels: s.Labels, Samples: s.Samples, Points: points})
+		out.Series = append(out.Series, api.CustomPreviewSeries{Labels: s.Labels, LabelsCut: s.LabelsCut, Samples: s.Samples, Points: points})
 	}
 	return out
 }

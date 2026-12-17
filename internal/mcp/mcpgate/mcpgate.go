@@ -22,16 +22,16 @@
 //     extension's other GETs are refused, as is any address whose
 //     segments step up or aside (`..`, `.`, an escaped slash). The audit
 //     records (`/api/audit`) are refused too: the person reads them in
-//     Settings, their assistant never does. The one POST let
-//     through for a cluster is CloudNativePG's statement route (SQLRoute),
-//     which runs one read-only statement and refuses any other itself. Its
-//     record names the database the body asks for (Target), never the
-//     statement. The three others are the custom extras'
-//     (CustomExtraRoute), on the desktop only: the validator, which keeps
-//     nothing; the preview, which runs one query of a draft against a
-//     cluster's Prometheus and keeps nothing; and the proposals, which keep a
-//     manifest for the person to review and install nothing; installing is the
-//     person's, in the console.
+//     Settings, their assistant never does. Four POSTs are let through. Two
+//     name a cluster: CloudNativePG's statement route (SQLRoute), which runs
+//     one read-only statement and refuses any other itself, its record naming
+//     the database the body asks for (Target), never the statement; and the
+//     custom extras' preview, which runs one query of a draft against the
+//     cluster's Prometheus and keeps nothing. The two others are the custom
+//     extras' too (CustomExtraRoute): the validator, which keeps nothing, and
+//     the proposals, which keep a manifest for the person to review and
+//     install nothing; installing is the person's, in the console. The custom
+//     extras' three are served on the desktop only.
 //   - **Credentials used, never returned.** An MCP session reveals no Secret,
 //     except on CredentialRoutes, where the console's extension host
 //     (internal/web, mcpCredential) lets the route read the token or password
@@ -45,6 +45,9 @@
 //     most LogReadsPerMinute such reads per person in any minute; past it, 429
 //     `rate_limited`. A read refused because its record could not be written
 //     takes none of them.
+//   - **Drafts' queries, bounded.** At most PreviewsPerMinute previews per
+//     person in any minute, counted apart from the logs and refused the same
+//     way: nobody has reviewed these queries yet.
 //   - **Recorded.** Every request of an MCP session, let through or refused,
 //     is one audit record (audit.MCP, phase Once): the person, the tool, the
 //     route's cluster and object, and the decision. A record that cannot be
@@ -185,6 +188,9 @@ const (
 	MaxLogLines = 500
 	// LogReadsPerMinute is how many log reads one person makes in a minute.
 	LogReadsPerMinute = 30
+	// PreviewsPerMinute is how many queries of drafts one person's assistant
+	// runs in a minute (api.CustomExtraPreviewPath).
+	PreviewsPerMinute = 30
 )
 
 // Decisions on a record.
@@ -199,16 +205,19 @@ type Gate struct {
 	records *audit.Log
 	logf    func(string, ...any)
 
-	// now is the clock the log reads' rate is counted on.
-	now      func() time.Time
-	mu       sync.Mutex
-	logReads map[string][]time.Time
+	// now is the clock the bounded reads' rate is counted on.
+	now func() time.Time
+	mu  sync.Mutex
+	// When each person made their log reads and their previews, of the last
+	// minute.
+	logReads, previews map[string][]time.Time
 }
 
 // New is a gate reading the switch through on and recording to records. A nil
 // on is a switch that is off. A nil records keeps no record (audit.Log's nil).
 func New(on func() bool, records *audit.Log, logf func(string, ...any)) *Gate {
-	return &Gate{on: on, records: records, logf: logf, now: time.Now, logReads: map[string][]time.Time{}}
+	return &Gate{on: on, records: records, logf: logf, now: time.Now,
+		logReads: map[string][]time.Time{}, previews: map[string][]time.Time{}}
 }
 
 // Wrap is next behind the gate.
@@ -256,8 +265,8 @@ func (g *Gate) say(r *http.Request, format string, args ...any) {
 }
 
 // refusal is why an MCP session's request is refused, or "" when it is a read
-// it may make. A log read it lets through has taken one of the person's reads
-// of the minute; release gives it back, for a read that is then not made.
+// it may make. A log read or a preview it lets through has taken one of the
+// person's of the minute; release gives it back, for a read that is then not made.
 func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, release func()) {
 	release = func() {}
 	if g.on == nil || !g.on() {
@@ -285,9 +294,16 @@ func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, re
 		return api.ProblemMCPReadOnly, "kubetower mcp reads the console's API only", release
 	}
 	if logRead {
-		taken, ok := g.takeLogRead(r)
+		taken, ok := g.take(g.logReads, LogReadsPerMinute, r)
 		if !ok {
 			return api.ProblemRateLimited, "at most " + strconv.Itoa(LogReadsPerMinute) + " log reads a minute", release
+		}
+		release = taken
+	}
+	if customPreview(segments(r)) {
+		taken, ok := g.take(g.previews, PreviewsPerMinute, r)
+		if !ok {
+			return api.ProblemRateLimited, "at most " + strconv.Itoa(PreviewsPerMinute) + " queries of a draft a minute", release
 		}
 		release = taken
 	}
@@ -323,33 +339,33 @@ func boundedLogRead(r *http.Request) bool {
 	return err == nil && n >= 1 && n <= MaxLogLines
 }
 
-// takeLogRead counts one log read for the request's person, and answers how
-// to give it back; false when they made LogReadsPerMinute in the last minute.
-func (g *Gate) takeLogRead(r *http.Request) (release func(), ok bool) {
+// take counts one read of made for the request's person, and answers how to
+// give it back; false when they made most of them in the last minute.
+func (g *Gate) take(made map[string][]time.Time, most int, r *http.Request) (release func(), ok bool) {
 	who, _ := identity.From(r.Context())
 	now := g.now()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	kept := g.logReads[who.Name][:0]
-	for _, at := range g.logReads[who.Name] {
+	kept := made[who.Name][:0]
+	for _, at := range made[who.Name] {
 		if now.Sub(at) < time.Minute {
 			kept = append(kept, at)
 		}
 	}
-	if len(kept) >= LogReadsPerMinute {
-		g.logReads[who.Name] = kept
+	if len(kept) >= most {
+		made[who.Name] = kept
 		return nil, false
 	}
-	g.logReads[who.Name] = append(kept, now)
+	made[who.Name] = append(kept, now)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
-			reads := g.logReads[who.Name]
+			reads := made[who.Name]
 			for i := len(reads) - 1; i >= 0; i-- {
 				if reads[i].Equal(now) {
-					g.logReads[who.Name] = append(reads[:i:i], reads[i+1:]...)
+					made[who.Name] = append(reads[:i:i], reads[i+1:]...)
 					return
 				}
 			}

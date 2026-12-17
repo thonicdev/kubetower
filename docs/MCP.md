@@ -236,7 +236,7 @@ only.
 | `extra_installed` | Every custom extra KubeTower holds: the version installed and its state (`active`, `disabled`, `modified`, `invalid`, `missing`), what it reads and draws (its queries, kinds and views, as the Extras page shows them), the update held with the same, and the proposal to review. Nothing of a file modified, invalid or missing beyond its state. Fails, never answers an empty list, when KubeTower cannot read its custom extras. Changes nothing |
 | `extra_schema` | The contract: the manifest's JSON Schema, the widgets and the caps. Changes nothing |
 | `extra_validate` | KubeTower's validator on a manifest: valid, or every reason not. Changes nothing |
-| `extra_query` | One Prometheus query of a draft, run on a cluster as the page would run it: how many series it answers, their labels and a few points, or why it was not answered. Within the same caps, also on a read-only cluster, and recorded in **Settings › Audit** with the draft's name and version. Changes nothing |
+| `extra_query` | One Prometheus query of a draft, run on a cluster as the page would run it: how many series it answers, their labels and a few points, or why it was not answered. Within the same caps, also on a read-only cluster, at most 30 a minute, and recorded in **Settings › Audit** with the draft's `id` and the query's. Prometheus's own warnings come with the answer. Changes nothing |
 | `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's Extras page. Installs nothing |
 
 KubeTower ships a skill that teaches your assistant the contract and the
@@ -269,6 +269,7 @@ unless you add `--force`. The Extras page offers the same file to download. Then
 | `… is read-only: no tunnel is opened to its databases` from `run_sql` | This cluster is set to read-only in KubeTower, so `run_sql` cannot reach its databases. The other tools still work. |
 | A state `forbidden` and a reason | Your kubeconfig's identity may not read that. The assistant has exactly your access. |
 | `KubeTower answered 429: at most 30 log reads a minute` | More than 30 log reads in a minute. Wait a minute. |
+| `KubeTower answered 429: at most 30 queries of a draft a minute` | More than 30 runs of `extra_query` in a minute. Wait a minute. |
 | `the read was not made: its audit record could not be written` | KubeTower could not write to its audit file, `audit.log` in its state directory, so it refuses every read rather than make one unrecorded. `kubetower.log` beside it says why: a full disk, or a directory that cannot be written. Fix that, then restart KubeTower: until it restarts, every read is refused, and **Settings › Audit** shows the badge `MCP audit broken`, its tooltip naming the cause. |
 | The server is not listed, or not connected | Run the configured path with `--version` in a terminal. If that fails, the path is wrong. Fix it and restart the assistant. |
 

@@ -515,6 +515,22 @@ func TestExtraQueryTellsNoSeriesFromNoAnswer(t *testing.T) {
 	if got := decode[ExtraQueryOut](t, text); failed || got.State != "ok" || got.Total == nil || *got.Total != 0 {
 		t.Errorf("no series: %v %s", failed, text)
 	}
+	// A partial answer of none: what Prometheus warned of, and no count.
+	f.prom.body = `{"status":"success","warnings":["a store did not answer"],"data":{"resultType":"matrix","result":[]}}`
+	text, failed = call(t, cs, ToolExtraQuery, args)
+	if got := decode[ExtraQueryOut](t, text); failed || got.State != "ok" || got.Total != nil ||
+		!reflect.DeepEqual(got.Warnings, []string{"a store did not answer"}) {
+		t.Errorf("no series with a warning: %v %s", failed, text)
+	}
+	// A partial answer of some keeps its count; a label of 8 MiB reaches the
+	// assistant shortened, and said so.
+	f.prom.body = `{"status":"success","warnings":["a store did not answer"],"data":{"resultType":"matrix","result":[
+		{"metric":{"verb":"` + strings.Repeat("G", 8<<20) + `"},"values":[[1000,"1"]]}]}}`
+	text, failed = call(t, cs, ToolExtraQuery, args)
+	if got := decode[ExtraQueryOut](t, text); failed || got.Total == nil || *got.Total != 1 || len(got.Warnings) != 1 ||
+		!got.Series[0].LabelsCut || len(text) > 4<<10 {
+		t.Errorf("a series with a warning and a long label: %v, %d bytes", failed, len(text))
+	}
 	f.prom.body = `{"status":"error","error":"parse error: unexpected end of input"}`
 	text, failed = call(t, cs, ToolExtraQuery, args)
 	if got := decode[ExtraQueryOut](t, text); failed || got.State != "unreadable" || got.Total != nil ||

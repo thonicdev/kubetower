@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,61 @@ func TestAPreviewHoldsAtMostMaxPreviewSeriesAndCountsThemAll(t *testing.T) {
 	got, err := e.Preview(assistant(), "prod", []byte(draft), "now")
 	if err != nil || got.Total != MaxPreviewSeries+5 || len(got.Series) != MaxPreviewSeries {
 		t.Fatalf("%d series of %d, %v", len(got.Series), got.Total, err)
+	}
+}
+
+// A label's value is shortened and the labels past a series' share left out,
+// and the series says so; one within both is whole and says nothing.
+func TestAPreviewsLabelsAreBoundedAndSaySo(t *testing.T) {
+	ask := func(metric map[string]string) PreviewSeries {
+		t.Helper()
+		raw, _ := json.Marshal(metric)
+		e, _, _ := previewer(`{"status":"success","data":{"resultType":"vector","result":[{"metric":` + string(raw) + `,"value":[1,"1"]}]}}`)
+		got, err := e.Preview(assistant(), "prod", []byte(draft), "now")
+		if err != nil || len(got.Series) != 1 {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		return got.Series[0]
+	}
+
+	whole := map[string]string{"pod": strings.Repeat("é", MaxPreviewLabel), "ns": "shop"}
+	if got := ask(whole); got.LabelsCut || !reflect.DeepEqual(got.Labels, whole) {
+		t.Errorf("labels within the bounds came back cut: %v %v", got.LabelsCut, got.Labels)
+	}
+	got := ask(map[string]string{"ns": "shop", "pod": strings.Repeat("é", 8<<20)})
+	if !got.LabelsCut || got.Labels["ns"] != "shop" || len([]rune(got.Labels["pod"])) != MaxPreviewLabel {
+		t.Errorf("a value of 8 Mi characters: cut %v, %d characters", got.LabelsCut, len([]rune(got.Labels["pod"])))
+	}
+	many := map[string]string{strings.Repeat("z", 2*MaxPreviewLabels): "a name past it alone"}
+	for i := range 100 {
+		many[fmt.Sprintf("label_%03d", i)] = strings.Repeat("v", 100)
+	}
+	got = ask(many)
+	size := 0
+	for name, value := range got.Labels {
+		size += len(name) + len(value)
+	}
+	if !got.LabelsCut || size > MaxPreviewLabels || size < MaxPreviewLabels-200 || got.Labels["label_000"] == "" {
+		t.Errorf("100 labels: cut %v, %d bytes of %d", got.LabelsCut, size, MaxPreviewLabels)
+	}
+}
+
+// What Prometheus warned of comes with its answer, bounded, with no series or
+// with some.
+func TestAPreviewCarriesPrometheussWarnings(t *testing.T) {
+	const partial = "No StoreAPIs matched for this query"
+	for name, result := range map[string]string{"no series": `[]`, "a series": `[{"metric":{},"value":[1,"1"]}]`} {
+		e, _, _ := previewer(`{"status":"success","warnings":["` + partial + `"],"data":{"resultType":"vector","result":` + result + `}}`)
+		got, err := e.Preview(assistant(), "prod", []byte(draft), "now")
+		if err != nil || !reflect.DeepEqual(got.Warnings, []string{partial}) {
+			t.Errorf("%s: warnings %q, %v", name, got.Warnings, err)
+		}
+	}
+	many, _ := json.Marshal(slices.Repeat([]string{strings.Repeat("w", 2*MaxPreviewWarning)}, MaxPreviewWarnings+3))
+	e, _, _ := previewer(`{"status":"success","warnings":` + string(many) + `,"data":{"resultType":"vector","result":[]}}`)
+	got, err := e.Preview(assistant(), "prod", []byte(draft), "now")
+	if err != nil || len(got.Warnings) != MaxPreviewWarnings || len([]rune(got.Warnings[0])) != MaxPreviewWarning {
+		t.Errorf("%d warnings, %v", len(got.Warnings), err)
 	}
 }
 

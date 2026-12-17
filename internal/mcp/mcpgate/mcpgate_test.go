@@ -414,6 +414,55 @@ func TestAnMCPSessionsLogReadsAreRateLimitedPerPerson(t *testing.T) {
 	}
 }
 
+// At most PreviewsPerMinute queries of drafts a person in any minute, on
+// every cluster together: the next is refused 429, reaches nothing and is
+// recorded. They are counted apart from the logs, per person, and one whose
+// record could not be written is not counted.
+func TestAnMCPSessionsPreviewsAreRateLimitedPerPerson(t *testing.T) {
+	h := newHarness()
+	now := time.Unix(1_800_000_000, 0)
+	h.gate.now = func() time.Time { return now }
+	ask := func(who identity.Who, cluster string) *httptest.ResponseRecorder {
+		return h.do(who, http.MethodPost, "/api/c/"+cluster+"/extras/custom/preview?query=now", nil)
+	}
+	for i := 0; i < PreviewsPerMinute; i++ {
+		if rec := ask(mcpSession, []string{"prod", "staging"}[i%2]); rec.Code != http.StatusTeapot {
+			t.Fatalf("preview %d answered %d", i+1, rec.Code)
+		}
+	}
+	now = now.Add(59 * time.Second)
+	reached := h.reached
+	if rec := ask(mcpSession, "prod"); rec.Code != http.StatusTooManyRequests || codeOf(t, rec) != api.ProblemRateLimited || h.reached != reached {
+		t.Fatalf("preview %d within a minute answered %d, reached %d", PreviewsPerMinute+1, rec.Code, h.reached-reached)
+	}
+	if last := h.lines(t); last[len(last)-1].Outcome != audit.Refused || last[len(last)-1].Cluster != "prod" {
+		t.Fatalf("the refused preview was recorded as %+v", last[len(last)-1])
+	}
+	const read = "/api/logs?cluster=prod&kind=pods&namespace=shop&name=api-1&follow=false&tailLines=10"
+	if rec := h.do(mcpSession, http.MethodGet, read, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a log read after them answered %d", rec.Code)
+	}
+	if rec := h.do(mcpSession, http.MethodPost, api.CustomExtraValidatePath, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("a validation after them answered %d", rec.Code)
+	}
+	other := mcpSession
+	other.Name = "someone-else"
+	if rec := ask(other, "prod"); rec.Code != http.StatusTeapot {
+		t.Fatalf("another person's preview answered %d", rec.Code)
+	}
+	now = now.Add(time.Second)
+	if rec := ask(mcpSession, "prod"); rec.Code != http.StatusTeapot {
+		t.Fatalf("a preview a minute after the first answered %d", rec.Code)
+	}
+
+	broken := New(func() bool { return true }, audit.New(failing{}), nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/c/prod/extras/custom/preview?query=now", nil)
+	broken.Wrap(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), req.WithContext(identity.With(context.Background(), mcpSession)))
+	if n := len(broken.previews[mcpSession.Name]); n != 0 {
+		t.Fatalf("%d previews never made were counted", n)
+	}
+}
+
 // A statement's record names its CloudNativePG cluster and the database the
 // body asks for, never the statement; and the route reads the body the
 // client sent, byte for byte.

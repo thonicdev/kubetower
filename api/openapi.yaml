@@ -6014,7 +6014,9 @@ components:
       description: >-
         What one query of a draft answered. `total` counts every series
         Prometheus answered, `series` holds the first 20. `start` and `end` are a
-        range query's window.
+        range query's window. `warnings`, at most 5, are Prometheus's own: the
+        answer may be partial, so a `total` of 0 beside one does not say the
+        query matches nothing.
       properties:
         query: { type: string }
         kind: { type: string, enum: [instant query, range query] }
@@ -6024,17 +6026,22 @@ components:
           items: { $ref: '#/components/schemas/CustomPreviewSeries' }
         start: { type: number }
         end: { type: number }
+        warnings:
+          type: array
+          items: { type: string }
     CustomPreviewSeries:
       type: object
       additionalProperties: false
       required: [labels, samples, points]
       description: >-
         One series: how many finite samples it holds, and at most 10 of them,
-        spread over the window.
+        spread over the window. `labelsCut` says a label's value was shortened
+        to 200 characters, or labels past 4 KiB left out.
       properties:
         labels:
           type: object
           additionalProperties: { type: string }
+        labelsCut: { type: boolean }
         samples: { type: integer }
         points:
           type: array

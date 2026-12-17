@@ -3373,7 +3373,7 @@ export interface components {
         CustomViewEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["CustomView"];
         };
-        /** @description What one query of a draft answered. `total` counts every series Prometheus answered, `series` holds the first 20. `start` and `end` are a range query's window. */
+        /** @description What one query of a draft answered. `total` counts every series Prometheus answered, `series` holds the first 20. `start` and `end` are a range query's window. `warnings`, at most 5, are Prometheus's own: the answer may be partial, so a `total` of 0 beside one does not say the query matches nothing. */
         CustomPreview: {
             query: string;
             /** @enum {string} */
@@ -3382,12 +3382,14 @@ export interface components {
             series: components["schemas"]["CustomPreviewSeries"][];
             start?: number;
             end?: number;
+            warnings?: string[];
         };
-        /** @description One series: how many finite samples it holds, and at most 10 of them, spread over the window. */
+        /** @description One series: how many finite samples it holds, and at most 10 of them, spread over the window. `labelsCut` says a label's value was shortened to 200 characters, or labels past 4 KiB left out. */
         CustomPreviewSeries: {
             labels: {
                 [key: string]: string;
             };
+            labelsCut?: boolean;
             samples: number;
             points: components["schemas"]["CustomPreviewPoint"][];
         };

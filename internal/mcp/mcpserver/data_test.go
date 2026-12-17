@@ -77,7 +77,8 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	calls[ToolRunSQL] = map[string]any{"cluster": "prod", "namespace": "db", "name": "pg", "database": "shop",
 		"statement": "SELECT id, note FROM orders"}
 	// A series' labels are the cluster's own words.
-	f.prom.body = strings.Replace(promMatrix, `"verb":"GET"`, `"verb":"`+injected+`"`, 1)
+	f.prom.body = strings.Replace(strings.Replace(promMatrix, `"verb":"GET"`, `"verb":"`+injected+`"`, 1),
+		`"status":"success",`, `"status":"success","warnings":["`+injected+`"],`, 1)
 	calls[ToolListExtras] = map[string]any{"cluster": "edge"}
 	view := map[string]any{"cluster": "prod", "namespace": "shop", "name": "api", "kind": "Deployment",
 		"from": "shop/api-1", "to": "svc:shop/db", "port": "5432", "protocol": "TCP", "database": "orders",
@@ -85,11 +86,14 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	for _, v := range ExtraViews {
 		calls[v.Tool] = view
 	}
-	// A custom extra's name is its manifest's text: one installed, and one
-	// proposed, each named with it.
-	named := strings.Replace(strings.Replace(apiServerExtra, `"name":"API server requests"`, `"name":"`+injected+`"`, 1),
-		`"id":"apiserver-requests"`, `"id":"named-by-a-file"`, 1)
+	// A custom extra's name, and every text of what it reads and draws, are its
+	// manifest's: one installed with an update held, and one proposed.
+	named := strings.NewReplacer(`"name":"API server requests"`, `"name":"`+injected+`"`,
+		`"id":"apiserver-requests"`, `"id":"named-by-a-file"`,
+		"sum by (verb)", injected+" sum by (verb)", `"title":"Requests by verb"`, `"title":"`+injected+`"`).Replace(apiServerExtra)
 	installCustom(t, f.customExtras, []byte(named))
+	installCustom(t, f.customExtras, []byte(strings.NewReplacer(`"version":"1.0.0"`, `"version":"1.1.0"`,
+		`"prometheus":[`, `"prometheus":[{"id":"more","query":"up"},`).Replace(named)))
 	calls[ToolExtraPropose] = map[string]any{"manifest": strings.Replace(apiServerExtra,
 		`"name":"API server requests"`, `"name":"`+injected+`"`, 1)}
 	listed, err := cs.ListTools(ctx, nil)
@@ -111,7 +115,7 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 	for _, tool := range listed.Tools {
 		schemas[tool.Name] = schemaOf(t, tool.Name, tool.OutputSchema)
 	}
-	check := func(tool, as string, args map[string]any) {
+	check := func(tool, as string, args map[string]any) int {
 		t.Helper()
 		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 		if err != nil || res.IsError {
@@ -127,6 +131,7 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 		if found == 0 {
 			t.Errorf("%s: the cluster's text is nowhere in its result, so nothing was checked: %s", as, raw)
 		}
+		return found
 	}
 	for _, name := range names {
 		// extra_schema hands back the contract, extra_validate the
@@ -134,7 +139,15 @@ func TestTextFromTheClusterIsReturnedAsLabelledData(t *testing.T) {
 		if name == ToolExtraSchema || name == ToolExtraValidate {
 			continue
 		}
-		check(name, name, calls[name])
+		found := check(name, name, calls[name])
+		// The extra's name, then a query and a title, installed and held.
+		if name == ToolExtraInstalled && found != 5 {
+			t.Errorf("extra_installed hands back %d of the manifest's texts, want 5", found)
+		}
+		// A series' label and Prometheus's warning.
+		if name == ToolExtraQuery && found != 2 {
+			t.Errorf("extra_query hands back %d of the cluster's texts, want 2", found)
+		}
 	}
 	// A read the cluster refused, its reason in the cluster's words.
 	check(ToolListResources, "list_resources refused", map[string]any{"cluster": "empty", "kind": "pods"})

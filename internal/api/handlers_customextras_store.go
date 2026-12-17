@@ -172,14 +172,19 @@ type CustomPreview struct {
 	Series []CustomPreviewSeries `json:"series"`
 	Start  float64               `json:"start,omitempty"`
 	End    float64               `json:"end,omitempty"`
+	// Warnings are Prometheus's own: the answer may be partial, so no series
+	// is then not a query that matches nothing.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
-// CustomPreviewSeries is one series: its labels, how many finite samples it
-// holds, and some of them spread over the window.
+// CustomPreviewSeries is one series: its labels, whether any was shortened or
+// left out, how many finite samples it holds, and some of them spread over
+// the window.
 type CustomPreviewSeries struct {
-	Labels  map[string]string    `json:"labels"`
-	Samples int                  `json:"samples"`
-	Points  []CustomPreviewPoint `json:"points"`
+	Labels    map[string]string    `json:"labels"`
+	LabelsCut bool                 `json:"labelsCut,omitempty"`
+	Samples   int                  `json:"samples"`
+	Points    []CustomPreviewPoint `json:"points"`
 }
 
 // CustomPreviewPoint is one sample: Unix seconds and the value.

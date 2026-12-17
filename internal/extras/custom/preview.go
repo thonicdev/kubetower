@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/thonicdev/kubetower/internal/identity"
@@ -27,6 +29,15 @@ const (
 	// MaxPreviewPoints is how many points of each it holds, spread over the
 	// series, its first and last among them.
 	MaxPreviewPoints = 10
+	// MaxPreviewLabel is how many characters of one label's value it holds.
+	MaxPreviewLabel = 200
+	// MaxPreviewLabels is how many bytes of labels, names and values, it holds
+	// of each series: a label past it is left out whole.
+	MaxPreviewLabels = 4 << 10
+	// MaxPreviewWarnings is how many of Prometheus's warnings it holds, each
+	// on one line of MaxPreviewWarning characters.
+	MaxPreviewWarnings = 5
+	MaxPreviewWarning  = 300
 )
 
 // ErrNoSuchQuery is a query the draft does not declare.
@@ -43,15 +54,21 @@ type Preview struct {
 	Series []PreviewSeries
 	// Start and End are a range query's window, in Unix seconds.
 	Start, End float64
+	// Warnings are Prometheus's own on an answer it gave all the same: what it
+	// holds may then be partial, and none is not a query that matches nothing.
+	Warnings []string
 }
 
 // PreviewSeries is one series: its labels, how many finite samples it holds,
 // and at most MaxPreviewPoints of them. A series whose every sample is NaN or
 // infinite holds none, and a view draws nothing of it.
 type PreviewSeries struct {
-	Labels  map[string]string
-	Samples int
-	Points  []Point
+	Labels map[string]string
+	// LabelsCut says a label was shortened or left out (MaxPreviewLabel,
+	// MaxPreviewLabels).
+	LabelsCut bool
+	Samples   int
+	Points    []Point
 }
 
 // Preview sends the query id of the draft raw, which must be a manifest the
@@ -79,7 +96,11 @@ func (e *Engine) Preview(ctx context.Context, cluster string, raw []byte, id str
 		out.Kind = SourceRange
 	}
 	for _, s := range got.series[:min(len(got.series), MaxPreviewSeries)] {
-		out.Series = append(out.Series, PreviewSeries{Labels: s.Labels, Samples: len(s.Points), Points: spread(s.Points, MaxPreviewPoints)})
+		labels, cut := boundLabels(s.Labels)
+		out.Series = append(out.Series, PreviewSeries{Labels: labels, LabelsCut: cut, Samples: len(s.Points), Points: spread(s.Points, MaxPreviewPoints)})
+	}
+	for _, w := range got.warnings[:min(len(got.warnings), MaxPreviewWarnings)] {
+		out.Warnings = append(out.Warnings, textutil.FirstLineN(w, MaxPreviewWarning))
 	}
 	return out, nil
 }
@@ -97,6 +118,22 @@ func (m *Manifest) query(id string) (PromQuery, error) {
 		return PromQuery{}, fmt.Errorf("%w: %q; it declares none", ErrNoSuchQuery, textutil.FirstLineN(id, 80))
 	}
 	return PromQuery{}, fmt.Errorf("%w: %q; it declares %s", ErrNoSuchQuery, textutil.FirstLineN(id, 80), strings.Join(ids, ", "))
+}
+
+// boundLabels is a series' labels within MaxPreviewLabel and
+// MaxPreviewLabels, taken in the order of their names, and whether any was
+// shortened or left out.
+func boundLabels(labels map[string]string) (map[string]string, bool) {
+	out, cut, left := make(map[string]string, len(labels)), false, MaxPreviewLabels
+	for _, name := range slices.Sorted(maps.Keys(labels)) {
+		value := textutil.Clip(labels[name], MaxPreviewLabel)
+		cut = cut || value != labels[name]
+		if left -= len(name) + len(value); left < 0 {
+			return out, true
+		}
+		out[name] = value
+	}
+	return out, cut
 }
 
 // spread is at most n points of ps, evenly apart, the first and last kept.

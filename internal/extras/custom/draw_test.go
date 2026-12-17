@@ -123,6 +123,47 @@ func TestATimeSeriesIsDrawnFromItsRangeQuery(t *testing.T) {
 		r.Via != "password" {
 		t.Errorf("the record %+v", r)
 	}
+	// Its window is the query's own.
+	if d.Start != unix(prom.start) || d.End != unix(prom.end) {
+		t.Errorf("drawn from %v to %v, sent from %v to %v", d.Start, d.End, unix(prom.start), unix(prom.end))
+	}
+}
+
+// A view's read names no MCP tool, whoever asks for it: only a draft's does
+// (PreviewTool), which is what tells the two records apart.
+func TestAViewsRecordNamesNoTool(t *testing.T) {
+	e, prom, _, rec := engine(t, validManifest)
+	prom.body = matrix
+	for _, ctx := range []context.Context{anna(), assistant()} {
+		if _, err := e.Draw(ctx, "prod", "ingress-latency", "latency"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rec.got) != 2 || rec.got[0].Tool != "" || rec.got[1].Tool != "" {
+		t.Errorf("recorded %+v", rec.got)
+	}
+}
+
+// A widget drawn from the other kind of query is no view: nothing is sent. The
+// validator refuses such a manifest; the engine does not rely on it.
+func TestAWidgetOnTheOtherKindOfQueryIsNotDrawn(t *testing.T) {
+	e, prom, _, rec := engine(t, validManifest)
+	instant, ranged := PromQuery{ID: "q", Query: "up"}, PromQuery{ID: "q", Query: "up", Range: "1h", Step: "1m"}
+	for name, c := range map[string]struct {
+		q      PromQuery
+		widget Widget
+	}{
+		"a timeseries on an instant query": {instant, WidgetTimeSeries},
+		"a table on a range query":         {ranged, WidgetTable},
+		"a value on a range query":         {ranged, WidgetValue},
+	} {
+		if _, err := e.drawQuery(anna(), "prod", Extra{ID: "x", Version: "1.0.0"}, c.q, Drawn{ID: "v", Widget: c.widget}); !errors.Is(err, ErrNoSuchView) {
+			t.Errorf("%s: %v, want ErrNoSuchView", name, err)
+		}
+	}
+	if len(prom.sent)+len(rec.got) != 0 {
+		t.Errorf("sent %q, recorded %+v", prom.sent, rec.got)
+	}
 }
 
 func TestAValueAndATableAreDrawnFromAnInstantQuery(t *testing.T) {
@@ -283,7 +324,7 @@ func TestAViewDrawsAtMostMaxSeries(t *testing.T) {
 }
 
 func TestAScalarAnswerIsOneSeries(t *testing.T) {
-	series, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"scalar","result":[1000,"3"]}}`))
+	series, _, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"scalar","result":[1000,"3"]}}`))
 	if err != nil || len(series) != 1 || series[0].Points[0].V != 3 {
 		t.Errorf("scalar: %+v %v", series, err)
 	}
@@ -390,7 +431,7 @@ func TestEveryPointIsPlacedInsideItsView(t *testing.T) {
 }
 
 func TestInfiniteValuesAreLeftOutOfAnAnswer(t *testing.T) {
-	series, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"vector","result":[` +
+	series, _, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"vector","result":[` +
 		`{"metric":{"a":"1"},"value":[1,"+Inf"]},{"metric":{"a":"2"},"value":[1,"-1.7e308"]},` +
 		`{"metric":{"a":"3"},"value":[2,"1.7e308"]},{"metric":{"a":"4"},"value":[3,"NaN"]}]}}`))
 	if err != nil {

@@ -63,10 +63,13 @@ label's value (`job="apiserver"`) differs from one Prometheus to the next.
      query counts the metric by that label, `count by (job) (<metric>)`.
      Correct the query, then go back to 3. Where the person gave the value,
      tell them what it is here.
+   - `warnings` and no `total`: Prometheus answered in part and found nothing
+     there, which is not "no series". Tell the person what it warned of.
    - every series with `samples` 0: it answers no number (a division by
      zero, a quantile of nothing), and a view draws nothing of it.
    - any other `state`: it was not answered, which is not "no series"; `reason`
      says why (a PromQL error, no Prometheus found).
+   - a failure saying 429: 30 queries were run in a minute. Wait a minute.
 
    A query that still answers no series after that is reported to the person
    **before** you propose: name it, say what it answered, and propose only if
