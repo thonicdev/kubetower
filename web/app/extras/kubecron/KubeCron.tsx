@@ -6,7 +6,7 @@ import { DataGrid, ListView, Pill, focusRing, formatClock, useDeclarePageFacts, 
 import { backHere, boardQuery, type BoardAnswer, type Board, type CronJob, type Outcome } from './data';
 import { duration, moment, relative, VERDICT } from './format';
 import { STATE_FILTERS, type StateFilter } from './calendar';
-import { CollectorHelp, CollectorSentence } from './InstallCollector';
+import { CollectorNotice } from './InstallCollector';
 import { PageHeatmap, type Filters } from './PageHeatmap';
 
 /**
@@ -67,7 +67,7 @@ export function KubeCron(): ReactNode {
         </button>
       </header>
 
-      {board === undefined ? null : <Summary board={board} />}
+      {board === undefined ? null : <Summary cluster={cluster} board={board} />}
       {board?.complete === false && board.note !== undefined ? <Incomplete note={board.note} /> : null}
 
       <PageHeatmap cluster={cluster} filters={filters} onChange={onChange} />
@@ -75,8 +75,6 @@ export function KubeCron(): ReactNode {
       <ListView query={list} what="the CronJobs">
         {(items) => <CronJobs rows={narrowed(items, filters)} cluster={cluster} />}
       </ListView>
-
-      {board === undefined ? null : <CollectorHelp cluster={cluster} state={board.collector} />}
     </div>
   );
 }
@@ -100,8 +98,9 @@ function summaryHint(board: Board): string | undefined {
 }
 
 /** The counts, read against how much was examined, and where the answer came
- *  from. A collector that could not be read is said here, in its own words. */
-function Summary({ board }: { board: Board }): ReactNode {
+ *  from. A collector that is not read is said here, with the way to its
+ *  settings. */
+function Summary({ cluster, board }: { cluster: string; board: Board }): ReactNode {
   const c = board.counts;
   const tiles: { label: string; count: number; tone: string }[] = [
     { label: 'missed', count: c.missed, tone: c.missed > 0 ? 'text-bad' : 'text-muted' },
@@ -121,10 +120,10 @@ function Summary({ board }: { board: Board }): ReactNode {
           </li>
         ))}
       </ul>
-      {board.collector.state === 'ok' || board.collector.state === 'absent' ? null : (
-        <p data-collector={board.collector.state} className="mt-2 text-xs text-muted">
-          <CollectorSentence state={board.collector} after="The verdicts below do not depend on it." />
-        </p>
+      {board.collector.state === 'ok' ? null : (
+        <div className="mt-2">
+          <CollectorNotice cluster={cluster} state={board.collector} />
+        </div>
       )}
       {board.retained.ok ? null : <p className="mt-1 text-xs text-warn">{board.retained.detail}</p>}
     </section>

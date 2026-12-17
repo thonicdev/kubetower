@@ -7,7 +7,7 @@ import { kubecron, PAGE_PATH } from './index';
 import { CELL } from './Heatmap';
 import { yearWindow } from './PageHeatmap';
 import { backHere, backOf } from './data';
-import { CollectorChecks, installCommand, sentence, settingsHref } from './InstallCollector';
+import { CollectorChecks, sentence } from './InstallCollector';
 
 // The stubbed `fetch` goes with the test that stubbed it. The extra's own
 // setup file did this for every test before the extras came into the core;
@@ -31,6 +31,16 @@ function onScreen(element: Element | null | undefined): string {
  */
 
 type Replies = Record<string, { status?: number; body: unknown; contentType?: string }>;
+
+/** The button to KubeCron's window in Settings, on the cluster of these tests. */
+const SETTINGS = '/settings/extra?cluster=docker-desktop&extra=kubecron';
+const settingsButton = () => screen.queryByRole('link', { name: 'Settings › Extra › KubeCron' });
+/** The one line the missing collector is said in. */
+const collectorLine = async () => await waitFor(() => {
+  const line = document.querySelector('[data-collector-line]');
+  expect(line).not.toBeNull();
+  return line as Element;
+});
 
 function stub(replies: Replies): ReturnType<typeof vi.fn> {
   const fetch = vi.fn((input: RequestInfo | URL) => {
@@ -118,7 +128,7 @@ describe('KubeCron', () => {
     expect(screen.queryByText('On time')).toBeNull();
   });
 
-  it('with no collector, keeps the verdicts and says what to install, with the command for this cluster', async () => {
+  it('with no collector, keeps the verdicts, and says so in two words with the way to its settings', async () => {
     stub({
       [BOARD]: {
         body: board({
@@ -129,26 +139,26 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeTruthy();
+    const line = await collectorLine();
+    expect(onScreen(line)).toBe('No collector');
+    expect(line.getAttribute('title')).toBe('No KubeCron collector runs in this cluster.');
     expect(screen.getByText('On time')).toBeTruthy();
-    const command = document.querySelector('[data-collector="absent"] pre')?.textContent ?? '';
-    expect(command).toBe(installCommand('docker-desktop'));
-    expect(command).toContain('--set mode=server');
-    expect(command).toContain('--set clusterID=docker-desktop');
-    // Nothing to configure for the chart's names: no
-    // variable to set and no restart, and where to set another.
-    const configure = document.querySelector('[data-install-step="configure"]')?.textContent ?? '';
-    expect(configure).toContain('Nothing to configure');
-    expect(configure).toContain('kubecron-api');
-    expect(configure).not.toContain('KT_KUBECRON_COLLECTOR=');
-    expect(document.querySelector('[data-collector="absent"]')?.textContent).not.toMatch(/and restart/i);
-    expect(
-      document.querySelector('[data-install-step="configure"] [data-collector-settings]')?.getAttribute('href'),
-    ).toBe(settingsHref('docker-desktop'));
-    expect(screen.getByRole('link', { name: 'KubeCron project' }).getAttribute('href')).toBe(
-      'https://github.com/schmitech-fr/kubecron',
-    );
-    expect(screen.getByText(/^No KubeCron collector runs in this cluster\. The verdicts/)).toBeTruthy();
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
+    expect(document.querySelectorAll('[data-collector]')).toHaveLength(1);
+    expect(document.querySelector('pre, img, figure')).toBeNull();
+  });
+
+  it("with no collector, a CronJob's page keeps its verdict and says the same", async () => {
+    stub({
+      '/x/docker-desktop/kubecron/cronjobs/kc-test/always-fails': {
+        body: { cronJob: cronJob(), collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster.' } },
+      },
+    });
+    mount(`${PAGE_PATH}/kc-test/always-fails`);
+    expect(onScreen(await collectorLine())).toBe('No collector');
+    expect(screen.getByText('On time')).toBeTruthy();
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
+    expect(document.querySelector('pre, img, figure')).toBeNull();
   });
 
   it("opens a paragraph with the route's lower-case sentence, capitalized and terminated", () => {
@@ -156,39 +166,18 @@ describe('KubeCron', () => {
     expect(sentence('no collector here.')).toBe('No collector here.');
   });
 
-  it('says a collector that cannot be read in a short label, its words on hover, and does not offer to install one', async () => {
-    stub({
-      [BOARD]: {
-        body: board({
-          collector: { state: 'unusable', detail: 'its token could not be read from Secret kubecron/kubecron-api' },
-          history: { ok: false },
-        }),
-      },
-    });
-    mount(PAGE_PATH);
-    const line = await screen.findByText('Collector: not read');
-    expect(line.getAttribute('title')).toContain('could not be read: its token could not be read');
-    expect(screen.queryByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeNull();
-  });
-
-  it('draws each step of a collector that cannot be read, and where to set it, with no restart', async () => {
+  it('says what stopped a collector that cannot be read, in one line, with the way to its settings', async () => {
+    const secret = 'the token\'s Secret kubecron/kubecron-api: access refused (403): the console\'s credentials may not get secrets/kubecron-api in namespace "kubecron"';
     stub({
       [BOARD]: {
         body: board({
           collector: {
             state: 'unusable',
-            detail:
-              'the token\'s Secret kubecron/kubecron-api: access refused (403): the console\'s credentials may not get secrets/kubecron-api in namespace "kubecron"',
+            detail: secret,
             via: 'label',
             checks: [
-              { step: 'collector', state: 'ok', detail: 'the collector\'s Service kubecron/kubecron, the one labeled kubecron.io/collector=true', value: 'kubecron/kubecron', source: 'default' },
-              {
-                step: 'secret',
-                state: 'denied',
-                detail: 'the token\'s Secret kubecron/kubecron-api: access refused (403): the console\'s credentials may not get secrets/kubecron-api in namespace "kubecron"',
-                value: 'kubecron/kubecron-api',
-                source: 'default',
-              },
+              { step: 'collector', state: 'ok', detail: 'the collector\'s Service kubecron/kubecron', value: 'kubecron/kubecron', source: 'default' },
+              { step: 'secret', state: 'denied', detail: secret, value: 'kubecron/kubecron-api', source: 'default' },
             ],
           },
           history: { ok: false },
@@ -196,30 +185,42 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    const line = await screen.findByText('Collector: not read');
-    expect(line.getAttribute('title')).toMatch(/^The KubeCron collector could not be read: the token's Secret/);
-    expect(onScreen(document.body)).not.toMatch(/could not be read/);
-    const help = document.querySelector('[data-collector-help="unusable"]');
-    expect(help?.querySelector('[data-check="collector"]')?.getAttribute('data-check-state')).toBe('ok');
-    expect(help?.querySelector('[data-check="secret"]')?.getAttribute('data-check-state')).toBe('denied');
-    // A short value on the row; the route's sentence in its tooltip, and read
-    // out to a screen reader, never drawn.
-    const secret = help?.querySelector('[data-check="secret"]');
-    expect(secret?.querySelector('[data-check-value]')?.textContent).toBe('kubecron/kubecron-api · refused');
-    expect(secret?.getAttribute('title')).toMatch(/^The token's Secret .* may not get secrets\/kubecron-api in namespace "kubecron"\.$/);
-    expect(secret?.querySelector('.sr-only')?.textContent).toContain('may not get secrets/kubecron-api');
-    expect(help?.querySelector('[data-check="collector"] [data-check-value]')?.textContent).toBe('kubecron/kubecron');
-    expect(help?.querySelector('[data-check="secret"] [data-check-source]')?.textContent).toBe('(default)');
-    expect(help?.querySelector('[data-collector-settings]')?.getAttribute('href')).toBe(settingsHref('docker-desktop'));
-    // Only the link on screen; where it is set, and what wins over it, in its tooltip.
-    const where = help?.querySelector('[data-collector-where]');
-    expect(onScreen(where)).toBe('Settings › Extra › KubeCron');
-    expect(where?.getAttribute('title')).toContain('with no restart');
-    expect(where?.getAttribute('title')).toContain('KT_KUBECRON_TOKEN_SECRET');
-    expect(where?.getAttribute('title')).not.toMatch(/and restart/i);
+    const line = await collectorLine();
+    // What was looked for and the outcome; the route's sentence in the tooltip,
+    // and read out to a screen reader.
+    expect(onScreen(line)).toBe('Collector: not read · Token Secret kubecron/kubecron-api · refused');
+    expect(line.getAttribute('title')).toBe(sentence(secret));
+    expect(line.querySelector('.sr-only')?.textContent).toContain('may not get secrets/kubecron-api');
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
+    // The steps are Settings' to draw.
+    expect(document.querySelector('[data-collector-checks], pre')).toBeNull();
   });
 
-  it('draws a read-only refusal with its own mark, the cluster in its tooltip, and no Settings help', async () => {
+  it("says the route's own words where the step that stopped it names nothing", async () => {
+    const detail = 'a port-forward to the collector at kubecron/kubecron could not be opened: connection refused';
+    stub({
+      [BOARD]: {
+        body: board({
+          collector: {
+            state: 'unusable',
+            detail,
+            checks: [
+              { step: 'collector', state: 'ok', value: 'kubecron/kubecron' },
+              { step: 'reach', state: 'failed', detail },
+            ],
+          },
+          history: { ok: false },
+        }),
+      },
+    });
+    mount(PAGE_PATH);
+    const line = await collectorLine();
+    expect(onScreen(line)).toBe(`Collector: not read · ${detail}`);
+    // Said once, to the eye and to a screen reader.
+    expect(line.querySelector('.sr-only')).toBeNull();
+  });
+
+  it('says a read-only cluster as such, with no way to settings that cannot change it', async () => {
     const reach = 'the cluster is marked read-only, so no port-forward to the collector at kubecron/kubecron:8080 is opened';
     stub({
       [BOARD]: {
@@ -240,19 +241,12 @@ describe('KubeCron', () => {
     });
     mount(PAGE_PATH);
     // One short line; the route's sentence is on hover, not on the page.
-    const line = await screen.findByText('Collector: read-only cluster');
-    expect(line.getAttribute('title')).toContain(`could not be read: ${reach}`);
-    expect(onScreen(document.body)).not.toMatch(/The KubeCron collector could not be read/);
-    const help = document.querySelector('[data-collector-help="unusable"]');
-    const check = help?.querySelector('[data-check="reach"]');
-    expect(check?.getAttribute('data-check-state')).toBe('read_only');
-    expect(check?.querySelector('[data-check-mark]')?.getAttribute('title')).toBe('Read-only cluster: docker-desktop');
-    expect(check?.querySelector('[data-check-value]')?.textContent).toBe('read-only cluster');
-    expect(check?.getAttribute('title')).toBe(`${reach.charAt(0).toUpperCase()}${reach.slice(1)}.`);
-    expect(help?.querySelector('[data-check="secret"] [data-check-value]')?.textContent).toBe('not needed');
-    expect(help?.querySelector('[data-collector-settings]')).toBeNull();
-    expect(help?.textContent).not.toContain('KT_KUBECRON_COLLECTOR');
-    expect(document.querySelector('[data-collector-settings]')).toBeNull();
+    const line = await collectorLine();
+    expect(onScreen(line)).toBe('Collector: read-only cluster');
+    expect(line.getAttribute('title')).toBe(sentence(reach));
+    expect(onScreen(document.body)).not.toContain('port-forward');
+    // Nothing in Settings lifts it.
+    expect(settingsButton()).toBeNull();
   });
 
   it('marks a read-only refusal apart from a failure', () => {
@@ -291,10 +285,10 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    const line = await screen.findByText('Collector: several · a/kubecron, b/kubecron');
+    const line = await collectorLine();
+    expect(onScreen(line)).toBe('Collector: several · a/kubecron, b/kubecron');
     expect(line.getAttribute('title')).toContain('and none is chosen: name the collector');
-    expect(document.querySelector('[data-check="collector"]')?.getAttribute('data-check-state')).toBe('several');
-    expect(screen.queryByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeNull();
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
   });
 
   it('says a configuration that cannot be used as such, never as a collector that is here', async () => {
@@ -311,13 +305,13 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    const line = await screen.findByText('Collector: invalid settings');
-    expect(line.getAttribute('title')).toContain('KubeCron configuration is invalid: KT_KUBECRON_COLLECTOR="kubecron" is not');
-    expect(line.getAttribute('title')).not.toContain('could not be read');
-    expect(document.querySelector('[data-collector-help="misconfigured"] [data-collector-settings]')).toBeTruthy();
+    expect(onScreen(await collectorLine())).toBe(
+      'Collector: invalid settings · KT_KUBECRON_COLLECTOR="kubecron" is not <namespace>/<service>, so no collector is read',
+    );
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
   });
 
-  it('does not ask for a variable already set when the Service it names is not in this cluster', async () => {
+  it('names the Service the settings ask for when this cluster does not have it', async () => {
     stub({
       [BOARD]: {
         body: board({
@@ -335,12 +329,10 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText(/^KT_KUBECRON_COLLECTOR names kubecron\/kubecron, which does not exist in this cluster/)).toBeTruthy();
-    expect(document.querySelector('[data-install-step="configure"]')).toBeNull();
-    expect(document.querySelector('[data-install-step="configured"]')?.textContent).toContain('kubecron/kubecron');
-    // The variable decides it, and the Settings page would refuse the write.
-    expect(document.querySelector('[data-install-step="configured"]')?.textContent).toContain('change KT_KUBECRON_COLLECTOR');
-    expect(document.querySelector('[data-install-step="configured"] [data-collector-settings]')).toBeNull();
+    const line = await collectorLine();
+    expect(onScreen(line)).toBe('Collector: not found · kubecron/kubecron');
+    expect(line.getAttribute('title')).toContain('KT_KUBECRON_COLLECTOR names kubecron/kubecron, which does not exist in this cluster');
+    expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
   });
 
   it('says which way a collector was reached when the label found it', async () => {
@@ -1084,13 +1076,13 @@ describe("the page's heatmap", () => {
     expect(asked).toEqual([`/x/docker-desktop/kubecron/days/${today}`]);
   });
 
-  it('draws no heatmap without a collector: the install block says why', async () => {
+  it('draws no heatmap without a collector: the summary says why', async () => {
     stub({
       [BOARD]: { body: board({ collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster.' }, history: { ok: false } }) },
       [HEAT]: { body: heat({ collector: { state: 'absent' }, cronJobs: [] }) },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeTruthy();
+    expect(onScreen(await collectorLine())).toBe('No collector');
     expect(screen.queryByRole('region', { name: 'Heatmap' })).toBeNull();
   });
 });

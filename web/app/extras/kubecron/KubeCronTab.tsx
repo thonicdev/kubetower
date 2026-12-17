@@ -3,11 +3,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { LogsButton, focusRing, focusRingTight, type ExtensionTabProps, btnToggle } from '@kubetower/ui';
 
-import { backHere, cronJobPagePath, detailQuery, ownerQuery, runQuery, type CollectorState, type Detail, type RunRecord } from './data';
+import { backHere, cronJobPagePath, detailQuery, ownerQuery, runQuery, type Detail, type RunRecord } from './data';
 import { Heatmap } from './Heatmap';
 import { dayOfInstant, grid, knownFrom, sumDays, todayUTC } from './calendar';
 import { momentOn } from './format';
-import { CollectorStanding, sentence } from './InstallCollector';
+import { CollectorNotice, sentence } from './InstallCollector';
 import { VerdictPill } from './KubeCron';
 import { InlineLog } from './LogPage';
 import { RunBody } from './RunView';
@@ -23,7 +23,8 @@ import { View } from './View';
  *   full-page.
  * - **A CronJob** is navigated: pick a day, pick one of its runs.
  *
- * With no collector, the tab says what to install, as the page does. An object
+ * With no collector, the tab says so in two words with the way to its settings,
+ * as the page does. An object
  * no CronJob started says so in a sentence, never as an empty history.
  */
 export default function KubeCronTab({ cluster, kind, namespace, name }: ExtensionTabProps): ReactNode {
@@ -74,7 +75,7 @@ function OnOwned({
                   <LogsButton cluster={cluster} kind="pods" namespace={namespace} name={name} />
                 </span>
               ) : null}
-              <Collector cluster={cluster} state={o.collector} />
+              <CollectorNotice cluster={cluster} state={o.collector} />
             </div>
           );
         }
@@ -154,7 +155,7 @@ export function CronJobTile({
             <CronJobLink cluster={cluster} namespace={namespace} name={name} />
             <VerdictPill cronJob={d.cronJob} />
           </div>
-          <Collector cluster={cluster} state={d.collector} />
+          <CollectorNotice cluster={cluster} state={d.collector} />
           {d.collector.state === 'ok' ? (
             <>
               <TileHeatmap
@@ -344,8 +345,4 @@ function PickedRun({
       {logOpen ? <InlineLog cluster={cluster} id={id} onClose={onLog} onFullPage={onFullPage} /> : null}
     </>
   );
-}
-
-function Collector({ cluster, state }: { cluster: string; state: CollectorState }): ReactNode {
-  return <CollectorStanding cluster={cluster} state={state} />;
 }

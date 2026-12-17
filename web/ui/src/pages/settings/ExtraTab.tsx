@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 
 import {
   listExtensionSuggestions,
@@ -16,6 +17,7 @@ import { focusRingTight } from '../../focus';
 import { extraFavourite } from '../../shell/favouriteExtras';
 import { useKindsChoice } from '../../shell/kindsMemory';
 import { useShellIfPresent } from '../../shell/ShellContext';
+import { CLUSTER_PARAM, EXTRA_PARAM } from './data';
 import { ExtraPreview } from './ExtraPreview';
 import { ExtraSettingsModal } from './ExtraSettingsModal';
 import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBadge, useExtraReread, WriteFailure } from './extraParts';
@@ -67,7 +69,26 @@ export function ExtraTab({
   const own = (key: string): Extension | undefined => shipped?.find((extension) => extension.key === key);
   // Which window is open, and on which cluster: one opened on another cluster
   // is not reopened by coming back to it.
-  const [open, setOpen] = useState<{ cluster: string; key: string; what: 'about' | 'edit' } | null>(null);
+  const [pressed, setPressed] = useState<{ cluster: string; key: string; what: 'about' | 'edit' } | null>(null);
+  // The address can open a window too: `?extra=` is an extra's Edit, on the
+  // cluster it names and no other. Closing it takes it out of the address.
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const asked = params.get(EXTRA_PARAM);
+  const linked = asked !== null && (params.get(CLUSTER_PARAM) ?? cluster) === cluster;
+  const open = pressed ?? (linked ? { cluster, key: asked, what: 'edit' as const } : null);
+  const setOpen = (next: typeof pressed): void => {
+    setPressed(next);
+    if (next !== null || asked === null) return;
+    setParams(
+      (was) => {
+        const left = new URLSearchParams(was);
+        left.delete(EXTRA_PARAM);
+        return left;
+      },
+      { replace: true, state },
+    );
+  };
   const opened = open?.cluster === cluster ? items.find((item) => item.key === open.key) : undefined;
   const absent = useAbsent(cluster, items);
   const { suggested, settled } = useSuggested(cluster, items);

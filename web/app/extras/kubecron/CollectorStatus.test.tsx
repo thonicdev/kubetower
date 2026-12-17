@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CollectorStatus from './CollectorStatus';
 import type { CollectorState } from './data';
-import { CollectorSentence, sourceTokens } from './InstallCollector';
+import { CollectorNotice, checkCommand, installCommand, shellWord, sourceTokens } from './InstallCollector';
 import { kubecron } from './index';
 
 afterEach(() => {
@@ -125,10 +126,45 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
       expect(document.querySelector('[data-collector-headline]')).not.toBeNull();
     });
     const tile = document.querySelector('[data-collector-headline]')?.firstChild?.textContent;
-    render(<CollectorSentence state={several} />);
+    render(
+      <MemoryRouter>
+        <CollectorNotice cluster="prod" state={several} />
+      </MemoryRouter>,
+    );
     const page = document.querySelector('[data-collector-line]')?.firstChild?.textContent;
     expect(tile).toBe('Collector: several · a/kubecron, b/kubecron');
     expect(page).toBe(tile);
+  });
+
+  it('holds the install and check commands for the cluster, each to copy, and the project', async () => {
+    stub([{ collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster' } }]);
+    mount();
+    expect(await screen.findByText('No collector')).toBeTruthy();
+    const command = (name: string) => document.querySelector(`[data-command="${name}"] pre`)?.textContent ?? '';
+    expect(command('install')).toBe(installCommand('prod'));
+    expect(command('install')).toContain('--set mode=server');
+    expect(command('install')).toContain('--kube-context prod');
+    expect(command('install')).toContain('--set clusterID=prod');
+    expect(command('check')).toBe('kubectl --context prod get svc -A -l kubecron.io/collector=true');
+    expect(screen.getByRole('button', { name: 'Copy the install command' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy the check command' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'github.com/schmitech-fr/kubecron' }).getAttribute('href')).toBe('https://github.com/schmitech-fr/kubecron');
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('offers no install where a collector is read', async () => {
+    stub([{ collector: { state: 'ok', where: 'kubecron/kubecron', checks: [] } }]);
+    mount();
+    expect(await screen.findByText('Collector: kubecron/kubecron')).toBeTruthy();
+    expect(document.querySelector('pre')).toBeNull();
+  });
+
+  it('names the context as one shell word, and none from inside the cluster', () => {
+    expect(shellWord('arn:aws:eks:eu-west-3:1234:cluster/shop')).toBe('arn:aws:eks:eu-west-3:1234:cluster/shop');
+    expect(checkCommand('my cluster; id')).toContain("--context 'my cluster; id' get svc");
+    expect(shellWord("it's")).toBe("'it'\\''s'");
+    expect(checkCommand('in-cluster')).toBe('kubectl get svc -A -l kubecron.io/collector=true');
+    expect(installCommand('in-cluster')).not.toContain('--kube-context');
   });
 
   it('rechecks on request', async () => {

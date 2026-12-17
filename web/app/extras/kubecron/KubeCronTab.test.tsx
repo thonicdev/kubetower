@@ -328,30 +328,36 @@ describe('the KubeCron tab', () => {
     });
     withProviders(<KubeCronTab cluster="docker-desktop" kind="jobs" namespace="ops" name="nightly-29190" />);
     const line = await screen.findByText('Collector: read-only cluster');
-    expect(line.getAttribute('title')).toContain(reach);
-    const from = document.querySelector('[data-collector-source]');
-    expect(from?.firstChild?.textContent).toBe('by label · kubecron/kubecron · no token');
-    expect(from?.getAttribute('title')).toBe('Found by its label in namespace kubecron (Service kubecron), read without a token.');
-    expect(from?.querySelector('.sr-only')?.textContent).toContain('read without a token');
+    expect(line.getAttribute('title')).toBe(`T${reach.slice(1)}.`);
+    expect(document.querySelector('[data-collector-source]')).toBeNull();
     // No sentence of the route's is drawn: each is in a tooltip, or read out only.
     const drawn = document.body.cloneNode(true) as HTMLElement;
     drawn.querySelectorAll('.sr-only').forEach((hidden) => hidden.remove());
     expect(drawn.textContent).not.toMatch(/is marked read-only|read without a token|so the collector/);
   });
 
-  it('offers the install when the cluster has no collector', async () => {
+  it.each([
+    ['jobs', 'jobs/ops/nightly-29190', { job: 'nightly-29190', runs: [] }],
+    ['pods', 'pods/ops/nightly-29190', { job: 'nightly-29190', runs: [] }],
+    ['cronjobs', 'cronjobs/ops/nightly-29190', { complete: true }],
+  ])('on %s, says no collector and opens its settings, with no command and no image', async (kind, path, body) => {
     stub({
-      '/x/docker-desktop/kubecron/jobs/ops/nightly-29190': {
+      [`/x/docker-desktop/kubecron/${path}`]: {
         body: {
-          cronJob: { namespace: 'ops', name: 'nightly' },
-          job: 'nightly-29190',
+          cronJob: kind === 'cronjobs' ? detail([]).body.cronJob : { namespace: 'ops', name: 'nightly' },
           collector: { state: 'absent', detail: 'no KubeCron collector runs in this cluster.' },
-          runs: [],
+          ...body,
         },
       },
     });
-    withProviders(<KubeCronTab cluster="docker-desktop" kind="jobs" namespace="ops" name="nightly-29190" />);
-    expect(await screen.findByRole('heading', { name: 'Run history needs the KubeCron collector' })).toBeTruthy();
+    withProviders(<KubeCronTab cluster="docker-desktop" kind={kind} namespace="ops" name="nightly-29190" />);
+    expect(await screen.findByText('No collector')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Settings › Extra › KubeCron' }).getAttribute('href')).toBe(
+      '/settings/extra?cluster=docker-desktop&extra=kubecron',
+    );
+    // What is known without one stays.
+    expect(screen.getByRole('link', { name: /^ops\/nightly/ })).toBeTruthy();
+    expect(document.querySelector('pre, code, img, figure')).toBeNull();
   });
 
   it("titles an object Kubernetes already deleted Not found, never Not installed", async () => {

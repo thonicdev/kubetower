@@ -1374,6 +1374,32 @@ describe('on the desktop, Extra has a tile per extension with a switch and its s
     expect(page().querySelector('[data-extras-cluster]')?.textContent).toContain('prod');
   });
 
+  it("opens one extra's window when the address names it, and closing takes it out of the address", async () => {
+    console();
+    const { router } = mountApp('/settings/extra?cluster=staging&extra=bravo');
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"] [data-extra-modal="bravo"]')).not.toBeNull();
+    });
+    expect(page().querySelector('[data-extras-cluster]')?.textContent).toContain('staging');
+    fireEvent.click([...document.querySelectorAll('[data-extra-modal] button')].find((each) => each.textContent === 'Cancel') as Element);
+    await waitFor(() => {
+      expect(document.querySelector('[data-extra-modal]')).toBeNull();
+    });
+    expect(router.state.location.search).toBe('?cluster=staging');
+  });
+
+  it('opens no window for an extra this build does not carry, nor on another cluster than the one named', async () => {
+    console();
+    for (const query of ['cluster=staging&extra=nobody', 'cluster=gone&extra=bravo']) {
+      const { view } = mountApp(`/settings/extra?${query}`);
+      await waitFor(() => {
+        expect(tile('bravo')).not.toBeNull();
+      });
+      expect(document.querySelector('[data-extra-modal]')).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('opens on the cluster the Settings link was pressed on', async () => {
     console();
     const { router } = mountApp('/c/staging');
