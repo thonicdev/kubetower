@@ -26,6 +26,8 @@
     "**/test/**",
     "**/tests/**",
     "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**",
     "extras/runtimeinspect/testdata/gobuild/sample/**"
   ],
   "osvVulnerabilityAlerts": true,
