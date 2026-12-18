@@ -767,7 +767,8 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
             </span>
           </span>
           <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
-            <span className={`whitespace-pre ${since === undefined ? 'min-w-0 truncate' : 'shrink-0'}`}>{`${objectsWord(cause)} · `}</span>
+            <span className={since === undefined ? 'min-w-0 truncate' : 'shrink-0 whitespace-pre'}>{objectsWord(cause)}</span>
+            <span className="shrink-0 whitespace-pre">{' · '}</span>
             {since === undefined ? (
               <span className="shrink-0">last {age}</span>
             ) : (
