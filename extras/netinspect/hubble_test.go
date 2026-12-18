@@ -1068,3 +1068,67 @@ func TestAFailureAsTheDeadlinePassesIsNotACut(t *testing.T) {
 		}
 	}
 }
+
+// Past whitelistCap Relay is asked for every namespace: the newest limit are
+// taken over the flows the person may see, so hidden traffic newer than
+// theirs and over the cap neither cuts theirs short nor says the read
+// truncated (#590). A visible flow left out by a newer visible one still does.
+func TestHiddenTrafficOverTheCapLeavesTheVisibleFlowsWhole(t *testing.T) {
+	const limit = 10
+	seesShop := func(f *flow) bool { return f.srcNS == "shop" && f.dstNS == "shop" }
+	// Node web: eight flows the person may see, a minute old. Node vault:
+	// nine hidden flows, newer. Seventeen in all, over the cap of ten; each
+	// node under it.
+	visible := periodNode("web", 8, time.Second)
+	for i := range visible {
+		visible[i].at = visible[i].at.Add(-time.Minute)
+	}
+	hidden := periodNode("vault", 9, time.Second)
+	for i := range hidden {
+		hidden[i].srcNS, hidden[i].dstNS = "secret", "secret"
+	}
+	for _, since := range []time.Time{{}, time.Now().Add(-5 * time.Minute)} {
+		fr := startRelay(t)
+		fr.nodes = [][]testFlow{visible, hidden}
+		got, rd, err := getFlows(context.Background(), fr.addr(), limit, since, nil, seesShop)
+		if err != nil || rd.truncated || !rd.narrowed || len(got) != len(visible) {
+			t.Errorf("since %v: %d flows, truncated %v, narrowed %v, err %v; want the %d visible, not truncated, narrowed",
+				since, len(got), rd.truncated, rd.narrowed, err, len(visible))
+		}
+		for _, f := range got {
+			if !seesShop(&f) {
+				t.Errorf("since %v: a hidden flow was answered: %+v", since, f)
+			}
+		}
+	}
+	// Twelve visible flows over the cap of ten, six on each of two nodes: the
+	// oldest two are left out, and the read says so.
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{periodNode("web", 6, time.Second), periodNode("shop", 6, time.Second), hidden}
+	if got, rd, err := getFlows(context.Background(), fr.addr(), limit, time.Time{}, nil, seesShop); err != nil || !rd.truncated || len(got) != limit {
+		t.Errorf("visible over the cap: %d flows, truncated %v, err %v; want %d, truncated", len(got), rd.truncated, err, limit)
+	}
+}
+
+// Asked for every namespace, a node Relay cannot read is named only when the
+// person sees a flow of it: one that carries only namespaces they may not
+// read, or answered nothing, is not theirs to know of (#590). Asked for their
+// namespaces only, every node Relay names may hold theirs, and is named.
+func TestAnUnavailableNodeIsNamedOnlyWhenThePersonSeesItsFlows(t *testing.T) {
+	seesShop := func(f *flow) bool { return f.srcNS == "shop" && f.dstNS == "shop" }
+	hidden := periodNode("vault", 3, time.Second)
+	for i := range hidden {
+		hidden[i].srcNS, hidden[i].dstNS = "secret", "secret"
+	}
+	fr := startRelay(t)
+	fr.nodes = [][]testFlow{periodNode("web", 3, time.Second), hidden}
+	fr.statuses = []testStatus{{state: 2, nodes: []string{"node-web", "node-vault", "node-silent"}}}
+	_, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, nil, seesShop)
+	if err != nil || strings.Join(rd.unavailable, ",") != "node-web" {
+		t.Errorf("every namespace asked: unavailable %v, err %v; want node-web only", rd.unavailable, err)
+	}
+	_, rd, err = getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, []string{"shop"}, seesShop)
+	if err != nil || strings.Join(rd.unavailable, ",") != "node-silent,node-vault,node-web" {
+		t.Errorf("shop asked: unavailable %v, err %v; want all three", rd.unavailable, err)
+	}
+}

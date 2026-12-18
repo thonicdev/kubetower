@@ -291,6 +291,9 @@ type flowRead struct {
 	// short holds the nodes of a period read whose answer stopped well inside
 	// the period: their buffer did not reach back to its start.
 	short map[string]bool
+	// narrowed says flows with an end the person may not see were read and
+	// left out before the cap.
+	narrowed bool
 }
 
 // feed is one source of observed traffic, found and ready to be dug to: the
@@ -430,7 +433,7 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 		}
 		return out
 	}
-	out.Truncated = fr.truncated
+	out.Truncated, out.Narrowed = fr.truncated, fr.narrowed
 	if len(fr.unavailable) > 0 {
 		out.Partial, out.Unavailable = true, fr.unavailable
 	}
@@ -651,8 +654,13 @@ func seesEveryEnd(f *flow, allowed map[string]bool) bool {
 // answer stopped well inside the period. When the deadline cuts the read,
 // what was read is answered with errPartialRead.
 //
-// sees says the person may see both ends of a flow. Whether a node is short
-// is decided over those flows only: past whitelistCap Relay is asked for
+// sees says the person may see both ends of a flow. The newest limit are
+// taken over those flows only, and truncated says one of them was left out:
+// past whitelistCap Relay is asked for every namespace, and flows of
+// namespaces the person may not read would otherwise fill the cap and cut
+// theirs short. Asked for every namespace (no namespaces), a node Relay said
+// it could not read is named only when the person sees a flow of it. Whether
+// a node is short is decided over those flows only too: past whitelistCap Relay is asked for
 // every namespace, and a node's oldest flow, or its one older than since,
 // taken over all of them would say whether its buffer starts late from flows
 // of namespaces the person may not read. A node they see no flow of is never
@@ -679,6 +687,8 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	}
 	type node struct {
 		read int
+		// seen says the node answered a flow the person may see.
+		seen bool
 		// reached says the node answered a flow older than since that the
 		// person may see: its answer covers the period from its start.
 		reached bool
@@ -688,7 +698,7 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	nodes := map[string]*node{}
 	down := map[string]bool{}
 	newest := &flowHeap{}
-	left := false
+	left, narrowed := false, false
 	_, err := grpcStream(ctx, transport, "http://"+addr+"/observer.Observer/GetFlows",
 		flowsRequest(uint64(limit), namespaces), maxMessage, func(msg []byte) bool {
 			f, isFlow, unavailable := decodeResponse(msg)
@@ -707,11 +717,18 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 			}
 			n.read++
 			seen := sees(&f)
+			n.seen = n.seen || seen
 			if seen && (n.oldest.IsZero() || f.time.Before(n.oldest)) {
 				n.oldest = f.time
 			}
 			if !since.IsZero() && f.time.Before(since) {
 				n.reached = n.reached || seen
+				return true
+			}
+			if !seen {
+				// The cap is taken over the flows the person may see: a
+				// flow they may not see never takes a visible one's place.
+				narrowed = true
 				return true
 			}
 			switch {
@@ -735,9 +752,15 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	end := time.Now()
 	out := append([]flow(nil), *newest...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
-	read := flowRead{truncated: left}
+	read := flowRead{truncated: left, narrowed: narrowed}
 	for name := range down {
-		read.unavailable = append(read.unavailable, name)
+		// Asked for every namespace, Relay's unavailable nodes are named
+		// only when the person sees a flow of theirs: one that carries only
+		// namespaces they may not read is not theirs to know of. Asked for
+		// theirs only, every node named may hold some.
+		if len(namespaces) > 0 || nodes[name] != nil && nodes[name].seen {
+			read.unavailable = append(read.unavailable, name)
+		}
 	}
 	sort.Strings(read.unavailable)
 	for name, n := range nodes {
