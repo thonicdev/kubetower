@@ -24,6 +24,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -675,9 +676,16 @@ func (r *Runner) suspend(ctx context.Context, where edit.Location, req Request, 
 		"Resumed %s. It will run on its schedule again; missed runs are not made up.", req.Name)}, nil
 }
 
-// maxReplicas is a typo guard (100 typed for 10), not a policy: the manifest
-// editor takes any number.
-const maxReplicas = 1000
+// MaxReplicas is a typo guard (100 typed for 10), not a policy: the manifest
+// editor takes any number. An application's Start reads a kept count past it
+// as unreadable (internal/apps).
+const MaxReplicas = 1000
+
+// putsBackKept says a scale writes back the count its kept annotation holds:
+// a Start, dropping the annotation, at the value the plan read in it.
+func putsBackKept(req Request, replicas int64) bool {
+	return req.Kept != nil && req.Kept.Drop && req.Kept.Had && req.Kept.Was == strconv.FormatInt(replicas, 10)
+}
 
 func (r *Runner) scale(ctx context.Context, where edit.Location, req Request) (Result, error) {
 	if !isScalable(where.Kind) {
@@ -696,11 +704,13 @@ func (r *Runner) scale(ctx context.Context, where edit.Location, req Request) (R
 		return Result{}, edit.Refuse(edit.RefusedInput, "a replica count cannot be negative")
 	}
 	// A Start puts back a count the object itself held (Kept, dropped as it
-	// is written): no digit was typed, so the typo guard does not apply.
-	if replicas > maxReplicas && (req.Kept == nil || !req.Kept.Drop) {
+	// is written): no digit was typed, so the typo guard does not apply - but
+	// only to the very count the plan read in the annotation, which onto
+	// checks is still there just before the patch. Any other count is typed.
+	if replicas > MaxReplicas && !putsBackKept(req, replicas) {
 		return Result{}, edit.Refuse(edit.RefusedInput,
 			"%d replicas is past this field's ceiling of %d, which is here to catch a mis-typed digit. "+
-				"If you mean it, set spec.replicas in the manifest editor", replicas, maxReplicas)
+				"If you mean it, set spec.replicas in the manifest editor", replicas, MaxReplicas)
 	}
 	patch := map[string]any{"spec": map[string]any{"replicas": replicas}}
 	if _, err := r.patch(ctx, where, req, patch, "scale"); err != nil {

@@ -157,6 +157,12 @@ func argoApp(automated map[string]any, ignore ...map[string]any) unstructured.Un
 		"metadata": map[string]any{"name": "games", "namespace": "argocd"}, "spec": spec}}
 }
 
+// withOptions replaces an Application's syncOptions.
+func withOptions(app unstructured.Unstructured, options ...string) unstructured.Unstructured {
+	_ = unstructured.SetNestedStringSlice(app.Object, options, "spec", "syncPolicy", "syncOptions")
+	return app
+}
+
 // What would undo a Stop refuses it; what would not does not.
 func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 	web := Step{Kind: KindDeployment, Namespace: "games", Name: "web", Field: FieldReplicas, Act: true}
@@ -182,6 +188,12 @@ func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 			_ = unstructured.SetNestedStringSlice(app.Object, []string{"CreateNamespace=true"}, "spec", "syncPolicy", "syncOptions")
 			return app
 		}(), "Deployment web, CronJob backup back"},
+		// Argo CD honours the exact string only: another case or inner
+		// spaces is an option it ignores, so the next sync writes back.
+		{"the option in lower case", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			"respectignoredifferences=true"), "Deployment web, CronJob backup back"},
+		{"the option with inner spaces", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			"RespectIgnoreDifferences = true"), "Deployment web, CronJob backup back"},
 		{"another group ignored", argoApp(map[string]any{"selfHeal": true},
 			map[string]any{"group": "batch", "kind": "Deployment", "jsonPointers": []any{"/spec/replicas"}}, suspend),
 			"Deployment web back"},
@@ -235,5 +247,27 @@ func TestACopiedTrackingAnnotationDoesNotHideTheInstanceLabel(t *testing.T) {
 	got := Managers([]Step{web}, marks)
 	if len(got) != 1 || got[0].Name != "games" {
 		t.Errorf("Managers is %+v, want the Application the label names", got)
+	}
+}
+
+// A kept count past the scale's typo guard is not put back: hand-edited, it
+// reads unreadable, as a garbled one does, and the others still start. One
+// at the ceiling starts.
+func TestStartRefusesAKeptCountPastTheGuard(t *testing.T) {
+	steps := Plan(Start, []Scalable{
+		scalable(KindDeployment, "huge", "0", "200000"),
+		scalable(KindDeployment, "ceiling", "0", "1000"),
+		scalable(KindDeployment, "web", "0", "3"),
+	}, nil)
+	if s := stepNamed(t, steps, "huge"); !s.Refused || s.Act || s.After != WordUnreadable {
+		t.Errorf("a kept count of 200000 is %+v, want refused as unreadable", s)
+	}
+	for name, want := range map[string]int64{"ceiling": 1000, "web": 3} {
+		if s := stepNamed(t, steps, name); !s.Act || s.Refused || s.Replicas != want {
+			t.Errorf("%s is %+v, want started at %d", name, s, want)
+		}
+	}
+	if !Offered(Start, steps) {
+		t.Error("Start is not offered for the objects it can start")
 	}
 }

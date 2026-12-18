@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/thonicdev/kubetower/internal/actions"
 )
 
 // Stop and Start, decided object by object.
@@ -238,7 +240,9 @@ func offValue(field string) string {
 }
 
 // parseKept reads a kept value: a count of zero or more, or a boolean (1 for
-// true).
+// true). A count past the scale's typo guard (actions.MaxReplicas) is not
+// one Stop wrote without it being typed somewhere: hand-edited, it is
+// unreadable rather than put back unbounded.
 func parseKept(field, kept string) (int64, bool) {
 	if field == FieldSuspend {
 		switch kept {
@@ -250,7 +254,7 @@ func parseKept(field, kept string) (int64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(kept, 10, 64)
-	if err != nil || n < 0 || strconv.FormatInt(n, 10) != kept {
+	if err != nil || n < 0 || n > actions.MaxReplicas || strconv.FormatInt(n, 10) != kept {
 		return 0, false
 	}
 	return n, true
