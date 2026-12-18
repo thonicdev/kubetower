@@ -201,6 +201,7 @@ describe('a custom extra page', () => {
     const client = createQueryClient();
     page(client);
     await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull());
+    expect(document.querySelector('[data-custom-page-stale]')).toBeNull();
 
     vi.stubGlobal('fetch', () =>
       Promise.resolve(
@@ -214,6 +215,13 @@ describe('a custom extra page', () => {
     await waitFor(() => expect(client.getQueryState(customExtrasKey)?.status).toBe('error'));
     expect(document.querySelector('[data-custom-page-failed]')).toBeNull();
     expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull();
+    const stale = document.querySelector('[data-custom-page-stale]');
+    expect(stale?.textContent).toBe('Not refreshed');
+    expect(stale?.querySelector('[data-pill="warn"]')?.getAttribute('title')).toBe('store unreadable');
+
+    serve('active', { state: 'ok', data: view('value') });
+    await client.refetchQueries({ queryKey: customExtrasKey });
+    await waitFor(() => expect(document.querySelector('[data-custom-page-stale]')).toBeNull());
   });
 
   it('draws nothing of an extra that is not active, and asks for no view', async () => {

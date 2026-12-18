@@ -1474,6 +1474,11 @@ const CONSOLES: Readonly<
     at: `/c/${OVERVIEW_CLUSTER}/x/custom/api-latency`,
     answers: OVERVIEW_ANSWERS,
   },
+  // The same page, its list read at first, then failing (#617).
+  'custom-extras-failed-later': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/custom/api-latency`,
+    answers: OVERVIEW_ANSWERS,
+  },
   'custom-extras-narrowed': {
     at: `/c/${OVERVIEW_CLUSTER}/x/custom/node-pressure`,
     answers: OVERVIEW_ANSWERS,
@@ -1776,6 +1781,7 @@ const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
 if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
+if (scene === 'custom-extras-failed-later') answerCustomExtras(OVERVIEW_CLUSTER, { failList: 'later' });
 if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { narrowed: true });
 if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);

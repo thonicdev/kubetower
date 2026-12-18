@@ -54,6 +54,13 @@ export function CustomExtraPage(): ReactNode {
                 {shortHash(extra.sha256)}
               </Pill>
             </span>
+            {list.isError ? (
+              <span role="status" data-custom-page-stale="">
+                <Pill tone="warn" title={list.error.message}>
+                  Not refreshed
+                </Pill>
+              </span>
+            ) : null}
           </>
         }
         actions={<ExtraGlyph name="extra" on size="title" />}
