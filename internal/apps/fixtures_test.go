@@ -149,7 +149,7 @@ func objectsOf(t *testing.T, in ...runtime.Object) []*object {
 // grouped is the applications the fixtures make, every kind read, at now.
 func grouped(t *testing.T, in ...runtime.Object) []App {
 	t.Helper()
-	return group(objectsOf(t, in...), nil, now)
+	return group(objectsOf(t, in...), nil, now, nil)
 }
 
 // layout is the applications as lines, one per member, for a test to compare

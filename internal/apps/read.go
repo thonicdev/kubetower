@@ -180,7 +180,13 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 	if len(o.Only) > 0 {
 		objects = slices.DeleteFunc(objects, func(obj *object) bool { return !slices.Contains(o.Only, obj.namespace) })
 	}
-	d.Apps = group(objects, unread, time.Now())
+	narrowed := map[string]bool{}
+	for _, k := range d.Kinds {
+		if k.State == Read && k.Narrowed {
+			narrowed[k.Kind] = true
+		}
+	}
+	d.Apps = group(objects, unread, time.Now(), narrowed)
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
 }

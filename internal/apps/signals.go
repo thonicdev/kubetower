@@ -2,6 +2,7 @@ package apps
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -45,6 +46,7 @@ const revisionAnnotation = "deployment.kubernetes.io/revision"
 type signal struct {
 	// owner is the controller it belongs to, "<Kind>/<namespace>/<name>".
 	owner    string
+	name     string
 	revision int64
 	created  time.Time
 	// job is a Job's own verdict.
@@ -65,8 +67,53 @@ func fromReplicaSet(r *appsv1.ReplicaSet) *object {
 	if err != nil {
 		n = -1
 	}
-	o.signal = &signal{owner: ownerID(r.Namespace, &r.ObjectMeta), revision: n, created: r.CreationTimestamp.Time}
+	o.signal = &signal{owner: ownerID(r.Namespace, &r.ObjectMeta), name: r.Name, revision: n, created: r.CreationTimestamp.Time}
 	return o
+}
+
+// rolled is a ReplicaSet a Deployment's controller brought to the template,
+// and when it last said so.
+type rolled struct {
+	replicaSet string
+	at         time.Time
+}
+
+// templateReasons are the Progressing reasons the Deployment controller
+// writes as it brings a ReplicaSet to the template, each naming it in its
+// message: a rollout's (rolloutReasons) and its completion. It writes none on a scale, a stop or a start: once a rollout is
+// complete and every replica is the new ReplicaSet's, it leaves the
+// condition as it is.
+var templateReasons = map[string]bool{
+	"NewReplicaSetCreated": true, "FoundNewReplicaSet": true,
+	"ReplicaSetUpdated": true, "NewReplicaSetAvailable": true,
+}
+
+// rolledOf reads a Deployment's Progressing condition: the ReplicaSet its
+// message names, and its last update.
+func rolledOf(d *appsv1.Deployment) rolled {
+	for _, c := range d.Status.Conditions {
+		if c.Type != appsv1.DeploymentProgressing || c.Status != corev1.ConditionTrue || !templateReasons[c.Reason] {
+			continue
+		}
+		if name := quoted(c.Message); name != "" {
+			return rolled{replicaSet: name, at: c.LastUpdateTime.Time}
+		}
+	}
+	return rolled{}
+}
+
+// quoted is the first double-quoted name in a message, as the Deployment
+// controller quotes a ReplicaSet's (%q), or "".
+func quoted(message string) string {
+	start := strings.IndexByte(message, '"')
+	if start < 0 {
+		return ""
+	}
+	end := strings.IndexByte(message[start+1:], '"')
+	if end <= 0 {
+		return ""
+	}
+	return message[start+1 : start+1+end]
 }
 
 func fromControllerRevision(c *appsv1.ControllerRevision) *object {
@@ -113,13 +160,20 @@ func signalsOf(objects []*object) ([]*object, signals) {
 
 // apply dates each workload by its newest rollout, and judges each Job that
 // stands for its pods by the Job itself. A scale makes no ReplicaSet and no
-// ControllerRevision, so stopping and starting moves no date.
+// ControllerRevision, and moves no Progressing condition, so stopping and
+// starting moves no date. A Deployment rolled back to an old ReplicaSet is
+// dated when the controller brought it back, not when it was made.
 func (s signals) apply(objects []*object) {
 	for _, o := range objects {
 		switch o.kind {
 		case KindDeployment, KindStatefulSet, KindDaemonSet:
 			if r, ok := s.rollout[o.kind+"/"+o.namespace+"/"+o.name]; ok {
 				o.run.deployed = r.created
+				// A rollback to an old ReplicaSet: brought back to the
+				// template after it was made.
+				if o.rolled.replicaSet == r.name && o.rolled.at.After(r.created) {
+					o.run.deployed = o.rolled.at
+				}
 			}
 		case KindJob:
 			if j := s.jobs[o.namespace+"/"+o.name]; j != nil {
@@ -130,9 +184,10 @@ func (s signals) apply(objects []*object) {
 }
 
 // jobRun is a Job by its own status: done once it is Complete (or has met
-// its success criteria, or its completions), failed once it is Failed, and
-// otherwise wanting its active pods ready. A pod that failed and was retried
-// is not held against a Job that then succeeded. pods is the reading off its
+// its success criteria, or its completions), failed once it is Failed or
+// any of its pods failed, and otherwise wanting its active pods ready. A pod
+// that failed and was retried is not held against a Job that then
+// succeeded. pods is the reading off its
 // pods, kept for the pods, for the ready count a Job may not report, and,
 // while it runs, for what its pods say: crashing, starting, leaving.
 func jobRun(j *batchv1.Job, pods run) run {
@@ -154,6 +209,13 @@ func jobRun(j *batchv1.Job, pods run) run {
 		}
 	}
 	if j.Status.Succeeded >= completions {
+		return r
+	}
+	// A pod failed and the Job is not done: between two attempts it has no
+	// active pod, and during one its pod is only its next try. Either way it
+	// is failing until it completes.
+	if j.Status.Failed > 0 {
+		r.desired = 1
 		return r
 	}
 	r.desired = int(j.Status.Active)
