@@ -239,11 +239,12 @@ func (r apiReads) arrangementOf(table resources.Table, cluster string) columns.L
 	return layout
 }
 
-// addedColumn is a custom or an extension's column as the contract carries it.
-// Its key is its title: stable whatever else the table holds.
-func addedColumn(column resources.Column, i int, stored map[int]columns.Column, order map[int]int) api.Column {
+// addedColumn is a custom or an extension's column as the contract carries it,
+// under the key columnKeys gave it: its title, stable whatever else the table
+// holds.
+func addedColumn(column resources.Column, key string, i int, stored map[int]columns.Column, order map[int]int) api.Column {
 	one := api.Column{
-		Key: column.Title, Visible: true, Order: i,
+		Key: key, Visible: true, Order: i,
 		// Sorted by the server only on its declared columns.
 		Sortable: boolOf(false),
 		Role:     api.RoleOther,
