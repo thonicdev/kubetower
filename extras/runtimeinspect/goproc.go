@@ -595,9 +595,7 @@ func (b *blockReader) ReadAt(p []byte, off int64) (int, error) {
 		if i == first {
 			from = off - i*elfBlock
 		}
-		if from >= int64(len(block)) {
-			return n, io.EOF
-		}
+		from = min(from, int64(len(block)))
 		n += copy(p[n:], block[from:])
 		if int64(len(block)) < elfBlock && n < len(p) {
 			return n, io.EOF
@@ -717,10 +715,12 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 				return
 			}
 		case len(out.Processes) == 0:
-			// Every executable unreadable: a process of another user, or one
-			// with more privileges than the reader. Not gone.
+			// Every executable unreadable - another user's, or one with more
+			// privileges than the reader, the container's own sh or a tool
+			// container's - or only shells like the reader's, which the list
+			// leaves out. Not gone.
 			writeProblem(w, http.StatusUnprocessableEntity, CodeProcessUnreadable,
-				"No process here could be read: they run as another user than the reader.", nil)
+				"No process to read: the reader lacks the rights to read those here, or only a shell runs.", nil)
 			return
 		case len(out.Processes) > 1:
 			out.State = "choose"
@@ -747,10 +747,14 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 		proc := parseGoProc(pid, string(res.Stdout))
 		out.Process = &proc
 
+		var timeout error
 		build := readGoBuild(func(first, count int64) ([]byte, error) {
 			res, err := run("sh", "-c", goProcBlocksScript, "sh", strconv.Itoa(pid),
 				strconv.FormatInt(first, 10), strconv.FormatInt(count, 10))
 			switch {
+			case errors.Is(err, extension.ErrExecTimedOut):
+				timeout = err
+				return nil, err
 			case err != nil:
 				return nil, err
 			case res.ExitCode == 4:
@@ -762,6 +766,12 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 			}
 			return res.Stdout, nil
 		})
+		if timeout != nil {
+			// The budget ran out in the binary's reads: a timeout, not a
+			// build that could not be read.
+			writePythonExecFailure(w, t.cluster, timeout)
+			return
+		}
 		out.Build = &build
 		writeJSON(w, http.StatusOK, out)
 	})

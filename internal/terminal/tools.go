@@ -39,6 +39,21 @@ func ExecAttributes(namespace, pod string) access.Attributes {
 	return execAttributes(namespace, pod)
 }
 
+// ToolsPurposeOf reads a tool container's name back, `kt-tools-<purpose>-<suffix>`,
+// neither part holding a `-`: the reuse and the exec guard parse it the same
+// way, so a name either one would not read is neither reused nor run in.
+func ToolsPurposeOf(name string) (extension.ToolPurpose, bool) {
+	rest, ok := strings.CutPrefix(name, ToolsContainerPrefix)
+	if !ok {
+		return "", false
+	}
+	purpose, suffix, ok := strings.Cut(rest, "-")
+	if !ok || purpose == "" || suffix == "" || strings.Contains(suffix, "-") {
+		return "", false
+	}
+	return extension.ToolPurpose(purpose), true
+}
+
 // ToolsName is a new tool container's name for purpose.
 func ToolsName(purpose extension.ToolPurpose) string {
 	// debugContainerName's random suffix, under this prefix.
@@ -51,13 +66,17 @@ func ToolsName(purpose extension.ToolPurpose) string {
 // no privilege escalation, the runtime's default seccomp profile, and
 // runAsNonRoot true for a user that is not root, false for root - what the
 // restricted Pod Security level asks of a container, as far as the purpose
-// allows.
+// allows. Its root filesystem is read-only, so nobody who may exec into the
+// pod can replace timeout, nice or sh under a running tool container: no tool
+// writes there (jattach, py-spy and the scripts write only in the target's
+// own /tmp, reached through /proc/<pid>/root).
 func ToolsSecurity(user, group int64, caps []string) *corev1.SecurityContext {
-	no := false
+	no, yes := false, true
 	sc := &corev1.SecurityContext{
 		RunAsUser:                &user,
 		RunAsGroup:               &group,
 		AllowPrivilegeEscalation: &no,
+		ReadOnlyRootFilesystem:   &yes,
 		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 	}

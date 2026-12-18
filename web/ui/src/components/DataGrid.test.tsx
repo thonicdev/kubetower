@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { absorb, columnWidth, DataGrid, headingRoom, isSized, postable, type GridColumn } from './DataGrid';
@@ -355,6 +356,112 @@ describe('the grid', () => {
   });
 });
 
+
+describe('the keyboard on a row that leaves the list (#639)', () => {
+  const three: Thing[] = ['one', 'two', 'three'].map((name) => ({ ...(rows[0] as Thing), id: name, name }));
+  const grid = (listed: Thing[], opens = true, takes = false) => (
+    <>
+      <input aria-label="elsewhere" />
+      {takes ? <input autoFocus aria-label="taken" /> : null}
+      <DataGrid
+        label="Things"
+        empty={null}
+        columns={columns()}
+        rows={listed}
+        rowKey={(row) => row.id}
+        sort={{ key: 'name', direction: 'asc' }}
+        {...(opens ? { rowAction: () => () => undefined } : {})}
+        selection={{ picked: new Set(), allPicked: false, somePicked: false, toggle: () => undefined, setAll: () => undefined }}
+      />
+    </>
+  );
+  const rowId = (one: Thing): string => one.id;
+  const row = (id: string): HTMLElement => document.querySelector(`tr[data-rowid="${id}"]`) as HTMLElement;
+  const without = (...gone: string[]): Thing[] => three.filter((one) => !gone.includes(one.id));
+
+  it('goes to the row now at its place, or to the last one', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    rerender(grid(without('two')));
+    expect(document.activeElement).toBe(row('three'));
+    rerender(grid(without('two', 'three')));
+    expect(document.activeElement).toBe(row('one'));
+    // An emptied list has no row to go to.
+    rerender(grid([]));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('goes to a control of that row where rows open nothing, from a control too', () => {
+    const { rerender } = render(grid(three, false));
+    row('one').querySelector('input')?.focus();
+    rerender(grid(without('one'), false));
+    expect(document.activeElement).toBe(row('two').querySelector('input'));
+  });
+
+  it('stays where it moved, and on a row only moved', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    rerender(grid([...three].reverse()));
+    expect(document.activeElement).toBe(row('two'));
+    screen.getByLabelText('elsewhere').focus();
+    rerender(grid(without('two')));
+    expect(document.activeElement).toBe(screen.getByLabelText('elsewhere'));
+  });
+
+  it('goes by the place the row had last, not the first one it was drawn at', () => {
+    const { rerender } = render(grid(three));
+    rerender(grid([...three].reverse()));
+    row('one').focus();
+    rerender(grid(without('one').reverse()));
+    expect(document.activeElement).toBe(row('two'));
+  });
+
+  it('is left to what took it as the row went', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    rerender(grid(without('two'), true, true));
+    expect(document.activeElement).toBe(screen.getByLabelText('taken'));
+  });
+
+  it('goes to the row itself where only its control went', () => {
+    const cell = (row: Thing): ReactNode => (row.cpu === 'gone' ? null : <button type="button">{row.id}</button>);
+    const drawn = (listed: Thing[]): ReactNode => (
+      <DataGrid label="Things" empty={null} columns={columns([{ cell }])} rows={listed} rowKey={(row) => row.id} rowAction={() => () => undefined} />
+    );
+    const { rerender } = render(drawn(three));
+    row('one').querySelector('button')?.focus();
+    rerender(drawn(three.map((one) => (one.id === 'one' ? { ...one, cpu: 'gone' } : one)).reverse()));
+    expect(document.activeElement).toBe(row('one'));
+  });
+
+  it('goes to the row at once where its control went and the rows did not change', () => {
+    const drawn = (cell: (row: Thing) => ReactNode): ReactNode => (
+      <DataGrid label="Things" empty={null} columns={columns([{ cell }])} rows={three} rowKey={rowId} rowAction={() => () => undefined} />
+    );
+    const { rerender } = render(drawn((row) => <button type="button">{row.id}</button>));
+    row('two').querySelector('button')?.focus();
+    rerender(drawn(() => null));
+    expect(document.activeElement).toBe(row('two'));
+  });
+
+  it('is kept while the person is in another tab, where the row goes meanwhile', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    // The window's own blur: the element hears it and stays the page's focus.
+    fireEvent.blur(row('two'), { relatedTarget: null });
+    expect(document.activeElement).toBe(row('two'));
+    rerender(grid(without('two')));
+    expect(document.activeElement).toBe(row('three'));
+  });
+
+  it('is not taken back once it left the list for the page', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    row('two').blur();
+    rerender(grid(without('two')));
+    expect(document.activeElement).toBe(document.body);
+  });
+});
 
 /**
  * The grip: resizing a column, and moving one.

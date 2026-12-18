@@ -2654,7 +2654,7 @@ export interface components {
              * @default false
              */
             replicated: boolean;
-            /** @description This session is the desktop's own native window, drawn now: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
+            /** @description This session is a desktop native window's, the one this process drew or a second launch's: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
             nativeWindow?: boolean;
             /** @description Live forwards permitted. Process-wide, or per identity in a shared profile. */
             portForwardLimit?: number;
