@@ -201,6 +201,69 @@ func TestACutSectionIsAFailureNotAnEmptyProcess(t *testing.T) {
 	}
 }
 
+// A sample is left out once, though a frame of it goes in the first prune and
+// the frame above in the second, which keeps flameMaxNodes frames.
+func TestASampleLeftOutByBothPrunesIsCountedOnce(t *testing.T) {
+	const chains, length = 50, 120 // 6000 frames, above flameMaxNodes
+	frames, samples := []string{}, []string{}
+	for c := range chains {
+		stack := make([]string, length)
+		for i := range stack {
+			stack[i] = strconv.Itoa(len(frames))
+			frames = append(frames, fmt.Sprintf(`{"name":"f%d"}`, c*length+i))
+		}
+		// The first chains are the rarest: the second prune takes them.
+		for range 20 + c {
+			samples = append(samples, "["+strings.Join(stack, ",")+"]")
+		}
+		if c == 0 {
+			frames = append(frames, `{"name":"rare"}`)
+			samples = append(samples, "["+stack[0]+","+strconv.Itoa(len(frames)-1)+"]")
+		}
+	}
+	out, err := readRecord(`{"shared":{"frames":[` + strings.Join(frames, ",") + `]},"profiles":[{"samples":[` + strings.Join(samples, ",") + `]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flamePath(out.Root, "f0") != nil || len(out.Root.Children) == 0 {
+		t.Fatalf("the rarest chain is drawn, or none is: %d chains", len(out.Root.Children))
+	}
+	drawn := 0
+	for _, c := range out.Root.Children {
+		drawn += c.Total
+	}
+	if out.Samples != len(samples) || out.Left != out.Samples-drawn {
+		t.Errorf("%d samples, %d drawn, %d left", out.Samples, drawn, out.Left)
+	}
+}
+
+// The output bound cut inside a section's header: `@@dump 14` read as
+// `@@dump 1` would name another process. A header with no line end, or no
+// pid, starts no section.
+func TestACutHeaderNamesNoProcess(t *testing.T) {
+	whole := "@@dump 7\n[]\n@@rc 0\n"
+	for _, tail := range []string{"@@dump 1", "@@dump ", "@@dump 0\n", "@@dump x\n[]\n@@rc 0\n", "@@dump 99999999999999999999\n[]\n@@rc 0\n"} {
+		sections := parsePyspySections(whole+tail, "@@dump")
+		if len(sections) != 1 || sections[0].pid != 7 || sections[0].rc != 0 {
+			t.Errorf("%q: sections %+v", tail, sections)
+		}
+		for _, p := range readDumps(sections, nil).Processes {
+			if p.PID != 7 {
+				t.Errorf("%q: listed process %d", tail, p.PID)
+			}
+		}
+	}
+	// After a section that was cut itself, a header that names no process ends
+	// it there, once.
+	if sections := parsePyspySections("@@dump 7\n[]\n@@dump x\n[1]\n@@rc 0\n", "@@dump"); len(sections) != 1 ||
+		sections[0].pid != 7 || sections[0].rc != -1 || sections[0].body != "[]\n" {
+		t.Errorf("after a cut section: %+v", sections)
+	}
+	if sections := parsePyspySections(whole+"@@dump 14\n", "@@dump"); len(sections) != 2 || sections[1].pid != 14 {
+		t.Errorf("a whole header: %+v", sections)
+	}
+}
+
 // A frame on fewer than one sample in 500 is left out, and its samples are
 // counted (rare's, and the deep stack's, itself one sample); a stack deeper
 // than flameMaxDepth stops there.
@@ -235,8 +298,26 @@ func TestTheFlameGraphIsBounded(t *testing.T) {
 	for n := deepOnly.Root; len(n.Children) > 0; n = n.Children[0] {
 		depth++
 	}
-	if depth != flameMaxDepth {
-		t.Errorf("a stack drawn %d deep", depth)
+	if depth != flameMaxDepth || deepOnly.Left != 1 {
+		t.Errorf("a stack drawn %d deep, %d left", depth, deepOnly.Left)
+	}
+	// Deep stacks that stay drawn, beside short ones: each counts as left.
+	var mixed []string
+	for range 10 {
+		mixed = append(mixed, "["+strings.Join(deep, ",")+"]")
+	}
+	for range 5 {
+		mixed = append(mixed, "[0]")
+	}
+	cut, err := readRecord(`{"shared":{"frames":[{"name":"f"}]},"profiles":[{"samples":[` + strings.Join(mixed, ",") + `]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cut.Samples != 15 || cut.Left != 10 {
+		t.Errorf("%d samples, %d left, want 10 cut at the depth bound", cut.Samples, cut.Left)
+	}
+	if self := selfSamples(cut.Root); self != 5 {
+		t.Errorf("%d samples end in a drawn frame, want the 5 short ones", self)
 	}
 	if _, err := readRecord(`{"shared":{"frames":[]},"profiles":[{"samples":[[3]]}]}`); err == nil {
 		t.Error("a sample naming a frame that does not exist was read")
