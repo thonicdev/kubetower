@@ -15,6 +15,8 @@ import (
 	"time"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // What decides whether a private AWS home needs the SSO token cache, and the
@@ -90,30 +92,102 @@ func ProfileUsesSSO(configFile, profile string) bool {
 	return false
 }
 
-// ExpandHome is path with a leading `~` (alone, or before a separator)
-// replaced by the operator's own home, as the AWS CLI expands it with its own
-// HOME. Any other path is returned as it is. ok is false when the path starts
-// with `~` and this process has no home to put there.
+// ExpandHome is path with a leading reference to the operator's own home
+// replaced by it: a `~` (alone, or before a separator), or the variable HOME or
+// USERPROFILE (`$HOME`, `${HOME}`, and on Windows `%USERPROFILE%` too). Any
+// other path is returned as it is. ok is false when the path starts with such
+// a reference and this process has no home to put there.
 //
-// It exists because a separated exec block runs with a private HOME: a `~` the
-// operator wrote meaning their own home would otherwise be expanded by the CLI
-// into the private one, where there is no config.
+// It exists because a separated exec block runs with a private HOME and
+// USERPROFILE: the AWS CLI expands variables, then `~` (botocore's expandvars,
+// then expanduser), so a reference the operator wrote meaning their own home
+// would otherwise be expanded into the private one, where there is no config.
+// Any other variable is left to the CLI.
 func ExpandHome(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, "~")
-	if !ok || (rest != "" && rest[0] != '/' && rest[0] != '\\') {
+	return expandHome(path, execenv.Windows, os.Getenv)
+}
+
+// homeVariables are the variables the private environment of a separated exec
+// block sets to its private home (awscache.go).
+var homeVariables = []string{"HOME", "USERPROFILE"}
+
+// expandHome is ExpandHome for one platform: on Windows a variable is also
+// written `%NAME%`, and its name is read in any case, as Windows reads it.
+func expandHome(path string, windows bool, getenv func(string) string) (string, bool) {
+	name, rest, ok := homeReference(path, windows)
+	if !ok {
 		return path, true
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	home := ""
+	if name != "" {
+		home = getenv(name)
+	}
+	if home == "" {
+		dir, err := os.UserHomeDir()
+		if err != nil {
+			return path, false
+		}
+		home = dir
+	}
+	if home == "" {
 		return path, false
 	}
 	return home + rest, true
 }
 
+// homeForm is one way of writing a variable: `${NAME}`, `$NAME`, and on
+// Windows `%NAME%`. A bare `$NAME` ends where a name could not go on.
+type homeForm struct {
+	open, close string
+	bare        bool
+}
+
+var (
+	unixHomeForms    = []homeForm{{"${", "}", false}, {"$", "", true}}
+	windowsHomeForms = append(unixHomeForms[:len(unixHomeForms):len(unixHomeForms)], homeForm{"%", "%", false})
+)
+
+// homeReference splits a leading reference to the home off path: the
+// variable's name ("" for `~`) and what follows it.
+func homeReference(path string, windows bool) (name, rest string, ok bool) {
+	if after, found := strings.CutPrefix(path, "~"); found {
+		return "", after, after == "" || after[0] == '/' || after[0] == '\\'
+	}
+	forms := unixHomeForms
+	if windows {
+		forms = windowsHomeForms
+	}
+	for _, v := range homeVariables {
+		for _, f := range forms {
+			at := len(f.open) + len(v)
+			if !strings.HasPrefix(path, f.open) || len(path) < at+len(f.close) {
+				continue
+			}
+			if got := path[len(f.open):at]; got != v && (!windows || !strings.EqualFold(got, v)) {
+				continue
+			}
+			if !strings.HasPrefix(path[at:], f.close) {
+				continue
+			}
+			after := path[at+len(f.close):]
+			if f.bare && after != "" && isNameByte(after[0], windows) {
+				continue
+			}
+			return v, after, true
+		}
+	}
+	return "", path, false
+}
+
+func isNameByte(c byte, windows bool) bool {
+	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || windows && c == '-'
+}
+
 // AWSFileFor is what a separated exec block is given for name,
 // AWS_CONFIG_FILE or AWS_SHARED_CREDENTIALS_FILE, which point the CLI back at
 // the operator's shared files: shared when this process's environment does not
-// set it; the value expanded (ExpandHome) when it starts with `~`, since the
+// set it; the value expanded (ExpandHome) when it starts with a reference to
+// the home, `~`, `$HOME` or `%USERPROFILE%`, since the
 // plugin would expand it against its private HOME; and "" otherwise, the
 // plugin inheriting the value as it is.
 func AWSFileFor(name, shared string, getenv func(string) string) string {
@@ -127,20 +201,63 @@ func AWSFileFor(name, shared string, getenv func(string) string) string {
 	return ""
 }
 
-// ExpandExecHomes expands a leading `~` (ExpandHome) in the exec block's own
-// AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE, in place. **Only the `~`**:
-// the value is the operator's, and any other is left exactly as written. The
-// operator meant their own home, which the private HOME given to the plugin
-// would otherwise replace. Idempotent: an expanded path has no `~` left.
+// ExpandExecHomes expands a leading reference to the home (ExpandHome) in the
+// exec block's own AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE, in place.
+// **Only a reference to the home**: the value is the operator's, and any other
+// is left exactly as written. The operator meant their own home, which the
+// private HOME given to the plugin would otherwise replace. Idempotent: an
+// expanded path has no reference left.
+//
+// **Never a variable the block sets itself**: with `USERPROFILE=/custom` in
+// the block, `$USERPROFILE/.aws/config` means /custom, which the plugin keeps
+// (the private home is added only where the block names none), so the value
+// is left for the CLI to expand.
 func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
+	windows := execenv.Windows
 	for i := range env {
-		if env[i].Name != "AWS_CONFIG_FILE" && env[i].Name != "AWS_SHARED_CREDENTIALS_FILE" {
+		if !execenv.NameIs(env[i].Name, windows, "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE") {
+			continue
+		}
+		if BlockSetsHome(env, env[i].Value, windows) {
 			continue
 		}
 		if expanded, ok := ExpandHome(env[i].Value); ok {
 			env[i].Value = expanded
 		}
 	}
+}
+
+// ExecAWSFile is what a separated exec block is given for name, from given
+// (AWSFileFor's answer for this process): "" when the block names the file
+// itself, or when the process's own value refers to a home variable the
+// block sets, which the plugin then inherits as written and the CLI expands
+// against the block's value, as without a separate home.
+func ExecAWSFile(env []clientcmdapi.ExecEnvVar, name, given string, getenv func(string) string) string {
+	if EnvNamed(env, name) {
+		return ""
+	}
+	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, execenv.Windows) {
+		return ""
+	}
+	return given
+}
+
+// BlockSetsHome reports whether path starts with a reference to a home
+// variable the exec block env sets itself: `$NAME` or `${NAME}` (and
+// `%NAME%` on Windows, any case) for that name, or `~`, which the CLI expands
+// from HOME, and on Windows from USERPROFILE.
+func BlockSetsHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) bool {
+	name, _, ok := homeReference(path, windows)
+	if !ok {
+		return false
+	}
+	if name == "" {
+		name = "HOME"
+		if windows {
+			name = "USERPROFILE"
+		}
+	}
+	return envNamed(env, name, windows)
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`

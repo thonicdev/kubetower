@@ -268,7 +268,14 @@ func parsePyspySections(out, marker string) []pyspySection {
 				cur.body = body.String()
 				sections = append(sections, *cur)
 			}
-			pid, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, marker+" ")))
+			// A header the output bound cut (`@@dump 14` cut to `@@dump 1`,
+			// with no line end) names no process: its section is dropped, and
+			// the answer says more was left unread.
+			pid, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, marker+" ")))
+			if err != nil || pid <= 0 || !strings.HasSuffix(line, "\n") {
+				cur = nil
+				continue
+			}
 			cur, body = &pyspySection{pid: pid, rc: -1}, strings.Builder{}
 		case strings.HasPrefix(trimmed, "@@rc ") && cur != nil:
 			if rc, err := strconv.Atoi(strings.TrimPrefix(trimmed, "@@rc ")); err == nil {
@@ -512,25 +519,31 @@ func readRecord(body string) (pyRecordAnswer, error) {
 		}
 		for _, stack := range p.Samples {
 			root.Total++
-			node := root
+			node, whole := root, true
 			for depth, idx := range stack {
 				if idx < 0 || idx >= len(frames) {
 					return out, fmt.Errorf("a sample names frame %d of %d", idx, len(frames))
 				}
 				if depth >= flameMaxDepth {
+					whole = false
 					break
 				}
 				node = childOf(node, frames[idx])
 				node.Total++
 			}
-			node.Self++
+			if whole {
+				node.Self++
+			}
 		}
 	}
 	out.Samples = root.Total
-	out.Left = prune(root, int(float64(root.Total)*flameMinShare))
+	prune(root, int(float64(root.Total)*flameMinShare))
 	if countNodes(root) > flameMaxNodes {
-		out.Left += prune(root, threshold(root, flameMaxNodes))
+		prune(root, threshold(root, flameMaxNodes))
 	}
+	// Each sample is the Self of its innermost frame: what the kept frames do
+	// not hold was left out, once each, whichever bound cut it.
+	out.Left = root.Total - selfSamples(root)
 	sortChildren(root)
 	out.Root = root
 	return out, nil
@@ -551,24 +564,28 @@ func childOf(n *FlameNode, f FlameNode) *FlameNode {
 	return c
 }
 
-// prune leaves out every frame on fewer than min samples, and answers how many
-// samples' innermost frames it left out.
-func prune(n *FlameNode, min int) int {
-	left := 0
+// prune leaves out every frame on fewer than min samples.
+func prune(n *FlameNode, min int) {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
 		if c.Total < min || c.Total == 0 {
-			left += c.Total
 			continue
 		}
-		left += prune(c, min)
+		prune(c, min)
 		kept = append(kept, c)
 	}
 	n.Children = kept
 	if len(n.Children) == 0 {
 		n.Children = nil
 	}
-	return left
+}
+
+func selfSamples(n *FlameNode) int {
+	total := n.Self
+	for _, c := range n.Children {
+		total += selfSamples(c)
+	}
+	return total
 }
 
 func countNodes(n *FlameNode) int {
