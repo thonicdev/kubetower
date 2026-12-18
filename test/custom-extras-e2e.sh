@@ -56,17 +56,19 @@ MCP_TOOLS=(mcp__kubetower__extra_installed mcp__kubetower__extra_schema mcp__kub
   mcp__kubetower__extra_query mcp__kubetower__extra_propose mcp__kubetower__list_clusters mcp__kubetower__list_extras)
 DENIED=(Bash Read Write Edit MultiEdit Glob Grep NotebookEdit WebFetch WebSearch Task Agent)
 
+# propose <run dir> <step> [spec]: `spec` where the browser run starts it, in a
+# process group made for this request alone.
 propose() {
-  local run=$1 step=$2
+  local run=$1 step=$2 by=${3:-}
   [ -r "$run/run.env" ] || { echo "$run holds no run (run.env)" >&2; return 2; }
   # shellcheck disable=SC1091
   . "$run/run.env"
   prompt "$step" "$KT_CUSTOM_CONTEXT" > "$run/prompt-$step.txt" || { echo "no step $step" >&2; return 2; }
-  # The spec starts a request as the leader of its own process group. While it
-  # runs it is on record by that number, for the cleanup to stop. A request
-  # that is not a leader is not: the group is its caller's.
+  # While the spec's request runs, its group is on record by its number, for the
+  # cleanup to stop. One started by hand is not, leader or not: a shell puts
+  # the rest of its pipeline (`| tee log`) in the same group.
   local group=''
-  if [ "$(ps -o pgid= -p "$$" | tr -d ' ')" = "$$" ]; then
+  if [ "$by" = spec ] && [ "$(ps -o pgid= -p "$$" | tr -d ' ')" = "$$" ]; then
     group="$run/request-$$.group"
     : > "$group"
   fi
@@ -84,7 +86,8 @@ propose() {
     # --foreground keeps claude in that group: timeout otherwise moves it to a
     # group of its own, which the spec's kill of the group at 600 s would not
     # reach. timeout still ends it first, at 540 s and KILL 10 s later; in this
-    # mode it signals claude alone, and what claude started is ended below.
+    # mode it signals claude alone, and what claude started for the spec is
+    # ended below.
     exec timeout --foreground -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" \
       --setting-sources '' --settings "$run/claude-settings.json" \
       --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
@@ -94,7 +97,7 @@ propose() {
       --output-format stream-json --verbose \
       > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr"
   ) || failed=1
-  # Nothing claude started outlives the request, and the number leaves the
+  # Nothing claude started outlives the spec's request, and the number leaves the
   # record with it: another process may be given it later in the run.
   if [ -n "$group" ]; then
     local pid
@@ -184,10 +187,10 @@ for eid, p in proposals.items():
 PY
 }
 
-if [ "${1:-}" = propose ]; then
-  propose "${2:?run dir}" "${3:?step}"
-  exit $?
-fi
+case "${1:-}" in
+  propose) propose "${2:?run dir}" "${3:?step}"; exit $? ;;
+  propose-for-spec) propose "${2:?run dir}" "${3:?step}" spec; exit $? ;;
+esac
 
 run=${1:?usage: $0 <run dir> <kube context> [<metrics source>]}
 context=${2:?usage: $0 <run dir> <kube context> [<metrics source>]}
@@ -209,7 +212,7 @@ cleanup() {
   # A request the browser run started, still running: its own group, on record
   # while it runs (propose). KILL, as the spec's deadline does: a request that
   # ignored TERM could still propose.
-  : > "$run/stopped"
+  : > "$run/stopped" || true
   local record group
   for record in "$run"/request-*.group; do
     [ -e "$record" ] || continue
@@ -277,7 +280,7 @@ run, binary, listen, script, tools = pathlib.Path(sys.argv[1]), sys.argv[2], sys
     "env": {"KT_STATE_DIR": str(run / "state"), "KT_LISTEN": listen}}}}, indent=1))
 (run / "claude-settings.json").write_text(json.dumps({"permissions": {
     "allow": ["Skill", *tools], "deny": ["Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"]}}, indent=1))
-(run / "propose.json").write_text(json.dumps(["bash", script, "propose", str(run)]))
+(run / "propose.json").write_text(json.dumps(["bash", script, "propose-for-spec", str(run)]))
 PY
 printf 'KT_CUSTOM_CONTEXT=%q\n' "$context" > "$run/run.env"
 
