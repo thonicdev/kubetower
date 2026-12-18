@@ -19,7 +19,7 @@ func init() {
 	sweepers[WindowsZip] = func(path string) { sweepBeside(path, ".kubetower-update-*.exe"); sweepAside(path) }
 	// The executable an update set aside because something still ran it
 	// (#465): removed once nothing holds it.
-	sweepers[WindowsSetup] = func(path string) { sweepAside(path); sweepLeftFolderMark() }
+	sweepers[WindowsSetup] = func(path string) { sweepAside(path); sweepLeftFolderMarks() }
 	abandonHelper = stopHelper
 	installsAfterExit = true
 }
@@ -117,20 +117,23 @@ func installZip(_ context.Context, plan Plan) error {
 // uninstallKey is the setup's Apps & features key (kubetower.nsi, UNINSTALL_KEY).
 const uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTower`
 
-// sweepLeftFolderMark sweeps the folder an upgrade moved away from, which the
-// setup names under its key while something there still ran the old
-// executable (#562), and removes the mark once nothing set aside is left.
-func sweepLeftFolderMark() {
-	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE|registry.SET_VALUE)
+// sweepLeftFolderMarks sweeps the folders upgrades moved away from, which
+// the setup names under its key while something there still ran the old
+// executable (#562), one value each, and removes each mark once nothing set
+// aside is left in its folder.
+func sweepLeftFolderMarks() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey+`\`+leftFoldersKey, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return
 	}
 	defer k.Close()
-	dir, _, err := k.GetStringValue(leftFolderValue)
+	dirs, err := k.ReadValueNames(0)
 	if err != nil {
 		return
 	}
-	if sweepLeftFolder(dir) {
-		_ = k.DeleteValue(leftFolderValue)
+	for _, dir := range dirs {
+		if sweepLeftFolder(dir) {
+			_ = k.DeleteValue(dir)
+		}
 	}
 }

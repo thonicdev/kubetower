@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 )
 
-// leftFolderValue is the value, under the setup's Apps & features key, that
-// names a folder an upgrade moved away from while its executable was held
-// (packaging/windows/kubetower.nsi): the executable was set aside there, so
-// the folder could not be removed.
-const leftFolderValue = "AsideIn"
+// leftFoldersKey is the subkey, under the setup's Apps & features key, whose
+// values name the folders upgrades moved away from while their executable
+// was held (packaging/windows/kubetower.nsi, ASIDE_KEY), one value each: the
+// executable was set aside there, so the folder could not be removed.
+const leftFoldersKey = "AsideIn"
 
 // sweepLeftFolder removes from dir the executables an upgrade set aside there
 // (asideNames), once nothing runs them, then dir itself if that leaves it

@@ -21,12 +21,15 @@
 #   5. runs it with the registry naming another folder (a moved profile, a
 #      subst drive): refused alone, accepted with /OWNFOLDER, which the
 #      console passes once it read the setup's own uninstaller there (#562);
+#   5b. runs it with /D= a drive letter `subst` made for the install folder:
+#      the same install, kept under the registry's name;
 #   6. runs it with /D= a new folder while the holder still runs the old
 #      file: the install moves, and the old folder, still holding what was
-#      set aside, is named under the key (AsideIn);
-#   7. holds the new install's executable too and uninstalls silently:
-#      refused, exit code 2, nothing removed; then, once nothing runs, the
-#      uninstall removes both folders and the key.
+#      set aside, is named under the key (AsideIn, one value per folder);
+#   7. holds the new install's executable too, then moves again: both old
+#      folders are named; uninstalls silently while only an old folder's
+#      executable runs: refused, exit code 2, nothing removed; then, once
+#      nothing runs, the uninstall removes every folder and the key.
 #
 # It installs KubeTower for the current user (HKCU, Start-menu shortcut): run
 # it on a CI runner or in Windows Sandbox, never on a machine whose KubeTower
@@ -113,6 +116,7 @@ $holder = $null
 $holder2 = $null
 $other = $null
 $moved = $null
+$moved2 = $null
 try {
   Check ((Run-Setup $OldSetup $dir) -eq 0) "the old release installs into $dir"
   $oldVersion = Version-Of $exe
@@ -173,6 +177,23 @@ try {
   $loc = (Get-ItemProperty $key).InstallLocation
   Check ($loc -eq $dir) "the registry names the install folder again: $loc"
 
+  # 5b. The same folder through a drive letter `subst` made for it.
+  $letter = 'KLMNOPQRSTUVWXYZ'.ToCharArray() | ForEach-Object { [string]$_ } | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
+  if ($letter) {
+    subst "${letter}:" $dir | Out-Null
+    try {
+      $code = Run-Setup $NewSetup ($letter + ':\')
+      Check ($code -eq 0) "the new setup with /D= ${letter}:\, a subst of the install folder: exit code $code"
+      $loc = (Get-ItemProperty $key).InstallLocation
+      Check ($loc -eq $dir) "the registry still names the install folder, not the subst letter: $loc"
+      Check (Test-Path $exe) "kubetower.exe is still in $dir"
+      Check (-not (Test-Path (Join-Path $dir 'kubetower-same-folder.probe'))) 'no probe file is left'
+    }
+    finally { subst "${letter}:" /D | Out-Null }
+  } else {
+    Check $false 'a free drive letter for subst'
+  }
+
   # 6. A move while the holder still runs the file set aside in $dir.
   $moved = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test moved ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
   $code = Run-Setup $NewSetup $moved
@@ -181,27 +202,41 @@ try {
   $loc = (Get-ItemProperty $key).InstallLocation
   Check ($loc -eq $moved) "the registry names the new folder: $loc"
   Check (-not (Test-Path $exe)) 'the old folder holds no kubetower.exe'
-  $aside = (Get-ItemProperty $key -Name AsideIn -ErrorAction SilentlyContinue).AsideIn
-  Check ($aside -eq $dir) "the old folder, still holding what was set aside, is named under the key: $aside"
+  $asideKey = Join-Path $key 'AsideIn'
+  $aside = @((Get-Item -LiteralPath $asideKey -ErrorAction SilentlyContinue).Property)
+  Check ($aside -contains $dir) "the old folder, still holding what was set aside, is named under the key: $($aside -join ', ')"
 
-  # 7. The uninstall, with the new install's executable held too.
+  # 7. The new install's executable held too, then a second move: both old
+  # folders stay named.
   $holder2 = Start-Holder (Join-Path $moved 'kubetower.exe')
   Start-Sleep -Seconds 2
   $code = Run-Setup $NewSetup $moved
   Check ($code -eq 0) "the new setup over itself, file held: exit code $code"
-  $code = Uninstall $moved
-  Check ($code -eq 2) "the uninstall, an executable set aside still running: exit code $code (2: refused)"
-  Check (Test-Path (Join-Path $moved 'kubetower.exe')) 'nothing was uninstalled'
+  $moved2 = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test moved again ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $code = Run-Setup $NewSetup $moved2
+  Check ($code -eq 0) "the new setup with /D= a third folder: exit code $code"
+  $aside = @((Get-Item -LiteralPath $asideKey -ErrorAction SilentlyContinue).Property)
+  Check (($aside -contains $dir) -and ($aside -contains $moved)) "both folders the moves left are named: $($aside -join ', ')"
+  # Only the old folders' executables run, none of the install's own.
+  $code = Uninstall $moved2
+  Check ($code -eq 2) "the uninstall, executables set aside in old folders still running: exit code $code (2: refused)"
+  Check (Test-Path (Join-Path $moved2 'kubetower.exe')) 'nothing was uninstalled'
   Check (Test-Path $key) 'the Apps & features entry is still there'
   Stop-Holder $holder2
+  Start-Sleep -Seconds 1
+  # One old folder's executable still runs.
+  $code = Uninstall $moved2
+  Check ($code -eq 2) "the uninstall, an executable set aside in the first folder still running: exit code $code (2: refused)"
+  Check (Test-Path (Join-Path $moved2 'kubetower.exe')) 'nothing was uninstalled'
   Stop-Holder $holder
   Start-Sleep -Seconds 1
-  $code = Uninstall $moved
+  $code = Uninstall $moved2
   Check ($code -eq 0) "the uninstall, nothing running: exit code $code"
   # Run with _?=, the uninstaller does not delete itself: it is all that is left.
-  $left = @(Get-ChildItem -LiteralPath $moved -Force | ForEach-Object { $_.Name })
-  Check (($left.Count -eq 1) -and ($left[0] -eq 'uninstall.exe')) "$moved holds only the uninstaller: $($left -join ', ')"
-  Check (-not (Test-Path $dir)) "$dir, the folder the move left, is removed"
+  $left = @(Get-ChildItem -LiteralPath $moved2 -Force | ForEach-Object { $_.Name })
+  Check (($left.Count -eq 1) -and ($left[0] -eq 'uninstall.exe')) "$moved2 holds only the uninstaller: $($left -join ', ')"
+  Check (-not (Test-Path $dir)) "$dir, the folder the first move left, is removed"
+  Check (-not (Test-Path $moved)) "$moved, the folder the second move left, is removed"
   Check (-not (Test-Path $key)) 'the Apps & features entry is removed'
 }
 finally {
@@ -216,6 +251,10 @@ finally {
   if ($moved) {
     if (Test-Path (Join-Path $moved 'uninstall.exe')) { Uninstall $moved | Out-Null }
     Remove-Item -LiteralPath $moved -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if ($moved2) {
+    if (Test-Path (Join-Path $moved2 'uninstall.exe')) { Uninstall $moved2 | Out-Null }
+    Remove-Item -LiteralPath $moved2 -Recurse -Force -ErrorAction SilentlyContinue
   }
   Remove-Item -Path $key -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -326,10 +326,11 @@ func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
 }
 
 // What an upgrade leaves behind, and what the uninstall checks first (#562):
-// a move that could not empty the old folder names it under the key
-// (AsideIn); the uninstall refuses while a set-aside executable runs, before
-// it removes anything, and removes the AsideIn folder before the key that
-// names it.
+// a move that could not empty the old folder names it, one value per folder,
+// under ASIDE_KEY, so a second move keeps the first's; the uninstall refuses
+// while a set-aside executable runs, in its own folder or in any folder a
+// move left, before it removes anything, and removes those folders before
+// the key that names them.
 func TestTheSetupNamesTheFolderAMoveLeftAndTheUninstallClearsIt(t *testing.T) {
 	script := readScript(t)
 	section := func(open string) string {
@@ -343,20 +344,34 @@ func TestTheSetupNamesTheFolderAMoveLeftAndTheUninstallClearsIt(t *testing.T) {
 	install := section(`Section "KubeTower" SecApp`)
 	moved := strings.Index(install, `RMDir "$0"`)
 	left := strings.Index(install, "Call asideLeft")
-	mark := strings.Index(install, `WriteRegStr HKCU "${UNINSTALL_KEY}" "AsideIn" "$0"`)
+	mark := strings.Index(install, `WriteRegStr HKCU "${ASIDE_KEY}" "$0" ""`)
 	if moved < 0 || left < moved || mark < left {
-		t.Errorf("the move must name the old folder under AsideIn, once asideLeft found something there: rmdir %d, asideLeft %d, mark %d", moved, left, mark)
+		t.Errorf("the move must name the old folder under ASIDE_KEY, once asideLeft found something there: rmdir %d, asideLeft %d, mark %d", moved, left, mark)
+	}
+	if !strings.Contains(script, `!define ASIDE_KEY "${UNINSTALL_KEY}\AsideIn"`) {
+		t.Errorf("ASIDE_KEY is not the subkey internal/updater sweeps")
 	}
 	un := section(`Section "un.KubeTower" UnSecApp`)
-	check := strings.Index(un, "Call un.closeAside")
 	first := strings.Index(un, "Delete ")
-	read := strings.Index(un, `ReadRegStr $1 HKCU "${UNINSTALL_KEY}" "AsideIn"`)
 	gone := strings.Index(un, `DeleteRegKey HKCU "${UNINSTALL_KEY}"`)
-	if check < 0 || first < check {
-		t.Errorf("the uninstall must check what was set aside before it deletes anything: check %d, first delete %d", check, first)
+	// Every folder named under ASIDE_KEY is checked, as the install folder is,
+	// before anything is deleted; then emptied before the key goes.
+	enum := `EnumRegValue $7 HKCU "${ASIDE_KEY}" $6`
+	checkLeft := strings.Index(un, enum)
+	if checkLeft < 0 || first < checkLeft || !strings.Contains(un[checkLeft:first], "StrCpy $R9 $7\n    Call un.closeAside") {
+		t.Errorf("the uninstall must wait on every folder a move left before it deletes anything: enumeration %d, first delete %d", checkLeft, first)
 	}
-	if read < 0 || gone < read {
-		t.Errorf("the uninstall must read AsideIn before it deletes the key: read %d, key deleted %d", read, gone)
+	if strings.Count(un[:first], "Call un.closeAside") != 2 {
+		t.Errorf("the uninstall must check its own folder and each folder a move left, before any delete")
+	}
+	sweep := strings.LastIndex(un, enum)
+	if sweep <= first || gone < sweep || !strings.Contains(un[sweep:gone], `RMDir "$7"`) {
+		t.Errorf("the uninstall must empty the folders a move left before it deletes the key: sweep %d, key deleted %d", sweep, gone)
+	}
+	// A folder a move left may hold the person's files: only an empty one
+	// goes. The one recursive removal is the state folder, ticked by hand.
+	if n := strings.Count(script, "RMDir /r"); n != 1 || !strings.Contains(script, `RMDir /r "${STATE_DIR}"`) {
+		t.Errorf("a recursive removal other than the state folder's (%d in all)", n)
 	}
 	fstart := strings.Index(script, "Function un.closeAside")
 	if fstart < 0 {

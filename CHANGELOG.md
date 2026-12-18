@@ -29,10 +29,13 @@ dialog draws it first, as a New extra line.
   beside another product's `uninstall.exe` is updated as a zip.
 - **An update that moves the install leaves no folder behind.** When an
   earlier KubeTower still ran from the old folder, what it ran is removed
-  once it exits, and the folder with it; the uninstall removes it too.
-- **The uninstall waits for an earlier KubeTower an update set aside.** While
-  one still runs (an assistant's `kubetower mcp`), the uninstall asks to close
-  it; silently, it changes nothing and exits with 2.
+  once it exits, and the folder with it, after any number of moves; the
+  uninstall removes them too. An update through a `subst` drive or a
+  junction keeps the install under the name the registry has.
+- **The uninstall waits for an earlier KubeTower an update set aside**, in
+  the install folder or in any folder a move left. While one still runs (an
+  assistant's `kubetower mcp`), the uninstall asks to close it; silently, it
+  uninstalls nothing and exits with 2.
 
 ## 0.8.0 — Applications, and pods found by their address
 

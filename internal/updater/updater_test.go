@@ -710,6 +710,9 @@ func TestTheSetupsUninstallerIsKnownByItsName(t *testing.T) {
 	if ownUninstaller(named("Other App", nil))(`C:\k\uninstall.exe`) {
 		t.Error("another product's uninstaller was taken for KubeTower's")
 	}
+	if ownUninstaller(named("", nil))(`C:\k\uninstall.exe`) {
+		t.Error("an uninstaller naming no product was taken for KubeTower's")
+	}
 	if ownUninstaller(named("KubeTower", errors.New("not a PE file")))(`C:\k\uninstall.exe`) {
 		t.Error("an unreadable uninstaller was taken for KubeTower's")
 	}
