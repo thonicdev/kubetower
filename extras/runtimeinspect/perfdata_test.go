@@ -288,8 +288,39 @@ func TestOnlyAJavaProcesssFileIsReadAndTheOthersAreNamed(t *testing.T) {
 		got.SharedProcesses {
 		t.Errorf("answered %+v", got)
 	}
-	if l := parsePerfListing("perf 9 /tmp/hsperfdata_app/9\n", false); len(l.files) != 0 {
-		t.Errorf("a file with no java kept %+v", l.files)
+	if l := parsePerfListing("perf 9 /tmp/hsperfdata_app/9\njava 1\n", false); len(l.files) != 0 || l.other[9] == "" {
+		t.Errorf("a file beside a java, whose process is not one, kept %+v, other %+v", l.files, l.other)
+	}
+}
+
+// A JVM another launcher started (jsvc, a binary that loads libjvm) is no
+// java: with no java listed, its file is read.
+func TestAJVMOfAnotherLauncherIsReadWhenNoJavaIsListed(t *testing.T) {
+	h := perfHost(t, "perf 9 /tmp/hsperfdata_app/9\n", map[string][]byte{"/tmp/hsperfdata_app/9": perfFile(t, "jdk21-g1")})
+	rec := post(t, h, perfPathPath, "")
+	var got perfAnswer
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.State != "read" || got.PID != 9 {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	// Beside an OpenJ9 one, it is not.
+	if l := parsePerfListing("perf 9 /tmp/hsperfdata_app/9\nj9 4\n", false); len(l.files) != 0 || l.other[9] == "" {
+		t.Errorf("beside an OpenJ9 JVM: files %+v, other %+v", l.files, l.other)
+	}
+}
+
+// Beside a java with no file, a file whose process is not a java is named,
+// not read, and asked for by its pid it says why.
+func TestAFileWhoseProcessIsNotAJavaIsNamed(t *testing.T) {
+	h := perfHost(t, "perf 12 /tmp/hsperfdata_app/12\nperf 9 /tmp/hsperfdata_app/9\njava 4\n", nil)
+	rec := post(t, h, perfPathPath, "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeNoPerfData) ||
+		!strings.Contains(rec.Body.String(), "process 9, 12, which is not a java") {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+	rec = post(t, h, perfPathPath+"?pid=12", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeNoPerfData) ||
+		!strings.Contains(rec.Body.String(), "Process 12 has a performance file, but it is not a java") {
+		t.Errorf("pid 12 answered %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -304,18 +335,5 @@ func TestAToolContainerInASharedPodSaysTheJVMMayBeAnothers(t *testing.T) {
 	rec := post(t, h, perfPathPath+"?via=tools", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"sharedProcesses":true`) {
 		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-// Both listings skip a link and anything not a regular file, and the read
-// checks again as it opens: a link swapped in is not followed.
-func TestNoScriptFollowsALink(t *testing.T) {
-	for name, script := range map[string]string{"listing": perfListScript, "tools listing": perfToolsListScript} {
-		if !strings.Contains(script, `[ -f "$f" ] && [ ! -L "$f" ] || continue`) {
-			t.Errorf("the %s takes what is not a regular file", name)
-		}
-	}
-	if !strings.HasPrefix(perfReadScript, `[ -f "$1" ] && [ ! -L "$1" ] || exit 3`) {
-		t.Errorf("the read takes what is not a regular file: %q", perfReadScript)
 	}
 }

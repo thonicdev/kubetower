@@ -12,9 +12,15 @@ import (
 
 // pauseScript cats the performance file of the JVM whose own pid is $1,
 // under the root $2 ("" in its own container, /proc/<pid>/root from a tool
-// container): a regular file, no link.
-const pauseScript = `for f in "$2"/tmp/hsperfdata_*/"$1"; do
-  [ -f "$f" ] && [ ! -L "$f" ] && exec cat "$f"
+// container): a regular file, no link on /tmp, its directory or itself,
+// checked before it is opened and again once it is, then read through that
+// descriptor, as perfReadScript does.
+const pauseScript = `[ -d "$2/tmp" ] && [ ! -L "$2/tmp" ] || exit 3
+for f in "$2"/tmp/hsperfdata_*/"$1"; do
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "${f%/*}" ] || continue
+  { command exec 3< "$f"; } 2>/dev/null || continue
+  [ ! -L "$2/tmp" ] && [ ! -L "${f%/*}" ] && [ ! -L "$f" ] || exit 3
+  exec cat <&3
 done
 exit 3`
 

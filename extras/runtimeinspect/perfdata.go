@@ -2,8 +2,11 @@ package runtimeinspect
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,7 +54,7 @@ const perfToolsTimeout = 20 * time.Second
 // process is alive, then `j9 <pid>` or `java <pid>` for each process whose
 // executable is a java. Every command is a shell builtin or readlink.
 const perfListScript = `for f in /tmp/hsperfdata_*/[0-9]*; do
-  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "${f%/*}" ] && [ ! -L /tmp ] || continue
   p=${f##*/}
   [ -d "/proc/$p" ] && echo "perf $p $f"
 done
@@ -73,7 +76,7 @@ exit 0
 // shares the target's processes: each process's /tmp is reached through its
 // /proc/<pid>/root.
 const perfToolsListScript = `for f in /proc/[0-9]*/root/tmp/hsperfdata_*/[0-9]*; do
-  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "${f%/*}" ] && [ ! -L "${f%/hsperfdata_*}" ] || continue
   p=${f#/proc/}
   p=${p%%/*}
   [ "${f##*/}" = "$p" ] && echo "perf $p $f"
@@ -92,10 +95,29 @@ done
 exit 0
 `
 
-// perfReadScript reads the one file chosen, checking again, as it opens it,
-// that it is a regular file and not a link.
-const perfReadScript = `[ -f "$1" ] && [ ! -L "$1" ] || exit 3
-exec cat "$1"`
+// perfReadScript reads the one file chosen, $1: a performance file's path
+// perfPath or perfToolsPath matched, or a heap dump's or a recording's
+// (fileArgv). Below the root before its last /tmp/ - none, or a tool
+// container's /proc/<pid>/root, a link itself - no component is a link: /tmp,
+// every directory under it and the file, which is a regular one. They are
+// checked before the file is opened and again once it is, and it is read
+// through that descriptor: a link swapped in after the second check reads
+// nothing new; one swapped in and back between the two checks is not seen.
+const perfReadScript = `case "$1" in */tmp/*) ;; *) exit 3;; esac
+r=${1%/tmp/*}; s=${1#"$r"/}
+plain() {
+  d=$r; t=$s
+  while [ -n "$t" ]; do
+    d=$d/${t%%/*}
+    [ -L "$d" ] && return 1
+    case "$t" in */*) t=${t#*/};; *) t=;; esac
+  done
+  [ -f "$1" ]
+}
+plain "$1" || exit 3
+{ command exec 3< "$1"; } 2>/dev/null || exit 3
+plain "$1" || exit 3
+exec cat <&3`
 
 // perfPath is a performance file's path as the script prints it: the user
 // directory under /tmp, and the process id.
@@ -139,12 +161,17 @@ func perfArgv(path string, tools *extension.ToolContainer) ([]string, error) {
 // perfListing is what the script found.
 type perfListing struct {
 	files map[int]string
+	// other is the files whose process is alive and not a java: a JVM
+	// another launcher started (jsvc, a binary that loads libjvm), or a stale
+	// file whose pid another process took. They are read only where no java
+	// is listed, and named otherwise.
+	other map[int]string
 	java  map[int]bool
 	j9    map[int]bool
 }
 
 func parsePerfListing(out string, tools bool) perfListing {
-	l := perfListing{files: map[int]string{}, java: map[int]bool{}, j9: map[int]bool{}}
+	l := perfListing{files: map[int]string{}, other: map[int]string{}, java: map[int]bool{}, j9: map[int]bool{}}
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
@@ -163,12 +190,20 @@ func parsePerfListing(out string, tools bool) perfListing {
 			l.j9[pid] = true
 		}
 	}
-	// A file is read only for a process that is a java now: a stale file
-	// whose pid another process took is left.
-	for pid := range l.files {
+	// A file is read for a process that is a java now. Beside one, a file of
+	// a process that is not a java is left: it may be a stale one whose pid
+	// another process took. With no java at all, it is the only JVM there is
+	// to read.
+	for pid, path := range l.files {
 		if !l.java[pid] {
 			delete(l.files, pid)
+			if !l.j9[pid] {
+				l.other[pid] = path
+			}
 		}
+	}
+	if len(l.java) == 0 && len(l.j9) == 0 {
+		l.files, l.other = l.other, map[int]string{}
 	}
 	return l
 }
@@ -342,16 +377,33 @@ func (JVM) perfData(h extension.Host) http.Handler {
 	})
 }
 
+// notJava names the files left because their process is not a java.
+func notJava(l perfListing) string {
+	if len(l.other) == 0 {
+		return ""
+	}
+	pids := slices.Sorted(maps.Keys(l.other))
+	named := make([]string, len(pids))
+	for i, pid := range pids {
+		named[i] = strconv.Itoa(pid)
+	}
+	return " The file of process " + strings.Join(named, ", ") + ", which is not a java, is not read."
+}
+
 // writeNoPerfFile answers a container with no performance file for the JVM
-// asked: OpenJ9, a HotSpot JVM run without one, or no JVM at all.
+// asked: OpenJ9, a HotSpot JVM run without one, a file left because its
+// process is not a java, or no JVM at all.
 func writeNoPerfFile(w http.ResponseWriter, l perfListing, pid int) {
 	j9 := len(l.j9) > 0 && (pid == 0 || l.j9[pid])
 	switch {
 	case j9:
 		writeProblem(w, http.StatusUnprocessableEntity, CodeNotHotSpot, "OpenJ9 writes no performance file.", nil)
+	case pid > 0 && l.other[pid] != "":
+		writeProblem(w, http.StatusUnprocessableEntity, CodeNoPerfData,
+			fmt.Sprintf("Process %d has a performance file, but it is not a java: the file is not read.", pid), nil)
 	case len(l.java) > 0 && (pid == 0 || l.java[pid]):
 		writeProblem(w, http.StatusUnprocessableEntity, CodeNoPerfData,
-			"No performance file for this JVM.", nil)
+			"No performance file for this JVM."+notJava(l), nil)
 	default:
 		writeProblem(w, http.StatusNotFound, CodeNoJVM, "No JVM runs in this container.", nil)
 	}
