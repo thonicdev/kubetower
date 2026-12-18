@@ -314,7 +314,11 @@ unless you add `--force`. The Extras page offers the same file to download. Then
 Each call is written to KubeTower's audit file before its answer is returned,
 and a call that cannot be recorded is refused. A record holds who called (`who`),
 the tool (`tool`), the cluster and object, and the decision (`allowed`, or why
-it was refused). It never holds what was read, a log line or an SQL statement.
+it was refused). An SQL statement let through also records its database
+(`target`): the one it names, or, when it names none, the sentence `none
+named: the cluster's own, its bootstrap database, else its Secret's dbname,
+else app`, which Settings › Audit shows as `default`. It never holds what was
+read, a log line or an SQL statement.
 Every record made for the assistant's session, these and the reveals of a
 credential above, carries `"mcp":true`; a record made for a window never does.
 
