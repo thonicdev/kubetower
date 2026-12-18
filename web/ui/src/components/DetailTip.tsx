@@ -42,7 +42,9 @@ export function placeTip(
  * no glyph beside them: the press looks the same and the trigger is described
  * by the text whether the panel is open or not, so a screen reader says it on
  * focus. They are also what a pointer rests on, so the text is their native
- * hover while the panel is closed.
+ * hover while the panel is closed. The description is an element of its own that
+ * a press does not change, and the panel is drawn for the eye only: in an alert,
+ * a panel that appears would have the whole alert read again.
  */
 export function DetailTip({ text, label, children }: { text: string } & (
   | { label: string; children?: undefined }
@@ -52,6 +54,7 @@ export function DetailTip({ text, label, children }: { text: string } & (
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const own = children !== undefined;
   const id = useId();
+  const described = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLSpanElement>(null);
 
@@ -82,25 +85,30 @@ export function DetailTip({ text, label, children }: { text: string } & (
         type="button"
         aria-label={label}
         aria-expanded={open}
-        aria-controls={id}
-        aria-describedby={open || own ? id : undefined}
+        aria-controls={own ? undefined : id}
+        aria-describedby={own ? described : open ? id : undefined}
         title={own && !open ? text : undefined}
         onClick={() => setOpen((was) => !was)}
         onBlur={() => setOpen(false)}
         className={
           own
-            ? `flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-full text-left ${focusRing}`
+            ? `flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-sm text-left has-[[data-pill]]:rounded-full ${focusRing}`
             : `relative rounded-sm border border-transparent px-0.5 text-xs leading-none text-muted after:absolute after:-inset-1 hover:text-fg ${focusRingTight}`
         }
       >
         {children ?? <Icon name="info" />}
       </button>
-      {open || own ? (
+      {own ? (
+        <span id={described} hidden>
+          {text}
+        </span>
+      ) : null}
+      {open ? (
         <span
           ref={panel}
           id={id}
           role="tooltip"
-          hidden={!open}
+          aria-hidden={own ? true : undefined}
           data-detail-tip-text=""
           style={at === null ? { left: 0, top: 0, visibility: 'hidden' } : { left: at.left, top: at.top }}
           className="fixed z-30 w-max max-w-64 rounded-md border border-line bg-panel px-2 py-1 text-xs whitespace-pre-line [overflow-wrap:anywhere] text-fg shadow"
