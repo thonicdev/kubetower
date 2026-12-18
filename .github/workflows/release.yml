@@ -232,14 +232,18 @@ jobs:
           else
             # A branch that is not there is a refusal; an origin that cannot
             # be asked is an error of its own, never read as "not there".
+            # ls-remote matches a pattern by its tail, so a branch named
+            # x/refs/heads/release-0.5 answers for release-0.5: only the exact
+            # ref counts as the branch.
             rc=0
-            git ls-remote --exit-code --heads origin "refs/heads/$line" > /dev/null || rc=$?
-            case "$rc" in
-              0) git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line" ;;
-              2) ;;
-              *) echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1 ;;
-            esac
-            if [ "$rc" = 0 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
+            heads=$(git ls-remote --heads origin "refs/heads/$line") || rc=$?
+            [ "$rc" = 0 ] || { echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1; }
+            found=0
+            if printf '%s\n' "$heads" | awk -v ref="refs/heads/$line" '$2 == ref { f = 1 } END { exit !f }'; then
+              git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line"
+              found=1
+            fi
+            if [ "$found" = 1 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
               on=$line
             else
               echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
@@ -248,12 +252,14 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$head" >> "$GITHUB_OUTPUT"
+          echo "on=$on" >> "$GITHUB_OUTPUT"
           echo "$tag is $head, on $on"
 
       # **A tag only releases a commit that was proved, not one that merely
       # merged**. This workflow builds every target, the setup, the disk
       # images and the image itself, and scans the image before pushing it; what
-      # it does not run is the tests. Those are ci.yml's, on the push to main:
+      # it does not run is the tests. Those are ci.yml's, on the push to main or
+      # its release branch:
       # a run counts only if it succeeded and its Go job and front-end job both
       # succeeded in it, read from the run's jobs and not its trigger. A green
       # security.yml run (govulncheck) on the same commit is the other half.
@@ -265,6 +271,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.tag.outputs.sha }}
+          # main, or the release branch a patch is tagged on: where a run that
+          # proves this commit has to be dispatched.
+          BRANCH: ${{ steps.tag.outputs.on }}
         run: |
           set -euo pipefail
           ids=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=50" --jq '.workflow_runs[].id')
@@ -287,11 +296,12 @@ jobs:
           #
           #   none       the commit changed only paths the workflow ignores, so
           #              nothing ran. A dispatch runs on a branch's HEAD, never
-          #              on an older commit: prove main's HEAD and tag that.
+          #              on an older commit: prove the HEAD of the branch the
+          #              commit is on (main, or its release branch), tag that.
           #   failure    a flake, most often: re-running the failed jobs proves
           #              this very commit.
-          #   cancelled  a run on main is not canceled by a later push, but can
-          #              be by hand: re-run it.
+          #   cancelled  a run on main or its release branch is not canceled by a
+          #              later push, but can be by hand: re-run it.
           #
           # Then this release's failed jobs are re-run; a new commit is a new tag.
           advise() {
@@ -300,8 +310,8 @@ jobs:
               --jq '.workflow_runs[0] // empty | "\(.id) \(.conclusion // .status)"')
             id=${last%% *}; state=${last#* }
             case "$state" in
-              "") echo "$wf never ran on $SHA. Run it on main's HEAD, and tag that commit once it is green:"
-                  echo "  gh workflow run $wf --ref main -R $REPO" ;;
+              "") echo "$wf never ran on $SHA. Run it on $BRANCH's HEAD, and tag that commit once it is green:"
+                  echo "  gh workflow run $wf --ref $BRANCH -R $REPO" ;;
               failure|timed_out)
                   echo "$wf run $id on $SHA ended in $state. If that was a flake, re-run its failed jobs:"
                   echo "  gh run rerun $id --failed -R $REPO" ;;
@@ -309,8 +319,8 @@ jobs:
                   echo "$wf run $id on $SHA was canceled. Re-run it on this commit:"
                   echo "  gh run rerun $id -R $REPO" ;;
               success)
-                  echo "$wf run $id on $SHA succeeded without its Go and front-end jobs. Run it on main's HEAD, and tag that commit once it is green:"
-                  echo "  gh workflow run $wf --ref main -R $REPO" ;;
+                  echo "$wf run $id on $SHA succeeded without its Go and front-end jobs. Run it on $BRANCH's HEAD, and tag that commit once it is green:"
+                  echo "  gh workflow run $wf --ref $BRANCH -R $REPO" ;;
               *)  echo "$wf run $id on $SHA is $state: wait for it." ;;
             esac
           }

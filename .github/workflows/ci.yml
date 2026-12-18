@@ -4,7 +4,7 @@
 #
 #   pull request,     the fast tier: gofmt, vet, go test -race, the contract
 #   push to main      from outside, and the front end's lint, typecheck, tests
-#                     and build. About six to eight minutes of the pool.
+#   or release-*      and build. About six to eight minutes of the pool.
 #                     A pull request whose diff touches what only the image
 #                     build reads (detect's IMAGE_INPUTS) also runs the
 #                     `docker build`. layout.yml and smoke.yml run beside this
