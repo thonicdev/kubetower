@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
@@ -568,6 +571,16 @@ func TestExtraQueryTellsNoSeriesFromNoAnswer(t *testing.T) {
 	if got := decode[ExtraQueryOut](t, text); failed || got.State != "unreadable" || got.Total != nil ||
 		!strings.Contains(got.Reason, "unexpected end of input") {
 		t.Errorf("refused by Prometheus: %v %s", failed, text)
+	}
+	// Neither absent total above has the other's fields: the description names
+	// all three.
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == ToolExtraQuery })
+	if at < 0 || !strings.Contains(list.Tools[at].Description, "no total means that is not known: see state, reason and warnings.") {
+		t.Errorf("extra_query's description does not say where to look with no total")
 	}
 
 	f.prom.sent = nil
