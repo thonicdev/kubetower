@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -302,5 +306,26 @@ func TestAReadWithATransientFillOrSnapshotFailureIsHeldOnlyBriefly(t *testing.T)
 				t.Errorf("past UnsettledTTL: %d claim reads, want %d (held %v)", n, want, c.held)
 			}
 		})
+	}
+}
+
+// UnsettledTTL is at most a third of the time the page keeps an answer fresh
+// before reading again (STALE_MS), so a failure held briefly is never what
+// two of its reads in a row get.
+func TestABriefHoldIsWellUnderThePagesFreshness(t *testing.T) {
+	src, err := os.ReadFile("../../web/app/extras/storage/data.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`export const STALE_MS = ([0-9_]+);`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("STALE_MS is not in data.ts")
+	}
+	ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale := time.Duration(ms) * time.Millisecond; UnsettledTTL > stale/3 {
+		t.Errorf("UnsettledTTL %v is more than a third of the page's %v", UnsettledTTL, stale)
 	}
 }

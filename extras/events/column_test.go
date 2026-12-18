@@ -481,7 +481,7 @@ func TestAChangesGapCountsOnlyOnTheRowsThatDrawFromThatRead(t *testing.T) {
 	}
 }
 
-func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsNotHeld(t *testing.T) {
+func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsHeldBriefly(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		err  error
@@ -541,15 +541,42 @@ func TestAFailedSectionIsHeldOnlyBriefly(t *testing.T) {
 	}
 }
 
+// A section that fails only after a 30 s timeout, the issue's case (#583): a
+// request a second after the answer is served it, and one past UnsettledTTL
+// from the answer builds again.
+func TestASectionThatTimesOutLateIsHeldFromItsAnswer(t *testing.T) {
+	h := columnCluster(t)
+	e, now := clocked()
+	failing := &failingHost{fakeHost: h, resource: "configmaps", err: context.DeadlineExceeded, took: 30 * time.Second, now: now}
+	serve(t, e, failing, "/column?kind=deployments", "alice")
+	before := h.listsOf("events")
+	*now = now.Add(time.Second)
+	serve(t, e, failing, "/column?kind=deployments", "alice")
+	if h.listsOf("events") != before {
+		t.Errorf("a request a second after a section timed out at 30 s built again")
+	}
+	*now = now.Add(UnsettledTTL)
+	serve(t, e, h, "/column?kind=deployments", "alice")
+	if h.listsOf("events") == before {
+		t.Errorf("the late failure was served past UnsettledTTL from its answer")
+	}
+}
+
 // failingHost fails every read of one resource.
 type failingHost struct {
 	*fakeHost
 	resource string
 	err      error
+	// took, when set, is how long the failing read takes on now.
+	took time.Duration
+	now  *time.Time
 }
 
 func (f *failingHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
 	if q.GVR.Resource == f.resource {
+		if f.now != nil {
+			*f.now = f.now.Add(f.took)
+		}
 		return extension.Page{}, f.err
 	}
 	return f.fakeHost.List(r, cluster, q)

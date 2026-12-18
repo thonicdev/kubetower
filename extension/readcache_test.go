@@ -295,3 +295,48 @@ func TestAPanickingReadReleasesItsWaiters(t *testing.T) {
 		t.Fatal("the waiter was never released")
 	}
 }
+
+// The brief time counts from when the answer came back: a part that failed
+// after a 30 s timeout is held all the same, and a whole answer whose read
+// took longer than the time to live is not stored, so it takes no live
+// answer's slot (#583).
+func TestTheBriefTimeCountsFromTheAnswer(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewReadCache[string](1, time.Minute, func() time.Time { return now }).
+		Keeping(func(v string) bool { return v != "partial" }, 5*time.Second)
+	var reads counter
+	slow := func(v string, took time.Duration) func() (string, error) {
+		return func() (string, error) { now = now.Add(took); return reads.read(v)() }
+	}
+	for _, took := range []time.Duration{0, 5 * time.Second, 10 * time.Second, 30 * time.Second} {
+		reads.n.Store(0)
+		c.Read(as("alice"), "kind", "", slow("partial", took))
+		now = now.Add(4 * time.Second)
+		c.Read(as("alice"), "kind", "", slow("partial", took))
+		if n := reads.n.Load(); n != 1 {
+			t.Errorf("a part that failed after %v: %d reads within the brief time, want 1", took, n)
+		}
+		now = now.Add(time.Hour)
+	}
+
+	// Carol's read takes over a minute; bob's, made meanwhile, is live when
+	// hers comes back.
+	reads.n.Store(0)
+	c.Read(as("carol"), "kind", "", func() (string, error) {
+		now = now.Add(61 * time.Second)
+		c.Read(as("bob"), "kind", "", slow("whole", 0))
+		return reads.read("whole")()
+	})
+	c.Read(as("bob"), "kind", "", slow("whole", 0))
+	if n := reads.n.Load(); n != 2 {
+		t.Errorf("%d reads: an answer stored already expired evicted a live one", n)
+	}
+}
+
+// The brief time is at most the time to live.
+func TestTheBriefTimeIsAtMostTheTimeToLive(t *testing.T) {
+	c := NewReadCache[string](1, time.Minute, nil).Keeping(func(string) bool { return false }, time.Hour)
+	if c.briefly != time.Minute {
+		t.Errorf("brief time %v with a time to live of a minute", c.briefly)
+	}
+}
