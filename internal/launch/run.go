@@ -1637,7 +1637,10 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 	// reads** (internal/mcp/mcpgate), in front of every route, so nothing
 	// registered later escapes it.
 	gate := mcpgate.New(mcpOn(opts.MCP), mcpAudit, logf)
-	mountOuter(outer, front.Middleware(front.Standing(gate.Wrap(mux))), ui.NoticesHandler(), inCluster)
+	// And in front of that gate, an address that names no object (a `%2e%2e`
+	// namespace, a name holding a `/`) is refused before any route reads it
+	// (web.RefusePathValues).
+	mountOuter(outer, front.Middleware(front.Standing(web.RefusePathValues(mux, gate.Wrap(mux)))), ui.NoticesHandler(), inCluster)
 	return ui, outer, nil
 }
 
