@@ -521,9 +521,9 @@ export function Timeline({
     onClick: () => highlight.pin(to),
   });
   const pct = (bin: number) => `${String((bin / BINS) * 100)}%`;
-  // Nothing to place on the axis: no row and no axis, only the toggle and the
-  // figures under it, when there are any.
-  const nothing = lanes.length === 0 && nodes.groups.length === 0;
+  // Nothing to place on the axis - no cause drawn, no node, no change - so no
+  // row and no axis: only the toggle and the figures under it, when there are any.
+  const nothing = lanes.length === 0 && nodes.groups.length === 0 && nodes.others.length === 0;
   if (nothing && (normal === undefined || normal.count === 0) && held === undefined) return null;
   return (
     <section aria-label="Timeline" data-timeline="" data-axis-start={axis.start} className="flex flex-col gap-1 overflow-hidden rounded-lg border border-line bg-panel px-3.5 py-3">
