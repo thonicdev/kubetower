@@ -20,6 +20,10 @@ import (
 // The page's one line names the step whose sentence equals the state's
 // (stoppedBy, InstallCollector.tsx). Every path that stops on a check sends
 // the two equal, and the equality is held here, where it can be broken (#594).
+// Two stops are composed rather than a check's, by design, and the page then
+// shows the state's own sentence: a Service the environment names that is
+// missing, with none found by its label either; and a collector that answers
+// with a status, a version or a count of clusters this build cannot use.
 
 // stoppedHere is the check whose sentence is the state's, as the page looks
 // for it: not ok, not skipped, the same detail.
@@ -71,6 +75,7 @@ func TestEveryStopSendsTheStoppingChecksSentenceAsTheStates(t *testing.T) {
 		}, nothing},
 		{"no key in the secret", func() *fake.Clientset { return fake.NewClientset(collectorService("bearer"), noKey) }, nothing},
 		{"unset where only the environment may name it", func() *fake.Clientset { return fake.NewClientset() }, resolveShared(collectorConfig{})},
+		{"an invalid configuration", func() *fake.Clientset { return fake.NewClientset() }, wanted{Invalid: CollectorEnv + "=not a service"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := discover(context.Background(), viaClientset(c.clients()), c.want)
@@ -89,6 +94,7 @@ func TestEveryStopSendsTheStoppingChecksSentenceAsTheStates(t *testing.T) {
 		set  func(*fakeHost, *fakeCollector)
 	}{
 		{"unreachable", func(h *fakeHost, _ *fakeCollector) { h.forwardErr = errors.New("no pod") }},
+		{"an unreadable answer", func(_ *fakeHost, fc *fakeCollector) { fc.answers["/api/v1/collector"] = "not json" }},
 		{"read-only", func(h *fakeHost, _ *fakeCollector) { h.forwardErr = extension.ErrReadOnly }},
 		{"token refused", func(h *fakeHost, _ *fakeCollector) {
 			s := tokenSecret()
