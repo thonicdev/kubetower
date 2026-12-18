@@ -286,7 +286,14 @@ func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
 	if own < 0 || own > strings.Index(check, "MessageBox ") {
 		t.Errorf("checkFolder must recognise the registered install, however spelled, before it asks")
 	}
-	if strings.Contains(check, `${FileExists} "$INSTDIR\${UNINSTALLER}"`) {
+	// An uninstall.exe in the folder is read only behind /OWNFOLDER, which
+	// the console's update passes once it read that uninstaller's version
+	// resource (internal/updater, Detect): never on its own.
+	uninstaller := `${FileExists} "$INSTDIR\${UNINSTALLER}"`
+	option := strings.Index(check, `${GetOptions} $R3 "/OWNFOLDER" $R4`)
+	found := strings.Index(check, `${IfNot} ${Errors}`)
+	if n := strings.Count(check, uninstaller); n > 1 ||
+		n == 1 && (option < 0 || found < option || strings.Index(check, uninstaller) < found) {
 		t.Errorf("checkFolder accepts any folder with an uninstall.exe: it may be another product's")
 	}
 	sstart := strings.Index(script, "Function sameFolder")
@@ -315,5 +322,50 @@ func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
 	}
 	if strings.Contains(script, `Delete "$INSTDIR\${EXE}.old"`) || strings.Contains(script, `Delete "$0\${EXE}.old"`) {
 		t.Errorf("a removal still names only ${EXE}.old")
+	}
+}
+
+// What an upgrade leaves behind, and what the uninstall checks first (#562):
+// a move that could not empty the old folder names it under the key
+// (AsideIn); the uninstall refuses while a set-aside executable runs, before
+// it removes anything, and removes the AsideIn folder before the key that
+// names it.
+func TestTheSetupNamesTheFolderAMoveLeftAndTheUninstallClearsIt(t *testing.T) {
+	script := readScript(t)
+	section := func(open string) string {
+		t.Helper()
+		start := strings.Index(script, open)
+		if start < 0 {
+			t.Fatalf("no %q", open)
+		}
+		return script[start : start+strings.Index(script[start:], "SectionEnd")]
+	}
+	install := section(`Section "KubeTower" SecApp`)
+	moved := strings.Index(install, `RMDir "$0"`)
+	left := strings.Index(install, "Call asideLeft")
+	mark := strings.Index(install, `WriteRegStr HKCU "${UNINSTALL_KEY}" "AsideIn" "$0"`)
+	if moved < 0 || left < moved || mark < left {
+		t.Errorf("the move must name the old folder under AsideIn, once asideLeft found something there: rmdir %d, asideLeft %d, mark %d", moved, left, mark)
+	}
+	un := section(`Section "un.KubeTower" UnSecApp`)
+	check := strings.Index(un, "Call un.closeAside")
+	first := strings.Index(un, "Delete ")
+	read := strings.Index(un, `ReadRegStr $1 HKCU "${UNINSTALL_KEY}" "AsideIn"`)
+	gone := strings.Index(un, `DeleteRegKey HKCU "${UNINSTALL_KEY}"`)
+	if check < 0 || first < check {
+		t.Errorf("the uninstall must check what was set aside before it deletes anything: check %d, first delete %d", check, first)
+	}
+	if read < 0 || gone < read {
+		t.Errorf("the uninstall must read AsideIn before it deletes the key: read %d, key deleted %d", read, gone)
+	}
+	fstart := strings.Index(script, "Function un.closeAside")
+	if fstart < 0 {
+		t.Fatal("no un.closeAside")
+	}
+	closeAside := script[fstart : fstart+strings.Index(script[fstart:], "FunctionEnd")]
+	for _, want := range []string{"Call un.deleteAside", "/SD IDCANCEL", "Abort "} {
+		if !strings.Contains(closeAside, want) {
+			t.Errorf("un.closeAside lacks %q", want)
+		}
 	}
 }

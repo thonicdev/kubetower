@@ -214,6 +214,58 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 !insertmacro CLOSE_RUNNING ""
 !insertmacro CLOSE_RUNNING "un."
 
+; asideLeft sets $R4 to 1 when anything set aside is still in $R9, by the
+; names deleteAside removes.
+Function asideLeft
+  StrCpy $R4 0
+  ${If} ${FileExists} "$R9\${EXE}.old"
+    StrCpy $R4 1
+    Return
+  ${EndIf}
+  StrCpy $R5 1
+  ${Do}
+    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
+      StrCpy $R4 1
+      Return
+    ${EndIf}
+    IntOp $R5 $R5 + 1
+  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+FunctionEnd
+
+; The uninstall, before it changes anything: an executable an update set
+; aside in $R9 and something still runs (a `kubetower mcp` an assistant
+; kept) would keep its folder and keep running from a removed install. Each
+; is deleted, tried again for ten seconds when silent, then the person is
+; asked to close it; silent, the answer is Cancel and the uninstall stops
+; with exit code 2.
+Function un.closeAside
+  StrCpy $R8 0
+  retry:
+  Call un.deleteAside
+  StrCpy $R4 0
+  ${If} ${FileExists} "$R9\${EXE}.old"
+    StrCpy $R4 1
+  ${EndIf}
+  StrCpy $R5 1
+  ${Do}
+    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
+      StrCpy $R4 1
+    ${EndIf}
+    IntOp $R5 $R5 + 1
+  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+  ${If} $R4 == 0
+    Return
+  ${EndIf}
+  ${If} ${Silent}
+  ${AndIf} $R8 < 20
+    IntOp $R8 $R8 + 1
+    Sleep 500
+    Goto retry
+  ${EndIf}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "An earlier KubeTower, set aside in $R9 by an update, is still running (an assistant's kubetower mcp, for instance).$\r$\n$\r$\nClose it, then click Retry." /SD IDCANCEL IDRETRY retry
+  Abort "An earlier KubeTower is still running. Nothing was uninstalled."
+FunctionEnd
+
 ; ---------------------------------------------------------------------------
 ; The install folder
 ; ---------------------------------------------------------------------------
@@ -253,6 +305,13 @@ FunctionEnd
 ; person is asked, with No as the default; silent, the answer is No and the
 ; install stops with exit code 2. A registered install reached through a
 ; junction is not recognised, and is asked about.
+;
+; One more is accepted: the console's own update passes `/OWNFOLDER` when it
+; read, in the folder it runs from, the setup's own uninstaller - its version
+; resource names KubeTower (internal/updater, Detect). That is a setup install
+; the registry no longer names: the folder or the profile moved, or it is seen
+; through another drive letter (`subst`). It is taken only where the folder
+; holds both KubeTower's executable and an uninstaller.
 Function checkFolder
   ${If} $FolderChecked == $INSTDIR
     Return
@@ -261,6 +320,15 @@ Function checkFolder
   StrCpy $R2 $INSTDIR
   Call sameFolder
   ${If} $R0 == 1
+    StrCpy $FolderChecked $INSTDIR
+    Return
+  ${EndIf}
+  ${GetParameters} $R3
+  ClearErrors
+  ${GetOptions} $R3 "/OWNFOLDER" $R4
+  ${IfNot} ${Errors}
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+  ${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
     StrCpy $FolderChecked $INSTDIR
     Return
   ${EndIf}
@@ -320,6 +388,14 @@ Section "KubeTower" SecApp
       Delete "$0\${UNINSTALLER}"
     ${EndIf}
     RMDir "$0"
+    ; Something still ran the old executable, so it was set aside there and
+    ; the folder stays: named under the key, for the console's next start to
+    ; sweep (internal/updater, sweepLeftFolder) and the uninstall to remove.
+    StrCpy $R9 $0
+    Call asideLeft
+    ${If} $R4 == 1
+      WriteRegStr HKCU "${UNINSTALL_KEY}" "AsideIn" "$0"
+    ${EndIf}
   ${EndIf}
 
   SetOutPath "$INSTDIR"
@@ -393,6 +469,7 @@ SectionEnd
 Section "un.KubeTower" UnSecApp
   SectionIn RO
   StrCpy $R9 $INSTDIR
+  Call un.closeAside
   Call un.closeRunning
   ; The names the install wrote, and only those. The notices file only where
   ; this build installed one: a development build carries none, and a file of
@@ -406,6 +483,14 @@ Section "un.KubeTower" UnSecApp
   Delete "$INSTDIR\${UNINSTALLER}"
   ; Only when empty: anything else in the folder is the person's.
   RMDir "$INSTDIR"
+  ; The folder an upgrade moved away from (AsideIn, above), if what it set
+  ; aside there runs no more.
+  ReadRegStr $1 HKCU "${UNINSTALL_KEY}" "AsideIn"
+  ${If} $1 != ""
+    StrCpy $R9 $1
+    Call un.deleteAside
+    RMDir "$1"
+  ${EndIf}
   Delete "${START_MENU_LINK}"
   Delete "${DESKTOP_LINK}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"

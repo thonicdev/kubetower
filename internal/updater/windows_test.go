@@ -19,7 +19,7 @@ func TestTheSetupRunsSilentlyAfterExitThenStartsKubeTower(t *testing.T) {
 		"$kt_log='C:\\Users\\o''neil\\state\\update-install.log'",
 		"Wait-Process -Id 4242",
 		// /D= last and unquoted inside its literal, as NSIS reads it.
-		`Start-Process -FilePath 'C:\Users\o''neil\state\update\kubetower-0.1.3-setup.exe' -ArgumentList '/S','/D=C:\Users\o''neil\AppData\Local\Programs\KubeTower' -Wait -PassThru`,
+		`Start-Process -FilePath 'C:\Users\o''neil\state\update\kubetower-0.1.3-setup.exe' -ArgumentList '/S','/OWNFOLDER','/D=C:\Users\o''neil\AppData\Local\Programs\KubeTower' -Wait -PassThru`,
 		"L ('setup exit code ' + $p.ExitCode)",
 		`Start-Process -FilePath 'C:\Users\o''neil\AppData\Local\Programs\KubeTower\kubetower.exe'`,
 	} {

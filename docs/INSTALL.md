@@ -60,6 +60,9 @@ one.
   on success and **2** when it changed nothing: KubeTower is running, or
   another program such as an antivirus scan holds `kubetower.exe`; or the
   folder already holds files and is not where KubeTower is installed.
+  `/OWNFOLDER`, before `/D=`, takes a folder holding KubeTower and its
+  uninstaller as the install even where the registry names another: the
+  console's own update passes it once it has read that uninstaller.
 - `uninstall.exe /S` in the install folder is what *Apps & features* runs, and
   **it returns at once, with 0, before anything is uninstalled**: it copies
   itself to the temporary folder and carries on from there. A script that needs
@@ -69,7 +72,7 @@ one.
   ```powershell
   $dir = "$env:LOCALAPPDATA\Programs\KubeTower"
   $p = Start-Process "$dir\uninstall.exe" -ArgumentList '/S', "_?=$dir" -Wait -PassThru
-  $p.ExitCode   # 0 uninstalled, 2 KubeTower was running and nothing changed
+  $p.ExitCode   # 0 uninstalled, 2 KubeTower, or an earlier one an update set aside, was running and nothing changed
   # The folder goes only if it is empty: Delete refuses otherwise, where
   # Remove-Item on a folder with files left in it stops to ask.
   if ($p.ExitCode -eq 0) { Remove-Item "$dir\uninstall.exe"; [IO.Directory]::Delete($dir) }

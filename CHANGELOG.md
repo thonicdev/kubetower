@@ -20,6 +20,20 @@ dialog draws it first, as a New extra line.
   upgrade, a read that needs a tool container asks to add a new one, as on a
   pod that has none. The earlier one ends by itself within 15 minutes.
 
+### Fixed
+
+- **A Windows setup install updates where the registry names another
+  folder.** An install whose folder was moved, or that is seen through
+  another drive letter, updates in place: the console recognises the setup's
+  own uninstaller beside it and tells the setup so. A portable zip unpacked
+  beside another product's `uninstall.exe` is updated as a zip.
+- **An update that moves the install leaves no folder behind.** When an
+  earlier KubeTower still ran from the old folder, what it ran is removed
+  once it exits, and the folder with it; the uninstall removes it too.
+- **The uninstall waits for an earlier KubeTower an update set aside.** While
+  one still runs (an assistant's `kubetower mcp`), the uninstall asks to close
+  it; silently, it changes nothing and exits with 2.
+
 ## 0.8.0 — Applications, and pods found by their address
 
 ### Added

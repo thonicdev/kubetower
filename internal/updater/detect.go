@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/peversion"
 )
 
 // Probe is what Detect may ask of the machine; every field may be nil.
@@ -18,12 +20,19 @@ type Probe struct {
 	Exists func(string) bool
 	// Owner names the package manager that owns a file: "deb", "rpm" or "".
 	Owner func(path string) string
+	// Uninstaller says whether the file at path is the setup's uninstaller:
+	// its version resource names KubeTower. Nil answers no.
+	Uninstaller func(path string) bool
 }
 
 // Detect says how the executable at exe was installed, on goos.
 //
-//   - Windows: a folder holding uninstall.exe is the per-user setup's
-//     (packaging/windows/kubetower.nsi writes exactly one); anything else, the zip.
+//   - Windows: a folder holding the setup's own uninstall.exe, one whose
+//     version resource names KubeTower (packaging/windows/kubetower.nsi
+//     writes exactly one), is the per-user setup's, wherever the registry
+//     says it is installed; anything else, the zip, another product's
+//     uninstall.exe beside it included. The zip is replaced in place, so it
+//     updates either way.
 //   - macOS: an executable at `<X>.app/Contents/MacOS/kubetower` is the
 //     application bundle `<X>.app`; another name in a bundle is unknown;
 //     anything else, the tar.gz.
@@ -39,7 +48,8 @@ func Detect(goos, exe string, probe Probe) Installation {
 	}
 	switch goos {
 	case "windows":
-		if probe.Exists != nil && probe.Exists(filepath.Join(filepath.Dir(exe), "uninstall.exe")) {
+		uninstaller := filepath.Join(filepath.Dir(exe), "uninstall.exe")
+		if probe.Exists != nil && probe.Exists(uninstaller) && probe.Uninstaller != nil && probe.Uninstaller(uninstaller) {
 			return Installation{Kind: WindowsSetup, Path: exe}
 		}
 		return Installation{Kind: WindowsZip, Path: exe}
@@ -109,6 +119,7 @@ func DetectRunning() Installation {
 		},
 		Exists: func(p string) bool { _, err := os.Stat(p); return err == nil },
 		Owner:  owner,
+		Uninstaller: ownUninstaller(peversion.Value),
 	})
 }
 
@@ -164,3 +175,13 @@ func runOwner(tool string, args []string, wait time.Duration) (owned, answered b
 
 // ownerArgs is the question's arguments: the flag, `--`, the path.
 func ownerArgs(flag, path string) []string { return []string{flag, "--", path} }
+
+// ownUninstaller says, through value (peversion.Value), whether the file at a
+// path is the setup's uninstaller: its version resource names KubeTower, as
+// `kubetower --uninstall` checks it before running it. Read, never run.
+func ownUninstaller(value func(path, key string) (string, error)) func(string) bool {
+	return func(path string) bool {
+		name, err := value(path, "ProductName")
+		return err == nil && name == "KubeTower"
+	}
+}
