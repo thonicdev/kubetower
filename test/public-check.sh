@@ -388,6 +388,20 @@ planted_png() {
   png_chunk IEND ''
 }
 
+# none_caught STRICT WHAT LINE...: every line passes the scan under STRICT, or
+# each one refused is named, so a failure says which ordinary line it was.
+none_caught() {
+  local st=$1 what=$2 l
+  shift 2
+  printf '%s\n' "$@" | strict=$st match planted > /dev/null
+  [ $? -eq 1 ] && return 0
+  for l in "$@"; do
+    printf '%s\n' "$l" | strict=$st match planted > /dev/null
+    [ $? -eq 1 ] || echo "self-test: $what '$l' was caught" >&2
+  done
+  return 2
+}
+
 self_test() {
   local tmp rc n=0 w s planted
   local docs="${docs_repo}"
@@ -431,7 +445,8 @@ self_test() {
   # A recommendation and a review comment, in capitals.
   for planted in "R-$((3 + 4))" "C$((10 + 2)).3" "(#$((170 + 8)), C$((10 + 6)))" \
       "(#$((170 + 8)),C$((10 + 6)))" "(#$((170 + 8)), C$((10 + 6)), C$((10 + 7)))" \
-      "(#$((170 + 8)); C$((10 + 6)))" "#$((170 + 8)) C$((10 + 6))" "as noted in C$((10 + 2)).3."; do
+      "(#$((170 + 8)); C$((10 + 6)))" "#$((170 + 8)) C$((10 + 6))" "as noted in C$((10 + 2)).3." \
+      "C$((10 + 2)).3 of the review"; do
     printf 'as said in %s\n' "$planted" | match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
     n=$((n + 1))
@@ -508,17 +523,15 @@ self_test() {
     [ $hits -eq 1 ] || { echo "self-test: '$planted' is caught by $hits author shapes, not one" >&2; return 2; }
     n=$((n + 1))
   done
-  printf '%s\n' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' 'Issuer: "CN=R3"' \
-    'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
+  # A word character glued before the R holds each shape's leading anchor.
+  none_caught rules 'the bare R-number' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' \
+    'Issuer: "CN=R3"' 'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
     'R2 holds the objects' 'R3 held the intermediate key' 'R3 is clean' 'R2.5 is out' \
-    'served from R2.dev' \
-    | strict='rules' match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: a bare R-number that cites nothing was caught" >&2; return 2; }
-  printf '%s\n' 'the User-Agent header' 'the Datadog agent' 'an agent-based collector' 'monitoring agents' \
-    'restart the agent on node-a' 'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
-    'Looks good: monitoring agents report in.' \
-    | strict='rules doer' match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: an ordinary agent was caught in a comment" >&2; return 2; }
+    'served from R2.dev' 'foo_R2: the bucket' "AR2's tail" || return 2
+  none_caught 'rules doer' 'the ordinary agent' 'the User-Agent header' 'the Datadog agent' \
+    'an agent-based collector' 'monitoring agents' 'restart the agent on node-a' \
+    'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
+    'Looks good: monitoring agents report in.' || return 2
   # And each mode carries the patterns it should, end to end: a rule number
   # fails a message, a commit and a comment (the tree: below); the agent fails
   # a comment and passes a message.
@@ -547,10 +560,12 @@ self_test() {
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
     'C1 controls' '(#178)' 'M 1 1 C1.5 2 3 4' 'node-R-2' 'Issuer: CN=R3' 'BR-24 cable'
     'node-R2' 'an R23 line' 'gas #4 C2H6 sample'
+    # Each anchor of the review pattern holds one of these: a letter glued
+    # before the C, a letter after the recommendation's number.
+    'the SC12.3 part' 'the R-7a form'
     'covid-19' 'x-1' 'demo-1' 'utf-8' 'the KubeTower console' 'Closes #5'
     'the kubetower-extra contract' 'docs/SERVER-MODE-THREAT-MODEL.md')
-  printf '%s\n' "${ordinary[@]}" | match clean > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: an ordinary line was refused" >&2; return 2; }
+  none_caught '' 'the ordinary line' "${ordinary[@]}" || return 2
 
   # The Closes allowance: a line that only closes a documentation issue passes
   # a message, and nothing else rides on it.
