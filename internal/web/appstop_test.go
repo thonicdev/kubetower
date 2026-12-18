@@ -373,8 +373,14 @@ type stopRig struct {
 // newStopRig is a Server under the server profile over a, frank signed in.
 func newStopRig(t *testing.T, a *stopAPI, answer func(accesstest.Question) (bool, error)) *stopRig {
 	t.Helper()
+	return newStopRigNamed(t, "prod", a, answer)
+}
+
+// newStopRigNamed is newStopRig with its kubeconfig context named contextName.
+func newStopRigNamed(t *testing.T, contextName string, a *stopAPI, answer func(accesstest.Question) (bool, error)) *stopRig {
+	t.Helper()
 	t.Setenv("KT_IN_CONTAINER", "0")
-	manager, err := cluster.NewManager(clustertest.Serve(t, "prod", a).Kubeconfig)
+	manager, err := cluster.NewManager(clustertest.Serve(t, contextName, a).Kubeconfig)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -1008,5 +1014,36 @@ func TestARefusedActThroughTheRouteIsRecorded(t *testing.T) {
 	}
 	if !recorded {
 		t.Errorf("no refused app record among %+v", rig.log.records(t))
+	}
+}
+
+// Two names of one cluster are one lock: an act through the DNS-friendly
+// alias of a context, while one through the context's own name holds the
+// application's lock, is refused as already running, and writes nothing.
+// Keyed on the name in the route, the two would run at once.
+func TestTwoNamesOfOneClusterShareTheApplicationsLock(t *testing.T) {
+	a := newStopAPI()
+	theApp(a)
+	rig := newStopRigNamed(t, "games/prod", a, nil)
+	const alias = "games--prod"
+	if resolved, ok := rig.s.clusters.Resolve(alias); !ok || resolved != "games/prod" {
+		t.Fatalf("%s resolves to %q, %v: the test needs it to name games/prod", alias, resolved, ok)
+	}
+	facts, err := apiActs{rig.s}.PreviewApp(rig.ctx, "games/prod", api.AppActRequest{Verb: "stop", Key: stopKey})
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	held := appLock("games/prod", stopKey)
+	if !rig.s.appLocks.take(held) {
+		t.Fatal("the lock was already held")
+	}
+	defer rig.s.appLocks.release(held)
+
+	_, err = apiActs{rig.s}.RunApp(rig.ctx, alias, api.AppActRequest{Verb: "stop", Key: stopKey, Precondition: facts.Precondition})
+	if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "already running") {
+		t.Errorf("an act through the alias while the context's own name holds the lock answered %v; want a conflict", err)
+	}
+	if p := a.realPatches(); len(p) != 0 {
+		t.Errorf("the refused act wrote %d patches", len(p))
 	}
 }
