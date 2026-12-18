@@ -1,6 +1,7 @@
 package runtimeinspect
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -401,6 +402,21 @@ func TestTheScriptsRunInARealShell(t *testing.T) {
 	list, err := exec.Command(sh, "-c", goProcListScript, "sh", "").Output()
 	if err != nil || !strings.Contains(string(list), "P "+strconv.Itoa(os.Getpid())+" ") {
 		t.Errorf("the list script did not list this process: %v", err)
+	}
+	if _, err := exec.LookPath("dd"); err != nil {
+		t.Skip("no dd")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := exec.Command(sh, "-c", goProcBlocksScript, "sh", strconv.Itoa(os.Getpid()), "1", "2").Output()
+	if err != nil || !bytes.Equal(blocks, binary[elfBlock:3*elfBlock]) {
+		t.Errorf("the blocks script read %d bytes of this test's own binary, want its blocks 1 and 2: %v", len(blocks), err)
 	}
 }
 

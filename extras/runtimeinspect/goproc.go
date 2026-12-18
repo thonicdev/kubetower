@@ -715,11 +715,12 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 				return
 			}
 		case len(out.Processes) == 0:
-			// Every executable unreadable: the reader, with no capability, may
-			// not read them - another user's, or one with more privileges. Not
-			// gone.
+			// Every executable unreadable - another user's, or one with more
+			// privileges than the reader, the container's own sh or a tool
+			// container's - or only shells like the reader's, which the list
+			// leaves out. Not gone.
 			writeProblem(w, http.StatusUnprocessableEntity, CodeProcessUnreadable,
-				"No process here could be read: the reader lacks the rights to read them.", nil)
+				"No process to read: the reader lacks the rights to read those here, or only a shell runs.", nil)
 			return
 		case len(out.Processes) > 1:
 			out.State = "choose"
