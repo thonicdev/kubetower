@@ -12,7 +12,9 @@ the format has no field for an action, and a field it does not name is
 refused.
 
 You write it, check it and propose it. **You never install it**: the person
-reviews the proposal in KubeTower's Extras page and installs it there, or not.
+reviews the proposal in KubeTower, **Settings › Extra › Custom** (**Review**,
+then **Install**, or **Update** over an installed version), and installs it
+there, or not.
 Never say it is installed or live.
 
 ## The tools
@@ -21,13 +23,21 @@ All of them come from `kubetower mcp`, through the KubeTower running on this
 machine. If they fail with "KubeTower is not running" or "the MCP server is
 off", tell the person; do not work around it.
 
+If they are not listed at all, KubeTower did not offer them when your tools
+were listed. They are not failing, they are absent, for one of these reasons:
+it was not running on this machine; its **MCP server** was off; it is older
+than these tools; or it runs as a server, which has no custom extras. Tell the
+person to start the KubeTower desktop console on this machine, up to date, and
+turn on **MCP server** in **Settings › General**, then restart you or reconnect
+the `kubetower` server, so the tools are listed again.
+
 | Tool | Does | Changes |
 |---|---|---|
 | `extra_installed` | Every custom extra KubeTower holds: the version installed, its state and its content (queries, kinds, views), the update held with the same, and the proposal waiting for review | nothing |
 | `extra_schema` | The contract: the JSON Schema, the widget catalogue and the caps | nothing |
 | `extra_validate` | Runs KubeTower's own validator on a manifest, every reason at once | nothing |
 | `extra_query` | Runs one Prometheus query of a valid manifest on a cluster, as the page would: its series, or why it was not answered | nothing |
-| `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Extras | one proposal |
+| `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Settings › Extra › Custom | one proposal |
 
 The read tools of the same server (`list_clusters`, `list_resources`,
 `get_resource`) help find namespaces, kinds and labels. Write queries from the
@@ -47,7 +57,8 @@ label's value (`job="apiserver"`) differs from one Prometheus to the next.
    the one change asked for. **Keep the queries, kinds and views you were not
    asked to change.** Where an update is held, ask which of the two to start
    from. A modified, invalid or missing one has no content and is the
-   person's to sort out in Extras, as is turning a disabled one on: say which.
+   person's to sort out in **Settings › Extra › Custom**, as is turning a
+   disabled one on: say which.
    If the tool fails,
    what is installed is not known: say so, never that nothing is installed.
 1. **`extra_schema`** first, every time: the contract below may be older than
@@ -75,8 +86,8 @@ label's value (`job="apiserver"`) differs from one Prometheus to the next.
    **before** you propose: name it, say what it answered, and propose only if
    they want it so (an error count can rightly be empty).
 5. **`extra_propose`** with the same text, once every query has been run. Tell
-   the person its id and version, and that it waits for them in KubeTower's
-   Extras page.
+   the person its id and version, and that it waits for them in KubeTower,
+   Settings › Extra › Custom.
 
 A new proposal of an extra replaces its previous proposal. To change an
 extra that is already installed, keep its `id` and propose a `version` greater
@@ -108,9 +119,11 @@ gives both); the installed version, or an older one, is refused.
 - An `objects` view's columns are `<render>:<path>`: render `value`, `count`,
   `present` or `per-container`, and a JSONPath from the object's root
   (`value:.status.phase`, `count:.spec.containers`). At most 16.
-- Caps: the file 64 KiB; a range at most `1w`; a step at least `10s`; at most
-  1440 points a series (`range / step + 1`: `6h` at `1m` is 361, `1d` at `1m`
-  is 1441, refused); a query 2048 bytes; 32 sources; 24 views.
+- Caps: the file 64 KiB; a range at most `1w`, and so is every range selector
+  or subquery inside a query (`rate(x[5m])`, `max_over_time(x[1d:5m])`; `[52w]`
+  is refused); a step at least `10s`; at most 1440 points a series
+  (`range / step + 1`: `6h` at `1m` is 361, `1d` at `1m` is 1441, refused); a
+  query 2048 bytes; 32 sources; 24 views.
 - A view on a source the manifest does not declare is refused, and so is a
   widget on the wrong kind of source (a `timeseries` on an instant query).
 
@@ -249,8 +262,8 @@ The person asks: "a KubeTower page with the CPU of my nodes".
    answered `total` 0, node_exporter would not be there, or not under that
    name: say so before proposing anything.
 5. `extra_propose` answers id `node-cpu`, version `1.0.0`, state `review`.
-   Say: "Node CPU 1.0.0 is proposed. Review it in KubeTower, Extras, and
-   install it from there if it is what you wanted. Its three queries answer on
+   Say: "Node CPU 1.0.0 is proposed. Review it in KubeTower, Settings › Extra
+   › Custom, and install it from there if it is what you wanted. Its three queries answer on
    this cluster."
 
 Later, in another conversation: "add the memory of my nodes to that page".
