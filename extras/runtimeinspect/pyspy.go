@@ -268,7 +268,14 @@ func parsePyspySections(out, marker string) []pyspySection {
 				cur.body = body.String()
 				sections = append(sections, *cur)
 			}
-			pid, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, marker+" ")))
+			// A header the output bound cut (`@@dump 14` cut to `@@dump 1`,
+			// with no line end) names no process: its section is dropped, and
+			// the answer says more was left unread.
+			pid, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, marker+" ")))
+			if err != nil || pid <= 0 || !strings.HasSuffix(line, "\n") {
+				cur = nil
+				continue
+			}
 			cur, body = &pyspySection{pid: pid, rc: -1}, strings.Builder{}
 		case strings.HasPrefix(trimmed, "@@rc ") && cur != nil:
 			if rc, err := strconv.Atoi(strings.TrimPrefix(trimmed, "@@rc ")); err == nil {
@@ -453,6 +460,9 @@ type FlameNode struct {
 	Total    int          `json:"total"`
 	Self     int          `json:"self"`
 	Children []*FlameNode `json:"children,omitempty"`
+	// deep is how many samples ended here at flameMaxDepth, their deeper
+	// frames left out.
+	deep int
 }
 
 // pyRecordAnswer is `POST …/python/record`.
@@ -518,6 +528,7 @@ func readRecord(body string) (pyRecordAnswer, error) {
 					return out, fmt.Errorf("a sample names frame %d of %d", idx, len(frames))
 				}
 				if depth >= flameMaxDepth {
+					node.deep++
 					break
 				}
 				node = childOf(node, frames[idx])
@@ -531,6 +542,9 @@ func readRecord(body string) (pyRecordAnswer, error) {
 	if countNodes(root) > flameMaxNodes {
 		out.Left += prune(root, threshold(root, flameMaxNodes))
 	}
+	// A sample cut at the depth bound in a node that was kept: one more whose
+	// frames were left out. One whose node was pruned is counted already.
+	out.Left += deepSamples(root)
 	sortChildren(root)
 	out.Root = root
 	return out, nil
@@ -569,6 +583,14 @@ func prune(n *FlameNode, min int) int {
 		n.Children = nil
 	}
 	return left
+}
+
+func deepSamples(n *FlameNode) int {
+	total := n.deep
+	for _, c := range n.Children {
+		total += deepSamples(c)
+	}
+	return total
 }
 
 func countNodes(n *FlameNode) int {

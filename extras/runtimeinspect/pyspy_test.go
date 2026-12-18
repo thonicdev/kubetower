@@ -201,6 +201,27 @@ func TestACutSectionIsAFailureNotAnEmptyProcess(t *testing.T) {
 	}
 }
 
+// The output bound cut inside a section's header: `@@dump 14` read as
+// `@@dump 1` would name another process. A header with no line end, or no
+// pid, starts no section.
+func TestACutHeaderNamesNoProcess(t *testing.T) {
+	whole := "@@dump 7\n[]\n@@rc 0\n"
+	for _, tail := range []string{"@@dump 1", "@@dump ", "@@dump 0\n", "@@dump x\n[]\n@@rc 0\n", "@@dump 99999999999999999999\n[]\n@@rc 0\n"} {
+		sections := parsePyspySections(whole+tail, "@@dump")
+		if len(sections) != 1 || sections[0].pid != 7 || sections[0].rc != 0 {
+			t.Errorf("%q: sections %+v", tail, sections)
+		}
+		for _, p := range readDumps(sections, nil).Processes {
+			if p.PID != 7 {
+				t.Errorf("%q: listed process %d", tail, p.PID)
+			}
+		}
+	}
+	if sections := parsePyspySections(whole+"@@dump 14\n", "@@dump"); len(sections) != 2 || sections[1].pid != 14 {
+		t.Errorf("a whole header: %+v", sections)
+	}
+}
+
 // A frame on fewer than one sample in 500 is left out, and its samples are
 // counted (rare's, and the deep stack's, itself one sample); a stack deeper
 // than flameMaxDepth stops there.
@@ -235,8 +256,23 @@ func TestTheFlameGraphIsBounded(t *testing.T) {
 	for n := deepOnly.Root; len(n.Children) > 0; n = n.Children[0] {
 		depth++
 	}
-	if depth != flameMaxDepth {
-		t.Errorf("a stack drawn %d deep", depth)
+	if depth != flameMaxDepth || deepOnly.Left != 1 {
+		t.Errorf("a stack drawn %d deep, %d left", depth, deepOnly.Left)
+	}
+	// Deep stacks that stay drawn, beside short ones: each counts as left.
+	var mixed []string
+	for range 10 {
+		mixed = append(mixed, "["+strings.Join(deep, ",")+"]")
+	}
+	for range 5 {
+		mixed = append(mixed, "[0]")
+	}
+	cut, err := readRecord(`{"shared":{"frames":[{"name":"f"}]},"profiles":[{"samples":[` + strings.Join(mixed, ",") + `]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cut.Samples != 15 || cut.Left != 10 {
+		t.Errorf("%d samples, %d left, want 10 cut at the depth bound", cut.Samples, cut.Left)
 	}
 	if _, err := readRecord(`{"shared":{"frames":[]},"profiles":[{"samples":[[3]]}]}`); err == nil {
 		t.Error("a sample naming a frame that does not exist was read")
