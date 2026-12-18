@@ -460,9 +460,6 @@ type FlameNode struct {
 	Total    int          `json:"total"`
 	Self     int          `json:"self"`
 	Children []*FlameNode `json:"children,omitempty"`
-	// deep is how many samples ended here at flameMaxDepth, their deeper
-	// frames left out.
-	deep int
 }
 
 // pyRecordAnswer is `POST …/python/record`.
@@ -522,29 +519,31 @@ func readRecord(body string) (pyRecordAnswer, error) {
 		}
 		for _, stack := range p.Samples {
 			root.Total++
-			node := root
+			node, whole := root, true
 			for depth, idx := range stack {
 				if idx < 0 || idx >= len(frames) {
 					return out, fmt.Errorf("a sample names frame %d of %d", idx, len(frames))
 				}
 				if depth >= flameMaxDepth {
-					node.deep++
+					whole = false
 					break
 				}
 				node = childOf(node, frames[idx])
 				node.Total++
 			}
-			node.Self++
+			if whole {
+				node.Self++
+			}
 		}
 	}
 	out.Samples = root.Total
-	out.Left = prune(root, int(float64(root.Total)*flameMinShare))
+	prune(root, int(float64(root.Total)*flameMinShare))
 	if countNodes(root) > flameMaxNodes {
-		out.Left += prune(root, threshold(root, flameMaxNodes))
+		prune(root, threshold(root, flameMaxNodes))
 	}
-	// A sample cut at the depth bound in a node that was kept: one more whose
-	// frames were left out. One whose node was pruned is counted already.
-	out.Left += deepSamples(root)
+	// Each sample is the Self of its innermost frame: what the kept frames do
+	// not hold was left out, once each, whichever bound cut it.
+	out.Left = root.Total - selfSamples(root)
 	sortChildren(root)
 	out.Root = root
 	return out, nil
@@ -565,30 +564,26 @@ func childOf(n *FlameNode, f FlameNode) *FlameNode {
 	return c
 }
 
-// prune leaves out every frame on fewer than min samples, and answers how many
-// samples' innermost frames it left out.
-func prune(n *FlameNode, min int) int {
-	left := 0
+// prune leaves out every frame on fewer than min samples.
+func prune(n *FlameNode, min int) {
 	kept := n.Children[:0]
 	for _, c := range n.Children {
 		if c.Total < min || c.Total == 0 {
-			left += c.Total
 			continue
 		}
-		left += prune(c, min)
+		prune(c, min)
 		kept = append(kept, c)
 	}
 	n.Children = kept
 	if len(n.Children) == 0 {
 		n.Children = nil
 	}
-	return left
 }
 
-func deepSamples(n *FlameNode) int {
-	total := n.deep
+func selfSamples(n *FlameNode) int {
+	total := n.Self
 	for _, c := range n.Children {
-		total += deepSamples(c)
+		total += selfSamples(c)
 	}
 	return total
 }
