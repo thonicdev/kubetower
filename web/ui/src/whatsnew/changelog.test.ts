@@ -131,6 +131,18 @@ describe('the changelog', () => {
     ).toEqual(['Writes [name](target) in a note', 'Opens a_b from the list', 'Keeps a  b (#12) as written', 'Keeps [name](target) as text']);
   });
 
+  it("drops one space at each end of a code span, and collapses a title's spaces outside one only", () => {
+    expect(titles('**Uses `` `a` `` and `  b  c `**', '**Holds `   ` and ` d`**', '**Two  spaces\tand a tab**')).toEqual([
+      'Uses `a` and  b  c',
+      'Holds     and  d',
+      'Two spaces and a tab',
+    ]);
+  });
+
+  it('reads an escaped full stop as text, which ends no title', () => {
+    expect(titles('**Version 1\\.**', 'Reads 1\\. Then more. And more.')).toEqual(['Version 1.', 'Reads 1. Then more']);
+  });
+
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
     const plain = ['One', 'Two', 'Three', 'Four', 'Five'].map((word) => `- **${word}.**`).join('\n');
     const [one] = parseChangelog(`## 1.0.0\n\n### Added\n\n${plain}\n- **Storage Inspector** <!-- extra: storage -->\n`);

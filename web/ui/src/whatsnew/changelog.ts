@@ -163,7 +163,8 @@ function extraKey(markers: readonly string[]): string | undefined {
 /**
  * An entry's short title, from its text without markers: its bold lead, else
  * its first sentence, as text. Links outside code are reduced to their text,
- * and emphasis is dropped. A code span is kept byte for byte (#635, #636).
+ * and emphasis is dropped. A code span reads as CommonMark draws it, and an
+ * escaped full stop is text: it ends no title (#635, #636).
  */
 function titleOf(entry: string): string {
   const { text, restore } = holdCode(entry.trim());
@@ -186,7 +187,8 @@ const HELD = '\uE000';
 /**
  * A text with each code span and each backslash escape held aside, so that
  * nothing read in it - a title's end, a link, emphasis - is found inside one.
- * `restore` puts back the span's content as written, or the escaped character.
+ * `restore` puts back the span's content as written, but for the one space
+ * CommonMark drops at each end (`` ` `a` ` ``), or the escaped character.
  * A run of backticks that closes nothing is text (#210).
  */
 function holdCode(entry: string): { text: string; restore: (text: string) => string } {
@@ -202,7 +204,7 @@ function holdCode(entry: string): { text: string; restore: (text: string) => str
       at += 2;
     } else if (char === '`') {
       const span = codeSpanAt(entry, at);
-      text += span.code === undefined ? entry.slice(at, span.next) : hold(span.code);
+      text += span.code === undefined ? entry.slice(at, span.next) : hold(span.code.replace(/^ (.*[^ ].*) $/, '$1'));
       at = span.next;
     } else {
       text += char;
