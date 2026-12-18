@@ -119,11 +119,11 @@ type Flows struct {
 	Truncated bool `json:"truncated"`
 	// Partial says a node's flows may be missing from what is shown: the
 	// deadline cut the read (Cut), or Relay said a node could not be read
-	// (Unavailable).
+	// (Unavailable, or no name where the person sees no flow of that node).
 	Partial bool `json:"partial,omitempty"`
 	Cut     bool `json:"cut,omitempty"`
-	// Unavailable names the nodes Relay reported unavailable or in error,
-	// sorted.
+	// Unavailable names the nodes Relay reported unavailable or in error that
+	// the person may know of, sorted.
 	Unavailable []string `json:"unavailable,omitempty"`
 	// Short names the nodes whose answer to a period read did not reach back
 	// to its start, each with the time from which it covers the period: its
@@ -286,7 +286,9 @@ type fetcher func(ctx context.Context, addr string) ([]flow, flowRead, error)
 type flowRead struct {
 	// truncated says there may be more flows than were answered.
 	truncated bool
-	// unavailable names the nodes Relay said it could not read, sorted.
+	// down says Relay could not read a node, named or not.
+	down bool
+	// unavailable names those nodes, sorted: the ones the person may know of.
 	unavailable []string
 	// short holds the nodes of a period read whose answer stopped well inside
 	// the period: their buffer did not reach back to its start.
@@ -434,7 +436,9 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 		return out
 	}
 	out.Truncated, out.Narrowed = fr.truncated, fr.narrowed
-	if len(fr.unavailable) > 0 {
+	// A node not named still makes the read partial: an empty answer would
+	// otherwise read as a quiet cluster.
+	if fr.down {
 		out.Partial, out.Unavailable = true, fr.unavailable
 	}
 	rd.aggregate(&out, flows, allowed, namespace, fr.short)
@@ -659,9 +663,9 @@ func seesEveryEnd(f *flow, allowed map[string]bool) bool {
 // past whitelistCap Relay is asked for every namespace, and flows of
 // namespaces the person may not read would otherwise fill the cap and cut
 // theirs short. Asked for every namespace (no namespaces), a node Relay said
-// it could not read is named only when the person sees a flow of it. Whether
-// a node is short is decided over those flows only too: past whitelistCap Relay is asked for
-// every namespace, and a node's oldest flow, or its one older than since,
+// it could not read is named only when the person sees a flow of it; the read
+// is down whether or not it is named. Whether a node is short is decided over
+// those flows only too: a node's oldest flow, or its one older than since,
 // taken over all of them would say whether its buffer starts late from flows
 // of namespaces the person may not read. A node they see no flow of is never
 // said short; aggregate could not say from when anyway.
@@ -670,8 +674,10 @@ func seesEveryEnd(f *flow, allowed map[string]bool) bool {
 // answered limit flows says the read is truncated, not short, whatever share
 // of them the person may see. The cap is what Relay answered, and a node at
 // it may hold older flows of any namespace, so short could not be said of it
-// from the visible ones without claiming more than was read. Truncated names
-// no node; it is the read's.
+// from the visible ones without claiming more than was read. Live, such a node
+// says it only where some of its flows are hidden: they took, in Relay's
+// answer, the place of older ones the person may see. Truncated names no node;
+// it is the read's.
 func getFlows(ctx context.Context, addr string, limit int, since time.Time, namespaces []string, sees func(*flow) bool) ([]flow, flowRead, error) {
 	var conns dialed
 	defer conns.close()
@@ -687,8 +693,9 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	}
 	type node struct {
 		read int
-		// seen says the node answered a flow the person may see.
-		seen bool
+		// seen says the node answered a flow the person may see, hidden that it
+		// answered one they may not.
+		seen, hidden bool
 		// reached says the node answered a flow older than since that the
 		// person may see: its answer covers the period from its start.
 		reached bool
@@ -717,7 +724,7 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 			}
 			n.read++
 			seen := sees(&f)
-			n.seen = n.seen || seen
+			n.seen, n.hidden = n.seen || seen, n.hidden || !seen
 			if seen && (n.oldest.IsZero() || f.time.Before(n.oldest)) {
 				n.oldest = f.time
 			}
@@ -745,14 +752,15 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		})
 	// Partial only when the deadline is what ended the stream: a reset, an
 	// oversized message or a gRPC error arriving as the deadline passes is a
-	// failure, not a cut.
-	if err != nil && (newest.Len() == 0 || !errors.Is(err, context.DeadlineExceeded)) {
+	// failure, not a cut. Flows that were all hidden are an answer too: Relay
+	// was reached.
+	if err != nil && (newest.Len() == 0 && !narrowed || !errors.Is(err, context.DeadlineExceeded)) {
 		return nil, flowRead{}, err
 	}
 	end := time.Now()
 	out := append([]flow(nil), *newest...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].time.Before(out[j].time) })
-	read := flowRead{truncated: left, narrowed: narrowed}
+	read := flowRead{truncated: left, narrowed: narrowed, down: len(down) > 0}
 	for name := range down {
 		// Asked for every namespace, Relay's unavailable nodes are named
 		// only when the person sees a flow of theirs: one that carries only
@@ -764,7 +772,11 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 	}
 	sort.Strings(read.unavailable)
 	for name, n := range nodes {
-		if since.IsZero() || n.reached {
+		if since.IsZero() {
+			read.truncated = read.truncated || n.hidden && n.read >= limit
+			continue
+		}
+		if n.reached {
 			continue
 		}
 		if n.read >= limit {

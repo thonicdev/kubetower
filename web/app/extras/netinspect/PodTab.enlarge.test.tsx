@@ -286,7 +286,7 @@ describe('the enlarged pod picture', () => {
     expect(dialog()?.querySelector('[data-pod-flows-partial]')).toBeNull();
     expect(dialog()?.querySelector('[data-pod-flows-since]')?.className).toContain('text-muted');
     cleanup();
-    over = { truncated: false, partial: true, oldest: '2026-03-11T09:21:00Z' };
+    over = { truncated: false, partial: true, cut: true, oldest: '2026-03-11T09:21:00Z' };
     mount();
     fireEvent.click(document.querySelector('[data-enlarge]') as Element);
     await waitFor(() => expect(dialog()?.querySelector('[data-pod-flows-partial]')).not.toBeNull());

@@ -1132,3 +1132,126 @@ func TestAnUnavailableNodeIsNamedOnlyWhenThePersonSeesItsFlows(t *testing.T) {
 		t.Errorf("shop asked: unavailable %v, err %v; want all three", rd.unavailable, err)
 	}
 }
+
+// manyTeams is a person who may read more namespaces than whitelistCap, so
+// that fr is asked for every one.
+func manyTeams(t *testing.T, fr *fakeRelay) *fakeHost {
+	t.Helper()
+	h := teams(t, whitelistCap+1, false)
+	h.add(t, "services", &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "hubble-relay"},
+		Spec:       corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "grpc", Port: 80}}},
+	})
+	h.tunnelTo = fr.addr()
+	return h
+}
+
+// inNS is flows with both ends moved to ns.
+func inNS(ns string, flows []testFlow) []testFlow {
+	for i := range flows {
+		flows[i].srcNS, flows[i].dstNS = ns, ns
+	}
+	return flows
+}
+
+// A node Relay could not read and that is not named still makes the read
+// partial: with every node down, no flow is not a quiet cluster (#590).
+func TestANodeNotNamedStillMakesTheReadPartial(t *testing.T) {
+	for _, state := range []int{nodeUnavailable, nodeError} {
+		down := startRelay(t)
+		down.nodes = [][]testFlow{{}}
+		down.statuses = []testStatus{{state: state, nodes: []string{"node-a", "node-b"}}}
+		if got := flowsOf(t, manyTeams(t, down), "?window=300"); got.State != flowsEmpty || !got.Partial || got.Cut || got.Unavailable != nil {
+			t.Errorf("state %d, every node down: %s, partial %v, cut %v, unavailable %v; want empty, partial, no name",
+				state, got.State, got.Partial, got.Cut, got.Unavailable)
+		}
+		one := startRelay(t)
+		one.nodes = [][]testFlow{inNS("team-000", periodNode("web", 3, time.Second))}
+		one.statuses = []testStatus{{state: state, nodes: []string{"node-b"}}}
+		if got := flowsOf(t, manyTeams(t, one), "?window=300"); got.State != flowsRead || got.Read != 3 || !got.Partial || got.Unavailable != nil {
+			t.Errorf("state %d, one node down: %s, read %d, partial %v, unavailable %v; want read, partial, no name",
+				state, got.State, got.Read, got.Partial, got.Unavailable)
+		}
+	}
+}
+
+// Relay answered before the deadline, with flows the person may not see only:
+// the read is empty, partial and narrowed, not a Relay that did not answer.
+func TestAReadCutAfterHiddenFlowsOnlyIsPartialNotFailed(t *testing.T) {
+	was := flowDeadline
+	flowDeadline = 500 * time.Millisecond
+	t.Cleanup(func() { flowDeadline = was })
+	fr := startRelay(t)
+	fr.nodes, fr.hang = [][]testFlow{inNS("secret", periodNode("vault", 5, time.Second))}, true
+	for _, window := range []string{"live", "300"} {
+		if got := flowsOf(t, manyTeams(t, fr), "?window="+window); got.State != flowsEmpty || !got.Partial || !got.Cut || !got.Narrowed {
+			t.Errorf("window %s: %s (%s), partial %v, cut %v, narrowed %v; want empty, partial, cut, narrowed",
+				window, got.State, got.Detail, got.Partial, got.Cut, got.Narrowed)
+		}
+	}
+}
+
+// Live, each node answers its last limit flows of every namespace: hidden ones
+// can take the place of older ones the person may see, before anything here
+// can tell, and the read says it was cut. A node at the limit with nothing
+// hidden answered what was asked, and one under it left nothing out.
+func TestALiveReadIsCutWhereHiddenFlowsFilledANodesAnswer(t *testing.T) {
+	const limit = 10
+	seesShop := func(f *flow) bool { return f.srcNS == "shop" && f.dstNS == "shop" }
+	mixed := func(visible, hidden int) []testFlow {
+		all := periodNode("web", visible+hidden, time.Second)
+		inNS("secret", all[visible:])
+		return all
+	}
+	for _, c := range []struct {
+		name  string
+		nodes [][]testFlow
+		read  int
+		cut   bool
+	}{
+		{"hidden flows fill the answer", [][]testFlow{mixed(5, limit)}, 0, true},
+		{"hidden flows take some of it", [][]testFlow{mixed(8, 4)}, 6, true},
+		{"nothing hidden, at the limit", [][]testFlow{mixed(limit+5, 0)}, limit, false},
+		{"hidden, under the limit", [][]testFlow{mixed(5, 4)}, 5, false},
+	} {
+		fr := startRelay(t)
+		fr.nodes = c.nodes
+		got, rd, err := getFlows(context.Background(), fr.addr(), limit, time.Time{}, nil, seesShop)
+		if err != nil || len(got) != c.read || rd.truncated != c.cut {
+			t.Errorf("%s: %d flows, truncated %v, err %v; want %d, %v", c.name, len(got), rd.truncated, err, c.read, c.cut)
+		}
+	}
+}
+
+// One visible flow is enough to name a node, wherever it stands among hidden
+// ones and even from before the period. A hidden flow from before the period
+// narrows nothing: it was not going to be shown.
+func TestWhatOneFlowOfANodeSays(t *testing.T) {
+	seesShop := func(f *flow) bool { return f.srcNS == "shop" && f.dstNS == "shop" }
+	since := time.Now().Add(-5 * time.Minute)
+	before := func(flows []testFlow) []testFlow {
+		for i := range flows {
+			flows[i].at = flows[i].at.Add(-time.Hour)
+		}
+		return flows
+	}
+	for _, c := range []struct {
+		name     string
+		flows    []testFlow
+		named    bool
+		narrowed bool
+	}{
+		{"visible, then hidden", append(periodNode("web", 1, time.Second), inNS("secret", periodNode("web", 2, time.Second))...), true, true},
+		{"visible before the period only", before(periodNode("web", 1, time.Second)), true, false},
+		{"hidden before the period only", before(inNS("secret", periodNode("web", 2, time.Second))), false, false},
+	} {
+		fr := startRelay(t)
+		fr.nodes = [][]testFlow{c.flows}
+		fr.statuses = []testStatus{{state: nodeUnavailable, nodes: []string{"node-web"}}}
+		_, rd, err := getFlows(context.Background(), fr.addr(), flowCap, since, nil, seesShop)
+		if err != nil || !rd.down || (len(rd.unavailable) == 1) != c.named || rd.narrowed != c.narrowed {
+			t.Errorf("%s: down %v, unavailable %v, narrowed %v, err %v; want named %v, narrowed %v",
+				c.name, rd.down, rd.unavailable, rd.narrowed, err, c.named, c.narrowed)
+		}
+	}
+}

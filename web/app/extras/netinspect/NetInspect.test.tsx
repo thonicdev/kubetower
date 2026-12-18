@@ -496,7 +496,7 @@ describe('observed traffic', () => {
   });
 
   it('marks a read the deadline cut, in orange with the reason on hover, and an ordinary one not', async () => {
-    stub({ [BASE]: overview(), [`${BASE}flows`]: flows({ partial: true }) });
+    stub({ [BASE]: overview(), [`${BASE}flows`]: flows({ partial: true, cut: true }) });
     mount();
     await waitFor(() => expect(document.querySelector('[data-flows="read"]')?.textContent).toContain('3 · 5 min'));
     const badge = document.querySelector('[data-flows="read"]');

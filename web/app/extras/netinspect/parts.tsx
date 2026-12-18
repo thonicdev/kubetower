@@ -102,8 +102,8 @@ export function FlowsBadge({
 
 /**
  * What a read says is missing from it, one line each: partial when the
- * deadline cut it or Relay could not read a node, named; and, over a period,
- * each node covered only from a time on.
+ * deadline cut it or Relay could not read a node, named where the person sees
+ * a flow of it; and, over a period, each node covered only from a time on.
  */
 /** How many unavailable nodes a note names before it counts the rest. */
 const NODES_NAMED = 10;
@@ -111,7 +111,9 @@ const NODES_NAMED = 10;
 export function readNotes(flows: Flows): string[] {
   const notes: string[] = [];
   const down = flows.unavailable ?? [];
-  if (flows.cut === true || (flows.partial === true && down.length === 0)) notes.push('partial: a node did not answer in time');
+  if (flows.cut === true) notes.push('partial: a node did not answer in time');
+  // A node Relay could not read, that the person is not told the name of.
+  else if (flows.partial === true && down.length === 0) notes.push('partial: a node could not be read');
   if (down.length > 0) {
     // A handful by name, the rest as a count: a read can name thousands.
     const { shown, rest } = firstN(down, NODES_NAMED);
