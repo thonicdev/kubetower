@@ -62,10 +62,17 @@ propose() {
   # shellcheck disable=SC1091
   . "$run/run.env"
   prompt "$step" "$KT_CUSTOM_CONTEXT" > "$run/prompt-$step.txt" || { echo "no step $step" >&2; return 2; }
+  # The process group this request runs in, the spec's for it: the cleanup
+  # stops it by that number, never by a pattern on the run's path.
+  ps -o pgid= -p "$$" | tr -d ' ' >> "$run/request-groups"
   (
     cd "$run/project"
     export KUBECONFIG="$run/kubeconfig"
-    exec timeout -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" \
+    # --foreground keeps claude in that group: timeout otherwise moves it to a
+    # group of its own, which the spec's kill of the group at 600 s would not
+    # reach. timeout still ends it first, at 540 s and KILL 10 s later; in this
+    # mode it signals claude alone, and the group kill takes what claude started.
+    exec timeout --foreground -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" \
       --setting-sources '' --settings "$run/claude-settings.json" \
       --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
       --allowedTools Skill "${MCP_TOOLS[@]}" \
@@ -176,8 +183,17 @@ cleanup() {
   trap - EXIT INT TERM HUP
   # Each in its own process group; a pid as well, should setsid have forked.
   if [ -n "$browser_pid" ]; then kill -- "-$browser_pid" "$browser_pid" 2>/dev/null || true; fi
-  # A request the browser run started, still running.
-  pkill -f -- "--mcp-config $run/mcp.json" 2>/dev/null || true
+  # A request the browser run started, still running: each in the group it
+  # recorded (propose), never this script's own. KILL, as the spec's deadline
+  # does: a request that ignored TERM could still propose.
+  if [ -r "$run/request-groups" ]; then
+    local own group
+    own=$(ps -o pgid= -p "$$" | tr -d ' ')
+    while read -r group; do
+      case $group in '' | *[!0-9]* | "$own") continue ;; esac
+      kill -KILL -- "-$group" 2>/dev/null || true
+    done < "$run/request-groups"
+  fi
   if [ -n "$console_pid" ]; then kill -- "-$console_pid" "$console_pid" 2>/dev/null || true; fi
   wait 2>/dev/null || true
   return 0
