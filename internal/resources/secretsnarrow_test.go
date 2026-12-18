@@ -31,6 +31,9 @@ type secretsServer struct {
 	// ignoreAccept answers a metadata-only list with the Secrets themselves, as
 	// an API server that does not honor the Accept header would.
 	ignoreAccept bool
+	// failNamespaced answers every list of one namespace's Secrets with a
+	// server error.
+	failNamespaced bool
 }
 
 var heldSecrets = map[string][]string{
@@ -46,6 +49,10 @@ func (s *secretsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		namespace, _, _ = strings.Cut(rest, "/")
 	} else if r.URL.Path != "/api/v1/secrets" {
 		http.NotFound(w, r)
+		return
+	}
+	if namespace != "" && s.failNamespaced {
+		http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"etcd timed out","code":500}`, http.StatusInternalServerError)
 		return
 	}
 	kind := "data"
@@ -182,5 +189,29 @@ func TestASecretsMetadataListAnsweredWithDataIsRefused(t *testing.T) {
 		if strings.HasPrefix(req, "/api/v1/namespaces/") {
 			t.Errorf("a namespace was read after the metadata list failed: %s", req)
 		}
+	}
+}
+
+// The cluster-wide probe's refusal tells the person what to do instead: the
+// namespace's own read does not go through the probe (#630).
+func TestARefusedSecretsProbeSaysToChooseANamespace(t *testing.T) {
+	r := secretsReader(t, &secretsServer{ignoreAccept: true}, shopOnly)
+	_, _, err := fetchSecrets(alice(), r, "")
+	const want = `the API server answered a metadata-only list of Secrets with "SecretList", not their metadata; choose a namespace`
+	if err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("the cluster-wide probe answered %v, want it to end %q", err, want)
+	}
+}
+
+// A namespace's own read is not told to choose a namespace, which it already
+// is: its failure is its own (#630).
+func TestASecretsReadOfOneNamespaceIsNotToldToChooseOne(t *testing.T) {
+	r := secretsReader(t, &secretsServer{ignoreAccept: true, failNamespaced: true}, shopOnly)
+	_, _, err := fetchSecrets(alice(), r, "shop")
+	if err == nil {
+		t.Fatal("a failed read of shop's Secrets answered no error")
+	}
+	if strings.Contains(err.Error(), "choose a namespace") {
+		t.Errorf("a read of one namespace was told to choose one: %v", err)
 	}
 }
