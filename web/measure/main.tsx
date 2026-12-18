@@ -1502,6 +1502,19 @@ const CONSOLES: Readonly<
   // Settings › General on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
   'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  // A cluster removed from the rail, its page open: Connect on a server that
+  // leaves it disconnected.
+  'console-removed-cluster': {
+    at: '/c/docker-desktop',
+    answers: {
+      ...KUBECONFIG_ANSWERS,
+      '/api/c/docker-desktop/connect': {
+        state: 'ok',
+        data: (KUBECONFIG_ANSWERS['/api/clusters'] as { items: readonly unknown[] }).items[2],
+      },
+      '/api/preferences/rail/reveal': null,
+    },
+  },
   // The list with three kubeconfigs, and with twelve: capped at about five
   // rows, scrolling, with a search field past five entries (#450).
   'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },

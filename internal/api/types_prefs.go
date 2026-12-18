@@ -138,8 +138,9 @@ type RailPlaceWrite struct {
 // because a toggle sent from a stale view flips the wrong way.
 type RailTileWrite struct {
 	Cluster string `json:"cluster"`
-	// Removed, on a hide, marks the cluster removed: it stays disconnected
-	// across a restart. Ignored on a reveal, which clears the mark.
+	// Removed, on a hide, marks the cluster removed: it stays disconnected,
+	// across a restart and on a connect, until it is back on the rail - a
+	// reveal, or its tile assigned or placed. Ignored on a reveal.
 	Removed bool `json:"removed,omitempty"`
 }
 

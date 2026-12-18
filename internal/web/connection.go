@@ -38,13 +38,6 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 		return api.Cluster{}, api.Fail(api.StateForbidden, api.CodeNotSupportedHere,
 			"a cluster is not disconnected under the server profile: it would be every person's")
 	}
-	// Taken before anything is dropped: a Remove from another tab that lands
-	// between the Disconnect and the Connect below is stamped after it, and
-	// its mark is kept.
-	var stamp uint64
-	if s.bars != nil {
-		stamp = s.bars.Stamp()
-	}
 	switch act {
 	case api.ActDisconnect, api.ActReconnect:
 		if err := s.clusters.Disconnect(name); err != nil {
@@ -59,47 +52,50 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 	if act == api.ActDisconnect {
 		return c.entry(ctx, name)
 	}
-	// A Remove from another tab sends its own Disconnect after its mark. Landed
-	// between the Disconnect above and the Connect below, it would be undone:
-	// the cluster connected again while hidden and marked removed, until the
-	// next start. So a mark written since stamp keeps the cluster disconnected,
-	// checked before the Connect and again after it, for a Remove that lands
-	// during the Connect itself.
-	if c.removedSince(name, stamp) {
+	// A removed cluster is not connected again, whatever the age of its mark:
+	// a Remove from another tab writes its mark, then sends its own
+	// Disconnect, and a connect that cleared the mark, or ran between the two,
+	// would leave the cluster hidden and connected, and connected at the next
+	// start. Checked before the Connect and again after it, for a Remove that
+	// lands during the Connect itself. Putting it back on the rail - a
+	// Reveal, or its tile assigned or placed - is what brings it back.
+	if c.removed(name) {
 		return c.keptRemoved(ctx, name)
 	}
 	if err := s.clusters.Connect(name); err != nil {
 		// Connected all the same, from the kubeconfig in use.
 		log.Printf("[kubetower] %s: %v", name, err)
 	}
-	if c.removedSince(name, stamp) {
+	if c.removed(name) {
 		if err := s.clusters.Disconnect(name); err != nil {
 			log.Printf("[kubetower] %s: %v", name, err)
+		}
+		// A Reveal and Connect from another tab, landed between the check and
+		// this Disconnect, would be undone by it: a cluster put back on the
+		// rail is connected again.
+		if !c.removed(name) {
+			if err := s.clusters.Connect(name); err != nil {
+				log.Printf("[kubetower] %s: %v", name, err)
+			}
+			return c.Probe(ctx, name)
 		}
 		return c.keptRemoved(ctx, name)
 	}
 	log.Printf("[kubetower] %s connected from scratch", name)
-	// Connected again is no longer removed: the next start asks it too. A mark
-	// written since stamp is a Remove made while this ran, and stays.
-	if s.bars != nil {
-		if err := s.bars.Unremove(name, stamp); err != nil {
-			log.Printf("[kubetower] %s: %v", name, err)
-		}
-	}
 	// Probed now, as Refresh does: the person who pressed Connect is waiting
 	// to see whether it answers.
 	return c.Probe(ctx, name)
 }
 
-// removedSince reports whether a Remove marked name after stamp.
-func (c apiClusters) removedSince(name string, stamp uint64) bool {
-	return c.s.bars != nil && c.s.bars.RemovedSince(name, stamp)
+// removed reports whether name carries a removed mark.
+func (c apiClusters) removed(name string) bool {
+	return c.s.bars != nil && c.s.bars.IsRemoved(name)
 }
 
-// keptRemoved is the answer to a connect a Remove overtook: the cluster stays
+// keptRemoved is the answer to a connect of a removed cluster: it stays
 // disconnected and its entry says so.
 func (c apiClusters) keptRemoved(ctx context.Context, name string) (api.Cluster, *api.Failure) {
-	log.Printf("[kubetower] %s was removed while it connected: left disconnected", name)
+	log.Printf("[kubetower] %s is removed from the rail: left disconnected", name)
 	return c.entry(ctx, name)
 }
 
