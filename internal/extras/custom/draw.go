@@ -371,14 +371,27 @@ func (e *Engine) now() time.Time {
 
 func unix(t time.Time) float64 { return float64(t.UnixMilli()) / 1000 }
 
+// The warnings an answer is given when its own say less than they should.
+const (
+	// WarningPartial is VictoriaMetrics's `"isPartial": true`, a top-level
+	// boolean its cluster version writes beside "status" (and no warnings)
+	// when a storage node did not answer: series may be missing.
+	WarningPartial = "the answer is partial: some of the data may be missing"
+	// WarningUnreadable is warnings in another shape than a list of strings:
+	// there were some, and what they said is not known.
+	WarningUnreadable = "the answer carries warnings that could not be read"
+)
+
 // parseAnswer reads Prometheus's answer, a matrix, a vector or a scalar, and
 // the warnings it came with.
 func parseAnswer(body []byte) ([]Series, []string, error) {
 	var envelope struct {
-		Status   string   `json:"status"`
-		Error    string   `json:"error"`
-		Warnings []string `json:"warnings"`
-		Data     struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+		// Read apart, so a shape of their own never fails the series.
+		Warnings  json.RawMessage `json:"warnings"`
+		IsPartial json.RawMessage `json:"isPartial"`
+		Data      struct {
 			ResultType string          `json:"resultType"`
 			Result     json.RawMessage `json:"result"`
 		} `json:"data"`
@@ -389,41 +402,67 @@ func parseAnswer(body []byte) ([]Series, []string, error) {
 	if envelope.Status != "success" {
 		return nil, nil, fmt.Errorf("%w: %s", ErrPrometheus, textutil.FirstLineN(envelope.Error, 300))
 	}
-	switch envelope.Data.ResultType {
+	series, err := parseResult(envelope.Data.ResultType, envelope.Data.Result)
+	if err != nil {
+		return nil, nil, err
+	}
+	return series, answerWarnings(envelope.Warnings, envelope.IsPartial), nil
+}
+
+// answerWarnings is an answer's warnings, a list of strings, or the one for
+// warnings in any other shape. A partial answer's comes first: a preview keeps
+// the first few, and that one is why an empty answer is not "no series".
+func answerWarnings(raw, partial json.RawMessage) []string {
+	var out []string
+	// Absent is no warnings; null decodes to none.
+	if strings.TrimSpace(string(raw)) != "" {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			out = []string{WarningUnreadable}
+		}
+	}
+	if strings.TrimSpace(string(partial)) == "true" {
+		out = append([]string{WarningPartial}, out...)
+	}
+	return out
+}
+
+// parseResult reads data.result by its resultType.
+func parseResult(resultType string, raw json.RawMessage) ([]Series, error) {
+	switch resultType {
 	case "matrix":
 		var result []struct {
 			Metric map[string]string `json:"metric"`
 			Values [][2]any          `json:"values"`
 		}
-		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, nil, fmt.Errorf("%w: a matrix that does not read", ErrPrometheus)
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, fmt.Errorf("%w: a matrix that does not read", ErrPrometheus)
 		}
 		out := make([]Series, 0, len(result))
 		for _, r := range result {
 			out = append(out, Series{Labels: labelsOf(r.Metric), Points: points(r.Values...)})
 		}
-		return sorted(out), envelope.Warnings, nil
+		return sorted(out), nil
 	case "vector":
 		var result []struct {
 			Metric map[string]string `json:"metric"`
 			Value  [2]any            `json:"value"`
 		}
-		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, nil, fmt.Errorf("%w: a vector that does not read", ErrPrometheus)
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, fmt.Errorf("%w: a vector that does not read", ErrPrometheus)
 		}
 		out := make([]Series, 0, len(result))
 		for _, r := range result {
 			out = append(out, Series{Labels: labelsOf(r.Metric), Points: points(r.Value)})
 		}
-		return sorted(out), envelope.Warnings, nil
+		return sorted(out), nil
 	case "scalar":
 		var result [2]any
-		if err := json.Unmarshal(envelope.Data.Result, &result); err != nil {
-			return nil, nil, fmt.Errorf("%w: a scalar that does not read", ErrPrometheus)
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, fmt.Errorf("%w: a scalar that does not read", ErrPrometheus)
 		}
-		return []Series{{Labels: map[string]string{}, Points: points(result)}}, envelope.Warnings, nil
+		return []Series{{Labels: map[string]string{}, Points: points(result)}}, nil
 	}
-	return nil, nil, fmt.Errorf("%w: an answer of type %q", ErrPrometheus, envelope.Data.ResultType)
+	return nil, fmt.Errorf("%w: an answer of type %q", ErrPrometheus, textutil.FirstLineN(resultType, 300))
 }
 
 func labelsOf(m map[string]string) map[string]string {
