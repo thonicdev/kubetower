@@ -84,8 +84,8 @@ func PathValueProblem(routes *http.ServeMux, r *http.Request) string {
 		case "name", "node":
 			switch {
 			case strings.Contains(pattern, "/apps/{origin}/"):
-			case strings.HasSuffix(pattern, "/policies/{engine}/{name}"):
-				if !policyName(value) {
+			case strings.HasSuffix(pattern, PolicyPattern):
+				if !PolicyName(value) {
 					return "the policy is not a name or a namespace/name"
 				}
 			case strings.ContainsAny(value, `/%\`):
@@ -96,8 +96,13 @@ func PathValueProblem(routes *http.ServeMux, r *http.Request) string {
 	return ""
 }
 
-// policyName is a policy as its report names it: a name, or namespace/name.
-func policyName(value string) bool {
+// PolicyPattern ends the one extension route whose {name} may hold a /: a
+// policy's, namespace/name (the security extension).
+const PolicyPattern = "/policies/{engine}/{name}"
+
+// PolicyName is whether value is a policy as its report names it: a name,
+// or namespace/name. The MCP gate admits the same (mcpgate.extensionRoute).
+func PolicyName(value string) bool {
 	if strings.ContainsAny(value, `%\`) {
 		return false
 	}

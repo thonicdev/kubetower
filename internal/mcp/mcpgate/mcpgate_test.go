@@ -697,3 +697,45 @@ func TestAnMCPSessionReadsTheCustomExtrasListAndChangesNothing(t *testing.T) {
 		t.Fatalf("the refusals were recorded as %+v", got)
 	}
 }
+
+// A namespaced policy's name, namespace/name, is let through on the
+// security policy's route, as the console admits it (api.PolicyName), and
+// recorded allowed; any other shape of it, or a slash in any other
+// extension segment, is refused and recorded (#694).
+func TestAnMCPSessionReadsANamespacedPolicy(t *testing.T) {
+	h := newHarness()
+	for _, target := range []string{"/x/prod/security/policies/kyverno/shop%2Frequire-owner",
+		"/x/prod/security/policies/kyverno/require-owner"} {
+		if rec := h.do(mcpSession, http.MethodGet, target, http.Header{ToolHeader: {"security_policy"}}); rec.Code != http.StatusTeapot {
+			t.Errorf("%s answered %d; want it let through", target, rec.Code)
+		}
+	}
+	refused := []string{
+		"/x/prod/security/policies/kyverno/a%2Fb%2Fc", "/x/prod/security/policies/kyverno/%2Fp",
+		"/x/prod/security/policies/kyverno/shop%2F", "/x/prod/security/policies/kyverno/..%2Fp",
+		"/x/prod/security/policies/kyverno/shop%2F..", "/x/prod/security/policies/kyverno/shop%2F.",
+		"/x/prod/security/policies/shop%2Fkyverno/p", "/x/prod/security/policies%2Fx/kyverno/p",
+		"/x/prod/security/workload/shop/Deployment/a%2Fb", "/x/prod/cnpg/clusters/a%2Fb/pg",
+		"/x/prod/cnpg/clusters/db/a%2Fb",
+	}
+	for _, target := range refused {
+		if rec := h.do(mcpSession, http.MethodGet, target, http.Header{ToolHeader: {"security_policy"}}); rec.Code != http.StatusForbidden {
+			t.Errorf("%s answered %d; want 403", target, rec.Code)
+		}
+	}
+	if h.reached != 2 {
+		t.Fatalf("reached %d times; want only the two policies", h.reached)
+	}
+	records := h.lines(t)
+	if len(records) != 2+len(refused) {
+		t.Fatalf("%d records; want one per request, %d", len(records), 2+len(refused))
+	}
+	if r := records[0]; r.Decision != Allowed || r.Extension != "security" || r.Tool != "security_policy" {
+		t.Errorf("the namespaced policy's read was recorded as %+v", r)
+	}
+	for _, r := range records[2:] {
+		if r.Decision == Allowed {
+			t.Errorf("a refused read was recorded allowed: %+v", r)
+		}
+	}
+}

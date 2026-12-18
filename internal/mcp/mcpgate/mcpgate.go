@@ -148,8 +148,11 @@ var (
 
 // extensionRoute matches r, an address `/x/{cluster}/{key}/...`, to one of
 // muxes: the key, and whether it matched. A segment that is a step up or
-// aside, or that held an escaped slash, never matches: it would be matched
-// here as one thing and routed by the console as another.
+// aside never matches, nor one that held an escaped slash: it would be
+// matched here as one thing and routed by the console as another. The one
+// exception is a policy's name, namespace/name, last on the route that
+// ends in api.PolicyPattern and admitted by api.PolicyName, as the console
+// admits it: matched as the one segment it is.
 func extensionRoute(r *http.Request, muxes map[string]*http.ServeMux) (string, bool) {
 	parts := segments(r)
 	if len(parts) < 4 || parts[0] != "x" {
@@ -160,12 +163,27 @@ func extensionRoute(r *http.Request, muxes map[string]*http.ServeMux) (string, b
 		return "", false
 	}
 	rest := parts[3:]
+	slashed := false
 	for i, part := range rest {
-		if part == "." || part == ".." || strings.Contains(part, "/") || (part == "" && i != len(rest)-1) {
+		switch {
+		case part == "." || part == ".." || (part == "" && i != len(rest)-1):
 			return "", false
+		case strings.Contains(part, "/"):
+			if i != len(rest)-1 || !api.PolicyName(part) {
+				return "", false
+			}
+			slashed = true
 		}
 	}
-	_, pattern := mux.Handler(&http.Request{Method: r.Method, URL: &url.URL{Path: "/" + strings.Join(rest, "/")}})
+	escaped := make([]string, len(rest))
+	for i, part := range rest {
+		escaped[i] = url.PathEscape(part)
+	}
+	at := &url.URL{Path: "/" + strings.Join(rest, "/"), RawPath: "/" + strings.Join(escaped, "/")}
+	_, pattern := mux.Handler(&http.Request{Method: r.Method, URL: at})
+	if slashed && !strings.HasSuffix(pattern, api.PolicyPattern) {
+		return "", false
+	}
 	return parts[2], pattern != ""
 }
 

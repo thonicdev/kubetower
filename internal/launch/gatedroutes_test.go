@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -40,5 +41,40 @@ func TestAnMCPAddressThatNamesNoObjectIsRecordedOnce(t *testing.T) {
 				t.Errorf("switch on %v, %s answered %d with records %q, want one", on, address, rec.Code, records.String())
 			}
 		}
+	}
+}
+
+// An MCP session's read of a namespaced policy, as the security_policy tool
+// sends it (the name escaped whole), passes the gate and the path check and
+// reaches the route with namespace/name as its name, recorded allowed
+// (#694). A three-part name is refused before any route runs.
+func TestAnMCPReadOfANamespacedPolicyReachesItsRoute(t *testing.T) {
+	mux := http.NewServeMux()
+	var got []string
+	mux.HandleFunc("GET /x/{cluster}/security/policies/{engine}/{name}", func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.PathValue("name"))
+	})
+	session := identity.Who{Name: "operator", Method: identity.Launch, MCP: true}
+	for _, c := range []struct {
+		name string
+		want int
+	}{{"shop/require-owner", http.StatusOK}, {"a/b/c", http.StatusForbidden}} {
+		var records bytes.Buffer
+		gate := mcpgate.New(func() bool { return true }, audit.New(&records), nil)
+		req := httptest.NewRequest(http.MethodGet, "/x/prod/security/policies/kyverno/"+url.PathEscape(c.name), nil)
+		req.Header.Set(mcpgate.ToolHeader, "security_policy")
+		req = req.WithContext(identity.With(req.Context(), session))
+		rec := httptest.NewRecorder()
+		gatedRoutes(gate, mux).ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s answered %d, want %d", c.name, rec.Code, c.want)
+		}
+		allowed := strings.Contains(records.String(), `"decision":"`+mcpgate.Allowed+`"`)
+		if allowed != (c.want == http.StatusOK) {
+			t.Errorf("%s recorded %q", c.name, records.String())
+		}
+	}
+	if len(got) != 1 || got[0] != "shop/require-owner" {
+		t.Errorf("the route ran with %q, want only shop/require-owner", got)
 	}
 }
