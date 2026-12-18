@@ -94,13 +94,7 @@ type Store struct {
 	// removed are the hidden contexts the operator removed from the rail, which
 	// stay disconnected across a restart (Remove, not Hide).
 	removed []string
-	// marks counts the Remove calls since this process started, and markedAt
-	// is the count each removed context was marked at. A mark read from the
-	// file is at 0. Unremove clears only a mark at or before the stamp it is
-	// handed, so a Remove that lands while a connect runs is kept.
-	marks    uint64
-	markedAt map[string]uint64
-	active   int
+	active  int
 }
 
 // Dir is where the arrangement is kept: KT_STATE_DIR, or a per-user path when
@@ -308,8 +302,9 @@ func (s *Store) Hide(context string, contexts []string) (Layout, error) {
 }
 
 // Remove hides a context and marks it removed: unlike a Hide, it stays
-// disconnected across a restart (Removed), until Reveal or Unremove. The hide
-// and the mark are one write, under one lock.
+// disconnected across a restart (Removed), and a connect leaves it so
+// (IsRemoved), until Reveal. The hide and the mark are one write, under one
+// lock.
 func (s *Store) Remove(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, true, true, contexts)
 }
@@ -320,35 +315,13 @@ func (s *Store) Reveal(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, false, false, contexts)
 }
 
-// Stamp is the count of Remove calls so far, for Unremove: taken when a
-// connect starts, it tells a mark written before it from one written during it.
-func (s *Store) Stamp() uint64 {
+// IsRemoved reports whether context carries a removed mark, of any age: one
+// read from the file, or one a Remove wrote since. A connect that finds it
+// leaves the cluster disconnected; only Reveal clears it.
+func (s *Store) IsRemoved(context string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.marks
-}
-
-// Unremove clears a context's removed mark - it was connected again - when the
-// mark is at or before stamp, and leaves it hidden or not as it is. A mark
-// written after stamp is a Remove that came during the connect, and stays.
-func (s *Store) Unremove(context string, stamp uint64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !statefile.Contains(s.removed, context) || s.markedAt[context] > stamp {
-		return nil
-	}
-	s.removed = statefile.Remove(s.removed, context)
-	delete(s.markedAt, context)
-	return s.save()
-}
-
-// RemovedSince reports whether context carries a removed mark written after
-// stamp: a Remove that came while a connect ran, which the connect must not
-// undo by leaving the cluster connected.
-func (s *Store) RemovedSince(context string, stamp uint64) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return statefile.Contains(s.removed, context) && s.markedAt[context] > stamp
+	return statefile.Contains(s.removed, context)
 }
 
 // Removed is the contexts marked removed that are still in the kubeconfig.
@@ -385,21 +358,11 @@ func (s *Store) setHidden(context string, hide, mark bool, contexts []string) (L
 	}
 	marked := statefile.Contains(s.removed, context)
 	switch {
-	case mark:
-		// Stamped again even when already marked: a Remove during a connect
-		// outlasts that connect.
-		s.marks++
-		if s.markedAt == nil {
-			s.markedAt = map[string]uint64{}
-		}
-		s.markedAt[context] = s.marks
-		if !marked {
-			s.removed = append(s.removed, context)
-			changed = true
-		}
+	case mark && !marked:
+		s.removed = append(s.removed, context)
+		changed = true
 	case !hide && marked:
 		s.removed = statefile.Remove(s.removed, context)
-		delete(s.markedAt, context)
 		changed = true
 	}
 	var err error

@@ -10,7 +10,7 @@ import (
 )
 
 // Remove is Hide plus a mark that survives a restart; Hide alone leaves none.
-// Reveal and Unremove clear it.
+// Reveal clears it.
 func TestRemoveIsMarkedAcrossARestartAndHideIsNot(t *testing.T) {
 	dir := t.TempDir()
 	contexts := []string{"a", "b", "c"}
@@ -36,27 +36,14 @@ func TestRemoveIsMarkedAcrossARestartAndHideIsNot(t *testing.T) {
 		t.Fatalf("removed %v after Reveal, want none", got)
 	}
 
-	if _, err := restarted.Remove("c", contexts); err != nil {
-		t.Fatal(err)
-	}
-	if err := restarted.Unremove("c", restarted.Stamp()); err != nil {
-		t.Fatal(err)
-	}
-	again := New(dir, nil)
-	if got := again.Removed(contexts); len(got) != 0 {
-		t.Fatalf("removed %v after Unremove, want none", got)
-	}
-	if !slices.Contains(again.Arrangement(contexts).Hidden, "c") {
-		t.Fatal("Unremove revealed the tile: it only clears the mark")
-	}
 }
 
-// A connect clears only the marks written before it started: a Remove that
-// lands while it runs keeps its mark, and a mark from the file (stamp 0) or
-// from before the stamp is cleared.
-func TestUnremoveKeepsAMarkWrittenAfterItsStamp(t *testing.T) {
+// IsRemoved answers yes for a mark of any age, read from the file or written
+// since, and no once Reveal cleared it, for a hidden context, and for one
+// never removed.
+func TestIsRemovedReadsAMarkOfAnyAge(t *testing.T) {
 	dir := t.TempDir()
-	contexts := []string{"a", "b"}
+	contexts := []string{"a", "b", "c", "d"}
 	if _, err := New(dir, nil).Remove("a", contexts); err != nil {
 		t.Fatal(err)
 	}
@@ -64,55 +51,19 @@ func TestUnremoveKeepsAMarkWrittenAfterItsStamp(t *testing.T) {
 	if _, err := store.Remove("b", contexts); err != nil {
 		t.Fatal(err)
 	}
-
-	stamp := store.Stamp()
-	// a was marked before the restart and b before the stamp: both cleared.
-	for _, name := range []string{"a", "b"} {
-		if err := store.Unremove(name, stamp); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := store.Removed(contexts); len(got) != 0 {
-		t.Fatalf("removed %v, want none: both marks predate the stamp", got)
-	}
-
-	stamp = store.Stamp()
-	if _, err := store.Remove("a", contexts); err != nil {
+	if _, err := store.Hide("c", contexts); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Unremove("a", stamp); err != nil {
+	for name, want := range map[string]bool{"a": true, "b": true, "c": false, "d": false} {
+		if got := store.IsRemoved(name); got != want {
+			t.Errorf("IsRemoved(%s) = %v, want %v", name, got, want)
+		}
+	}
+	if _, err := store.Reveal("a", contexts); err != nil {
 		t.Fatal(err)
 	}
-	if got := New(dir, nil).Removed(contexts); !slices.Equal(got, []string{"a"}) {
-		t.Fatalf("removed %v after a restart, want [a]: the Remove came after the connect began", got)
-	}
-}
-
-// Remove and Unremove from two goroutines: the Remove started after the
-// stamp, so whichever takes the lock first, the mark stays.
-func TestARemoveDuringAConnectKeepsItsMarkUnderConcurrency(t *testing.T) {
-	contexts := []string{"a"}
-	for range 200 {
-		store := New("", nil)
-		stamp := store.Stamp()
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			if _, err := store.Remove("a", contexts); err != nil {
-				t.Error(err)
-			}
-		}()
-		go func() {
-			defer wg.Done()
-			if err := store.Unremove("a", stamp); err != nil {
-				t.Error(err)
-			}
-		}()
-		wg.Wait()
-		if got := store.Removed(contexts); !slices.Equal(got, []string{"a"}) {
-			t.Fatalf("removed %v, want [a]", got)
-		}
+	if store.IsRemoved("a") {
+		t.Error("a revealed context still reads as removed")
 	}
 }
 
@@ -187,34 +138,5 @@ func TestARevealDuringARemoveLeavesNoVisibleMarkedTile(t *testing.T) {
 	case name := <-seen:
 		t.Fatalf("%s was on the rail and marked removed while a Remove ran", name)
 	default:
-	}
-}
-
-// RemovedSince tells a mark written after a stamp from one written before it,
-// and answers no for a context with no mark at all.
-func TestRemovedSinceTellsAMarkWrittenDuringAConnect(t *testing.T) {
-	s := New("", nil)
-	all := []string{"a", "b", "c"}
-	if _, err := s.Remove("a", all); err != nil {
-		t.Fatal(err)
-	}
-	stamp := s.Stamp()
-	if s.RemovedSince("a", stamp) {
-		t.Error("a mark written before the stamp reads as written since")
-	}
-	if _, err := s.Remove("b", all); err != nil {
-		t.Fatal(err)
-	}
-	if !s.RemovedSince("b", stamp) {
-		t.Error("a mark written after the stamp reads as older")
-	}
-	if s.RemovedSince("c", stamp) {
-		t.Error("a context never removed reads as removed")
-	}
-	if _, err := s.Reveal("b", all); err != nil {
-		t.Fatal(err)
-	}
-	if s.RemovedSince("b", stamp) {
-		t.Error("a revealed context still reads as removed")
 	}
 }
