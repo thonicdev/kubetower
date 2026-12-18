@@ -249,8 +249,8 @@ describe("the lists' Events column", () => {
   it('never draws a 0 where the Events were not read in full', () => {
     const cells = cellsFrom(PODS_ANSWER);
     expect(cells['shop/batch-1']).toEqual({ text: '?', hint: 'Events not readable here' });
-    expect(cells['shop/batch-2']).toEqual({ text: '0+', hint: '0+ Warnings, 1 h, read cut short · rollout web rev. 7, 20 min ago' });
-    expect(cells['shop/batch-3']).toEqual({ text: '5+', tone: 'warn', hint: '5+ Warnings, 1 h, read cut short' });
+    expect(cells['shop/batch-2']).toEqual({ text: '0+', hint: '0+ Warnings, 1 h, not all read · rollout web rev. 7, 20 min ago' });
+    expect(cells['shop/batch-3']).toEqual({ text: '5+', tone: 'warn', hint: '5+ Warnings, 1 h, not all read' });
     const zeros = Object.entries(cells).filter(([, c]) => c.text === '0').map(([k]) => k);
     expect(zeros).toEqual(['shop/quiet-1']);
   });
@@ -265,7 +265,7 @@ describe("the lists' Events column", () => {
   it('says since when its Warnings repeat when one began before the hour', () => {
     expect(hintOf({ warnings: 43, firstSeenAgeSeconds: 5400, lastChange: null, lastChangeAgeSeconds: null }, NOW)).toBe('43 Warnings, since first seen 1 h ago');
     expect(hintOf({ state: 'partial', warnings: 43, firstSeenAgeSeconds: 9000, lastChange: rollout, lastChangeAgeSeconds: 1200 }, NOW)).toBe(
-      '43+ Warnings, since first seen 2 h ago, read cut short · rollout web rev. 7, 20 min ago',
+      '43+ Warnings, since first seen 2 h ago, not all read · rollout web rev. 7, 20 min ago',
     );
   });
 
