@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -450,4 +451,26 @@ func TestPodsOfADeploymentThePersonMayNotListAreThatDeployment(t *testing.T) {
 		}
 	}
 	sameLines(t, "the Deployment behind the pods", web, []string{"instance:web@games Deployment games/web claim"})
+}
+
+// Pods are aged against the API server's clock, which dated them: a pod
+// made 15 minutes ago on a server an hour ahead of this process, and still
+// not ready, is past the start bound - read against this process's clock it
+// would be 45 minutes in the future, and young.
+func TestPodsAreAgedOnTheAPIServersClock(t *testing.T) {
+	serverNow := time.Now().Add(time.Hour)
+	set := scaledSts("shop", "db", kv(LabelPartOf+"=shop"), 1, 0)
+	set.CreationTimestamp = metav1.NewTime(serverNow.Add(-24 * time.Hour))
+	pod := readyPod(controlled("shop", "db-0", "StatefulSet", "db", kv("app=db"), corev1.PodSpec{}), false)
+	pod.CreationTimestamp = metav1.NewTime(serverNow.Add(-15 * time.Minute))
+	pod.Status.Phase = corev1.PodRunning
+	client, _ := clientOf(&secretsAPI{}, set, pod)
+	client.SetServerOffset(time.Hour)
+	got, err := Discover(context.Background(), (&accesstest.Reviews{}).Gate(), client, Options{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if s := statusByName(t, got.Apps)["shop"]; s.Health != Degraded {
+		t.Errorf("a pod not ready for 15 minutes of the server's clock: %+v, want degraded", s)
+	}
 }

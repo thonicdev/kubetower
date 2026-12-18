@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -481,10 +482,10 @@ func TestAWorkloadMidRolloutIsProgressingNotDegraded(t *testing.T) {
 	api := scaled("shop", "api", shop, 2, 0)
 	api.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
 		Status: corev1.ConditionTrue, Reason: "NewReplicaSetCreated"}}
-	// One pod at a time, the second of three.
+	// One pod at a time, the second of three, its revision made a minute ago.
 	db := scaledSts("shop", "db", shop, 3, 2)
 	db.Status.UpdatedReplicas = 1
-	got := grouped(t, web, api, db)
+	got := grouped(t, web, api, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute)))
 	if s := statusByName(t, got)["shop"]; s.Health != Progressing || s.Ready != 5 || s.Desired != 9 {
 		t.Errorf("status = %+v, want progressing 5/9", s)
 	}
@@ -789,8 +790,9 @@ func TestPodsShortAreProgressingUntilTheBound(t *testing.T) {
 	}
 }
 
-// A controller that has not yet seen its new spec has not acted: there is
-// no time to bound it by, and it reads progressing.
+// A controller that has not yet seen its new spec has not acted: with no
+// write of the spec dated (TestASpecNotObservedPastTheBoundIsDegraded has
+// one), there is no time to bound it by, and it reads progressing.
 func TestASpecNotYetObservedIsProgressing(t *testing.T) {
 	set := scaledSts("shop", "db", kv(LabelPartOf+"=shop"), 3, 0)
 	set.Generation, set.Status.ObservedGeneration = 2, 1
@@ -887,4 +889,62 @@ func TestEachKindInTheSituationsLeftOver(t *testing.T) {
 			t.Errorf("%s: %+v, want %s", c.name, s, c.want)
 		}
 	}
+}
+
+// A StatefulSet mid-rollout whose gap nothing dates - its ControllerRevision
+// read denied, no pod of it to date the gap - is unknown, not on its way:
+// the denied read is the part it could not read.
+func TestARolloutGapNothingDatesIsUnknown(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	db := scaledSts("shop", "db", shop, 3, 2)
+	db.Status.UpdatedReplicas = 1
+	got := statusByName(t, group(objectsOf(t, db), map[string]bool{KindControllerRevision: true}, now))["shop"]
+	if got.Health != Unknown || !slices.Contains(got.Unread, Part{Kind: KindControllerRevision}) {
+		t.Errorf("revisions denied, no pod: %+v, want unknown naming the ControllerRevision read", got)
+	}
+	// Dated by a revision made a minute ago: on its way.
+	got = statusByName(t, group(objectsOf(t, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute))), nil, now))["shop"]
+	if got.Health != Progressing {
+		t.Errorf("revision a minute old: %+v, want progressing", got)
+	}
+}
+
+// A spec the controller has not read is on its way within startBound of its
+// last write, and degraded past it: the controller is down or wedged. A spec
+// no managedFields date stays on its way.
+func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	written := func(ago time.Duration, subresource string) *appsv1.StatefulSet {
+		set := scaledSts("shop", "db", shop, 3, 3)
+		set.Generation, set.Status.ObservedGeneration = 2, 1
+		set.ManagedFields = []metav1.ManagedFieldsEntry{
+			{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply, Subresource: subresource,
+				Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
+				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+			// The controller's status, written a moment ago: not the spec.
+			{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
+				Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
+				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{"f:spec":{}}}`)}},
+		}
+		return set
+	}
+	for name, c := range map[string]struct {
+		set  *appsv1.StatefulSet
+		want Health
+	}{
+		"changed an hour ago":           {written(time.Hour, ""), Degraded},
+		"scaled an hour ago":            {written(time.Hour, "scale"), Degraded},
+		"changed a minute ago":          {written(time.Minute, ""), Progressing},
+		"no write dated, an hour later": {scaledStsUnobserved(shop), Progressing},
+	} {
+		if got := statusByName(t, grouped(t, c.set))["shop"]; got.Health != c.want {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		}
+	}
+}
+
+func scaledStsUnobserved(labels map[string]string) *appsv1.StatefulSet {
+	set := scaledSts("shop", "db", labels, 3, 3)
+	set.Generation, set.Status.ObservedGeneration = 2, 1
+	return set
 }

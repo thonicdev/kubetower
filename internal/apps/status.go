@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -393,6 +394,14 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 		case CheckProgressing:
 			s.rolling = true
 		}
+		// A gap nothing dates because the revisions that would date it went
+		// unread reads unknown, not on its way, and names that read. (Read,
+		// a StatefulSet's or a DaemonSet's revisions always date it.)
+		if o.undated && unread[KindControllerRevision] {
+			if part := (Part{Kind: KindControllerRevision}); !slices.Contains(s.Unread, part) {
+				s.Unread = append(s.Unread, part)
+			}
+		}
 		if o.check != nil && o.check.State == CheckFailing {
 			s.degraded = true
 		}
@@ -575,42 +584,55 @@ func merged(a, b Status) Status {
 //
 // On its way, for a Deployment rolling out, is its own word: its Progressing
 // condition, which fails at its own deadline. For a controller that has not
-// yet seen its new spec, it is that: the controller has not acted, so
-// nothing has a date to bound it by. Otherwise it is pods: those not ready
-// yet and those being deleted, every one within startBound (of its creation,
-// or of the time its deletion was due), at least as many as are missing. A
+// yet seen its new spec, it is that, within startBound of the spec's last
+// write: past it, the controller is down or wedged. Otherwise it is pods:
+// those not ready yet and those being deleted, every one within startBound
+// (of its creation, or of the time its deletion was due), at least as many
+// as are missing. A
 // StatefulSet or a DaemonSet rolling out deletes a pod before it makes its
 // replacement, so while it rolls out a missing pod with no object yet is on
 // its way too, as long as its controller last moved (a new revision, a pod
-// made or deleted) within startBound.
-func podsState(o *object, now time.Time) CheckState {
+// made or deleted) within startBound. When nothing dates that last move,
+// undated says so: neither on its way nor stuck is known.
+func podsState(o *object, now time.Time) (state CheckState, undated bool) {
 	r := o.run
 	rolling := o.check != nil && o.check.State == CheckProgressing
 	short := r.desired - r.ready
 	switch {
 	case r.crashing:
-		return CheckFailing
-	case short <= 0 && rolling:
-		return CheckProgressing
-	case short <= 0:
-		return CheckOK
+		return CheckFailing, false
 	case o.check != nil && o.check.Text == notObserved:
-		return CheckProgressing
+		// The controller has not read its new spec: bounded by when the
+		// spec was written, so a controller down or wedged turns it
+		// degraded. Undated (age 0), it is on its way.
+		if age(now, o.specAt) >= startBound {
+			o.check.State = CheckFailing
+			return CheckFailing, false
+		}
+		return CheckProgressing, false
+	case short <= 0 && rolling:
+		return CheckProgressing, false
+	case short <= 0:
+		return CheckOK, false
 	case o.kind == KindDeployment && rolling:
-		return CheckProgressing
+		return CheckProgressing, false
 	}
 	for _, t := range append(append([]time.Time(nil), r.waiting...), r.leaving...) {
 		if age(now, t) >= startBound {
-			return CheckFailing
+			return CheckFailing, false
 		}
 	}
 	switch {
 	case len(r.waiting)+len(r.leaving) >= short:
-		return CheckProgressing
+		return CheckProgressing, false
+	case rolling && later(r.deployed, r.moved).IsZero():
+		// A gap nothing dates - no revision read, no pod to date it: not
+		// known to be on its way, nor to be stuck.
+		return CheckProgressing, true
 	case rolling && age(now, later(r.deployed, r.moved)) < startBound:
-		return CheckProgressing
+		return CheckProgressing, false
 	}
-	return CheckFailing
+	return CheckFailing, false
 }
 
 // crashReasons are the reasons a container waits on that it will not get

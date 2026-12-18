@@ -145,6 +145,10 @@ type Client struct {
 
 	// generation is this client's number among those the manager built.
 	generation uint64
+
+	// clock is the API server's clock as its answers' Date says
+	// (serverclock.go); nil reads this process's.
+	clock *serverClock
 }
 
 // MapperKey is what a cache of this cluster's API discovery is filed under:
@@ -532,6 +536,10 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	// Outermost, after the guard: a client held from before a disconnect sends
 	// nothing while it lasts (connection.go).
 	m.disconnectGate(cfg, context)
+	clock := &serverClock{}
+	cfg.Wrap(func(base http.RoundTripper) http.RoundTripper {
+		return &clockTransport{base: base, clock: clock}
+	})
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("building a client for %q: %w", context, err)
@@ -550,7 +558,7 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		Context: context, Config: cfg,
 		Clients: clientset, Dynamic: dyn, httpClient: httpClient,
 		discoveryTyped: discoveryTyped, discoveryDynamic: discoveryDynamic,
-		EKS: signing, generation: m.generation.Add(1),
+		EKS: signing, generation: m.generation.Add(1), clock: clock,
 	}
 	if m.building != nil {
 		m.building()
