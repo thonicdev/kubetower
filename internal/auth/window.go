@@ -117,13 +117,30 @@ func (a *Auth) RevokeMCPSessions(off func() time.Time) { a.mcpOff = off }
 
 // mcpRevoked is whether c is an MCP session the switch revoked: issued no
 // later than the second it was last turned off. A token's stamps are whole
-// seconds, so a session issued in that same second is refused too.
+// seconds; a session opened in that same second once the switch is on again
+// is stamped the next one (mcpIssued).
 func (a *Auth) mcpRevoked(c claims) bool {
 	if c.opened != byMCP || a.mcpOff == nil {
 		return false
 	}
 	off := a.mcpOff()
 	return !off.IsZero() && !c.issued.After(off.Truncate(time.Second))
+}
+
+// mcpIssued is when an MCP session opened at now is stamped issued: now, or,
+// when the switch went off in now's own second and is on again, the next
+// second. A token's stamps are whole seconds and mcpRevoked refuses every
+// session issued no later than the switch-off's second, so a session opened
+// after the switch is back on is stamped past it, and opens.
+func (a *Auth) mcpIssued(now time.Time) time.Time {
+	if a.mcpOff == nil {
+		return now
+	}
+	off := a.mcpOff()
+	if off.IsZero() || now.Truncate(time.Second).After(off.Truncate(time.Second)) {
+		return now
+	}
+	return off.Truncate(time.Second).Add(time.Second)
 }
 
 // mcpAllowed is whether the switch is installed and on.
@@ -249,7 +266,11 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	case native:
 		opened = byWindow
 	}
-	token, c := a.mint(now, now, "", opened)
+	issued := now
+	if opened == byMCP {
+		issued = a.mcpIssued(now)
+	}
+	token, c := a.mint(issued, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))
 	if spent.mcp {
 		log.Printf("[auth] kubetower mcp signed in with a one-time code (%s)", a.cfg.User)

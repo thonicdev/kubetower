@@ -159,3 +159,44 @@ func TestTurningTheSwitchOffRevokesEveryMCPSessionForGood(t *testing.T) {
 		t.Fatalf("a fresh MCP session after the switch went on again reads %+v (%v)", who, ok)
 	}
 }
+
+// Off and on again, and a handoff, all in one second: the new MCP session
+// opens, and the one handed out before the switch went off stays refused. The
+// clock is injected and stands still inside that second.
+func TestAHandoffInTheSwitchOffsOwnSecondOpens(t *testing.T) {
+	addr, a, on := mcpInstance(t)
+	at := time.Unix(1_800_000_000, 300_000_000)
+	a.now = func() time.Time { return at }
+	var off atomic.Value
+	off.Store(time.Time{})
+	a.RevokeMCPSessions(func() time.Time { return off.Load().(time.Time) })
+	handed := func() *http.Cookie {
+		t.Helper()
+		code, err := RequestMCPHandoff(context.Background(), testLauncher, addr, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sessionCookieOf(a, arrive(t, a, code, loopback))
+	}
+	old := handed()
+
+	on.Store(false)
+	off.Store(at.Add(200 * time.Millisecond))
+	on.Store(true)
+	at = at.Add(400 * time.Millisecond)
+
+	if who, ok := whoBehind(t, a, old); ok {
+		t.Fatalf("the MCP session from before the switch went off reads %+v", who)
+	}
+	fresh := handed()
+	if who, ok := whoBehind(t, a, fresh); !ok || !who.MCP {
+		t.Fatalf("a handoff in the switch-off's own second reads %+v (%v), want an open MCP session", who, ok)
+	}
+	// Off again, later: the session stamped past the first switch-off is
+	// revoked like any other.
+	off.Store(at.Add(2 * time.Second))
+	at = at.Add(3 * time.Second)
+	if _, ok := whoBehind(t, a, fresh); ok {
+		t.Fatal("a session stamped past the first switch-off outlives the next one")
+	}
+}
