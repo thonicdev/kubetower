@@ -30,6 +30,9 @@ export type {
 // person by its own stream - for an extension's page or tab that names a pod
 // Draws nothing where there is no dock.
 export { LogsButton } from './dock/LogsButton';
+// Whether the person's keyboard is a Mac's or an iPad's, for a shortcut's
+// name: ⌘ there, Ctrl elsewhere.
+export { applePlatform } from './dock/terminalClipboard';
 // What an extension's page calls itself, for the topbar's breadcrumb and the
 // tab title - as the core's own pages declare it, so an extra's page does not
 // read "KubeTower" alone.

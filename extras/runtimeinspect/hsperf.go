@@ -99,9 +99,6 @@ const (
 	perfApplicationTime = "sun.rt.applicationTime"
 )
 
-// uptimeTicks is the ticks since the JVM started: sun.os.hrt.ticks, which
-// JDK 25 no longer writes, else the application's time and the safepoints'
-// added, which tile the JVM's life to within a few percent.
 // uptimeTicks is the JVM's clock since it started. Where the file has no
 // sun.os.hrt.ticks (JDK 25), it is the application time plus the safepoint
 // time, which leaves out the time before the first and is said estimated.

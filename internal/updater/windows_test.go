@@ -266,8 +266,8 @@ func TestTheZipSwapRetriesTheMove(t *testing.T) {
 // executable, so it cannot be replaced; it can be renamed. When the move over
 // it fails, the old one is renamed aside to the first free aside name and the
 // new one takes the name; a second move that fails puts the old one back, a
-// put-back that fails ends the loop (a later try would remove the only old
-// copy), and a swap that never happened says so in the log.
+// put-back that fails ends the loop (the log then ends on where the old one
+// is), and a swap that never happened says so in the log.
 func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
 	slots := "foreach ($n in @('D:\\tools\\kubetower.exe.old','D:\\tools\\kubetower.exe.1.old',"
@@ -280,6 +280,14 @@ func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("the swap lacks %q:\n%s", want, got)
 		}
+	}
+	// A taken name is skipped, never cleared by the swap: it may be a person's
+	// file or folder.
+	if strings.Contains(got, "Remove-Item") {
+		t.Errorf("the swap removes something:\n%s", got)
+	}
+	if !strings.Contains(got, "{ if (-not (Test-Path -LiteralPath $n)) { $aside = $n; break } }") {
+		t.Errorf("the swap does not take the first free name:\n%s", got)
 	}
 	if strings.Contains(got, "kubetower.exe.10.old") {
 		t.Errorf("more aside names than the setup's %d:\n%s", asideSlots, got)
@@ -327,7 +335,11 @@ func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Folders of those names are not set aside executables, empty or not.
 	if err := os.MkdirAll(filepath.Join(dir, "kubetower.exe.1.old", "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "kubetower.exe.2.old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	sweepAside(exe)
@@ -336,7 +348,7 @@ func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
 	for _, e := range entries {
 		left = append(left, e.Name())
 	}
-	if got := strings.Join(left, ","); got != "kubetower.exe,kubetower.exe.1.old,kubetower.exe.10.old,kubetower.exe.backup.old,notes.old" {
+	if got := strings.Join(left, ","); got != "kubetower.exe,kubetower.exe.1.old,kubetower.exe.10.old,kubetower.exe.2.old,kubetower.exe.backup.old,notes.old" {
 		t.Fatalf("left %v", got)
 	}
 }

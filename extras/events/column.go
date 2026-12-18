@@ -588,10 +588,11 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 					probes.hold(keyOf(j.gvr, j.ns), false)
 				case !refusal(err):
 					// A probe that timed out or answered 500 marks the gap all
-					// the same, but says nothing lasting: neither it nor the
-					// build is held (settled), so the next request asks again
-					// rather than being served this gap for the cache's
-					// lifetime. A refusal is the person's grants, and lasts.
+					// the same, but says nothing lasting: the probe is not
+					// held, and the build only for UnsettledTTL (settled), so
+					// a request after that asks again rather than being served
+					// this gap for the cache's lifetime. A refusal is the
+					// person's grants, and lasts.
 					mu.Lock()
 					a.transient = true
 					mu.Unlock()
