@@ -320,7 +320,7 @@ export const EVENTS_REASONS_PAGE: Answer = {
     cause('FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'Warning', 'Multi-Attach error for volume "pvc-1"', objectsOf('Pod', ['ledger-0'], 'payments', 'Multi-Attach error for volume "pvc-1"')),
     // A custom resource's kind can be as long: the summary, not the reason, is then the wide part.
     cause('ReconcileError', 'Warning', 'conflict on apply', objectsOf('ClusterServiceVersionDeploymentRolloutConfiguration', ['a', 'b'], 'ops', 'conflict on apply')),
-    ...EVENTS_PAGE.causes,
+    // Only rows with no change before them: a row with one can still push a phone's page sideways.
   ],
 };
 export const EVENTS_REASONS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
