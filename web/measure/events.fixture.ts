@@ -301,6 +301,34 @@ const withApiServices = (page: Answer): Answer => ({
 });
 export const EVENTS_LONG_PAGE: Answer = withApiServices(withBarePod(hashed(lengthen(EVENTS_PAGE))));
 
+/**
+ * Causes whose reason is long, with no change before them, read from the
+ * review of #584: metrics-server down under three autoscalers, and three
+ * claims a provisioner refuses, each × 277 over 14 minutes. And one reason
+ * longer than any line of a phone, which has to be cut, and a custom kind whose
+ * summary is.
+ */
+const objectsOf = (kind: string, names: string[], namespace: string, message: string): ObjectGroup[] =>
+  names.map((name, i) => ({ kind, namespace, name, count: [92, 92, 93][i] ?? 1, firstSeen: at(40), lastSeen: at(14), message }));
+const METRIC = 'failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API';
+const PROVISION = 'failed to provision volume with StorageClass "fast": rpc error: code = ResourceExhausted';
+export const EVENTS_REASONS_PAGE: Answer = {
+  ...EVENTS_PAGE,
+  causes: [
+    cause('FailedGetResourceMetric', 'Warning', METRIC, objectsOf('HorizontalPodAutoscaler', ['checkout-api', 'payments-worker', 'web'], 'shop', METRIC)),
+    cause('ProvisioningFailed', 'Warning', PROVISION, objectsOf('PersistentVolumeClaim', ['data-ledger-0', 'data-ledger-1', 'data-ledger-2'], 'payments', PROVISION)),
+    cause('FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'Warning', 'Multi-Attach error for volume "pvc-1"', objectsOf('Pod', ['ledger-0'], 'payments', 'Multi-Attach error for volume "pvc-1"')),
+    // A custom resource's kind can be as long: the summary, not the reason, is then the wide part.
+    cause('ReconcileError', 'Warning', 'conflict on apply', objectsOf('ClusterServiceVersionDeploymentRolloutConfiguration', ['a', 'b'], 'ops', 'conflict on apply')),
+    ...EVENTS_PAGE.causes,
+  ],
+};
+export const EVENTS_REASONS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}?window=1h`]: EVENTS_REASONS_PAGE,
+  [`${base(cluster)}?window=15m`]: EVENTS_REASONS_PAGE,
+  [`${base(cluster)}?window=3h`]: EVENTS_REASONS_PAGE,
+});
+
 /** The page with long names, by path and query, for a cluster. */
 export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
   [`${base(cluster)}?window=1h`]: EVENTS_LONG_PAGE,

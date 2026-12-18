@@ -288,7 +288,14 @@ export function Controls({
           </option>
         ))}
       </select>
-      <select aria-label="Kind" value={filters.kind} onChange={(e) => set('kind', e.target.value)} className={select}>
+      {/* A custom resource's kind can be as long as a namespace: capped the same way. */}
+      <select
+        aria-label="Kind"
+        title={filters.kind === '' ? 'Kind' : filters.kind}
+        value={filters.kind}
+        onChange={(e) => set('kind', e.target.value)}
+        className={`${select} max-w-full min-w-0 sm:max-w-72`}
+      >
         <option value="">Kind</option>
         {opts.kinds.map((n) => (
           <option key={n} value={n}>
@@ -742,30 +749,36 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       >
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
-        <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
-          <span className="min-w-0 truncate" title={cause.reason} data-cause-reason="">
-            {cause.reason}
-          </span>{' '}
-          <span
-            className="shrink-0 ps-1 tabular-nums"
-            data-cause-count=""
-            title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
-          >
-            × {cause.count}
+        {/* With no change before it, the summary goes to a line of its own
+            rather than squeezing the reason (#584): the reason is cut only
+            when it is wider than a line alone. With a change, the reason
+            stays whole and `since …` gives way, on one line. */}
+        <span className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${since === undefined ? 'flex-wrap' : ''}`}>
+          <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
+            <span className="min-w-0 truncate" title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
+              {cause.reason}
+            </span>{' '}
+            <span
+              className="shrink-0 ps-1 tabular-nums"
+              data-cause-count=""
+              title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
+            >
+              × {cause.count}
+            </span>
           </span>
-        </span>
-        <span className={`flex min-w-0 text-xs text-muted ${since === undefined ? 'shrink-0' : ''}`} data-cause-summary="">
-          <span className="shrink-0 whitespace-pre">{`${objectsWord(cause)} · `}</span>
-          {since === undefined ? (
-            <span className="shrink-0">last {age}</span>
-          ) : (
-            <>
-              <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
-                since {sinceWord}
-              </span>
-              <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
-            </>
-          )}
+          <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
+            <span className={`whitespace-pre ${since === undefined ? 'min-w-0 truncate' : 'shrink-0'}`}>{`${objectsWord(cause)} · `}</span>
+            {since === undefined ? (
+              <span className="shrink-0">last {age}</span>
+            ) : (
+              <>
+                <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
+                  since {sinceWord}
+                </span>
+                <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
+              </>
+            )}
+          </span>
         </span>
       </button>
       {open ? (
