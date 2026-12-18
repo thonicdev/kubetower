@@ -10,6 +10,7 @@ package terminal
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -151,6 +152,10 @@ type framedReason struct {
 type stream struct {
 	conn    *websocket.Conn
 	writeMu sync.Mutex
+	// saidBye is set under writeMu with the message that ends the session, a
+	// farewell or an `exit` frame: it is the last message this socket carries
+	// (a ping may still follow), and write refuses whatever comes after.
+	saidBye bool
 
 	// wire is the frame vocabulary this socket speaks. Read-only after
 	// construction, so keepAlive and copyFrom may read it.
@@ -292,19 +297,37 @@ func (s *stream) Write(p []byte) (int, error) {
 		}
 		return len(p), nil
 	}
+	if err := s.write(websocket.BinaryMessage, p, false); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// errSaidBye is a write that came after the message that ends the session.
+var errSaidBye = errors.New("the session has ended, and said why")
+
+// write sends one message, terminal output or a frame, unless the one that ends
+// the session has been sent: a write that was waiting for the lock meanwhile
+// would otherwise follow it, and the pane replace the reason by a later frame's.
+// last marks the message as that one.
+func (s *stream) write(kind int, body []byte, last bool) error {
 	s.writeMu.Lock()
+	if s.saidBye {
+		s.writeMu.Unlock()
+		return errSaidBye
+	}
+	s.saidBye = last
 	// Bounded, for the reason on newStream: a gone peer whose kernel still buffers
 	// would block this call for ever once its window closes.
 	_ = s.conn.SetWriteDeadline(time.Now().Add(s.writeWait))
-	err := s.conn.WriteMessage(websocket.BinaryMessage, p)
+	err := s.conn.WriteMessage(kind, body)
 	s.writeMu.Unlock()
 	if err != nil {
 		// gorilla leaves a connection unusable after a failed write, so the browser
 		// is gone as far as this session can know; tell whoever waits on gone.
 		s.close()
-		return 0, err
 	}
-	return len(p), nil
+	return err
 }
 
 // notice writes a line of our own into the terminal, in yellow so it is not
@@ -326,15 +349,8 @@ func (s *stream) send(frame serverFrame) error {
 	if err != nil {
 		return err
 	}
-	s.writeMu.Lock()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(s.writeWait))
-	err = s.conn.WriteMessage(websocket.TextMessage, body)
-	s.writeMu.Unlock()
-	if err != nil {
-		// As in Write: an undeliverable frame means the browser has gone.
-		s.close()
-	}
-	return err
+	// `exit` is the last frame on every channel: api/websocket.md.
+	return s.write(websocket.TextMessage, body, frame.Type == "exit")
 }
 
 // refuse says no, in whichever vocabulary this socket speaks. On the raw wire
@@ -384,7 +400,8 @@ const farewellWait = time.Second
 // stopped reading holds for up to writeWait, then writes for up to writeWait
 // again; sixteen such sockets would make a shutdown or sign-out wait minutes.
 // So the connection's deadline is pulled in first, and the socket is closed at
-// the bound whether or not the goodbye was written.
+// the bound whether or not the goodbye was written. No message follows it, a
+// second farewell included: the first reason is the one that ended the session.
 func (s *stream) farewell(state, code, message string) {
 	if c := s.conn.UnderlyingConn(); c != nil {
 		_ = c.SetWriteDeadline(time.Now().Add(farewellWait))
@@ -394,28 +411,38 @@ func (s *stream) farewell(state, code, message string) {
 		defer close(said)
 		s.writeMu.Lock()
 		defer s.writeMu.Unlock()
-		select {
-		case <-s.gone:
-			return
-		default:
-		}
-		kind, body := websocket.BinaryMessage, []byte("\r\n\033[31m"+message+"\033[0m\r\n")
-		if s.wire == wireFramed {
-			framed, err := json.Marshal(serverFrame{Type: "state", State: state,
-				Reason: &framedReason{Code: code, Message: message}})
-			if err != nil {
-				return
-			}
-			kind, body = websocket.TextMessage, framed
-		}
-		_ = s.conn.SetWriteDeadline(time.Now().Add(farewellWait))
-		_ = s.conn.WriteMessage(kind, body)
+		s.sayBye(state, code, message)
 	}()
 	select {
 	case <-said:
 	case <-time.After(farewellWait):
 	}
 	s.close()
+}
+
+// sayBye writes farewell's message and marks it the last, for a caller that
+// holds writeMu. It says nothing on a session whose end is said already.
+func (s *stream) sayBye(state, code, message string) {
+	if s.saidBye {
+		return
+	}
+	select {
+	case <-s.gone:
+		return
+	default:
+	}
+	kind, body := websocket.BinaryMessage, []byte("\r\n\033[31m"+message+"\033[0m\r\n")
+	if s.wire == wireFramed {
+		framed, err := json.Marshal(serverFrame{Type: "state", State: state,
+			Reason: &framedReason{Code: code, Message: message}})
+		if err != nil {
+			return
+		}
+		kind, body = websocket.TextMessage, framed
+	}
+	s.saidBye = true
+	_ = s.conn.SetWriteDeadline(time.Now().Add(farewellWait))
+	_ = s.conn.WriteMessage(kind, body)
 }
 
 // close ends the socket and tells every session waiting on gone. Safe from any
