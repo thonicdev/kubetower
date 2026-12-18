@@ -207,14 +207,10 @@ func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return h.getenv("AWS_CONFIG_FILE")
 }
 
-// hasExecEnv reports whether an exec block already names a variable.
+// hasExecEnv reports whether an exec block already names a variable: in any
+// case on Windows (cluster.EnvNamed).
 func hasExecEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
-	for _, v := range env {
-		if v.Name == name {
-			return true
-		}
-	}
-	return false
+	return cluster.EnvNamed(env, name)
 }
 
 // addExecEnv appends a variable unless the exec block already names it. Never

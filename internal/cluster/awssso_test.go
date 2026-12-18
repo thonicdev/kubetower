@@ -684,3 +684,25 @@ func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
 		t.Errorf("AnyProfileUsesSSO with no profile = %v, %q; want false and none", sso, profile)
 	}
 }
+
+// On Windows a variable's name is read in any case, and os/exec keeps the
+// last of two names that differ only in case: a block's `UserProfile` is its
+// USERPROFILE. The check that leaves `~` to the block and the one that adds
+// the private USERPROFILE read the name alike, so the block's value is never
+// replaced behind a path left for it. Exact elsewhere.
+func TestABlocksHomeIsNamedInAnyCaseOnWindows(t *testing.T) {
+	block := []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}, {Name: "AWS_CONFIG_FILE", Value: `~\.aws\config`}}
+	for _, windows := range []bool{true, false} {
+		leftToBlock := BlockSetsHome(block, `~\.aws\config`, windows)
+		named := envNamed(block, "USERPROFILE", windows)
+		if named != windows {
+			t.Errorf("windows %v: USERPROFILE named by `UserProfile`: %v", windows, named)
+		}
+		if leftToBlock && !named {
+			t.Errorf("windows %v: the path is left to the block's home, and USERPROFILE would be added over it", windows)
+		}
+	}
+	if !envNamed(block, "UserProfile", false) || envNamed(block, "HOME", true) {
+		t.Error("an exact name, or another name, read wrong")
+	}
+}

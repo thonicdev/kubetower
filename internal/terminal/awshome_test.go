@@ -893,3 +893,21 @@ func TestTheSessionLeavesAPathUnderTheBlocksOwnHomeToTheCLI(t *testing.T) {
 		t.Errorf("USERPROFILE is %q", v)
 	}
 }
+
+// As Windows reads names: a block's `UserProfile` is its USERPROFILE, so the
+// session's is not added beside it, where os/exec would keep the last.
+func TestTheSessionAddsNoUserProfileBesideTheBlocksOwnOnWindows(t *testing.T) {
+	requireSymlinks(t)
+	fakeOperatorHome(t)
+	was := cluster.WindowsNames
+	cluster.WindowsNames = true
+	t.Cleanup(func() { cluster.WindowsNames = was })
+	home := newSessionAWSHome(t.TempDir())
+	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "UserProfile", Value: `C:\custom`})
+	if _, err := home.separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n := countExecEnv(cfg, "USERPROFILE"); n != 0 {
+		t.Errorf("%d USERPROFILE added beside the block's UserProfile", n)
+	}
+}

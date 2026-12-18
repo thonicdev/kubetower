@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -267,10 +268,28 @@ func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return h.getenv("AWS_CONFIG_FILE")
 }
 
-// hasEnv reports whether an exec block already names a variable.
+// hasEnv reports whether an exec block already names a variable (EnvNamed).
 func hasEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
+	return EnvNamed(env, name)
+}
+
+// EnvNamed reports whether an exec block names a variable: exactly, and on
+// Windows in any case. Windows reads `UserProfile` as USERPROFILE, and Go's
+// os/exec keeps the last of two names that differ only in case there, so a
+// USERPROFILE appended after a block's `UserProfile` would replace it.
+func EnvNamed(env []clientcmdapi.ExecEnvVar, name string) bool {
+	return envNamed(env, name, WindowsNames)
+}
+
+// WindowsNames says variables are named as Windows names them: in any case,
+// `%NAME%` too. The platform's; a test, here or in a package that reads an exec
+// block through EnvNamed, sets it to run Windows' reading. Never set otherwise.
+var WindowsNames = runtime.GOOS == "windows"
+
+// envNamed is EnvNamed for one platform.
+func envNamed(env []clientcmdapi.ExecEnvVar, name string, windows bool) bool {
 	for _, v := range env {
-		if v.Name == name {
+		if v.Name == name || windows && strings.EqualFold(v.Name, name) {
 			return true
 		}
 	}

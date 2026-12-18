@@ -102,7 +102,7 @@ func ProfileUsesSSO(configFile, profile string) bool {
 // would otherwise be expanded into the private one, where there is no config.
 // Any other variable is left to the CLI.
 func ExpandHome(path string) (string, bool) {
-	return expandHome(path, runtime.GOOS == "windows", os.Getenv)
+	return expandHome(path, WindowsNames, os.Getenv)
 }
 
 // homeVariables are the variables the private environment of a separated exec
@@ -211,7 +211,7 @@ func AWSFileFor(name, shared string, getenv func(string) string) string {
 // (the private home is added only where the block names none), so the value
 // is left for the CLI to expand.
 func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
-	windows := runtime.GOOS == "windows"
+	windows := WindowsNames
 	for i := range env {
 		if env[i].Name != "AWS_CONFIG_FILE" && env[i].Name != "AWS_SHARED_CREDENTIALS_FILE" {
 			continue
@@ -231,12 +231,10 @@ func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
 // block sets, which the plugin then inherits as written and the CLI expands
 // against the block's value, as without a separate home.
 func ExecAWSFile(env []clientcmdapi.ExecEnvVar, name, given string, getenv func(string) string) string {
-	for _, v := range env {
-		if v.Name == name {
-			return ""
-		}
+	if EnvNamed(env, name) {
+		return ""
 	}
-	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, runtime.GOOS == "windows") {
+	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, WindowsNames) {
 		return ""
 	}
 	return given
@@ -257,12 +255,7 @@ func BlockSetsHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) boo
 			name = "USERPROFILE"
 		}
 	}
-	for _, v := range env {
-		if v.Name == name || windows && strings.EqualFold(v.Name, name) {
-			return true
-		}
-	}
-	return false
+	return envNamed(env, name, windows)
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`
