@@ -2814,9 +2814,10 @@ paths:
         **Stop** scales every Deployment and StatefulSet of the application to 0
         and suspends every CronJob, keeping what each held in the annotation
         `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it.
-        **Start** puts back exactly what was kept and removes the annotation; an
-        object at 0 or suspended with nothing kept, or whose kept value does not
-        read, is `refused` and reported failed by the act. DaemonSets, bare pods,
+        **Start** puts back exactly what was kept and removes the annotation, a
+        count past the scale's typed ceiling of 1000 included; an object at 0 or
+        suspended with nothing kept, or whose kept value does not read (a count
+        `spec.replicas` cannot hold), is `refused` and reported failed by the act. DaemonSets, bare pods,
         Jobs, CloudNativePG clusters, workloads owned by another controller and
         workloads another application shares are listed `left`, with the reason.
         Every target carries `before` and `after`.

@@ -940,9 +940,8 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 }
 
 // Start puts back the kept count over one set by hand since the Stop, as
-// its plan shows. A kept count past the scale verb's typo guard is not put
-// back: hand-edited, it reads unreadable, and the object stays as it is
-// while the others start.
+// its plan shows, past the scale verb's typo guard too: 1500, kept by 0.8.0,
+// is put back as it is. A Deployment at 1500 stopped now starts at 1500.
 func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	a := newStopAPI()
 	a.put(stopWorkload("Deployment", "mc-server", 2, map[string]string{apps.StoppedAnnotation: "3"}))
@@ -955,18 +954,35 @@ func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	if got := targetNamed(t, facts.Targets, "mc-server"); got.Before != "2" || got.After != "3" {
 		t.Errorf("the plan shows %s -> %s, want 2 -> 3", got.Before, got.After)
 	}
-	if got := targetNamed(t, facts.Targets, "mc-map"); got.After != apps.WordUnreadable {
-		t.Errorf("the plan shows mc-map -> %s, want %s", got.After, apps.WordUnreadable)
+	if got := targetNamed(t, facts.Targets, "mc-map"); got.After != "1500" {
+		t.Errorf("the plan shows mc-map -> %s, want 1500", got.After)
 	}
 	out := rig.act(t, "start")
-	if out.Succeeded != 1 {
-		t.Fatalf("start: %+v, want mc-server started", out.Results)
+	if out.Failed != 0 || out.Succeeded != 2 {
+		t.Fatalf("start: %+v", out.Results)
 	}
 	if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
 		t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
 	}
-	if n, kept, has := replicasOf(t, a, "Deployment", "mc-map"); n != 0 || !has || kept != "1500" {
-		t.Errorf("mc-map holds %d (annotation %q, %v), want 0 with its annotation left", n, kept, has)
+	if n, _, has := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 || has {
+		t.Errorf("mc-map holds %d (annotation %v), want its kept 1500 and none", n, has)
+	}
+
+	// Stopped now at 1500, then started: 1500 again.
+	b := newStopAPI()
+	b.put(stopWorkload("Deployment", "big", 1500, nil))
+	rig = newStopRig(t, b, nil)
+	if out := rig.act(t, "stop"); out.Failed != 0 {
+		t.Fatalf("stop: %+v", out.Results)
+	}
+	if n, kept, has := replicasOf(t, b, "Deployment", "big"); n != 0 || !has || kept != "1500" {
+		t.Fatalf("after Stop big holds %d (annotation %q, %v), want 0 keeping 1500", n, kept, has)
+	}
+	if out := rig.act(t, "start"); out.Failed != 0 || out.Succeeded != 1 {
+		t.Fatalf("start: %+v", out.Results)
+	}
+	if n, _, has := replicasOf(t, b, "Deployment", "big"); n != 1500 || has {
+		t.Errorf("after Start big holds %d (annotation %v), want 1500 and none", n, has)
 	}
 }
 

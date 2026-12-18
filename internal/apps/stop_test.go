@@ -250,24 +250,28 @@ func TestACopiedTrackingAnnotationDoesNotHideTheInstanceLabel(t *testing.T) {
 	}
 }
 
-// A kept count past the scale's typo guard is not put back: hand-edited, it
-// reads unreadable, as a garbled one does, and the others still start. One
-// at the ceiling starts.
-func TestStartRefusesAKeptCountPastTheGuard(t *testing.T) {
+// A kept count is put back as it is, past the scale's typo guard too: the
+// guard is for a typed count, and Stop keeps whatever ran (a manifest's
+// 1500, a count kept by 0.8.0). One spec.replicas cannot hold is unreadable.
+func TestStartPutsBackAKeptCountPastTheTypedCeiling(t *testing.T) {
 	steps := Plan(Start, []Scalable{
 		scalable(KindDeployment, "huge", "0", "200000"),
 		scalable(KindDeployment, "ceiling", "0", "1000"),
 		scalable(KindDeployment, "web", "0", "3"),
+		scalable(KindDeployment, "past", "0", "3000000000"),
 	}, nil)
-	if s := stepNamed(t, steps, "huge"); !s.Refused || s.Act || s.After != WordUnreadable {
-		t.Errorf("a kept count of 200000 is %+v, want refused as unreadable", s)
-	}
-	for name, want := range map[string]int64{"ceiling": 1000, "web": 3} {
+	for name, want := range map[string]int64{"huge": 200000, "ceiling": 1000, "web": 3} {
 		if s := stepNamed(t, steps, name); !s.Act || s.Refused || s.Replicas != want {
 			t.Errorf("%s is %+v, want started at %d", name, s, want)
 		}
 	}
-	if !Offered(Start, steps) {
-		t.Error("Start is not offered for the objects it can start")
+	if s := stepNamed(t, steps, "past"); !s.Refused || s.Act || s.After != WordUnreadable ||
+		!strings.Contains(s.Why, "manifest editor") {
+		t.Errorf("a kept count past int32 is %+v, want refused as unreadable, naming the manifest editor", s)
+	}
+	// Stop keeps a running 1500 as it is, and Start then puts it back.
+	stop := stepNamed(t, Plan(Stop, []Scalable{scalable(KindDeployment, "big", "1500")}, nil), "big")
+	if !stop.Act || stop.Keep != "1500" {
+		t.Errorf("Stop of 1500 is %+v, want it kept", stop)
 	}
 }

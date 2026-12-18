@@ -2,11 +2,10 @@ package apps
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/thonicdev/kubetower/internal/actions"
 )
 
 // Stop and Start, decided object by object.
@@ -179,7 +178,8 @@ func plan(sw Switch, s Scalable) Step {
 	if s.Has {
 		if _, ok := parseKept(field, s.Kept); !ok {
 			step.Refused, step.After = true, WordUnreadable
-			step.Why = fmt.Sprintf("%s holds %q, which is not a value of %s", StoppedAnnotation, cut(s.Kept), field)
+			step.Why = fmt.Sprintf("%s holds %q, which %s cannot hold: set %s in the manifest editor",
+				StoppedAnnotation, cut(s.Kept), field, field)
 			return step
 		}
 	}
@@ -239,10 +239,10 @@ func offValue(field string) string {
 	return "0"
 }
 
-// parseKept reads a kept value: a count of zero or more, or a boolean (1 for
-// true). A count past the scale's typo guard (actions.MaxReplicas) is not
-// one Stop wrote without it being typed somewhere: hand-edited, it is
-// unreadable rather than put back unbounded.
+// parseKept reads a kept value: a count spec.replicas can hold (zero to
+// math.MaxInt32), or a boolean (1 for true). The scale's typo guard
+// (actions.MaxReplicas) is for a typed count: a kept one is put back as it
+// is, past it too, whatever set it (a manifest, another controller, 0.8.0).
 func parseKept(field, kept string) (int64, bool) {
 	if field == FieldSuspend {
 		switch kept {
@@ -254,7 +254,7 @@ func parseKept(field, kept string) (int64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(kept, 10, 64)
-	if err != nil || n < 0 || n > actions.MaxReplicas || strconv.FormatInt(n, 10) != kept {
+	if err != nil || n < 0 || n > math.MaxInt32 || strconv.FormatInt(n, 10) != kept {
 		return 0, false
 	}
 	return n, true

@@ -677,8 +677,8 @@ func (r *Runner) suspend(ctx context.Context, where edit.Location, req Request, 
 }
 
 // MaxReplicas is a typo guard (100 typed for 10), not a policy: the manifest
-// editor takes any number. An application's Start reads a kept count past it
-// as unreadable (internal/apps).
+// editor takes any number. A count an application's Start puts back, kept by
+// its Stop, is not typed: it passes (putsBackKept), past it too.
 const MaxReplicas = 1000
 
 // putsBackKept says a scale writes back the count its kept annotation holds:
