@@ -406,6 +406,39 @@ func TestAStrictFileIsNeverEmptiedByAFailedRotation(t *testing.T) {
 	}
 }
 
+// The current generation held open as Settings › Audit holds it, across the
+// write that sets it aside: no record is lost, neither from the files nor from
+// what the reader reads.
+func TestAGenerationReadDuringItsRotationLosesNoRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), auditFileName)
+	strict, err := openLogFile(path, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict.strict = true
+	t.Cleanup(func() { _ = strict.Close() })
+	if _, err := strict.Write([]byte("0123456789\n")); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := openShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+
+	if n, err := strict.Write([]byte("abcdefghij\n")); err != nil || n != 11 {
+		t.Fatalf("a write that rotates a file being read answered %d, %v, want it written", n, err)
+	}
+	if raw, err := io.ReadAll(reader); err != nil || string(raw) != "0123456789\n" {
+		t.Errorf("the reader read %q (%v) across the rotation, want the record it had opened", raw, err)
+	}
+	for name, want := range map[string]string{path + ".1": "0123456789\n", path: "abcdefghij\n"} {
+		if raw, err := os.ReadFile(name); err != nil || string(raw) != want {
+			t.Errorf("%s holds %q (%v), want %q", filepath.Base(name), raw, err, want)
+		}
+	}
+}
+
 // A rename refused for a moment - on Windows, while Settings › Audit or an
 // antivirus holds the file - is tried again, and the strict file rotates
 // rather than refusing every later read of `kubetower mcp`.
