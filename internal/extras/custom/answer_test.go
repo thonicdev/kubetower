@@ -41,6 +41,15 @@ func TestAPartialPreviewOfNoSeriesCarriesTheWarning(t *testing.T) {
 	}
 }
 
+// More warnings than a preview carries never push the partial one out.
+func TestAPreviewFullOfWarningsStillSaysTheAnswerIsPartial(t *testing.T) {
+	e, _, _ := previewer(`{"status":"success","isPartial":true,"warnings":["a","b","c","d","e","f"],` + noSeries + `}`)
+	got, err := e.Preview(assistant(), "prod", []byte(draft), "now")
+	if err != nil || len(got.Warnings) != MaxPreviewWarnings || got.Warnings[0] != WarningPartial || got.Warnings[1] != "a" {
+		t.Errorf("warnings %q, %v; want %d, the partial one first", got.Warnings, err, MaxPreviewWarnings)
+	}
+}
+
 func TestAnUnknownResultTypeIsQuotedShort(t *testing.T) {
 	huge := strings.Repeat("x", 8<<20)
 	_, _, err := parseAnswer([]byte(`{"status":"success","data":{"resultType":"` + huge + `","result":[]}}`))

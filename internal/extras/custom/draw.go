@@ -396,8 +396,9 @@ func parseAnswer(body []byte) ([]Series, []string, error) {
 	return series, answerWarnings(envelope.Warnings, envelope.IsPartial), nil
 }
 
-// answerWarnings is an answer's warnings, a list of strings, plus one for
-// warnings in any other shape and one for a partial answer.
+// answerWarnings is an answer's warnings, a list of strings, or the one for
+// warnings in any other shape. A partial answer's comes first: a preview keeps
+// the first few, and that one is why an empty answer is not "no series".
 func answerWarnings(raw, partial json.RawMessage) []string {
 	var out []string
 	// Absent is no warnings; null decodes to none.
@@ -407,7 +408,7 @@ func answerWarnings(raw, partial json.RawMessage) []string {
 		}
 	}
 	if strings.TrimSpace(string(partial)) == "true" {
-		out = append(out, WarningPartial)
+		out = append([]string{WarningPartial}, out...)
 	}
 	return out
 }

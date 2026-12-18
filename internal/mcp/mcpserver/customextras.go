@@ -221,7 +221,7 @@ func addCustomExtraTools(server *mcp.Server, t tools, readOnly *mcp.ToolAnnotati
 		t.extraValidate)
 	mcp.AddTool(server, &mcp.Tool{Name: ToolExtraQuery, Annotations: readOnly,
 		Description: fmt.Sprintf("Run one Prometheus query of a valid draft manifest on a cluster, as the extra's page would: its series, or why it "+
-			"could not be answered. Run every query before proposing; no series means the query matches nothing there. "+
+			"could not be answered. Run every query before proposing: a total of 0 means it matches nothing there, no total means that is not known. "+
 			"At most %d a minute. Keeps nothing.", mcpgate.PreviewsPerMinute)},
 		t.extraQuery)
 	notDestructive := false
