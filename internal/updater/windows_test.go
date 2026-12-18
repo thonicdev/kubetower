@@ -266,8 +266,8 @@ func TestTheZipSwapRetriesTheMove(t *testing.T) {
 // executable, so it cannot be replaced; it can be renamed. When the move over
 // it fails, the old one is renamed aside to the first free aside name and the
 // new one takes the name; a second move that fails puts the old one back, a
-// put-back that fails ends the loop (a later try would remove the only old
-// copy), and a swap that never happened says so in the log.
+// put-back that fails ends the loop (the log then ends on where the old one
+// is), and a swap that never happened says so in the log.
 func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
 	slots := "foreach ($n in @('D:\\tools\\kubetower.exe.old','D:\\tools\\kubetower.exe.1.old',"
@@ -281,7 +281,8 @@ func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 			t.Errorf("the swap lacks %q:\n%s", want, got)
 		}
 	}
-	// A taken name is skipped, never cleared: it may be a person's file.
+	// A taken name is skipped, never cleared by the swap: it may be a person's
+	// file or folder.
 	if strings.Contains(got, "Remove-Item") {
 		t.Errorf("the swap removes something:\n%s", got)
 	}

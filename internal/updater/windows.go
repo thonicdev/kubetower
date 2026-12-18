@@ -120,10 +120,11 @@ const moveAttempts = 10
 // swept by the next start) and the new one takes its name, so a `kubetower
 // mcp` an assistant keeps running, or a second instance, no longer stops the
 // update (#465). A name already taken is skipped, never removed: it may be a
-// person's own file or folder, and an executable set aside earlier goes at the
-// next start's sweep, once nothing runs it. A second move that fails puts the
-// old file back; when even that fails, the loop ends at once and the log names where the old
-// executable is, rather than a later try removing it.
+// person's own file or folder. An executable set aside earlier goes at the next
+// start's sweep, once nothing runs it - and so does any other regular file of
+// that name; a folder stays. A second move that fails puts the old file back;
+// when even that fails, the loop ends at once, so that the log's last word is
+// where the old executable is.
 func swapScript(pid int, next, exe string, args []string, log string, restart bool) string {
 	// The move is tried moveAttempts times, half a second apart: just after
 	// KubeTower exits, an antivirus or the indexer may still hold the old
