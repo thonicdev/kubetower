@@ -42,9 +42,6 @@ type windowSources struct {
 	Update func() update.Report
 	// Clusters is the console's own cluster list (`web.Server.Clusters`).
 	Clusters func(context.Context) ([]api.Cluster, *api.Failure)
-	// Drawn is told when the native window is drawn and when it closes (#460).
-	// Nil where none can be drawn.
-	Drawn *windowDrawn
 }
 
 func countOf(source func() int) int {
