@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
-import { ANY, choices, filterActs, person, sourceCount, when } from './AuditTab';
+import { ANY, choices, DEFAULT_DATABASE, filterActs, person, sourceCount, when } from './AuditTab';
 import type { AuditAct } from './data';
 
 /**
@@ -129,6 +129,30 @@ describe('the audit tab', () => {
       expect(mark?.textContent).toBe('01234567');
     }
     expect(document.querySelector('[data-audit-act="c9"] [data-audit-operation]')).toBeNull();
+  });
+
+  it("shows a statement's database beside its object, the default's mark as default", async () => {
+    const sql = { source: 'mcp', act: 'mcp', recorded: 'once', tool: 'run_sql', verb: 'create', group: 'postgresql.cnpg.io', resource: 'clusters', namespace: 'db', name: 'orders-pg', outcome: undefined } as const;
+    serve({
+      status: 200,
+      body: {
+        state: 'kept',
+        acts: [act('s1', { ...sql, target: 'orders' }), act('s0', { ...sql, target: DEFAULT_DATABASE }), act('t0', { ...sql, name: '', target: 'orders-pg' })],
+        truncated: false,
+      },
+    });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toEqual(['s1', 's0', 't0']);
+    });
+    const named = document.querySelector('[data-audit-act="s1"] [data-audit-database]');
+    expect(named?.textContent).toBe('→ orders');
+    const fallback = document.querySelector('[data-audit-act="s0"] [data-audit-database]');
+    expect(fallback?.textContent).toBe('→ default');
+    expect(fallback?.getAttribute('title')).toBe(DEFAULT_DATABASE);
+    // A target with no name is the object itself, never beside it.
+    expect(document.querySelector('[data-audit-act="t0"] [data-audit-database]')).toBeNull();
+    expect(document.querySelector('[data-audit-act="t0"]')?.textContent).toContain('db/orders-pg');
   });
 
   it('keeps only the calls of kubetower mcp under the MCP filter, then narrows by tool and cluster', async () => {

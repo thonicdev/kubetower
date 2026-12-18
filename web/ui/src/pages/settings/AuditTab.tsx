@@ -275,13 +275,22 @@ export function when(iso: string, now: Date = new Date()): { day: string; time: 
   return { day, time };
 }
 
-/** The object an act was about: resource, and namespace/name where there is one. */
-function objectOf(act: AuditAct): { kind: string; where: string } {
+/** The gate's mark for a statement that names no database (mcpgate.DefaultDatabase). */
+export const DEFAULT_DATABASE =
+  "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app";
+
+/** The object an act was about: resource, and namespace/name where there is
+ *  one. A target beside a name - a statement's database - is `into`; the
+ *  default's mark reads `default`, the mark itself in `intoTitle`. */
+function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string } {
   const kind = [act.group, act.resource].filter((part) => part !== undefined && part !== '').join('.');
   const sub = act.subresource !== undefined && act.subresource !== '' ? `/${act.subresource}` : '';
-  const name = act.name !== '' ? act.name : (act.target ?? '');
+  const target = act.target ?? '';
+  const name = act.name !== '' ? act.name : target;
   const where = [act.namespace, name].filter((part) => part !== '').join('/');
-  return { kind: `${kind}${sub}`, where };
+  const beside = act.name !== '' ? target : '';
+  const into = beside === DEFAULT_DATABASE ? 'default' : beside;
+  return { kind: `${kind}${sub}`, where, into, intoTitle: beside };
 }
 
 function Row({ act }: { act: AuditAct }): ReactNode {
@@ -311,11 +320,12 @@ function Row({ act }: { act: AuditAct }): ReactNode {
         </span>
         <span
           className="block max-w-36 truncate font-mono text-xs text-muted sm:max-w-64 md:hidden"
-          title={[who, act.cluster, object.kind, object.where].filter((part) => part !== '').join(' ')}
+          title={[who, act.cluster, object.kind, object.where, object.intoTitle].filter((part) => part !== '').join(' ')}
         >
           <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
           {act.cluster}
           {object.where === '' ? '' : ` · ${object.where}`}
+          {object.into === '' ? '' : ` · ${object.into}`}
         </span>
       </td>
       <td className={`${bodyCell()} hidden font-mono md:table-cell`}>{act.cluster === '' ? '—' : act.cluster}</td>
@@ -326,6 +336,11 @@ function Row({ act }: { act: AuditAct }): ReactNode {
           <span className="font-mono">
             <span className="text-muted">{object.kind}</span>
             {object.where === '' ? null : <span className="ml-1.5">{object.where}</span>}
+            {object.into === '' ? null : (
+              <span data-audit-database className="ml-1.5 text-muted" title={object.intoTitle}>
+                → {object.into}
+              </span>
+            )}
             {act.key === undefined || act.key === '' ? null : <span className="ml-1.5 text-muted">[{act.key}]</span>}
           </span>
         )}

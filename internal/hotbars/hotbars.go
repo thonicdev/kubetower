@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -94,13 +95,7 @@ type Store struct {
 	// removed are the hidden contexts the operator removed from the rail, which
 	// stay disconnected across a restart (Remove, not Hide).
 	removed []string
-	// marks counts the Remove calls since this process started, and markedAt
-	// is the count each removed context was marked at. A mark read from the
-	// file is at 0. Unremove clears only a mark at or before the stamp it is
-	// handed, so a Remove that lands while a connect runs is kept.
-	marks    uint64
-	markedAt map[string]uint64
-	active   int
+	active  int
 }
 
 // Dir is where the arrangement is kept: KT_STATE_DIR, or a per-user path when
@@ -154,7 +149,15 @@ func (s *Store) load() {
 	defer s.mu.Unlock()
 	s.bars = file.Bars
 	s.hidden = file.Hidden
-	s.removed = file.Removed
+	// A removed mark stands only on a hidden context. 0.8.0's Assign and Place
+	// put a removed tile back on the rail and kept its mark, which would leave
+	// a tile every connect refuses: back on the rail is back from a Remove.
+	s.removed = nil
+	for _, name := range file.Removed {
+		if slices.Contains(file.Hidden, name) {
+			s.removed = append(s.removed, name)
+		}
+	}
 	s.active = clampBar(file.Active)
 }
 
@@ -206,7 +209,8 @@ func (s *Store) Show(bar int, contexts []string) (Layout, error) {
 
 // Assign moves a context onto a hotbar, at the end of it.
 // The hotbar on screen stays, so the operator keeps their place while
-// arranging. A hidden context is revealed by being assigned.
+// arranging. A hidden context is revealed by being assigned, and its removed
+// mark cleared, as Reveal does.
 func (s *Store) Assign(context string, bar int, contexts []string) (Layout, error) {
 	if bar < 1 || bar > Count {
 		return Layout{}, fmt.Errorf("hotbar %d does not exist; there are %d", bar, Count)
@@ -217,7 +221,10 @@ func (s *Store) Assign(context string, bar int, contexts []string) (Layout, erro
 	if !statefile.Contains(contexts, context) {
 		return Layout{}, fmt.Errorf("%q is not a context in the kubeconfig", context)
 	}
+	// Back on the rail is back from a Remove too: a mark left on a tile the
+	// rail draws would refuse every connect (IsRemoved).
 	s.hidden = statefile.Remove(s.hidden, context)
+	s.removed = statefile.Remove(s.removed, context)
 
 	layout, held := s.reconcile(contexts, "")
 	for i := range layout.Bars {
@@ -257,7 +264,7 @@ func (s *Store) Move(context string, delta int, contexts []string) (Layout, erro
 // A neighbor rather than an index, because an index is a fact about the list
 // the browser last saw, which may be stale; the server resolves a neighbor
 // against what it holds. Dropping onto another hotbar moves the context there,
-// and a hidden context is revealed by being placed.
+// and a hidden context is revealed by being placed, its removed mark cleared.
 func (s *Store) Place(context, target string, after bool, contexts []string) (Layout, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -274,6 +281,7 @@ func (s *Store) Place(context, target string, after bool, contexts []string) (La
 		return Layout{}, fmt.Errorf("%q is hidden; it cannot be dropped onto", target)
 	}
 	s.hidden = statefile.Remove(s.hidden, context)
+	s.removed = statefile.Remove(s.removed, context)
 
 	layout, held := s.reconcile(contexts, "")
 	bar := layout.BarOf(target)
@@ -308,8 +316,10 @@ func (s *Store) Hide(context string, contexts []string) (Layout, error) {
 }
 
 // Remove hides a context and marks it removed: unlike a Hide, it stays
-// disconnected across a restart (Removed), until Reveal or Unremove. The hide
-// and the mark are one write, under one lock.
+// disconnected across a restart (Removed), and a connect leaves it so
+// (IsRemoved), until it is back on the rail: Reveal, or its tile assigned
+// (Assign) or placed (Place). The hide and the mark are one write, under one
+// lock.
 func (s *Store) Remove(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, true, true, contexts)
 }
@@ -320,35 +330,14 @@ func (s *Store) Reveal(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, false, false, contexts)
 }
 
-// Stamp is the count of Remove calls so far, for Unremove: taken when a
-// connect starts, it tells a mark written before it from one written during it.
-func (s *Store) Stamp() uint64 {
+// IsRemoved reports whether context carries a removed mark, of any age: one
+// read from the file, or one a Remove wrote since. A connect that finds it
+// leaves the cluster disconnected; putting it back on the rail (Reveal,
+// Assign, Place) clears it.
+func (s *Store) IsRemoved(context string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.marks
-}
-
-// Unremove clears a context's removed mark - it was connected again - when the
-// mark is at or before stamp, and leaves it hidden or not as it is. A mark
-// written after stamp is a Remove that came during the connect, and stays.
-func (s *Store) Unremove(context string, stamp uint64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !statefile.Contains(s.removed, context) || s.markedAt[context] > stamp {
-		return nil
-	}
-	s.removed = statefile.Remove(s.removed, context)
-	delete(s.markedAt, context)
-	return s.save()
-}
-
-// RemovedSince reports whether context carries a removed mark written after
-// stamp: a Remove that came while a connect ran, which the connect must not
-// undo by leaving the cluster connected.
-func (s *Store) RemovedSince(context string, stamp uint64) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return statefile.Contains(s.removed, context) && s.markedAt[context] > stamp
+	return statefile.Contains(s.removed, context)
 }
 
 // Removed is the contexts marked removed that are still in the kubeconfig.
@@ -385,21 +374,11 @@ func (s *Store) setHidden(context string, hide, mark bool, contexts []string) (L
 	}
 	marked := statefile.Contains(s.removed, context)
 	switch {
-	case mark:
-		// Stamped again even when already marked: a Remove during a connect
-		// outlasts that connect.
-		s.marks++
-		if s.markedAt == nil {
-			s.markedAt = map[string]uint64{}
-		}
-		s.markedAt[context] = s.marks
-		if !marked {
-			s.removed = append(s.removed, context)
-			changed = true
-		}
+	case mark && !marked:
+		s.removed = append(s.removed, context)
+		changed = true
 	case !hide && marked:
 		s.removed = statefile.Remove(s.removed, context)
-		delete(s.markedAt, context)
 		changed = true
 	}
 	var err error

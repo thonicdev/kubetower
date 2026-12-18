@@ -139,19 +139,15 @@ func TestDisconnectForgetsWhatTheServerHeld(t *testing.T) {
 }
 
 // A Remove from another tab that lands while a Reconnect runs, between its
-// Disconnect and its Connect, keeps its mark: the Reconnect clears only a mark
-// written before it began. The Remove runs on its own goroutine, released by
-// the Reconnect's Disconnect and awaited before its Connect.
+// Disconnect and its Connect, keeps its mark: no connect clears a mark. The
+// Remove runs on its own goroutine, released by the Reconnect's Disconnect and
+// awaited before its Connect.
 func TestARemoveDuringAReconnectKeepsItsMark(t *testing.T) {
 	for _, act := range []api.ConnectionAct{api.ActReconnect, api.ActConnect} {
 		t.Run(string(act), func(t *testing.T) {
 			server := navFixture(t, "prod")
 			server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
 			prefs := apiPrefs{server}
-			// A mark from before the act: the act clears it.
-			if err := prefs.SetRailHidden("prod", true, true); err != nil {
-				t.Fatal(err)
-			}
 
 			var once sync.Once
 			removed := make(chan error, 1)
@@ -164,7 +160,7 @@ func TestARemoveDuringAReconnectKeepsItsMark(t *testing.T) {
 				})
 			}
 			// Called by Disconnect for a Reconnect and by Connect for a
-			// Connect, after the stamp and before the mark is cleared.
+			// Connect, before the check that finds the mark.
 			server.clusters.OnDisconnect(func(string) { during() })
 
 			if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", act); fail != nil {
@@ -229,18 +225,115 @@ func TestARemoveDuringAReconnectLeavesItDisconnected(t *testing.T) {
 	}
 }
 
-// Without a Remove during it, a Reconnect clears the mark: connected again is
-// no longer removed.
-func TestAReconnectClearsAnEarlierMark(t *testing.T) {
+// A Remove from another tab writes its mark, then sends its own Disconnect.
+// A Reconnect that begins between the two, its Disconnect overtaken by the
+// Remove's, does not undo the Remove: the cluster ends disconnected and still
+// marked removed, so the next start leaves it disconnected too. A Connect of a
+// removed cluster, whatever the age of the mark, leaves it so as well.
+func TestAReconnectAfterARemovesMarkKeepsItRemoved(t *testing.T) {
+	for _, act := range []api.ConnectionAct{api.ActReconnect, api.ActConnect} {
+		t.Run(string(act), func(t *testing.T) {
+			server := navFixture(t, "prod")
+			server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+			// The Remove's mark, written before the act begins.
+			if err := (apiPrefs{server}).SetRailHidden("prod", true, true); err != nil {
+				t.Fatal(err)
+			}
+			// The Remove's own Disconnect, sent once the act has begun to
+			// drop the cluster: started from the act's first forget, and not
+			// awaited there, since a disconnect waits for the one under way.
+			// A Connect of a removed cluster drops nothing, so for it the
+			// Remove's Disconnect is sent once the act has returned.
+			var once sync.Once
+			removeDone := make(chan *api.Failure, 1)
+			sendRemovesDisconnect := func() {
+				once.Do(func() {
+					go func() {
+						_, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActDisconnect)
+						removeDone <- fail
+					}()
+				})
+			}
+			server.clusters.OnDisconnect(func(string) { sendRemovesDisconnect() })
+			if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", act); fail != nil {
+				t.Fatalf("%s failed: %+v", act, fail.Reason)
+			}
+			sendRemovesDisconnect()
+			select {
+			case fail := <-removeDone:
+				if fail != nil {
+					t.Fatalf("the Remove's disconnect failed: %+v", fail.Reason)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the Remove's disconnect did not return")
+			}
+			if !server.clusters.Disconnected("prod") {
+				t.Fatalf("the removed cluster is connected after a %s", act)
+			}
+			if got := server.bars.Removed(server.clusters.Contexts()); !slices.Equal(got, []string{"prod"}) {
+				t.Fatalf("removed %v after a %s, want [prod]", got, act)
+			}
+			entry, fail := (apiClusters{server}).entry(context.Background(), "prod")
+			if fail != nil {
+				t.Fatal(fail.Reason)
+			}
+			disconnectedEntry(t, entry)
+		})
+	}
+}
+
+// Revealed, the cluster is no longer removed: Connect connects it again.
+func TestARevealedClusterConnectsAgain(t *testing.T) {
 	server := navFixture(t, "prod")
 	server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
-	if err := (apiPrefs{server}).SetRailHidden("prod", true, true); err != nil {
+	prefs := apiPrefs{server}
+	if err := prefs.SetRailHidden("prod", true, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActReconnect); fail != nil {
-		t.Fatalf("reconnect failed: %+v", fail.Reason)
+	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActDisconnect); fail != nil {
+		t.Fatalf("disconnect failed: %+v", fail.Reason)
+	}
+	if err := prefs.SetRailHidden("prod", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActConnect); fail != nil {
+		t.Fatalf("connect failed: %+v", fail.Reason)
+	}
+	if server.clusters.Disconnected("prod") {
+		t.Fatal("a revealed cluster stayed disconnected after Connect")
+	}
+}
+
+// A Reveal from another tab that lands while a Connect disconnects a cluster
+// a Remove overtook - after the check that found the mark - is not undone by
+// that Disconnect: the cluster, back on the rail, ends connected. The Remove
+// lands during the Connect, the Reveal during the Disconnect that follows.
+func TestARevealDuringTheLateDisconnectConnectsAgain(t *testing.T) {
+	server := navFixture(t, "prod")
+	server.health = &recordingProbe{answer: health.Cluster{State: health.StateOK, CheckedAt: time.Now()}}
+	prefs := apiPrefs{server}
+	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActDisconnect); fail != nil {
+		t.Fatalf("disconnect failed: %+v", fail.Reason)
+	}
+	var calls atomic.Int32
+	server.clusters.OnDisconnect(func(string) {
+		hide := calls.Add(1) == 1
+		done := make(chan error, 1)
+		go func() { done <- prefs.SetRailHidden("prod", hide, hide) }()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	if _, fail := (apiClusters{server}).Connection(context.Background(), "prod", api.ActConnect); fail != nil {
+		t.Fatalf("connect failed: %+v", fail.Reason)
+	}
+	if calls.Load() < 2 {
+		t.Fatalf("%d disconnects, want the Connect's and the late one", calls.Load())
+	}
+	if server.clusters.Disconnected("prod") {
+		t.Error("a cluster revealed during the late Disconnect was left disconnected")
 	}
 	if got := server.bars.Removed(server.clusters.Contexts()); len(got) != 0 {
-		t.Fatalf("removed %v after a reconnect, want none", got)
+		t.Errorf("removed %v, want none after the Reveal", got)
 	}
 }
