@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -356,6 +357,37 @@ func TestExtraInstalledIsListedOnTheDesktopAsARead(t *testing.T) {
 		}
 	}
 	t.Fatalf("%s is not listed on the desktop", ToolExtraInstalled)
+}
+
+// Custom extras are reviewed and managed in Settings › Extra › Custom. No text
+// an assistant reads, and repeats to the person, sends them to a page by
+// another name: the skill, the guide, each tool's description and schemas.
+func TestNoTextSendsThePersonToAnExtrasPage(t *testing.T) {
+	guide, err := os.ReadFile(docsPage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{"the skill": string(custom.Skill()), "docs/MCP.md": string(guide)}
+	list, err := session(t, newFakeConsole(t).console()).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[tool.Name] = string(raw)
+	}
+	if _, ok := texts[ToolExtraPropose]; !ok {
+		t.Fatalf("%s is not listed, so its texts are not read", ToolExtraPropose)
+	}
+	page := regexp.MustCompile(`(?i:\bextras\s+(?:page|tab)\b)|\bin\s+Extras\b`)
+	for where, text := range texts {
+		if found := page.FindString(text); found != "" {
+			t.Errorf("%s says %q; the place is Settings › Extra › Custom", where, found)
+		}
+	}
 }
 
 // The shipped skill names every custom extras' tool the desktop lists, and
