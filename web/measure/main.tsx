@@ -37,7 +37,7 @@ import { argocd } from '../app/extras/argocd';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
-import { ACTIVITY_EXTRA, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
+import { ACTIVITY_EXTRA, ACTIVITY_QUIET, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
 import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
@@ -1474,6 +1474,11 @@ const CONSOLES: Readonly<
     at: `/c/${OVERVIEW_CLUSTER}/x/custom/api-latency`,
     answers: OVERVIEW_ANSWERS,
   },
+  // The same page, its list read at first, then failing (#617).
+  'custom-extras-failed-later': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/custom/api-latency`,
+    answers: OVERVIEW_ANSWERS,
+  },
   'custom-extras-narrowed': {
     at: `/c/${OVERVIEW_CLUSTER}/x/custom/node-pressure`,
     answers: OVERVIEW_ANSWERS,
@@ -1502,6 +1507,19 @@ const CONSOLES: Readonly<
   // Settings › General on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
   'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  // A cluster removed from the rail, its page open: Connect on a server that
+  // leaves it disconnected.
+  'console-removed-cluster': {
+    at: '/c/docker-desktop',
+    answers: {
+      ...KUBECONFIG_ANSWERS,
+      '/api/c/docker-desktop/connect': {
+        state: 'ok',
+        data: (KUBECONFIG_ANSWERS['/api/clusters'] as { items: readonly unknown[] }).items[2],
+      },
+      '/api/preferences/rail/reveal': null,
+    },
+  },
   // The list with three kubeconfigs, and with twelve: capped at about five
   // rows, scrolling, with a search field past five entries (#450).
   'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },
@@ -1714,6 +1732,13 @@ const CONSOLES: Readonly<
     extensions: [eventsExtra],
     extra: ACTIVITY_EXTRA(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
+  // The same tab, Event Intelligence on, for a pod nothing happened to.
+  'console-activity-quiet': {
+    at: activityPath(OVERVIEW_CLUSTER),
+    answers: withExtraOn(activityAnswers(OVERVIEW_CLUSTER, OVERVIEW_ANSWERS), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: ACTIVITY_QUIET(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
   // The overview with Storage Inspector on: its tile in the Extras panel.
   'console-overview-storage': {
     at: `/c/${OVERVIEW_CLUSTER}`,
@@ -1776,6 +1801,7 @@ const consoleScene = CONSOLES[scene];
 if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
 if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
+if (scene === 'custom-extras-failed-later') answerCustomExtras(OVERVIEW_CLUSTER, { failList: 'later' });
 if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { narrowed: true });
 if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);

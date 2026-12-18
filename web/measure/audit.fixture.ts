@@ -70,6 +70,11 @@ const ACTS: Act[] = [
   mcp('16:42:11.9', 'get_resource', 'prod-eu-west', 'get', 'pods', 'payments', 'api-7c9f6b-x2kqp'),
   mcp('16:41:57.0', 'list_resources', 'prod-eu-west', 'list', 'pods', 'payments', ''),
   mcp('16:41:40.3', 'list_events', 'staging', 'list', 'events', 'web', ''),
+  mcp('16:41:31.5', 'run_sql', 'prod-eu-west', 'create', 'clusters', 'db', 'orders-pg', { group: 'postgresql.cnpg.io', target: 'orders' }),
+  mcp('16:41:29.0', 'run_sql', 'prod-eu-west', 'create', 'clusters', 'db', 'orders-pg', {
+    group: 'postgresql.cnpg.io',
+    target: "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app",
+  }),
   mcp('16:41:22.8', 'cnpg_tables', 'prod-eu-west', 'get', 'clusters', 'db', 'orders-pg', { group: 'postgresql.cnpg.io' }),
   {
     ...console_('16:41:22.9', 'reveal', 'prod-eu-west', 'get', 'secrets', 'db', 'orders-pg-app', { key: 'password', extension: 'cnpg' }),

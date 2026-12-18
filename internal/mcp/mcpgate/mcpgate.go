@@ -248,12 +248,8 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		record := recordOf(r)
-		if r.Method == http.MethodPost && SQLRoute(r) {
-			record.Target = statementDatabase(r)
-		}
 		record.Attribute(r.Context())
-		code, detail, release := g.refusal(r)
-		if code != "" {
+		refuse := func(code api.ProblemCode, detail string) {
 			record.Decision, record.Outcome, record.Reason = string(code), audit.Refused, string(code)
 			if err := g.records.Once(record); err != nil {
 				g.say(r, "mcp: the record of a refused request could not be written: %v", err)
@@ -263,9 +259,26 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 				status = http.StatusTooManyRequests
 			}
 			api.WriteProblem(w, status, code, "Not for kubetower mcp", detail)
+		}
+		code, detail, release := g.refusal(r)
+		if code != "" {
+			refuse(code, detail)
 			return
 		}
 		record.Decision = Allowed
+		// The body is read only for a statement let through: a refused one,
+		// and every one while the switch is off, is never read.
+		if r.Method == http.MethodPost && SQLRoute(r) {
+			record.Target = statementDatabase(r)
+			// A body comes in as slowly as its client likes: the switch is
+			// read again once it is in, so a statement never runs after the
+			// switch went off.
+			if !g.switchedOn() {
+				release()
+				refuse(api.ProblemMCPOff, mcpOffDetail)
+				return
+			}
+		}
 		if err := g.records.Once(record); err != nil {
 			release()
 			g.say(r, "mcp: a read was refused because its audit record could not be written: %v", err)
@@ -286,10 +299,16 @@ func (g *Gate) say(r *http.Request, format string, args ...any) {
 // refusal is why an MCP session's request is refused, or "" when it is a read
 // it may make. A log read or a preview it lets through has taken one of the
 // person's of the minute; release gives it back, for a read that is then not made.
+// mcpOffDetail is the refusal's words while the switch is off.
+const mcpOffDetail = "the MCP server is off in Settings"
+
+// switchedOn is whether the switch is on; a gate with none is off.
+func (g *Gate) switchedOn() bool { return g.on != nil && g.on() }
+
 func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, release func()) {
 	release = func() {}
-	if g.on == nil || !g.on() {
-		return api.ProblemMCPOff, "the MCP server is off in Settings", release
+	if !g.switchedOn() {
+		return api.ProblemMCPOff, mcpOffDetail, release
 	}
 	statement := r.Method == http.MethodPost && (SQLRoute(r) || CustomExtraRoute(r))
 	if !statement && r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -543,7 +562,8 @@ func recordOf(r *http.Request) audit.Record {
 		}
 	case SQLRoute(r):
 		// A statement: the CloudNativePG cluster it runs on. Its database is
-		// Target (statementDatabase); the statement itself is never recorded.
+		// Target (statementDatabase, once it is let through); the statement
+		// itself is never recorded.
 		record.Cluster, record.Extension = parts[1], parts[2]
 		record.Resource, record.Namespace, record.Name, record.Subresource = parts[3], parts[4], parts[5], parts[6]
 	case len(parts) >= 3 && parts[0] == "x":
@@ -578,9 +598,17 @@ const maxPeek = 256 << 10
 // maxDatabase is the longest database name Postgres keeps.
 const maxDatabase = 63
 
+// DefaultDatabase is the record's Target for a statement that names no
+// database: the route then opens the cluster's own (its bootstrap database,
+// else its Secret's dbname, else app), which the gate does not read. Longer
+// than any name Postgres keeps (maxDatabase), so no database is ever recorded
+// as it.
+const DefaultDatabase = "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app"
+
 // statementDatabase is the database a statement's body names, for its record,
-// and puts the body back for the route, byte for byte. A body past maxPeek, or
-// not the route's JSON, names none here; the route answers it.
+// and puts the body back for the route, byte for byte: DefaultDatabase when
+// the body names none. A body past maxPeek, or not the route's JSON, names
+// nothing here; the route answers it.
 func statementDatabase(r *http.Request) string {
 	if r.Body == nil || r.Body == http.NoBody {
 		return ""
@@ -598,6 +626,9 @@ func statementDatabase(r *http.Request) string {
 	}
 	if json.Unmarshal(head, &ask) != nil || len(ask.Database) > maxDatabase || !utf8.ValidString(ask.Database) {
 		return ""
+	}
+	if ask.Database == "" {
+		return DefaultDatabase
 	}
 	return ask.Database
 }

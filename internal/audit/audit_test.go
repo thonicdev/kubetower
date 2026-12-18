@@ -280,9 +280,17 @@ func TestTheNamedFieldsAreCutAtTheirBounds(t *testing.T) {
 	}
 }
 
-type stalled struct{ release chan struct{} }
+// stalled takes nothing until release is closed; entered, where there is one,
+// is closed by its first write.
+type stalled struct{ entered, release chan struct{} }
 
-func (s stalled) Write(p []byte) (int, error) { <-s.release; return len(p), nil }
+func (s stalled) Write(p []byte) (int, error) {
+	if s.entered != nil {
+		close(s.entered)
+	}
+	<-s.release
+	return len(p), nil
+}
 
 // A sink that stops taking records is a failed write after the bound, not an
 // act that waits for ever - and the log refuses every record after it.
@@ -299,6 +307,31 @@ func TestAStalledSinkFailsWithinItsBoundAndBreaksTheLog(t *testing.T) {
 	}
 	if _, err := log.Begin(deletion(alice())); !errors.Is(err, audit.ErrBroken) || log.Broken() == nil {
 		t.Errorf("after a stall the log wrote again: %v", err)
+	}
+}
+
+// The state is read while a write is stalled, not behind it: the audit view and
+// the readiness probe ask, and would otherwise wait out the write's bound.
+func TestBrokenDoesNotWaitForAWriteInProgress(t *testing.T) {
+	sink := stalled{entered: make(chan struct{}), release: make(chan struct{})}
+	log := audit.NewWithTimeout(sink, time.Minute)
+	wrote := make(chan error, 1)
+	go func() { wrote <- log.Once(deletion(alice())) }()
+	<-sink.entered
+
+	answered := make(chan error, 1)
+	go func() { answered <- log.Broken() }()
+	select {
+	case err := <-answered:
+		if err != nil {
+			t.Errorf("with its first write in progress the log says %v, want not broken", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("Broken waited for the write in progress")
+	}
+	close(sink.release)
+	if err := <-wrote; err != nil {
+		t.Errorf("the write released answered %v", err)
 	}
 }
 

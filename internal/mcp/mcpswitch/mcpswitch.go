@@ -104,7 +104,17 @@ func (s *Store) Set(on bool) error {
 	defer s.mu.Unlock()
 	s.on = on
 	if !on {
-		s.offAt = s.now()
+		// A second past the previous switch-off at least, even in its own
+		// second or with the clock set back: an MCP session opened between the
+		// two is stamped past the first (internal/auth, mcpIssued), and the
+		// second must revoke it.
+		at := s.now()
+		if !s.offAt.IsZero() {
+			if floor := s.offAt.Truncate(time.Second).Add(time.Second); at.Before(floor) {
+				at = floor
+			}
+		}
+		s.offAt = at
 	}
 	if s.path == "" {
 		return nil

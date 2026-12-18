@@ -216,6 +216,10 @@ export interface Axis {
 /** Share of the span kept clear before the earliest activity. */
 const PAD = 0.04;
 
+/** The shortest axis: four minutes, so its five ticks, a quarter apart, are a
+ *  whole minute or more apart and never read alike ("now now now"). */
+const MIN_SPAN = 4 * 60_000;
+
 /**
  * The axis: from the earliest first-seen of the causes drawn or change time, a
  * little before it, to now; never before the window's own start.
@@ -226,8 +230,8 @@ export function axisOf(causes: readonly Cause[], changes: readonly Change[], sin
   let earliest = end;
   for (const c of causes) for (const g of c.groups) earliest = Math.min(earliest, Date.parse(g.firstSeen));
   for (const c of changes) earliest = Math.min(earliest, Date.parse(c.time));
-  const span = Math.max(60_000, end - earliest);
-  return { start: Math.max(floor, earliest - span * PAD), end };
+  const span = Math.max(MIN_SPAN, end - earliest);
+  return { start: Math.max(floor, Math.min(earliest - span * PAD, end - MIN_SPAN)), end };
 }
 
 /** The cells each row of the timeline is cut into. */

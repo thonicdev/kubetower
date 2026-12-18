@@ -4,6 +4,8 @@ import type { Cause, Change, ObjectGroup } from './data';
 import { approx } from './parts';
 import {
   BINS,
+  axisOf,
+  ticks,
   NODE_GAP_MS,
   binOf,
   binSpan,
@@ -44,6 +46,19 @@ function group(name: string, over: Partial<ObjectGroup> = {}): ObjectGroup {
 function cause(reason: string, type: string, groups: ObjectGroup[], over: Partial<Cause> = {}): Cause {
   return { reason, message: `${reason} m`, type, count: groups.reduce((n, g) => n + g.count, 0), objects: groups.length, kinds: ['Pod'], firstSeen: at(20), lastSeen: at(0), examples: [], groups, ...over };
 }
+
+describe('the axis ticks', () => {
+  const until = '2026-11-15T12:00:00Z';
+  const since = '2026-11-15T11:00:00Z';
+  const ago = (seconds: number): string => new Date(Date.parse(until) - seconds * 1000).toISOString();
+  it('never read alike, even with nothing on the axis or one change seconds old', () => {
+    for (const changes of [[], [{ id: 'c', kind: 'rollout', objectKind: 'Deployment', namespace: 'shop', name: 'api', time: ago(10) } as Change]]) {
+      const labels = ticks(axisOf([], changes, since, until)).map((t) => t.label);
+      expect(new Set(labels).size, labels.join(' ')).toBe(5);
+      expect(labels.at(-1)).toBe('now');
+    }
+  });
+});
 
 describe('groupNodes', () => {
   it('collapses node changes each within the gap of the one before, and keeps a lone node alone', () => {

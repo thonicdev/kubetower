@@ -636,7 +636,7 @@ paths:
         a log read that is not a follow. A terminal window on this machine
         already open, or opening as the disconnect lands, is the person's own
         shell and keeps working. The entry then reads `unreachable` with
-        `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect.
+        `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until the cluster is back on the rail: a reveal, or its tile assigned or placed. A connect leaves the mark.
         The kubeconfig is not touched. **Local profile only**: under the server
         profile it would cut every person's connection, so the route is not
         registered there and answers 404.
@@ -663,9 +663,11 @@ paths:
         client and answer held for this cluster is dropped, and the probe asks
         it now, as `probeCluster` does - so it is as slow as a probe of a
         cluster that is down. Not a retry of the old connection. On a cluster
-        that was not disconnected it is `reconnectCluster`. It clears the
-        cluster's removed mark (`setRailHide`), so the next start asks it.
-        Local profile only, as `disconnectCluster`.
+        that was not disconnected it is `reconnectCluster`. A cluster marked
+        removed (`setRailHide`) is left disconnected and answered as it is:
+        only putting it back on the rail clears the mark (`setRailReveal`, or
+        assigning or placing its tile). Local profile only, as
+        `disconnectCluster`.
       parameters:
         - $ref: '#/components/parameters/Cluster'
         - $ref: '#/components/parameters/RequestMarker'
@@ -1581,13 +1583,21 @@ paths:
             every object it makes (`pod-template-hash`, `controller-revision-hash`
             and the like) are not matched by name; their values are. A pod's,
             a workload's, a job's or a cron job's images are searched in full,
-            registry and init containers included. An IPv4 or IPv6 address, or
+            registry and init containers included, and also compared written
+            out in full, so `nginx:1.27` and `docker.io/library/nginx:1.27`
+            find each other. A pod is also found by the digest each of its
+            containers runs, from its status, when the search reads as one: it
+            holds an `@` (`nginx:1.27@sha256:…` needs both the tag and the
+            digest), starts at `sha256:`, or is at least 12 hexadecimal digits
+            and nothing else; any other word is not compared with it. An IPv4 or IPv6 address, or
             a CIDR range, is compared rather than contained on a kind that has
             addresses (pods, nodes, services, ingresses, Endpoints,
             EndpointSlices): a row matches when one of its addresses, shown or
             not, equals it or is inside the range, so `10.0.1.7` does not find
             `10.0.1.70`; on any other kind it is a substring like any other
-            text. Plain text and nothing else - `node:x` is the
+            text. The start of an address (`10.244.1.`, `fd00:10:`: digits
+            and a dot, or hexadecimal digits and a colon) also finds the
+            objects with an address that starts with it, shown or not. Plain text and nothing else - `node:x` is the
             substring `node:x`; a column's exact value is the `filter` parameter.
             Sent as a query parameter and never interpolated into a path: a name
             containing an ampersand must not be able to send the request somewhere
@@ -8340,7 +8350,10 @@ components:
           description: >-
             `stopped` where every Deployment and StatefulSet wants no pod; `degraded`
             where a workload has fewer ready pods than it wants with no rollout to
-            account for it, a rollout failed or a pod is crashing; `unknown` where a part
+            account for it, a rollout failed, a pod is crashing, or its controller has
+            not read its new spec 10 minutes after it was written (dated by `managedFields`,
+            which an edit that only removes fields does not move: such an edit can read
+            `degraded` until the controller reads it, seconds when it is running); `unknown` where a part
             it is read from could not be read (`unread`) and nothing read is degraded;
             `progressing` where a workload is rolling out and nothing else is amiss.
             Never `healthy` over a part that was not read.
@@ -8404,8 +8417,10 @@ components:
           description: One workload whose wanted count is unknown; absent for a whole kind.
         state:
           type: string
-          enum: [denied, unreviewable, choose-namespace, failed]
-          description: What became of the kind's read. Absent for one workload.
+          enum: [denied, unreviewable, choose-namespace, failed, narrowed]
+          description: >-
+            What became of the kind's read. `narrowed`: read, but only in the namespaces
+            the person may list, which left this application's out. Absent for one workload.
         note:
           type: string
           description: The cluster's first line, where there is one.
@@ -8512,7 +8527,8 @@ components:
           enum: [ok, progressing, failing]
           description: >-
             How its pods stand, beside `ready` and `desired`: `failing` where one is crashing,
-            or they are short with no rollout to account for it; `progressing` while it rolls out.
+            they are short with no rollout to account for it, or its controller has not read
+            its new spec 10 minutes after it was written; `progressing` while it rolls out.
         images:
           type: array
           items: { type: string }
@@ -10627,9 +10643,10 @@ components:
           type: boolean
           description: >-
             On a hide, marks the cluster removed: the rail's Remove, which
-            also disconnects it. A removed cluster stays disconnected across a
-            restart until it is revealed or connected. Ignored on a reveal,
-            which clears the mark.
+            also disconnects it. A removed cluster stays disconnected, across
+            a restart and on a connect, until it is back on the rail: a
+            reveal, or its tile assigned or placed, clears the mark. Ignored
+            on a reveal.
 
     RailNameplateWrite:
       type: object

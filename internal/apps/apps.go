@@ -199,6 +199,9 @@ const (
 	ChooseNamespace State = "choose-namespace"
 	// Failed: the read did not complete; Note says why.
 	Failed State = "failed"
+	// NarrowedAway is an application's part only, never a kind's read: the
+	// kind was read narrowed, and the application's namespace left out.
+	NarrowedAway State = "narrowed"
 )
 
 // KindRead is the read of one kind. A kind not Read is unknown, never empty:
@@ -268,6 +271,10 @@ type object struct {
 	// pods' state, judged once at the time of the read (podsState).
 	run  run
 	pods CheckState
+	// specAt is when its spec was last written (specWritten); undated, a
+	// rollout gap of it that nothing dates (podsState).
+	specAt  time.Time
+	undated bool
 	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
 	// card only and never grouped (signals.go).
 	signal *signal
@@ -387,7 +394,7 @@ func group(objects []*object, unread map[string]bool, now time.Time, narrowed ma
 	signals.apply(objects)
 	for _, o := range objects {
 		if o.workload && o.run.counted && !o.run.unknownDesired {
-			o.pods = podsState(o, now)
+			o.pods, o.undated = podsState(o, now)
 		}
 	}
 	// The Helm releases on the cluster, read off every object that names one,

@@ -129,18 +129,21 @@ users:
 	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 1 || got[0] != "prod" {
 		t.Fatalf("removed %v after a restart, want [prod]", got)
 	}
-	// Connect clears the mark: the next start asks it again.
-	// This server has no probe, so the answer is a failure; the connect and
-	// the mark's clearing come before it.
+	// Connect leaves a removed cluster disconnected and marked: only putting
+	// it back on the rail (Reveal here) brings it back.
 	_, _ = (apiClusters{restarted}).Connection(context.Background(), "prod", api.ActConnect)
-	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 0 {
-		t.Fatalf("removed %v after Connect, want none", got)
+	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 1 || got[0] != "prod" {
+		t.Fatalf("removed %v after Connect, want [prod]", got)
 	}
+	same("after Connect,")
 	if err := (apiPrefs{restarted}).SetRailHidden("prod", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if hiddenIn(t, restarted, "prod") {
 		t.Fatal("Reveal left the cluster hidden")
+	}
+	if got := restarted.bars.Removed(restarted.clusters.Contexts()); len(got) != 0 {
+		t.Fatalf("removed %v after Reveal, want none", got)
 	}
 	same("after Reveal,")
 }

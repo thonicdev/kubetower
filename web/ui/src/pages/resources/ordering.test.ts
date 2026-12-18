@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Cell, Row } from '../../api';
-import { orderRows } from './ordering';
+import { addressKey, orderRows } from './ordering';
 
 function row(id: string, cells: Record<string, Cell>): Row {
   return { id, cells };
@@ -48,6 +48,49 @@ describe('ordering rows', () => {
       row('some', { cpu: { text: '1m', reading: { value: 1, trustworthy: true } } }),
     ];
     expect(orderRows(rows, 'cpu', 'asc').map((r) => r.id)).toEqual(['some', 'none']);
+  });
+
+  it('sorts an address column by address, IPv4 before IPv6', () => {
+    // Digit runs read as decimal and letters as text put `::10` before `::a`.
+    const rows = [
+      row('v6-10', { ip: { text: '::10' } }),
+      row('v6-a', { ip: { text: '::a' } }),
+      row('v4-10', { ip: { text: '10.0.0.10' } }),
+      row('v6-9', { ip: { text: '::9' } }),
+      row('v4-9', { ip: { text: '10.0.0.9' } }),
+    ];
+    const order = ['v4-9', 'v4-10', 'v6-9', 'v6-a', 'v6-10'];
+    expect(orderRows(rows, 'ip', 'asc').map((r) => r.id)).toEqual(order);
+    expect(orderRows(rows, 'ip', 'desc').map((r) => r.id)).toEqual([...order].reverse());
+  });
+
+  it('sorts IPv6 by value, across compressed and full forms', () => {
+    const rows = [
+      row('a00', { ip: { text: 'fd00::a00' } }),
+      row('900', { ip: { text: 'fd00:0:0:0:0:0:0:900' } }),
+      row('second-group', { ip: { text: 'fd00:1::' } }),
+      row('mapped', { ip: { text: '::ffff:10.0.0.1' } }),
+    ];
+    expect(orderRows(rows, 'ip', 'asc').map((r) => r.id)).toEqual(['mapped', '900', 'a00', 'second-group']);
+  });
+
+  it('sorts a dual-stack cell by its first address, and keeps addresses before other text', () => {
+    const rows = [
+      row('pending', { ip: { text: '<pending>' } }),
+      row('host', { ip: { text: 'lb.example.com' } }),
+      row('dual', { ip: { text: 'fd00::1, 10.0.0.1' } }),
+      row('v4', { ip: { text: '10.0.0.2, fd00::2' } }),
+    ];
+    expect(orderRows(rows, 'ip', 'asc').map((r) => r.id)).toEqual(['v4', 'dual', 'pending', 'host']);
+  });
+
+  it('reads only what is an address as one', () => {
+    expect(addressKey('10.0.0.1')).toEqual([4, 10, 0, 0, 1]);
+    expect(addressKey('10.0.0.0/24')).toEqual([4, 10, 0, 0, 0, 24]);
+    expect(addressKey('fe80::1%eth0')?.slice(0, 3)).toEqual([6, 0xfe, 0x80]);
+    for (const not of ['pod-10', '1.2.3', '1.2.3.256', '10:30', 'a::b::c', '1:2:3:4:5:6:7:8:9', 'abcde::1', '80/TCP', '1::2:3:4:5:6:7:8']) {
+      expect(addressKey(not), not).toBeNull();
+    }
   });
 
   it('does not reorder the array it was given', () => {

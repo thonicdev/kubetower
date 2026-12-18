@@ -259,8 +259,11 @@ const json = (status: number, body: unknown): Promise<Response> =>
  */
 export function answerCustomExtras(
   cluster: string,
-  how: { failList?: boolean; narrowed?: boolean; updates?: boolean } = {},
+  how: { failList?: boolean | 'later'; narrowed?: boolean; updates?: boolean } = {},
 ): void {
+  // When the list was first read: one that fails later answers for the two
+  // seconds the page takes to start, then no more.
+  let listed: number | undefined;
   // Narrowed: the proposal already installed, and its objects view narrowed
   // to namespaces that hold none. Updates: both installed, each with a
   // proposal over it.
@@ -301,9 +304,10 @@ export function answerCustomExtras(
     if (!path.startsWith('/api/extras/custom')) return real(input, init);
     const [, , , , id, what] = path.split('/');
     if (path === '/api/extras/custom' && method === 'GET') {
-      if (how.failList === true) {
+      if (how.failList === true || (how.failList === 'later' && listed !== undefined && Date.now() - listed > 2_000)) {
         return json(500, { status: 500, title: 'Internal Server Error', code: 'unclassified', detail: 'custom-extras.json: permission denied' });
       }
+      listed ??= Date.now();
       return json(200, { items });
     }
     const at = items.findIndex((one) => one.id === id);

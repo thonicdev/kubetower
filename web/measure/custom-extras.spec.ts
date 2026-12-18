@@ -112,6 +112,22 @@ for (const width of [1280, 390]) {
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `${w}-custom-page-narrowed-v2`);
   });
+
+  test(`a page drawn whose list then cannot be read again, at ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=custom-extras-failed-later');
+    const drawn = page.locator('[data-custom-page="api-latency"]');
+    await drawn.waitFor();
+    await expect(page.locator('[data-custom-page-stale]')).toHaveCount(0);
+    // Past the read's stale time, coming back to the window reads it again.
+    await page.waitForTimeout(5_500);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await expect(page.locator('[data-custom-page-stale]')).toHaveText('Not refreshed');
+    await expect(drawn).toBeVisible();
+    await expect(page.locator('[data-custom-page-failed]')).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${w}-custom-page-not-refreshed`);
+  });
 }
 
 /* -------------------------------------------------------------------------- */

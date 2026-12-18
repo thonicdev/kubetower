@@ -114,6 +114,59 @@ describe('the Activity view', () => {
     expect(document.querySelector('[data-source="Pods"]')).toBeNull();
   });
 
+  it('draws no timeline and no axis for an object nothing happened to', async () => {
+    stub(200, { ...answer, causes: [], changes: [], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-none]')?.textContent).toBe('None'));
+    expect(document.querySelector('[data-timeline]')).toBeNull();
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(0);
+  });
+
+  it('keeps the Normal toggle and draws no axis when only Normal events happened', async () => {
+    const normal = { ...answer.causes[0]!, reason: 'Pulled', type: 'Normal', since: undefined, count: 2 };
+    stub(200, { ...answer, causes: [normal], changes: [], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    const toggle = await waitFor(() => {
+      const found = document.querySelector('[data-timeline] [data-normal-toggle]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(0);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(document.querySelectorAll('[data-tick]')).toHaveLength(5));
+  });
+
+  it('draws the axis under a rollout that came with no event', async () => {
+    stub(200, { ...answer, causes: [], changes: [ROLLOUT], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector(`[data-timeline] [data-change="${ROLLOUT.id}"]`)).not.toBeNull());
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(5);
+  });
+
+  it('draws the axis under a rollout while its Normal events are hidden', async () => {
+    const normal = { ...answer.causes[0]!, reason: 'Pulled', type: 'Normal', since: ROLLOUT.id, count: 2 };
+    stub(200, { ...answer, causes: [normal], changes: [ROLLOUT], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector(`[data-timeline] [data-change="${ROLLOUT.id}"]`)).not.toBeNull());
+    expect(document.querySelector('[data-timeline] [data-normal-toggle]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(5);
+  });
+
+  it('draws the axis under a node that came with no event', async () => {
+    const node: Change = { id: 'node-added//node-0/0', kind: 'node-added', objectKind: 'Node', namespace: '', name: 'node-0', time: at(20), referenced: true };
+    stub(200, { ...answer, causes: [], changes: [node], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-timeline] [data-nodes-row]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(5);
+  });
+
+  it('keeps the held figure, with no axis, when the lists hold none of the Warnings counted', async () => {
+    stub(200, { ...answer, causes: [], changes: [], truncated: true, tiles: { ...answer.tiles, warnings: { count: 5, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-timeline] [data-held]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(0);
+  });
+
   it('says it failed when the read fails', async () => {
     stub(500, { code: 'internal', message: 'the events could not be read' });
     mount();

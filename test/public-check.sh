@@ -388,6 +388,25 @@ planted_png() {
   png_chunk IEND ''
 }
 
+# none_caught STRICT WHAT LINE...: every line passes the scan under STRICT, or
+# each one refused is named, so a failure says which ordinary line it was.
+none_caught() {
+  local st=$1 what=$2 l rc
+  shift 2
+  [ $# -gt 0 ] || { echo "self-test: none_caught was given no $what to check" >&2; return 2; }
+  printf '%s\n' "$@" | strict=$st match planted > /dev/null
+  rc=$?
+  [ $rc -eq 1 ] && return 0
+  # 0 is a line caught; anything else is the scan failing, which says nothing
+  # about the lines and is said as such.
+  [ $rc -eq 0 ] || { echo "self-test: the scan failed ($rc) on the ${what}s" >&2; return 2; }
+  for l in "$@"; do
+    printf '%s\n' "$l" | strict=$st match planted > /dev/null
+    [ $? -eq 1 ] || echo "self-test: $what '$l' was caught" >&2
+  done
+  return 2
+}
+
 self_test() {
   local tmp rc n=0 w s planted
   local docs="${docs_repo}"
@@ -431,9 +450,18 @@ self_test() {
   # A recommendation and a review comment, in capitals.
   for planted in "R-$((3 + 4))" "C$((10 + 2)).3" "(#$((170 + 8)), C$((10 + 6)))" \
       "(#$((170 + 8)),C$((10 + 6)))" "(#$((170 + 8)), C$((10 + 6)), C$((10 + 7)))" \
-      "(#$((170 + 8)); C$((10 + 6)))" "#$((170 + 8)) C$((10 + 6))" "as noted in C$((10 + 2)).3."; do
+      "(#$((170 + 8)); C$((10 + 6)))" "#$((170 + 8)) C$((10 + 6))" "as noted in C$((10 + 2)).3." \
+      "C$((10 + 2)).3 of the review" "R-$((10 + 2))" "C$((10 + 2)).$((30 + 4))" "x_R-$((10 + 2))"; do
     printf 'as said in %s\n' "$planted" | match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught" >&2; return 2; }
+    n=$((n + 1))
+  done
+  # The review pattern's leading anchor at the start of a line, where nothing
+  # comes before the recommendation; and an underscore before it, which the
+  # anchor takes as a separator: one glued to a name by `_` still cites one.
+  for planted in "R-$((10 + 2)) applies" "R-$((3 + 4)): done"; do
+    printf '%s\n' "$planted" | match planted > /dev/null
+    [ $? -eq 0 ] || { echo "self-test: '$planted' at the start of a line was not caught" >&2; return 2; }
     n=$((n + 1))
   done
   # The working rules by number, and who did the work. Each shape of
@@ -508,17 +536,21 @@ self_test() {
     [ $hits -eq 1 ] || { echo "self-test: '$planted' is caught by $hits author shapes, not one" >&2; return 2; }
     n=$((n + 1))
   done
-  printf '%s\n' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' 'Issuer: "CN=R3"' \
-    'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
+  # A word character glued before the R holds each shape's leading anchor.
+  none_caught rules 'the bare R-number' 'R7 and R10 and lower r1' 'a Cloudflare R2 bucket' \
+    'Issuer: "CN=R3"' 'an AWS R5 instance' 'the R2 resistor' 'stored in R2, then R3 signs it' \
     'R2 holds the objects' 'R3 held the intermediate key' 'R3 is clean' 'R2.5 is out' \
-    'served from R2.dev' \
-    | strict='rules' match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: a bare R-number that cites nothing was caught" >&2; return 2; }
-  printf '%s\n' 'the User-Agent header' 'the Datadog agent' 'an agent-based collector' 'monitoring agents' \
-    'restart the agent on node-a' 'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
-    'Looks good: monitoring agents report in.' \
-    | strict='rules doer' match planted > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: an ordinary agent was caught in a comment" >&2; return 2; }
+    'served from R2.dev' 'foo_R2: the bucket' "AR2's tail" || return 2
+  # Each citation shape's word boundaries: the same shapes with a word
+  # character glued before the R (or before the shape's word), and after the
+  # possessive's s, are ordinary text.
+  none_caught rules 'a glued citation shape' 'xR5 §5' 'xR5§5' 'xR1, R2' 'xR1/R2' 'xR1 - attribution' \
+    'alias R6' 'subrules R6' 'xR1 forbids it' 'xR4 holds.' 'xR4 is met' 'xR4.' 'xR1 (Done)' \
+    "the R4'sx tag" "the R4’sx tag" || return 2
+  none_caught 'rules doer' 'the ordinary agent' 'the User-Agent header' 'the Datadog agent' \
+    'an agent-based collector' 'monitoring agents' 'restart the agent on node-a' \
+    'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
+    'Looks good: monitoring agents report in.' || return 2
   # And each mode carries the patterns it should, end to end: a rule number
   # fails a message, a commit and a comment (the tree: below); the agent fails
   # a comment and passes a message.
@@ -547,10 +579,12 @@ self_test() {
     'an R-squared fit' 'r-2 lower case' 'c1.2 lower case' 'a C-level line' '1 - 5/R'
     'C1 controls' '(#178)' 'M 1 1 C1.5 2 3 4' 'node-R-2' 'Issuer: CN=R3' 'BR-24 cable'
     'node-R2' 'an R23 line' 'gas #4 C2H6 sample'
+    # Each anchor of the review pattern holds one of these: a letter glued
+    # before the C, a letter after the recommendation's number.
+    'the SC12.3 part' 'the R-7a form'
     'covid-19' 'x-1' 'demo-1' 'utf-8' 'the KubeTower console' 'Closes #5'
     'the kubetower-extra contract' 'docs/SERVER-MODE-THREAT-MODEL.md')
-  printf '%s\n' "${ordinary[@]}" | match clean > /dev/null
-  [ $? -eq 1 ] || { echo "self-test: an ordinary line was refused" >&2; return 2; }
+  none_caught '' 'the ordinary line' "${ordinary[@]}" || return 2
 
   # The Closes allowance: a line that only closes a documentation issue passes
   # a message, and nothing else rides on it.
@@ -715,7 +749,33 @@ self_test() {
 }
 
 case "${1:-}" in
-  --self-test) self_test; exit $? ;;
+  --self-test)
+    # A multibyte character inside a bracket expression reads differently under
+    # the C locale: every plant runs under UTF-8, then again under C, so a
+    # pattern that holds in one locale only fails here. Both locales are set
+    # here, whatever the caller's: a caller's LC_ALL=C would otherwise make
+    # both passes C.
+    if [ "${PUBLIC_CHECK_SELF_TEST_C:-}" = 1 ] && [ "${LC_ALL:-}" = C ]; then
+      self_test || exit $?
+      echo "ok    self-test - the LC_ALL=C pass alone, as the second pass of a run"
+      exit 0
+    fi
+    [ -z "${PUBLIC_CHECK_SELF_TEST_C:-}" ] || echo "note  self-test - PUBLIC_CHECK_SELF_TEST_C was set by the caller; ignored, both passes run" >&2
+    unset PUBLIC_CHECK_SELF_TEST_C
+    # A UTF-8 locale reads é as one character; one that is missing falls back
+    # to C without a word, and the first pass would then be the second's twin.
+    [ "$(printf '\303\251' | LC_ALL=C.UTF-8 grep -c '^.$')" = 1 ] \
+      || { echo "self-test: no C.UTF-8 locale here, so the UTF-8 pass cannot run" >&2; exit 2; }
+    LC_ALL=C.UTF-8
+    export LC_ALL
+    self_test || exit $?
+    echo "ok    self-test - under LC_ALL=C.UTF-8"
+    out=$(PUBLIC_CHECK_SELF_TEST_C=1 LC_ALL=C bash "$self" --self-test 2>&1)
+    rc=$?
+    [ $rc -eq 0 ] || { printf '%s\n' "$out" | sed 's/^/LC_ALL=C: /' >&2
+      echo "self-test: failed under LC_ALL=C ($rc)" >&2; exit 2; }
+    echo "ok    self-test - the same again under LC_ALL=C"
+    exit 0 ;;
   tree) strict='rules'; tree; rc=$? ;;
   labels) shift; strict='rules'; labels "$@"; rc=$? ;;
   commits)
