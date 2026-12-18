@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { focusRing, focusRingClear, focusRingFlush, focusRingTight } from '../focus';
+import { focusableIn } from './focusableIn';
 import { Icon } from './Icon';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from './tableLook';
 import { useRowWindow, WINDOW_AFTER } from './useRowWindow';
@@ -795,6 +796,44 @@ export function isSized<T>(columns: readonly GridColumn<T>[]): boolean {
   return columns.some((column) => typeof column.width === 'number');
 }
 
+/**
+ * The row that holds the keyboard, for the body's focus handlers to write, and
+ * what happens when it leaves the list: a pod deleted from its drawer, gone at
+ * the next read. The browser would drop the focus on `<body>`, so it goes to
+ * the row now at that place, or to the last one where the list got shorter -
+ * the rule `Dialog` gives the keyboard back by. Of the rows drawn, the nearest:
+ * the place itself may be out of view. A row that stays and lost the control
+ * that had the keyboard takes it. A focus that moved elsewhere is left there
+ * (#639).
+ *
+ * After every render, not only one with new rows: a control can go while the
+ * rows stay, and the keyboard taken back at a later read would be a move nobody
+ * asked for.
+ */
+function useKeyboardKept<T>(
+  body: { readonly current: HTMLElement | null },
+  rows: readonly T[],
+  rowKey: (row: T) => string,
+): { current: string | null } {
+  const keyboard = useRef<string | null>(null);
+  const before = useRef(rows);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = rows;
+    const id = keyboard.current;
+    if (id === null) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    keyboard.current = null;
+    const at = new Map(rows.map((row, index) => [rowKey(row), index]));
+    const place = at.get(id) ?? was.findIndex((row) => rowKey(row) === id);
+    const off = (row: Element): number => Math.abs((at.get(row.getAttribute('data-rowid') ?? '') ?? Infinity) - place);
+    const drawn = [...(body.current?.querySelectorAll('tr[data-rowid]') ?? [])];
+    const nearest = drawn.reduce<Element | undefined>((best, row) => (best === undefined || off(row) < off(best) ? row : best), undefined);
+    if (nearest !== undefined) focusableIn(nearest)?.focus({ preventScroll: true });
+  });
+  return keyboard;
+}
+
 export function DataGrid<T>({
   columns,
   rows,
@@ -840,6 +879,7 @@ export function DataGrid<T>({
     rows.length > WINDOW_AFTER && holding.length > 0
       ? holding.map((id) => rows.findIndex((row) => rowKey(row) === id))
       : [];
+  const keyboardRef = useKeyboardKept(bodyRef, rows, rowKey);
   const spans = useRowWindow(bodyRef, rows.length, rowHeight, pinned);
   const entries: ({ row: T } | { gap: number; key: string })[] = [];
   let walked = 0;
@@ -1041,11 +1081,18 @@ export function DataGrid<T>({
           ref={bodyRef}
           onFocus={(event) => {
             const at = (event.target as HTMLElement).closest('tr[data-rowid]');
-            setHeldId(at?.getAttribute('data-rowid') ?? null);
+            const id = at?.getAttribute('data-rowid') ?? null;
+            keyboardRef.current = id;
+            setHeldId(id);
           }}
           onBlur={(event) => {
             const to = event.relatedTarget;
-            if (!(to instanceof Node) || !event.currentTarget.contains(to)) setHeldId(null);
+            if (to instanceof Node && event.currentTarget.contains(to)) return;
+            // Still the page's focus: the window lost it, not the row. The row
+            // can go while the person is in another tab.
+            if (document.activeElement === event.target) return;
+            keyboardRef.current = null;
+            setHeldId(null);
           }}
         >
           {rows.length === 0 ? (

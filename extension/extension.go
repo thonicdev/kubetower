@@ -91,7 +91,12 @@ type Extension interface {
 // Route is one registration.
 //
 // Method and Pattern are `net/http`'s own, so a pattern may carry wildcards and
-// the `{$}` end-of-path marker, and the console does not reinterpret either.
+// the `{$}` end-of-path marker. **Some wildcard names carry the console's
+// rules** before the handler runs (internal/api, PathValueProblem): {namespace}
+// and {ns} are DNS labels; {name} and {node} hold no `/`, `%` or `\`, but for a
+// policy's `namespace/name` and an application's free text. No segment of any
+// value is empty, `.` or `..` once decoded, or holds a control character, and
+// only a route ending in `/` (a `{rest...}` included) takes a trailing slash.
 //
 // **Every route is held to the console's own CSRF rules** before its handler
 // runs: a request whose Origin is not the console is refused whatever its
