@@ -2654,7 +2654,7 @@ export interface components {
              * @default false
              */
             replicated: boolean;
-            /** @description This session is the desktop's own native window, drawn now: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
+            /** @description This session is a desktop native window's, the one this process drew or a second launch's: what would open in a browser of its own, such as a CNPG table's own page, is not offered there. False in a browser, under the server profile, and on Linux. */
             nativeWindow?: boolean;
             /** @description Live forwards permitted. Process-wide, or per identity in a shared profile. */
             portForwardLimit?: number;
@@ -4541,7 +4541,7 @@ export interface components {
             pods?: number;
             /**
              * Format: date-time
-             * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
+             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it.
              */
             deployedAt?: string;
             /** @description `deployedAt` in the server's wording, "3d". Absent with it. */

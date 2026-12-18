@@ -88,12 +88,16 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 	stalled := &stalledLog{release: make(chan struct{}), held: make(chan struct{})}
 	sink := newDesktopSink(stalled, 4)
 	t.Cleanup(sink.Close)
+	// Before sink.Close, which would wait for a write still blocked on the log:
+	// a test that fails early then ends with its own message.
+	release := sync.OnceFunc(func() { close(stalled.release) })
+	t.Cleanup(release)
 	gate := access.New(access.Options{Reviews: (&accesstest.Reviews{}).For, Audit: audit.New(sink)})
 	deletePod := access.Attributes{Verb: "delete", Version: "v1", Resource: "pods", Namespace: "shop", Name: "api-1"}
 
 	// The first act's two records: the log takes the first, and the writer
 	// holds the second, blocked on the log. Only then come the others, so the
-	// floor below does not depend on when the writer goroutine first runs.
+	// count below does not depend on when the writer goroutine first runs.
 	if _, err := gate.Perform(context.Background(), "prod", deletePod, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("a desktop act was refused: %v", err)
 	}
@@ -125,11 +129,10 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 		t.Errorf("a stalled log broke the desktop's audit log: %v", err)
 	}
 
-	close(stalled.release)
+	release()
 	stalled.out.waitFor(t, "records were dropped while the file did not take them")
-	// Every record is either in the log or counted as dropped, and the two the
-	// writer had taken and the queue's four, at least, waited rather than being
-	// dropped.
+	// Every record is either in the log or counted as dropped: the two the
+	// writer had taken and the queue's four were kept, and no other.
 	var dropped, records int
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -147,8 +150,8 @@ func TestAStalledLogHoldsNoDesktopAct(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if dropped+records != 40 || records < 2+4 || dropped == 0 {
-		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 6 or more kept:\n%s",
+	if dropped+records != 40 || records != 2+4 {
+		t.Fatalf("of 40 records the log holds %d and counts %d dropped; want all 40 accounted for, 6 kept:\n%s",
 			records, dropped, stalled.out.String())
 	}
 }

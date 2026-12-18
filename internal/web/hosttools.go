@@ -300,9 +300,8 @@ func parseID(res extension.ExecResult) (int64, bool) {
 // environment variable, a mount, a working directory, a context a webhook
 // changed - and it is not reused: another is added, under another name.
 func reusableTools(pod *corev1.Pod, q extension.ToolQuery, want *corev1.SecurityContext, now time.Time) (string, time.Time) {
-	prefix := terminal.ToolsContainerPrefix + string(q.Purpose) + "-"
 	for _, c := range pod.Spec.EphemeralContainers {
-		if !strings.HasPrefix(c.Name, prefix) || len(c.Command) != 2 {
+		if purpose, ok := terminal.ToolsPurposeOf(c.Name); !ok || purpose != q.Purpose || len(c.Command) != 2 {
 			continue
 		}
 		seconds, err := strconv.ParseInt(c.Command[1], 10, 64)

@@ -59,6 +59,27 @@ func TestThePauseIsTheSafepointCountersGrowth(t *testing.T) {
 	}
 }
 
+// A file with no sun.rt.safepointTime says no pause, rather than a pause of
+// nothing.
+func TestAFileWithNoSafepointCounterSaysNoPause(t *testing.T) {
+	b := perfFile(t, "jdk21-g1")
+	if bytes.Count(b, []byte(perfSafepointTime)) != 1 {
+		t.Fatalf("the counter's name is in the file %d times", bytes.Count(b, []byte(perfSafepointTime)))
+	}
+	without := bytes.Replace(b, []byte(perfSafepointTime), []byte("sun.rt.safepointTimX"), 1)
+	if c, err := parsePerfData(without); err != nil {
+		t.Fatal(err)
+	} else if _, found := c.longs[perfSafepointTime]; found {
+		t.Fatal("the counter is still read")
+	}
+	h := threadsHost(t, "jdk21", "")
+	h.pauses = []execAnswer{{res: extension.ExecResult{Stdout: without}}, {res: extension.ExecResult{Stdout: without}}}
+	rec := post(t, h, threadsPath, "")
+	if got := decode[threadsAnswer](t, rec); rec.Code != http.StatusOK || got.PauseSeconds != nil || len(h.pauseReads) != 2 {
+		t.Errorf("answered %d, pause %v after %d reads", rec.Code, got.PauseSeconds, len(h.pauseReads))
+	}
+}
+
 // A thread dump reads the file before and after jcmd, and says the pause;
 // with no file it says nothing, and the dump is answered all the same.
 func TestAThreadDumpSaysItsPause(t *testing.T) {

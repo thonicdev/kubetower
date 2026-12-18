@@ -7,6 +7,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 )
@@ -255,7 +256,7 @@ func TestAPodWhoseWorkloadKindWasNotReadIsLeftOut(t *testing.T) {
 		controlled("shop", "cache-0", "StatefulSet", "cache", nil, corev1.PodSpec{}),
 		controlled("shop", "nightly-29000000-a", "Job", "nightly-29000000", nil, corev1.PodSpec{}),
 		controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{}),
-	), map[string]bool{KindStatefulSet: true, KindCronJob: true, KindDeployment: true}, now)
+	), map[string]bool{KindStatefulSet: true, KindCronJob: true, KindDeployment: true}, now, nil)
 	sameLines(t, "unread kinds", layout(got), []string{"namespace:shop@shop Deployment shop/web namespace"})
 }
 
@@ -271,6 +272,40 @@ func TestARolloutReplicaSetIsNotTakenForADeploymentItsNameStartsWith(t *testing.
 	sameLines(t, "rollout", layout(got), []string{
 		"part-of:canary@shop ReplicaSet shop/web-canary-5c8d claim",
 		"part-of:shop@shop Deployment shop/web claim",
+	})
+}
+
+// A ReplicaSet orphaned by a delete with --cascade=orphan, its Deployment
+// gone while the Deployments of its namespace were read, stands for itself:
+// no Deployment that does not exist is drawn.
+func TestAnOrphanedReplicaSetIsNotDrawnAsItsGoneDeployment(t *testing.T) {
+	got := grouped(t,
+		deploy("shop", "other", nil, nil, nil, corev1.PodSpec{}),
+		controlled("shop", "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{}),
+	)
+	sameLines(t, "orphan", layout(got), []string{
+		"namespace:shop@shop Deployment shop/other namespace",
+		"namespace:shop@shop ReplicaSet shop/web-5d8b namespace",
+	})
+}
+
+// Deployments read only where the person may list them: a namespace that
+// holds one was read, so a ReplicaSet there whose Deployment is absent is
+// orphaned; a namespace that holds none may not have been, so its
+// ReplicaSet still stands for its Deployment.
+func TestANarrowedReadKnowsAGoneDeploymentOnlyWhereItHoldsOne(t *testing.T) {
+	rs := func(ns string) runtime.Object {
+		return controlled(ns, "web-5d8b-a", "ReplicaSet", "web-5d8b", kv("pod-template-hash=5d8b"), corev1.PodSpec{})
+	}
+	got := group(objectsOf(t,
+		deploy("shop", "other", nil, nil, nil, corev1.PodSpec{}),
+		rs("shop"),
+		rs("games"),
+	), nil, now, map[string]bool{KindDeployment: true})
+	sameLines(t, "narrowed", layout(got), []string{
+		"namespace:games@games Deployment games/web namespace",
+		"namespace:shop@shop Deployment shop/other namespace",
+		"namespace:shop@shop ReplicaSet shop/web-5d8b namespace",
 	})
 }
 
