@@ -31,12 +31,27 @@
 # build:notices, build:api through cmd/ktbuild), spelt out because no runner
 # has Task. If Taskfile.yaml's `build` changes, change the step below with it.
 #
-# ON THE POOL, sharing its VM: one cluster and one console port per run, one
-# smoke run on the pool at a time (a second kind changes the host's interfaces
-# under this run's browser: ERR_NETWORK_CHANGED), a cluster a killed run left
-# older than two hours is deleted by the next, and the VM's Docker, disk and
-# memory are checked first. The Claude terminal case is skipped (no `claude`
-# on the runners) and the summary names it.
+# WHERE IT RUNS: a GitHub-hosted runner, one VM per job, unless RUNS_ON_SMOKE
+# names runners of the pool. Its own variable, not RUNS_ON: on the pool, runners
+# share a VM two by two, and a second kind changes the host's interfaces under
+# this run's browser (ERR_NETWORK_CHANGED, measured in layout.yml). So
+# RUNS_ON_SMOKE is a JSON list of labels that one runner per VM carries, and a
+# second smoke run waits in GitHub's queue for that runner, never canceled - a
+# job-level concurrency group would keep one pending run and cancel it for the
+# next pull request's (#691). Unset, the smoke runs on a hosted runner even when
+# RUNS_ON sends the other jobs to the pool.
+#
+# RUNS_ON_SMOKE MUST NEVER NAME RUNS_ON's LABELS ALONE: every runner of the pool
+# carries those, two of them per VM, and two kind clusters would then share a
+# VM with nothing to say so - the tests read the expression, not the variable's
+# value. Setting it up: give one runner of each VM an extra label of its own
+# (`kind-smoke`, at `config.sh --labels` or in the runner's settings), then set
+# the repository variable RUNS_ON_SMOKE to `["self-hosted","linux","kind-smoke"]`.
+#
+# On a VM it shares: one cluster and one console port per run, a cluster a
+# killed run left older than two hours is deleted by the next, and the VM's
+# Docker, disk and memory are checked first. The Claude terminal case is
+# skipped (no `claude` on the runners) and the summary names it.
 
 name: smoke
 
@@ -135,16 +150,14 @@ concurrency:
 jobs:
   smoke:
     name: the browser path against a kind cluster
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
-    # One smoke run on the pool at a time, whatever its ref. Runners share a
-    # VM two by two, and Chromium aborts every request in flight, loopback
-    # included, when Docker adds or removes an interface on the host
-    # (ERR_NETWORK_CHANGED, measured in layout.yml): a second run's `kind
-    # create cluster` beside this one's browser would turn it red. Queued,
-    # not canceled: the workflow's own group already cancels a superseded run.
-    concurrency:
-      group: smoke-on-the-pool
-      cancel-in-progress: false
+    # RUNS_ON_SMOKE, not RUNS_ON: one runner per VM carries its labels, so two
+    # smoke runs never share a VM, and a second one queues for the runner
+    # rather than being canceled (the header, WHERE IT RUNS). No job-level
+    # concurrency group: the workflow's own group cancels a run superseded by
+    # a newer push to the same pull request, and, for manual runs, one of the
+    # same commit pending behind another; another pull request's run never
+    # cancels one.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON_SMOKE && fromJSON(vars.RUNS_ON_SMOKE) || 'ubuntu-latest' }}
     # Every job has a timeout: a hung job would hold a runner of the
     # pool for GitHub's default of six hours.
     timeout-minutes: 30

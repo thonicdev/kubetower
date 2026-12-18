@@ -623,8 +623,85 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 	}
 }
 
-// runsOn is the runs-on of every job here outside the release's files, and
-// releaseRunsOn that of every job in them. A job runs where a repository
+// TestNoJobHoldsAConcurrencyGroup. A group keeps one run in progress and one
+// pending, and a newer pending run cancels the older: a job-level group shared
+// across pull requests, such as the smoke's `smoke-on-the-pool` was, cancels
+// one pull request's run for another's, and it has to be rerun by hand, where
+// the same can happen again (#691). The workflow-level group of ci, guards,
+// layout, security and smoke (TestNoRunOnMainIsCancelled) already cancels a
+// run superseded by a newer push to the same pull request, and that is the
+// only cancellation wanted; release.yml's and tools-image.yml's cancel
+// nothing. A limit on where a job runs is carried by its runner's labels,
+// where a second job waits in GitHub's queue (smokeRunsOn).
+func TestNoJobHoldsAConcurrencyGroup(t *testing.T) {
+	files := workflowFiles(t, filepath.Join("..", "..", ".github", "workflows"))
+	jobs := 0
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, n := jobConcurrencyProblems(filepath.Base(file), raw)
+		jobs += n
+		for _, problem := range problems {
+			t.Error(problem)
+		}
+	}
+	if jobs == 0 {
+		t.Fatal("no job found in .github/workflows, so this test checked nothing")
+	}
+
+	for _, tc := range []struct {
+		name, workflow string
+		refused        bool
+	}{
+		{"the pool's group, as smoke.yml held it", "jobs:\n  smoke:\n    concurrency:\n      group: smoke-on-the-pool\n" +
+			"      cancel-in-progress: false\n", true},
+		{"a group as a bare string", "jobs:\n  smoke:\n    concurrency: smoke-on-the-pool\n", true},
+		{"a group per ref", "jobs:\n  smoke:\n    concurrency:\n      group: ${{ github.ref }}\n", true},
+		{"a group in a flow mapping", "jobs: { smoke: { concurrency: { group: pool } } }\n", true},
+		{"the workflow's own group and none on the job", "concurrency:\n  group: x\njobs:\n  smoke:\n    runs-on: x\n", false},
+		{"no group at all", "jobs:\n  smoke:\n    runs-on: x\n", false},
+	} {
+		problems, _ := jobConcurrencyProblems("test.yml", []byte(tc.workflow))
+		if refused := len(problems) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, problems)
+		}
+	}
+}
+
+// jobConcurrencyProblems is every job of one workflow that holds a concurrency
+// group, and how many jobs it read; read strictly, as runsOnProblems reads.
+func jobConcurrencyProblems(name string, raw []byte) ([]string, int) {
+	var workflow struct {
+		Jobs map[string]map[string]any `json:"jobs"`
+	}
+	strict, err := yaml.YAMLToJSONStrict(raw)
+	if err == nil {
+		err = json.Unmarshal(strict, &workflow)
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("%s cannot be read as a workflow (%v), so its jobs' concurrency is unchecked", name, err)}, 0
+	}
+	ids := make([]string, 0, len(workflow.Jobs))
+	for id := range workflow.Jobs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var problems []string
+	for _, id := range ids {
+		if group, ok := workflow.Jobs[id]["concurrency"]; ok {
+			problems = append(problems, fmt.Sprintf("%s job %q holds the concurrency group %v: a newer pending run "+
+				"cancels the one waiting, another pull request's included. Leave cancelling to the workflow's group, "+
+				"and carry a limit on where it runs in its runner's labels", name, id, group))
+		}
+	}
+	return problems, len(ids)
+}
+
+// runsOn is the runs-on of every job here outside the release's files but
+// smoke.yml's smoke job, releaseRunsOn that of every job in them, and
+// smokeRunsOn the smoke job's. A job runs where a repository
 // variable says - RUNS_ON, or RUNS_ON_RELEASE for the release's jobs, each a
 // JSON list of runner labels such as ["self-hosted","linux"] - and on a
 // GitHub-hosted runner when the variable is unset, so a copy of this
@@ -652,7 +729,21 @@ const (
 	releaseRunsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
 		"vars.RUNS_ON_RELEASE && fromJSON(vars.RUNS_ON_RELEASE) || 'ubuntu-latest' }}"
+	// smokeRunsOn is smoke.yml's smoke job's, and no other job's. On the pool,
+	// runners share a VM two by two and two kind clusters on one VM turn the
+	// browser path red, so RUNS_ON_SMOKE names labels one runner per VM
+	// carries, and a second smoke run queues for that runner. Unset, the smoke
+	// runs on a hosted runner even when RUNS_ON names the pool (#691). Only the
+	// expression is checked here: the variable's value is outside the tree, and
+	// one naming RUNS_ON's labels alone would put two clusters on one VM with
+	// every test green (smoke.yml's header says how to set it).
+	smokeRunsOn = "${{ github.event_name == 'pull_request' && " +
+		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
+		"vars.RUNS_ON_SMOKE && fromJSON(vars.RUNS_ON_SMOKE) || 'ubuntu-latest' }}"
 )
+
+// smokeJob is the one job that reads RUNS_ON_SMOKE.
+var smokeJob = [2]string{"smoke.yml", "smoke"}
 
 // releaseFiles are the workflows whose jobs run the release's steps:
 // release.yml and the three it calls. ci.yml's full tier calls the same three,
@@ -678,7 +769,8 @@ var releaseFiles = map[string]bool{
 }
 
 // TestEveryJobRunsOnThePool. Every job here runs where runsOn, or
-// releaseRunsOn in the release's files, sends it, written exactly. The rule is
+// releaseRunsOn in the release's files, or smokeRunsOn for smoke.yml's smoke
+// job, sends it, written exactly. The rule is
 // one expression rather than a set of acceptable labels because the other way
 // is not checkable: a self-hosted runner does not have to be asked for as
 // `self-hosted`, and `[linux, other-runner]` or `{ group: other-pool }` both
@@ -774,6 +866,19 @@ func runsOnProblems(name string, raw []byte, local map[string]bool) ([]string, i
 		job := workflow.Jobs[id]
 		where := fmt.Sprintf("%s job %q", name, id)
 		got, hasRunsOn := job["runs-on"]
+		if (smokeJob == [2]string{name, id}) != (got == smokeRunsOn) {
+			if got == smokeRunsOn {
+				problems = append(problems, fmt.Sprintf("%s reads RUNS_ON_SMOKE, which only %s's %s job may: "+
+					"its runners are one per VM, for the kind cluster - write `runs-on: %s`", where, smokeJob[0], smokeJob[1], want))
+			} else {
+				problems = append(problems, fmt.Sprintf("%s runs on %v: it starts a kind cluster, and reads "+
+					"RUNS_ON_SMOKE so that two never share a VM of the pool - write `runs-on: %s`", where, got, smokeRunsOn))
+			}
+			continue
+		}
+		if got == smokeRunsOn {
+			continue
+		}
 		if hosted, ok := offPool[[2]string{name, id}]; ok {
 			if got != hosted {
 				problems = append(problems, fmt.Sprintf("%s runs on %v: it is one of the jobs off the pool "+
@@ -903,6 +1008,14 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"another ci job on windows-latest", "ci.yml", "jobs:\n  go:\n    runs-on: windows-latest\n", true},
 		{"the release's expression in ci.yml", "ci.yml", job(releaseRunsOn), true},
 		{"the release's expression in smoke.yml", "smoke.yml", job(releaseRunsOn), true},
+		// smoke.yml's smoke job, on RUNS_ON_SMOKE only (#691).
+		{"smoke on the smoke's expression", "smoke.yml", "jobs:\n  smoke:\n    runs-on: \"" + smokeRunsOn + "\"\n", false},
+		{"smoke on the pool's expression", "smoke.yml", "jobs:\n  smoke:\n    runs-on: \"" + runsOn + "\"\n", true},
+		{"smoke on ubuntu-latest", "smoke.yml", "jobs:\n  smoke:\n    runs-on: ubuntu-latest\n", true},
+		{"smoke on a self-hosted label list", "smoke.yml", "jobs:\n  smoke:\n    runs-on: [self-hosted, linux, kind]\n", true},
+		{"another smoke.yml job on the smoke's expression", "smoke.yml", "jobs:\n  build:\n    runs-on: \"" + smokeRunsOn + "\"\n", true},
+		{"a job named smoke in ci.yml on the smoke's expression", "ci.yml", "jobs:\n  smoke:\n    runs-on: \"" + smokeRunsOn + "\"\n", true},
+		{"the smoke's expression in the release's files", "release.yml", job(smokeRunsOn), true},
 	} {
 		problems, _ := runsOnProblems(tc.file, []byte(tc.workflow), local)
 		if refused := len(problems) > 0; refused != tc.refused {
@@ -1188,8 +1301,8 @@ func smokeProblems(raw []byte) []string {
 	var problems []string
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
-	if got := fmt.Sprint(job["runs-on"]); got != runsOn {
-		fail("smoke.yml's job runs on %s, not where RUNS_ON says (%s)", got, runsOn)
+	if got := fmt.Sprint(job["runs-on"]); got != smokeRunsOn {
+		fail("smoke.yml's job runs on %s, not where RUNS_ON_SMOKE says (%s)", got, smokeRunsOn)
 	}
 	jobEnv, _ := job["env"].(map[string]any)
 	// The cluster is the run's own: two runs on one VM must never name the
@@ -1399,7 +1512,8 @@ func TestTheSmokeRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"5. a teardown with no if", "        if: always()\n        env:\n          SCAN:", "        env:\n          SCAN:"},
 		{"6. a teardown skipped on cancel", "        if: always()\n        env:\n          SCAN:", "        if: success() || failure()\n        env:\n          SCAN:"},
 		{"7. the build without pnpm build", "(cd web && pnpm build)", "true"},
-		{"8. another runner", "runs-on: " + runsOn, "runs-on: ubuntu-latest"},
+		{"8. another runner", "runs-on: " + smokeRunsOn, "runs-on: ubuntu-latest"},
+		{"8. the pool's runners, which share a VM two by two", "runs-on: " + smokeRunsOn, "runs-on: " + runsOn},
 		{"9. the password echoed before the mask", mask, "          echo \"drew $word\"\n" + mask},
 		{"10. the password through GITHUB_ENV under another name", mask, mask + "          echo \"PW=$word\" >> \"$GITHUB_ENV\"\n"},
 		{"11. the search forced to pass", "sys.exit(1 if found else 0)", "sys.exit(0)"},
