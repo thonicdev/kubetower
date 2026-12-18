@@ -528,6 +528,10 @@ export function Timeline({
     onClick: () => highlight.pin(to),
   });
   const pct = (bin: number) => `${String((bin / BINS) * 100)}%`;
+  // Nothing to place on the axis - no cause drawn, no node, no change - so no
+  // row and no axis: only the toggle and the figures under it, when there are any.
+  const nothing = lanes.length === 0 && nodes.groups.length === 0 && nodes.others.length === 0;
+  if (nothing && (normal === undefined || normal.count === 0) && held === undefined) return null;
   return (
     <section aria-label="Timeline" data-timeline="" data-axis-start={axis.start} className="flex flex-col gap-1 overflow-hidden rounded-lg border border-line bg-panel px-3.5 py-3">
       {nodes.groups.length > 0 ? (
@@ -676,23 +680,25 @@ export function Timeline({
           );
         })}
       </div>
-      <div className="relative flex border-t border-line pt-1">
-        <div className={`${gutter} shrink-0`} />
-        <div data-axis="" className="relative h-4 min-w-0 flex-1 text-2xs tabular-nums text-muted">
-          {tick.map((t, i) => (
-            <span
-              key={t.at}
-              data-tick=""
-              // On a phone every other inner tick is left out, or their labels meet.
-              className={`absolute whitespace-nowrap ${i === 0 ? '' : i === tick.length - 1 ? '-translate-x-full' : '-translate-x-1/2'} ${i % 2 === 1 && i < tick.length - 1 ? 'max-sm:hidden' : ''}`}
-              style={{ left: `${String(t.at)}%` }}
-            >
-              {t.label}
-            </span>
-          ))}
+      {nothing ? null : (
+        <div className="relative flex border-t border-line pt-1">
+          <div className={`${gutter} shrink-0`} />
+          <div data-axis="" className="relative h-4 min-w-0 flex-1 text-2xs tabular-nums text-muted">
+            {tick.map((t, i) => (
+              <span
+                key={t.at}
+                data-tick=""
+                // On a phone every other inner tick is left out, or their labels meet.
+                className={`absolute whitespace-nowrap ${i === 0 ? '' : i === tick.length - 1 ? '-translate-x-full' : '-translate-x-1/2'} ${i % 2 === 1 && i < tick.length - 1 ? 'max-sm:hidden' : ''}`}
+                style={{ left: `${String(t.at)}%` }}
+              >
+                {t.label}
+              </span>
+            ))}
+          </div>
+          <div className="w-12 shrink-0" />
         </div>
-        <div className="w-12 shrink-0" />
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {normal === undefined ? null : <NormalToggle on={normal.on} count={normal.count} onToggle={normal.onToggle} />}
         <span className="ml-auto flex items-center gap-2 text-2xs tabular-nums text-muted">
