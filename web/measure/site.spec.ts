@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { drawnWrong } from './shot-alert.mjs';
+import { SITE_LOG } from './site.fixture';
 import { SITE_SHOTS } from './site-shots.mjs';
 
 /* -------------------------------------------------------------------------- */
@@ -71,6 +72,50 @@ test('a request, a socket or a stream the fixture does not answer is a miss, mad
         new EventSource('/api/other?follow=true');
       }, 200);
     });
-    expect(await settledMisses(page), scene).toEqual(['GET /api/late', 'WS /api/ws/unknown', 'SSE /api/other']);
+    expect(await settledMisses(page), scene).toEqual(['GET /api/late', 'WS /api/ws/unknown', 'SSE /api/other?follow=true']);
   }
 });
+
+test('a log other than the one the scene has lines for is a miss, named', async ({ page }) => {
+  for (const { scene, ready, clock } of SITE_SHOTS.filter((one) => one.scene === 'site-logs')) {
+    await page.clock.setFixedTime(new Date(clock));
+    await page.goto(`/?scene=${scene}`);
+    for (const selector of ready) await page.waitForSelector(selector, { timeout: 15_000 });
+    const { cluster, kind, namespace, name, container } = SITE_LOG;
+    const own = { cluster, kind, namespace, name, container };
+    const others = [...Object.keys(own).map((key) => ({ ...own, [key]: 'other' })), { ...own, previous: 'true' }];
+    const asked = others.map((of) => `/api/logs?${new URLSearchParams(of).toString()}`);
+    await page.evaluate((addresses) => {
+      for (const address of addresses) new EventSource(address);
+    }, asked);
+    expect(await settledMisses(page)).toEqual(asked.map((address) => `SSE ${address}`));
+  }
+});
+
+for (const [reading, said, busy] of [
+  ['Reading…', 'Reading…', false],
+  ['Probing', 'Probing', false],
+  ['a busy part', '.', true],
+] as const) {
+  test(`a request made once a long read ends is a miss: ${reading}`, async ({ page }) => {
+    for (const { scene, ready, clock } of SITE_SHOTS.filter((one) => one.scene === 'site-pods')) {
+      await page.clock.setFixedTime(new Date(clock));
+      await page.goto(`/?scene=${scene}`);
+      for (const selector of ready) await page.waitForSelector(selector, { timeout: 15_000 });
+      await page.evaluate(
+        ({ text, isBusy, forMs }) => {
+          const part = document.createElement('p');
+          part.textContent = text;
+          if (isBusy) part.setAttribute('aria-busy', 'true');
+          document.body.append(part);
+          setTimeout(() => {
+            part.remove();
+            void fetch('/api/late');
+          }, forMs);
+        },
+        { text: said, isBusy: busy, forMs: SETTLE_MS * 3 },
+      );
+      expect(await settledMisses(page)).toEqual(['GET /api/late']);
+    }
+  });
+}
