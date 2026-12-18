@@ -12,6 +12,8 @@ import (
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 func TestWhetherAProfileUsesSSO(t *testing.T) {
@@ -704,5 +706,44 @@ func TestABlocksHomeIsNamedInAnyCaseOnWindows(t *testing.T) {
 	}
 	if !envNamed(block, "UserProfile", false) || envNamed(block, "HOME", true) {
 		t.Error("an exact name, or another name, read wrong")
+	}
+}
+
+// On Windows a block's `Aws_Config_File` is AWS_CONFIG_FILE, the plugin's
+// own: its home reference is expanded like the upper-case name's, the block
+// is given nothing over it, and its value is the config read. Elsewhere it is
+// another variable, left alone.
+func TestABlocksAWSFileInAnyCaseIsReadOnWindows(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+
+	execenv.Windows = true
+	env := []clientcmdapi.ExecEnvVar{
+		{Name: "Aws_Config_File", Value: "~/.aws/config"},
+		{Name: "aws_shared_credentials_file", Value: "$HOME/.aws/credentials"},
+	}
+	ExpandExecHomes(env)
+	if env[0].Value != home+"/.aws/config" || env[1].Value != home+"/.aws/credentials" {
+		t.Errorf("on Windows the block's files became %+v", env)
+	}
+	if got := ExecAWSFile(env, "AWS_CONFIG_FILE", "/shared/config", func(string) string { return "" }); got != "" {
+		t.Errorf("a block naming Aws_Config_File is given AWS_CONFIG_FILE=%q", got)
+	}
+	h := awsHome{ConfigFile: "/shared/config"}
+	if got := h.configFile(env); got != home+"/.aws/config" {
+		t.Errorf("the config read is %q, want the block's", got)
+	}
+
+	execenv.Windows = false
+	env = []clientcmdapi.ExecEnvVar{{Name: "Aws_Config_File", Value: "~/.aws/config"}}
+	ExpandExecHomes(env)
+	if env[0].Value != "~/.aws/config" {
+		t.Errorf("elsewhere Aws_Config_File became %q", env[0].Value)
+	}
+	if got := h.configFile(env); got != "/shared/config" {
+		t.Errorf("elsewhere the config read is %q, want the shared one", got)
 	}
 }

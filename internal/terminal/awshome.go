@@ -8,6 +8,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
@@ -196,10 +197,8 @@ func (h sessionAWSHome) getenv(name string) string {
 // configFile is the AWS config the plugin will read: the exec block's own
 // AWS_CONFIG_FILE, then the one this home points it at, then the process's.
 func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
-	for _, v := range env {
-		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
-			return v.Value
-		}
+	if v, _ := execenv.Lookup(env, "AWS_CONFIG_FILE"); v != "" {
+		return v
 	}
 	if h.ConfigFile != "" {
 		return h.ConfigFile

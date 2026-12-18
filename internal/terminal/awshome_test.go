@@ -23,6 +23,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // --- fixtures ----------------------------------------------------------------
@@ -899,9 +900,9 @@ func TestTheSessionLeavesAPathUnderTheBlocksOwnHomeToTheCLI(t *testing.T) {
 func TestTheSessionAddsNoUserProfileBesideTheBlocksOwnOnWindows(t *testing.T) {
 	requireSymlinks(t)
 	fakeOperatorHome(t)
-	was := cluster.WindowsNames
-	cluster.WindowsNames = true
-	t.Cleanup(func() { cluster.WindowsNames = was })
+	was := execenv.Windows
+	execenv.Windows = true
+	t.Cleanup(func() { execenv.Windows = was })
 	home := newSessionAWSHome(t.TempDir())
 	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "UserProfile", Value: `C:\custom`})
 	if _, err := home.separate(cfg); err != nil {
@@ -909,5 +910,21 @@ func TestTheSessionAddsNoUserProfileBesideTheBlocksOwnOnWindows(t *testing.T) {
 	}
 	if n := countExecEnv(cfg, "USERPROFILE"); n != 0 {
 		t.Errorf("%d USERPROFILE added beside the block's UserProfile", n)
+	}
+}
+
+// On Windows a block's `Aws_Config_File` is the config the plugin reads.
+func TestTheSessionReadsABlocksConfigInAnyCaseOnWindows(t *testing.T) {
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	h := sessionAWSHome{ConfigFile: "/shared/config", Getenv: func(string) string { return "" }}
+	env := []clientcmdapi.ExecEnvVar{{Name: "Aws_Config_File", Value: `C:\blocks\config`}}
+	execenv.Windows = true
+	if got := h.configFile(env); got != `C:\blocks\config` {
+		t.Errorf("on Windows the config read is %q, want the block's", got)
+	}
+	execenv.Windows = false
+	if got := h.configFile(env); got != "/shared/config" {
+		t.Errorf("elsewhere the config read is %q, want the shared one", got)
 	}
 }

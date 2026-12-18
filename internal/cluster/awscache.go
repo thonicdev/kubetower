@@ -8,13 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
@@ -257,10 +257,8 @@ func (h awsHome) getenv(name string) string {
 // configFile is the AWS config the plugin will read: the exec block's own
 // AWS_CONFIG_FILE, then the one this home points it at, then the process's.
 func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
-	for _, v := range env {
-		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
-			return v.Value
-		}
+	if v, _ := execenv.Lookup(env, "AWS_CONFIG_FILE"); v != "" {
+		return v
 	}
 	if h.ConfigFile != "" {
 		return h.ConfigFile
@@ -274,26 +272,17 @@ func hasEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
 }
 
 // EnvNamed reports whether an exec block names a variable: exactly, and on
-// Windows in any case. Windows reads `UserProfile` as USERPROFILE, and Go's
-// os/exec keeps the last of two names that differ only in case there, so a
-// USERPROFILE appended after a block's `UserProfile` would replace it.
+// Windows in any case (execenv). Windows reads `UserProfile` as USERPROFILE,
+// and Go's os/exec keeps the last of two names that differ only in case there,
+// so a USERPROFILE appended after a block's `UserProfile` would replace it.
 func EnvNamed(env []clientcmdapi.ExecEnvVar, name string) bool {
-	return envNamed(env, name, WindowsNames)
+	return execenv.Named(env, name)
 }
-
-// WindowsNames says variables are named as Windows names them: in any case,
-// `%NAME%` too. The platform's; a test, here or in a package that reads an exec
-// block through EnvNamed, sets it to run Windows' reading. Never set otherwise.
-var WindowsNames = runtime.GOOS == "windows"
 
 // envNamed is EnvNamed for one platform.
 func envNamed(env []clientcmdapi.ExecEnvVar, name string, windows bool) bool {
-	for _, v := range env {
-		if v.Name == name || windows && strings.EqualFold(v.Name, name) {
-			return true
-		}
-	}
-	return false
+	_, ok := execenv.LookupOn(env, name, windows)
+	return ok
 }
 
 // addEnv appends a variable unless the exec block already names it.

@@ -17,6 +17,8 @@ import (
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // homeFor is the directory a context is expected to be given.
@@ -978,9 +980,9 @@ func TestAnInheritedPathUnderTheBlocksOwnHomeIsNotRewritten(t *testing.T) {
 // keeps `~\.aws\config` for itself gets no USERPROFILE added over it - os/exec
 // would keep the last of the two - and its config path stays as written.
 func TestABlocksUserProfileInAnyCaseIsNotReplaced(t *testing.T) {
-	was := WindowsNames
-	WindowsNames = true
-	t.Cleanup(func() { WindowsNames = was })
+	was := execenv.Windows
+	execenv.Windows = true
+	t.Cleanup(func() { execenv.Windows = was })
 	h, _ := awsHomeForTest(t)
 	cfg := &rest.Config{ExecProvider: execConfig(
 		clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"},

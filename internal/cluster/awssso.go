@@ -15,6 +15,8 @@ import (
 	"time"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // What decides whether a private AWS home needs the SSO token cache, and the
@@ -102,7 +104,7 @@ func ProfileUsesSSO(configFile, profile string) bool {
 // would otherwise be expanded into the private one, where there is no config.
 // Any other variable is left to the CLI.
 func ExpandHome(path string) (string, bool) {
-	return expandHome(path, WindowsNames, os.Getenv)
+	return expandHome(path, execenv.Windows, os.Getenv)
 }
 
 // homeVariables are the variables the private environment of a separated exec
@@ -211,9 +213,9 @@ func AWSFileFor(name, shared string, getenv func(string) string) string {
 // (the private home is added only where the block names none), so the value
 // is left for the CLI to expand.
 func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
-	windows := WindowsNames
+	windows := execenv.Windows
 	for i := range env {
-		if env[i].Name != "AWS_CONFIG_FILE" && env[i].Name != "AWS_SHARED_CREDENTIALS_FILE" {
+		if !execenv.NameIs(env[i].Name, windows, "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE") {
 			continue
 		}
 		if BlockSetsHome(env, env[i].Value, windows) {
@@ -234,7 +236,7 @@ func ExecAWSFile(env []clientcmdapi.ExecEnvVar, name, given string, getenv func(
 	if EnvNamed(env, name) {
 		return ""
 	}
-	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, WindowsNames) {
+	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, execenv.Windows) {
 		return ""
 	}
 	return given
