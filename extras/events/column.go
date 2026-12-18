@@ -592,10 +592,10 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 				// A probe that timed out or answered 500 says nothing about
 				// the person's grants: the namespace is unknown for this
 				// build, as one past the bound is, and its rows read partial,
-				// never unreadable. Nothing lasting either: neither it nor
-				// the build is held (settled), so the next request rebuilds
-				// rather than being served this gap for the cache's lifetime,
-				// and the namespace is asked again in its turn of the
+				// never unreadable. Nothing lasting either: the probe is not
+				// held, and the build only for UnsettledTTL (settled), so a
+				// request after that rebuilds rather than being served this
+				// gap for the cache's lifetime, and the namespace is asked again in its turn of the
 				// rotation (at most ceil(questions / ProbesPerBuild) builds).
 				mu.Lock()
 				a.gaps[j.gvr.Resource].unknown[j.ns] = true

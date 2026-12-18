@@ -196,6 +196,53 @@ func TestAFileSetAsideDuringAReadIsReadAgain(t *testing.T) {
 	}
 }
 
+// A read begun while the file is being set aside is begun again by the read
+// itself: what it answers is the two generations there now, not the pair it
+// had opened. A file set aside on every try is an error, not a partial answer.
+func TestAReadBegunDuringARotationIsBegunAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), auditFileName)
+	write := func(name, id string) {
+		t.Helper()
+		line := `{"time":"2026-12-09T10:00:00Z","id":"` + strings.Repeat(id, 32) + `","phase":"once","act":"mcp","cluster":"prod","decision":"allowed"}` + "\n"
+		if err := os.WriteFile(name, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path+".1", "a")
+	write(path, "b")
+
+	opens, rotations := 0, 1
+	openGenerations = func(names []string) ([]*os.File, error) {
+		files, err := openAll(names)
+		opens++
+		if err == nil && opens <= rotations {
+			if err := os.Rename(path, path+".1"); err != nil {
+				t.Fatal(err)
+			}
+			write(path, string(rune('b'+opens)))
+		}
+		return files, err
+	}
+	t.Cleanup(func() { openGenerations = openAll })
+
+	records, _, err := readGenerations(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range records {
+		ids = append(ids, r.ID[:1])
+	}
+	if strings.Join(ids, "") != "bc" || opens != 2 {
+		t.Errorf("a read during a rotation found %v in %d opens, want the two generations now there, b then c, in 2", ids, opens)
+	}
+
+	opens, rotations = 0, readTries
+	if records, _, err := readGenerations(path); err == nil || len(records) != 0 || opens != readTries {
+		t.Errorf("a file set aside on every try answered %d records, %v in %d opens, want an error after %d", len(records), err, opens, readTries)
+	}
+}
+
 // A write to an audit file never opened is an error, not a silent drop.
 func TestAWriteBeforeTheAuditFileOpensIsAnError(t *testing.T) {
 	t.Cleanup(forgetAuditFile)

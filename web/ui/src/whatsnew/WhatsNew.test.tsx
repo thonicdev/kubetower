@@ -34,7 +34,7 @@ afterEach(() => {
 
 interface Console {
   sent: { method: string; path: string; body: unknown }[];
-  /** Every write's answer, so a test can wait for all of them to have arrived. */
+  /** Each refused write's answer, so a test can wait for all of them to have arrived. */
   answers: Promise<Response>[];
 }
 
@@ -437,14 +437,18 @@ describe("What's new", () => {
     return { c, first };
   }
 
-  /** Gone, and still gone once every write sent has been answered and handled. */
+  /**
+   * Gone, and still gone once every refused write has been answered and the
+   * dialog's state has settled: the pause leaves room for a re-show queued
+   * some macrotasks after the answer (#632).
+   */
   async function staysGone(c: Console): Promise<void> {
     await waitFor(() => {
       expect(content()).toBeNull();
     });
     await act(async () => {
       await Promise.allSettled(c.answers);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(content()).toBeNull();
   }

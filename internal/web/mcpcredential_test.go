@@ -1,12 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -14,6 +16,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
+	"github.com/thonicdev/kubetower/internal/registry"
 )
 
 // Each route of mcpgate.CredentialRoutes, one by one: there an MCP session's
@@ -61,9 +64,10 @@ func TestEachCredentialRouteLetsItsExtensionRevealForAnMCPSessionAndNoOther(t *t
 				if reveals != 2 || strings.Contains(sink.buf.String(), "hunter2") {
 					t.Fatalf("the reveal was recorded %d times: %s", reveals, sink.buf.String())
 				}
-				// ConfiguredSecret lets the session through to its own checks: the
-				// configuration of this extension names no such Secret here.
-				_, err = s.hostFor(key).ConfiguredSecret(req, "prod", "shop", "db", "password")
+				// ConfiguredSecret lets the session through to its own checks: no
+				// configuration names this Secret, whatever fixture another test
+				// registered under the key (the Secret shop/db).
+				_, err = s.hostFor(key).ConfiguredSecret(req, "prod", "shop", "unnamed", "password")
 				if errors.Is(err, errMCPReveal) || !errors.Is(err, extension.ErrNotConfigured) {
 					t.Fatalf("ConfiguredSecret on %s %s answered %v", method, address, err)
 				}
@@ -185,5 +189,65 @@ func TestAConsoleReadsLineIsMarkedForAnMCPSessionOnly(t *testing.T) {
 		if !strings.Contains(line, " via=console") || strings.Contains(line, " mcp=true") != c.marked {
 			t.Errorf("%s: the console's line %q, want mcp=true %v", c.session, line, c.marked)
 		}
+	}
+}
+
+// registerCredentialFixture registers, once, a fixture under the key of an
+// extension whose credential routes mcpgate lists, configured as every
+// fixture is (the Secret shop/db): the routes are matched by key, and the
+// configuration by the registered extension.
+var registerCredentialFixture = sync.OnceValue(func() error {
+	return registry.Register(fixtureExtension{key: "argocd", label: "Credential fixture"})
+})
+
+// The console's read on an MCP session's behalf, driven through the MCP gate
+// to ConfiguredSecret on Argo CD's credential route (`GET /resource`) with a
+// configuration naming the Secret: the gate lets the request through, the
+// value is read, and its line says `via=console`, `mcp=true` and who asked.
+// The same read for a browser session's says who asked and no `mcp=true`.
+func TestTheConsolesReadOnACredentialRouteIsMarkedForAnMCPSession(t *testing.T) {
+	if err := registerCredentialFixture(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		session string
+		ctx     context.Context
+		marked  bool
+	}{
+		{"mcp", asMCP(), true},
+		{"browser", identity.With(context.Background(), alice), false},
+	} {
+		t.Run(c.session, func(t *testing.T) {
+			logged := processLog(t)
+			s, fake, _ := configuredServer(t, consoleOnly, false, &revealSink{})
+			var value string
+			var err error
+			ran := false
+			gate := mcpgate.New(func() bool { return true }, audit.New(&bytes.Buffer{}), nil)
+			route := gate.Wrap(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				ran = true
+				value, err = s.hostFor("argocd").ConfiguredSecret(r, "prod", "shop", "db", "password")
+			}))
+			rec := httptest.NewRecorder()
+			route.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x/prod/argocd/resource", nil).WithContext(c.ctx))
+			if !ran {
+				t.Fatalf("the MCP gate answered %d %s; want the route to run", rec.Code, rec.Body.String())
+			}
+			if err != nil || value != "hunter2" || len(askedFor(fake, "/secrets/db")) == 0 {
+				t.Fatalf("ConfiguredSecret answered %q, %v", value, err)
+			}
+			line := ""
+			for _, l := range strings.Split(logged.String(), "\n") {
+				if strings.Contains(l, "reveal: ") && strings.Contains(l, " via=console") {
+					line = l
+				}
+			}
+			if line == "" || strings.Contains(line, " mcp=true") != c.marked {
+				t.Errorf("the console's line %q, want mcp=true %v\n%s", line, c.marked, logged.String())
+			}
+			if who := identity.Fields(c.ctx); who == "" || !strings.Contains(line, who) {
+				t.Errorf("the console's line %q does not say who asked (%q)", line, who)
+			}
+		})
 	}
 }
