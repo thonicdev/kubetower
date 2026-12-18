@@ -13,7 +13,8 @@ refused.
 
 You write it, check it and propose it. **You never install it**: the person
 reviews the proposal in KubeTower, **Settings › Extra › Custom** (**Review**,
-then **Install**), and installs it there, or not.
+then **Install**, or **Update** over an installed version), and installs it
+there, or not.
 Never say it is installed or live.
 
 ## The tools
@@ -22,12 +23,13 @@ All of them come from `kubetower mcp`, through the KubeTower running on this
 machine. If they fail with "KubeTower is not running" or "the MCP server is
 off", tell the person; do not work around it.
 
-If they are not listed at all, KubeTower was not reachable when your tools
-were listed: it was not running on this machine, or it runs as a server rather
-than the desktop console, which has no custom extras. They are not failing,
-they are absent. Tell the person to start the KubeTower desktop console on this
-machine, turn on **MCP server** in **Settings › General**, then restart you or
-reconnect the `kubetower` server, so the tools are listed again.
+If they are not listed at all, KubeTower did not offer them when your tools
+were listed. They are not failing, they are absent, for one of these reasons:
+it was not running on this machine; its **MCP server** was off; it is older
+than these tools; or it runs as a server, which has no custom extras. Tell the
+person to start the KubeTower desktop console on this machine, up to date, and
+turn on **MCP server** in **Settings › General**, then restart you or reconnect
+the `kubetower` server, so the tools are listed again.
 
 | Tool | Does | Changes |
 |---|---|---|
@@ -55,7 +57,8 @@ label's value (`job="apiserver"`) differs from one Prometheus to the next.
    the one change asked for. **Keep the queries, kinds and views you were not
    asked to change.** Where an update is held, ask which of the two to start
    from. A modified, invalid or missing one has no content and is the
-   person's to sort out in Extras, as is turning a disabled one on: say which.
+   person's to sort out in **Settings › Extra › Custom**, as is turning a
+   disabled one on: say which.
    If the tool fails,
    what is installed is not known: say so, never that nothing is installed.
 1. **`extra_schema`** first, every time: the contract below may be older than

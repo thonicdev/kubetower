@@ -237,7 +237,7 @@ only.
 | `extra_schema` | The contract: the manifest's JSON Schema, the widgets and the caps. Changes nothing |
 | `extra_validate` | KubeTower's validator on a manifest: valid, or every reason not. Changes nothing |
 | `extra_query` | One Prometheus query of a draft, run on a cluster as the page would run it: how many series it answers, their labels and a few points, or why it was not answered. Within the same caps, also on a read-only cluster, at most 30 a minute, and recorded in **Settings › Audit** with the draft's `id` and the query's. Prometheus's own warnings come with the answer. Changes nothing |
-| `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's **Settings › Extra › Custom**, where **Review** opens it and **Install** installs it. Installs nothing |
+| `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's **Settings › Extra › Custom**, where **Review** opens it and **Install**, or **Update** over an installed version, installs it. Installs nothing |
 
 KubeTower ships a skill that teaches your assistant the contract and the
 loop: read what is installed, write, validate, run each query, propose. A
