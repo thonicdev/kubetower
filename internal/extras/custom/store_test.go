@@ -428,6 +428,38 @@ func TestAHeldVersionIsNeverChanged(t *testing.T) {
 	}
 }
 
+// An update is newer than the held version too: an older one would move the
+// held version down, and the held one could then come back with other bytes.
+func TestAnUpdateOlderThanTheHeldOneIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	install(t, s, []byte(validManifest))
+	widen := func(resource string) func(m map[string]any) {
+		return func(m map[string]any) {
+			at(m, "sources")["kinds"] = []any{map[string]any{"id": "ingresses", "version": "v1", "resource": resource}}
+		}
+	}
+	held := version(t, "1.2.0", widen("pods"))
+	if e := install(t, s, held); e.Update == nil || e.Update.State != StateHeld {
+		t.Fatalf("1.2.0 is not held: %+v", e.Update)
+	}
+	for _, older := range [][]byte{version(t, "1.1.0", widen("pods")), version(t, "1.1.0", nil)} {
+		if _, err := s.Install(older); !errors.Is(err, ErrNotNewer) {
+			t.Errorf("1.1.0 under the held 1.2.0: %v, want ErrNotNewer", err)
+		}
+	}
+	if _, err := s.Install(version(t, "1.2.0", widen("services"))); !errors.Is(err, ErrSameVersion) {
+		t.Errorf("other bytes under the held 1.2.0: %v, want ErrSameVersion", err)
+	}
+	e := only(t, Open(dir, t.Logf))
+	if e.Version != "1.0.0" || e.Update == nil || e.Update.Version != "1.2.0" || e.Update.SHA256 != Hash(held) {
+		t.Errorf("Load: %s with update %+v, want 1.0.0 with 1.2.0 held at %s", e.Version, e.Update, Hash(held))
+	}
+	if _, err := s.Propose(version(t, "1.1.0", nil), OriginFile); !errors.Is(err, ErrNotNewer) {
+		t.Errorf("a proposal of 1.1.0 under the held 1.2.0: %v, want ErrNotNewer", err)
+	}
+}
+
 // Installing the same bytes again puts back a file lost or changed since.
 func TestReinstallingTheSameBytesRepairsTheFile(t *testing.T) {
 	for name, damage := range map[string]func(path string) error{

@@ -152,9 +152,9 @@ type Capabilities struct {
 	Assistant        bool `json:"assistant"`
 	PortForward      bool `json:"portForward"`
 	PortForwardLimit int  `json:"portForwardLimit,omitempty"`
-	// NativeWindow is this session being the desktop's own native window,
-	// drawn now, where a CNPG table's ⧉ is not offered and a link leaves for
-	// the default browser.
+	// NativeWindow is this session being one opened by a native window's
+	// one-time code - this process's window or a second launch's - where a
+	// CNPG table's ⧉ is not offered and a link leaves for the default browser.
 	NativeWindow bool `json:"nativeWindow,omitempty"`
 	// Preferences is whether this console keeps what a person arranges - the
 	// rail, the nameplates, the column layouts, the density - which is whether

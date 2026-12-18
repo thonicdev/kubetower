@@ -209,7 +209,7 @@ count it (`1 ephemeral`).
 | Image | `ghcr.io/thonicdev/kubetower-tools`, pinned by digest in each release; Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE` replaces it, and only a digest (`@sha256:`) is taken |
 | On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
 | Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
-| User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |
+| User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, a read-only root filesystem, the runtime's default seccomp profile |
 | Each command | `timeout`, `nice -n 19`, and `ulimit -v` at its purpose's ceiling |
 
 | Purpose | Tab | Memory the pod must have left | `ulimit -v` | Capability |
@@ -271,7 +271,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `pprof_unreachable` | 502 | pprof did not answer on its port. |
 | `pprof_failed` | 502 | The goroutine dump could not be read. |
 | `bad_profile` | 400 | Not a profile or a length the tab downloads. |
-| `process_unreadable` | 422 | Every process runs as another user than the reader. |
+| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or only a shell runs. |
 | `process_gone` | 404 | The process chosen is no longer there. |
 | **Node.js** | | |
 | `not_node` | 422 | Nothing in the spec says the container runs Node.js. |
