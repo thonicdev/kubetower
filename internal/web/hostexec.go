@@ -93,13 +93,16 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 func execQueryProblems(q extension.ExecQuery, longest time.Duration) (time.Duration, error) {
 	// A tool container runs only what ToolContainer.Command wrapped for its
 	// purpose: bounded in time, priority and address space, whoever asks.
-	if rest, ok := strings.CutPrefix(q.Container, terminal.ToolsContainerPrefix); ok {
-		purpose := rest
-		if i := strings.LastIndex(rest, "-"); i >= 0 {
-			purpose = rest[:i]
-		}
-		if !extension.IsToolCommand(extension.ToolPurpose(purpose), q.Command) {
+	// Its own `timeout` is held to the deadline of the call it arrives by: a
+	// plain Exec is not left running past its own, its client gone.
+	if strings.HasPrefix(q.Container, terminal.ToolsContainerPrefix) {
+		purpose, ok := terminal.ToolsPurposeOf(q.Container)
+		if !ok || !extension.IsToolCommand(purpose, q.Command) {
 			return 0, fmt.Errorf("%w: %s", extension.ErrToolsCommand, q.Container)
+		}
+		if seconds, err := strconv.ParseInt(q.Command[1], 10, 64); err != nil || time.Duration(seconds)*time.Second > longest {
+			return 0, fmt.Errorf("%w: %s runs %s s, past the %s this call allows", extension.ErrToolsCommand, q.Container,
+				q.Command[1], longest)
 		}
 	}
 	for _, part := range []struct{ what, value string }{

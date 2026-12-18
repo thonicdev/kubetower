@@ -153,8 +153,8 @@ Kubernetes gates above decide who may connect, not which tables they see.
 A tool container runs the kubetower-tools image, pinned by digest, as the
 target container's user and group (root for `python`, whose `CAP_SYS_PTRACE` a
 process of another user loses when it starts), with every capability dropped
-but its purpose's, no privilege escalation and the runtime's default seccomp
-profile.
+but its purpose's, no privilege escalation, a read-only root filesystem and the
+runtime's default seccomp profile.
 It stays in the pod until the pod is deleted: Kubernetes cannot remove an
 ephemeral container. The namespace's Pod Security level decides which purpose
 it admits:

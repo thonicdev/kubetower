@@ -229,7 +229,8 @@ func TestAToolContainerIsAddedAsTheTargetsUserWithEveryCapabilityDropped(t *test
 		t.Errorf("the container added is %+v", c)
 	}
 	if sc == nil || *sc.RunAsUser != 1000 || *sc.RunAsGroup != 3000 || sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot ||
-		*sc.AllowPrivilegeEscalation || len(sc.Capabilities.Add) != 0 ||
+		*sc.AllowPrivilegeEscalation || sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem ||
+		len(sc.Capabilities.Add) != 0 ||
 		len(sc.Capabilities.Drop) != 1 || sc.Capabilities.Drop[0] != "ALL" ||
 		sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault || sc.Privileged != nil {
 		t.Errorf("the security context is %+v", sc)
@@ -338,7 +339,7 @@ func TestTheAPIServersCopyOfAToolContainerIsReused(t *testing.T) {
 	stored := `{"command":["sleep","300"],"image":"` + toolsImage + `","imagePullPolicy":"IfNotPresent",
 		"name":"kt-tools-proc-old00","resources":{},"securityContext":{"allowPrivilegeEscalation":false,
 		"capabilities":{"drop":["ALL"]},"runAsGroup":3000,"runAsNonRoot":true,"runAsUser":1000,
-		"seccompProfile":{"type":"RuntimeDefault"}},"targetContainerName":"app",
+		"readOnlyRootFilesystem":true,"seccompProfile":{"type":"RuntimeDefault"}},"targetContainerName":"app",
 		"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File"}`
 	pod := podWithTools(10*time.Second, func(c *corev1.EphemeralContainer) {
 		*c = corev1.EphemeralContainer{}
@@ -407,9 +408,27 @@ func TestAToolContainerOtherThanThisConsolesIsNeverReused(t *testing.T) {
 		"another termination path": func(c *corev1.EphemeralContainer) { c.TerminationMessagePath = "/w/log" },
 		"stdin once":               func(c *corev1.EphemeralContainer) { c.StdinOnce = true },
 		"privileged false":         func(c *corev1.EphemeralContainer) { no := false; c.SecurityContext.Privileged = &no },
-		"read-only root": func(c *corev1.EphemeralContainer) {
-			c.SecurityContext.ReadOnlyRootFilesystem = &yes
+		"writable root": func(c *corev1.EphemeralContainer) {
+			no := false
+			c.SecurityContext.ReadOnlyRootFilesystem = &no
 		},
+		"root filesystem unset": func(c *corev1.EphemeralContainer) { c.SecurityContext.ReadOnlyRootFilesystem = nil },
+		"resources": func(c *corev1.EphemeralContainer) {
+			c.Resources = corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}}
+		},
+		"a port": func(c *corev1.EphemeralContainer) {
+			c.Ports = []corev1.ContainerPort{{ContainerPort: 8080}}
+		},
+		"a liveness probe": func(c *corev1.EphemeralContainer) {
+			c.LivenessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"x"}}}}
+		},
+		"a readiness probe": func(c *corev1.EphemeralContainer) {
+			c.ReadinessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"x"}}}}
+		},
+		"a startup probe": func(c *corev1.EphemeralContainer) {
+			c.StartupProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"x"}}}}
+		},
+		"a name with another dash": func(c *corev1.EphemeralContainer) { c.Name = "kt-tools-proc-python-x" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := &toolsAPI{pod: podWithTools(10*time.Second, change)}
@@ -541,6 +560,23 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 			t.Errorf("the jvm budget in a proc container answered %v", err)
 		}
 	}
+	// A plain Exec holds its tool command to its own deadline, not a stream's.
+	q.Command = c.Command(extension.MaxExecTimeout+time.Second, "ls")
+	if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+		t.Errorf("an exec past its deadline answered %v", err)
+	}
+	q.Command = c.Command(extension.MaxExecTimeout, "ls")
+	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
+		t.Errorf("an exec at its deadline answered %v", err)
+	}
+	// A name the reuse would not read is not run in either.
+	for _, name := range []string{"kt-tools-proc-python-x", "kt-tools-proc-", "kt-tools--abcde", "kt-tools-proc"} {
+		q.Container, q.Command = name, c.Command(10*time.Second, "ls")
+		if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+			t.Errorf("%s answered %v", name, err)
+		}
+	}
+	q.Container = "kt-tools-proc-abcde"
 	// A stream may run as long as ExecStream allows.
 	q.Command = c.Command(10*time.Minute, "ls")
 	if _, err := execQueryProblems(q, extension.MaxExecStreamTimeout); err != nil {
