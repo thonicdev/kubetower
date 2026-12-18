@@ -140,19 +140,22 @@ jobs:
             fi
           fi
           # actionlint: on a pull request or a push whose diff touches a
-          # workflow or a local action, and on the full tier. A diff that
-          # cannot be taken, or a branch's first push, is answered by linting.
+          # workflow, a local action or actionlint's own config, and on the
+          # full tier. A diff that cannot be taken, and a run with no range to
+          # diff (a branch's first push, a dispatch), are answered by linting.
+          # --no-renames lists a workflow moved out of the directory by its old
+          # path too.
           workflows=no; wwhy="no workflow or local action changed"
           from=""
           case "$EVENT" in pull_request) from=$BASE ;; push) from=$BEFORE ;; esac
           if [ $full = yes ]; then
             workflows=yes; wwhy="full tier"
-          elif [ "$EVENT" = push ] && { [ -z "$from" ] || [ "$from" = 0000000000000000000000000000000000000000 ]; }; then
-            workflows=yes; wwhy="a first push has no range to diff, so linted anyway"
-          elif [ -n "$from" ]; then
-            if git fetch -q --depth=1 origin "$from" && changed=$(git diff --name-only "$from" HEAD); then
-              if grep -qE '^\.github/(workflows|actions)/' <<< "$changed"; then
-                workflows=yes; wwhy="this change touches a workflow or a local action"
+          elif [ -z "$from" ] || [ "$from" = 0000000000000000000000000000000000000000 ]; then
+            workflows=yes; wwhy="this $EVENT has no range to diff, so linted anyway"
+          else
+            if git fetch -q --depth=1 origin "$from" && changed=$(git diff --no-renames --name-only "$from" HEAD); then
+              if grep -qE '^\.github/(workflows/|actions/|actionlint\.ya?ml$)' <<< "$changed"; then
+                workflows=yes; wwhy="this change touches a workflow, a local action or actionlint's config"
               fi
             else
               echo "::warning::could not diff against $from, so the workflows are linted anyway"

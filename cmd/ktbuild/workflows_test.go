@@ -1125,8 +1125,9 @@ func TestEveryBinaryThatShipsEmbedsTheConsole(t *testing.T) {
 	// workflows: a grep for any one of the names would pass a setup that
 	// lost the others. Each name is matched as a whole
 	// last field of `7z l`, not as a substring, and grep reads the listing
-	// from a process substitution: a grep -q at the end of a pipe under
-	// pipefail can stop its writer early and fail the step (SC2337).
+	// from a process substitution, which shellcheck asks for (SC2337): these
+	// steps run without pipefail, so a grep -q at the end of a pipe could not
+	// fail them, but under pipefail it can stop its writer early and fail one.
 	const each = "for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do\n" +
 		"  grep -qxF -- \"$f\" < <(awk '{print $NF}' <<< \"$list\") || {"
 	for file, job := range map[string]map[string]any{"ci.yml": ci["setup"], "release.yml": release["setup"]} {
@@ -3061,11 +3062,19 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 			strings.Contains(run, "sha256sum --check --strict") &&
 			strings.Contains(run, "set -euo pipefail") && step["shell"] == "bash" {
 			verify = true
+			// Each check is a command of its own, whose status is the step's:
+			// openssl alone, sha256sum last in its pipe, neither negated nor
+			// under an if, and -e never turned off.
+			openssl := regexp.MustCompile(`^openssl pkeyutl -verify [^;|&#!]*$`)
+			sum := regexp.MustCompile(`^[^;|&#!]*\| sha256sum --check --strict$`)
 			for _, command := range shellCommands(run) {
-				if (strings.Contains(command, "openssl pkeyutl -verify") || strings.Contains(command, "sha256sum --check")) &&
-					strings.Contains(command, "||") {
-					problems = append(problems, fmt.Sprintf("%s follows a check with || (%q): its failure would "+
-						"not fail the step", where, command))
+				switch {
+				case strings.Contains(command, "openssl pkeyutl -verify") && !openssl.MatchString(command),
+					strings.Contains(command, "sha256sum --check") && !sum.MatchString(command):
+					problems = append(problems, fmt.Sprintf("%s runs a check as part of a longer command (%q): "+
+						"its failure would not fail the step", where, command))
+				case regexp.MustCompile(`^set\s+\+[eo]`).MatchString(command):
+					problems = append(problems, fmt.Sprintf("%s turns errexit or pipefail off (%q)", where, command))
 				}
 			}
 		}
@@ -3133,6 +3142,13 @@ func replayProblems(shell any, run string) []string {
 	}
 	var args []string
 	for _, l := range lines[:end+1] {
+		// The call is one command: a ; or | would run something after it in
+		// the same line, a # would comment its switches out, a @ would splat
+		// them from elsewhere.
+		if strings.ContainsAny(l, ";|#@") {
+			out = append(out, fmt.Sprintf("the call's line %q holds ; | # or @: the call is one command, its "+
+				"arguments written out", l))
+		}
 		args = append(args, strings.Fields(strings.TrimSuffix(l, "`"))...)
 	}
 	short := 0
@@ -3250,6 +3266,47 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 			step(j, "test-update.ps1")["shell"] = "cmd"
 			return read
 		},
+		"; exit 0 after the replay's switch": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName ; exit 0")
+			return read
+		},
+		"| Out-Null after the replay's switch": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName | Out-Null")
+			return read
+		},
+		"the replay's switch commented out": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "# -RequireShortName")
+			return read
+		},
+		"the replay's arguments splatted": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName @extra")
+			return read
+		},
+		"; true after the signature check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `-sigfile "$d/checksums.txt.sig"`, `-sigfile "$d/checksums.txt.sig"; true`)
+			return read
+		},
+		"| cat after the checksum check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "sha256sum --check --strict", "sha256sum --check --strict | cat")
+			return read
+		},
+		"set +e before the checks": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "openssl version", "set +e\nopenssl version")
+			return read
+		},
+		"the checksum check under if !": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `grep -F "  ./$name" checksums.txt | sha256sum --check --strict`,
+				`if ! grep -F "  ./$name" checksums.txt | sha256sum --check --strict; then :; fi`)
+			return read
+		},
 		"|| true after the signature check": func(j map[string]any) any {
 			s := step(j, "openssl pkeyutl")
 			s["run"] = strings.ReplaceAll(s["run"].(string), `-sigfile "$d/checksums.txt.sig"`, `-sigfile "$d/checksums.txt.sig" || true`)
@@ -3302,6 +3359,60 @@ func TestCiLintsTheWorkflows(t *testing.T) {
 	if got := actionlintProblems(map[string]map[string]any{}); len(got) == 0 {
 		t.Error("a ci.yml without an actionlint job is not refused")
 	}
+	base := workflowJobs(t, "ci.yml")
+	clone := func() map[string]map[string]any {
+		raw, _ := json.Marshal(base)
+		var out map[string]map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return out
+	}
+	step := func(jobs map[string]map[string]any, job, sub string) map[string]any {
+		for _, s := range jobs[job]["steps"].([]any) {
+			m := s.(map[string]any)
+			if run, _ := m["run"].(string); strings.Contains(run, sub) {
+				return m
+			}
+		}
+		t.Fatalf("no step of %s runs %q", job, sub)
+		return nil
+	}
+	edit := func(m map[string]any, old, new string) {
+		run := m["run"].(string)
+		if !strings.Contains(run, old) {
+			t.Fatalf("%q is not in the step", old)
+		}
+		m["run"] = strings.Replace(run, old, new, 1)
+	}
+	for name, breakIt := range map[string]func(map[string]map[string]any){
+		"|| true after the digest check": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", "sha256sum --check --strict"), "sha256sum --check --strict", "sha256sum --check --strict || true")
+		},
+		"the digest check without pipefail": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", "sha256sum --check --strict"), "set -euo pipefail", "set -eu")
+		},
+		"actionlint run before the check, in the same step": func(j map[string]map[string]any) {
+			f := step(j, "actionlint", "sha256sum --check --strict")
+			edit(f, "set -euo pipefail", "set -euo pipefail\n\"$RUNNER_TEMP/actionlint/actionlint\" -color -shellcheck \"$RUNNER_TEMP/actionlint/shellcheck\"")
+		},
+		"|| true after the lint": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", `/actionlint" -color`), `-shellcheck "$d/shellcheck"`, `-shellcheck "$d/shellcheck" || true`)
+		},
+		"the lint continue-on-error": func(j map[string]map[string]any) {
+			step(j, "actionlint", `/actionlint" -color`)["continue-on-error"] = true
+		},
+		"the lint at --severity=error": func(j map[string]map[string]any) {
+			step(j, "actionlint", `/actionlint" -color`)["env"] = map[string]any{"SHELLCHECK_OPTS": "--severity=error"}
+		},
+		"detect no longer writing workflows": func(j map[string]map[string]any) {
+			edit(step(j, "detect", `echo "workflows=$workflows"`), `echo "workflows=$workflows"; `, "")
+		},
+	} {
+		j := clone()
+		breakIt(j)
+		if len(actionlintProblems(j)) == 0 {
+			t.Errorf("%s: not refused", name)
+		}
+	}
 }
 
 // actionlintProblems is what is wrong with ci.yml's actionlint job, against
@@ -3339,8 +3450,45 @@ func actionlintProblems(jobs map[string]map[string]any) []string {
 		out = append(out, "ci.yml's actionlint job checks no digest before it runs the tools")
 	case lint < 0:
 		out = append(out, "no step of ci.yml's actionlint job runs actionlint with shellcheck")
-	case lint < fetch:
-		out = append(out, "ci.yml's actionlint job runs actionlint before it checks the digests")
+	case lint <= fetch:
+		out = append(out, "ci.yml's actionlint job runs actionlint before, or in the same step as, it checks the digests")
+	}
+	// Each of the two steps fails the job when its command fails: no ||, no
+	// continue-on-error, no if, and the digests read under pipefail, since
+	// sha256sum reads them through a pipe.
+	for _, i := range []int{fetch, lint} {
+		if i < 0 {
+			continue
+		}
+		s := steps(job)[i]
+		run, _ := s["run"].(string)
+		if s["continue-on-error"] != nil || s["if"] != nil {
+			out = append(out, fmt.Sprintf("step %d of ci.yml's actionlint job can fail without failing the job "+
+				"(continue-on-error or an if)", i))
+		}
+		for _, command := range shellCommands(run) {
+			if (strings.Contains(command, "sha256sum --check") && !strings.HasSuffix(command, "| sha256sum --check --strict")) ||
+				(strings.Contains(command, `/actionlint" -color`) && strings.ContainsAny(command, ";|&")) {
+				out = append(out, fmt.Sprintf("ci.yml's actionlint job runs a check as part of a longer command "+
+					"(%q): its failure would not fail the step", command))
+			}
+		}
+	}
+	if fetch >= 0 {
+		if run, _ := steps(job)[fetch]["run"].(string); !strings.HasPrefix(run, "set -euo pipefail\n") {
+			out = append(out, "ci.yml's digest check does not run under set -euo pipefail: a failed sha256sum in "+
+				"its pipe would not fail the step")
+		}
+	}
+	if lint >= 0 {
+		lenv, _ := steps(job)[lint]["env"].(map[string]any)
+		if got := fmt.Sprint(lenv["SHELLCHECK_OPTS"]); got != "--severity=warning" {
+			out = append(out, fmt.Sprintf("ci.yml's actionlint runs shellcheck with %q, not --severity=warning", got))
+		}
+	}
+	// detect writes the output the job runs on.
+	if d := stepWhere(jobs["detect"], runs(`echo "workflows=$workflows"`)); d < 0 {
+		out = append(out, "ci.yml's detect job never writes workflows=, so the actionlint job never runs")
 	}
 	return out
 }
