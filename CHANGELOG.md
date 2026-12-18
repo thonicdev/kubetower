@@ -13,6 +13,16 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **An AWS config path written with `$HOME` is read in your own home.** An
+  `AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` starting with `$HOME`,
+  `${HOME}`, `$USERPROFILE` or, on Windows, `%USERPROFILE%` - in your
+  environment or in a kubeconfig exec block - used to be read under the
+  private home the console gives each EKS context, where there is no config,
+  so the context could not sign in. It is now your own home, as `~` already
+  was; a variable the exec block sets itself is left to the AWS CLI.
+
 ## 0.8.0 — Applications, and pods found by their address
 
 ### Added

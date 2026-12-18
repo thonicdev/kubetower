@@ -137,7 +137,17 @@ func TestRunLeavesNothingRunningOnceItReturns(t *testing.T) {
 // left behind, its pid later reused, would hold off every later sweep.
 func TestRunTakesItsAWSHomesMarkerOutWhenItReturns(t *testing.T) {
 	addr := isolatedConsole(t)
-	root, err := os.MkdirTemp("", "kubetower-cache-")
+	// A cache directory under one others may change is refused, so the root
+	// is made where none is above it: the temporary root, or /tmp (sticky)
+	// when the temporary root sits under a directory open to the group.
+	parent := ""
+	if open := openAbove(os.TempDir()); open != "" && runtime.GOOS != "windows" {
+		if other := openAbove("/tmp/x"); other != "" {
+			t.Fatalf("the temporary root is under %s and /tmp under %s, which others can change: no cache directory can be made", open, other)
+		}
+		parent = "/tmp"
+	}
+	root, err := os.MkdirTemp(parent, "kubetower-cache-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +182,7 @@ func TestRunTakesItsAWSHomesMarkerOutWhenItReturns(t *testing.T) {
 	}()
 	waitForConsole(t, "http://"+addr, done)
 	if _, err := os.Lstat(marker); err != nil {
-		t.Fatalf("the running console wrote no marker under %s (%v): the cache directory under %s is not one it may use", base, err, root)
+		t.Fatalf("the running console wrote no marker under %s (%v)", base, err)
 	}
 
 	stop()
@@ -186,5 +196,21 @@ func TestRunTakesItsAWSHomesMarkerOutWhenItReturns(t *testing.T) {
 	}
 	if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("after app.Run returned, its marker %s is still there (%v)", marker, err)
+	}
+}
+
+// openAbove is the first directory from dir up that the group or others may
+// write to without the sticky bit, or "" when there is none (and on Windows).
+func openAbove(dir string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	for p := filepath.Clean(dir); ; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
+			return p
+		}
+		if filepath.Dir(p) == p {
+			return ""
+		}
 	}
 }

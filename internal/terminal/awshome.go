@@ -170,15 +170,16 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 	for _, exec := range targets {
 		cluster.ExpandExecHomes(exec.Env)
 		env := exec.Env
+		own := env[:len(env):len(env)]
 		// HOME for everything else, USERPROFILE for Windows, where ntpath.expanduser
 		// reads it. Both, so the result does not depend on the platform.
 		env = addExecEnv(env, "HOME", h.Dir)
 		env = addExecEnv(env, "USERPROFILE", h.Dir)
-		if h.ConfigFile != "" {
-			env = addExecEnv(env, "AWS_CONFIG_FILE", h.ConfigFile)
+		if f := cluster.ExecAWSFile(own, "AWS_CONFIG_FILE", h.ConfigFile, h.getenv); f != "" {
+			env = addExecEnv(env, "AWS_CONFIG_FILE", f)
 		}
-		if h.CredentialsFile != "" {
-			env = addExecEnv(env, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile)
+		if f := cluster.ExecAWSFile(own, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile, h.getenv); f != "" {
+			env = addExecEnv(env, "AWS_SHARED_CREDENTIALS_FILE", f)
 		}
 		exec.Env = env
 	}

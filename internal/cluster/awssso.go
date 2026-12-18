@@ -13,7 +13,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -169,7 +168,7 @@ func homeReference(path string, windows bool) (name, rest string, ok bool) {
 				continue
 			}
 			after := path[at+len(f.close):]
-			if f.bare && after != "" && isNameByte(after[0]) {
+			if f.bare && after != "" && isNameByte(after[0], windows) {
 				continue
 			}
 			return v, after, true
@@ -178,8 +177,8 @@ func homeReference(path string, windows bool) (name, rest string, ok bool) {
 	return "", path, false
 }
 
-func isNameByte(c byte) bool {
-	return c == '_' || unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c))
+func isNameByte(c byte, windows bool) bool {
+	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || windows && c == '-'
 }
 
 // AWSFileFor is what a separated exec block is given for name,
@@ -206,15 +205,64 @@ func AWSFileFor(name, shared string, getenv func(string) string) string {
 // is left exactly as written. The operator meant their own home, which the
 // private HOME given to the plugin would otherwise replace. Idempotent: an
 // expanded path has no reference left.
+//
+// **Never a variable the block sets itself**: with `USERPROFILE=/custom` in
+// the block, `$USERPROFILE/.aws/config` means /custom, which the plugin keeps
+// (the private home is added only where the block names none), so the value
+// is left for the CLI to expand.
 func ExpandExecHomes(env []clientcmdapi.ExecEnvVar) {
+	windows := runtime.GOOS == "windows"
 	for i := range env {
 		if env[i].Name != "AWS_CONFIG_FILE" && env[i].Name != "AWS_SHARED_CREDENTIALS_FILE" {
+			continue
+		}
+		if BlockSetsHome(env, env[i].Value, windows) {
 			continue
 		}
 		if expanded, ok := ExpandHome(env[i].Value); ok {
 			env[i].Value = expanded
 		}
 	}
+}
+
+// ExecAWSFile is what a separated exec block is given for name, from given
+// (AWSFileFor's answer for this process): "" when the block names the file
+// itself, or when the process's own value refers to a home variable the
+// block sets, which the plugin then inherits as written and the CLI expands
+// against the block's value, as without a separate home.
+func ExecAWSFile(env []clientcmdapi.ExecEnvVar, name, given string, getenv func(string) string) string {
+	for _, v := range env {
+		if v.Name == name {
+			return ""
+		}
+	}
+	if raw := getenv(name); raw != "" && BlockSetsHome(env, raw, runtime.GOOS == "windows") {
+		return ""
+	}
+	return given
+}
+
+// BlockSetsHome reports whether path starts with a reference to a home
+// variable the exec block env sets itself: `$NAME` or `${NAME}` (and
+// `%NAME%` on Windows, any case) for that name, or `~`, which the CLI expands
+// from HOME, and on Windows from USERPROFILE.
+func BlockSetsHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) bool {
+	name, _, ok := homeReference(path, windows)
+	if !ok {
+		return false
+	}
+	if name == "" {
+		name = "HOME"
+		if windows {
+			name = "USERPROFILE"
+		}
+	}
+	for _, v := range env {
+		if v.Name == name || windows && strings.EqualFold(v.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`

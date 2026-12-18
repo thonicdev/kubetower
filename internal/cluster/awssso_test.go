@@ -577,6 +577,13 @@ func TestExpandHomeExpandsAVariableNamingTheHome(t *testing.T) {
 		{"${HOME/x", false, "${HOME/x"},
 		{`%USERPROFILE\x`, true, `%USERPROFILE\x`},
 		{"%USERPROFILE", true, "%USERPROFILE"},
+		// A name goes on through an ASCII letter, digit or `_`, and on
+		// Windows a `-` (ntpath): the CLI reads `$HOME2` and `$HOME-x` as other
+		// variables there. A non-ASCII byte ends it, as Python's expandvars.
+		{"$HOME2/x", false, "$HOME2/x"},
+		{"$HOME-x/y", false, "/home/op-x/y"},
+		{"$HOME-x/y", true, "$HOME-x/y"},
+		{"$HOMEé/x", false, "/home/opé/x"},
 	} {
 		got, ok := expandHome(c.path, c.windows, getenv)
 		if !ok || got != c.want {
@@ -609,6 +616,65 @@ func TestAnAWSFileWrittenWithTheHomeVariableIsTheOperators(t *testing.T) {
 	}
 	if got := AWSFileFor("AWS_CONFIG_FILE", "/shared/config", func(string) string { return "$AWS_DIR/config" }); got != "" {
 		t.Errorf("another variable is the CLI's to expand, got %q", got)
+	}
+}
+
+// A home variable that is not set is the process's own home: os.UserHomeDir.
+func TestAnUnsetHomeVariableIsThisProcesssHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("this process has no home")
+	}
+	got, ok := expandHome("$USERPROFILE/.aws/config", false, func(string) string { return "" })
+	if !ok || got != home+"/.aws/config" {
+		t.Errorf("an unset USERPROFILE gave %q, %v; want %q", got, ok, home+"/.aws/config")
+	}
+}
+
+// A variable the exec block sets itself is the block's: the plugin keeps it,
+// so the value is left for the CLI to expand, written in the block or
+// inherited from this process. A `~` follows HOME, and on Windows USERPROFILE.
+func TestAHomeTheExecBlockSetsIsLeftToTheCLI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	block := func(extra ...clientcmdapi.ExecEnvVar) []clientcmdapi.ExecEnvVar {
+		return append([]clientcmdapi.ExecEnvVar{{Name: "USERPROFILE", Value: "/custom"}}, extra...)
+	}
+	env := block(clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "$USERPROFILE/.aws/config"},
+		clientcmdapi.ExecEnvVar{Name: "AWS_SHARED_CREDENTIALS_FILE", Value: "$HOME/.aws/credentials"})
+	ExpandExecHomes(env)
+	if env[1].Value != "$USERPROFILE/.aws/config" || env[2].Value != home+"/.aws/credentials" {
+		t.Errorf("in a block setting USERPROFILE: %+v", env)
+	}
+	inherited := func(name string) string {
+		if name == "AWS_CONFIG_FILE" {
+			return "${USERPROFILE}/.aws/config"
+		}
+		return ""
+	}
+	if got := ExecAWSFile(block(), "AWS_CONFIG_FILE", home+"/.aws/config", inherited); got != "" {
+		t.Errorf("an inherited $USERPROFILE path, in a block setting USERPROFILE, is given %q; want it inherited as written", got)
+	}
+	if got := ExecAWSFile(nil, "AWS_CONFIG_FILE", home+"/.aws/config", inherited); got != home+"/.aws/config" {
+		t.Errorf("in a block setting nothing it is given %q", got)
+	}
+	for _, c := range []struct {
+		env     []clientcmdapi.ExecEnvVar
+		path    string
+		windows bool
+		want    bool
+	}{
+		{block(), "%userprofile%/x", true, true},
+		{block(), "%USERPROFILE%/x", false, false},
+		{block(), "~/x", true, true},
+		{block(), "~/x", false, false},
+		{[]clientcmdapi.ExecEnvVar{{Name: "HOME", Value: "/h"}}, "~/x", false, true},
+		{block(), "/etc/x", false, false},
+	} {
+		if got := BlockSetsHome(c.env, c.path, c.windows); got != c.want {
+			t.Errorf("BlockSetsHome(%v, %q, windows %v) = %v", c.env, c.path, c.windows, got)
+		}
 	}
 }
 

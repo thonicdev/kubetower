@@ -868,3 +868,28 @@ func TestTheSessionAWSHomeExpandsATildeTheExecBlockWrites(t *testing.T) {
 		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/own/credentials")
 	}
 }
+
+// An exec block setting its own USERPROFILE, under a session whose
+// AWS_CONFIG_FILE is written with it: the plugin inherits that value as
+// written, so no expanded path is added.
+func TestTheSessionLeavesAPathUnderTheBlocksOwnHomeToTheCLI(t *testing.T) {
+	requireSymlinks(t)
+	fakeOperatorHome(t)
+	home := newSessionAWSHome(t.TempDir())
+	home.Getenv = func(name string) string {
+		if name == "AWS_CONFIG_FILE" {
+			return "$USERPROFILE/.aws/config"
+		}
+		return ""
+	}
+	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"})
+	if _, err := home.separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if v, set := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); set {
+		t.Errorf("AWS_CONFIG_FILE given as %q; want it inherited as written", v)
+	}
+	if v, _ := execEnvOf(t, cfg, "USERPROFILE"); v != "/custom" {
+		t.Errorf("USERPROFILE is %q", v)
+	}
+}

@@ -945,3 +945,31 @@ func TestTheSymlinkProbeCleansUpAfterItself(t *testing.T) {
 		t.Errorf("the probe left %q behind", e.Name())
 	}
 }
+
+// An exec block that sets its own USERPROFILE, under a process whose
+// AWS_CONFIG_FILE is written with it: the plugin inherits that value as
+// written and keeps the block's USERPROFILE, so no expanded path is added.
+// The credentials file, inherited plain, is still given.
+func TestAnInheritedPathUnderTheBlocksOwnHomeIsNotRewritten(t *testing.T) {
+	h, _ := awsHomeForTest(t)
+	h.Getenv = func(name string) string {
+		if name == "AWS_CONFIG_FILE" {
+			return "$USERPROFILE/.aws/config"
+		}
+		return ""
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"},
+		clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"},
+	)}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("separate: changed=%v err=%v", changed, err)
+	}
+	got := map[string]string{}
+	for _, v := range cfg.ExecProvider.Env {
+		got[v.Name] = v.Value
+	}
+	if _, set := got["AWS_CONFIG_FILE"]; set || got["USERPROFILE"] != "/custom" || got["AWS_SHARED_CREDENTIALS_FILE"] != h.CredentialsFile {
+		t.Errorf("the plugin's environment: %v", got)
+	}
+}
