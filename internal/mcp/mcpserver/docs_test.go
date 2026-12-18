@@ -36,13 +36,16 @@ func anchor(heading string) string {
 	return b.String()
 }
 
-// readDoc reads a page of the repository, or skips: the image's build context
-// excludes docs, so there the check is UNCHECKED, and says so.
+// readDoc reads a page of the repository. The image's build context leaves out
+// docs/ and the Markdown pages, so without docs/ the check is skipped, and said
+// UNCHECKED. With docs/, a missing page is a page renamed or removed, and fails.
 func readDoc(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		t.Skipf("%s is not in this tree (the image's build context excludes docs), so it is UNCHECKED here: %v", filepath.Base(path), err)
+		if _, dir := os.Stat(filepath.Dir(docsPage)); errors.Is(dir, fs.ErrNotExist) {
+			t.Skipf("%s is not in this tree (the image's build context excludes docs), so it is UNCHECKED here: %v", filepath.Base(path), err)
+		}
 	}
 	if err != nil {
 		t.Fatal(err)
