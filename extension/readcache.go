@@ -50,9 +50,11 @@ func Person(r *http.Request) (key string, ok bool) {
 //   - A failed read is never held. Its error goes to the requests that waited
 //     on it, except a read ended because its own request went away: a waiter
 //     whose request is still there reads again.
-//   - An answer the cache's keep refuses (Keeping) is not held either: it goes
-//     to the request that read it and to those that waited on it, and the
-//     next request reads again.
+//   - An answer the cache's keep refuses (Keeping) is held only briefly: it
+//     goes to the request that read it and to those that waited on it, and
+//     to whoever asks within that short time, so a failure that lasts is
+//     read once per it rather than at every request; the next poll, later,
+//     reads again.
 //   - At most entries answers are held, the least recently used going first.
 //   - An expired answer is dropped the next time the cache is looked up,
 //     whatever key is asked: an extension whose people stopped asking does not
@@ -65,7 +67,8 @@ type ReadCache[V any] struct {
 	entries int
 	ttl     time.Duration
 	now     func() time.Time
-	keep    func(V) bool // nil holds every answer
+	keep    func(V) bool // nil holds every answer for ttl
+	briefly time.Duration
 
 	mu      sync.Mutex
 	lru     *list.List // of *readEntry[V], most recently used first
@@ -78,6 +81,7 @@ type readKey struct{ cluster, person, scope string }
 type readEntry[V any] struct {
 	key   readKey
 	at    time.Time
+	ttl   time.Duration
 	value V
 }
 
@@ -100,11 +104,13 @@ func NewReadCache[V any](entries int, ttl time.Duration, now func() time.Time) *
 		by: map[readKey]*list.Element{}, flights: map[readKey]*readFlight[V]{}}
 }
 
-// Keeping makes c hold only the answers keep accepts: an answer that is whole
-// but carries a part that failed this time is served once and read again
-// next time. Set before the cache is used; it returns c.
-func (c *ReadCache[V]) Keeping(keep func(V) bool) *ReadCache[V] {
-	c.keep = keep
+// Keeping makes c hold for its time to live only the answers keep accepts.
+// An answer that is whole but carries a part that failed this time is held
+// for briefly, well under the time between two polls: the requests made
+// together share it, a failure that lasts is read at most once per briefly,
+// and the next poll reads again. Set before the cache is used; it returns c.
+func (c *ReadCache[V]) Keeping(keep func(V) bool, briefly time.Duration) *ReadCache[V] {
+	c.keep, c.briefly = keep, briefly
 	return c
 }
 
@@ -169,11 +175,15 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 	settled = true
 	c.mu.Lock()
 	delete(c.flights, key)
-	if f.err == nil && (c.keep == nil || c.keep(f.value)) {
+	ttl := c.ttl
+	if f.err == nil && c.keep != nil && !c.keep(f.value) {
+		ttl = c.briefly
+	}
+	if f.err == nil && ttl > 0 {
 		if el, ok := c.by[key]; ok {
 			c.lru.Remove(el)
 		}
-		c.by[key] = c.lru.PushFront(&readEntry[V]{key: key, at: at, value: f.value})
+		c.by[key] = c.lru.PushFront(&readEntry[V]{key: key, at: at, ttl: ttl, value: f.value})
 		for c.lru.Len() > c.entries {
 			old := c.lru.Back()
 			c.lru.Remove(old)
@@ -191,7 +201,7 @@ func (c *ReadCache[V]) sweep() {
 	now := c.now()
 	for el := c.lru.Front(); el != nil; {
 		next := el.Next()
-		if e := el.Value.(*readEntry[V]); now.Sub(e.at) >= c.ttl {
+		if e := el.Value.(*readEntry[V]); now.Sub(e.at) >= e.ttl {
 			c.lru.Remove(el)
 			delete(c.by, e.key)
 		}

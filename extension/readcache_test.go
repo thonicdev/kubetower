@@ -123,20 +123,33 @@ func TestAFailedReadIsNeverHeld(t *testing.T) {
 	}
 }
 
-// An answer keep refuses goes to the request that read it, and is not held.
-func TestAnAnswerKeepRefusesIsServedAndNotHeld(t *testing.T) {
-	c := NewReadCache[string](8, time.Minute, nil).Keeping(func(v string) bool { return v != "partial" })
+// An answer keep refuses goes to the request that read it, and is held only
+// briefly: read once within that time, again past it. With no brief time it
+// is not held at all.
+func TestAnAnswerKeepRefusesIsHeldOnlyBriefly(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewReadCache[string](8, time.Minute, func() time.Time { return now }).
+		Keeping(func(v string) bool { return v != "partial" }, 5*time.Second)
 	var reads counter
 	if v, err := c.Read(as("alice"), "kind", "", reads.read("partial")); v != "partial" || err != nil {
 		t.Fatalf("got %q, %v", v, err)
 	}
-	if c.Len() != 0 {
-		t.Fatal("a refused answer was held")
+	now = now.Add(4 * time.Second)
+	if v, _ := c.Read(as("alice"), "kind", "", reads.read("whole")); v != "partial" || reads.n.Load() != 1 {
+		t.Fatalf("within the brief time: %q after %d reads, want the refused one served", v, reads.n.Load())
 	}
+	now = now.Add(time.Second)
 	c.Read(as("alice"), "kind", "", reads.read("whole"))
+	now = now.Add(30 * time.Second)
 	c.Read(as("alice"), "kind", "", reads.read("whole"))
 	if n := reads.n.Load(); n != 2 || c.Len() != 1 {
-		t.Errorf("%d reads, %d held: want the refused one read again and the kept one held", n, c.Len())
+		t.Errorf("%d reads, %d held: want the refused one read again past its time and the kept one held", n, c.Len())
+	}
+
+	never := NewReadCache[string](8, time.Minute, nil).Keeping(func(v string) bool { return v != "partial" }, 0)
+	never.Read(as("alice"), "kind", "", reads.read("partial"))
+	if never.Len() != 0 {
+		t.Error("with no brief time, a refused answer was held")
 	}
 }
 
