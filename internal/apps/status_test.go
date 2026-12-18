@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -573,10 +574,10 @@ func TestAWorkloadMidRolloutIsProgressingNotDegraded(t *testing.T) {
 	api := scaled("shop", "api", shop, 2, 0)
 	api.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
 		Status: corev1.ConditionTrue, Reason: "NewReplicaSetCreated"}}
-	// One pod at a time, the second of three.
+	// One pod at a time, the second of three, its revision made a minute ago.
 	db := scaledSts("shop", "db", shop, 3, 2)
 	db.Status.UpdatedReplicas = 1
-	got := grouped(t, web, api, db)
+	got := grouped(t, web, api, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute)))
 	if s := statusByName(t, got)["shop"]; s.Health != Progressing || s.Ready != 5 || s.Desired != 9 {
 		t.Errorf("status = %+v, want progressing 5/9", s)
 	}
@@ -881,8 +882,9 @@ func TestPodsShortAreProgressingUntilTheBound(t *testing.T) {
 	}
 }
 
-// A controller that has not yet seen its new spec has not acted: there is
-// no time to bound it by, and it reads progressing.
+// A controller that has not yet seen its new spec has not acted: with no
+// write of the spec dated (TestASpecNotObservedPastTheBoundIsDegraded has
+// one), there is no time to bound it by, and it reads progressing.
 func TestASpecNotYetObservedIsProgressing(t *testing.T) {
 	set := scaledSts("shop", "db", kv(LabelPartOf+"=shop"), 3, 0)
 	set.Generation, set.Status.ObservedGeneration = 2, 1
@@ -978,5 +980,319 @@ func TestEachKindInTheSituationsLeftOver(t *testing.T) {
 		if s := statusByName(t, grouped(t, c.objects...))["shop"]; s.Health != c.want {
 			t.Errorf("%s: %+v, want %s", c.name, s, c.want)
 		}
+	}
+}
+
+// A StatefulSet mid-rollout whose gap nothing dates - its ControllerRevision
+// read denied, no pod of it to date the gap - is unknown, not on its way:
+// the denied read is the part it could not read.
+func TestARolloutGapNothingDatesIsUnknown(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	db := scaledSts("shop", "db", shop, 3, 2)
+	db.Status.UpdatedReplicas = 1
+	got := statusByName(t, group(objectsOf(t, db), map[string]bool{KindControllerRevision: true}, now, nil))["shop"]
+	if got.Health != Unknown || !slices.Contains(got.Unread, Part{Kind: KindControllerRevision}) {
+		t.Errorf("revisions denied, no pod: %+v, want unknown naming the ControllerRevision read", got)
+	}
+	// The revisions read, but narrowed away from shop: nothing dates the gap
+	// either.
+	got = statusByName(t, group(objectsOf(t, db), nil, now, map[string]bool{KindControllerRevision: true}))["shop"]
+	if got.Health != Unknown || !slices.Contains(got.Unread, Part{Kind: KindControllerRevision}) {
+		t.Errorf("revisions narrowed away, no pod: %+v, want unknown naming the ControllerRevision read", got)
+	}
+	// Dated by a revision made a minute ago: on its way.
+	got = statusByName(t, group(objectsOf(t, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute))), nil, now, nil))["shop"]
+	if got.Health != Progressing {
+		t.Errorf("revision a minute old: %+v, want progressing", got)
+	}
+}
+
+// A spec the controller has not read is on its way within startBound of its
+// last write, and degraded past it: the controller is down or wedged. A spec
+// no managedFields date stays on its way.
+func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	written := func(ago time.Duration, subresource string) *appsv1.StatefulSet {
+		set := scaledSts("shop", "db", shop, 3, 3)
+		set.Generation, set.Status.ObservedGeneration = 2, 1
+		set.ManagedFields = []metav1.ManagedFieldsEntry{
+			{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply, Subresource: subresource,
+				Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
+				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+			// The controller's status, written a moment ago: not the spec.
+			{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
+				Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
+				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{"f:spec":{}}}`)}},
+		}
+		return set
+	}
+	for name, c := range map[string]struct {
+		set  *appsv1.StatefulSet
+		want Health
+	}{
+		"changed an hour ago":           {written(time.Hour, ""), Degraded},
+		"scaled an hour ago":            {written(time.Hour, "scale"), Degraded},
+		"changed a minute ago":          {written(time.Minute, ""), Progressing},
+		"no write dated, an hour later": {scaledStsUnobserved(shop), Progressing},
+		"stopped an hour ago": {func() *appsv1.StatefulSet {
+			set := written(time.Hour, "scale")
+			set.Spec.Replicas = ptr.To(int32(0))
+			set.Status.Replicas, set.Status.ReadyReplicas = 0, 0
+			return set
+		}(), Stopped},
+	} {
+		apps := displayed(t, c.set)
+		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		}
+		// The page reads the rollout's own check: failing exactly where the
+		// list says degraded.
+		for _, a := range apps {
+			for _, m := range a.Members {
+				if m.Kind != KindStatefulSet || m.Facts.Check == nil {
+					continue
+				}
+				if failing := m.Facts.Check.State == CheckFailing; failing != (c.want == Degraded) {
+					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
+				}
+			}
+		}
+	}
+}
+
+func scaledStsUnobserved(labels map[string]string) *appsv1.StatefulSet {
+	set := scaledSts("shop", "db", labels, 3, 3)
+	set.Generation, set.Status.ObservedGeneration = 2, 1
+	return set
+}
+
+// specWrittenAgo dates m's spec ago, by an apply; the controller's status was
+// written a moment ago, and is not the spec.
+func specWrittenAgo(m *metav1.ObjectMeta, ago time.Duration) {
+	m.Generation = 2
+	m.ManagedFields = []metav1.ManagedFieldsEntry{
+		{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply,
+			Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
+			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+		{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
+			Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
+			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{}}`)}},
+	}
+}
+
+// A spec written a day ago and never read is degraded whatever the
+// workload wants: a new DaemonSet, whose want is its status's and 0 until
+// read, and a StatefulSet scaled to 0 whose pods still run, beside a healthy
+// Deployment. Only an application stopped as a whole reads stopped, on its
+// page too.
+func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	ds := &appsv1.DaemonSet{ObjectMeta: om("shop", "agent", shop, nil),
+		Spec: appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})}}
+	ds.CreationTimestamp = metav1.NewTime(now.Add(-24 * time.Hour))
+	specWrittenAgo(&ds.ObjectMeta, 24*time.Hour)
+	ds.Status.ObservedGeneration = 1
+
+	scaledDown := scaledSts("shop", "db", shop, 0, 2)
+	scaledDown.Status.Replicas = 2
+	specWrittenAgo(&scaledDown.ObjectMeta, 24*time.Hour)
+	scaledDown.Status.ObservedGeneration = 1
+
+	stopped := scaledSts("shop", "db", shop, 0, 0)
+	specWrittenAgo(&stopped.ObjectMeta, 24*time.Hour)
+	stopped.Status.ObservedGeneration = 1
+
+	for name, c := range map[string]struct {
+		objects []runtime.Object
+		want    Health
+	}{
+		"a new DaemonSet": {[]runtime.Object{ds}, Degraded},
+		"scaled to 0, pods running, beside a healthy": {[]runtime.Object{scaledDown, scaled("shop", "web", shop, 2, 2)}, Degraded},
+		"stopped as a whole":                          {[]runtime.Object{stopped}, Stopped},
+	} {
+		apps := displayed(t, c.objects...)
+		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		}
+		for _, a := range apps {
+			for _, m := range a.Members {
+				if (m.Kind == KindStatefulSet || m.Kind == KindDaemonSet) && m.Facts.Check != nil &&
+					(m.Facts.Check.State == CheckFailing) != (c.want == Degraded) {
+					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
+				}
+			}
+			if got := pageHealthOf(a, nil); got != c.want {
+				t.Errorf("%s: the page reads %s, the list %s", name, got, c.want)
+			}
+		}
+	}
+}
+
+// pageHealthOf is the application page's header as the browser computes it
+// (pageHealth and partState, web/ui/src/pages/apps/data.ts) from the parts
+// the server sends (appHealthOf, internal/web): the pods part is the card's
+// own health, whatever its items say; a rollout, certificate or database
+// part is failing where an item fails, unreadable where a kind of it went
+// unread in kinds, progressing where an item is on its way. Then any part
+// failing, any stopped, any unreadable, any progressing, in that order.
+func pageHealthOf(a App, kinds []KindRead) Health {
+	unread := map[string]bool{}
+	for _, k := range kinds {
+		if k.State != Read {
+			unread[k.Kind] = true
+		}
+	}
+	part := func(items []Check, of ...string) string {
+		has := func(state CheckState) bool {
+			return slices.ContainsFunc(items, func(c Check) bool { return c.State == state })
+		}
+		switch {
+		case has(CheckFailing):
+			return "failing"
+		case slices.ContainsFunc(of, func(k string) bool { return unread[k] }):
+			return "unreadable"
+		case has(CheckProgressing):
+			return "progressing"
+		}
+		return "ok"
+	}
+	pods := map[Health]string{Healthy: "ok", Progressing: "progressing", Degraded: "failing",
+		Stopped: "stopped", Unknown: "unreadable"}[a.Status.Health]
+	states := []string{pods,
+		part(a.Status.Rollouts, KindDeployment, KindStatefulSet, KindDaemonSet),
+		part(a.Status.Certificates, KindCertificate),
+		part(a.Status.Databases, KindDatabase, KindPod)}
+	for _, c := range []struct {
+		state string
+		reads Health
+	}{{"failing", Degraded}, {"stopped", Stopped}, {"unreadable", Unknown}, {"progressing", Progressing}} {
+		if slices.Contains(states, c.state) {
+			return c.reads
+		}
+	}
+	return Healthy
+}
+
+// The browser's page reads the pods part by its health alone: a crashing
+// pod of an application stopped as a whole, whose card reads stopped, does
+// not turn the page degraded.
+func TestThePageReadsThePodsPartByItsHealth(t *testing.T) {
+	a := App{Status: Status{Health: Stopped}, Members: []Member{{Kind: KindStatefulSet,
+		Facts: Facts{Counted: true, Pods: CheckFailing}}}}
+	if got := pageHealthOf(a, nil); got != Stopped {
+		t.Errorf("stopped, a pod crashing: the page reads %s, want stopped", got)
+	}
+	a.Status.Rollouts = []Check{{State: CheckProgressing}}
+	if got := pageHealthOf(a, []KindRead{{Kind: KindStatefulSet, State: Denied}}); got != Stopped {
+		t.Errorf("stopped, the rollouts unreadable: the page reads %s, want stopped", got)
+	}
+	a.Status.Health = Healthy
+	if got := pageHealthOf(a, []KindRead{{Kind: KindStatefulSet, State: Denied}}); got != Unknown {
+		t.Errorf("healthy, the rollouts unreadable: the page reads %s, want unknown", got)
+	}
+	a.Status.Rollouts[0].State = CheckFailing
+	if got := pageHealthOf(a, nil); got != Degraded {
+		t.Errorf("healthy, a rollout failing: the page reads %s, want degraded", got)
+	}
+}
+
+// displayed is the applications the fixtures make, read in one namespace, as
+// the list and the page receive them: through Merge.
+func displayed(t *testing.T, in ...runtime.Object) []App {
+	t.Helper()
+	return Merge([]Discovery{{Apps: grouped(t, in...)}}).Apps
+}
+
+// An application stopped as a whole across two namespaces reads stopped on
+// its page too, though one namespace alone holds only an unobserved
+// DaemonSet and reads degraded there; one stopped in one namespace and
+// healthy in the other is degraded, and its page still names the failing
+// rollout.
+func TestAnApplicationReadInTwoNamespacesIsSettledOnTheWhole(t *testing.T) {
+	release := kv(AnnotationRelease+"=shop", AnnotationReleaseNS+"=shop")
+	stopped := scaledSts("shop", "db", nil, 0, 0)
+	stopped.Annotations = release
+	specWrittenAgo(&stopped.ObjectMeta, 24*time.Hour)
+	stopped.Status.ObservedGeneration = 1
+
+	ds := &appsv1.DaemonSet{ObjectMeta: om("zone-z", "agent", nil, release),
+		Spec: appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})}}
+	ds.CreationTimestamp = metav1.NewTime(now.Add(-24 * time.Hour))
+	specWrittenAgo(&ds.ObjectMeta, 24*time.Hour)
+	ds.Status.ObservedGeneration = 1
+
+	healthy := scaled("zone-z", "web", nil, 2, 2)
+	healthy.Annotations = release
+
+	key := Key{Origin: Helm, Name: "shop", Namespace: "shop"}
+	read := func(other runtime.Object) App {
+		t.Helper()
+		d := Merge([]Discovery{
+			{Namespace: "shop", Apps: grouped(t, stopped)},
+			{Namespace: "zone-z", Apps: grouped(t, other)},
+		})
+		app, ok := d.Find(key)
+		if !ok || len(app.Namespaces) != 2 {
+			t.Fatalf("no shop over both namespaces in %v", appKeys(d.Apps))
+		}
+		return app
+	}
+	failing := func(app App) []string {
+		var out []string
+		for _, c := range app.Status.Rollouts {
+			if c.State == CheckFailing {
+				out = append(out, "rollout "+c.Name)
+			}
+		}
+		for _, m := range app.Members {
+			if m.Facts.Check != nil && m.Facts.Check.State == CheckFailing {
+				out = append(out, "check "+m.Name)
+			}
+		}
+		return out
+	}
+
+	app := read(ds)
+	if app.Status.Health != Stopped || pageHealthOf(app, nil) != Stopped {
+		t.Errorf("stopped over both namespaces: the list reads %s, the page %s, want stopped",
+			app.Status.Health, pageHealthOf(app, nil))
+	}
+	if got := failing(app); len(got) > 0 {
+		t.Errorf("stopped over both namespaces, the page shows failing: %v", got)
+	}
+
+	app = read(healthy)
+	if app.Status.Health != Degraded || pageHealthOf(app, nil) != Degraded {
+		t.Errorf("stopped in one namespace, healthy in the other: the list reads %s, the page %s, want degraded",
+			app.Status.Health, pageHealthOf(app, nil))
+	}
+	if got := failing(app); !slices.Equal(got, []string{"rollout db", "check db"}) {
+		t.Errorf("stopped in one namespace, healthy in the other: the page shows failing %v, want the db rollout and check", got)
+	}
+}
+
+// Every pod ready while a rollout still replaces them: on its way, not
+// healthy, until every pod is of the new revision.
+func TestEveryPodReadyMidRolloutIsProgressing(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	db := scaledSts("shop", "db", shop, 3, 3)
+	db.Status.UpdatedReplicas = 1
+	if got := statusByName(t, grouped(t, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute))))["shop"]; got.Health != Progressing {
+		t.Errorf("3/3 ready, 1 updated: %+v, want progressing", got)
+	}
+}
+
+// A kind read narrowed, yet unread for an application, is named narrowed on
+// it, never read: the contract's part states have no read. A kind refused
+// keeps its own state and note.
+func TestANarrowedKindIsNamedNarrowedOnTheApplication(t *testing.T) {
+	apps := []App{{Status: Status{Unread: []Part{{Kind: KindControllerRevision}, {Kind: KindPod}, {Kind: KindDeployment, Name: "api"}}}}}
+	withKindStates(apps, []KindRead{
+		{Kind: KindControllerRevision, State: Read, Narrowed: true},
+		{Kind: KindPod, State: Denied, Note: "forbidden"},
+	})
+	got := apps[0].Status.Unread
+	if got[0].State != NarrowedAway || got[1].State != Denied || got[1].Note != "forbidden" || got[2].State != "" {
+		t.Errorf("parts %+v, want narrowed, denied (forbidden), and the workload with none", got)
 	}
 }

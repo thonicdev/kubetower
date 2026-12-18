@@ -4517,7 +4517,7 @@ export interface components {
             /** @description Where its objects are, sorted. */
             namespaces: string[];
             /**
-             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants with no rollout to account for it, a rollout failed or a pod is crashing; `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded; `progressing` where a workload is rolling out and nothing else is amiss. Never `healthy` over a part that was not read.
+             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants with no rollout to account for it, a rollout failed, a pod is crashing, or its controller has not read its new spec 10 minutes after it was written (dated by `managedFields`, which an edit that only removes fields does not move: such an edit can read `degraded` until the controller reads it, seconds when it is running); `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded; `progressing` where a workload is rolling out and nothing else is amiss. Never `healthy` over a part that was not read.
              * @enum {string}
              */
             health: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
@@ -4554,10 +4554,10 @@ export interface components {
             /** @description One workload whose wanted count is unknown; absent for a whole kind. */
             name?: string;
             /**
-             * @description What became of the kind's read. Absent for one workload.
+             * @description What became of the kind's read. `narrowed`: read, but only in the namespaces the person may list, which left this application's out. Absent for one workload.
              * @enum {string}
              */
-            state?: "denied" | "unreviewable" | "choose-namespace" | "failed";
+            state?: "denied" | "unreviewable" | "choose-namespace" | "failed" | "narrowed";
             /** @description The cluster's first line, where there is one. */
             note?: string;
         };
@@ -4618,7 +4618,7 @@ export interface components {
             /** @description The pods it wants. */
             desired?: number;
             /**
-             * @description How its pods stand, beside `ready` and `desired`: `failing` where one is crashing, or they are short with no rollout to account for it; `progressing` while it rolls out.
+             * @description How its pods stand, beside `ready` and `desired`: `failing` where one is crashing, they are short with no rollout to account for it, or its controller has not read its new spec 10 minutes after it was written; `progressing` while it rolls out.
              * @enum {string}
              */
             pods?: "ok" | "progressing" | "failing";

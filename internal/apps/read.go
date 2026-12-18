@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -186,7 +185,8 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 			narrowed[k.Kind] = true
 		}
 	}
-	d.Apps = group(objects, unread, time.Now(), narrowed)
+	// Aged against the API server's clock: the pods were dated by it.
+	d.Apps = group(objects, unread, client.ServerNow(), narrowed)
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
 }
@@ -201,8 +201,12 @@ func withKindStates(apps []App, kinds []KindRead) {
 	for i := range apps {
 		for j, p := range apps[i].Status.Unread {
 			if p.Name == "" {
-				apps[i].Status.Unread[j].State = byKind[p.Kind].State
-				apps[i].Status.Unread[j].Note = byKind[p.Kind].Note
+				k := byKind[p.Kind]
+				apps[i].Status.Unread[j].State, apps[i].Status.Unread[j].Note = k.State, k.Note
+				// Read, yet unread for the application: narrowed away.
+				if k.State == Read {
+					apps[i].Status.Unread[j].State = NarrowedAway
+				}
 			}
 		}
 	}
@@ -211,10 +215,16 @@ func withKindStates(apps []App, kinds []KindRead) {
 // Merge is several reads of one cluster, one namespace each, as one: an
 // application read in two of them (a Helm release whose objects sit in two
 // namespaces) is one application, and a kind is read only where every
-// namespace read it.
+// namespace read it. An application stopped as a whole is settled on the
+// final reading (settleStopped), never one namespace's: a single read too
+// goes through Merge before it is shown.
 func Merge(reads []Discovery) Discovery {
 	if len(reads) == 1 {
-		return reads[0]
+		out := reads[0]
+		for i := range out.Apps {
+			settleStopped(&out.Apps[i])
+		}
+		return out
 	}
 	var out Discovery
 	apps := map[Key]*App{}
@@ -277,6 +287,7 @@ func Merge(reads []Discovery) Discovery {
 		// A kind one namespace did not read is unread for every application:
 		// one seen only elsewhere may have members there of that kind.
 		a.Status = a.Status.unreadAnywhere(unread)
+		settleStopped(a)
 		out.Apps = append(out.Apps, *a)
 	}
 	sort.Slice(out.Apps, func(i, j int) bool { return less(out.Apps[i].Key, out.Apps[j].Key) })

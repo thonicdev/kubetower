@@ -98,8 +98,9 @@ type Facts struct {
 	Ready   int  `json:"ready,omitempty"`
 	Desired int  `json:"desired,omitempty"`
 	// Pods is how a counted workload's pods stand: failing where one is
-	// crashing or they are short with no rollout to explain it, progressing
-	// during a rollout (podsState).
+	// crashing, they are short with no rollout to explain it, or its
+	// controller has not read its spec past startBound; progressing during a
+	// rollout (podsState).
 	Pods CheckState `json:"pods,omitempty"`
 	// State is a short reading of a kind without pods: a Service's type, a
 	// claim's phase and size, a CronJob's schedule, a policy's directions, a
