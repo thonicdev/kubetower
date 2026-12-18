@@ -7,7 +7,6 @@ import {
   setClusterConnection,
   setRailReveal,
   useCapabilities,
-  useClusters,
   type Reason,
   type Remedy,
   type State,
@@ -149,22 +148,23 @@ export function ClusterDown({
 /**
  * A cluster the operator disconnected from the rail: nothing is asked of it,
  * so there is no failure to show and Refresh would send nothing. Connect is
- * the one way back, as on the tile's menu. A cluster taken off the rail -
- * removed from its tile, the page still open - is put back first, as Settings'
- * Add does: a connect leaves a removed cluster disconnected. A connect that
- * leaves it disconnected all the same is said, never silent.
+ * the one way back, as on the tile's menu. A cluster removed from the rail -
+ * its page still open - stays disconnected on a connect, and comes back hidden
+ * and disconnected: only then is it put back on the rail and connected again,
+ * as Settings' Add does. A cluster merely hidden connects where it is and stays
+ * hidden. A connect that leaves it disconnected all the same is said.
  */
 function Disconnected({ cluster }: { cluster: string }): ReactNode {
   const client = useQueryClient();
-  const clusters = useClusters();
-  const hidden =
-    clusters.data?.state === 'ok' && clusters.data.items.find((c) => c.name === cluster)?.hidden === true;
   const connect = useMutation({
     mutationFn: async () => {
-      if (hidden) await setRailReveal(cluster);
-      const answer = await setClusterConnection(cluster, 'connect');
+      let answer = await setClusterConnection(cluster, 'connect');
+      if (answer.state === 'ok' && isDisconnected(answer.data) && answer.data.hidden === true) {
+        await setRailReveal(cluster);
+        answer = await setClusterConnection(cluster, 'connect');
+      }
       if (answer.state !== 'ok') throw new Error(answer.reason.message);
-      if (isDisconnected(answer.data)) throw new Error('it is still disconnected');
+      if (isDisconnected(answer.data)) throw new Error('still disconnected');
     },
     onSettled: () =>
       Promise.all([
@@ -183,7 +183,11 @@ function Disconnected({ cluster }: { cluster: string }): ReactNode {
       <h1 id="cluster-down-title" className="text-sm font-semibold text-muted">
         Disconnected
       </h1>
-      <CheckFailed error={connect.error} />
+      {connect.error === null ? null : (
+        <p role="status" data-connect-failed className="text-xs text-warn">
+          Connect failed: {connect.error.message}
+        </p>
+      )}
       <div>
         <button
           type="button"

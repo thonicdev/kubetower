@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -148,7 +149,15 @@ func (s *Store) load() {
 	defer s.mu.Unlock()
 	s.bars = file.Bars
 	s.hidden = file.Hidden
-	s.removed = file.Removed
+	// A removed mark stands only on a hidden context. 0.8.0's Assign and Place
+	// put a removed tile back on the rail and kept its mark, which would leave
+	// a tile every connect refuses: back on the rail is back from a Remove.
+	s.removed = nil
+	for _, name := range file.Removed {
+		if slices.Contains(file.Hidden, name) {
+			s.removed = append(s.removed, name)
+		}
+	}
 	s.active = clampBar(file.Active)
 }
 
@@ -308,7 +317,8 @@ func (s *Store) Hide(context string, contexts []string) (Layout, error) {
 
 // Remove hides a context and marks it removed: unlike a Hide, it stays
 // disconnected across a restart (Removed), and a connect leaves it so
-// (IsRemoved), until Reveal. The hide and the mark are one write, under one
+// (IsRemoved), until it is back on the rail: Reveal, or its tile assigned
+// (Assign) or placed (Place). The hide and the mark are one write, under one
 // lock.
 func (s *Store) Remove(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, true, true, contexts)
@@ -322,7 +332,8 @@ func (s *Store) Reveal(context string, contexts []string) (Layout, error) {
 
 // IsRemoved reports whether context carries a removed mark, of any age: one
 // read from the file, or one a Remove wrote since. A connect that finds it
-// leaves the cluster disconnected; only Reveal clears it.
+// leaves the cluster disconnected; putting it back on the rail (Reveal,
+// Assign, Place) clears it.
 func (s *Store) IsRemoved(context string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

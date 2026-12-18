@@ -1,6 +1,8 @@
+import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { queryKeys } from '../../api';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
 
@@ -390,24 +392,74 @@ describe('a cluster disconnected from the rail', () => {
       expect(warning()).toBeNull();
     });
   });
-  // Removed from its tile with the page open: Connect puts it back on the
-  // rail first, as Settings' Add does, since a connect leaves a removed
-  // cluster disconnected; and a connect that leaves it so is said.
-  for (const server of ['reveals', 'keeps it disconnected'] as const) {
-    it(`on a removed cluster, reveals it before connecting; a server that ${server} is ${server === 'reveals' ? 'followed' : 'said'}`, async () => {
+  // Connect first. A removed cluster answers hidden and still disconnected:
+  // only then is it put back on the rail and connected again, as Settings'
+  // Add does. A cluster merely hidden connects where it is and stays hidden.
+  // Whatever leaves it disconnected, or fails, is said.
+  type Case = {
+    name: string;
+    removed: boolean;
+    revealWorks: boolean;
+    connectFails?: boolean;
+    visible?: boolean;
+    stays?: boolean;
+    posts: string[];
+    says?: string;
+  };
+  const cases: Case[] = [
+    {
+      name: 'a removed cluster is revealed, then connected',
+      removed: true,
+      revealWorks: true,
+      posts: ['POST /api/c/prod/connect', 'POST /api/preferences/rail/reveal', 'POST /api/c/prod/connect'],
+    },
+    {
+      name: 'a removed cluster still disconnected after the reveal is said',
+      removed: true,
+      revealWorks: false,
+      posts: ['POST /api/c/prod/connect', 'POST /api/preferences/rail/reveal', 'POST /api/c/prod/connect'],
+      says: 'Connect failed: still disconnected',
+    },
+    {
+      name: 'a hidden cluster connects where it is, never revealed',
+      removed: false,
+      revealWorks: false,
+      posts: ['POST /api/c/prod/connect'],
+    },
+    {
+      name: 'a cluster on the rail that stays disconnected is said, never revealed',
+      removed: false,
+      revealWorks: false,
+      visible: true,
+      stays: true,
+      posts: ['POST /api/c/prod/connect'],
+      says: 'Connect failed: still disconnected',
+    },
+    {
+      name: 'a connect the console refuses is said with its reason',
+      removed: false,
+      revealWorks: false,
+      connectFails: true,
+      posts: ['POST /api/c/prod/connect'],
+      says: 'Connect failed: not here',
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
       const asked: string[] = [];
-      let revealed = false;
+      let hidden = c.visible !== true;
+      let marked = c.removed;
       let connected = false;
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
       const entry = () =>
         connected
-          ? { name: 'prod', label: 'prod', state: 'ok', checkedAt: new Date().toISOString() }
+          ? { name: 'prod', label: 'prod', state: 'ok', checkedAt: new Date().toISOString(), ...(hidden ? { hidden: true } : {}) }
           : {
               name: 'prod',
               label: 'prod',
               state: 'unreachable',
-              ...(revealed ? {} : { hidden: true }),
+              ...(hidden ? { hidden: true } : {}),
               reason: { code: 'cluster_disconnected', message: 'disconnected from this console', retryable: false },
             };
       vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -421,11 +473,23 @@ describe('a cluster disconnected from the rail', () => {
             );
           case '/api/clusters':
             return Promise.resolve(json({ state: 'ok', items: [entry()] }));
+          case '/api/preferences':
+            return Promise.resolve(
+              json({ rail: { barCount: 1, activeBar: 1, bars: [hidden ? [] : ['prod']], hidden: hidden ? ['prod'] : [] } }),
+            );
           case '/api/preferences/rail/reveal':
-            revealed = server === 'reveals';
+            if (c.revealWorks) {
+              hidden = false;
+              marked = false;
+            }
             return Promise.resolve(new Response(null, { status: 204 }));
           case '/api/c/prod/connect':
-            connected = revealed;
+            if (c.connectFails === true) {
+              return Promise.resolve(
+                json({ state: 'forbidden', reason: { code: 'not_supported_here', message: 'not here', retryable: false } }),
+              );
+            }
+            connected = !marked && c.stays !== true;
             return Promise.resolve(json({ state: 'ok', data: entry() }));
           default:
             return Promise.resolve(
@@ -440,24 +504,24 @@ describe('a cluster disconnected from the rail', () => {
       await waitFor(() => {
         expect(warning()?.dataset['clusterDown']).toBe('disconnected');
       });
-      await waitFor(() => {
-        expect(asked).toContain('GET /api/clusters');
-      });
+      const invalidated = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
       fireEvent.click(refresh());
-      await waitFor(() => {
-        expect(asked).toContain('POST /api/c/prod/connect');
-      });
-      const posts = asked.filter((one) => one.startsWith('POST'));
-      expect(posts.slice(0, 2)).toEqual(['POST /api/preferences/rail/reveal', 'POST /api/c/prod/connect']);
-      if (server === 'reveals') {
+      if (c.says === undefined) {
         await waitFor(() => {
           expect(warning()).toBeNull();
         });
       } else {
         await waitFor(() => {
-          expect(warning()?.textContent).toContain('still disconnected');
+          expect(document.querySelector('[data-connect-failed]')?.textContent).toBe(c.says);
         });
       }
+      // The connects and reveals, in order; the rail's own nameplate write aside.
+      expect(asked.filter((one) => one.endsWith('/connect') || one.endsWith('/rail/reveal'))).toEqual(c.posts);
+      // The rail's arrangement is read again: a reveal moved a tile.
+      await waitFor(() => {
+        expect(invalidated).toHaveBeenCalledWith({ queryKey: queryKeys.preferences });
+      });
+      invalidated.mockRestore();
     });
   }
 });

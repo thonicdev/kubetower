@@ -636,7 +636,7 @@ paths:
         a log read that is not a follow. A terminal window on this machine
         already open, or opening as the disconnect lands, is the person's own
         shell and keeps working. The entry then reads `unreachable` with
-        `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until a reveal or a connect.
+        `cluster_disconnected`. In memory only: a restart connects it again, unless the rail's Remove marked it removed (`setRailHide` with `removed`), which lasts until the cluster is back on the rail: a reveal, or its tile assigned or placed. A connect leaves the mark.
         The kubeconfig is not touched. **Local profile only**: under the server
         profile it would cut every person's connection, so the route is not
         registered there and answers 404.

@@ -57,7 +57,8 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 	// Disconnect, and a connect that cleared the mark, or ran between the two,
 	// would leave the cluster hidden and connected, and connected at the next
 	// start. Checked before the Connect and again after it, for a Remove that
-	// lands during the Connect itself. Reveal is what brings it back.
+	// lands during the Connect itself. Putting it back on the rail - a
+	// Reveal, or its tile assigned or placed - is what brings it back.
 	if c.removed(name) {
 		return c.keptRemoved(ctx, name)
 	}

@@ -174,3 +174,25 @@ func TestAssignAndPlaceClearTheRemovedMark(t *testing.T) {
 		})
 	}
 }
+
+// 0.8.0's Assign and Place put a removed tile back on the rail and kept its
+// mark. Such a file loads with the mark dropped: a tile on the rail is never
+// one every connect refuses. A mark on a hidden context still stands.
+func TestAMarkOnAVisibleTileFromAnOlderFileIsDropped(t *testing.T) {
+	dir := t.TempDir()
+	contexts := []string{"a", "prod", "gone"}
+	raw := `{"bars":[["a"],["prod"],null],"hidden":["gone"],"removed":["prod","gone"]}`
+	if err := statefile.Write(New(dir, nil).path, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	store := New(dir, nil)
+	if store.IsRemoved("prod") {
+		t.Error("prod is on the rail and still marked removed")
+	}
+	if !store.IsRemoved("gone") {
+		t.Error("gone is hidden and lost its removed mark")
+	}
+	if got := store.Removed(contexts); !slices.Equal(got, []string{"gone"}) {
+		t.Errorf("removed %v, want [gone]", got)
+	}
+}
