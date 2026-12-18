@@ -117,8 +117,8 @@ func DetectRunning() Installation {
 			}
 			return value
 		},
-		Exists: func(p string) bool { _, err := os.Stat(p); return err == nil },
-		Owner:  owner,
+		Exists:      func(p string) bool { _, err := os.Stat(p); return err == nil },
+		Owner:       owner,
 		Uninstaller: ownUninstaller(peversion.Value),
 	})
 }
