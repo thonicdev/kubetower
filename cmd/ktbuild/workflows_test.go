@@ -2575,6 +2575,20 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"an allowed step with another if", []any{signing, with(cleanup, "if", "${{ always() }}")}, nil, true},
 		{"an allowed build step with if: false", []any{signing}, []any{with(build, "if", false)}, true},
 		{"an allowed sign step's if on an image step of the same name", []any{signing}, []any{map[string]any{"name": "Remove the key", "if": "always()"}}, true},
+		{"the scan step named like the build step, with its if", []any{signing}, []any{map[string]any{
+			"name": "docker/build-push-action", "uses": "aquasecurity/trivy-action@0000",
+			"if": "steps.probe.outputs.state == 'absent'"}}, true},
+		{"the build step given a name, keeping its if", []any{signing}, []any{with(build, "name", "Build")}, true},
+		// A named allowed step is keyed on its action too: the scan named like
+		// the push, with the push's if, would skip on a re-run.
+		{"the scan step named like the push step, with its if", []any{signing}, []any{map[string]any{
+			"name": "Push the image that was scanned, then pull it back and ask it", "uses": "aquasecurity/trivy-action@0000",
+			"if": "steps.probe.outputs.state == 'absent'"}}, true},
+		{"the push step, named, with no action, keeping its if", []any{signing}, []any{map[string]any{
+			"name": "Push the image that was scanned, then pull it back and ask it", "run": "push",
+			"if": "steps.probe.outputs.state == 'absent'"}}, false},
+		{"two steps of one job with one label", []any{signing}, []any{build, build}, true},
+		{"two steps of one job with one name", []any{signing, cleanup, cleanup}, nil, true},
 	} {
 		got := imageApprovalProblems(map[string]map[string]any{
 			"sign":  {"steps": tc.sign},
@@ -2583,6 +2597,15 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		if refused := len(got) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
+	}
+	// Two run steps with neither a name nor an action are refused, with a
+	// message saying so rather than naming a label they do not have.
+	unnamed := imageApprovalProblems(map[string]map[string]any{
+		"sign":  {"steps": []any{signing}},
+		"image": {"needs": []any{"sign"}, "steps": []any{map[string]any{"run": "a"}, map[string]any{"run": "b"}}},
+	})
+	if len(unnamed) != 1 || !strings.Contains(unnamed[0], "neither a name nor an action") {
+		t.Errorf("two unnamed run steps: %v, want one problem saying they have neither a name nor an action", unnamed)
 	}
 	if got := imageApprovalProblems(map[string]map[string]any{}); len(got) == 0 {
 		t.Error("a release.yml without an image job is not refused")
@@ -2623,15 +2646,29 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 			out = append(out, fmt.Sprintf("release.yml's %s job has a job-level continue-on-error (%v): a failed "+
 				"sign would let the image push unsigned, a failed image would read green - remove it", name, v))
 		}
+		seen := map[string]int{}
 		for i, step := range steps(jobs[name]) {
 			label := stepLabel(step)
 			where := fmt.Sprintf("release.yml's %s job's step %d (%s)", name, i+1, label)
+			if label == "" {
+				where = fmt.Sprintf("release.yml's %s job's step %d (no name, no action)", name, i+1)
+			}
+			if first, dup := seen[label]; dup && label == "" {
+				out = append(out, fmt.Sprintf("%s is, like step %d, a step with neither a name nor an action: "+
+					"the two cannot be told apart - give each a name", where, first))
+			} else if dup {
+				out = append(out, fmt.Sprintf("%s has the label of step %d: two steps of one job may not share a "+
+					"name, or an action when they have none, or one could pass for the other - name them apart",
+					where, first))
+			} else {
+				seen[label] = i + 1
+			}
 			if v, ok := step["continue-on-error"]; ok {
 				out = append(out, fmt.Sprintf("%s has continue-on-error (%v): a failure there would read as a "+
 					"success - remove it", where, v))
 			}
 			cond, has := step["if"]
-			allowed, listed := stepConditions[[2]string{name, label}]
+			allowed, listed := stepConditions[conditionKeyOf(name, step)]
 			switch {
 			case has && !listed:
 				out = append(out, fmt.Sprintf("%s has an if (%v): no step of sign or image may skip itself or run "+
@@ -2656,18 +2693,32 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 }
 
 // stepConditions are the steps of release.yml's sign and image jobs allowed a
-// step-level if, keyed by job and step label (stepLabel), each with the one if
-// it may carry.
-var stepConditions = map[[2]string]string{
+// step-level if, keyed by job, step name and action together (conditionKeyOf), each
+// with the one if it may carry. The name alone would let any step renamed like
+// an allowed one borrow its if: the scan named like the build step would skip
+// on a re-run.
+var stepConditions = map[conditionKey]string{
 	// The clean-ups run whatever happened: they remove the key, the registry
 	// credential and the image from the runner.
-	{"sign", "Remove the key"}:                       "always()",
-	{"image", "Remove the credential and the image"}: "always()",
+	{"sign", "Remove the key", ""}:                       "always()",
+	{"image", "Remove the credential and the image", ""}: "always()",
 	// The build and push are skipped when the version tag is already in the
 	// registry (a re-run after the push): the job then scans the registry copy.
-	{"image", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
-	{"image", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
-	{"image", "Push the image that was scanned, then pull it back and ask it"}: "steps.probe.outputs.state == 'absent'",
+	{"image", "", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
+	{"image", "", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
+	{"image", "Push the image that was scanned, then pull it back and ask it", ""}: "steps.probe.outputs.state == 'absent'",
+}
+
+// conditionKey is a step of a job as stepConditions knows it: its name and the
+// action it uses without the ref, either of which may be empty.
+type conditionKey struct{ job, name, action string }
+
+// conditionKeyOf is step's conditionKey in job.
+func conditionKeyOf(job string, step map[string]any) conditionKey {
+	name, _ := step["name"].(string)
+	uses, _ := step["uses"].(string)
+	action, _, _ := strings.Cut(uses, "@")
+	return conditionKey{job, name, action}
 }
 
 // stepLabel names a step: its name, or the action it uses without the ref.
