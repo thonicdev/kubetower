@@ -237,3 +237,18 @@ func walk(t *testing.T, tool string, v any, s *schema, labelled bool, path strin
 		}
 	}
 }
+
+// A namespaced policy is read as namespace/name: the tool says so, or an
+// assistant cannot guess it.
+func TestThePolicyToolSaysANamespacedPolicyIsNamespaceSlashName(t *testing.T) {
+	for _, v := range ExtraViews {
+		if v.Tool != "security_policy" {
+			continue
+		}
+		if d := v.inputSchema().Properties["name"].Description; !strings.Contains(d, "namespace/name") {
+			t.Errorf("security_policy's name reads %q, with no namespace/name", d)
+		}
+		return
+	}
+	t.Fatal("no security_policy tool")
+}

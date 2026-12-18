@@ -119,6 +119,7 @@ var ExtraViews = []ExtraView{
 	{Tool: "security_policies", Extension: "security", Pattern: "/policies", Query: map[string]string{"namespace": "ns"},
 		Description: "The policy engines' policies and their results."},
 	{Tool: "security_policy", Extension: "security", Pattern: "/policies/{engine}/{name}",
+		Text:        map[string]string{"name": "The policy's name, as security_policies names it: namespace/name for a namespaced policy."},
 		Description: "One policy: its mode, category and severity, and its results on each object. Never the policy's own content."},
 	{Tool: "security_cluster_findings", Extension: "security", Pattern: "/cluster",
 		Description: "The Security Center's cluster-wide findings."},
