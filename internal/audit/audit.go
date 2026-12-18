@@ -44,6 +44,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -243,8 +244,9 @@ type Log struct {
 	id      func() (string, error)
 	timeout time.Duration
 	// broken is why the log stopped writing: a write failed, came back short
-	// or did not come back in time. It does not recover.
-	broken error
+	// or did not come back in time. It does not recover. Set under mu and read
+	// without it, so that Broken waits for no write in progress.
+	broken atomic.Pointer[error]
 }
 
 // WriteTimeout is how long one record may take to reach the sink before the
@@ -269,15 +271,17 @@ func NewWithTimeout(out io.Writer, timeout time.Duration) *Log {
 	return &Log{out: out, now: time.Now, id: newID, timeout: timeout}
 }
 
-// Broken is why the log no longer writes, or nil while it does. A nil Log is
+// Broken is why the log no longer writes, or nil while it does: what the last
+// finished write left, at once, even while another is stalled. A nil Log is
 // never broken.
 func (l *Log) Broken() error {
 	if l == nil {
 		return nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.broken
+	if broken := l.broken.Load(); broken != nil {
+		return *broken
+	}
+	return nil
 }
 
 // newID is 16 random bytes, hex: unique across replicas without coordinating,
@@ -376,8 +380,8 @@ var (
 func (l *Log) write(r Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.broken != nil {
-		return fmt.Errorf("%w: %w", ErrBroken, l.broken)
+	if broken := l.Broken(); broken != nil {
+		return fmt.Errorf("%w: %w", ErrBroken, broken)
 	}
 	r.Time = l.now().UTC().Format(time.RFC3339Nano)
 	r.bound()
@@ -398,18 +402,22 @@ func (l *Log) write(r Record) error {
 	}()
 	timer := time.NewTimer(l.timeout)
 	defer timer.Stop()
+	var broken error
 	select {
 	case got := <-done:
 		switch {
 		case got.err != nil:
-			l.broken = got.err
+			broken = got.err
 		case got.n < len(line):
-			l.broken = ErrShortWrite
+			broken = ErrShortWrite
 		}
 	case <-timer.C:
-		l.broken = ErrStalled
+		broken = ErrStalled
 	}
-	return l.broken
+	if broken != nil {
+		l.broken.Store(&broken)
+	}
+	return broken
 }
 
 // The bounds on a field, in bytes.

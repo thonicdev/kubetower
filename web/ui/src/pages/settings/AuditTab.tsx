@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
+import { DetailTip } from '../../components/DetailTip';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
@@ -13,10 +14,10 @@ import { useAuditTrail, type AuditAct } from './data';
  *
  * Five answers, each drawn its own way, so an empty trail never reads as one
  * that could not be read: the acts; none recorded (muted); the audit file
- * unreadable (the bad tone, the reason in the tooltip); and the server profile, whose
+ * unreadable (the bad tone, the reason on a press); and the server profile, whose
  * records leave on standard output and are not read back here. Beside the
- * first three, the log of `kubetower mcp` broken: a bad badge whose tooltip
- * says what broke it, over whatever the file answered.
+ * first three, the log of `kubetower mcp` broken: a bad badge that says what
+ * broke it on a press, over whatever the file answered.
  */
 export function AuditTab(): ReactNode {
   const trail = useAuditTrail();
@@ -34,13 +35,16 @@ export function AuditTab(): ReactNode {
         ? trail.error.message
         : undefined
       : trail.data.reason;
+    const line = (
+      <>
+        <Icon name="warning" />
+        The audit records could not be read
+      </>
+    );
     return (
       <section data-audit="unreadable" role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/40 bg-panel p-3 text-sm">
         {broken === undefined ? null : <BrokenBadge reason={broken} />}
-        <p className="flex items-center gap-2 text-bad" title={why}>
-          <Icon name="warning" />
-          The audit records could not be read
-        </p>
+        <p className="flex items-center gap-2 text-bad">{why === undefined || why === '' ? line : <DetailTip text={why}>{line}</DetailTip>}</p>
       </section>
     );
   }
@@ -75,16 +79,18 @@ export function AuditTab(): ReactNode {
 }
 
 /** The log of `kubetower mcp` broken: every read it makes is refused until the
- *  console restarts. What broke it is in the tooltip. */
+ *  console restarts. What broke it is the badge's detail. */
 function BrokenBadge({ reason }: { reason: string }): ReactNode {
   return (
     <span data-audit-broken="" role="alert">
-      <Pill tone="bad" title={[reason, 'Every read of kubetower mcp is refused until KubeTower restarts'].filter((line) => line !== '').join('\n')}>
-        <span className="flex items-center gap-1">
-          <Icon name="warning" />
-          MCP audit broken · reads refused
-        </span>
-      </Pill>
+      <DetailTip text={[reason, 'Every read of kubetower mcp is refused until KubeTower restarts'].filter((line) => line !== '').join('\n')}>
+        <Pill tone="bad">
+          <span className="flex items-center gap-1">
+            <Icon name="warning" />
+            MCP audit broken · reads refused
+          </span>
+        </Pill>
+      </DetailTip>
     </span>
   );
 }

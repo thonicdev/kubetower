@@ -79,6 +79,27 @@ describe('DetailTip', () => {
     expect(document.querySelectorAll('[title]')).toHaveLength(0);
   });
 
+  it('takes what it is given as its trigger, described before any press and shown on one', () => {
+    render(
+      <KeyboardStack>
+        <DetailTip text="disk full">
+          <b>broken</b>
+        </DetailTip>
+      </KeyboardStack>,
+    );
+    const why = screen.getByRole('button', { name: 'broken' });
+    const said = document.getElementById(why.getAttribute('aria-describedby') ?? '');
+    expect(said?.textContent).toBe('disk full');
+    expect(said?.hidden).toBe(true);
+    expect(why.title).toBe('disk full');
+    expect(why.querySelector('svg')).toBeNull();
+    press(why);
+    expect(why.getAttribute('aria-describedby')).toBe(said?.id);
+    expect(said?.hidden).toBe(false);
+    // Shown once: no native hover over the open panel.
+    expect(why.hasAttribute('title')).toBe(false);
+  });
+
   it('stays inside a 390px window, wherever its trigger is', () => {
     const phone = { width: 390, height: 844 };
     const tip = { width: 256, height: 40 };
