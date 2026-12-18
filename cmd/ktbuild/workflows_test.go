@@ -3148,3 +3148,77 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 		}
 	}
 }
+
+// TestAHandWrittenBodyWrapsAt100. guards' commits job runs
+// test/commit-bodies.sh on a pull request's own commits, and not on a push to
+// main (squash bodies are generated there) nor on a Renovate branch. The
+// script refuses a body line over 100 characters, names the commit, and
+// passes a merge commit and a line holding no space.
+func TestAHandWrittenBodyWrapsAt100(t *testing.T) {
+	jobs := workflowJobs(t, "guards.yml")
+	i := stepWhere(jobs["commits"], runs("test/commit-bodies.sh"))
+	if i < 0 {
+		t.Fatal("guards.yml's commits job does not run test/commit-bodies.sh")
+	}
+	const want = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')"
+	if got := fmt.Sprint(steps(jobs["commits"])[i]["if"]); got != want {
+		t.Errorf("the body check runs if %q, not %q: only a pull request's own commits, never main's or Renovate's", got, want)
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skipf("no bash here, so test/commit-bodies.sh is UNCHECKED: %v", err)
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "test", "commit-bodies.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(subject, body string) {
+		git("commit", "-q", "--allow-empty", "-m", subject, "-m", body)
+	}
+	git("init", "-q", "-b", "main")
+	commit("chore: the base", "A squash body on main may run on "+strings.Repeat("and on ", 40)+"without a wrap.")
+	base := git("rev-parse", "HEAD")
+	git("switch", "-q", "-c", "topic")
+	commit("fix: a wrapped body", "Every line of this body\nis short.")
+	commit("docs: a link", "See\nhttps://example.invalid/"+strings.Repeat("a", 150))
+	git("switch", "-q", "main")
+	commit("chore: main moves", "short")
+	git("switch", "-q", "topic")
+	git("merge", "-q", "--no-ff", "-m", "Merge main into topic, a line git writes and nobody wraps: "+strings.Repeat("x ", 60), "main")
+	wrapped := git("rev-parse", "HEAD")
+	commit("fix: a long body", strings.Repeat("one line of words ", 19)+"ok")
+	run := func(from, to string) (string, error) {
+		cmd := exec.Command(bash, script, from, to)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(base, wrapped); err != nil {
+		t.Errorf("wrapped bodies, a link and a merge commit are refused (%v): %s", err, out)
+	}
+	out, err := run(base, "HEAD")
+	if err == nil || !strings.Contains(out, "fix: a long body: body line 1 is 344 characters, more than 100") {
+		t.Errorf("a 344-character body line passes, or is not named (%v): %s", err, out)
+	}
+	if strings.Contains(out, "a wrapped body") || strings.Contains(out, "a link") || strings.Contains(out, "Merge") {
+		t.Errorf("a commit that wraps is named: %s", out)
+	}
+	if _, err := run("no-such-ref", "HEAD"); err == nil {
+		t.Error("a range that cannot be read passes")
+	} else if code := err.(*exec.ExitError).ExitCode(); code != 2 {
+		t.Errorf("a range that cannot be read exits %d, not 2", code)
+	}
+}
