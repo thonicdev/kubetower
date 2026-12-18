@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -471,7 +473,8 @@ func TestAStatementIsRecordedWithItsDatabaseAndReachesTheRouteWhole(t *testing.T
 	gate := New(func() bool { return true }, audit.New(&records), nil)
 	for _, c := range []struct{ body, database string }{
 		{`{"database":"shop","statement":"select secret_column from orders"}`, "shop"},
-		{`{"statement":"select 1"}`, ""},
+		{`{"statement":"select 1"}`, DefaultDatabase},
+		{`{"database":"","statement":"select 1"}`, DefaultDatabase},
 		{`not json`, ""},
 		{`{"database":"` + strings.Repeat("d", 64) + `","statement":"select 1"}`, ""},
 		{`{"database":"shop","statement":"select '` + strings.Repeat("x", maxPeek) + `'"}`, ""},
@@ -496,6 +499,50 @@ func TestAStatementIsRecordedWithItsDatabaseAndReachesTheRouteWhole(t *testing.T
 			t.Errorf("a statement naming %q was recorded as %s", c.database, records.String())
 		}
 	}
+}
+
+// The default's mark is longer than any database name Postgres keeps, so no
+// database named in a body is ever recorded as it.
+func TestTheDefaultDatabaseIsNoDatabaseName(t *testing.T) {
+	if len(DefaultDatabase) <= maxDatabase {
+		t.Fatalf("the default's mark is %d bytes, a name Postgres could keep", len(DefaultDatabase))
+	}
+}
+
+// A statement refused because the switch is off is never read, and its
+// record names no database.
+func TestAStatementWhileTheSwitchIsOffIsNeverRead(t *testing.T) {
+	var records bytes.Buffer
+	gate := New(func() bool { return false }, audit.New(&records), nil)
+	body := &countingReader{r: strings.NewReader(`{"database":"shop","statement":"select 1"}`)}
+	req := httptest.NewRequest(http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", body)
+	req = req.WithContext(identity.With(context.Background(), mcpSession))
+	rec := httptest.NewRecorder()
+	gate.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the route ran")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("answered %d, want 403", rec.Code)
+	}
+	if body.read != 0 {
+		t.Errorf("%d bytes of a statement were read while the switch is off", body.read)
+	}
+	var r audit.Record
+	if err := json.Unmarshal(records.Bytes(), &r); err != nil || r.Target != "" {
+		t.Errorf("the refusal was recorded as %s (%v)", records.String(), err)
+	}
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r    io.Reader
+	read int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += n
+	return n, err
 }
 
 // Logs are read with GET only: a HEAD runs the same handler. It is refused,
@@ -695,5 +742,55 @@ func TestAnMCPSessionReadsTheCustomExtrasListAndChangesNothing(t *testing.T) {
 	}
 	if got := h.lines(t); len(got) != 11 || got[len(got)-1].Decision != string(api.ProblemMCPReadOnly) {
 		t.Fatalf("the refusals were recorded as %+v", got)
+	}
+}
+
+// A statement whose body is still coming in when the switch goes off is
+// refused mcp_off once it is in: the route never runs, and the record says
+// so.
+func TestAStatementStillComingInWhenTheSwitchGoesOffIsRefused(t *testing.T) {
+	var records bytes.Buffer
+	var on atomic.Bool
+	on.Store(true)
+	gate := New(on.Load, audit.New(&records), nil)
+	body := &switchingReader{r: strings.NewReader(`{"database":"shop","statement":"select 1"}`), off: func() { on.Store(false) }}
+	req := httptest.NewRequest(http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", body)
+	req = req.WithContext(identity.With(context.Background(), mcpSession))
+	rec := httptest.NewRecorder()
+	gate.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the route ran after the switch went off")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), string(api.ProblemMCPOff)) {
+		t.Errorf("answered %d %s, want 403 %s", rec.Code, rec.Body.String(), api.ProblemMCPOff)
+	}
+	var r audit.Record
+	if err := json.Unmarshal(records.Bytes(), &r); err != nil || r.Outcome != audit.Refused || r.Decision != string(api.ProblemMCPOff) {
+		t.Errorf("recorded %s (%v), want one refusal for %s", records.String(), err, api.ProblemMCPOff)
+	}
+}
+
+// switchingReader turns the switch off as the body's last byte is read.
+type switchingReader struct {
+	r   io.Reader
+	off func()
+}
+
+func (s *switchingReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if err == io.EOF {
+		s.off()
+	}
+	return n, err
+}
+
+// Settings › Audit reads the default's mark as `default`: it holds the same
+// words, or it would show the whole sentence.
+func TestTheAuditTabKnowsTheDefaultsMark(t *testing.T) {
+	raw, err := os.ReadFile("../../../web/ui/src/pages/settings/AuditTab.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"`+DefaultDatabase+`"`) {
+		t.Fatalf("AuditTab.tsx's DEFAULT_DATABASE is not %q", DefaultDatabase)
 	}
 }
