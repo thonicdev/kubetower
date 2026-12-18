@@ -30,6 +30,7 @@ export type {
 // person by its own stream - for an extension's page or tab that names a pod
 // Draws nothing where there is no dock.
 export { LogsButton } from './dock/LogsButton';
+export { applePlatform } from './dock/terminalClipboard';
 // What an extension's page calls itself, for the topbar's breadcrumb and the
 // tab title - as the core's own pages declare it, so an extra's page does not
 // read "KubeTower" alone.

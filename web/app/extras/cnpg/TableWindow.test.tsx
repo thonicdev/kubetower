@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TableWindow, ident } from './TableWindow';
@@ -8,6 +9,7 @@ import type { Rows, StatementAnswer } from './data';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 type Reply = { status?: number; body: unknown };
@@ -32,12 +34,21 @@ function stub(replies: Replies): void {
   );
 }
 
-function mount(table = 'orders'): void {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+const client = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+function at(table: string, queries: QueryClient): ReactElement {
+  return (
+    <QueryClientProvider client={queries}>
       <TableWindow cluster="kind" namespace="db" name="pg" database="shop" schema="public" table={table} onClose={() => undefined} />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+/** The window on a table; the answer moves it to another in place. */
+function mount(table = 'orders'): (other: string) => void {
+  const queries = client();
+  const { rerender } = render(at(table, queries));
+  return (other) => rerender(at(other, queries));
 }
 
 const BASE = '/x/kind/cnpg/clusters/db/pg';
@@ -56,6 +67,15 @@ const ANSWER: StatementAnswer = {
 const OK = { [CHECK]: { body: { available: true } }, [`${BASE}/tables/public/orders`]: { body: ROWS } };
 
 const statements = (): string[] => sent.filter((s) => s.url === STATEMENT && s.method === 'POST').map((s) => (JSON.parse(s.body) as { statement: string }).statement);
+
+/** A filter on note and a sort on id, in the rows view. */
+function filterAndSort(): void {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter column' }), { target: { value: 'note' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter operator' }), { target: { value: 'starts' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Filter value' }), { target: { value: 'a' } });
+  fireEvent.click(screen.getByRole('button', { name: '+ filter' }));
+  fireEvent.click(document.querySelector('[data-sort="id"]') as Element);
+}
 
 async function openSql(): Promise<HTMLTextAreaElement> {
   fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
@@ -117,6 +137,40 @@ describe("a table window's SQL tab", () => {
     await waitFor(() => expect(statements()).toEqual(['SELECT 1', 'SELECT 2']));
   });
 
+  it("names the platform's key in the Run button's tooltip", async () => {
+    for (const [platform, key] of [['MacIntel', '⌘Enter'], ['iPad', '⌘Enter'], ['Win32', 'Ctrl+Enter'], ['Linux x86_64', 'Ctrl+Enter']] as const) {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      stub(OK);
+      mount();
+      await openSql();
+      expect(document.querySelector('[data-run]')?.getAttribute('title'), platform).toBe(key);
+      cleanup();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('starts another table fresh, with its own prefill and no filter, sort or statement of the previous one', async () => {
+    const items = { ...ROWS, table: 'items' };
+    stub({ ...OK, [STATEMENT]: { body: ANSWER }, [`${BASE}/tables/public/items`]: { body: items } });
+    const moveTo = mount();
+    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+    filterAndSort();
+    await waitFor(() => expect(document.querySelector('[data-filter]')).not.toBeNull());
+    const box = await openSql();
+    fireEvent.change(box, { target: { value: 'SELECT status, n FROM public.orders' } });
+    fireEvent.click(document.querySelector('[data-run]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
+    moveTo('items');
+    await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
+    expect(document.querySelector('[data-filter]')).toBeNull();
+    expect(document.querySelector('[data-sort="id"]')?.closest('th')?.getAttribute('aria-sort')).toBeNull();
+    const last = sent.filter((r) => r.url.endsWith('/tables/public/items')).at(-1);
+    expect(last?.body).not.toContain('filters');
+    expect(last?.body).not.toContain('sort');
+    expect((await openSql()).value).toBe('SELECT * FROM public.items');
+    expect(document.querySelector('[data-sql-result]')).toBeNull();
+  });
+
   it('never runs on Ctrl+Enter while an input method is composing', async () => {
     stub({ ...OK, [STATEMENT]: { body: ANSWER } });
     mount();
@@ -131,12 +185,16 @@ describe("a table window's SQL tab", () => {
     mount();
     await waitFor(() => expect(document.querySelector('[data-window-rows] tbody')).not.toBeNull());
     const rowsPanel = document.querySelector('[data-window-rows]');
+    filterAndSort();
+    await waitFor(() => expect(sent.some((r) => r.body.includes('"sort":{"column":"id"}') && r.body.includes('"filters":[{"column":"note"'))).toBe(true));
     const box = await openSql();
     fireEvent.change(box, { target: { value: 'SELECT status, n FROM public.orders' } });
     fireEvent.click(document.querySelector('[data-run]') as Element);
     await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
     fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
     expect(document.querySelector('[data-window-rows]')).toBe(rowsPanel);
+    expect(document.querySelector('[data-filter]')?.getAttribute('data-filter')).toBe('note starts');
+    expect(document.querySelector('[data-sort="id"]')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
     expect(document.querySelector('[data-table-panel="sql"]')?.className).toContain('hidden');
     fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
     expect(document.querySelector<HTMLTextAreaElement>('[data-statement]')?.value).toBe('SELECT status, n FROM public.orders');
