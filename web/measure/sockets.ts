@@ -13,12 +13,15 @@
  * terminal.
  *
  * A log follow gets the lines given, each a `line` event, and then nothing:
- * a follow still running, with no `end`. A log the scene names no lines for
- * gets a `state` event saying so, for the same reason.
+ * a follow still running, with no `end`. A log the scene names no lines for,
+ * and a stream that is not a log follow, gets a `state` event saying so, for
+ * the same reason.
  *
- * Both are installed before the console mounts and only for the scenes that
- * ask, so every other scene keeps the browser's own, which has nothing to
- * connect to.
+ * Both are installed before the console mounts, for the scenes that ask and
+ * for every one the website's pictures are taken from: there a channel with
+ * nothing to answer it is noted as a miss, where the browser's own would fail
+ * with no `requestfailed` for a script to hear. Every other scene keeps the
+ * browser's own, which has nothing to connect to.
  */
 
 /** What a terminal channel prints, by channel (`terminal`, `exec`, …). */
@@ -69,14 +72,15 @@ export function answerTerminals(transcripts: Transcripts): void {
       super();
       this.url = String(url);
       const transcript = transcripts[channelOf(this.url)];
-      if (transcript === undefined) recordMiss(`WS ${new URL(this.url).pathname}`);
+      const { pathname } = new URL(this.url, window.location.href);
+      if (transcript === undefined) recordMiss(`WS ${pathname}`);
       setTimeout(() => {
         if (this.readyState !== 0) return;
         this.readyState = 1;
         this.onopen?.(new Event('open'));
         const frame =
           transcript === undefined
-            ? { type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${new URL(this.url).pathname}` } }
+            ? { type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${pathname}` } }
             : { type: 'data', stream: 'stdout', data: base64(transcript) };
         this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }));
       }, 0);
@@ -93,6 +97,9 @@ export function answerTerminals(transcripts: Transcripts): void {
   window.WebSocket = FixtureSocket as unknown as typeof WebSocket;
 }
 
+/** A log follow's address (`api/logstream.ts`): the one stream these lines answer. */
+const LOG_STREAM = '/api/logs';
+
 export function answerLogs(lines: readonly LogLine[], container: string): void {
   class FixtureSource extends EventTarget {
     static readonly CONNECTING = 0;
@@ -108,15 +115,17 @@ export function answerLogs(lines: readonly LogLine[], container: string): void {
     constructor(url: string | URL) {
       super();
       this.url = String(url);
-      if (lines.length === 0) recordMiss(`SSE ${this.url}`);
+      const { pathname } = new URL(this.url, window.location.href);
+      const answered = lines.length > 0 && pathname === LOG_STREAM;
+      if (!answered) recordMiss(`SSE ${pathname}`);
       setTimeout(() => {
         if (this.readyState === 2) return;
         this.readyState = 1;
         this.onopen?.(new Event('open'));
         const events =
-          lines.length === 0
-            ? [{ type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${this.url}` } }]
-            : lines.map((line) => ({ type: 'line', at: line.at, container, text: line.text }));
+          answered
+            ? lines.map((line) => ({ type: 'line', at: line.at, container, text: line.text }))
+            : [{ type: 'state', state: 'absent', reason: { code: 'unclassified', message: `no fixture for ${pathname}` } }];
         for (const event of events) {
           if (this.readyState === 2) return;
           this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(event) }));

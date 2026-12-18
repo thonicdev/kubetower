@@ -1780,8 +1780,11 @@ if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { n
 if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
 if (scene === 'menu-favourites') answerKindsKept();
-if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);
-if (consoleScene?.logs !== undefined) answerLogs(consoleScene.logs.lines, consoleScene.logs.container);
+// The website's scenes, the extras' pages among them, note a socket or a
+// stream they have no stand-in for (`sockets.ts`).
+const pictured = scene.startsWith('site-') || scene.startsWith('extra-');
+if (pictured || consoleScene?.terminals !== undefined) answerTerminals(consoleScene?.terminals ?? {});
+if (pictured || consoleScene?.logs !== undefined) answerLogs(consoleScene?.logs?.lines ?? [], consoleScene?.logs?.container ?? '');
 // The height a person dragged the dock to, kept as the console keeps it.
 if (consoleScene?.dock !== undefined) localStorage.setItem('kubetower.dock.height', String(consoleScene.dock));
 if (scene.startsWith('columns-')) {
