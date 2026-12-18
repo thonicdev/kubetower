@@ -471,7 +471,8 @@ func TestAStatementIsRecordedWithItsDatabaseAndReachesTheRouteWhole(t *testing.T
 	gate := New(func() bool { return true }, audit.New(&records), nil)
 	for _, c := range []struct{ body, database string }{
 		{`{"database":"shop","statement":"select secret_column from orders"}`, "shop"},
-		{`{"statement":"select 1"}`, ""},
+		{`{"statement":"select 1"}`, DefaultDatabase},
+		{`{"database":"","statement":"select 1"}`, DefaultDatabase},
 		{`not json`, ""},
 		{`{"database":"` + strings.Repeat("d", 64) + `","statement":"select 1"}`, ""},
 		{`{"database":"shop","statement":"select '` + strings.Repeat("x", maxPeek) + `'"}`, ""},
@@ -496,6 +497,50 @@ func TestAStatementIsRecordedWithItsDatabaseAndReachesTheRouteWhole(t *testing.T
 			t.Errorf("a statement naming %q was recorded as %s", c.database, records.String())
 		}
 	}
+}
+
+// The default's mark is longer than any database name Postgres keeps, so no
+// database named in a body is ever recorded as it.
+func TestTheDefaultDatabaseIsNoDatabaseName(t *testing.T) {
+	if len(DefaultDatabase) <= maxDatabase {
+		t.Fatalf("the default's mark is %d bytes, a name Postgres could keep", len(DefaultDatabase))
+	}
+}
+
+// A statement refused because the switch is off is never read, and its
+// record names no database.
+func TestAStatementWhileTheSwitchIsOffIsNeverRead(t *testing.T) {
+	var records bytes.Buffer
+	gate := New(func() bool { return false }, audit.New(&records), nil)
+	body := &countingReader{r: strings.NewReader(`{"database":"shop","statement":"select 1"}`)}
+	req := httptest.NewRequest(http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", body)
+	req = req.WithContext(identity.With(context.Background(), mcpSession))
+	rec := httptest.NewRecorder()
+	gate.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the route ran")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("answered %d, want 403", rec.Code)
+	}
+	if body.read != 0 {
+		t.Errorf("%d bytes of a statement were read while the switch is off", body.read)
+	}
+	var r audit.Record
+	if err := json.Unmarshal(records.Bytes(), &r); err != nil || r.Target != "" {
+		t.Errorf("the refusal was recorded as %s (%v)", records.String(), err)
+	}
+}
+
+// countingReader counts the bytes read through it.
+type countingReader struct {
+	r    io.Reader
+	read int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += n
+	return n, err
 }
 
 // Logs are read with GET only: a HEAD runs the same handler. It is refused,
