@@ -78,6 +78,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
@@ -483,6 +484,11 @@ type Store struct {
 	// before it replaces it. Nil once kept, or when there was none.
 	aside []byte
 
+	// perCluster is a per-cluster file converted at start-up whose copy
+	// (BeforeGlobalName) could not be written: the first write keeps it
+	// before it replaces the file, or refuses. Nil once kept.
+	perCluster []byte
+
 	// clusters is what the kubeconfig held when this store was opened, in its
 	// order: a file in a per-cluster format gives each setting kept once the
 	// value of the first of them that set one (migrate).
@@ -810,12 +816,17 @@ func (s *Store) migrate(doc stored, original []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// The file as it was, first, and only once: a second conversion after a
-	// failed rewrite must not replace the copy with a half-converted file.
-	before := filepath.Join(filepath.Dir(s.path), BeforeGlobalName)
+	// The file as it was, first, on every conversion: one put back after a
+	// downgrade carries the choices made since, and is what the next one has
+	// to restore. Never a half-converted file: statefile.Write is atomic, so a
+	// failed rewrite leaves the original in place, and a converted file is in
+	// the current format, which is never converted again.
 	var err error
-	if _, statErr := os.Stat(before); os.IsNotExist(statErr) {
-		err = statefile.Write(before, original)
+	kept := worthKeeping(doc)
+	if kept {
+		if err = s.keepPerCluster(original); err != nil {
+			s.perCluster = original
+		}
 	}
 	var raw []byte
 	if err == nil {
@@ -832,9 +843,43 @@ func (s *Store) migrate(doc stored, original []byte) {
 			"but could not be rewritten, so the conversion is made again at the next start: %v", s.path, on, err)
 		return
 	}
+	if !kept {
+		s.say.Log("%s held no choice and was rewritten in the current format (%d on); %s, if any, is left "+
+			"as it was", s.path, on, BeforeGlobalName)
+		return
+	}
 	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
 		"(%d on), and rewritten, the original kept as %s. A setting kept for every cluster took the first "+
 		"cluster's value, in the kubeconfig's order", s.path, on, BeforeGlobalName)
+}
+
+// worthKeeping says a file to convert holds a choice to keep a copy of: a
+// format number, or any field of the document, the current format's included
+// (a hand-written `{"extensions":…}` with no format is converted too). A
+// hand-written `{}` or `null` holds none, and never replaces a copy that does.
+func worthKeeping(doc stored) bool {
+	return doc.Format > 0 || len(doc.Extensions) > 0 || len(doc.Shared) > 0 || len(doc.SharedTexts) > 0 ||
+		len(doc.Settings) > 0 || len(doc.Texts) > 0 || len(doc.Pages) > 0 ||
+		len(doc.On) > 0 || len(doc.Enabled) > 0 || len(doc.Off) > 0
+}
+
+// keepPerCluster writes original as BeforeGlobalName. A copy already there
+// with other content is kept first under a dated name: one written by an
+// earlier conversion, and put back by hand or not, may be the only record of
+// the choices it held (a build that predates the conversion, gone back to,
+// rewrites the file with whatever was switched since).
+func (s *Store) keepPerCluster(original []byte) error {
+	dir := filepath.Dir(s.path)
+	copyPath := filepath.Join(dir, BeforeGlobalName)
+	if info, err := os.Lstat(copyPath); err == nil && info.Mode().IsRegular() {
+		if old, err := os.ReadFile(copyPath); err == nil && !bytes.Equal(old, original) {
+			dated := strings.TrimSuffix(BeforeGlobalName, ".json") + "." + time.Now().UTC().Format("20060102T150405.000000000Z") + ".json"
+			if err := statefile.Write(filepath.Join(dir, dated), old); err != nil {
+				return err
+			}
+		}
+	}
+	return statefile.Write(copyPath, original)
 }
 
 // offEverywhere is the oldest format's per-cluster `off` turning key off on
@@ -1252,6 +1297,14 @@ func (s *Store) persistLocked() error {
 		err = statefile.Write(filepath.Join(filepath.Dir(s.path), UnreadableName), s.aside)
 		if err == nil {
 			s.aside = nil
+		}
+	}
+	if err == nil && s.perCluster != nil {
+		// The per-cluster file the start-up converted, before the converted
+		// one replaces it.
+		err = s.keepPerCluster(s.perCluster)
+		if err == nil {
+			s.perCluster = nil
 		}
 	}
 	var raw []byte

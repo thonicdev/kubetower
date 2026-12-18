@@ -547,7 +547,13 @@ func discover(ctx context.Context, rd reads, w wanted) found {
 			f.Via = ""
 			if svc, f = byLabel(ctx, rd, f, "set "+CollectorEnv+" to it"); svc == nil {
 				if f.State == "absent" {
-					f.Detail = gone + ", and no Service here is labeled " + collectorLabel
+					// Where the list was narrowed, a labeled Service may be one
+					// the person cannot see: said as the check beside it says it.
+					none := "no Service here is labeled "
+					if f.Checks[len(f.Checks)-1].State == checkUnlisted {
+						none = "no Service you may list is labeled "
+					}
+					f.Detail = gone + ", and " + none + collectorLabel
 				}
 				return f
 			}

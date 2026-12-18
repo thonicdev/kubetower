@@ -107,6 +107,12 @@ func (a *API) Mount(mux *http.ServeMux) {
 // a per-handler header goes missing from the next handler written.
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	// An address that names no object is refused first, matched or not: a `..`
+	// written `%2e%2e` names nothing whatever route it would reach.
+	if detail := PathValueProblem(a.mux, r); detail != "" {
+		WriteProblem(w, http.StatusBadRequest, ProblemInvalidRequest, "Not an address of this console", detail)
+		return
+	}
 	if _, pattern := a.mux.Handler(r); pattern == "" {
 		// No operation at this address or by this method: JSON either way, so a
 		// client can tell a missing endpoint from a logged-out session.
