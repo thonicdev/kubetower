@@ -361,8 +361,11 @@ is not.
 *Specific to this repository.* Every Linux job but the release's `sign`, `image`
 and `draft` runs where the `RUNS_ON` variable says (`RUNS_ON_RELEASE` for the
 release's own jobs and the three workflows it calls, whose steps need `gh` and
-`hfsprogs`): a GitHub-hosted runner when it is unset, the self-hosted runners it
-names otherwise. Two settings outside the tree, neither readable from it, decide
+`hfsprogs`, and `RUNS_ON_SMOKE` for the smoke, whose labels one runner per VM
+carries so that two kind clusters never share a VM): a GitHub-hosted runner
+when it is unset, the self-hosted runners it names otherwise. No job holds a
+concurrency group of its own: one shared across pull requests cancels a
+waiting run for another pull request's (#691). Two settings outside the tree, neither readable from it, decide
 whether those runners take this public repository's jobs and a fork's code: the
 approval every outside contributor's run waits for, and whether the runner group
 admits public repositories. While the group refuses them, the jobs that read the
