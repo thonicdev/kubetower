@@ -343,11 +343,27 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 	return &pgQuerier{conn: conn}, nil
 }
 
+// pinned is the connection string pgConfig parses: every setting pgconn would
+// otherwise take from the process's PG* variables, set to what the console
+// decides. pgconn merges the environment before the connection string, so a
+// libpq user's PGSSLCERTMODE=require (a client certificate the password login
+// never sends), PGCHANNELBINDING, PGREQUIREAUTH, PGTARGETSESSIONATTRS or a
+// protocol version would otherwise reach this connection, and an empty or
+// malformed one (PGSSLCERTMODE=, PGPORT=x) would make it unbuildable. Host,
+// port, user, password, database, TLS and the runtime parameters are set on
+// the config after parsing. Not covered: PGSERVICE, whose service file is read
+// whatever the string says; the string still wins over what it holds.
+const pinned = "sslmode=require sslcertmode=allow sslnegotiation=postgres sslsni=1 " +
+	"sslcert='' sslkey='' sslrootcert='' sslpassword='' passfile='' " +
+	"host=localhost port=5432 connect_timeout=0 application_name=kubetower options='' " +
+	"target_session_attrs=any min_protocol_version=3.0 max_protocol_version=3.0 " +
+	"channel_binding=prefer require_auth=''"
+
 // pgConfig is the connection's configuration. The session is read-only from
 // its startup message, and in UTC, so a timestamptz reads the same whatever
 // the server's own time zone.
 func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*pgconn.Config, error) {
-	cfg, err := pgconn.ParseConfig("sslmode=require")
+	cfg, err := pgconn.ParseConfig(pinned)
 	if err != nil {
 		return nil, err
 	}

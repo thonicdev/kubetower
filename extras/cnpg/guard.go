@@ -582,6 +582,10 @@ func guardShape(toks []token) string {
 			}
 			return "WITH is not run here: write the query without it."
 		case t.kind == 'w' && t.text == "case":
+			// `v.case` names a column, as `v.end` does.
+			if prev.kind == 'p' && prev.text == "." {
+				break
+			}
 			depth++
 			top.cases++
 			if depth > maxNesting {
@@ -656,9 +660,27 @@ func frameStart(toks []token, r int) bool {
 		}
 		return false
 	case 'w':
+		// A type a cast names ends its operand, whatever word it is
+		// (`'1 day'::interval`, `::pg_catalog.interval`).
+		if castType(toks, r-1) {
+			return true
+		}
 		return !leftEnds[t.text] && !takesOperand[t.text]
 	}
 	return false
+}
+
+// castType reports whether the word at k is the type of a cast: right after
+// `::`, or the name after `::schema.`. The `::` may carry the literal it casts
+// (lit): `'1 day'::interval`.
+func castType(toks []token, k int) bool {
+	isP := func(k int, text string) bool {
+		return k >= 0 && toks[k].kind == 'p' && toks[k].text == text
+	}
+	if isP(k-1, "::") {
+		return true
+	}
+	return isP(k-1, ".") && k-2 >= 0 && (toks[k-2].kind == 'w' || toks[k-2].kind == 'q') && !toks[k-2].lit && isP(k-3, "::")
 }
 
 // takesOperand are words an operand may follow, besides leftEnds.
