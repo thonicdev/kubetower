@@ -78,6 +78,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
@@ -483,6 +484,11 @@ type Store struct {
 	// before it replaces it. Nil once kept, or when there was none.
 	aside []byte
 
+	// perCluster is a per-cluster file converted at start-up whose copy
+	// (BeforeGlobalName) could not be written: the first write keeps it
+	// before it replaces the file, or refuses. Nil once kept.
+	perCluster []byte
+
 	// clusters is what the kubeconfig held when this store was opened, in its
 	// order: a file in a per-cluster format gives each setting kept once the
 	// value of the first of them that set one (migrate).
@@ -815,7 +821,12 @@ func (s *Store) migrate(doc stored, original []byte) {
 	// to restore. Never a half-converted file: statefile.Write is atomic, so a
 	// failed rewrite leaves the original in place, and a converted file is in
 	// the current format, which is never converted again.
-	err := statefile.Write(filepath.Join(filepath.Dir(s.path), BeforeGlobalName), original)
+	var err error
+	if worthKeeping(doc) {
+		if err = s.keepPerCluster(original); err != nil {
+			s.perCluster = original
+		}
+	}
 	var raw []byte
 	if err == nil {
 		raw, err = s.document()
@@ -834,6 +845,32 @@ func (s *Store) migrate(doc stored, original []byte) {
 	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
 		"(%d on), and rewritten, the original kept as %s. A setting kept for every cluster took the first "+
 		"cluster's value, in the kubeconfig's order", s.path, on, BeforeGlobalName)
+}
+
+// worthKeeping says a per-cluster file holds a choice to keep a copy of: a
+// format number, or any of the per-cluster fields. A hand-written `{}` or
+// `null` holds none, and never replaces a copy that does.
+func worthKeeping(doc stored) bool {
+	return doc.Format > 0 || len(doc.On) > 0 || len(doc.Enabled) > 0 || len(doc.Off) > 0 || len(doc.Settings) > 0 || len(doc.Texts) > 0 || len(doc.Pages) > 0
+}
+
+// keepPerCluster writes original as BeforeGlobalName. A copy already there
+// with other content is kept first under a dated name: one written by an
+// earlier conversion, and put back by hand or not, may be the only record of
+// the choices it held (a build that predates the conversion, gone back to,
+// rewrites the file with whatever was switched since).
+func (s *Store) keepPerCluster(original []byte) error {
+	dir := filepath.Dir(s.path)
+	copyPath := filepath.Join(dir, BeforeGlobalName)
+	if info, err := os.Lstat(copyPath); err == nil && info.Mode().IsRegular() {
+		if old, err := os.ReadFile(copyPath); err == nil && !bytes.Equal(old, original) {
+			dated := strings.TrimSuffix(BeforeGlobalName, ".json") + "." + time.Now().UTC().Format("20060102T150405.000000000Z") + ".json"
+			if err := statefile.Write(filepath.Join(dir, dated), old); err != nil {
+				return err
+			}
+		}
+	}
+	return statefile.Write(copyPath, original)
 }
 
 // offEverywhere is the oldest format's per-cluster `off` turning key off on
@@ -1251,6 +1288,14 @@ func (s *Store) persistLocked() error {
 		err = statefile.Write(filepath.Join(filepath.Dir(s.path), UnreadableName), s.aside)
 		if err == nil {
 			s.aside = nil
+		}
+	}
+	if err == nil && s.perCluster != nil {
+		// The per-cluster file the start-up converted, before the converted
+		// one replaces it.
+		err = s.keepPerCluster(s.perCluster)
+		if err == nil {
+			s.perCluster = nil
 		}
 	}
 	var raw []byte

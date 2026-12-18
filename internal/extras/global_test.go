@@ -267,6 +267,70 @@ func TestEveryConversionKeepsTheFileItConverts(t *testing.T) {
 	if again, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(again) != string(second) {
 		t.Errorf("a start on the converted file replaced the copy with %q", again)
 	}
+	// The first copy is not lost with it: it is kept under a dated name, the
+	// only record left of its choices after a downgrade rewrote the file.
+	dated, _ := filepath.Glob(filepath.Join(dir, "extras.per-cluster.*.json"))
+	if len(dated) != 1 {
+		t.Fatalf("dated copies %v, want one", dated)
+	}
+	if first, _ := os.ReadFile(dated[0]); string(first) != original {
+		t.Errorf("the dated copy holds %q, want the first file, %q", first, original)
+	}
+}
+
+// A file that holds no choice - `{}`, `null`, a format of 0 - is converted to
+// nothing on, and never replaces a copy that holds some.
+func TestAFileWithNoChoiceNeverReplacesTheCopy(t *testing.T) {
+	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
+	for _, empty := range []string{`{}`, `null`, `{"format":0}`, `{"format":-1}`} {
+		t.Run(empty, func(t *testing.T) {
+			dir := stateDir(t, original)
+			New(dir, threeClusters(), nil)
+			if err := os.WriteFile(filepath.Join(dir, FileName), []byte(empty), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if s := New(dir, threeClusters(), nil); s.Enabled(Alfa) {
+				t.Error("a file with no choice turned alfa on")
+			}
+			if kept, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(kept) != original {
+				t.Errorf("the copy became %q", kept)
+			}
+		})
+	}
+}
+
+// A copy that cannot be written stops the conversion's rewrite, which comes
+// after it, and every later write until it can be: the per-cluster file is
+// never replaced without its copy.
+func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
+	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
+	dir := stateDir(t, original)
+	// The copy's path is a directory that is not empty: no file can be put there.
+	if err := os.MkdirAll(filepath.Join(dir, BeforeGlobalName, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir, threeClusters(), nil)
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != original {
+		t.Fatalf("the file was rewritten without its copy: %q", now)
+	}
+	if err := s.Set(Bravo, true); err == nil {
+		t.Error("a switch was saved over the per-cluster file without its copy")
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != original {
+		t.Fatalf("a switch rewrote the file without its copy: %q", now)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, BeforeGlobalName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(Bravo, true); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(kept) != original {
+		t.Errorf("kept as %q", kept)
+	}
+	if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] || !doc.Extensions[Alfa] {
+		t.Errorf("rewritten as %+v", doc)
+	}
 }
 
 // A file this build cannot read is never written over at start-up; the first
