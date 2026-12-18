@@ -221,7 +221,12 @@ describe("a CNPG cluster's database", () => {
   });
 
   it('offers the table in a page of its own, its address naming the database, schema and table', async () => {
-    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    stub({
+      '/api/capabilities': { body: { nativeWindow: false } },
+      [`${BASE}/stats`]: { body: STATS },
+      [`${BASE}/tables`]: { body: TABLES },
+      [`${BASE}/tables/public/orders`]: { body: ROWS },
+    });
     mount();
     await openOrders();
     fireEvent.click(document.querySelector('[data-open-window]') as Element);
@@ -248,6 +253,34 @@ describe("a CNPG cluster's database", () => {
     await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
     await waitFor(() => expect(document.querySelector('[data-new-window]')).toBeNull());
     expect(sent.some((r) => r.url === '/api/window')).toBe(false);
+  });
+
+  it('offers no ⧉ while the capabilities are not known yet, nor when they could not be read', async () => {
+    stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+    const answered = vi.mocked(fetch);
+    let release: (r: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+        if (url === '/api/capabilities') {
+          sent.push({ url, method: 'GET', body: '' });
+          return new Promise<Response>((resolve) => {
+            release = resolve;
+          });
+        }
+        return answered(input, init);
+      }),
+    );
+    mount();
+    await openOrders();
+    fireEvent.click(document.querySelector('[data-open-window]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-table-window="public.orders"] tbody')).not.toBeNull());
+    await waitFor(() => expect(sent.some((r) => r.url === '/api/capabilities')).toBe(true));
+    expect(document.querySelector('[data-new-window]')).toBeNull();
+    release(new Response('down', { status: 503 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelector('[data-new-window]')).toBeNull();
   });
 
   it("refuses another role's table in the window with the server's line", async () => {
