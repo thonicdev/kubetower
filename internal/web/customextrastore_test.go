@@ -235,6 +235,18 @@ func TestACustomListIsReadWithThePersonsRights(t *testing.T) {
 	if len(objects) != 1 || !more {
 		t.Fatalf("narrowed: %d objects, more %v", len(objects), more)
 	}
+	// Its record says narrowed: the rows of shop are drawn, so not denied.
+	if got := reviewCustomList(ctx, gate, "prod", custom.Kind{ID: "cms", Version: "v1", Resource: "configmaps"}); got != custom.DecisionNarrowed {
+		t.Errorf("narrowed to shop: recorded decision %q, want %q", got, custom.DecisionNarrowed)
+	}
+	// Refused in the one namespace it names: denied, and nothing is read.
+	bank := custom.Kind{ID: "cms", Version: "v1", Resource: "configmaps", Namespace: "bank"}
+	if got := reviewCustomList(ctx, gate, "prod", bank); got != string(access.Denied) {
+		t.Errorf("refused in bank: recorded decision %q, want %q", got, access.Denied)
+	}
+	if objects, _, err := listCustomObjects(ctx, gate, client, bank, "app=web", 10); err == nil || len(objects) != 0 {
+		t.Errorf("refused in bank: %d objects, %v; want none and the refusal", len(objects), err)
+	}
 
 	// The review the read's record carries: the person's answer, never a
 	// bare "allowed".
@@ -243,7 +255,7 @@ func TestACustomListIsReadWithThePersonsRights(t *testing.T) {
 		want  access.Decision
 	}{
 		"allowed":      {func(accesstest.Question) (bool, error) { return true, nil }, access.Allowed},
-		"denied":       {func(accesstest.Question) (bool, error) { return false, nil }, access.Denied},
+		"denied":       {func(accesstest.Question) (bool, error) { return false, nil }, custom.DecisionNarrowed},
 		"unreviewable": {func(accesstest.Question) (bool, error) { return false, errors.New("no answer") }, access.Unreviewable},
 	} {
 		gate := access.New(access.Options{Reviews: (&accesstest.Reviews{Answer: c.allow}).For, InCluster: true, Audit: audit.New(nopSink{})})
