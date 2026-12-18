@@ -20,7 +20,8 @@
 //     and run no command. Those on CredentialRoutes also use a credential to
 //     reach a backend, through a tunnel or a call outside the console. An
 //     extension's other GETs are refused, as is any address whose
-//     segments step up or aside (`..`, `.`, an escaped slash). The audit
+//     segments step up or aside (`..`, `.`, an escaped slash, but in a
+//     policy's namespace/name, last on the policy route). The audit
 //     records (`/api/audit`) are refused too: the person reads them in
 //     Settings, their assistant never does. Four POSTs are let through. Two
 //     name a cluster: CloudNativePG's statement route (SQLRoute), which runs
