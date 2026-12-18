@@ -94,8 +94,14 @@ func (o customObjects) Review(ctx context.Context, cluster string, k custom.Kind
 
 func reviewCustomList(ctx context.Context, gate *access.Gate, kubeContext string, k custom.Kind) string {
 	answer := gate.Review(ctx, kubeContext, customQuestion(k))
-	if gate.LetsThrough(answer) {
+	switch {
+	case gate.LetsThrough(answer):
 		return string(access.Allowed)
+	case answer.Decision == access.Denied && k.Namespace == "":
+		// access.List reads it all the same and keeps the namespaces the
+		// person may list, none for a kind without one: listCustomObjects
+		// always names the namespace.
+		return custom.DecisionNarrowed
 	}
 	return string(answer.Decision)
 }

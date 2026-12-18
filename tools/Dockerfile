@@ -49,7 +49,6 @@ RUN set -eu; \
     unzip -p "/dl/py-spy-$TARGETARCH.whl" py_spy-0.4.4.data/scripts/py-spy > /out/bin/py-spy; \
     chmod 0555 /out/bin/jattach /out/bin/py-spy; \
     for a in sh cat dd grep id ls nice readlink rm sleep timeout wc; do ln -s busybox "/out/bin/$a"; done; \
-    chmod 1777 /out/tmp; \
     mkdir -p /out-src/licenses/source; \
     cp -r /src /out-src/licenses/source/busybox; \
     cp -r /src-inferno /out-src/licenses/source/inferno; \
@@ -64,8 +63,10 @@ COPY --from=fetch /out-src/ /
 COPY THIRD_PARTY_NOTICES.txt /licenses/THIRD_PARTY_NOTICES.txt
 # Every licence the image is distributed under: busybox, jattach, py-spy and
 # musl, and py-spy's crates, each under MIT where it offers MIT
-# (/licenses/py-spy-crates.txt).
+# (/licenses/py-spy-crates.txt). The notices label names the files that list
+# every crate with every licence it offers.
 LABEL org.opencontainers.image.licenses="GPL-2.0-only AND Apache-2.0 AND MIT AND Zlib AND Unicode-3.0 AND CDDL-1.0" \
+      org.thonicdev.kubetower-tools.notices="/licenses/THIRD_PARTY_NOTICES.txt /licenses/py-spy-crates.txt" \
       org.thonicdev.kubetower-tools.busybox.source="/licenses/source/busybox/busybox-1.38.0.tar.bz2" \
       org.thonicdev.kubetower-tools.busybox.source.sha256="34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2" \
       org.thonicdev.kubetower-tools.inferno.source="/licenses/source/inferno/inferno-0.12.6.crate" \

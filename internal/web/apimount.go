@@ -371,13 +371,13 @@ func (p apiProfile) Capabilities(r *http.Request) api.Capabilities {
 	if limited, ok := s.forwards.(interface{ Limit() int }); ok {
 		caps.PortForwardLimit = limited.Limit()
 	}
-	// Asked on every read: the native window is drawn after the server
-	// starts, and a page in the browser fallback has none. Only the native
-	// window's own session is told: a browser on the same desktop is another
-	// session, where a CNPG table's ⧉ opens a tab.
-	if window := s.nativeWindow(); window != nil && r != nil {
+	// The session says it: one opened by a native window's one-time code
+	// lives in that window and nowhere else, whether this process drew the
+	// window or a second launch drew its own on this server. A browser on the
+	// same desktop is another session, where a CNPG table's ⧉ opens a tab.
+	if r != nil && !s.replicated {
 		if who, ok := identity.From(r.Context()); ok && who.Window {
-			caps.NativeWindow = window.Drawn()
+			caps.NativeWindow = true
 		}
 	}
 	caps.ReadOnly = p.readOnly()
@@ -1237,14 +1237,6 @@ func (i apiInstaller) OpenUpdateFolder() (api.UpdateInstall, error) {
 		return updateInstallOf(i.s, status), fmt.Errorf("%w: %s", api.ErrConflict, firstLine(err.Error()))
 	}
 	return updateInstallOf(i.s, status), nil
-}
-
-// nativeWindow is SetupInfo.NativeWindow, nil under the server profile.
-func (s *Server) nativeWindow() NativeWindow {
-	if s.setup.NativeWindow == nil || s.inCluster || s.replicated {
-		return nil
-	}
-	return s.setup.NativeWindow
 }
 
 // updateInstaller is api.Deps.Installer: nil, as an interface, where nothing

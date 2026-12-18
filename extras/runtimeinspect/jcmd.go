@@ -153,6 +153,8 @@ type runner struct {
 	namespace string
 	pod       string
 	container string
+	// sharedPIDs is a pod whose containers share one process namespace.
+	sharedPIDs bool
 	// plain is set once env was found missing: every later command runs jcmd
 	// without it, and inherits the container's Java options.
 	plain bool
@@ -188,7 +190,7 @@ func (x *runner) run(argv func(plain bool) ([]string, error), timeout time.Durat
 		if d.way == wayJ2 {
 			// One signal at a time per JVM: a second, sent while the first
 			// is answered, would print a thread dump to its stdout.
-			release, ok := holdSignal(x.cluster + "/" + x.namespace + "/" + x.pod + "/" + strconv.Itoa(d.nspidOr(pid)))
+			release, ok := holdSignal(x.signalKey(d.nspidOr(pid)))
 			if !ok {
 				return extension.ExecResult{}, &attachProblem{CodeAttachBusy, busyText}
 			}
@@ -246,9 +248,21 @@ func (d decision) nspidOr(pid int) int {
 	return pid
 }
 
-// signalsSent holds the JVMs a signal is on its way to, by cluster,
-// namespace, pod and the JVM's own pid.
+// signalsSent holds the JVMs a signal is on its way to, by signalKey. It is
+// this console process's: two replicas of the console do not share it.
 var signalsSent sync.Map
+
+// signalKey names the JVM whose own pid is nspid: its cluster, namespace,
+// pod and container, since two containers each have their own pid 1. Where the
+// pod's containers share their processes, one JVM is reached through any of
+// them, under one pid: the container is left out.
+func (x *runner) signalKey(nspid int) string {
+	container := x.container
+	if x.sharedPIDs {
+		container = ""
+	}
+	return x.cluster + "/" + x.namespace + "/" + x.pod + "/" + container + "/" + strconv.Itoa(nspid)
+}
 
 // holdSignal takes key for one signal; ok is false while another holds it.
 func holdSignal(key string) (release func(), ok bool) {
