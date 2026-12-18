@@ -79,6 +79,45 @@ describe('DetailTip', () => {
     expect(document.querySelectorAll('[title]')).toHaveLength(0);
   });
 
+  it('takes what it is given as its trigger, described before any press and shown on one', () => {
+    render(
+      <KeyboardStack>
+        <DetailTip text="disk full">
+          <b>broken</b>
+        </DetailTip>
+      </KeyboardStack>,
+    );
+    const why = screen.getByRole('button', { name: 'broken' });
+    const said = document.getElementById(why.getAttribute('aria-describedby') ?? '');
+    expect(said?.textContent).toBe('disk full');
+    expect(said?.hidden).toBe(true);
+    expect(why.title).toBe('disk full');
+    expect(why.querySelector('svg')).toBeNull();
+    expect(document.querySelector('[data-detail-tip-text]')).toBeNull();
+    press(why);
+    // What a screen reader was told stays as it was: the panel is for the eye.
+    expect(document.getElementById(why.getAttribute('aria-describedby') ?? '')).toBe(said);
+    expect(said?.hidden).toBe(true);
+    const panel = document.querySelector('[data-detail-tip-text]');
+    expect(panel?.textContent).toBe('disk full');
+    expect(panel?.getAttribute('aria-hidden')).toBe('true');
+    // Shown once: no native hover over the open panel.
+    expect(why.hasAttribute('title')).toBe(false);
+  });
+
+  it('keeps its own panel in what a screen reader reads when its trigger is the glyph', () => {
+    render(
+      <KeyboardStack>
+        <DetailTip text="disk full" label="Why" />
+      </KeyboardStack>,
+    );
+    const why = screen.getByRole('button', { name: 'Why' });
+    press(why);
+    const panel = document.querySelector('[data-detail-tip-text]');
+    expect(panel?.hasAttribute('aria-hidden')).toBe(false);
+    expect(why.getAttribute('aria-describedby')).toBe(panel?.id);
+  });
+
   it('stays inside a 390px window, wherever its trigger is', () => {
     const phone = { width: 390, height: 844 };
     const tip = { width: 256, height: 40 };

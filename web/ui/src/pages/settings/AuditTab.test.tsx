@@ -56,6 +56,14 @@ const ACTS: AuditAct[] = [
   act('c1', { who: 'alice@example.com', via: 'sso', decision: 'denied', outcome: 'refused' }),
 ];
 
+/** What a screen reader adds to `drawn` when the keyboard stops on it: the
+ *  description of the button it is in, or holds. */
+function causeOf(drawn: Element | null | undefined): string {
+  const button = drawn?.closest('button') ?? drawn?.querySelector('button');
+  if (button === null || button === undefined || button.tabIndex < 0) throw new Error('no stop for the keyboard');
+  return document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+}
+
 /** Answers the page's reads; `audit` is GET /api/audit. */
 function serve(audit: { status: number; body: unknown }): void {
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
@@ -224,14 +232,14 @@ describe('the audit tab', () => {
         expect(lines[0]?.className).not.toContain('text-bad');
       }
       if (status === 200 && want === 'unreadable') {
-        expect(lines[0]?.getAttribute('title')).toContain('input/output error');
+        expect(causeOf(lines[0])).toContain('input/output error');
       }
       app.view.unmount();
       vi.unstubAllGlobals();
     }
   });
 
-  it('marks a trail whose MCP log is broken with a bad badge, the reason in its tooltip, and still lists the acts', async () => {
+  it('marks a trail whose MCP log is broken with a bad badge, the reason in its description, and still lists the acts', async () => {
     const reason = 'audit.log did not take the record: permission denied';
     serve({ status: 200, body: { state: 'kept', mcpBroken: reason, acts: ACTS, truncated: false } });
     mountApp('/settings/audit');
@@ -243,7 +251,7 @@ describe('the audit tab', () => {
     expect(section?.className).toContain('border-bad');
     const badge = section?.querySelector('[data-audit-broken] [data-pill]');
     expect(badge?.getAttribute('data-tone')).toBe('bad');
-    expect(badge?.getAttribute('title')).toContain(reason);
+    expect(causeOf(badge)).toContain(reason);
     expect(section?.querySelector('[data-audit-broken]')?.getAttribute('role')).toBe('alert');
     // A badge, not a sentence.
     expect(section?.querySelector(':scope > p')).toBeNull();
@@ -256,7 +264,7 @@ describe('the audit tab', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-audit="empty"] [data-audit-broken]')).not.toBeNull();
     });
-    expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toContain('the file is closed');
+    expect(causeOf(document.querySelector('[data-audit-broken] [data-pill]'))).toContain('the file is closed');
     expect(document.querySelector('[data-audit="empty"] p')?.textContent).toContain('No act recorded');
   });
 
@@ -271,21 +279,21 @@ describe('the audit tab', () => {
       expect(document.querySelector('[data-audit="unreadable"]')).not.toBeNull();
     });
     const section = document.querySelector('[data-audit="unreadable"]');
-    expect(section?.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toContain('did not take the record');
+    expect(causeOf(section?.querySelector('[data-audit-broken] [data-pill]'))).toContain('did not take the record');
     const line = section?.querySelector('p');
     expect(line?.textContent).toContain('could not be read');
-    expect(line?.getAttribute('title')).toContain('is a directory');
+    expect(causeOf(line)).toContain('is a directory');
     expect(section?.textContent).not.toContain('No act recorded');
   });
 
-  it('starts the broken badge tooltip with its first line when no reason came', async () => {
+  it('gives the broken badge one line of description when no reason came', async () => {
     serve({ status: 200, body: { state: 'kept', mcpBroken: '', acts: ACTS, truncated: false } });
     mountApp('/settings/audit');
 
     await waitFor(() => {
       expect(document.querySelector('[data-audit-broken] [data-pill]')).not.toBeNull();
     });
-    expect(document.querySelector('[data-audit-broken] [data-pill]')?.getAttribute('title')).toBe(
+    expect(causeOf(document.querySelector('[data-audit-broken] [data-pill]'))).toBe(
       'Every read of kubetower mcp is refused until KubeTower restarts',
     );
   });
