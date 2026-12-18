@@ -157,6 +157,12 @@ func argoApp(automated map[string]any, ignore ...map[string]any) unstructured.Un
 		"metadata": map[string]any{"name": "games", "namespace": "argocd"}, "spec": spec}}
 }
 
+// withOptions replaces an Application's syncOptions.
+func withOptions(app unstructured.Unstructured, options ...string) unstructured.Unstructured {
+	_ = unstructured.SetNestedStringSlice(app.Object, options, "spec", "syncPolicy", "syncOptions")
+	return app
+}
+
 // What would undo a Stop refuses it; what would not does not.
 func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 	web := Step{Kind: KindDeployment, Namespace: "games", Name: "web", Field: FieldReplicas, Act: true}
@@ -182,6 +188,14 @@ func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 			_ = unstructured.SetNestedStringSlice(app.Object, []string{"CreateNamespace=true"}, "spec", "syncPolicy", "syncOptions")
 			return app
 		}(), "Deployment web, CronJob backup back"},
+		// Argo CD honours the exact string only: another case or inner
+		// spaces is an option it ignores, so the next sync writes back.
+		{"the option in lower case", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			"respectignoredifferences=true"), "Deployment web, CronJob backup back"},
+		{"the option with inner spaces", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			"RespectIgnoreDifferences = true"), "Deployment web, CronJob backup back"},
+		{"the option with outer spaces", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			" RespectIgnoreDifferences=true "), "Deployment web, CronJob backup back"},
 		{"another group ignored", argoApp(map[string]any{"selfHeal": true},
 			map[string]any{"group": "batch", "kind": "Deployment", "jsonPointers": []any{"/spec/replicas"}}, suspend),
 			"Deployment web back"},
@@ -235,5 +249,31 @@ func TestACopiedTrackingAnnotationDoesNotHideTheInstanceLabel(t *testing.T) {
 	got := Managers([]Step{web}, marks)
 	if len(got) != 1 || got[0].Name != "games" {
 		t.Errorf("Managers is %+v, want the Application the label names", got)
+	}
+}
+
+// A kept count is put back as it is, past the scale's typo guard too: the
+// guard is for a typed count, and Stop keeps whatever ran (a manifest's
+// 1500, a count kept by 0.8.0). One spec.replicas cannot hold is unreadable.
+func TestStartPutsBackAKeptCountPastTheTypedCeiling(t *testing.T) {
+	steps := Plan(Start, []Scalable{
+		scalable(KindDeployment, "huge", "0", "200000"),
+		scalable(KindDeployment, "ceiling", "0", "1000"),
+		scalable(KindDeployment, "web", "0", "3"),
+		scalable(KindDeployment, "past", "0", "3000000000"),
+	}, nil)
+	for name, want := range map[string]int64{"huge": 200000, "ceiling": 1000, "web": 3} {
+		if s := stepNamed(t, steps, name); !s.Act || s.Refused || s.Replicas != want {
+			t.Errorf("%s is %+v, want started at %d", name, s, want)
+		}
+	}
+	if s := stepNamed(t, steps, "past"); !s.Refused || s.Act || s.After != WordUnreadable ||
+		!strings.Contains(s.Why, "manifest editor") {
+		t.Errorf("a kept count past int32 is %+v, want refused as unreadable, naming the manifest editor", s)
+	}
+	// Stop keeps a running 1500 as it is, and Start then puts it back.
+	stop := stepNamed(t, Plan(Stop, []Scalable{scalable(KindDeployment, "big", "1500")}, nil), "big")
+	if !stop.Act || stop.Keep != "1500" {
+		t.Errorf("Stop of 1500 is %+v, want it kept", stop)
 	}
 }

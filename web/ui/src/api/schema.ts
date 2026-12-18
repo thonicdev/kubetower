@@ -1717,7 +1717,7 @@ export interface paths {
         put?: never;
         /**
          * What an application's Stop or Start would do. Touches nothing.
-         * @description **Stop** scales every Deployment and StatefulSet of the application to 0 and suspends every CronJob, keeping what each held in the annotation `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it. **Start** puts back exactly what was kept and removes the annotation; an object at 0 or suspended with nothing kept, or whose kept value does not read, is `refused` and reported failed by the act. DaemonSets, bare pods, Jobs, CloudNativePG clusters, workloads owned by another controller and workloads another application shares are listed `left`, with the reason. Every target carries `before` and `after`.
+         * @description **Stop** scales every Deployment and StatefulSet of the application to 0 and suspends every CronJob, keeping what each held in the annotation `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it. **Start** puts back exactly what was kept and removes the annotation, a count past the scale's typed ceiling of 1000 included; an object at 0 or suspended with nothing kept, or whose kept value does not read (a count `spec.replicas` cannot hold), is `refused` and reported failed by the act. DaemonSets, bare pods, Jobs, CloudNativePG clusters, workloads owned by another controller and workloads another application shares are listed `left`, with the reason. Every target carries `before` and `after`.
          *
          *     Every object is read again for the person, through the write door's own review. **Refused before anything is written**: 403 `read_only` on a cluster marked read-only; 403 `rbac_denied` where the person, or the console's ServiceAccount, may not patch one of the objects; 409 `conflict` where an Argo CD Application with `selfHeal` (unless `ignoreDifferences` covers the field and `RespectIgnoreDifferences=true` is set) or a Flux Kustomization or HelmRelease that is not suspended manages one of them, or where whether one does cannot be read; 503 `access_unreviewable` where a kind it writes could not be read. 400 where there is nothing to do. Off until Applications is turned on: 404 `not_enabled`.
          */
@@ -4541,7 +4541,7 @@ export interface components {
             pods?: number;
             /**
              * Format: date-time
-             * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
+             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it.
              */
             deployedAt?: string;
             /** @description `deployedAt` in the server's wording, "3d". Absent with it. */
