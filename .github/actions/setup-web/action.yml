@@ -39,7 +39,9 @@ runs:
         # runner.temp like everything else this step writes - npm's cache and
         # logs included, which would otherwise go to the runner's ~/.npm.
         tgz="$RUNNER_TEMP/corepack-0.37.0.tgz"
-        curl -fsSL -o "$tgz" https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz
+        # Retried as npm retried this fetch: one dropped connection is not a failed job.
+        curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 -o "$tgz" \
+          https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz
         echo "514c0655b4f1ef3deda2b51d2625ee957ca16d4e53d4a0a95da984e6897408ea0ed7bf9bae97f6ea3cb97a166f1b42e8e2d8f6291235fdcee8424858196ad38b  $tgz" | sha512sum --check --strict
         npm install --global --prefix "$RUNNER_TEMP/corepack-npm" --cache "$RUNNER_TEMP/npm-cache" \
           --no-fund --no-audit "$tgz"
