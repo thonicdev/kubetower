@@ -22,8 +22,9 @@
 #
 # The weekly run is the only schedule: it finds a target, the setup, the disk
 # images or the image broken by a merge before a tag does. A superseded
-# pull-request run is canceled; a run on main never is, so every merge keeps
-# its own complete verdict.
+# pull-request run is canceled; a run on main or a release branch never is,
+# so every merge, and every commit a tag may be cut from, keeps its own
+# complete verdict.
 #
 # `detect` runs first and writes into the run summary which gates ran and which
 # did not, because a skipped gate must never read as a passing one. Nothing in

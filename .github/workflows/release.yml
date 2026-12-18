@@ -223,33 +223,36 @@ jobs:
             exit 1
           fi
           # The branches a tag may be on. cmd/ktbuild's workflow tests run this
-          # block, from here to the line that writes the tag.
+          # block, from here to the line that writes `on`.
           git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
           core="${tag%%-*}"
           line="release-${core%.*}"
-          if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            on=main
-          else
-            # A branch that is not there is a refusal; an origin that cannot
-            # be asked is an error of its own, never read as "not there".
-            # ls-remote matches a pattern by its tail, so a branch named
-            # x/refs/heads/release-0.5 answers for release-0.5: only the exact
-            # ref counts as the branch.
-            rc=0
-            heads=$(git ls-remote --heads origin "refs/heads/$line") || rc=$?
-            [ "$rc" = 0 ] || { echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1; }
-            found=0
-            if printf '%s\n' "$heads" | awk -v ref="refs/heads/$line" '$2 == ref { f = 1 } END { exit !f }'; then
-              git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line"
-              found=1
-            fi
-            if [ "$found" = 1 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
+          # The release branch first: a commit on both - the minor tagged where
+          # its branch was cut - is proved on the branch, whose HEAD holds no
+          # later minor's work. A branch that is not there is not an answer; an
+          # origin that cannot be asked is an error of its own, never read as
+          # "not there". ls-remote matches a pattern by its tail, so a branch
+          # named x/refs/heads/release-0.5 answers for release-0.5: only the
+          # exact ref counts as the branch.
+          rc=0
+          heads=$(git ls-remote --heads origin "refs/heads/$line") || rc=$?
+          [ "$rc" = 0 ] || { echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1; }
+          on=""
+          if printf '%s\n' "$heads" | awk -v ref="refs/heads/$line" '$2 == ref { f = 1 } END { exit !f }'; then
+            git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line"
+            if git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
               on=$line
-            else
-              echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
-              exit 1
             fi
           fi
+          if [ -z "$on" ] && git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            on=main
+          fi
+          if [ -z "$on" ]; then
+            echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
+            exit 1
+          fi
+          # The three outputs, `on` the branch the advice below dispatches on.
+          # cmd/ktbuild's workflow tests run them too.
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$head" >> "$GITHUB_OUTPUT"
           echo "on=$on" >> "$GITHUB_OUTPUT"
@@ -271,8 +274,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.tag.outputs.sha }}
-          # main, or the release branch a patch is tagged on: where a run that
-          # proves this commit has to be dispatched.
+          # The tag's release branch when it holds the commit, main otherwise:
+          # where a run that proves this commit has to be dispatched.
           BRANCH: ${{ steps.tag.outputs.on }}
         run: |
           set -euo pipefail
