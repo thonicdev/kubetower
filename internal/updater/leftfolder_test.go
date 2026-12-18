@@ -3,6 +3,7 @@ package updater
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,39 @@ func TestTheFolderAnUpgradeLeftIsSweptAndNothingElse(t *testing.T) {
 
 	if !sweepLeftFolder("") || !sweepLeftFolder("relative") {
 		t.Error("a mark naming no absolute folder is kept")
+	}
+}
+
+// A folder on a drive that cannot be reached now keeps its mark, and what it
+// holds, for a later start; once the drive answers and the folder is gone,
+// the mark goes.
+func TestAFolderOnADriveNotThereKeepsItsMark(t *testing.T) {
+	up := volumeReachable
+	t.Cleanup(func() { volumeReachable = up })
+	gone := filepath.Join(t.TempDir(), "moved away")
+	volumeReachable = func(string) bool { return false }
+	if sweepLeftFolder(gone) {
+		t.Error("a folder on a drive not there lost its mark")
+	}
+	volumeReachable = up
+	if !sweepLeftFolder(gone) {
+		t.Error("a folder that is gone keeps its mark")
+	}
+}
+
+// The subkey the console sweeps is the one the setup writes
+// (packaging/windows/kubetower.nsi, ASIDE_KEY under UNINSTALL_KEY).
+func TestTheLeftFoldersKeyIsTheSetups(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "packaging", "windows", "kubetower.nsi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`!define UNINSTALL_KEY "` + uninstallKey + `"`,
+		`!define ASIDE_KEY "${UNINSTALL_KEY}\` + leftFoldersKey + `"`,
+	} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("the setup has no %s", want)
+		}
 	}
 }

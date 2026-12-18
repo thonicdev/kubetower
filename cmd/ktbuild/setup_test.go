@@ -296,6 +296,23 @@ func TestTheSetupReplacesAHeldExecutableAndKnowsItsOwnFolder(t *testing.T) {
 		n == 1 && (option < 0 || found < option || strings.Index(check, uninstaller) < found) {
 		t.Errorf("checkFolder accepts any folder with an uninstall.exe: it may be another product's")
 	}
+	// Only KubeTower's setup writes LICENSING.md; and while the registered
+	// folder still holds KubeTower, a folder taken behind /OWNFOLDER is a
+	// copy, which would take the install over and delete the original's
+	// files: refused, as before the option.
+	if option >= 0 {
+		block := check[option:]
+		block = block[:strings.Index(block, "${EndIf}")]
+		for _, want := range []string{`${AndIf} $R5 == "gone"`, `${AndIf} ${FileExists} "$INSTDIR\LICENSING.md"`} {
+			if !strings.Contains(block, want) {
+				t.Errorf("/OWNFOLDER is taken without %s", want)
+			}
+		}
+		held := strings.Index(check, `${AndIf} ${FileExists} "$R1\${EXE}"`)
+		if held < 0 || held > option || !strings.Contains(check[held:option], `StrCpy $R5 "held"`) {
+			t.Errorf("/OWNFOLDER must be refused while the registered folder holds KubeTower")
+		}
+	}
 	sstart := strings.Index(script, "Function sameFolder")
 	if sstart < 0 {
 		t.Fatal("no sameFolder")

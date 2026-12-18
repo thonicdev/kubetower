@@ -114,9 +114,6 @@ func installZip(_ context.Context, plan Plan) error {
 	return nil
 }
 
-// uninstallKey is the setup's Apps & features key (kubetower.nsi, UNINSTALL_KEY).
-const uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTower`
-
 // sweepLeftFolderMarks sweeps the folders upgrades moved away from, which
 // the setup names under its key while something there still ran the old
 // executable (#562), one value each, and removes each mark once nothing set

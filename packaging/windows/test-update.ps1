@@ -21,6 +21,9 @@
 #   5. runs it with the registry naming another folder (a moved profile, a
 #      subst drive): refused alone, accepted with /OWNFOLDER, which the
 #      console passes once it read the setup's own uninstaller there (#562);
+#   5a. runs it with /OWNFOLDER and /D= a copy of the install folder, the
+#      registered one still holding KubeTower: refused, exit code 2, the
+#      install and the registry untouched;
 #   5b. runs it with /D= a drive letter `subst` made for the install folder:
 #      the same install, kept under the registry's name;
 #   6. runs it with /D= a new folder while the holder still runs the old
@@ -117,6 +120,7 @@ $holder2 = $null
 $other = $null
 $moved = $null
 $moved2 = $null
+$copy = $null
 try {
   Check ((Run-Setup $OldSetup $dir) -eq 0) "the old release installs into $dir"
   $oldVersion = Version-Of $exe
@@ -176,6 +180,18 @@ try {
   Check ($code -eq 0) "the new setup, registry naming another folder, with /OWNFOLDER: exit code $code"
   $loc = (Get-ItemProperty $key).InstallLocation
   Check ($loc -eq $dir) "the registry names the install folder again: $loc"
+
+  # 5a. A copy of the install folder, updated from its own console, while the
+  # registered folder still holds KubeTower.
+  $copy = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test copy ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  Copy-Item -LiteralPath $dir -Destination $copy -Recurse
+  $code = Run-Setup-Own $NewSetup $copy
+  Check ($code -eq 2) "the new setup with /OWNFOLDER on a copy of the install: exit code $code (2: refused)"
+  Check (Test-Path $exe) "kubetower.exe is still in $dir"
+  Check (Test-Path (Join-Path $dir 'LICENSING.md')) "LICENSING.md is still in $dir"
+  $loc = (Get-ItemProperty $key).InstallLocation
+  Check ($loc -eq $dir) "the registry still names the install folder: $loc"
+  Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
 
   # 5b. The same folder through a drive letter `subst` made for it.
   $letter = 'KLMNOPQRSTUVWXYZ'.ToCharArray() | ForEach-Object { [string]$_ } | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
@@ -252,6 +268,7 @@ finally {
     if (Test-Path (Join-Path $moved 'uninstall.exe')) { Uninstall $moved | Out-Null }
     Remove-Item -LiteralPath $moved -Recurse -Force -ErrorAction SilentlyContinue
   }
+  if ($copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue }
   if ($moved2) {
     if (Test-Path (Join-Path $moved2 'uninstall.exe')) { Uninstall $moved2 | Out-Null }
     Remove-Item -LiteralPath $moved2 -Recurse -Force -ErrorAction SilentlyContinue

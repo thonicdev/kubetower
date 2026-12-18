@@ -67,7 +67,7 @@ RequestExecutionLevel user
 ; (installKey), and a test there holds the two together.
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTower"
 ; The folders an upgrade moved away from while their executable was held:
-; one value each, named by the folder (internal/updater, sweepLeftFolders).
+; one value each, named by the folder (internal/updater, sweepLeftFolderMarks).
 !define ASIDE_KEY "${UNINSTALL_KEY}\AsideIn"
 ; The file sameFolder writes for a moment to tell one folder by two names.
 !define SAME_PROBE "kubetower-same-folder.probe"
@@ -213,7 +213,11 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
       Goto retry
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R9\${EXE} cannot be replaced: KubeTower is running, or another program (an antivirus scan, for instance) holds the file.$\r$\n$\r$\nClose KubeTower, then click Retry." /SD IDCANCEL IDRETRY retry
-    Abort "KubeTower is still running. Nothing was changed."
+    !if "${UN}" == ""
+      Abort "KubeTower is still running. It was not updated; only earlier copies nothing ran were removed."
+    !else
+      Abort "KubeTower is still running. It was not uninstalled; only earlier copies nothing ran were removed."
+    !endif
   FunctionEnd
 !macroend
 !insertmacro CLOSE_RUNNING ""
@@ -334,7 +338,9 @@ FunctionEnd
 ; the registry no longer names: the folder or the profile moved, or it is seen
 ; through another drive letter. It is taken only where the folder holds
 ; KubeTower's executable, an uninstaller and LICENSING.md, which only
-; KubeTower's setup writes. It is the console's, not a script's: the setup
+; KubeTower's setup writes, and only where the registered folder holds no
+; KubeTower any more: a copy of an install, updated from its own console,
+; would otherwise take the install over and delete the original's files. It is the console's, not a script's: the setup
 ; cannot read whose the uninstaller is.
 Function checkFolder
   ${If} $FolderChecked == $INSTDIR
@@ -351,10 +357,16 @@ Function checkFolder
     StrCpy $FolderChecked $INSTDIR
     Return
   ${EndIf}
+  StrCpy $R5 "gone"
+  ${If} $R1 != ""
+  ${AndIf} ${FileExists} "$R1\${EXE}"
+    StrCpy $R5 "held"
+  ${EndIf}
   ${GetParameters} $R3
   ClearErrors
   ${GetOptions} $R3 "/OWNFOLDER" $R4
   ${IfNot} ${Errors}
+  ${AndIf} $R5 == "gone"
   ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
   ${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
   ${AndIf} ${FileExists} "$INSTDIR\LICENSING.md"
@@ -420,7 +432,7 @@ Section "KubeTower" SecApp
     ; Something still ran the old executable, so it was set aside there and
     ; the folder stays: named under ASIDE_KEY, beside any folder an earlier
     ; move left, for the console's next start to sweep (internal/updater,
-    ; sweepLeftFolders) and the uninstall to remove.
+    ; sweepLeftFolderMarks) and the uninstall to remove.
     StrCpy $R9 $0
     Call asideLeft
     ${If} $R4 == 1
