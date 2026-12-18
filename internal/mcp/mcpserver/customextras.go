@@ -221,14 +221,15 @@ func addCustomExtraTools(server *mcp.Server, t tools, readOnly *mcp.ToolAnnotati
 		t.extraValidate)
 	mcp.AddTool(server, &mcp.Tool{Name: ToolExtraQuery, Annotations: readOnly,
 		Description: fmt.Sprintf("Run one Prometheus query of a valid draft manifest on a cluster, as the extra's page would: its series, or why it "+
-			"could not be answered. Run every query before proposing; no series means the query matches nothing there. "+
+			"could not be answered. Run every query before proposing; a total of 0 means the query matches nothing there, "+
+			"and no total, as beside a warning, means that is not known. "+
 			"At most %d a minute. Keeps nothing.", mcpgate.PreviewsPerMinute)},
 		t.extraQuery)
 	notDestructive := false
 	mcp.AddTool(server, &mcp.Tool{Name: ToolExtraPropose,
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &notDestructive, IdempotentHint: true},
-		Description: "Propose a valid custom extra to the person: KubeTower keeps it as \"to review\" in its Extras page, " +
-			"where the person installs it, or not. Installs nothing. A new proposal of an extra replaces its previous one."},
+		Description: "Propose a valid custom extra to the person: KubeTower keeps it as \"to review\" in Settings › Extra › Custom, " +
+			"where the person reviews and installs it, or not. Installs nothing. A new proposal of an extra replaces its previous one."},
 		t.extraPropose)
 }
 

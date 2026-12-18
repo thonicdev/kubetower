@@ -12,7 +12,8 @@ the format has no field for an action, and a field it does not name is
 refused.
 
 You write it, check it and propose it. **You never install it**: the person
-reviews the proposal in KubeTower's Extras page and installs it there, or not.
+reviews the proposal in KubeTower, **Settings › Extra › Custom** (**Review**,
+then **Install**), and installs it there, or not.
 Never say it is installed or live.
 
 ## The tools
@@ -21,13 +22,20 @@ All of them come from `kubetower mcp`, through the KubeTower running on this
 machine. If they fail with "KubeTower is not running" or "the MCP server is
 off", tell the person; do not work around it.
 
+If they are not listed at all, KubeTower was not reachable when your tools
+were listed: it was not running on this machine, or it runs as a server rather
+than the desktop console, which has no custom extras. They are not failing,
+they are absent. Tell the person to start the KubeTower desktop console on this
+machine, turn on **MCP server** in **Settings › General**, then restart you or
+reconnect the `kubetower` server, so the tools are listed again.
+
 | Tool | Does | Changes |
 |---|---|---|
 | `extra_installed` | Every custom extra KubeTower holds: the version installed, its state and its content (queries, kinds, views), the update held with the same, and the proposal waiting for review | nothing |
 | `extra_schema` | The contract: the JSON Schema, the widget catalogue and the caps | nothing |
 | `extra_validate` | Runs KubeTower's own validator on a manifest, every reason at once | nothing |
 | `extra_query` | Runs one Prometheus query of a valid manifest on a cluster, as the page would: its series, or why it was not answered | nothing |
-| `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Extras | one proposal |
+| `extra_propose` | Keeps a valid manifest as a proposal, shown "to review" in Settings › Extra › Custom | one proposal |
 
 The read tools of the same server (`list_clusters`, `list_resources`,
 `get_resource`) help find namespaces, kinds and labels. Write queries from the
@@ -75,8 +83,8 @@ label's value (`job="apiserver"`) differs from one Prometheus to the next.
    **before** you propose: name it, say what it answered, and propose only if
    they want it so (an error count can rightly be empty).
 5. **`extra_propose`** with the same text, once every query has been run. Tell
-   the person its id and version, and that it waits for them in KubeTower's
-   Extras page.
+   the person its id and version, and that it waits for them in KubeTower,
+   Settings › Extra › Custom.
 
 A new proposal of an extra replaces its previous proposal. To change an
 extra that is already installed, keep its `id` and propose a `version` greater
@@ -249,8 +257,8 @@ The person asks: "a KubeTower page with the CPU of my nodes".
    answered `total` 0, node_exporter would not be there, or not under that
    name: say so before proposing anything.
 5. `extra_propose` answers id `node-cpu`, version `1.0.0`, state `review`.
-   Say: "Node CPU 1.0.0 is proposed. Review it in KubeTower, Extras, and
-   install it from there if it is what you wanted. Its three queries answer on
+   Say: "Node CPU 1.0.0 is proposed. Review it in KubeTower, Settings › Extra
+   › Custom, and install it from there if it is what you wanted. Its three queries answer on
    this cluster."
 
 Later, in another conversation: "add the memory of my nodes to that page".
