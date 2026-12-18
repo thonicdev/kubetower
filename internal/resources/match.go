@@ -45,7 +45,8 @@ import (
 // words, and a workload's or a pod's images are among them, in full. An image
 // is also compared written out in full, registry, `library/` and tag included,
 // so `nginx:1.27` and `docker.io/library/nginx:1.27` find each other (#627);
-// a pod carries the digest each container runs, from its status.
+// a pod is also found by the digest each container runs, from its status,
+// when the box reads as a digest (digestOf) and only then.
 //
 // The values offered per column (Offered) come from the rows the search and
 // every *other* column's filters leave, so a second value of an OR can still
@@ -81,6 +82,10 @@ type Matcher struct {
 	// image is the box read as an image reference (imageReference, with no
 	// default tag), or "" when it holds no `/`, `:` or `@` or is not one.
 	image string
+	// digest and digestRef are the box read as a digest (digestOf): the
+	// digest a pod's status must carry, and the reference typed before an
+	// `@`, if any, that one of its images must be.
+	digest, digestRef string
 }
 
 // Filter is one value of the list's `filter` parameter: a column, by its title,
@@ -126,6 +131,7 @@ func NewMatcher(query string, columns []Column) Matcher {
 	if strings.ContainsAny(m.needle, "/:@") && !m.isAddress {
 		m.image = imageReference(m.needle, false)
 	}
+	m.digestRef, m.digest = digestOf(m.needle)
 	for i, c := range columns {
 		m.numeric[i] = c.Numeric
 		m.titles[i] = c.Title
@@ -333,6 +339,9 @@ func (m Matcher) searched(name string, cells []Cell, labels map[string]string, w
 			return true
 		}
 	}
+	if m.digest != "" && m.runs(with) {
+		return true
+	}
 	for i := range cells {
 		if i == m.skip {
 			continue
@@ -366,6 +375,56 @@ func (m Matcher) searched(name string, cells []Cell, labels map[string]string, w
 		}
 	}
 	return false
+}
+
+// runs reports whether a pod runs the digest typed: one of its statuses
+// carries it, and, when a reference was typed before the `@`, one of its
+// images, from its spec or its status, is that reference written out in full.
+// `nginx:1.27@sha256:…` finds the pod whose spec says `nginx:1.27` and whose
+// status says the digest.
+func (m Matcher) runs(with carried) bool {
+	found := false
+	for _, image := range with.running {
+		if strings.Contains(strings.ToLower(image), m.digest) {
+			found = true
+			break
+		}
+	}
+	if !found || m.digestRef == "" {
+		return found
+	}
+	ref := imageReference(m.digestRef, false)
+	if ref == "" {
+		return false
+	}
+	for _, image := range append(append([]string{}, with.images...), with.running...) {
+		if full := imageReference(image, true); full != "" && strings.Contains(full, ref) {
+			return true
+		}
+	}
+	return false
+}
+
+// digestOf reads the box as a digest, and the reference typed before it: after
+// an `@` (`nginx:1.27@sha256:…`), from `sha256:` on, or a box of at least 12
+// hexadecimal digits and nothing else (a digest's start, as `crictl` and
+// `docker images` shorten it). Anything else is no digest, so a pod's running
+// digests are not searched: `db` or `docker` must not find every pod through
+// 64 characters no row draws.
+func digestOf(needle string) (ref, digest string) {
+	if before, after, found := strings.Cut(needle, "@"); found {
+		if after == "" {
+			return "", ""
+		}
+		return before, after
+	}
+	if i := strings.Index(needle, "sha256:"); i >= 0 && len(needle) > i+len("sha256:") {
+		return "", needle[i:]
+	}
+	if len(needle) >= 12 && strings.Trim(needle, "0123456789abcdef") == "" {
+		return "", needle
+	}
+	return "", ""
 }
 
 // addressed reports whether one of addresses is inside the range typed. An

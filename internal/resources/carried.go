@@ -22,8 +22,13 @@ type carried struct {
 	// addresses as the API wrote them; parsed when an address is searched.
 	addresses []string
 	// images is every container's full reference, registry included, init
-	// containers included, and for a pod the digest each one runs.
+	// containers included.
 	images []string
+	// running is, for a pod, the image each container runs as its status
+	// writes it (`imageID`). Compared only with a box that reads as a digest
+	// (digestOf): its 64 hexadecimal characters, drawn nowhere, would
+	// otherwise match most short words.
+	running []string
 }
 
 // carriedBy reads what an object carries. A kind it does not know carries
@@ -31,7 +36,7 @@ type carried struct {
 func carriedBy(object metav1.Object) carried {
 	switch o := object.(type) {
 	case *corev1.Pod:
-		return carried{addressed: true, addresses: podAddresses(o), images: append(podImages(&o.Spec), runningImages(o)...)}
+		return carried{addressed: true, addresses: podAddresses(o), images: podImages(&o.Spec), running: runningImages(o)}
 	case *corev1.Node:
 		return carried{addressed: true, addresses: nodeAddresses(o)}
 	case *corev1.Service:

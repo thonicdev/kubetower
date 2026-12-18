@@ -1581,13 +1581,21 @@ paths:
             every object it makes (`pod-template-hash`, `controller-revision-hash`
             and the like) are not matched by name; their values are. A pod's,
             a workload's, a job's or a cron job's images are searched in full,
-            registry and init containers included. An IPv4 or IPv6 address, or
+            registry and init containers included, and also compared written
+            out in full, so `nginx:1.27` and `docker.io/library/nginx:1.27`
+            find each other. A pod is also found by the digest each of its
+            containers runs, from its status, when the search reads as one: it
+            holds an `@` (`nginx:1.27@sha256:…` needs both the tag and the
+            digest), starts at `sha256:`, or is at least 12 hexadecimal digits
+            and nothing else; any other word is not compared with it. An IPv4 or IPv6 address, or
             a CIDR range, is compared rather than contained on a kind that has
             addresses (pods, nodes, services, ingresses, Endpoints,
             EndpointSlices): a row matches when one of its addresses, shown or
             not, equals it or is inside the range, so `10.0.1.7` does not find
             `10.0.1.70`; on any other kind it is a substring like any other
-            text. Plain text and nothing else - `node:x` is the
+            text. The start of an address (`10.244.1.`, `fd00:10:`: digits
+            and a dot, or hexadecimal digits and a colon) also finds the
+            objects with an address that starts with it, shown or not. Plain text and nothing else - `node:x` is the
             substring `node:x`; a column's exact value is the `filter` parameter.
             Sent as a query parameter and never interpolated into a path: a name
             containing an ampersand must not be able to send the request somewhere

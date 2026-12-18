@@ -359,6 +359,37 @@ func TestAPodIsFoundByTheDigestItRuns(t *testing.T) {
 	expectRows(t, "pods", digest, []string{"pullable", "init"}, pods...)
 	expectRows(t, "pods", "docker.io/library/nginx@"+digest, []string{"pullable"}, pods...)
 	expectRows(t, "pods", "nginx@"+digest, []string{"pullable"}, pods...)
+	// The tag from the spec and the digest from the status, typed together.
+	expectRows(t, "pods", "nginx:1.27@"+digest, []string{"pullable"}, pods...)
+	expectRows(t, "pods", "docker.io/library/nginx:1.27@"+digest, []string{"pullable"}, pods...)
+	expectRows(t, "pods", "nginx:1.26@"+digest, nil, pods...)
+	expectRows(t, "pods", "redis@"+digest, nil, pods...)
+	// Its start, as a runtime's listing shortens it.
+	expectRows(t, "pods", digest[len("sha256:"):len("sha256:")+12], []string{"pullable", "init"}, pods...)
+
+	debugged := &corev1.Pod{ObjectMeta: inShop("debugged"), Spec: runs("ghcr.io/acme/api:1")}
+	debugged.Status.EphemeralContainerStatuses = []corev1.ContainerStatus{{Name: "debugger", ImageID: "docker.io/nicolaka/netshoot@" + digest}}
+	expectRows(t, "pods", digest, []string{"debugged"}, debugged, other)
+}
+
+// A word that is not a digest is not compared with the digest a pod runs:
+// 64 hexadecimal characters, `sha256` and a registry no row draws would
+// otherwise let `db` or `docker` find nearly every pod. Each word finds the
+// pod exactly as it does with no status at all.
+func TestAWordIsNotFoundThroughTheDigestAPodRuns(t *testing.T) {
+	const imageID = "docker.io/library/postgres@sha256:42db0ad5fed1abc0d5d6dd3c5d5e7c0b8d0f2c5a1e4b9f6c3a2d1e0f9a8b7c6d"
+	bare := &corev1.Pod{ObjectMeta: inShop("api-1"), Spec: runs("ghcr.io/acme/api:1")}
+	running := bare.DeepCopy()
+	running.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "c", ImageID: imageID}}
+	for _, word := range []string{"db", "docker", "sha", "256", "io", "42", "ad", "fed", "abc", "postgres", "library/postgres", "42db0ad5fed"} {
+		want := searchedRows(t, "pods", word, bare)
+		if got := searchedRows(t, "pods", word, running); len(got) != len(want) {
+			t.Errorf("%q found %v with the pod's status, %v without it", word, got, want)
+		}
+	}
+	if ref, digest := digestOf("42db0ad5fed"); digest != "" || ref != "" {
+		t.Errorf("an 11-digit hexadecimal word was read as a digest")
+	}
 }
 
 func TestImageReferenceIsWrittenOutInFull(t *testing.T) {
@@ -411,6 +442,9 @@ func TestThePartOfAnAddressFindsEveryAddressStartingWithIt(t *testing.T) {
 	away := &discoveryv1.EndpointSlice{ObjectMeta: inShop("db-p2q1"), AddressType: discoveryv1.AddressTypeIPv4}
 	away.Endpoints = []discoveryv1.Endpoint{{Addresses: []string{"10.244.3.1"}}}
 	expectRows(t, "endpointslices", "10.244.1.", []string{"api-x7k2"}, slice, away)
+	// The start of an address, not any part of it: `244.1.` is inside
+	// `10.244.1.8` and starts none of the slice's addresses.
+	expectRows(t, "endpointslices", "244.1.", nil, slice, away)
 
 	// A node's external address, which its row does not draw.
 	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "edge-1"}}
