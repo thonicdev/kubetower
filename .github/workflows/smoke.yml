@@ -359,7 +359,7 @@ jobs:
       # `kubetower mcp` started as an assistant starts it, over its standard
       # input and output, against this console: list the clusters, read a
       # resource, read the events, and one audit record each in the console's
-      # process log (test/mcpe2e).
+      # audit.log (test/mcpe2e).
       - name: kubetower mcp, end to end
         run: |
           set -eu
