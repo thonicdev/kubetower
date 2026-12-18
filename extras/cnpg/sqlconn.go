@@ -6,7 +6,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -351,8 +354,9 @@ func dialPostgres(ctx context.Context, addr string, c credential, tlsConfig *tls
 // protocol version would otherwise reach this connection, and an empty or
 // malformed one (PGSSLCERTMODE=, PGPORT=x) would make it unbuildable. Host,
 // port, user, password, database, TLS and the runtime parameters are set on
-// the config after parsing. Not covered: PGSERVICE, whose service file is read
-// whatever the string says; the string still wins over what it holds.
+// the config after parsing, and so is the dialer, which connect_timeout would
+// otherwise build. PGSERVICE cannot be unset by the string: pgConfig reads it
+// from a service file of its own that holds nothing (parsePinned).
 const pinned = "sslmode=require sslcertmode=allow sslnegotiation=postgres sslsni=1 " +
 	"sslcert='' sslkey='' sslrootcert='' sslpassword='' passfile='' " +
 	"host=localhost port=5432 connect_timeout=0 application_name=kubetower options='' " +
@@ -363,10 +367,11 @@ const pinned = "sslmode=require sslcertmode=allow sslnegotiation=postgres sslsni
 // its startup message, and in UTC, so a timestamptz reads the same whatever
 // the server's own time zone.
 func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*pgconn.Config, error) {
-	cfg, err := pgconn.ParseConfig(pinned)
+	cfg, err := parsePinned()
 	if err != nil {
 		return nil, err
 	}
+	cfg.DialFunc = (&net.Dialer{}).DialContext
 	cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database = host, port, c.user, c.password, c.database
 	cfg.TLSConfig, cfg.Fallbacks, cfg.ConnectTimeout = tlsConfig, nil, connectTimeout
 	cfg.RuntimeParams = map[string]string{"application_name": "kubetower", "default_transaction_read_only": "on", "TimeZone": "UTC",
@@ -375,6 +380,33 @@ func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*p
 		"standard_conforming_strings": "on"}
 	cfg.OnNotice, cfg.OnNotification = nil, nil
 	return cfg, nil
+}
+
+// parsePinned parses pinned. pgconn reads a PGSERVICE of the process's
+// environment whatever the string says, and fails if its service file is
+// missing, or takes host, port, TLS or Kerberos settings from it. So with
+// PGSERVICE set, the string names a service file written here, holding that
+// service and no setting, and removed once parsed: no service file of the
+// person's (PGSERVICEFILE, ~/.pg_service.conf) is read.
+func parsePinned() (*pgconn.Config, error) {
+	service := os.Getenv("PGSERVICE")
+	if service == "" {
+		return pgconn.ParseConfig(pinned)
+	}
+	if strings.ContainsAny(service, "\r\n") {
+		return nil, fmt.Errorf("PGSERVICE holds a line break: unset it for the console")
+	}
+	dir, err := os.MkdirTemp("", "kubetower-pg-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	file := filepath.Join(dir, "pg_service.conf")
+	if err := os.WriteFile(file, []byte("["+service+"]\n"), 0o600); err != nil {
+		return nil, err
+	}
+	quoted := "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(file) + "'"
+	return pgconn.ParseConfig(pinned + " servicefile=" + quoted)
 }
 
 type pgQuerier struct{ conn *pgconn.PgConn }

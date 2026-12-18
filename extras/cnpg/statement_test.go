@@ -653,6 +653,12 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		{"select x operator(pg_catalog.||) rows between 1 preceding and 2 from unnest(array['a']) as rows", "BETWEEN takes"},
 		{"select (x) rows between - preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
 		{"select (x) rows between x || preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		// A name after a dot is a cast's type only after `::schema.`: not
+		// after a column, a punctuation mark or a word a literal stood
+		// before (#591).
+		{"select sum(x) over (order by a || v.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
+		{"select sum(x) over (order by a::*.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
+		{"select sum(x) over (order by a::'s' v.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
 	} {
 		toks, err := lex(c.statement)
 		if err != nil {
@@ -696,6 +702,7 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		// A bound that is a cast: its type ends the operand (#591).
 		"select sum(x) over (order by d range between '1 day'::interval preceding and current row) from public.t",
 		"select sum(x) over (order by d range between '1 day'::pg_catalog.interval preceding and current row) from public.t",
+		"select sum(x) over (order by d range between '1 day'::\"pg_catalog\".interval preceding and current row) from public.t",
 		"select sum(x) over (order by x rows between 1::int preceding and 2::bigint following) from public.t",
 		"select sum(x) over (order by f(x) rows between 1 preceding and current row) from public.t",
 		"select sum(x) over (order by \"x\" rows between unbounded preceding and unbounded following) from public.t",

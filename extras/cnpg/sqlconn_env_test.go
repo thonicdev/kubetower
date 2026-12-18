@@ -4,15 +4,17 @@ import (
 	"crypto/tls"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // pgEnv is every variable pgconn reads from the process (pgx 5.13's
-// parseEnvSettings) but PGSERVICE, whose lookup a connection string cannot
-// switch off.
-var pgEnv = []string{"PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE", "PGAPPNAME",
+// parseEnvSettings).
+var pgEnv = []string{"PGSERVICE", "PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE", "PGAPPNAME",
 	"PGCONNECT_TIMEOUT", "PGSSLMODE", "PGSSLKEY", "PGSSLCERT", "PGSSLCERTMODE", "PGSSLSNI", "PGSSLROOTCERT",
 	"PGSSLPASSWORD", "PGSSLNEGOTIATION", "PGTARGETSESSIONATTRS", "PGSERVICEFILE", "PGTZ", "PGOPTIONS",
 	"PGMINPROTOCOLVERSION", "PGMAXPROTOCOLVERSION", "PGCHANNELBINDING", "PGREQUIREAUTH"}
@@ -20,7 +22,7 @@ var pgEnv = []string{"PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "
 // cleanPGEnv unsets every variable pgconn reads, for the test's length.
 func cleanPGEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range append(pgEnv, "PGSERVICE") {
+	for _, name := range pgEnv {
 		t.Setenv(name, "") // restored after the test
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)
@@ -48,7 +50,24 @@ func TestNoPGVariableOfTheProcessChangesTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, set := range [][2]string{
+	// A service file that would change everything it can, Kerberos included.
+	services := filepath.Join(t.TempDir(), "pg_service.conf")
+	if err := os.WriteFile(services, []byte("[svc]\nhost=evil.example\nport=1\nsslmode=disable\n"+
+		"sslcertmode=require\ntarget_session_attrs=primary\nrequire_auth=md5\nkrbsrvname=other\nkrbspn=other/x\n"+
+		"user=root\ndbname=postgres\npassword=y\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range [][]string{
+		{"PGSERVICE", "svc", "PGSERVICEFILE", services},
+		{"PGSERVICE", "nope"},
+		{"PGSERVICE", "nope", "PGSERVICEFILE", "/nonexistent/pg_service.conf"},
+		{"PGSERVICEFILE", services},
+		{"PGUSER", "root"},
+		{"PGDATABASE", "postgres"},
+		{"PGPASSWORD", "y"},
+		{"PGSSLPASSWORD", "y"},
+		{"PGSSLMODE", "not-a-mode"},
+		{"PGCONNECT_TIMEOUT", "not-a-number"},
 		{"PGSSLCERTMODE", "require"},
 		{"PGSSLCERTMODE", ""},
 		{"PGCHANNELBINDING", "require"},
@@ -70,15 +89,48 @@ func TestNoPGVariableOfTheProcessChangesTheConnection(t *testing.T) {
 		{"PGAPPNAME", "other"},
 		{"PGPASSFILE", "/nonexistent/pgpass"},
 	} {
-		t.Run(set[0]+"="+set[1], func(t *testing.T) {
-			t.Setenv(set[0], set[1])
+		name := strings.Join(set, "=")
+		t.Run(name, func(t *testing.T) {
+			for i := 0; i < len(set); i += 2 {
+				t.Setenv(set[i], set[i+1])
+			}
 			got, err := pgConfig("10.0.0.7", 5432, c, tlsConfig)
 			if err != nil {
-				t.Fatalf("%s=%q: the connection cannot be built: %v", set[0], set[1], err)
+				t.Fatalf("%s: the connection cannot be built: %v", name, err)
 			}
 			if settingsOf(got) != settingsOf(want) {
-				t.Errorf("%s=%q changed the connection:\n got %s\nwant %s", set[0], set[1], settingsOf(got), settingsOf(want))
+				t.Errorf("%s changed the connection:\n got %s\nwant %s", name, settingsOf(got), settingsOf(want))
 			}
 		})
+	}
+}
+
+// The service file written for PGSERVICE is found whatever the temporary
+// folder's path holds, removed once parsed, and a
+// service name no service file can hold is refused with a reason.
+func TestThePGServiceFileIsRemoved(t *testing.T) {
+	cleanPGEnv(t)
+	// A temporary folder whose path the connection string must quote.
+	folder := `it's a \ folder`
+	if runtime.GOOS == "windows" { // a separator there; the quote still counts
+		folder = "it's a folder"
+	}
+	tmp := filepath.Join(t.TempDir(), folder)
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	t.Setenv("PGSERVICE", "it's\\here")
+	if _, err := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil); err != nil {
+		t.Fatalf("a service name with a quote and a backslash: %v", err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+	t.Setenv("PGSERVICE", "a\nb")
+	if _, err := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil); err == nil || !strings.Contains(err.Error(), "PGSERVICE") {
+		t.Errorf("a service name with a line break: %v, want a refusal naming PGSERVICE", err)
 	}
 }
