@@ -126,6 +126,26 @@ func TestANewProposalReplacesTheOneBefore(t *testing.T) {
 	}
 }
 
+// A proposal replaced at its own version keeps the file just written: the
+// one before is the same path.
+func TestAProposalReplacedAtTheSameVersionKeepsItsFile(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, t.Logf)
+	propose(t, s, []byte(validManifest), OriginClaude)
+	second := version(t, "1.0.0", func(m map[string]any) { m["name"] = "Ingress latency, again" })
+	propose(t, s, second, OriginFile)
+
+	onDisk, err := os.ReadFile(s.ManifestPath("ingress-latency", "1.0.0"))
+	if err != nil || string(onDisk) != string(second) {
+		t.Fatalf("the manifest on disk is not the second proposal (%v)", err)
+	}
+	got := only(t, Open(dir, t.Logf))
+	if got.State != StateReview || got.SHA256 != Hash(second) || got.Proposed == nil ||
+		got.Proposed.Name != "Ingress latency, again" {
+		t.Errorf("Load: %+v", got)
+	}
+}
+
 func TestAChangedProposalIsNotToReview(t *testing.T) {
 	dir := t.TempDir()
 	s := Open(dir, t.Logf)

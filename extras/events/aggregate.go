@@ -301,7 +301,7 @@ type aggregate struct {
 	dropped    map[droppedObject]struct{}
 	droppedAll bool
 	// transient is a namespace's probe that failed other than by a refusal:
-	// the build is then not held (settled).
+	// the build is then held only for UnsettledTTL (settled).
 	transient bool
 	// rowsIn is, per namespaced source, the namespaces its all-namespaces
 	// read returned a row from: a narrowed read keeps only the namespaces the

@@ -175,8 +175,8 @@ func kubeletFill(r *http.Request, h extension.Host, cluster string, claims []Cla
 	}
 	// A kubelet that did not answer is a failure the next read may not
 	// repeat, unless the proxy refused it, which only a grant changes. With
-	// no error to tell, it counts as a failure: a reading not held is read
-	// again, one held wrongly is drawn wrong for a minute.
+	// no error to tell, it counts as a failure: a reading held briefly is
+	// read again, one held wrongly is drawn wrong for a minute.
 	if src.State != SourceRead {
 		src.failed = !refusedByAPI(usage.FirstErr)
 	}

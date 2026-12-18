@@ -28,6 +28,8 @@ import (
 	"strings"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // Spec is everything an EKS token needs, read out of an exec block.
@@ -287,21 +289,13 @@ func resolveOption(name string) (full string, takesValue, ok bool) {
 	return "", false, false
 }
 
-// envLookup is a variable of an exec block, and whether the block sets it.
+// envLookup is a variable of an exec block, and whether the block sets it, as
+// the plugin reads it (execenv: in any case on Windows, the last entry).
 func envLookup(env []clientcmdapi.ExecEnvVar, name string) (string, bool) {
-	for _, v := range env {
-		if v.Name == name {
-			return v.Value, true
-		}
-	}
-	return "", false
+	return execenv.Lookup(env, name)
 }
 
 func envValue(env []clientcmdapi.ExecEnvVar, name string) string {
-	for _, v := range env {
-		if v.Name == name {
-			return v.Value
-		}
-	}
-	return ""
+	v, _ := execenv.Lookup(env, name)
+	return v
 }
