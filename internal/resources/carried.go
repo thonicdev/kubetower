@@ -22,7 +22,7 @@ type carried struct {
 	// addresses as the API wrote them; parsed when an address is searched.
 	addresses []string
 	// images is every container's full reference, registry included, init
-	// containers included.
+	// containers included, and for a pod the digest each one runs.
 	images []string
 }
 
@@ -31,7 +31,7 @@ type carried struct {
 func carriedBy(object metav1.Object) carried {
 	switch o := object.(type) {
 	case *corev1.Pod:
-		return carried{addressed: true, addresses: podAddresses(o), images: podImages(&o.Spec)}
+		return carried{addressed: true, addresses: podAddresses(o), images: append(podImages(&o.Spec), runningImages(o)...)}
 	case *corev1.Node:
 		return carried{addressed: true, addresses: nodeAddresses(o)}
 	case *corev1.Service:
@@ -75,6 +75,23 @@ func podImages(spec *corev1.PodSpec) []string {
 	}
 	for _, c := range spec.EphemeralContainers {
 		images = append(images, c.Image)
+	}
+	return images
+}
+
+// runningImages is the image each of a pod's containers runs, as its status
+// writes it (`imageID`): the digest the node pulled, which a spec naming a tag
+// does not carry.
+func runningImages(p *corev1.Pod) []string {
+	var images []string
+	for _, statuses := range [][]corev1.ContainerStatus{
+		p.Status.InitContainerStatuses, p.Status.ContainerStatuses, p.Status.EphemeralContainerStatuses,
+	} {
+		for _, s := range statuses {
+			if s.ImageID != "" {
+				images = append(images, s.ImageID)
+			}
+		}
 	}
 	return images
 }

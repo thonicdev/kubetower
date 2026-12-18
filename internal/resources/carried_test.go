@@ -323,3 +323,106 @@ func TestAnEphemeralContainersImageFindsItsPod(t *testing.T) {
 	}}
 	expectRows(t, "pods", "nicolaka/netshoot", []string{"api-1"}, p)
 }
+
+// An image is found however it is written: with or without its registry, its
+// `library/` and its default tag, both ways round (#627).
+func TestAnImageIsFoundHoweverItsReferenceIsWritten(t *testing.T) {
+	short := &corev1.Pod{ObjectMeta: inShop("short"), Spec: runs("nginx:1.27")}
+	full := &corev1.Pod{ObjectMeta: inShop("full"), Spec: runs("docker.io/library/nginx:1.27")}
+	latest := &corev1.Pod{ObjectMeta: inShop("latest"), Spec: runs("nginx")}
+	other := &corev1.Pod{ObjectMeta: inShop("other"), Spec: runs("nginx:1.26", "ghcr.io/acme/web:1.27")}
+	hub := &corev1.Pod{ObjectMeta: inShop("hub"), Spec: runs("index.docker.io/bitnami/redis:7")}
+	pods := []metav1.Object{short, full, latest, other, hub}
+	for _, query := range []string{"nginx:1.27", "library/nginx:1.27", "docker.io/library/nginx:1.27", "DOCKER.IO/library/nginx:1.27"} {
+		expectRows(t, "pods", query, []string{"short", "full"}, pods...)
+	}
+	expectRows(t, "pods", "nginx:latest", []string{"latest"}, pods...)
+	expectRows(t, "pods", "docker.io/library/nginx", []string{"short", "full", "latest", "other"}, pods...)
+	expectRows(t, "pods", "docker.io/bitnami/redis:7", []string{"hub"}, pods...)
+	expectRows(t, "pods", "bitnami/redis:7", []string{"hub"}, pods...)
+
+	deployment := &appsv1.Deployment{ObjectMeta: inShop("web")}
+	deployment.Spec.Template = templateOf("nginx:1.27")
+	expectRows(t, "deployments", "docker.io/library/nginx:1.27", []string{"web"}, deployment)
+}
+
+// A pod is found by the digest it runs, which its status writes and its spec
+// does not carry, in any of the forms a runtime writes it (#627).
+func TestAPodIsFoundByTheDigestItRuns(t *testing.T) {
+	const digest = "sha256:0d5d6dd3c5d5e7c0b8d0f2c5a1e4b9f6c3a2d1e0f9a8b7c6d5e4f3a2b1c0d9e8"
+	pullable := &corev1.Pod{ObjectMeta: inShop("pullable"), Spec: runs("nginx:1.27")}
+	pullable.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "c", ImageID: "docker-pullable://nginx@" + digest}}
+	initOnly := &corev1.Pod{ObjectMeta: inShop("init"), Spec: runs("ghcr.io/acme/api:1")}
+	initOnly.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: "init", ImageID: "docker.io/library/busybox@" + digest}}
+	other := &corev1.Pod{ObjectMeta: inShop("other"), Spec: runs("nginx:1.27")}
+	pods := []metav1.Object{pullable, initOnly, other}
+	expectRows(t, "pods", digest, []string{"pullable", "init"}, pods...)
+	expectRows(t, "pods", "docker.io/library/nginx@"+digest, []string{"pullable"}, pods...)
+	expectRows(t, "pods", "nginx@"+digest, []string{"pullable"}, pods...)
+}
+
+func TestImageReferenceIsWrittenOutInFull(t *testing.T) {
+	for raw, want := range map[string]string{
+		"nginx":                              "docker.io/library/nginx:latest",
+		"nginx:1.27":                         "docker.io/library/nginx:1.27",
+		"bitnami/redis":                      "docker.io/bitnami/redis:latest",
+		"index.docker.io/library/nginx:1":    "docker.io/library/nginx:1",
+		"localhost/app":                      "localhost/app:latest",
+		"localhost:5000/app:2":               "localhost:5000/app:2",
+		"registry.example.com:5000/team/x:9": "registry.example.com:5000/team/x:9",
+		"ghcr.io/acme/api@sha256:ab":         "ghcr.io/acme/api@sha256:ab",
+		"docker-pullable://nginx@sha256:ab":  "docker.io/library/nginx@sha256:ab",
+		"Nginx:1.27":                         "docker.io/library/nginx:1.27",
+		"app=web":                            "",
+		"a b":                                "",
+		"nginx:":                             "",
+		"/nginx":                             "",
+		"nginx@":                             "",
+	} {
+		if got := imageReference(raw, true); got != want {
+			t.Errorf("imageReference(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	if got := imageReference("library/nginx", false); got != "docker.io/library/nginx" {
+		t.Errorf("a searched reference was given a tag: %q", got)
+	}
+}
+
+// The start of an address finds an object by any address it carries, a
+// second one or one no column draws, and is still searched as words (#628).
+func TestThePartOfAnAddressFindsEveryAddressStartingWithIt(t *testing.T) {
+	second := addressedPod("second", "10.0.0.5", "10.244.1.9")
+	elsewhere := addressedPod("elsewhere", "10.244.10.3")
+	other := addressedPod("other", "10.0.0.6")
+	pods := []metav1.Object{second, elsewhere, other}
+	expectRows(t, "pods", "10.244.1.", []string{"second"}, pods...)
+	expectRows(t, "pods", "10.244.1", []string{"second", "elsewhere"}, pods...)
+	expectRows(t, "pods", "10.244.1.9", []string{"second"}, pods...)
+
+	v6 := addressedPod("v6", "10.0.0.7", "fd00:10:0:0::7")
+	expectRows(t, "pods", "fd00:10:", []string{"v6"}, v6, other)
+	expectRows(t, "pods", "fd00:10:0:", []string{"v6"}, v6, other)
+	// Written long by the API, found by its shortest form too.
+	long := addressedPod("long", "fd00:0010:0000:0000:0000:0000:0000:0007")
+	expectRows(t, "pods", "fd00:10:", []string{"long"}, long, other)
+
+	slice := &discoveryv1.EndpointSlice{ObjectMeta: inShop("api-x7k2"), AddressType: discoveryv1.AddressTypeIPv4}
+	slice.Endpoints = []discoveryv1.Endpoint{{Addresses: []string{"10.244.2.4"}}, {Addresses: []string{"10.244.1.8"}}}
+	away := &discoveryv1.EndpointSlice{ObjectMeta: inShop("db-p2q1"), AddressType: discoveryv1.AddressTypeIPv4}
+	away.Endpoints = []discoveryv1.Endpoint{{Addresses: []string{"10.244.3.1"}}}
+	expectRows(t, "endpointslices", "10.244.1.", []string{"api-x7k2"}, slice, away)
+
+	// A node's external address, which its row does not draw.
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "edge-1"}}
+	node.Status.Addresses = []corev1.NodeAddress{
+		{Type: corev1.NodeInternalIP, Address: "10.0.4.4"}, {Type: corev1.NodeExternalIP, Address: "203.0.113.20"},
+	}
+	expectRows(t, "nodes", "203.0.113.", []string{"edge-1"}, node)
+
+	// A bare number stays a word, matched as before and not against addresses.
+	for _, word := range []string{"244", "10", "web.1", "a:b-c", "", "fd00:1g"} {
+		if partialAddress(word) {
+			t.Errorf("%q was read as the start of an address", word)
+		}
+	}
+}

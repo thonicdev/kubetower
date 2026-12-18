@@ -39,8 +39,13 @@ import (
 // is compared, not only those a cell draws, and nothing else is: not the name,
 // not a cell, not a tooltip, whose text may hold an address of something else
 // (a node's, a selector's). On a kind with no addresses, an address is
-// searched as words, as before. Anything that is not an address is searched as
-// words, and a workload's or a pod's images are among them, in full.
+// searched as words, as before. The start of an address (`10.244.1.`) also
+// finds the objects with an address starting with it, any of them, not only
+// those a cell draws (#628). Anything that is not an address is searched as
+// words, and a workload's or a pod's images are among them, in full. An image
+// is also compared written out in full, registry, `library/` and tag included,
+// so `nginx:1.27` and `docker.io/library/nginx:1.27` find each other (#627);
+// a pod carries the digest each container runs, from its status.
 //
 // The values offered per column (Offered) come from the rows the search and
 // every *other* column's filters leave, so a second value of an OR can still
@@ -70,6 +75,12 @@ type Matcher struct {
 	// (a single one is a range of one) and isAddress says it does.
 	address   netip.Prefix
 	isAddress bool
+	// partial is the box when it is the start of an address and not a whole
+	// one (`10.244.1.`, `fd00:10:`): see partialAddress.
+	partial bool
+	// image is the box read as an image reference (imageReference, with no
+	// default tag), or "" when it holds no `/`, `:` or `@` or is not one.
+	image string
 }
 
 // Filter is one value of the list's `filter` parameter: a column, by its title,
@@ -111,6 +122,10 @@ func NewMatcher(query string, columns []Column) Matcher {
 		filterable: make([]bool, len(columns)),
 	}
 	m.address, m.isAddress = addressOf(m.needle)
+	m.partial = !m.isAddress && partialAddress(m.needle)
+	if strings.ContainsAny(m.needle, "/:@") && !m.isAddress {
+		m.image = imageReference(m.needle, false)
+	}
 	for i, c := range columns {
 		m.numeric[i] = c.Numeric
 		m.titles[i] = c.Title
@@ -290,7 +305,8 @@ func (m Matcher) keep(name string, cells []Cell, labels map[string]string, with 
 }
 
 // searched is the box: an address against the object's addresses, or the
-// words against the name, the cells, the labels and the images.
+// words against the name, the cells, the labels and the images, each image
+// also compared written out in full (imageReference).
 func (m Matcher) searched(name string, cells []Cell, labels map[string]string, with carried) bool {
 	if m.needle == "" {
 		return true
@@ -298,11 +314,22 @@ func (m Matcher) searched(name string, cells []Cell, labels map[string]string, w
 	if m.isAddress && with.addressed {
 		return m.addressed(with.addresses)
 	}
+	// The start of an address finds every address the object carries that
+	// starts with it, a second one or one no cell draws included; it is still
+	// searched as words below (#628).
+	if m.partial && with.addressed && m.startsAnAddress(with.addresses) {
+		return true
+	}
 	if strings.Contains(strings.ToLower(name), m.needle) {
 		return true
 	}
 	for _, image := range with.images {
 		if strings.Contains(strings.ToLower(image), m.needle) {
+			return true
+		}
+		// Both written out in full: `docker.io/library/nginx:1.27` finds
+		// `nginx:1.27` and the reverse, and a digest finds the pod that runs it.
+		if m.image != "" && strings.Contains(imageReference(image, true), m.image) {
 			return true
 		}
 	}
@@ -354,6 +381,38 @@ func (m Matcher) addressed(addresses []string) bool {
 		}
 	}
 	return false
+}
+
+// startsAnAddress reports whether one of addresses starts with the box, as the
+// API wrote it or in its shortest form (`fd00:0:0::7` is also `fd00::7`).
+func (m Matcher) startsAnAddress(addresses []string) bool {
+	for _, raw := range addresses {
+		written := strings.ToLower(strings.TrimSpace(raw))
+		if written == "" {
+			continue
+		}
+		if strings.HasPrefix(written, m.needle) {
+			return true
+		}
+		if address, err := netip.ParseAddr(written); err == nil && strings.HasPrefix(address.Unmap().String(), m.needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// partialAddress reports whether the box is how an address starts: digits and
+// at least one dot (`10.244.1.`), or hexadecimal digits and at least one
+// colon (`fd00:10:`). A bare number is not one: `10` is a word, and an
+// address-only prefix match on it would find every 10.x object.
+func partialAddress(needle string) bool {
+	if needle == "" {
+		return false
+	}
+	if strings.Contains(needle, ".") && strings.Trim(needle, "0123456789.") == "" {
+		return true
+	}
+	return strings.Contains(needle, ":") && strings.Trim(needle, "0123456789abcdef:") == ""
 }
 
 // addressOf reads the box as an address range: `10.0.1.7` or `fd00::7` is a
