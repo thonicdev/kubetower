@@ -17,6 +17,8 @@ import (
 
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // homeFor is the directory a context is expected to be given.
@@ -943,5 +945,66 @@ func TestTheSymlinkProbeCleansUpAfterItself(t *testing.T) {
 	}
 	for _, e := range entries {
 		t.Errorf("the probe left %q behind", e.Name())
+	}
+}
+
+// An exec block that sets its own USERPROFILE, under a process whose
+// AWS_CONFIG_FILE is written with it: the plugin inherits that value as
+// written and keeps the block's USERPROFILE, so no expanded path is added.
+// The credentials file, inherited plain, is still given.
+func TestAnInheritedPathUnderTheBlocksOwnHomeIsNotRewritten(t *testing.T) {
+	h, _ := awsHomeForTest(t)
+	h.Getenv = func(name string) string {
+		if name == "AWS_CONFIG_FILE" {
+			return "$USERPROFILE/.aws/config"
+		}
+		return ""
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"},
+		clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"},
+	)}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("separate: changed=%v err=%v", changed, err)
+	}
+	got := map[string]string{}
+	for _, v := range cfg.ExecProvider.Env {
+		got[v.Name] = v.Value
+	}
+	if _, set := got["AWS_CONFIG_FILE"]; set || got["USERPROFILE"] != "/custom" || got["AWS_SHARED_CREDENTIALS_FILE"] != h.CredentialsFile {
+		t.Errorf("the plugin's environment: %v", got)
+	}
+}
+
+// The whole separation as Windows reads names: a block whose `UserProfile`
+// keeps `~\.aws\config` for itself gets no USERPROFILE added over it - os/exec
+// would keep the last of the two - and its config path stays as written.
+func TestABlocksUserProfileInAnyCaseIsNotReplaced(t *testing.T) {
+	was := execenv.Windows
+	execenv.Windows = true
+	t.Cleanup(func() { execenv.Windows = was })
+	h, _ := awsHomeForTest(t)
+	cfg := &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"},
+		clientcmdapi.ExecEnvVar{Name: "UserProfile", Value: `C:\custom`},
+		clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: `~\.aws\config`},
+	)}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("separate: changed=%v err=%v", changed, err)
+	}
+	profiles := 0
+	for _, v := range cfg.ExecProvider.Env {
+		if strings.EqualFold(v.Name, "USERPROFILE") {
+			profiles++
+			if v.Value != `C:\custom` {
+				t.Errorf("%s=%q, want the block's own", v.Name, v.Value)
+			}
+		}
+		if v.Name == "AWS_CONFIG_FILE" && v.Value != `~\.aws\config` {
+			t.Errorf("AWS_CONFIG_FILE=%q, want it as written", v.Value)
+		}
+	}
+	if profiles != 1 {
+		t.Errorf("%d USERPROFILE names in %v, want the block's alone", profiles, cfg.ExecProvider.Env)
 	}
 }

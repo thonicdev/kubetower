@@ -23,6 +23,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // --- fixtures ----------------------------------------------------------------
@@ -866,5 +867,64 @@ func TestTheSessionAWSHomeExpandsATildeTheExecBlockWrites(t *testing.T) {
 	}
 	if got, _ := execEnvOf(t, cfg, "AWS_SHARED_CREDENTIALS_FILE"); got != operator+"/own/credentials" {
 		t.Errorf("AWS_SHARED_CREDENTIALS_FILE = %q, want %q", got, operator+"/own/credentials")
+	}
+}
+
+// An exec block setting its own USERPROFILE, under a session whose
+// AWS_CONFIG_FILE is written with it: the plugin inherits that value as
+// written, so no expanded path is added.
+func TestTheSessionLeavesAPathUnderTheBlocksOwnHomeToTheCLI(t *testing.T) {
+	requireSymlinks(t)
+	fakeOperatorHome(t)
+	home := newSessionAWSHome(t.TempDir())
+	home.Getenv = func(name string) string {
+		if name == "AWS_CONFIG_FILE" {
+			return "$USERPROFILE/.aws/config"
+		}
+		return ""
+	}
+	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"})
+	if _, err := home.separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if v, set := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); set {
+		t.Errorf("AWS_CONFIG_FILE given as %q; want it inherited as written", v)
+	}
+	if v, _ := execEnvOf(t, cfg, "USERPROFILE"); v != "/custom" {
+		t.Errorf("USERPROFILE is %q", v)
+	}
+}
+
+// As Windows reads names: a block's `UserProfile` is its USERPROFILE, so the
+// session's is not added beside it, where os/exec would keep the last.
+func TestTheSessionAddsNoUserProfileBesideTheBlocksOwnOnWindows(t *testing.T) {
+	requireSymlinks(t)
+	fakeOperatorHome(t)
+	was := execenv.Windows
+	execenv.Windows = true
+	t.Cleanup(func() { execenv.Windows = was })
+	home := newSessionAWSHome(t.TempDir())
+	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "UserProfile", Value: `C:\custom`})
+	if _, err := home.separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if n := countExecEnv(cfg, "USERPROFILE"); n != 0 {
+		t.Errorf("%d USERPROFILE added beside the block's UserProfile", n)
+	}
+}
+
+// On Windows a block's `Aws_Config_File` is the config the plugin reads.
+func TestTheSessionReadsABlocksConfigInAnyCaseOnWindows(t *testing.T) {
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	h := sessionAWSHome{ConfigFile: "/shared/config", Getenv: func(string) string { return "" }}
+	env := []clientcmdapi.ExecEnvVar{{Name: "Aws_Config_File", Value: `C:\blocks\config`}}
+	execenv.Windows = true
+	if got := h.configFile(env); got != `C:\blocks\config` {
+		t.Errorf("on Windows the config read is %q, want the block's", got)
+	}
+	execenv.Windows = false
+	if got := h.configFile(env); got != "/shared/config" {
+		t.Errorf("elsewhere the config read is %q, want the shared one", got)
 	}
 }

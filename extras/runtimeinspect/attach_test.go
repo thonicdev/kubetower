@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -339,7 +342,7 @@ func TestAToolContainerTimeoutIsADeadline(t *testing.T) {
 // refused before anything is run.
 func TestOneSignalAtATimePerJVM(t *testing.T) {
 	closed := execAnswer{res: extension.ExecResult{Stdout: []byte("nspid 1\nuid 1000\nme 1000\nsigcgt 0000000000000004\ntmpw\nflags\nmaps\nhotspot\n")}}
-	release, ok := holdSignal("kind/shop/billing-0/1")
+	release, ok := holdSignal("kind/shop/billing-0/app/1")
 	if !ok {
 		t.Fatal("the key was already held")
 	}
@@ -350,17 +353,56 @@ func TestOneSignalAtATimePerJVM(t *testing.T) {
 		t.Errorf("held: %d %s, ran %q", rec.Code, rec.Body, ran(h))
 	}
 	release()
-	if _, ok := holdSignal("kind/shop/billing-0/1"); !ok {
+	if _, ok := holdSignal("kind/shop/billing-0/app/1"); !ok {
 		t.Error("a released key is still held")
 	}
-	signalsSent.Delete("kind/shop/billing-0/1")
+	signalsSent.Delete("kind/shop/billing-0/app/1")
 	h = threadsHost(t, "jdk21", "")
 	h.guard, h.settings, h.token = &closed, map[string]string{SettingAttachSignal: toolsOn}, "word"
+	// Another container's pid 1 is another JVM.
+	other, ok := holdSignal("kind/shop/billing-0/sidecar/1")
+	if !ok {
+		t.Fatal("the sidecar's key was already held")
+	}
+	defer other()
 	if rec := post(t, h, threadsPath+"?signal=word", ""); rec.Code != http.StatusOK {
 		t.Errorf("released: %d %s", rec.Code, rec.Body)
 	}
-	if _, held := signalsSent.Load("kind/shop/billing-0/1"); held {
+	if _, held := signalsSent.Load("kind/shop/billing-0/app/1"); held {
 		t.Error("the signal's hold outlived its request")
+	}
+}
+
+// Where a pod's containers share their processes, one JVM is one key,
+// whichever container it is asked through.
+func TestOneSignalAtATimePerJVMOfASharedPod(t *testing.T) {
+	yes := true
+	for name, c := range map[string]struct {
+		spec   func(*corev1.Pod)
+		shared bool
+	}{
+		"shareProcessNamespace": {func(p *corev1.Pod) { p.Spec.ShareProcessNamespace = &yes }, true},
+		"hostPID":               {func(p *corev1.Pod) { p.Spec.HostPID = true }, true},
+		"neither":               {func(*corev1.Pod) {}, false},
+	} {
+		keys := map[string]bool{}
+		for _, container := range []string{"app", "sidecar"} {
+			p := pod("shop", "billing-0", corev1.Container{Name: "app"}, corev1.Container{Name: "sidecar"})
+			c.spec(p)
+			h := newHost(t, p)
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			for k, v := range map[string]string{"cluster": "kind", "namespace": "shop", "name": "billing-0", "container": container} {
+				r.SetPathValue(k, v)
+			}
+			tg, ok := resolve(httptest.NewRecorder(), r, h)
+			if !ok {
+				t.Fatalf("%s: %s was not resolved", name, container)
+			}
+			keys[tg.runner(h, r).signalKey(7)] = true
+		}
+		if got := len(keys) == 1; got != c.shared {
+			t.Errorf("%s: keys %v", name, keys)
+		}
 	}
 }
 
@@ -436,23 +478,56 @@ func TestAFileReadFromAToolContainerIsNoLink(t *testing.T) {
 	if !slices.Equal(argv, []string{"sh", "-c", perfReadScript, "sh", "/proc/4242/root/tmp/kubetower-heap-0123456789abcdef.hprof"}) {
 		t.Fatalf("argv %q", argv)
 	}
-	sh, err := exec.LookPath("sh")
-	if err != nil {
+	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
-	dir := t.TempDir()
-	real := filepath.Join(dir, "real")
-	link := filepath.Join(dir, "link")
-	if err := os.WriteFile(real, []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
+	root := t.TempDir()
+	tree(t, root, map[string]string{
+		"tmp/hsperfdata_app/7": "data", "tmp/kubetower-heap-0123456789abcdef.hprof": "heap",
+		"elsewhere/hsperfdata_app/7": "other", "elsewhere/7": "other",
+	})
+	links(t, root, map[string]string{
+		"tmp/hsperfdata_link":        "../elsewhere/hsperfdata_app",
+		"tmp/hsperfdata_app/8":       "../../elsewhere/7",
+		"linkroot/tmp":               "../elsewhere",
+		"tmp/kubetower-heap-x.hprof": "../elsewhere/7",
+	})
+	for path, want := range map[string]string{
+		"/tmp/hsperfdata_app/7":                      "data",
+		"/tmp/kubetower-heap-0123456789abcdef.hprof": "heap",
+	} {
+		if out, code := runScript(t, perfReadScript, root+path); code != 0 || out != want {
+			t.Errorf("%s: %q, exit %d", path, out, code)
+		}
 	}
-	if err := os.Symlink(real, link); err != nil {
-		t.Fatal(err)
+	// In the container's own root, /tmp may be a link; nothing below it may.
+	own := root + "/linkroot"
+	links(t, root, map[string]string{"elsewhere/hsperfdata_link": "hsperfdata_app", "elsewhere/hsperfdata_app/8": "7"})
+	if out, code := runScript(t, perfReadScript, own+"/tmp/hsperfdata_app/7", own); code != 0 || out != "other" {
+		t.Errorf("through the container's own linked /tmp: %q, exit %d", out, code)
 	}
-	if out, err := exec.Command(sh, "-c", perfReadScript, "sh", real).Output(); err != nil || string(out) != "data" {
-		t.Errorf("a file: %q %v", out, err)
+	for _, path := range []string{"/tmp/hsperfdata_link/7", "/tmp/hsperfdata_app/8"} {
+		if out, code := runScript(t, perfReadScript, own+path, own); code != 3 || out != "" {
+			t.Errorf("%s in the container's own root was read: %q, exit %d", path, out, code)
+		}
 	}
-	if out, err := exec.Command(sh, "-c", perfReadScript, "sh", link).Output(); err == nil || len(out) != 0 {
-		t.Errorf("a link was read: %q", out)
+	for _, path := range []string{
+		"/tmp/hsperfdata_link/7",         // a linked directory
+		"/tmp/hsperfdata_app/8",          // a linked file
+		"/linkroot/tmp/hsperfdata_app/7", // a linked /tmp
+		"/tmp/kubetower-heap-x.hprof",    // a linked dump
+		"/tmp/hsperfdata_app/9",          // nothing there
+		"/tmp/hsperfdata_app",            // a directory
+	} {
+		if out, code := runScript(t, perfReadScript, root+path); code != 3 || out != "" {
+			t.Errorf("%s was read: %q, exit %d", path, out, code)
+		}
+	}
+	// A path with no /tmp/ in it is not read, even one a relative open would
+	// find.
+	cmd := exec.Command("sh", "-c", perfReadScript, "sh", "elsewhere/7")
+	cmd.Dir = root
+	if out, err := cmd.Output(); len(out) != 0 || err == nil {
+		t.Errorf("a path with no /tmp/ was read: %q, %v", out, err)
 	}
 }

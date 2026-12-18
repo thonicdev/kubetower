@@ -75,8 +75,10 @@ func signalOn(h extension.Host, r *http.Request, cluster string) bool {
 // ("" in the JVM's own container, /proc/$1/root from a tool container). It
 // prints `nspid`, `uid` and `me` (the JVM's user and this shell's), `sigcgt`
 // (the signals the JVM catches), and the words `socket`, `tmpw`, `disabled`,
-// `flags` (the command line and the environment could be searched), `maps`
-// (the mappings could be read), `hotspot` or `j9` (libjvm, libj9vm), and
+// `flags` (the command line and the environment were searched: the flag
+// found in one, or both read without it; an open refused is neither), `maps`
+// (the mappings were read: opened, which a non-dumpable process refuses
+// though access(2) allows it), `hotspot` or `j9` (libjvm, libj9vm), and
 // `j9attach` (OpenJ9's attachInfo) where they hold. Builtins, and grep -q for
 // one flag: the command line and the environment are never printed.
 const attachGuardScript = `p=$1; r=$2
@@ -93,16 +95,19 @@ done < "/proc/$p/status"; } 2>/dev/null
 echo "nspid $ns"; echo "uid $uid"; echo "me $me"; echo "sigcgt $sig"
 [ -n "$ns" ] && [ -S "$r/tmp/.java_pid$ns" ] && echo socket
 [ -d "$r/tmp" ] && [ -w "$r/tmp" ] && echo tmpw
-if command -v grep >/dev/null 2>&1 && [ -r "/proc/$p/environ" ]; then
-  grep -qa -e -XX:+DisableAttachMechanism "/proc/$p/cmdline" "/proc/$p/environ" 2>/dev/null && echo disabled
-  echo flags
+if command -v grep >/dev/null 2>&1; then
+  f=flags
+  for x in cmdline environ; do
+    grep -qa -e -XX:+DisableAttachMechanism "/proc/$p/$x" 2>/dev/null
+    case $? in 0) echo disabled; break;; 1) ;; *) f=;; esac
+  done
+  [ -n "$f" ] && echo "$f"
 fi
 hs=; j9=
-if [ -r "/proc/$p/maps" ]; then
-  echo maps
-  { while read -r a b c d e f _; do
+if { while read -r a b c d e f _; do
     case "$f" in *libj9vm*) j9=1;; */libjvm.so) hs=1;; esac
-  done < "/proc/$p/maps"; } 2>/dev/null
+  done < "/proc/$p/maps"; } 2>/dev/null; then
+  echo maps
 fi
 if [ -n "$j9" ]; then echo j9; elif [ -n "$hs" ]; then echo hotspot; fi
 [ -n "$ns" ] && [ -f "$r/tmp/.com_ibm_tools_attach/$ns/attachInfo" ] && echo j9attach

@@ -209,7 +209,7 @@ count it (`1 ephemeral`).
 | Image | `ghcr.io/thonicdev/kubetower-tools`, pinned by digest in each release; Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE` replaces it, and only a digest (`@sha256:`) is taken |
 | On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
 | Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
-| User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, the runtime's default seccomp profile |
+| User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, a read-only root filesystem, the runtime's default seccomp profile |
 | Each command | `timeout`, `nice -n 19`, and `ulimit -v` at its purpose's ceiling |
 
 | Purpose | Tab | Memory the pod must have left | `ulimit -v` | Capability |
@@ -271,7 +271,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `pprof_unreachable` | 502 | pprof did not answer on its port. |
 | `pprof_failed` | 502 | The goroutine dump could not be read. |
 | `bad_profile` | 400 | Not a profile or a length the tab downloads. |
-| `process_unreadable` | 422 | Every process runs as another user than the reader. |
+| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or only a shell runs. |
 | `process_gone` | 404 | The process chosen is no longer there. |
 | **Node.js** | | |
 | `not_node` | 422 | Nothing in the spec says the container runs Node.js. |
@@ -313,7 +313,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `no_jattach` | 422 | The tools image has no `jattach`. |
 | `attach_refused` | 422 | jcmd could not attach: another user, or the attach mechanism is off. |
 | `no_such_value` | 404 | The JVM no longer has the value asked: restarted. |
-| `no_perfdata` | 422 | No performance file for this JVM. |
+| `no_perfdata` | 422 | No performance file for this JVM; a file whose process is not a `java` is named, and read only where no `java` runs and the process is not seen to run no JVM. |
 | `not_hotspot` | 422 | OpenJ9 writes no performance file. |
 | `perf_unreadable` | 502 | The performance file could not be read. |
 | `not_confirmed` | 400 | A heap dump is taken only once confirmed. |
@@ -587,9 +587,9 @@ this order:
 | no socket, and `SIGQUIT` not caught (`-Xrs`, `-XX:+ReduceSignalUsage`) or unreadable | refused: `reduced_signals`; the signal would end it. HotSpot opens the socket at start-up under these flags, so this is a JVM whose `/tmp` was cleaned since |
 | no socket, the cluster's **JVM attach signal** (Settings › Extra, per cluster) off, the default | refused: `attach_needs_signal` |
 | no socket, the setting on, not confirmed | `409 confirm_signal`; the page offers **Send SIGQUIT** |
-| no socket, the flags or the mappings unreadable (no `grep`) | `409 needs_tools` in the container, `attach_unread` from a tool container |
+| no socket, the flags or the mappings unreadable (no `grep`, or a process that is not dumpable) | `409 needs_tools` in the container, `attach_unread` from a tool container |
 | no socket, `/tmp` not writable | refused: `tmp_not_writable` |
-| no socket, the setting on, confirmed (`?signal=` with the confirmation word) | sent, with one `SIGQUIT`; a second request while it is answered gets `409 attach_busy` |
+| no socket, the setting on, confirmed (`?signal=` with the confirmation word) | sent, with one `SIGQUIT`; a second request for the same container's JVM (the same pod's, where its containers share their processes) while it is answered gets `409 attach_busy`, from this console process (replicas do not share it) |
 
 A container with no `sh` answers `needs_tools`: nothing is attached from where
 nothing can be checked.
