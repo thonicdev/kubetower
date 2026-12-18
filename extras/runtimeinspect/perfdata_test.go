@@ -311,16 +311,62 @@ func TestAJVMOfAnotherLauncherIsReadWhenNoJavaIsListed(t *testing.T) {
 // Beside a java with no file, a file whose process is not a java is named,
 // not read, and asked for by its pid it says why.
 func TestAFileWhoseProcessIsNotAJavaIsNamed(t *testing.T) {
-	h := perfHost(t, "perf 12 /tmp/hsperfdata_app/12\nperf 9 /tmp/hsperfdata_app/9\njava 4\n", nil)
+	h := perfHost(t, "perf 12 /tmp/hsperfdata_app/12\nperf 9 /tmp/hsperfdata_app/9\njvm 12\njava 4\njvm 9\n", nil)
 	rec := post(t, h, perfPathPath, "")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeNoPerfData) ||
-		!strings.Contains(rec.Body.String(), "process 9, 12, which is not a java") {
+		!strings.Contains(rec.Body.String(), "The files of processes 9, 12 are not read: they are not a java.") {
 		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
 	}
 	rec = post(t, h, perfPathPath+"?pid=12", "")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeNoPerfData) ||
-		!strings.Contains(rec.Body.String(), "Process 12 has a performance file, but it is not a java") {
+		!strings.Contains(rec.Body.String(), "Process 12 has a performance file, not read: it is not a java.") {
 		t.Errorf("pid 12 answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// What is known of a left file's process is what is said of it, and a process
+// that could not be read is not called anything.
+func TestAFileLeftIsNamedByWhatIsKnownOfItsProcess(t *testing.T) {
+	file := func(pids ...string) string {
+		var out strings.Builder
+		for _, pid := range pids {
+			out.WriteString("perf " + pid + " /tmp/hsperfdata_app/" + pid + "\n")
+		}
+		return out.String()
+	}
+	for name, c := range map[string]struct {
+		listing, query string
+		status         int
+		code, says     string
+	}{
+		"a stale file alone is not the JVM": {file("1") + "nojvm 1\n", "", http.StatusNotFound, CodeNoJVM,
+			"No JVM runs in this container. The file of process 1 is not read: it is not a JVM."},
+		"a stale file asked for": {file("1") + "nojvm 1\n", "?pid=1", http.StatusUnprocessableEntity, CodeNoPerfData,
+			"Process 1 has a performance file, not read: it is not a JVM."},
+		"each kind beside a java": {file("5", "6", "7", "8") + "java 4\njvm 5\nnojvm 6\n", "", http.StatusUnprocessableEntity, CodeNoPerfData,
+			"No performance file for this JVM. The file of process 5 is not read: it is not a java." +
+				" The file of process 6 is not read: it is not a JVM." +
+				" The files of processes 7, 8 are not read: their executable could not be read."},
+		"unread, asked for": {file("7") + "java 4\n", "?pid=7", http.StatusUnprocessableEntity, CodeNoPerfData,
+			"Process 7 has a performance file, not read: its executable could not be read."},
+		"beside an OpenJ9 one": {file("5") + "j9 4\njvm 5\n", "", http.StatusUnprocessableEntity, CodeNotHotSpot,
+			"OpenJ9 writes no performance file. The file of process 5 is not read: it is not a java."},
+		"another pid than the one JVM's": {file("9") + "jvm 9\n", "?pid=5", http.StatusNotFound, CodeNoJVM,
+			"No JVM runs as process 5."},
+		"another pid than the java's": {file("4") + "java 4\n", "?pid=5", http.StatusNotFound, CodeNoJVM,
+			"No JVM runs as process 5."},
+	} {
+		rec := post(t, perfHost(t, c.listing, nil), perfPathPath+c.query, "")
+		var got problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != c.status || got.Code != c.code || got.Message != c.says {
+			t.Errorf("%s: answered %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	// With no java listed, a process that runs a JVM and one that could not be
+	// read are the JVMs there are to read; a stale one is not.
+	l := parsePerfListing(file("5", "6", "7")+"jvm 5\nnojvm 6\n", false)
+	if len(l.files) != 2 || l.files[5] == "" || l.files[7] == "" || len(l.other) != 1 || l.other[6] == "" {
+		t.Errorf("files %+v, other %+v", l.files, l.other)
 	}
 }
 

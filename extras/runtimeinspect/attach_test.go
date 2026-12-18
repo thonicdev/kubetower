@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -370,6 +373,39 @@ func TestOneSignalAtATimePerJVM(t *testing.T) {
 	}
 }
 
+// Where a pod's containers share their processes, one JVM is one key,
+// whichever container it is asked through.
+func TestOneSignalAtATimePerJVMOfASharedPod(t *testing.T) {
+	yes := true
+	for name, c := range map[string]struct {
+		spec   func(*corev1.Pod)
+		shared bool
+	}{
+		"shareProcessNamespace": {func(p *corev1.Pod) { p.Spec.ShareProcessNamespace = &yes }, true},
+		"hostPID":               {func(p *corev1.Pod) { p.Spec.HostPID = true }, true},
+		"neither":               {func(*corev1.Pod) {}, false},
+	} {
+		keys := map[string]bool{}
+		for _, container := range []string{"app", "sidecar"} {
+			p := pod("shop", "billing-0", corev1.Container{Name: "app"}, corev1.Container{Name: "sidecar"})
+			c.spec(p)
+			h := newHost(t, p)
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			for k, v := range map[string]string{"cluster": "kind", "namespace": "shop", "name": "billing-0", "container": container} {
+				r.SetPathValue(k, v)
+			}
+			tg, ok := resolve(httptest.NewRecorder(), r, h)
+			if !ok {
+				t.Fatalf("%s: %s was not resolved", name, container)
+			}
+			keys[tg.runner(h, r).signalKey(7)] = true
+		}
+		if got := len(keys) == 1; got != c.shared {
+			t.Errorf("%s: keys %v", name, keys)
+		}
+	}
+}
+
 // jattachScript in a real sh, against this test's own process, whose root is
 // /: jattach (a stand-in on PATH) starts only while the socket - on j1 - or
 // OpenJ9's attachInfo - on j9 - is there.
@@ -462,6 +498,17 @@ func TestAFileReadFromAToolContainerIsNoLink(t *testing.T) {
 	} {
 		if out, code := runScript(t, perfReadScript, root+path); code != 0 || out != want {
 			t.Errorf("%s: %q, exit %d", path, out, code)
+		}
+	}
+	// In the container's own root, /tmp may be a link; nothing below it may.
+	own := root + "/linkroot"
+	links(t, root, map[string]string{"elsewhere/hsperfdata_link": "hsperfdata_app", "elsewhere/hsperfdata_app/8": "7"})
+	if out, code := runScript(t, perfReadScript, own+"/tmp/hsperfdata_app/7", own); code != 0 || out != "other" {
+		t.Errorf("through the container's own linked /tmp: %q, exit %d", out, code)
+	}
+	for _, path := range []string{"/tmp/hsperfdata_link/7", "/tmp/hsperfdata_app/8"} {
+		if out, code := runScript(t, perfReadScript, own+path, own); code != 3 || out != "" {
+			t.Errorf("%s in the container's own root was read: %q, exit %d", path, out, code)
 		}
 	}
 	for _, path := range []string{

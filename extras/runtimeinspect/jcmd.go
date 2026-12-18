@@ -153,6 +153,8 @@ type runner struct {
 	namespace string
 	pod       string
 	container string
+	// sharedPIDs is a pod whose containers share one process namespace.
+	sharedPIDs bool
 	// plain is set once env was found missing: every later command runs jcmd
 	// without it, and inherits the container's Java options.
 	plain bool
@@ -251,9 +253,15 @@ func (d decision) nspidOr(pid int) int {
 var signalsSent sync.Map
 
 // signalKey names the JVM whose own pid is nspid: its cluster, namespace,
-// pod and container, since two containers each have their own pid 1.
+// pod and container, since two containers each have their own pid 1. Where the
+// pod's containers share their processes, one JVM is reached through any of
+// them, under one pid: the container is left out.
 func (x *runner) signalKey(nspid int) string {
-	return x.cluster + "/" + x.namespace + "/" + x.pod + "/" + x.container + "/" + strconv.Itoa(nspid)
+	container := x.container
+	if x.sharedPIDs {
+		container = ""
+	}
+	return x.cluster + "/" + x.namespace + "/" + x.pod + "/" + container + "/" + strconv.Itoa(nspid)
 }
 
 // holdSignal takes key for one signal; ok is false while another holds it.

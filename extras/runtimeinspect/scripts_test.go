@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -86,12 +87,21 @@ func TestThePauseReadFollowsNoLink(t *testing.T) {
 			if c.want != "" && (code != 0 || out != c.want) || c.want == "" && (code != 3 || out != "") {
 				t.Errorf("%q, exit %d", out, code)
 			}
+			// The container's own root: the same, but that /tmp may be a link.
+			want := c.want
+			if name == "a linked /tmp" {
+				want = "x"
+			}
+			if out, code := runScript(t, pauseScript, "7", root, root); out != want || (code == 0) != (want != "") {
+				t.Errorf("in the container's own root: %q, exit %d", out, code)
+			}
 		})
 	}
 }
 
-// Both listings skip a file reached through a link, on the file, its
-// directory or /tmp.
+// Both listings skip a file reached through a link, on the file or its
+// directory; a tool container's, on /tmp too, which leads out of the target's
+// root there and nowhere else in the container's own.
 func TestTheListingsSkipALinkedFile(t *testing.T) {
 	needSh(t)
 	for name, c := range map[string]struct {
@@ -111,7 +121,7 @@ func TestTheListingsSkipALinkedFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			out, _ := runScript(t, underRoot(perfListScript, root))
-			if got := strings.Contains(out, "perf 7 "); got != c.listed {
+			if got := strings.Contains(out, "perf 7 "); got != (c.listed || name == "a linked /tmp") {
 				t.Errorf("the listing: %q", out)
 			}
 			// From a tool container: the same tree under /proc/7/root.
@@ -123,5 +133,64 @@ func TestTheListingsSkipALinkedFile(t *testing.T) {
 				t.Errorf("the tools listing: %q", out)
 			}
 		})
+	}
+}
+
+// Both listings say what a file's process is: a java, OpenJ9, another
+// launcher's JVM, no JVM, or nothing where it could not be read; and nothing
+// of a process that is no java and has no file.
+func TestTheListingsTellWhatAFilesProcessIs(t *testing.T) {
+	needSh(t)
+	const mapped = "7f00-7f01 r-xp 00000000 08:01 12 "
+	const hotspot, j9 = mapped + "/opt/jdk/lib/server/libjvm.so\n", mapped + "/opt/j9/lib/default/libj9vm29.so\n"
+	procs := map[string]struct{ exe, maps, kind string }{
+		"11": {"/opt/jdk/bin/java", hotspot, "java"},
+		"12": {"/opt/j9/bin/java", mapped + "/lib/libc.so\n" + j9, "j9"},
+		"13": {"/usr/bin/jsvc", mapped + "/lib/libc.so\n" + hotspot, "jvm"},
+		"14": {"/bin/sh", mapped + "/lib/libc.so\n", "nojvm"},
+		"15": {"", "", ""},             // its executable and its mappings unreadable
+		"16": {"/usr/bin/app", "", ""}, // its mappings alone
+		"17": {"/usr/bin/jsvc", mapped + "/opt/j9/lib/j9vm/libjvm.so\n" + j9, "j9"},
+	}
+	for name, script := range map[string]string{"the container's": perfListScript, "the tool container's": perfToolsListScript} {
+		root := t.TempDir()
+		for pid, p := range procs {
+			dir := filepath.Join("proc", pid)
+			at := filepath.Join(dir, "root")
+			if script == perfListScript {
+				at = ""
+			}
+			tree(t, root, map[string]string{filepath.Join(at, "tmp/hsperfdata_app", pid): "x", filepath.Join(dir, "comm"): "x"})
+			if p.exe != "" {
+				links(t, root, map[string]string{filepath.Join(dir, "exe"): p.exe})
+			}
+			if p.maps != "" {
+				tree(t, root, map[string]string{filepath.Join(dir, "maps"): p.maps})
+			}
+		}
+		// No file: a JVM of another launcher is not listed.
+		links(t, root, map[string]string{"proc/20/exe": "/usr/bin/jsvc"})
+		tree(t, root, map[string]string{"proc/20/maps": hotspot})
+		if script == perfListScript {
+			script = underRoot(script, root)
+		} else {
+			script = strings.ReplaceAll(script, "/proc", root+"/proc")
+		}
+		out, code := runScript(t, script)
+		got := map[string]string{}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			if kind, pid, _ := strings.Cut(line, " "); kind != "perf" {
+				got[pid] = kind
+			}
+		}
+		want := map[string]string{}
+		for pid, p := range procs {
+			if p.kind != "" {
+				want[pid] = p.kind
+			}
+		}
+		if code != 0 || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s listing told %v, want %v:\n%s", name, got, want, out)
+		}
 	}
 }
