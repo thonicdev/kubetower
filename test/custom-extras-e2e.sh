@@ -62,16 +62,29 @@ propose() {
   # shellcheck disable=SC1091
   . "$run/run.env"
   prompt "$step" "$KT_CUSTOM_CONTEXT" > "$run/prompt-$step.txt" || { echo "no step $step" >&2; return 2; }
-  # The process group this request runs in, the spec's for it: the cleanup
-  # stops it by that number, never by a pattern on the run's path.
-  ps -o pgid= -p "$$" | tr -d ' ' >> "$run/request-groups"
+  # The spec starts a request as the leader of its own process group. While it
+  # runs it is on record by that number, for the cleanup to stop. A request
+  # that is not a leader is not: the group is its caller's.
+  local group=''
+  if [ "$(ps -o pgid= -p "$$" | tr -d ' ')" = "$$" ]; then
+    group="$run/request-$$.group"
+    : > "$group"
+  fi
+  # On record before this check, and the cleanup marks the run before it reads
+  # the records: a request that starts as the run stops is seen by one of them.
+  if [ -e "$run/stopped" ]; then
+    if [ -n "$group" ]; then rm -f "$group"; fi
+    echo "the run has stopped" >&2
+    return 1
+  fi
+  local failed=0
   (
     cd "$run/project"
     export KUBECONFIG="$run/kubeconfig"
     # --foreground keeps claude in that group: timeout otherwise moves it to a
     # group of its own, which the spec's kill of the group at 600 s would not
     # reach. timeout still ends it first, at 540 s and KILL 10 s later; in this
-    # mode it signals claude alone, and the group kill takes what claude started.
+    # mode it signals claude alone, and what claude started is ended below.
     exec timeout --foreground -k 10 540 claude -p "$(cat "$run/prompt-$step.txt")" \
       --setting-sources '' --settings "$run/claude-settings.json" \
       --tools 'Skill,ToolSearch' --disallowedTools "${DENIED[@]}" \
@@ -80,7 +93,17 @@ propose() {
       --mcp-config "$run/mcp.json" --strict-mcp-config \
       --output-format stream-json --verbose \
       > "$run/transcript-$step.jsonl" 2> "$run/claude-$step.stderr"
-  ) || { echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; }
+  ) || failed=1
+  # Nothing claude started outlives the request, and the number leaves the
+  # record with it: another process may be given it later in the run.
+  if [ -n "$group" ]; then
+    local pid
+    for pid in $(pgrep -g "$$"); do
+      if [ "$pid" != "$$" ]; then kill -KILL "$pid" 2>/dev/null || true; fi
+    done
+    rm -f "$group"
+  fi
+  if [ "$failed" = 1 ]; then echo "claude -p failed on step $step: $run/claude-$step.stderr" >&2; return 1; fi
   # What was proposed, as the console keeps it. Each request loads the shipped
   # skill; an update (2, 3) reads what is installed (extra_installed) before it
   # proposes; and each query the update adds, or the new extra holds, answered
@@ -183,17 +206,16 @@ cleanup() {
   trap - EXIT INT TERM HUP
   # Each in its own process group; a pid as well, should setsid have forked.
   if [ -n "$browser_pid" ]; then kill -- "-$browser_pid" "$browser_pid" 2>/dev/null || true; fi
-  # A request the browser run started, still running: each in the group it
-  # recorded (propose), never this script's own. KILL, as the spec's deadline
-  # does: a request that ignored TERM could still propose.
-  if [ -r "$run/request-groups" ]; then
-    local own group
-    own=$(ps -o pgid= -p "$$" | tr -d ' ')
-    while read -r group; do
-      case $group in '' | *[!0-9]* | "$own") continue ;; esac
-      kill -KILL -- "-$group" 2>/dev/null || true
-    done < "$run/request-groups"
-  fi
+  # A request the browser run started, still running: its own group, on record
+  # while it runs (propose). KILL, as the spec's deadline does: a request that
+  # ignored TERM could still propose.
+  : > "$run/stopped"
+  local record group
+  for record in "$run"/request-*.group; do
+    [ -e "$record" ] || continue
+    group=${record##*/request-}
+    kill -KILL -- "-${group%.group}" 2>/dev/null || true
+  done
   if [ -n "$console_pid" ]; then kill -- "-$console_pid" "$console_pid" 2>/dev/null || true; fi
   wait 2>/dev/null || true
   return 0
