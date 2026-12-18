@@ -805,6 +805,10 @@ export function isSized<T>(columns: readonly GridColumn<T>[]): boolean {
  * the place itself may be out of view. A row that stays and lost the control
  * that had the keyboard takes it. A focus that moved elsewhere is left there
  * (#639).
+ *
+ * After every render, not only one with new rows: a control can go while the
+ * rows stay, and the keyboard taken back at a later read would be a move nobody
+ * asked for.
  */
 function useKeyboardKept<T>(
   body: { readonly current: HTMLElement | null },
@@ -817,7 +821,7 @@ function useKeyboardKept<T>(
     const was = before.current;
     before.current = rows;
     const id = keyboard.current;
-    if (id === null || was === rows) return;
+    if (id === null) return;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     keyboard.current = null;
     const at = new Map(rows.map((row, index) => [rowKey(row), index]));
@@ -826,7 +830,7 @@ function useKeyboardKept<T>(
     const drawn = [...(body.current?.querySelectorAll('tr[data-rowid]') ?? [])];
     const nearest = drawn.reduce<Element | undefined>((best, row) => (best === undefined || off(row) < off(best) ? row : best), undefined);
     if (nearest !== undefined) focusableIn(nearest)?.focus({ preventScroll: true });
-  }, [body, rows, rowKey]);
+  });
   return keyboard;
 }
 
@@ -1084,6 +1088,9 @@ export function DataGrid<T>({
           onBlur={(event) => {
             const to = event.relatedTarget;
             if (to instanceof Node && event.currentTarget.contains(to)) return;
+            // Still the page's focus: the window lost it, not the row. The row
+            // can go while the person is in another tab.
+            if (document.activeElement === event.target) return;
             keyboardRef.current = null;
             setHeldId(null);
           }}

@@ -375,6 +375,7 @@ describe('the keyboard on a row that leaves the list (#639)', () => {
       />
     </>
   );
+  const rowId = (one: Thing): string => one.id;
   const row = (id: string): HTMLElement => document.querySelector(`tr[data-rowid="${id}"]`) as HTMLElement;
   const without = (...gone: string[]): Thing[] => three.filter((one) => !gone.includes(one.id));
 
@@ -431,6 +432,26 @@ describe('the keyboard on a row that leaves the list (#639)', () => {
     row('one').querySelector('button')?.focus();
     rerender(drawn(three.map((one) => (one.id === 'one' ? { ...one, cpu: 'gone' } : one)).reverse()));
     expect(document.activeElement).toBe(row('one'));
+  });
+
+  it('goes to the row at once where its control went and the rows did not change', () => {
+    const drawn = (cell: (row: Thing) => ReactNode): ReactNode => (
+      <DataGrid label="Things" empty={null} columns={columns([{ cell }])} rows={three} rowKey={rowId} rowAction={() => () => undefined} />
+    );
+    const { rerender } = render(drawn((row) => <button type="button">{row.id}</button>));
+    row('two').querySelector('button')?.focus();
+    rerender(drawn(() => null));
+    expect(document.activeElement).toBe(row('two'));
+  });
+
+  it('is kept while the person is in another tab, where the row goes meanwhile', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    // The window's own blur: the element hears it and stays the page's focus.
+    fireEvent.blur(row('two'), { relatedTarget: null });
+    expect(document.activeElement).toBe(row('two'));
+    rerender(grid(without('two')));
+    expect(document.activeElement).toBe(row('three'));
   });
 
   it('is not taken back once it left the list for the page', () => {
