@@ -1629,8 +1629,17 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 	// reads** (internal/mcp/mcpgate), in front of every route, so nothing
 	// registered later escapes it.
 	gate := mcpgate.New(mcpOn(opts.MCP), mcpAudit, logf)
-	mountOuter(outer, front.Middleware(front.Standing(gate.Wrap(mux))), ui.NoticesHandler(), inCluster)
+	mountOuter(outer, front.Middleware(front.Standing(gatedRoutes(gate, mux))), ui.NoticesHandler(), inCluster)
 	return ui, outer, nil
+}
+
+// gatedRoutes is mux behind the MCP gate, and, behind the gate, the refusal
+// of an address that names no object (a `%2e%2e` namespace, a name holding a
+// `/`) before any route reads it (web.RefusePathValues). The gate comes
+// first: it records every request of an MCP session, let through or refused,
+// and an address refused 400 is one of them.
+func gatedRoutes(gate *mcpgate.Gate, mux *http.ServeMux) http.Handler {
+	return gate.Wrap(web.RefusePathValues(mux, mux))
 }
 
 // newServer is the console's HTTP server, its limits set and nothing started.
