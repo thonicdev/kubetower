@@ -24,8 +24,8 @@ const (
 )
 
 // signalKinds are the kinds read for the card only: not read, they cost the
-// date or the Job's own verdict, never a member, and never ask for a
-// namespace.
+// date, the Job's own verdict, or the health of a rollout gap only a
+// revision dates (unknown); never a member, and never ask for a namespace.
 var signalKinds = []string{KindJob, KindReplicaSet, KindControllerRevision}
 
 // IsSignal is whether a kind is read for the card only.

@@ -394,10 +394,11 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 		case CheckProgressing:
 			s.rolling = true
 		}
-		// A gap nothing dates because the revisions that would date it went
-		// unread reads unknown, not on its way, and names that read. (Read,
-		// a StatefulSet's or a DaemonSet's revisions always date it.)
-		if o.undated && unread[KindControllerRevision] {
+		// A gap nothing dates reads unknown, not on its way, and names the
+		// revisions read: read in full, a StatefulSet's or a DaemonSet's
+		// revisions always date it, so they were refused or narrowed away
+		// from its namespace.
+		if o.undated {
 			if part := (Part{Kind: KindControllerRevision}); !slices.Contains(s.Unread, part) {
 				s.Unread = append(s.Unread, part)
 			}
@@ -604,8 +605,12 @@ func podsState(o *object, now time.Time) (state CheckState, undated bool) {
 	case o.check != nil && o.check.Text == notObserved:
 		// The controller has not read its new spec: bounded by when the
 		// spec was written, so a controller down or wedged turns it
-		// degraded. Undated (age 0), it is on its way.
-		if age(now, o.specAt) >= startBound {
+		// degraded. Undated (age 0), it is on its way. Wanting no pod, it is
+		// stopped, as the list says, not failing. Limit: an edit that only
+		// removes fields does not move managedFields, so it is dated by the
+		// write before it, and can read failing until the controller reads it
+		// (seconds, when the controller runs).
+		if age(now, o.specAt) >= startBound && r.desired > 0 {
 			o.check.State = CheckFailing
 			return CheckFailing, false
 		}

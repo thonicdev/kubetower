@@ -902,6 +902,12 @@ func TestARolloutGapNothingDatesIsUnknown(t *testing.T) {
 	if got.Health != Unknown || !slices.Contains(got.Unread, Part{Kind: KindControllerRevision}) {
 		t.Errorf("revisions denied, no pod: %+v, want unknown naming the ControllerRevision read", got)
 	}
+	// The revisions read, but narrowed away from shop: nothing dates the gap
+	// either.
+	got = statusByName(t, group(objectsOf(t, db), nil, now))["shop"]
+	if got.Health != Unknown || !slices.Contains(got.Unread, Part{Kind: KindControllerRevision}) {
+		t.Errorf("revisions narrowed away, no pod: %+v, want unknown naming the ControllerRevision read", got)
+	}
 	// Dated by a revision made a minute ago: on its way.
 	got = statusByName(t, group(objectsOf(t, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute))), nil, now))["shop"]
 	if got.Health != Progressing {
@@ -936,9 +942,28 @@ func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
 		"scaled an hour ago":            {written(time.Hour, "scale"), Degraded},
 		"changed a minute ago":          {written(time.Minute, ""), Progressing},
 		"no write dated, an hour later": {scaledStsUnobserved(shop), Progressing},
+		"stopped an hour ago": {func() *appsv1.StatefulSet {
+			set := written(time.Hour, "scale")
+			set.Spec.Replicas = ptr.To(int32(0))
+			set.Status.Replicas, set.Status.ReadyReplicas = 0, 0
+			return set
+		}(), Stopped},
 	} {
-		if got := statusByName(t, grouped(t, c.set))["shop"]; got.Health != c.want {
+		apps := grouped(t, c.set)
+		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
 			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		}
+		// The page reads the rollout's own check: failing exactly where the
+		// list says degraded.
+		for _, a := range apps {
+			for _, m := range a.Members {
+				if m.Kind != KindStatefulSet || m.Facts.Check == nil {
+					continue
+				}
+				if failing := m.Facts.Check.State == CheckFailing; failing != (c.want == Degraded) {
+					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
+				}
+			}
 		}
 	}
 }

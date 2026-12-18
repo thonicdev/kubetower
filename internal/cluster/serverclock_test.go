@@ -35,3 +35,43 @@ func TestServerNowFollowsTheAPIServersDate(t *testing.T) {
 		t.Errorf("after an answer dated an hour ahead, ServerNow is %v ahead, want an hour", d)
 	}
 }
+
+// A proxied answer keeps its backend's Date, on another machine's clock: it
+// does not move ServerNow. The clock transport also lets client-go reach the
+// transport beneath it.
+func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
+	behind := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Date", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat))
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: http.NoBody}, nil
+	})
+	clock := &serverClock{}
+	tr := &clockTransport{base: behind, clock: clock}
+	for _, path := range []string{"/api/v1/nodes/n1/proxy/stats/summary",
+		"/api/v1/namespaces/mon/services/prometheus:9090/proxy/api/v1/query", "/api/v1/namespaces/a/pods/p/proxy/"} {
+		req, _ := http.NewRequest(http.MethodGet, "https://k"+path, nil)
+		if _, err := tr.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+		if clock.known.Load() {
+			t.Fatalf("%s moved the server clock", path)
+		}
+	}
+	for _, path := range []string{"/api/v1/namespaces/a/pods/proxy", "/api/v1/namespaces/proxy/pods"} {
+		clock.known.Store(false)
+		req, _ := http.NewRequest(http.MethodGet, "https://k"+path, nil)
+		if _, err := tr.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+		if !clock.known.Load() {
+			t.Errorf("%s, the API server's own answer, did not set the clock", path)
+		}
+	}
+	if tr.WrappedRoundTripper() == nil {
+		t.Error("no transport beneath")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

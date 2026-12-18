@@ -533,8 +533,9 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	access.Guard(cfg, context, func(format string, args ...any) {
 		log.Printf("[kubetower] "+format, args...)
 	})
-	// Outermost, after the guard: a client held from before a disconnect sends
-	// nothing while it lasts (connection.go).
+	// After the guard: a client held from before a disconnect sends nothing
+	// while it lasts (connection.go). Only the server clock is wrapped
+	// around it.
 	m.disconnectGate(cfg, context)
 	clock := &serverClock{}
 	cfg.Wrap(func(base http.RoundTripper) http.RoundTripper {
