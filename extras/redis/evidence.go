@@ -129,9 +129,13 @@ func redisImage(image string) (string, bool) {
 }
 
 // moduleImages are Redis's module images, each a redis-server with a module
-// loaded.
+// loaded, whose tag is the module's version and not Redis's. Discovery takes
+// every name here for a server (redisImage), names that would not otherwise
+// read as one included (`rejson`, `rebloom`): a name added here makes its
+// image a Redis, so only a module image that runs redis-server belongs.
 var moduleImages = map[string]bool{"rejson": true, "rebloom": true, "redisgraph": true, "redistimeseries": true,
-	"redisbloom": true, "redisjson": true, "redismod": true}
+	"redisbloom": true, "redisjson": true, "redismod": true, "redisearch": true, "redisgears": true, "redisai": true,
+	"redisml": true}
 
 // roles are the image names that say which part of a Redis an image is, under
 // a parent segment that names the engine (`team/redis/server`).

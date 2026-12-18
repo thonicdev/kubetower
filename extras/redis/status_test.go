@@ -203,6 +203,10 @@ func TestAModuleImageSaysRedisAndNoVersion(t *testing.T) {
 	for image, want := range map[string]string{
 		"redislabs/rejson:2.6.6":            "",
 		"redislabs/redistimeseries:1.10.11": "",
+		"redislabs/redisearch:2.8.4":        "",
+		"redislabs/redisgears:1.2.5":        "",
+		"redislabs/redisai:1.2.7":           "",
+		"redislabs/redisml:0.99.1":          "",
 		// Not a module image: redis-stack-server's tag is the server's.
 		"redis/redis-stack-server:7.4.0-v1": "7.4",
 	} {

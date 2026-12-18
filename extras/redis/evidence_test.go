@@ -305,6 +305,9 @@ func TestRedisImage(t *testing.T) {
 		"registry.example.com/team/redis-webui:1":       "",
 		"registry.example.com/team/webapp-redis:1":      "",
 		"redislabs/redisearch:2":                        "redisearch",
+		"redislabs/redisgears:1.2":                      "redisgears",
+		"redislabs/redisai:1.2":                         "redisai",
+		"redislabs/redisml:0.9":                         "redisml",
 	} {
 		got, ok := redisImage(image)
 		if ok != (want != "") || got != want {
