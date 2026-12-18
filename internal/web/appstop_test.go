@@ -373,8 +373,14 @@ type stopRig struct {
 // newStopRig is a Server under the server profile over a, frank signed in.
 func newStopRig(t *testing.T, a *stopAPI, answer func(accesstest.Question) (bool, error)) *stopRig {
 	t.Helper()
+	return newStopRigNamed(t, "prod", a, answer)
+}
+
+// newStopRigNamed is newStopRig with its kubeconfig context named contextName.
+func newStopRigNamed(t *testing.T, contextName string, a *stopAPI, answer func(accesstest.Question) (bool, error)) *stopRig {
+	t.Helper()
 	t.Setenv("KT_IN_CONTAINER", "0")
-	manager, err := cluster.NewManager(clustertest.Serve(t, "prod", a).Kubeconfig)
+	manager, err := cluster.NewManager(clustertest.Serve(t, contextName, a).Kubeconfig)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
@@ -934,8 +940,8 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 }
 
 // Start puts back the kept count over one set by hand since the Stop, as
-// its plan shows; a kept count past the scale verb's typo guard is put back
-// too, since nobody typed it.
+// its plan shows, past the scale verb's typo guard too: 1500, kept by 0.8.0,
+// is put back as it is. A Deployment at 1500 stopped now starts at 1500.
 func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	a := newStopAPI()
 	a.put(stopWorkload("Deployment", "mc-server", 2, map[string]string{apps.StoppedAnnotation: "3"}))
@@ -948,15 +954,35 @@ func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	if got := targetNamed(t, facts.Targets, "mc-server"); got.Before != "2" || got.After != "3" {
 		t.Errorf("the plan shows %s -> %s, want 2 -> 3", got.Before, got.After)
 	}
+	if got := targetNamed(t, facts.Targets, "mc-map"); got.After != "1500" {
+		t.Errorf("the plan shows mc-map -> %s, want 1500", got.After)
+	}
 	out := rig.act(t, "start")
-	if out.Failed != 0 {
+	if out.Failed != 0 || out.Succeeded != 2 {
 		t.Fatalf("start: %+v", out.Results)
 	}
 	if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
 		t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
 	}
-	if n, _, _ := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 {
-		t.Errorf("mc-map holds %d, want its kept 1500", n)
+	if n, _, has := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 || has {
+		t.Errorf("mc-map holds %d (annotation %v), want its kept 1500 and none", n, has)
+	}
+
+	// Stopped now at 1500, then started: 1500 again.
+	b := newStopAPI()
+	b.put(stopWorkload("Deployment", "big", 1500, nil))
+	rig = newStopRig(t, b, nil)
+	if out := rig.act(t, "stop"); out.Failed != 0 {
+		t.Fatalf("stop: %+v", out.Results)
+	}
+	if n, kept, has := replicasOf(t, b, "Deployment", "big"); n != 0 || !has || kept != "1500" {
+		t.Fatalf("after Stop big holds %d (annotation %q, %v), want 0 keeping 1500", n, kept, has)
+	}
+	if out := rig.act(t, "start"); out.Failed != 0 || out.Succeeded != 1 {
+		t.Fatalf("start: %+v", out.Results)
+	}
+	if n, _, has := replicasOf(t, b, "Deployment", "big"); n != 1500 || has {
+		t.Errorf("after Start big holds %d (annotation %v), want 1500 and none", n, has)
 	}
 }
 
@@ -1008,5 +1034,36 @@ func TestARefusedActThroughTheRouteIsRecorded(t *testing.T) {
 	}
 	if !recorded {
 		t.Errorf("no refused app record among %+v", rig.log.records(t))
+	}
+}
+
+// Two names of one cluster are one lock: an act through the DNS-friendly
+// alias of a context, while one through the context's own name holds the
+// application's lock, is refused as already running, and writes nothing.
+// Keyed on the name in the route, the two would run at once.
+func TestTwoNamesOfOneClusterShareTheApplicationsLock(t *testing.T) {
+	a := newStopAPI()
+	theApp(a)
+	rig := newStopRigNamed(t, "games/prod", a, nil)
+	const alias = "games--prod"
+	if resolved, ok := rig.s.clusters.Resolve(alias); !ok || resolved != "games/prod" {
+		t.Fatalf("%s resolves to %q, %v: the test needs it to name games/prod", alias, resolved, ok)
+	}
+	facts, err := apiActs{rig.s}.PreviewApp(rig.ctx, "games/prod", api.AppActRequest{Verb: "stop", Key: stopKey})
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	held := appLock("games/prod", stopKey)
+	if !rig.s.appLocks.take(held) {
+		t.Fatal("the lock was already held")
+	}
+	defer rig.s.appLocks.release(held)
+
+	_, err = apiActs{rig.s}.RunApp(rig.ctx, alias, api.AppActRequest{Verb: "stop", Key: stopKey, Precondition: facts.Precondition})
+	if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "already running") {
+		t.Errorf("an act through the alias while the context's own name holds the lock answered %v; want a conflict", err)
+	}
+	if p := a.realPatches(); len(p) != 0 {
+		t.Errorf("the refused act wrote %d patches", len(p))
 	}
 }
