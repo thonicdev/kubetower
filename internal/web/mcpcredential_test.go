@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -63,9 +64,10 @@ func TestEachCredentialRouteLetsItsExtensionRevealForAnMCPSessionAndNoOther(t *t
 				if reveals != 2 || strings.Contains(sink.buf.String(), "hunter2") {
 					t.Fatalf("the reveal was recorded %d times: %s", reveals, sink.buf.String())
 				}
-				// ConfiguredSecret lets the session through to its own checks: the
-				// configuration of this extension names no such Secret here.
-				_, err = s.hostFor(key).ConfiguredSecret(req, "prod", "shop", "db", "password")
+				// ConfiguredSecret lets the session through to its own checks: no
+				// configuration names this Secret, whatever fixture another test
+				// registered under the key (the Secret shop/db).
+				_, err = s.hostFor(key).ConfiguredSecret(req, "prod", "shop", "unnamed", "password")
 				if errors.Is(err, errMCPReveal) || !errors.Is(err, extension.ErrNotConfigured) {
 					t.Fatalf("ConfiguredSecret on %s %s answered %v", method, address, err)
 				}
@@ -198,11 +200,11 @@ var registerCredentialFixture = sync.OnceValue(func() error {
 	return registry.Register(fixtureExtension{key: "argocd", label: "Credential fixture"})
 })
 
-// The console's read on an MCP session's behalf, driven through
-// ConfiguredSecret on Argo CD's credential route (`GET /resource`) with a
-// configuration naming the Secret: the value is read, and its line says
-// `via=console` and `mcp=true`. The same read for a browser session's says
-// no `mcp=true`.
+// The console's read on an MCP session's behalf, driven through the MCP gate
+// to ConfiguredSecret on Argo CD's credential route (`GET /resource`) with a
+// configuration naming the Secret: the gate lets the request through, the
+// value is read, and its line says `via=console`, `mcp=true` and who asked.
+// The same read for a browser session's says who asked and no `mcp=true`.
 func TestTheConsolesReadOnACredentialRouteIsMarkedForAnMCPSession(t *testing.T) {
 	if err := registerCredentialFixture(); err != nil {
 		t.Fatal(err)
@@ -218,8 +220,19 @@ func TestTheConsolesReadOnACredentialRouteIsMarkedForAnMCPSession(t *testing.T) 
 		t.Run(c.session, func(t *testing.T) {
 			logged := processLog(t)
 			s, fake, _ := configuredServer(t, consoleOnly, false, &revealSink{})
-			req := httptest.NewRequest(http.MethodGet, "/x/prod/argocd/resource", nil).WithContext(c.ctx)
-			value, err := s.hostFor("argocd").ConfiguredSecret(req, "prod", "shop", "db", "password")
+			var value string
+			var err error
+			ran := false
+			gate := mcpgate.New(func() bool { return true }, audit.New(&bytes.Buffer{}), nil)
+			route := gate.Wrap(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				ran = true
+				value, err = s.hostFor("argocd").ConfiguredSecret(r, "prod", "shop", "db", "password")
+			}))
+			rec := httptest.NewRecorder()
+			route.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x/prod/argocd/resource", nil).WithContext(c.ctx))
+			if !ran {
+				t.Fatalf("the MCP gate answered %d %s; want the route to run", rec.Code, rec.Body.String())
+			}
 			if err != nil || value != "hunter2" || len(askedFor(fake, "/secrets/db")) == 0 {
 				t.Fatalf("ConfiguredSecret answered %q, %v", value, err)
 			}
@@ -231,6 +244,9 @@ func TestTheConsolesReadOnACredentialRouteIsMarkedForAnMCPSession(t *testing.T) 
 			}
 			if line == "" || strings.Contains(line, " mcp=true") != c.marked {
 				t.Errorf("the console's line %q, want mcp=true %v\n%s", line, c.marked, logged.String())
+			}
+			if who := identity.Fields(c.ctx); who == "" || !strings.Contains(line, who) {
+				t.Errorf("the console's line %q does not say who asked (%q)", line, who)
 			}
 		})
 	}
