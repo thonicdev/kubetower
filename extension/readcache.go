@@ -43,8 +43,10 @@ func Person(r *http.Request) (key string, ok bool) {
 //     never served to anybody else. A request with no one to key on (Person)
 //     is read on its own and never held or shared.
 //   - A whole answer is served for the cache's time to live, counted from
-//     when its read started; the time to live is also how long a revoked grant goes on
-//     being served from here, so it stays under a minute.
+//     when its read started: that is how long a revoked grant goes on being
+//     served from here, so it stays under a minute. A briefly held answer
+//     (below) counts from its answer instead, so for it the bound is the
+//     read's own duration plus the brief time.
 //   - Concurrent requests for the same key share the one read in flight
 //     (single flight): N viewers make one upstream read per time to live.
 //   - A failed read is never held. Its error goes to the requests that waited
