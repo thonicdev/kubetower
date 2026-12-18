@@ -467,16 +467,8 @@ func drawNativeWindow(url string, feed windowSources) bool {
 	// Same order for the facts: from here a refresh is delivered, and whatever
 	// was published before is applied now.
 	applyWindowFacts()
-	// From here on a console page opens in the browser, signed in (#460).
-	if feed.Drawn != nil {
-		feed.Drawn.attach(true)
-	}
-
 	log.Printf("[kubetower] opened %s in a native window. Closing it stops KubeTower", loggableURL(url))
 	state.app.Send(sel("run"))
-	if feed.Drawn != nil {
-		feed.Drawn.attach(false)
-	}
 	interruptTarget.Store(0)
 	notices.enabled.Store(false)
 	endActivity()
