@@ -408,7 +408,8 @@ func TestAStrictFileIsNeverEmptiedByAFailedRotation(t *testing.T) {
 
 // The current generation held open as Settings › Audit holds it, across the
 // write that sets it aside: no record is lost, neither from the files nor from
-// what the reader reads.
+// what the reader reads. Only Windows can refuse to rename an open file, so on
+// another system this says nothing of that refusal.
 func TestAGenerationReadDuringItsRotationLosesNoRecord(t *testing.T) {
 	path := filepath.Join(t.TempDir(), auditFileName)
 	strict, err := openLogFile(path, 16)
