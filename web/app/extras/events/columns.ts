@@ -26,7 +26,7 @@ export function hintOf(entry: ColumnEntry, generatedAt: string): string {
   const count =
     entry.state === 'unreadable'
       ? 'Events not readable here'
-      : `${countOf(entry)} Warning${entry.warnings === 1 && entry.state !== 'partial' ? '' : 's'}, ${span}${entry.state === 'partial' ? ', read cut short' : ''}`;
+      : `${countOf(entry)} Warning${entry.warnings === 1 && entry.state !== 'partial' ? '' : 's'}, ${span}${entry.state === 'partial' ? ', not all read' : ''}`;
   const change = changeOf(entry, generatedAt);
   const changes = entry.changesPartial === true ? [change ?? 'changes', 'not all read'].join(', ') : change;
   return changes === undefined ? count : `${count} · ${changes}`;

@@ -17,10 +17,13 @@ const (
 	ProbesPerBuild = 60
 	// ReadableTTL is how long a readable answer is held: a minute, as long
 	// as the core holds an access review's answer (its revocation delay). A
-	// grant revoked can read 0 here for at most 2 min 45 s: the core's
+	// grant revoked can read 0 here for about 2 min 45 s: the core's
 	// minute (access.TTL), in which the probe may still be answered
 	// readable, plus this minute, plus the 45 s an aggregate built on it
-	// lives (CacheTTL). That is 1 min 45 s more than the core alone. A held
+	// lives (CacheTTL), plus the time the probe itself took, since its
+	// answer is stamped when it returns (one API call is bounded at 30 s,
+	// internal/cluster/limits.go). That is 1 min 45 s more than the core
+	// alone, plus that call. A held
 	// answer carries no row: the narrowed read is made again at every
 	// build, so a revoked grant stops its rows once the aggregate is
 	// rebuilt, and the answer only decides whether a namespace that read
