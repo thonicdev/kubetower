@@ -179,8 +179,14 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 	if len(o.Only) > 0 {
 		objects = slices.DeleteFunc(objects, func(obj *object) bool { return !slices.Contains(o.Only, obj.namespace) })
 	}
+	narrowed := map[string]bool{}
+	for _, k := range d.Kinds {
+		if k.State == Read && k.Narrowed {
+			narrowed[k.Kind] = true
+		}
+	}
 	// Aged against the API server's clock: the pods were dated by it.
-	d.Apps = group(objects, unread, client.ServerNow())
+	d.Apps = group(objects, unread, client.ServerNow(), narrowed)
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
 }

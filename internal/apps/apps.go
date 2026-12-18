@@ -275,6 +275,10 @@ type object struct {
 	// signal is set on a ReplicaSet, ControllerRevision or Job, read for the
 	// card only and never grouped (signals.go).
 	signal *signal
+	// rolled is when a Deployment's controller last brought a ReplicaSet to
+	// the template, and which one (signals.go): a rollback reuses an old
+	// ReplicaSet, whose creation time is not the rollback's.
+	rolled rolled
 	// The page's own reading of it (detail.go): the images its pods run, a
 	// short state for a kind without pods, a NetworkPolicy's pod selector,
 	// the Services an HTTPRoute sends to ("<namespace>/<name>"), a
@@ -376,11 +380,13 @@ func fromTemplate(pvc string, sts *object) bool {
 // group places every object and answers the applications, sorted. unread is
 // the kinds whose read did not happen: a pod whose controller would be one of
 // them is left out rather than grouped apart from a workload nobody saw.
-// now is the time pods are aged against.
-func group(objects []*object, unread map[string]bool, now time.Time) []App {
+// now is the time pods are aged against. narrowed is the kinds read only in
+// the namespaces the person may list: where one holds no row, its absence
+// there is not known.
+func group(objects []*object, unread map[string]bool, now time.Time, narrowed map[string]bool) []App {
 	objects, signals := signalsOf(objects)
 	objects, databases := databasesOf(objects)
-	objects = owners(objects, unread)
+	objects = owners(objects, unread, narrowed)
 	objects = withDatabases(objects, databases)
 	signals.apply(objects)
 	for _, o := range objects {
@@ -716,24 +722,39 @@ func sortKeys(keys []Key) { sort.Slice(keys, func(i, j int) bool { return less(k
 // workload is unknown, not absent). Any other controlled pod stands for its
 // controller, once per controller: the pods of a bare Job, of a database
 // operator's cluster, of a rollout's ReplicaSet.
-func owners(objects []*object, unread map[string]bool) []*object {
+func owners(objects []*object, unread, narrowed map[string]bool) []*object {
 	read := map[string]*object{}
+	deployed := map[string]bool{}
 	for _, o := range objects {
 		if o.kind != KindPod {
 			read[o.kind+"/"+o.namespace+"/"+o.name] = o
 		}
+		if o.kind == KindDeployment {
+			deployed[o.namespace] = true
+		}
+	}
+	// gone says a Deployment is known not to exist: Deployments were read in
+	// its namespace - across the cluster, or narrowed to namespaces this one
+	// shows to be among by holding one - and it is not among them.
+	gone := func(namespace, name string) bool {
+		if unread[KindDeployment] || narrowed[KindDeployment] && !deployed[namespace] {
+			return false
+		}
+		return read[KindDeployment+"/"+namespace+"/"+name] == nil
 	}
 	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
 	// ownerOf is what a controlled pod stands for. A ReplicaSet named
-	// <deployment>-<pod-template-hash> is a Deployment's, whether or not the
-	// Deployment was read (a person may list the pods of a namespace whose
-	// Deployments they may not): every rollout generation is the one
-	// Deployment. A ReplicaSet without that label (an Argo Rollout's carries
-	// rollouts-pod-template-hash) stands for itself, whatever its name starts
-	// with.
+	// <deployment>-<pod-template-hash> is that Deployment's unless the
+	// Deployment is known to be gone (a person may list the pods of a
+	// namespace whose Deployments they may not): every rollout generation is
+	// the one Deployment. A gone Deployment's ReplicaSet is orphaned (a
+	// delete with --cascade=orphan) and stands for itself. So does a
+	// ReplicaSet without that label (an Argo Rollout's carries
+	// rollouts-pod-template-hash), whatever its name starts with.
 	ownerOf := func(p *object) (kind, name string) {
 		if p.ctrlKind == "ReplicaSet" && p.podHash != "" {
-			if d, ok := strings.CutSuffix(p.ctrlName, "-"+p.podHash); ok && d != "" {
+			d, ok := strings.CutSuffix(p.ctrlName, "-"+p.podHash)
+			if ok && d != "" && !gone(p.namespace, d) {
 				return KindDeployment, d
 			}
 		}

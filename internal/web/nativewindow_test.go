@@ -6,37 +6,28 @@ import (
 	"github.com/thonicdev/kubetower/internal/identity"
 )
 
-// windowFixture is the desktop's native window, drawn or not.
-type windowFixture struct{ drawn bool }
-
-func (f windowFixture) Drawn() bool { return f.drawn }
-
-// capabilities.nativeWindow is true only for the native window's own session,
-// while it is drawn, and never under the server profile.
-func TestTheNativeWindowCapabilityFollowsTheNativeWindow(t *testing.T) {
+// capabilities.nativeWindow is true for a native window's own session, and
+// only there: whether this process drew the window or a second launch drew
+// its own on this server (the first instance fell back to a browser), the
+// session opened by the window's one-time code is told so. A browser on the
+// same desktop is another session, and nothing is told under the server
+// profile.
+func TestTheNativeWindowCapabilityFollowsTheWindowsSession(t *testing.T) {
 	cases := []struct {
 		name       string
 		inCluster  bool
 		replicated bool
-		window     NativeWindow
-		offered    bool
 		capability bool
 	}{
-		{"the desktop window drawn", false, false, windowFixture{drawn: true}, true, true},
-		{"the browser fallback", false, false, windowFixture{}, true, false},
-		{"no native window on this platform", false, false, nil, false, false},
-		{"the server profile", true, false, windowFixture{drawn: true}, false, false},
-		{"several replicas", false, true, windowFixture{drawn: true}, false, false},
+		{"the desktop", false, false, true},
+		{"the server profile", true, false, false},
+		{"several replicas", false, true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			server := serverFor(t, c.inCluster)
 			server.replicated = c.replicated
-			server.setup.NativeWindow = c.window
 
-			if got := server.nativeWindow() != nil; got != c.offered {
-				t.Errorf("the native window is read: %v, want %v", got, c.offered)
-			}
 			window := signedIn(identity.Who{Name: "shared", Method: identity.Launch, Window: true})
 			if got := (apiProfile{server}).Capabilities(window).NativeWindow; got != c.capability {
 				t.Errorf("capabilities.nativeWindow = %v, want %v", got, c.capability)

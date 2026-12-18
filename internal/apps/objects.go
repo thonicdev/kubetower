@@ -117,6 +117,7 @@ func fromDeployment(d *appsv1.Deployment) *object {
 	o.scalable = scalableOf(KindDeployment, &d.ObjectMeta, strconv.Itoa(replicas(d.Spec.Replicas)))
 	o.run = deploymentRun(d)
 	o.check = deploymentRollout(d)
+	o.rolled = rolledOf(d)
 	return o
 }
 
