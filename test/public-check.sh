@@ -458,7 +458,7 @@ self_test() {
   done
   # The review pattern's leading anchor at the start of a line, where nothing
   # comes before the recommendation; and an underscore before it, which the
-  # anchor takes as a separator: `x_R-12` still cites one.
+  # anchor takes as a separator: one glued to a name by `_` still cites one.
   for planted in "R-$((10 + 2)) applies" "R-$((3 + 4)): done"; do
     printf '%s\n' "$planted" | match planted > /dev/null
     [ $? -eq 0 ] || { echo "self-test: '$planted' at the start of a line was not caught" >&2; return 2; }
