@@ -152,3 +152,105 @@ for (const width of [1440, 1024, 390]) {
     }
   });
 }
+
+/**
+ * A cause whose reason is long (`FailedDiscoveryCheck`) and that has no change
+ * before it, at 390px with glyphs widened past the harness's fonts (#584):
+ * the page draws no sideways scroll, the reason says itself whole on hover with
+ * the event's message, and its count and summary stay whole inside the row.
+ */
+test('a long reason with no change before it keeps the page in its width, at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?scene=extra-events-long');
+  await page.waitForSelector('[data-cause="FailedDiscoveryCheck"]');
+  await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const reading = await page.evaluate(() => {
+    const doc = document.scrollingElement as HTMLElement;
+    const row = document.querySelector<HTMLElement>('[data-cause="FailedDiscoveryCheck"] > button');
+    const reason = row?.querySelector<HTMLElement>('[data-cause-reason]') ?? null;
+    const count = row?.querySelector<HTMLElement>('[data-cause-count]') ?? null;
+    const summary = row?.querySelector<HTMLElement>('[data-cause-summary]') ?? null;
+    const box = row?.getBoundingClientRect();
+    const inside = (el: HTMLElement | null) => {
+      const b = el?.getBoundingClientRect();
+      return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
+    };
+    return {
+      scroll: doc.scrollWidth,
+      client: doc.clientWidth,
+      title: reason?.getAttribute('title') ?? '',
+      countWhole: count !== null && count.scrollWidth <= count.clientWidth + 0.5 && inside(count),
+      summaryWhole: summary !== null && summary.scrollWidth <= summary.clientWidth + 0.5 && inside(summary),
+    };
+  });
+  expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+  expect(reading.title.split('\n')[0], 'the reason is not whole on hover').toBe('FailedDiscoveryCheck');
+  expect(reading.title, "the reason's hover hides the event's message").toContain('context deadline exceeded');
+  expect(reading.countWhole, 'the count is cut or past the row').toBe(true);
+  expect(reading.summaryWhole, 'the summary is cut or past the row').toBe(true);
+});
+
+/**
+ * Long reasons with no change before them, at 360 and 390px, with the
+ * harness's glyphs and with glyphs widened (#584): the page draws no sideways
+ * scroll; a reason that fits a line alone is drawn whole, its summary going
+ * to a line of its own rather than squeezing it; and a reason wider than a
+ * line is cut at its end with an ellipsis, still wide enough to read.
+ */
+for (const width of [360, 390]) {
+  for (const widened of [false, true]) {
+    test(`a long reason is read whole, or cut with an ellipsis, at ${String(width)}px${widened ? ', glyphs widened' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/?scene=extra-events-reasons');
+      await page.waitForSelector('[data-cause="FailedGetResourceMetric"]');
+      if (widened) await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const reading = await page.evaluate(() => {
+        const doc = document.scrollingElement as HTMLElement;
+        const rows = ['FailedGetResourceMetric', 'ProvisioningFailed', 'FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'ReconcileError'].map((name) => {
+          const row = document.querySelector<HTMLElement>(`[data-cause="${name}"] > button`);
+          const box = row?.getBoundingClientRect();
+          const inside = (el: HTMLElement | null) => {
+            const b = el?.getBoundingClientRect();
+            return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
+          };
+          const whole = (el: HTMLElement | null) => el !== null && el.scrollWidth <= el.clientWidth + 0.5 && inside(el);
+          const reason = row?.querySelector<HTMLElement>('[data-cause-reason]') ?? null;
+          const style = reason === null ? null : getComputedStyle(reason);
+          const summary = row?.querySelector<HTMLElement>('[data-cause-summary]') ?? null;
+          const word = summary?.firstElementChild as HTMLElement | null | undefined;
+          const wordStyle = word === null || word === undefined ? null : getComputedStyle(word);
+          return {
+            name,
+            reasonWhole: whole(reason),
+            reasonCut: reason !== null && reason.scrollWidth > reason.clientWidth + 0.5,
+            reasonDrawn: reason?.clientWidth ?? 0,
+            ellipsis: style?.textOverflow === 'ellipsis' && style.overflowX === 'hidden',
+            countWhole: whole(row?.querySelector<HTMLElement>('[data-cause-count]') ?? null),
+            summaryWhole: whole(summary),
+            summaryInside: inside(summary),
+            wordCut: word !== null && word !== undefined && word.scrollWidth > word.clientWidth + 0.5 && wordStyle?.textOverflow === 'ellipsis',
+            ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
+          };
+        });
+        return { scroll: doc.scrollWidth, client: doc.clientWidth, rows };
+      });
+      expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+      const [metric, provisioning, longest, custom] = reading.rows;
+      for (const row of [metric, provisioning]) {
+        expect([row?.reasonWhole, row?.countWhole, row?.summaryWhole], `${row?.name ?? ''}: reason, count, summary whole`).toEqual([true, true, true]);
+      }
+      expect([longest?.reasonCut, longest?.ellipsis], 'the reason wider than a line is not cut with an ellipsis').toEqual([true, true]);
+      // Some 20 characters of text-sm: enough to read what kind of failure it is.
+      expect(longest?.reasonDrawn ?? 0, 'the cut reason is drawn too narrow to read').toBeGreaterThanOrEqual(150);
+      expect([longest?.countWhole, longest?.summaryWhole], 'the cut reason took its count or summary with it').toEqual([true, true]);
+      // A summary wider than a line stays in the row: its objects word is cut, its age whole.
+      expect([custom?.reasonWhole, custom?.summaryInside, custom?.wordCut, custom?.ageWhole], 'the custom kind: reason, summary in the row, word cut, age whole').toEqual([true, true, true, true]);
+    });
+  }
+}
