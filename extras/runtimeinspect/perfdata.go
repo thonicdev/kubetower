@@ -51,7 +51,8 @@ const (
 const perfToolsTimeout = 20 * time.Second
 
 // perfListScript prints `perf <pid> <path>` for each performance file whose
-// process is alive, then `j9 <pid>` or `java <pid>` for each process whose
+// process is alive - not a zombie, a JVM killed and not yet reaped, whose file
+// stays - then `j9 <pid>` or `java <pid>` for each process whose
 // executable is a java. For a file's process that is not one, it prints `jvm`
 // where libjvm is in its mappings, `nojvm` where it is not (a stale file,
 // whose pid another process took), and nothing where its executable or its
@@ -62,6 +63,8 @@ const perfListScript = `seen=" "
 for f in /tmp/hsperfdata_*/[0-9]*; do
   [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "${f%/*}" ] || continue
   p=${f##*/}
+  s=; { read -r s < "/proc/$p/stat"; } 2>/dev/null
+  case "${s##*) }" in Z*) continue;; esac
   [ -d "/proc/$p" ] && echo "perf $p $f" && seen="$seen$p "
 done
 for d in /proc/[0-9]*; do
@@ -85,6 +88,7 @@ exit 0
 // shares the target's processes: each process's /tmp is reached through its
 // /proc/<pid>/root, where a link on /tmp would lead out of that root: a file
 // behind one is skipped.
+// A zombie has no root there, so its file is not found.
 const perfToolsListScript = `seen=" "
 for f in /proc/[0-9]*/root/tmp/hsperfdata_*/[0-9]*; do
   [ -f "$f" ] && [ ! -L "$f" ] && [ ! -L "${f%/*}" ] && [ ! -L "${f%/hsperfdata_*}" ] || continue

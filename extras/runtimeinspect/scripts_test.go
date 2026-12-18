@@ -194,3 +194,29 @@ func TestTheListingsTellWhatAFilesProcessIs(t *testing.T) {
 		}
 	}
 }
+
+// A JVM killed and not yet reaped is a zombie: its file stays, with the last
+// figures it had, and is not one of a live JVM. The state is read after the
+// command's name, which may hold a parenthesis.
+func TestTheListingSkipsAZombiesFile(t *testing.T) {
+	needSh(t)
+	root := t.TempDir()
+	for pid, stat := range map[string]string{
+		"7":  "7 (java) Z 1 7 7 0 -1 4227084 0\n",
+		"8":  "8 (java) S 1 8 8 0 -1 4194304 0\n",
+		"9":  "9 (a) Z b) S 1 9 9 0 -1 4194304 0\n",
+		"10": "10 (a) S b) Z 1 10 10 0 -1 4227084 0\n",
+		"11": "",
+	} {
+		tree(t, root, map[string]string{"tmp/hsperfdata_app/" + pid: "x", filepath.Join("proc", pid, "comm"): "x"})
+		if stat != "" {
+			tree(t, root, map[string]string{filepath.Join("proc", pid, "stat"): stat})
+		}
+	}
+	out, code := runScript(t, underRoot(perfListScript, root))
+	for pid, listed := range map[string]bool{"7": false, "8": true, "9": true, "10": false, "11": true} {
+		if got := strings.Contains(out, "perf "+pid+" "); code != 0 || got != listed {
+			t.Errorf("process %s: listed %t, want %t:\n%s", pid, got, listed, out)
+		}
+	}
+}
