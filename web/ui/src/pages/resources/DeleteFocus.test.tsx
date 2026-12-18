@@ -97,8 +97,9 @@ const deleted = {
 };
 
 /** The app's reads, with the list answering without the deleted pod once a
- *  delete has been posted: the row the act was opened from is then gone. */
-function serve(): void {
+ *  delete has been posted: the row the act was opened from is then gone. That
+ *  answer waits for `reread` where one is given. */
+function serve(reread: Promise<void> = Promise.resolve()): void {
   stubFetch({
     '/api/session': session,
     '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
@@ -120,8 +121,8 @@ function serve(): void {
     const path = new URL(raw, 'http://localhost').pathname;
     if (init?.method === 'POST' && (path === '/api/c/prod/actions' || path === '/api/c/prod/bulk')) gone = true;
     if (gone && path === '/api/c/prod/r/pods') {
-      return Promise.resolve(
-        new Response(JSON.stringify({ state: 'ok', data: pods(ALL.slice(1)) }), {
+      return reread.then(
+        () => new Response(JSON.stringify({ state: 'ok', data: pods(ALL.slice(1)) }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -181,6 +182,34 @@ async function closeAndFindTheList(): Promise<void> {
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement?.closest('#page tbody')).not.toBeNull();
+}
+
+/** Open storefront-web's drawer and delete it there; its Delete button. */
+async function deleteFromTheDrawer(): Promise<HTMLButtonElement> {
+  act(() => {
+    fireEvent.click(rowFor('storefront-web'));
+  });
+  const drawer = document.getElementById('drawer');
+  await waitFor(() => {
+    expect(drawer?.querySelector('[aria-label="Actions"] button')).not.toBeNull();
+  });
+  const remove = drawer?.querySelector<HTMLButtonElement>('[aria-label="Actions"] button');
+  if (remove === null || remove === undefined) throw new Error('no Delete in the drawer');
+  remove.focus();
+  act(() => {
+    fireEvent.click(remove);
+  });
+  await waitFor(() => {
+    expect(dialog().textContent).toContain('Delete the pod storefront-web');
+  });
+  fireEvent.change(dialog().querySelector('input[type="text"]')!, { target: { value: 'storefront-web' } });
+  await waitFor(() => {
+    expect(inDialog('Delete it').hasAttribute('disabled')).toBe(false);
+  });
+  act(() => {
+    fireEvent.click(inDialog('Delete it'));
+  });
+  return remove;
 }
 
 describe('the keyboard after a delete', () => {
@@ -254,30 +283,7 @@ describe('the keyboard after a delete', () => {
     mountApp('/c/prod/pods');
     await listed();
 
-    act(() => {
-      fireEvent.click(rowFor('storefront-web'));
-    });
-    const drawer = document.getElementById('drawer');
-    await waitFor(() => {
-      expect(drawer?.querySelector('[aria-label="Actions"] button')).not.toBeNull();
-    });
-    const remove = drawer?.querySelector<HTMLButtonElement>('[aria-label="Actions"] button');
-    if (remove === null || remove === undefined) throw new Error('no Delete in the drawer');
-    remove.focus();
-    act(() => {
-      fireEvent.click(remove);
-    });
-    await waitFor(() => {
-      expect(dialog().textContent).toContain('Delete the pod storefront-web');
-    });
-    fireEvent.change(dialog().querySelector('input[type="text"]')!, { target: { value: 'storefront-web' } });
-    await waitFor(() => {
-      expect(inDialog('Delete it').hasAttribute('disabled')).toBe(false);
-    });
-    act(() => {
-      fireEvent.click(inDialog('Delete it'));
-    });
-
+    const remove = await deleteFromTheDrawer();
     await focusOnTheOutcomesClose();
     act(() => {
       fireEvent.click(inDialog('Close'));
@@ -288,5 +294,24 @@ describe('the keyboard after a delete', () => {
     expect(document.activeElement).not.toBe(document.body);
     const back = document.activeElement;
     expect(back === remove || back?.closest('#page tbody') !== null).toBe(true);
+  });
+
+  it('from the drawer, closed before the list is read again: on the row that took the deleted one’s place (#639)', async () => {
+    let answer = (): void => undefined;
+    serve(new Promise((resolve) => (answer = resolve)));
+    mountApp('/c/prod/pods');
+    await listed();
+    await deleteFromTheDrawer();
+    await focusOnTheOutcomesClose();
+    await closeAndFindTheList();
+    // The deleted pod is still listed, and holds the keyboard.
+    expect(document.activeElement?.closest('tr')).toBe(rowFor('storefront-web'));
+    act(() => {
+      answer();
+    });
+    await waitFor(() => {
+      expect([...document.querySelectorAll('tbody td')].some((td) => td.textContent?.trim() === 'storefront-web')).toBe(false);
+    });
+    expect(document.activeElement?.closest('tr')).toBe(rowFor('checkout-api'));
   });
 });

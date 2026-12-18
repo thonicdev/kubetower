@@ -303,6 +303,12 @@ current-context: %s
 		t.Errorf("a reveal on %s, where nobody may read a Secret, answered %d %q, want reveal=not permitted",
 			writes, code, body)
 	}
+	// An address whose segment is `..` written escaped, which the router does
+	// not clean, is refused before any extension route reads it.
+	code, body = get(t, client, base+"/x/"+writes+"/"+boundary.Key+"/reveal/%2e%2e")
+	if code != http.StatusBadRequest || !strings.Contains(body, `"invalid_request"`) {
+		t.Errorf("an escaped .. segment on %s answered %d %q, want 400 invalid_request", writes, code, body)
+	}
 	code, body = get(t, client, base+"/x/"+writes+"/"+boundary.Key+"/list?resource=secrets")
 	if code != http.StatusOK || body != "list=secrets refused" {
 		t.Errorf("a list of Secrets on %s answered %d %q, want list=secrets refused", writes, code, body)

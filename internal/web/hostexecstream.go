@@ -75,7 +75,7 @@ func (h host) ExecStream(r *http.Request, name string, q extension.ExecQuery, st
 	case errors.Is(err, terminal.ErrNotInImage):
 		return extension.ExecStreamResult{}, fmt.Errorf("%w: %q in container %s of pod %s/%s",
 			extension.ErrNoSuchCommand, q.Command[0], q.Container, q.Namespace, q.Pod)
-	case errors.Is(ctx.Err(), context.DeadlineExceeded) && r.Context().Err() == nil:
+	case execTimedOut(ctx, r.Context()):
 		return result, fmt.Errorf("%w (%s, in container %s of pod %s/%s)",
 			extension.ErrExecTimedOut, timeout, q.Container, q.Namespace, q.Pod)
 	}

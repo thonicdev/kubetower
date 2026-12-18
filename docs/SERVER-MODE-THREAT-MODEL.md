@@ -819,14 +819,27 @@ Event Intelligence and the Storage Inspector hold what one read came to
 (`extension.ReadCache`): 45 s and 60 s, keyed by cluster, **person** and scope,
 the person being the hash of the session cookie. A read was reviewed for the
 person who made it and is never served to another; a request with no session is
-read on its own and never held, and so is a Storage read whose request left, or one of
-whose parts failed this time: a section, the StatefulSets, a kubelet asked for the fill
-(timed out, or only some answered), or the snapshot classes or contents list. A part cut
-by a cap, a kind the cluster does not serve and a part refused are still held: the next
-read would answer the same. An expired answer is dropped the next time the cache is
-looked up, whichever key is asked. The hold adds to §5.4's delay: a removed
-`RoleBinding` can go on showing those two pages' answers for up to their time to
-live after the gate's own entry expires.
+read on its own and never held, and so is a read whose request left. A read one of
+whose parts failed this time is held only 5 s from its answer, so the requests made
+together share it:
+
+- in Storage: a section, the StatefulSets, a kubelet asked for the fill (timed out, or
+  only some answered), or the snapshot classes or contents list. A part cut by a cap,
+  a kind the cluster does not serve (absent) and a part refused are held for the full
+  time: the next read would answer the same;
+- in Event Intelligence: any section or probe whose error is not a refusal — a timeout,
+  a 5xx, a 429, a refused connection, a 404 on a kind the cluster does not serve, a
+  grant the console's own account lacks. Only a refusal, and a part cut by a cap, are
+  held for the full time.
+
+An expired answer is dropped the next time the cache is looked up, whichever key is
+asked. The hold adds to §5.4's delay. A whole answer is served for up to its time to
+live from the start of its read. An answer one of whose parts failed is served for up to
+**the read's own duration plus 5 s**: no constant bounds that duration. Each API call
+is bounded at 30 s, and Event Intelligence reads its sections one after another, so
+one 30 s timeout gives 35 s, two give 65 s, ten give 5 min 5 s. Either way, a removed
+`RoleBinding` can go on showing those two pages' answers for that long after the
+gate's own entry expires.
 
 ---
 
