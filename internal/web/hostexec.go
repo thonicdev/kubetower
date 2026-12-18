@@ -91,18 +91,27 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 // execQueryProblems refuses a query before anything is counted or reviewed,
 // and answers its deadline.
 func execQueryProblems(q extension.ExecQuery, longest time.Duration) (time.Duration, error) {
+	deadline := q.Timeout
+	switch {
+	case q.Timeout < 0:
+		return 0, fmt.Errorf("a command's deadline is not negative; asked for %s", q.Timeout)
+	case q.Timeout == 0:
+		deadline = extension.ExecTimeout
+	case q.Timeout > longest:
+		return 0, fmt.Errorf("a command's deadline is at most %s; asked for %s", longest, q.Timeout)
+	}
 	// A tool container runs only what ToolContainer.Command wrapped for its
 	// purpose: bounded in time, priority and address space, whoever asks.
-	// Its own `timeout` is held to the deadline of the call it arrives by: a
-	// plain Exec is not left running past its own, its client gone.
+	// Its own `timeout` is held to this call's deadline: it is not left running
+	// past it, its client gone.
 	if strings.HasPrefix(q.Container, terminal.ToolsContainerPrefix) {
 		purpose, ok := terminal.ToolsPurposeOf(q.Container)
 		if !ok || !extension.IsToolCommand(purpose, q.Command) {
 			return 0, fmt.Errorf("%w: %s", extension.ErrToolsCommand, q.Container)
 		}
-		if seconds, err := strconv.ParseInt(q.Command[1], 10, 64); err != nil || time.Duration(seconds)*time.Second > longest {
-			return 0, fmt.Errorf("%w: %s runs %s s, past the %s this call allows", extension.ErrToolsCommand, q.Container,
-				q.Command[1], longest)
+		if seconds, err := strconv.ParseInt(q.Command[1], 10, 64); err != nil || time.Duration(seconds)*time.Second > deadline {
+			return 0, fmt.Errorf("%w: %s runs %s s, past this call's deadline of %s", extension.ErrToolsCommand, q.Container,
+				q.Command[1], deadline)
 		}
 	}
 	for _, part := range []struct{ what, value string }{
@@ -129,15 +138,7 @@ func execQueryProblems(q extension.ExecQuery, longest time.Duration) (time.Durat
 			return 0, errors.New("an argument of the command holds a NUL byte, which no program can be handed")
 		}
 	}
-	switch {
-	case q.Timeout < 0:
-		return 0, fmt.Errorf("a command's deadline is not negative; asked for %s", q.Timeout)
-	case q.Timeout == 0:
-		return extension.ExecTimeout, nil
-	case q.Timeout > longest:
-		return 0, fmt.Errorf("a command's deadline is at most %s; asked for %s", longest, q.Timeout)
-	}
-	return q.Timeout, nil
+	return deadline, nil
 }
 
 // quoteArgv is the argv as the record carries it: each argument quoted, so the

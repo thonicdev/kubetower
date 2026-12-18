@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The Runtime Inspector's tool containers have a read-only root.** One added
+  by an earlier version is not reused: after the upgrade, the first read that
+  needs a tool container adds one more to the pod, which its Details count,
+  and the earlier one ends by itself within 15 minutes.
+
 ## 0.8.0 — Applications, and pods found by their address
 
 ### Added

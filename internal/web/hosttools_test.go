@@ -560,7 +560,21 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 			t.Errorf("the jvm budget in a proc container answered %v", err)
 		}
 	}
-	// A plain Exec holds its tool command to its own deadline, not a stream's.
+	// A tool command is held to its call's own deadline, the default where it
+	// names none, not to the longest one a call may ask for.
+	for _, call := range []struct{ asked, deadline time.Duration }{
+		{0, extension.ExecTimeout}, {10 * time.Second, 10 * time.Second},
+	} {
+		q.Timeout, q.Command = call.asked, c.Command(call.deadline+time.Second, "ls")
+		if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
+			t.Errorf("a call of %s took a command a second longer: %v", call.deadline, err)
+		}
+		q.Command = c.Command(call.deadline, "ls")
+		if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
+			t.Errorf("a call of %s refused a command of as long: %v", call.deadline, err)
+		}
+	}
+	q.Timeout = extension.MaxExecTimeout
 	q.Command = c.Command(extension.MaxExecTimeout+time.Second, "ls")
 	if _, err := execQueryProblems(q, extension.MaxExecTimeout); !errors.Is(err, extension.ErrToolsCommand) {
 		t.Errorf("an exec past its deadline answered %v", err)
@@ -578,7 +592,7 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 	}
 	q.Container = "kt-tools-proc-abcde"
 	// A stream may run as long as ExecStream allows.
-	q.Command = c.Command(10*time.Minute, "ls")
+	q.Timeout, q.Command = 10*time.Minute, c.Command(10*time.Minute, "ls")
 	if _, err := execQueryProblems(q, extension.MaxExecStreamTimeout); err != nil {
 		t.Errorf("a ten-minute stream answered %v", err)
 	}
@@ -586,8 +600,7 @@ func TestAToolContainerRunsOnlyABoundedCommand(t *testing.T) {
 	if _, err := execQueryProblems(q, extension.MaxExecStreamTimeout); !errors.Is(err, extension.ErrToolsCommand) {
 		t.Errorf("an unknown purpose answered %v", err)
 	}
-	q.Container = "kt-tools-proc-abcde"
-	q.Container, q.Command = "app", []string{"ls", "/proc"}
+	q.Timeout, q.Container, q.Command = 0, "app", []string{"ls", "/proc"}
 	if _, err := execQueryProblems(q, extension.MaxExecTimeout); err != nil {
 		t.Errorf("the target answered %v", err)
 	}

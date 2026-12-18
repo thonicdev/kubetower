@@ -49,7 +49,6 @@ RUN set -eu; \
     unzip -p "/dl/py-spy-$TARGETARCH.whl" py_spy-0.4.4.data/scripts/py-spy > /out/bin/py-spy; \
     chmod 0555 /out/bin/jattach /out/bin/py-spy; \
     for a in sh cat dd grep id ls nice readlink rm sleep timeout wc; do ln -s busybox "/out/bin/$a"; done; \
-    chmod 1777 /out/tmp; \
     mkdir -p /out-src/licenses/source; \
     cp -r /src /out-src/licenses/source/busybox; \
     cp -r /src-inferno /out-src/licenses/source/inferno; \
