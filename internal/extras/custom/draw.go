@@ -72,8 +72,10 @@ const (
 
 // DecisionNarrowed is the record's decision for a list denied across every
 // namespace and read all the same, narrowed to the namespaces the person may
-// list (access.List): rows are drawn, so it is not a denial, and not all of
-// them, so it is not allowed. A denied list that is never sent stays denied.
+// list (access.List): it was sent, so it is not a denial, and cut to what they
+// may see, so it is not allowed. That may be nothing: no row of a kind without
+// a namespace is kept, and a list past the narrowing's limits is an error. A
+// denied list that is never sent stays denied.
 const DecisionNarrowed = "narrowed"
 
 // PrometheusResource is the resource of a query's audit record: the reads go

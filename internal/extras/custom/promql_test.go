@@ -36,6 +36,7 @@ func TestASelectorOrSubqueryPastTheRangeCapIsRefusedWithItsPath(t *testing.T) {
 		"one past, after a string": `rate(up{path=~"[a-z]+"}[8d])`,
 		"a duration not read":      "rate(up[5m*2])",
 		"a bracket never closed":   "rate(up[5m)",
+		"seconds at 2^63 ns":       "rate(up[9223372036.854775807])",
 		"a count past int64":       "rate(up[99999999999999999999d])",
 		"one of two":               "rate(up[5m]) / rate(up[8d])",
 	} {

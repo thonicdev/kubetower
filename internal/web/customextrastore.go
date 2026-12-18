@@ -99,7 +99,8 @@ func reviewCustomList(ctx context.Context, gate *access.Gate, kubeContext string
 		return string(access.Allowed)
 	case answer.Decision == access.Denied && k.Namespace == "":
 		// access.List reads it all the same and keeps the namespaces the
-		// person may list: listCustomObjects always names the namespace.
+		// person may list, none for a kind without one: listCustomObjects
+		// always names the namespace.
 		return custom.DecisionNarrowed
 	}
 	return string(answer.Decision)

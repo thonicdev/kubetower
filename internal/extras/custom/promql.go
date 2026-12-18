@@ -24,10 +24,12 @@ var selectorUnits = map[string]time.Duration{
 
 // checkSelectors holds every range selector and subquery inside a PromQL
 // expression (`rate(x[5m])`, `max_over_time(x[1d:5m])`) to MaxRange, the
-// cap on a source's own range: a query that reads further back through its
-// text than its range is the same read. A bracket whose duration this build
-// cannot read is refused rather than let through. It returns what is wrong,
-// empty when nothing is.
+// cap on a source's own range. It holds the length of each window alone: an
+// `offset` or an `@` may still place one in the past, nested subqueries add up,
+// and a subquery's step is left to Prometheus's own limit on samples. A bracket
+// whose duration this build cannot read, such as Prometheus 3's `[5m*2]`, is
+// refused rather than let through. It returns what is wrong, empty when nothing
+// is.
 func checkSelectors(query string) []string {
 	var problems []string
 	for i := 0; i < len(query); i++ {
@@ -68,7 +70,8 @@ func checkSelectors(query string) []string {
 func selectorSpan(text string) (time.Duration, bool) {
 	if selectorSeconds.MatchString(text) {
 		s, err := strconv.ParseFloat(text, 64)
-		if err != nil || s*float64(time.Second) > math.MaxInt64 {
+		// >=: as a float64 the bound is 2^63, which a Duration cannot hold.
+		if err != nil || s*float64(time.Second) >= math.MaxInt64 {
 			return math.MaxInt64, true
 		}
 		return time.Duration(s * float64(time.Second)), true
