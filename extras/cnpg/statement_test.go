@@ -648,10 +648,17 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		{"select " + strings.Repeat("1 as end, ", 9) + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
 		{"select " + strings.Repeat("1 end, ", 9) + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
 		{"select " + strings.Repeat("case when v.end then ", 9) + "1" + strings.Repeat(" end", 9) + " from unnest(array[true]) as v(\"end\")", "more than 8 levels"},
+		{"select v.case, " + strings.Repeat("case when true then ", 9) + "1" + strings.Repeat(" end", 9) + " from unnest(array[1]) as v(\"case\")", "more than 8 levels"},
 		{"select 1)))))))))" + strings.Repeat("(", 9) + "1" + strings.Repeat(")", 9), "more than 8 levels"},
 		{"select x operator(pg_catalog.||) rows between 1 preceding and 2 from unnest(array['a']) as rows", "BETWEEN takes"},
 		{"select (x) rows between - preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
 		{"select (x) rows between x || preceding and 2 from unnest(array[1]) as rows", "BETWEEN takes"},
+		// A name after a dot is a cast's type only after `::schema.`: not
+		// after a column, a punctuation mark or a word a literal stood
+		// before (#591).
+		{"select sum(x) over (order by a || v.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
+		{"select sum(x) over (order by a::*.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
+		{"select sum(x) over (order by a::'s' v.interval rows between 1 preceding and current row) from public.t", "BETWEEN takes"},
 	} {
 		toks, err := lex(c.statement)
 		if err != nil {
@@ -692,12 +699,19 @@ func TestTheLeftOfAnINListOrBETWEENIsAColumnOrAValue(t *testing.T) {
 		"select sum(x) over (partition by y order by x desc rows between current row and 2 following) from public.t",
 		"select sum(x) over (order by x nulls last groups between 1 preceding and current row) from public.t",
 		"select sum(x) over (order by x range between interval '1 day' preceding and current row) from public.t",
+		// A bound that is a cast: its type ends the operand (#591).
+		"select sum(x) over (order by d range between '1 day'::interval preceding and current row) from public.t",
+		"select sum(x) over (order by d range between '1 day'::pg_catalog.interval preceding and current row) from public.t",
+		"select sum(x) over (order by d range between '1 day'::\"pg_catalog\".interval preceding and current row) from public.t",
+		"select sum(x) over (order by x rows between 1::int preceding and 2::bigint following) from public.t",
 		"select sum(x) over (order by f(x) rows between 1 preceding and current row) from public.t",
 		"select sum(x) over (order by \"x\" rows between unbounded preceding and unbounded following) from public.t",
 		"select sum(x) over w from public.t window w as (order by x rows between 1 preceding and 1 following)",
 		"select rows between 1 and 2 from unnest(array[1]) as rows",
 		"select " + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8),
 		"select " + strings.Repeat("case when v.end then ", 8) + "1" + strings.Repeat(" end", 8) + " as end from unnest(array[true]) as v(\"end\")",
+		// A column named case opens no CASE (#591).
+		"select v.case, " + strings.Repeat("case when true then ", 8) + "1" + strings.Repeat(" end", 8) + " from unnest(array[1]) as v(\"case\")",
 		"select " + strings.Repeat("(case when true then 1 end) + ", 20) + "1",
 		"select sum(x) over (order by x rows between (1) preceding and current row) from public.t",
 	} {

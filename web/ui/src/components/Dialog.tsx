@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { CloseButton } from './CloseButton';
+import { focusableIn } from './focusableIn';
 
 /**
  * A modal dialog, and the three gestures no attribute can express.
@@ -295,10 +296,4 @@ function giveBack(opener: Element | null, place: RowPlace | undefined): void {
     target.focus({ preventScroll: true });
     if (document.activeElement === target) return;
   }
-}
-
-/** A row itself where it is a tabstop, else the first control inside it. */
-function focusableIn(row: Element): HTMLElement | null {
-  if (row instanceof HTMLElement && row.tabIndex >= 0) return row;
-  return row.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]');
 }

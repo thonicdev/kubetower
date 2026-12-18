@@ -8,6 +8,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
@@ -76,7 +77,8 @@ type sessionAWSHome struct {
 	// (cluster.ShareSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials, or this process's own value with its `~` expanded
+	// ~/.aws/credentials, or this process's own value with its reference to the
+	// home (`~`, `$HOME`, `%USERPROFILE%`) expanded
 	// (cluster.AWSFileFor): the plugin inherits this environment and runs with
 	// a private HOME. Empty when the value is any other: a value already
 	// supplied must not be second-guessed.
@@ -169,15 +171,16 @@ func (h sessionAWSHome) separate(cfg *clientcmdapi.Config) (bool, error) {
 	for _, exec := range targets {
 		cluster.ExpandExecHomes(exec.Env)
 		env := exec.Env
+		own := env[:len(env):len(env)]
 		// HOME for everything else, USERPROFILE for Windows, where ntpath.expanduser
 		// reads it. Both, so the result does not depend on the platform.
 		env = addExecEnv(env, "HOME", h.Dir)
 		env = addExecEnv(env, "USERPROFILE", h.Dir)
-		if h.ConfigFile != "" {
-			env = addExecEnv(env, "AWS_CONFIG_FILE", h.ConfigFile)
+		if f := cluster.ExecAWSFile(own, "AWS_CONFIG_FILE", h.ConfigFile, h.getenv); f != "" {
+			env = addExecEnv(env, "AWS_CONFIG_FILE", f)
 		}
-		if h.CredentialsFile != "" {
-			env = addExecEnv(env, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile)
+		if f := cluster.ExecAWSFile(own, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile, h.getenv); f != "" {
+			env = addExecEnv(env, "AWS_SHARED_CREDENTIALS_FILE", f)
 		}
 		exec.Env = env
 	}
@@ -194,10 +197,8 @@ func (h sessionAWSHome) getenv(name string) string {
 // configFile is the AWS config the plugin will read: the exec block's own
 // AWS_CONFIG_FILE, then the one this home points it at, then the process's.
 func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
-	for _, v := range env {
-		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
-			return v.Value
-		}
+	if v, _ := execenv.Lookup(env, "AWS_CONFIG_FILE"); v != "" {
+		return v
 	}
 	if h.ConfigFile != "" {
 		return h.ConfigFile
@@ -205,14 +206,10 @@ func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return h.getenv("AWS_CONFIG_FILE")
 }
 
-// hasExecEnv reports whether an exec block already names a variable.
+// hasExecEnv reports whether an exec block already names a variable: in any
+// case on Windows (cluster.EnvNamed).
 func hasExecEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
-	for _, v := range env {
-		if v.Name == name {
-			return true
-		}
-	}
-	return false
+	return cluster.EnvNamed(env, name)
 }
 
 // addExecEnv appends a variable unless the exec block already names it. Never

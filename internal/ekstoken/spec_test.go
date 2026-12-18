@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // The two *shapes* that sit side by side in a real kubeconfig: an admin context
@@ -294,5 +296,29 @@ func TestAnArgumentTheCLIWouldNotReadIsLeftToIt(t *testing.T) {
 				t.Errorf("Parse accepted %v as %+v", tc.args, spec)
 			}
 		})
+	}
+}
+
+// On Windows a block's `Aws_Profile` is AWS_PROFILE: it names the profile the
+// token is for, and the profiles read for SSO.
+func TestABlocksProfileInAnyCaseIsReadOnWindows(t *testing.T) {
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	exec := &clientcmdapi.ExecConfig{
+		Command: "aws",
+		Args:    []string{"eks", "get-token", "--cluster-name", "shop", "--region", "eu-west-3"},
+		Env:     []clientcmdapi.ExecEnvVar{{Name: "Aws_Profile", Value: "shop-admin"}},
+	}
+	none := func(string) string { return "" }
+	execenv.Windows = true
+	if got := Profiles(exec, none); len(got) != 1 || got[0] != "shop-admin" {
+		t.Errorf("on Windows the profiles are %v, want [shop-admin]", got)
+	}
+	if spec, ok := Parse(exec); !ok || spec.Profile != "shop-admin" {
+		t.Errorf("on Windows the token's profile is %q (%v), want shop-admin", spec.Profile, ok)
+	}
+	execenv.Windows = false
+	if got := Profiles(exec, none); len(got) != 1 || got[0] != "default" {
+		t.Errorf("elsewhere the profiles are %v, want [default]", got)
 	}
 }

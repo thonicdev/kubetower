@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +65,34 @@ func TestAStreamThePersonMayMakeReachesTheClustersExec(t *testing.T) {
 	}
 	if got := sink.records(t); len(got) == 0 || got[0].Phase != audit.Attempt || got[0].Command != `"cat" "/tmp/kubetower-heap.hprof"` {
 		t.Errorf("an allowed stream wrote %+v", got)
+	}
+}
+
+// A command that its caller's budget ends has timed out, streamed or not.
+func TestACommandItsCallersBudgetEndsHasTimedOut(t *testing.T) {
+	const budget = 200 * time.Millisecond
+	for name, run := range map[string]func(*Server, *http.Request) error{
+		"Exec": func(s *Server, r *http.Request) error {
+			_, err := s.hostFor(execExt).Exec(r, "prod", catQuery())
+			return err
+		},
+		"ExecStream": func(s *Server, r *http.Request) error {
+			_, err := streamer(t, s).ExecStream(r, "prod", catQuery(), &bytes.Buffer{}, 1<<20)
+			return err
+		},
+	} {
+		// A server each: a review answered is remembered, and this one's answer
+		// is what outlasts the budget.
+		s, _ := hostExecServer(t, func(accesstest.Question) (bool, error) {
+			time.Sleep(2 * budget)
+			return true, nil
+		}, &revealSink{})
+		ctx, cancel := context.WithTimeout(grace(), budget)
+		err := run(s, asGrace().WithContext(ctx))
+		cancel()
+		if !errors.Is(err, extension.ErrExecTimedOut) {
+			t.Errorf("%s answered %v, want ErrExecTimedOut", name, err)
+		}
 	}
 }
 

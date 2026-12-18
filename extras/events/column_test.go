@@ -481,7 +481,7 @@ func TestAChangesGapCountsOnlyOnTheRowsThatDrawFromThatRead(t *testing.T) {
 	}
 }
 
-func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsNotHeld(t *testing.T) {
+func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsHeldBriefly(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		err  error
@@ -497,36 +497,68 @@ func TestAProbeThatFailsWithoutARefusalMarksTheGapAndIsNotHeld(t *testing.T) {
 			// not return, so shop is probed; the probe fails.
 			h.allowedFor = map[string][]string{"replicasets": {"other"}}
 			h.probeErr = map[string]error{"replicasets": c.err}
-			e := newExt()
+			e, now := clocked()
 			col := decode[Column](t, serve(t, e, h, "/column?kind=deployments", "alice"))
 			if !col.Objects["shop/web"].ChangesPartial {
 				t.Errorf("shop/web %+v: a probe that %s marked no gap", col.Objects["shop/web"], c.name)
 			}
 			before := h.listsOf("events")
 			serve(t, e, h, "/column?kind=deployments", "alice")
+			if h.listsOf("events") != before {
+				t.Errorf("a request made with the first, after a probe that %s, read again", c.name)
+			}
+			*now = now.Add(UnsettledTTL)
+			serve(t, e, h, "/column?kind=deployments", "alice")
 			read := h.listsOf("events") != before
 			if c.held && read {
 				t.Errorf("a refused probe was read again: a refusal lasts, and is held")
 			}
-			if !c.held && (!read || e.cache.Len() != 0) {
-				t.Errorf("a probe that %s was held (read again %t, %d held): its gap is served for the cache's lifetime",
-					c.name, read, e.cache.Len())
+			if !c.held && !read {
+				t.Errorf("a probe that %s was held past UnsettledTTL: its gap is served for the cache's lifetime", c.name)
 			}
 		})
 	}
 }
 
-func TestAFailedSectionIsNotHeld(t *testing.T) {
+// A build whose section failed is held only for UnsettledTTL: a request past
+// it builds again, and a whole build is then held.
+func TestAFailedSectionIsHeldOnlyBriefly(t *testing.T) {
 	h := columnCluster(t)
-	e := newExt()
+	e, now := clocked()
 	failing := &failingHost{fakeHost: h, resource: "configmaps", err: errors.New("etcdserver: request timed out")}
 	serve(t, e, failing, "/column?kind=deployments", "alice")
-	if n := e.cache.Len(); n != 0 {
-		t.Errorf("a build whose ConfigMaps read failed is held (%d)", n)
-	}
+	before := h.listsOf("events")
+	*now = now.Add(UnsettledTTL)
 	serve(t, e, h, "/column?kind=deployments", "alice")
-	if n := e.cache.Len(); n != 1 {
-		t.Errorf("a whole build is not held (%d)", n)
+	if h.listsOf("events") == before {
+		t.Errorf("a build whose ConfigMaps read failed was served past UnsettledTTL")
+	}
+	before = h.listsOf("events")
+	*now = now.Add(CacheTTL - time.Second)
+	serve(t, e, h, "/column?kind=deployments", "alice")
+	if h.listsOf("events") != before {
+		t.Errorf("a whole build was not held")
+	}
+}
+
+// A section that fails only after a 30 s timeout, the issue's case (#583): a
+// request a second after the answer is served it, and one past UnsettledTTL
+// from the answer builds again.
+func TestASectionThatTimesOutLateIsHeldFromItsAnswer(t *testing.T) {
+	h := columnCluster(t)
+	e, now := clocked()
+	failing := &failingHost{fakeHost: h, resource: "configmaps", err: context.DeadlineExceeded, took: 30 * time.Second, now: now}
+	serve(t, e, failing, "/column?kind=deployments", "alice")
+	before := h.listsOf("events")
+	*now = now.Add(time.Second)
+	serve(t, e, failing, "/column?kind=deployments", "alice")
+	if h.listsOf("events") != before {
+		t.Errorf("a request a second after a section timed out at 30 s built again")
+	}
+	*now = now.Add(UnsettledTTL)
+	serve(t, e, h, "/column?kind=deployments", "alice")
+	if h.listsOf("events") == before {
+		t.Errorf("the late failure was served past UnsettledTTL from its answer")
 	}
 }
 
@@ -535,10 +567,16 @@ type failingHost struct {
 	*fakeHost
 	resource string
 	err      error
+	// took, when set, is how long the failing read takes on now.
+	took time.Duration
+	now  *time.Time
 }
 
 func (f *failingHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
 	if q.GVR.Resource == f.resource {
+		if f.now != nil {
+			*f.now = f.now.Add(f.took)
+		}
 		return extension.Page{}, f.err
 	}
 	return f.fakeHost.List(r, cluster, q)

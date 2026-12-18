@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -205,9 +209,9 @@ func TestAReadItsRequestLeftIsNotHeld(t *testing.T) {
 }
 
 // A part that failed this time is served to the request that read it, and
-// not held: the next request reads again. A refused part is held: asking
-// again would be refused again.
-func TestAReadWithAFailedPartIsServedOnceAndNotHeld(t *testing.T) {
+// held only for UnsettledTTL: the next request past it reads again. A refused
+// part is held: asking again would be refused again.
+func TestAReadWithAFailedPartIsHeldOnlyBriefly(t *testing.T) {
 	at(t)
 	h := shop(t)
 	s := New()
@@ -216,25 +220,27 @@ func TestAReadWithAFailedPartIsServedOnceAndNotHeld(t *testing.T) {
 	if a.VolumesRead.State != StateFailed {
 		t.Fatalf("volumes %+v, want failed", a.VolumesRead)
 	}
-	if n := s.cache.Len(); n != 0 {
-		t.Fatalf("a read with a failed part was held: %d entries", n)
-	}
 	delete(h.listErr, "persistentvolumes")
+	now = func() time.Time { return testNow.Add(UnsettledTTL) }
 	a = decode[Answer](t, serveAs(t, s, h, page, "alice"))
 	if n := h.listsOf("persistentvolumeclaims"); n != 2 || a.VolumesRead.State != StateRead {
 		t.Errorf("%d claim reads, volumes %+v: want a fresh read", n, a.VolumesRead)
 	}
 
 	for _, resource := range []string{"storageclasses", "pods", "statefulsets"} {
+		now = func() time.Time { return testNow }
 		h := shop(t)
 		s := New()
 		h.listErr[resource] = errors.New("connection reset by peer")
 		serveAs(t, s, h, page, "alice")
-		if n := s.cache.Len(); n != 0 {
-			t.Errorf("%s failed and the read was held", resource)
+		now = func() time.Time { return testNow.Add(UnsettledTTL) }
+		serveAs(t, s, h, page, "alice")
+		if n := h.listsOf("persistentvolumeclaims"); n != 2 {
+			t.Errorf("%s failed and the read was held past UnsettledTTL (%d claim reads)", resource, n)
 		}
 	}
 
+	now = func() time.Time { return testNow }
 	h = shop(t)
 	s = New()
 	h.listErr["persistentvolumes"] = fmt.Errorf("%w: list persistentvolumes", extension.ErrDenied)
@@ -246,9 +252,10 @@ func TestAReadWithAFailedPartIsServedOnceAndNotHeld(t *testing.T) {
 }
 
 // A kubelet that did not answer, and a snapshot list that failed, are parts
-// that failed this time too: the read is served and not held. Refused, they
-// are held, as a refused section is.
-func TestAReadWithATransientFillOrSnapshotFailureIsNotHeld(t *testing.T) {
+// that failed this time too: the read is served and held only for
+// UnsettledTTL, so a request made with it shares it and one past it reads
+// again. Refused, they are held for CacheTTL, as a refused section is.
+func TestAReadWithATransientFillOrSnapshotFailureIsHeldOnlyBriefly(t *testing.T) {
 	timeout := errors.New("dial tcp 10.0.0.1:10250: i/o timeout")
 	for _, c := range []struct {
 		name string
@@ -286,13 +293,39 @@ func TestAReadWithATransientFillOrSnapshotFailureIsNotHeld(t *testing.T) {
 			s := New()
 			serveAs(t, s, h, page, "alice")
 			serveAs(t, s, h, page, "alice")
+			if n := h.listsOf("persistentvolumeclaims"); n != 1 {
+				t.Errorf("two requests together: %d claim reads, want 1", n)
+			}
+			now = func() time.Time { return testNow.Add(UnsettledTTL) }
+			serveAs(t, s, h, page, "alice")
 			want := 2
 			if c.held {
 				want = 1
 			}
 			if n := h.listsOf("persistentvolumeclaims"); n != want {
-				t.Errorf("%d claim reads, want %d (held %v)", n, want, c.held)
+				t.Errorf("past UnsettledTTL: %d claim reads, want %d (held %v)", n, want, c.held)
 			}
 		})
+	}
+}
+
+// UnsettledTTL is at most a third of the time the page keeps an answer fresh
+// before reading again (STALE_MS), so a failure held briefly is never what
+// two of its reads in a row get.
+func TestABriefHoldIsWellUnderThePagesFreshness(t *testing.T) {
+	src, err := os.ReadFile("../../web/app/extras/storage/data.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`export const STALE_MS = ([0-9_]+);`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("STALE_MS is not in data.ts")
+	}
+	ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale := time.Duration(ms) * time.Millisecond; UnsettledTTL > stale/3 {
+		t.Errorf("UnsettledTTL %v is more than a third of the page's %v", UnsettledTTL, stale)
 	}
 }
