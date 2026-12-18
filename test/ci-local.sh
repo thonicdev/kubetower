@@ -55,6 +55,15 @@ if ! flock -n 9; then
   exit 75
 fi
 
+# pnpm comes through corepack unless PNPM names another: Node bundles corepack
+# up to version 24 only, and a missing one would otherwise fail every web step
+# with "command not found" after the Go half has run.
+if [ -z "${PNPM:-}" ] && ! command -v corepack > /dev/null 2>&1; then
+  echo "task ci: corepack is not on PATH. Node 25 and later do not bundle it: npm install --global corepack," >&2
+  echo "         or set PNPM to a pnpm of web/package.json's version (PNPM=pnpm)." >&2
+  exit 2
+fi
+
 base=${KT_CI_BASE:-origin/main}
 git fetch -q origin main 2>/dev/null || echo "note: git fetch origin main failed; comparing with the $base already here"
 range="$base..HEAD"
