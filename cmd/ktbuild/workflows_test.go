@@ -627,11 +627,12 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 // pending, and a newer pending run cancels the older: a job-level group shared
 // across pull requests, such as the smoke's `smoke-on-the-pool` was, cancels
 // one pull request's run for another's, and it has to be rerun by hand, where
-// the same can happen again (#691). The workflow-level group of each file
-// (TestNoRunOnMainIsCancelled) already cancels a run superseded by a newer
-// push to the same pull request, and that is the only cancellation wanted. A
-// limit on where a job runs is carried by its runner's labels, where a second
-// job waits in GitHub's queue (smokeRunsOn).
+// the same can happen again (#691). The workflow-level group of ci, guards,
+// layout, security and smoke (TestNoRunOnMainIsCancelled) already cancels a
+// run superseded by a newer push to the same pull request, and that is the
+// only cancellation wanted; release.yml's and tools-image.yml's cancel
+// nothing. A limit on where a job runs is carried by its runner's labels,
+// where a second job waits in GitHub's queue (smokeRunsOn).
 func TestNoJobHoldsAConcurrencyGroup(t *testing.T) {
 	files := workflowFiles(t, filepath.Join("..", "..", ".github", "workflows"))
 	jobs := 0
@@ -698,8 +699,9 @@ func jobConcurrencyProblems(name string, raw []byte) ([]string, int) {
 	return problems, len(ids)
 }
 
-// runsOn is the runs-on of every job here outside the release's files, and
-// releaseRunsOn that of every job in them. A job runs where a repository
+// runsOn is the runs-on of every job here outside the release's files but
+// smoke.yml's smoke job, releaseRunsOn that of every job in them, and
+// smokeRunsOn the smoke job's. A job runs where a repository
 // variable says - RUNS_ON, or RUNS_ON_RELEASE for the release's jobs, each a
 // JSON list of runner labels such as ["self-hosted","linux"] - and on a
 // GitHub-hosted runner when the variable is unset, so a copy of this
@@ -731,7 +733,10 @@ const (
 	// runners share a VM two by two and two kind clusters on one VM turn the
 	// browser path red, so RUNS_ON_SMOKE names labels one runner per VM
 	// carries, and a second smoke run queues for that runner. Unset, the smoke
-	// runs on a hosted runner even when RUNS_ON names the pool (#691).
+	// runs on a hosted runner even when RUNS_ON names the pool (#691). Only the
+	// expression is checked here: the variable's value is outside the tree, and
+	// one naming RUNS_ON's labels alone would put two clusters on one VM with
+	// every test green (smoke.yml's header says how to set it).
 	smokeRunsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
 		"vars.RUNS_ON_SMOKE && fromJSON(vars.RUNS_ON_SMOKE) || 'ubuntu-latest' }}"
@@ -764,7 +769,8 @@ var releaseFiles = map[string]bool{
 }
 
 // TestEveryJobRunsOnThePool. Every job here runs where runsOn, or
-// releaseRunsOn in the release's files, sends it, written exactly. The rule is
+// releaseRunsOn in the release's files, or smokeRunsOn for smoke.yml's smoke
+// job, sends it, written exactly. The rule is
 // one expression rather than a set of acceptable labels because the other way
 // is not checkable: a self-hosted runner does not have to be asked for as
 // `self-hosted`, and `[linux, other-runner]` or `{ group: other-pool }` both

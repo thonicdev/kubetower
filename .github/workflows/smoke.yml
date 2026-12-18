@@ -39,10 +39,19 @@
 # second smoke run waits in GitHub's queue for that runner, never canceled - a
 # job-level concurrency group would keep one pending run and cancel it for the
 # next pull request's (#691). Unset, the smoke runs on a hosted runner even when
-# RUNS_ON sends the other jobs to the pool. On a VM it shares: one cluster and
-# one console port per run, a cluster a killed run left older than two hours is
-# deleted by the next, and the VM's Docker, disk and memory are checked first. The Claude terminal case is skipped (no `claude`
-# on the runners) and the summary names it.
+# RUNS_ON sends the other jobs to the pool.
+#
+# RUNS_ON_SMOKE MUST NEVER NAME RUNS_ON's LABELS ALONE: every runner of the pool
+# carries those, two of them per VM, and two kind clusters would then share a
+# VM with nothing to say so - the tests read the expression, not the variable's
+# value. Setting it up: give one runner of each VM an extra label of its own
+# (`kind-smoke`, at `config.sh --labels` or in the runner's settings), then set
+# the repository variable RUNS_ON_SMOKE to `["self-hosted","linux","kind-smoke"]`.
+#
+# On a VM it shares: one cluster and one console port per run, a cluster a
+# killed run left older than two hours is deleted by the next, and the VM's
+# Docker, disk and memory are checked first. The Claude terminal case is
+# skipped (no `claude` on the runners) and the summary names it.
 
 name: smoke
 
@@ -145,7 +154,9 @@ jobs:
     # smoke runs never share a VM, and a second one queues for the runner
     # rather than being canceled (the header, WHERE IT RUNS). No job-level
     # concurrency group: the workflow's own group cancels a run superseded by
-    # a newer push to the same pull request, and nothing else cancels one.
+    # a newer push to the same pull request, and, for manual runs, one of the
+    # same commit pending behind another; another pull request's run never
+    # cancels one.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON_SMOKE && fromJSON(vars.RUNS_ON_SMOKE) || 'ubuntu-latest' }}
     # Every job has a timeout: a hung job would hold a runner of the
     # pool for GitHub's default of six hours.
