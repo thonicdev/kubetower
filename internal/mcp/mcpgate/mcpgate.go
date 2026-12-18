@@ -230,8 +230,7 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 		}
 		record := recordOf(r)
 		record.Attribute(r.Context())
-		code, detail, release := g.refusal(r)
-		if code != "" {
+		refuse := func(code api.ProblemCode, detail string) {
 			record.Decision, record.Outcome, record.Reason = string(code), audit.Refused, string(code)
 			if err := g.records.Once(record); err != nil {
 				g.say(r, "mcp: the record of a refused request could not be written: %v", err)
@@ -241,6 +240,10 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 				status = http.StatusTooManyRequests
 			}
 			api.WriteProblem(w, status, code, "Not for kubetower mcp", detail)
+		}
+		code, detail, release := g.refusal(r)
+		if code != "" {
+			refuse(code, detail)
 			return
 		}
 		record.Decision = Allowed
@@ -248,6 +251,14 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 		// and every one while the switch is off, is never read.
 		if r.Method == http.MethodPost && SQLRoute(r) {
 			record.Target = statementDatabase(r)
+			// A body comes in as slowly as its client likes: the switch is
+			// read again once it is in, so a statement never runs after the
+			// switch went off.
+			if !g.switchedOn() {
+				release()
+				refuse(api.ProblemMCPOff, mcpOffDetail)
+				return
+			}
 		}
 		if err := g.records.Once(record); err != nil {
 			release()
@@ -269,10 +280,16 @@ func (g *Gate) say(r *http.Request, format string, args ...any) {
 // refusal is why an MCP session's request is refused, or "" when it is a read
 // it may make. A log read or a preview it lets through has taken one of the
 // person's of the minute; release gives it back, for a read that is then not made.
+// mcpOffDetail is the refusal's words while the switch is off.
+const mcpOffDetail = "the MCP server is off in Settings"
+
+// switchedOn is whether the switch is on; a gate with none is off.
+func (g *Gate) switchedOn() bool { return g.on != nil && g.on() }
+
 func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, release func()) {
 	release = func() {}
-	if g.on == nil || !g.on() {
-		return api.ProblemMCPOff, "the MCP server is off in Settings", release
+	if !g.switchedOn() {
+		return api.ProblemMCPOff, mcpOffDetail, release
 	}
 	statement := r.Method == http.MethodPost && (SQLRoute(r) || CustomExtraRoute(r))
 	if !statement && r.Method != http.MethodGet && r.Method != http.MethodHead {

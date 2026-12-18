@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -740,5 +742,55 @@ func TestAnMCPSessionReadsTheCustomExtrasListAndChangesNothing(t *testing.T) {
 	}
 	if got := h.lines(t); len(got) != 11 || got[len(got)-1].Decision != string(api.ProblemMCPReadOnly) {
 		t.Fatalf("the refusals were recorded as %+v", got)
+	}
+}
+
+// A statement whose body is still coming in when the switch goes off is
+// refused mcp_off once it is in: the route never runs, and the record says
+// so.
+func TestAStatementStillComingInWhenTheSwitchGoesOffIsRefused(t *testing.T) {
+	var records bytes.Buffer
+	var on atomic.Bool
+	on.Store(true)
+	gate := New(on.Load, audit.New(&records), nil)
+	body := &switchingReader{r: strings.NewReader(`{"database":"shop","statement":"select 1"}`), off: func() { on.Store(false) }}
+	req := httptest.NewRequest(http.MethodPost, "/x/prod/cnpg/clusters/db/pg/statement", body)
+	req = req.WithContext(identity.With(context.Background(), mcpSession))
+	rec := httptest.NewRecorder()
+	gate.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the route ran after the switch went off")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), string(api.ProblemMCPOff)) {
+		t.Errorf("answered %d %s, want 403 %s", rec.Code, rec.Body.String(), api.ProblemMCPOff)
+	}
+	var r audit.Record
+	if err := json.Unmarshal(records.Bytes(), &r); err != nil || r.Outcome != audit.Refused || r.Decision != string(api.ProblemMCPOff) {
+		t.Errorf("recorded %s (%v), want one refusal for %s", records.String(), err, api.ProblemMCPOff)
+	}
+}
+
+// switchingReader turns the switch off as the body's last byte is read.
+type switchingReader struct {
+	r   io.Reader
+	off func()
+}
+
+func (s *switchingReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if err == io.EOF {
+		s.off()
+	}
+	return n, err
+}
+
+// Settings › Audit reads the default's mark as `default`: it holds the same
+// words, or it would show the whole sentence.
+func TestTheAuditTabKnowsTheDefaultsMark(t *testing.T) {
+	raw, err := os.ReadFile("../../../web/ui/src/pages/settings/AuditTab.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"`+DefaultDatabase+`"`) {
+		t.Fatalf("AuditTab.tsx's DEFAULT_DATABASE is not %q", DefaultDatabase)
 	}
 }
