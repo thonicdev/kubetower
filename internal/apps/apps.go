@@ -744,9 +744,9 @@ func owners(objects []*object, unread, narrowed map[string]bool) []*object {
 	// Deployment is known to be gone (a person may list the pods of a
 	// namespace whose Deployments they may not): every rollout generation is
 	// the one Deployment. A gone Deployment's ReplicaSet is orphaned (a
-	// delete with --cascade=orphan) and stands for itself. So does a ReplicaSet without
-	// that label (an Argo Rollout's carries rollouts-pod-template-hash),
-	// whatever its name starts with.
+	// delete with --cascade=orphan) and stands for itself. So does a
+	// ReplicaSet without that label (an Argo Rollout's carries
+	// rollouts-pod-template-hash), whatever its name starts with.
 	ownerOf := func(p *object) (kind, name string) {
 		if p.ctrlKind == "ReplicaSet" && p.podHash != "" {
 			d, ok := strings.CutSuffix(p.ctrlName, "-"+p.podHash)

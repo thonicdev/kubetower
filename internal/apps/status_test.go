@@ -281,6 +281,7 @@ func TestARollbackIsDatedAtTheRollback(t *testing.T) {
 	// web-a made at 12h, rolled back to (revision 3) at 480h; web-b, made
 	// at 72h, is revision 2.
 	reused := replicaSet("shop", "web", "a", 3, t0.Add(12*time.Hour))
+	reused.Annotations[revisionHistoryAnnotation] = "1"
 	newer := replicaSet("shop", "web", "b", 2, t0.Add(72*time.Hour))
 	for name, c := range map[string]struct {
 		d    *appsv1.Deployment
@@ -290,10 +291,45 @@ func TestARollbackIsDatedAtTheRollback(t *testing.T) {
 		"during the undo":           {progressed("web-a", "ReplicaSetUpdated"), 480 * time.Hour},
 		"naming another ReplicaSet": {progressed("web-b", "NewReplicaSetAvailable"), 12 * time.Hour},
 		"a reason of no rollout":    {progressed("web-a", "ProgressDeadlineExceeded"), 12 * time.Hour},
+		"found again":               {progressed("web-a", "FoundNewReplicaSet"), 480 * time.Hour},
+		"created as new":            {progressed("web-a", "NewReplicaSetCreated"), 480 * time.Hour},
+		"a condition not true": {func() *appsv1.Deployment {
+			d := progressed("web-a", "NewReplicaSetAvailable")
+			d.Status.Conditions[0].Status = corev1.ConditionFalse
+			return d
+		}(), 12 * time.Hour},
 	} {
 		got := statusByName(t, grouped(t, reused, newer, c.d))["shop"]
 		if !got.Deployed.Equal(t0.Add(c.want)) {
 			t.Errorf("%s: deployed = %v, want %v", name, got.Deployed, t0.Add(c.want))
+		}
+	}
+}
+
+// The Progressing condition moves without any rollout while a rollout is
+// unfinished: a Stop (0 of 0 counts as complete), a resume, a scale. So it
+// dates only a ReplicaSet a rollback reused; any other Deployment keeps its
+// newest ReplicaSet's creation, whatever the condition says.
+func TestTheConditionDatesOnlyAReusedReplicaSet(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	rs := replicaSet("shop", "web", "a", 1, t0.Add(12*time.Hour))
+	at := func(replicas int32, reason string, h time.Duration) *appsv1.Deployment {
+		d := scaled("shop", "web", shop, replicas, replicas)
+		d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+			Status: corev1.ConditionTrue, Reason: reason,
+			Message:        fmt.Sprintf("ReplicaSet %q has successfully progressed.", "web-a"),
+			LastUpdateTime: metav1.NewTime(t0.Add(h))}}
+		return d
+	}
+	for name, d := range map[string]*appsv1.Deployment{
+		"stopped past its deadline": at(0, "NewReplicaSetAvailable", 400*time.Hour),
+		"started again after that":  at(2, "NewReplicaSetAvailable", 400*time.Hour),
+		"resumed":                   at(2, "NewReplicaSetAvailable", 70*time.Hour),
+		"scaled while failing":      at(3, "ReplicaSetUpdated", 350*time.Hour),
+	} {
+		got := statusByName(t, grouped(t, rs, d))["shop"]
+		if !got.Deployed.Equal(t0.Add(12 * time.Hour)) {
+			t.Errorf("%s: deployed = %v, want the ReplicaSet's %v", name, got.Deployed, t0.Add(12*time.Hour))
 		}
 	}
 }
@@ -384,6 +420,17 @@ func TestAJobIsJudgedByItsOwnStatus(t *testing.T) {
 	got = statusByName(t, grouped(t, failedPod, job("batch", "load", batch, 1, between)))["batch"]
 	if got.Health != Degraded {
 		t.Errorf("failed 2, active 0, no condition: %+v, want degraded", got)
+	}
+	// A pod failed earlier, and its active pods run and are ready: failing,
+	// and counted as they are (90 of 100 done, 4 running).
+	busy := batchv1.JobStatus{Active: 4, Ready: ptr.To(int32(4)), Succeeded: 90, Failed: 1}
+	var four []runtime.Object
+	for _, n := range []string{"load-d", "load-e", "load-f", "load-g"} {
+		four = append(four, readyPod(controlled("batch", n, "Job", "load", batch, corev1.PodSpec{}), true))
+	}
+	got = statusByName(t, grouped(t, append(four, failedPod, job("batch", "load", batch, 100, busy))...))["batch"]
+	if got.Health != Degraded || got.Ready != 4 || got.Desired != 4 {
+		t.Errorf("90 of 100 done, 4 running after a failure: %+v, want degraded 4/4", got)
 	}
 	// Running with no failure is as its pods are.
 	first := batchv1.JobStatus{Active: 1, Ready: ptr.To(int32(1))}

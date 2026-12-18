@@ -4541,7 +4541,7 @@ export interface components {
             pods?: number;
             /**
              * Format: date-time
-             * @description Its workloads' most recent rollout: a Deployment's progress, otherwise a workload's creation.
+             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it.
              */
             deployedAt?: string;
             /** @description `deployedAt` in the server's wording, "3d". Absent with it. */
