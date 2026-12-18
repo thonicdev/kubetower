@@ -7,9 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
@@ -358,6 +362,38 @@ func TestExtraInstalledIsListedOnTheDesktopAsARead(t *testing.T) {
 	t.Fatalf("%s is not listed on the desktop", ToolExtraInstalled)
 }
 
+// Custom extras are reviewed and managed in Settings › Extra › Custom. No text
+// an assistant reads, and repeats to the person, sends them to a page by
+// another name: the skill, the guide, each tool's description and schemas.
+func TestNoTextSendsThePersonToAnExtrasPage(t *testing.T) {
+	page := regexp.MustCompile(`(?i:\bextras\s+(?:page|tab)\b)|\bin\s+Extras\b`)
+	check := func(t *testing.T, where, text string) {
+		t.Helper()
+		if found := page.FindString(text); found != "" {
+			t.Errorf("%s says %q; the place is Settings › Extra › Custom", where, found)
+		}
+	}
+	t.Run("the guide", func(t *testing.T) { check(t, "docs/MCP.md", string(readDoc(t, docsPage))) })
+	texts := map[string]string{"the skill": string(custom.Skill())}
+	list, err := session(t, newFakeConsole(t).console()).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		raw, err := json.Marshal(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[tool.Name] = string(raw)
+	}
+	if _, ok := texts[ToolExtraPropose]; !ok {
+		t.Fatalf("%s is not listed, so its texts are not read", ToolExtraPropose)
+	}
+	for where, text := range texts {
+		check(t, where, text)
+	}
+}
+
 // The shipped skill names every custom extras' tool the desktop lists, and
 // reads extra_installed before it proposes.
 func TestTheSkillUsesEveryCustomExtraTool(t *testing.T) {
@@ -536,6 +572,16 @@ func TestExtraQueryTellsNoSeriesFromNoAnswer(t *testing.T) {
 	if got := decode[ExtraQueryOut](t, text); failed || got.State != "unreadable" || got.Total != nil ||
 		!strings.Contains(got.Reason, "unexpected end of input") {
 		t.Errorf("refused by Prometheus: %v %s", failed, text)
+	}
+	// Neither absent total above has the other's fields: the description names
+	// all three.
+	list, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == ToolExtraQuery })
+	if at < 0 || !strings.Contains(list.Tools[at].Description, "no total means that is not known: see state, reason and warnings.") {
+		t.Errorf("extra_query's description does not say where to look with no total")
 	}
 
 	f.prom.sent = nil
