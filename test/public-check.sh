@@ -730,7 +730,19 @@ self_test() {
 }
 
 case "${1:-}" in
-  --self-test) self_test; exit $? ;;
+  --self-test)
+    self_test || exit $?
+    # A multibyte character inside a bracket expression reads differently under
+    # the C locale, and CI runs this under UTF-8 only: run every plant again
+    # under C, so a pattern that holds in one locale only fails here.
+    if [ -z "${PUBLIC_CHECK_SELF_TEST_C:-}" ]; then
+      out=$(PUBLIC_CHECK_SELF_TEST_C=1 LC_ALL=C bash "$self" --self-test 2>&1)
+      rc=$?
+      [ $rc -eq 0 ] || { printf '%s\n' "$out" | sed 's/^/LC_ALL=C: /' >&2
+        echo "self-test: failed under LC_ALL=C ($rc)" >&2; exit 2; }
+      echo "ok    self-test - the same again under LC_ALL=C"
+    fi
+    exit 0 ;;
   tree) strict='rules'; tree; rc=$? ;;
   labels) shift; strict='rules'; labels "$@"; rc=$? ;;
   commits)
