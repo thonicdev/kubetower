@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, applePlatform, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { CnpgProblem, SQL_OFF, checkStatement, getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort, type StatementAnswer } from './data';
@@ -23,8 +23,10 @@ interface At {
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
-  // The desktop's native window has no tab to open the page in (#460).
-  const inWindow = useCapabilities().data?.nativeWindow === true;
+  // The desktop's native window has no tab to open the page in (#460): ⧉ is
+  // drawn once the capabilities say this is not it, never while they load.
+  const capabilities = useCapabilities().data;
+  const offerTab = capabilities !== undefined && capabilities.nativeWindow !== true;
   return (
     <Dialog title={`${at.name} · ${at.database} · ${at.schema}.${at.table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
       <div
@@ -32,9 +34,10 @@ export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): R
         data-table-window={`${at.schema}.${at.table}`}
       >
         <Workspace
+          key={tableKey(at)}
           at={at}
           extra={
-            inWindow ? undefined : (
+            !offerTab ? undefined : (
               <a href={href} target="_blank" rel="noopener" className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
                 <span aria-hidden="true">⧉</span>
               </a>
@@ -69,10 +72,17 @@ export function TablePage(): ReactNode {
       <div
         className="flex h-[calc(100vh-8rem)] min-h-0 flex-col" // style-allow: the viewport less the page's header and padding
       >
-        <Workspace at={at} />
+        <Workspace key={tableKey(at)} at={at} />
       </div>
     </main>
   );
+}
+
+/** One table's identity: the workspace is keyed on it, so another table,
+ *  even through an address changed in place, starts with its own prefill and
+ *  no filter, sort or statement of the previous one. */
+function tableKey(at: At): string {
+  return JSON.stringify([at.cluster, at.namespace, at.name, at.database, at.schema, at.table]);
 }
 
 type View = 'rows' | 'sql';
@@ -214,7 +224,7 @@ function SqlView({ cluster, namespace, name, database, schema, table }: At): Rea
           data-statement=""
           className={`min-h-16 w-full flex-1 resize-y rounded-md border border-line bg-bg p-2 font-mono text-xs ${focusRing}`}
         />
-        <button type="button" className={`${btnPrimary} max-sm:self-end`} onClick={run} disabled={ran?.running === true || text.trim() === ''} title="Ctrl+Enter" data-run="">
+        <button type="button" className={`${btnPrimary} max-sm:self-end`} onClick={run} disabled={ran?.running === true || text.trim() === ''} title={applePlatform() ? '⌘Enter' : 'Ctrl+Enter'} data-run="">
           {ran?.running === true ? 'Running…' : 'Run'}
         </button>
       </div>

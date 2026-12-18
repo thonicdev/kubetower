@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -584,5 +585,79 @@ func TestAPeerThatStopsReadingDoesNotBlockTheWriterForever(t *testing.T) {
 		t.Fatal("Write never returned against a peer that stopped reading: the goroutine " +
 			"relaying terminal output is parked for ever, with no error and nothing to " +
 			"observe — this is what the write deadline exists for")
+	}
+}
+
+// The message that ends a session is the last its socket carries. What was
+// waiting for the lock while it was written - output, an exit status, a second
+// reason - is refused, and an output's copier is told so.
+func TestNothingFollowsTheFarewell(t *testing.T) {
+	for name, dial := range map[string]func(*testing.T, func(*stream)) (*websocket.Conn, func()){
+		"raw": dialStream, "framed": dialFramedStream,
+	} {
+		t.Run(name, func(t *testing.T) {
+			const writers = 8
+			errs := make(chan error, writers)
+			client, wait := dial(t, func(s *stream) {
+				// The message is written with the lock held, and the socket stays open
+				// until every write has had its turn: the order does not hang on timing.
+				s.writeMu.Lock()
+				var all sync.WaitGroup
+				for range writers {
+					all.Go(func() {
+						_, err := s.Write([]byte("output"))
+						errs <- err
+					})
+				}
+				all.Go(func() { s.ended(new(int)) })
+				time.Sleep(20 * time.Millisecond) // most are waiting for the lock by now
+				s.sayBye(stateUnreachable, codeClusterDisconnected, "why it ended")
+				s.writeMu.Unlock()
+				all.Wait()
+				s.farewell(stateForbidden, codeVerbDenied, "another reason")
+			})
+			got := readAll(client)
+			wait()
+			if len(got) != 1 || !strings.Contains(got[0], "why it ended") {
+				t.Errorf("the socket carried %q, want the reason it ended, alone", got)
+			}
+			for range writers {
+				if err := <-errs; !errors.Is(err, errSaidBye) {
+					t.Errorf("a write behind the farewell answered %v, want %v", err, errSaidBye)
+				}
+			}
+		})
+	}
+}
+
+// An ordinary end is as final: a farewell that was waiting while `exit` was
+// written would put its reason over it. It still closes the socket.
+func TestAFarewellAfterAnExitSaysNothing(t *testing.T) {
+	client, wait := dialFramedStream(t, func(s *stream) {
+		s.ended(nil)
+		s.farewell(stateUnreachable, codeClusterDisconnected, "another reason")
+		select {
+		case <-s.closed():
+		default:
+			t.Error("the farewell left the socket open")
+		}
+	})
+	got := readAll(client)
+	wait()
+	if len(got) != 1 || !strings.Contains(got[0], `"exit"`) {
+		t.Errorf("the socket carried %q, want the exit frame alone", got)
+	}
+}
+
+// readAll is every message the socket carries until it ends.
+func readAll(client *websocket.Conn) []string {
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var got []string
+	for {
+		_, data, err := client.ReadMessage()
+		if err != nil {
+			return got
+		}
+		got = append(got, string(data))
 	}
 }

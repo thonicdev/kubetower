@@ -1,13 +1,18 @@
 package runtimeinspect
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -91,6 +96,25 @@ func TestTheBinaryIsReadWithinItsBounds(t *testing.T) {
 	}
 	if _, err := big.ReadAt(make([]byte, elfMaxBytes+1), 0); !errors.Is(err, errBinaryRead) {
 		t.Errorf("a read past the byte bound answered %v", err)
+	}
+}
+
+// A negative offset is refused before anything is asked, and a read that
+// starts past the end of a short last block reads nothing.
+func TestAReadOutsideTheBinaryReadsNothing(t *testing.T) {
+	r := &blockReader{blocks: map[int64][]byte{}, fetch: func(first, count int64) ([]byte, error) {
+		t.Fatal("a read at a negative offset was sent")
+		return nil, nil
+	}}
+	if n, err := r.ReadAt(make([]byte, 8), -1); n != 0 || !errors.Is(err, errBinaryRead) {
+		t.Errorf("a negative offset read %d, %v", n, err)
+	}
+	file := make([]byte, elfBlock+100)
+	r = &blockReader{blocks: map[int64][]byte{}, fetch: fetchFile(file)}
+	for _, off := range []int64{elfBlock + 100, elfBlock + 150} {
+		if n, err := r.ReadAt(make([]byte, 8), off); n != 0 || err != io.EOF {
+			t.Errorf("a read at %d read %d, %v", off, n, err)
+		}
 	}
 }
 
@@ -222,28 +246,147 @@ func TestEachProtocolHasItsOwnLineLimit(t *testing.T) {
 	}
 }
 
-// A path with a line end in it stays one line: the exe is cut there, so it
-// cannot print a line of the protocol.
-func TestAnExecutableNameCannotWriteALineOfTheProtocol(t *testing.T) {
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Skip("no sh")
+// crafted is a /proc of made-up processes in a temporary directory:
+//
+//	10  /app/x, a line end and a protocol line in its exe's name, its own mount namespace
+//	11  the executable of the shell that runs the script
+//	12  /app/tool, in the script's own mount namespace (a tool container's)
+//	20  a binary of five 4 KiB blocks
+//
+// The script runs with its /proc there, and the shell that runs it has an
+// entry of its own: a wrapper writes it, then execs the script in the same
+// process, so $$ names it.
+type crafted struct {
+	root   string
+	binary []byte
+}
+
+func craftProc(t *testing.T) crafted {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("no sh, readlink or dd")
 	}
-	for _, script := range []string{goProcListScript, goProcReadScript} {
-		at := strings.Index(script, "nl='")
-		if at < 0 {
-			t.Fatal("a script does not define nl")
+	for _, tool := range []string{"sh", "readlink", "dd"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("no " + tool)
 		}
 	}
-	out, err := exec.Command(sh, "-c", "nl='\n'\ne='/app/x\nnet tcp 0100007F:1F90 00000000:0000 0A 5'\necho \"P 1 ${e%%\"$nl\"*}\"").Output()
-	if err != nil || string(out) != "P 1 /app/x\n" {
-		t.Errorf("the cut printed %q, %v", out, err)
+	root := t.TempDir()
+	link := func(target string, at ...string) {
+		path := filepath.Join(append([]string{root}, at...)...)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(body string, at ...string) {
+		if err := os.WriteFile(filepath.Join(append([]string{root}, at...)...), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("/app/x\nnet tcp 0100007F:1F90 00000000:0000 0A 5", "10", "exe")
+	link("mnt:[222]", "10", "ns", "mnt")
+	write("x\n", "10", "comm")
+	link("/bin/crafted-sh", "11", "exe")
+	write("sh\n", "11", "comm")
+	link("/app/tool", "12", "exe")
+	link("mnt:[111]", "12", "ns", "mnt")
+	write("tool\n", "12", "comm")
+	c := crafted{root: root, binary: make([]byte, 5*elfBlock)}
+	for i := range c.binary {
+		c.binary[i] = byte(i / int(elfBlock))
+	}
+	bin := filepath.Join(t.TempDir(), "binary")
+	if err := os.WriteFile(bin, c.binary, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link(bin, "20", "exe")
+	return c
+}
+
+// run runs script, its /proc the crafted one, with args, and expects it to
+// exit 0.
+func (c crafted) run(t *testing.T, script string, args ...string) string {
+	t.Helper()
+	out, code := c.exit(t, script, args...)
+	if code != 0 {
+		t.Fatalf("the script exited %d, printed %q", code, out)
+	}
+	return out
+}
+
+// exit runs script as run does, and answers its exit code.
+func (c crafted) exit(t *testing.T, script string, args ...string) (string, int) {
+	t.Helper()
+	wrapper := `r=$1 s=$2; shift 2
+mkdir -p "$r/$$/ns" && ln -s /bin/crafted-sh "$r/$$/exe" && ln -s "mnt:[111]" "$r/$$/ns/mnt" || exit 99
+exec sh -c "$s" "$@"`
+	argv := append([]string{"-c", wrapper, "sh", c.root, strings.ReplaceAll(script, "/proc", c.root), "sh"}, args...)
+	out, err := exec.Command("sh", argv...).Output()
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit) && exit.ExitCode() != 99:
+		return string(out), exit.ExitCode()
+	case err != nil:
+		t.Fatalf("the script: %v, printed %q", err, out)
+	}
+	return string(out), 0
+}
+
+func listedPIDs(out string) []int {
+	var pids []int
+	for _, p := range parseGoProcList(out) {
+		pids = append(pids, p.PID)
+	}
+	slices.Sort(pids)
+	return pids
+}
+
+// The list leaves out the shell's own executable, and in a tool container the
+// tool container's processes; an exe's name is cut at a line end, so it
+// cannot write a line of the protocol.
+func TestTheListScriptLeavesOutItsOwnAndCutsAnExeAtALineEnd(t *testing.T) {
+	c := craftProc(t)
+	out := c.run(t, goProcListScript, "")
+	if got := listedPIDs(out); !slices.Equal(got, []int{10, 12, 20}) {
+		t.Errorf("listed %v:\n%s", got, out)
+	}
+	if !strings.Contains(out, "P 10 /app/x\n") || strings.Contains(out, "\nnet ") {
+		t.Errorf("the exe's line end was not cut:\n%s", out)
+	}
+	if got := listedPIDs(c.run(t, goProcListScript, "tools")); !slices.Equal(got, []int{10, 20}) {
+		t.Errorf("from a tool container, listed %v", got)
+	}
+}
+
+func TestTheReadScriptCutsAnExeAtALineEnd(t *testing.T) {
+	c := craftProc(t)
+	out := c.run(t, goProcScript(goProcReadScript), "10")
+	p := parseGoProc(10, out)
+	if p.Exe != "/app/x" || len(p.Sockets) != 0 || strings.Contains(out, "\nnet ") {
+		t.Errorf("read %+v from:\n%s", p, out)
+	}
+	if out, code := c.exit(t, goProcScript(goProcReadScript), "31"); code != 4 || out != "" {
+		t.Errorf("a process that is not there exited %d, printed %q", code, out)
+	}
+}
+
+// dd reads the blocks asked for, and no more.
+func TestTheBlocksScriptReadsOnlyTheBlocksAsked(t *testing.T) {
+	c := craftProc(t)
+	if out := c.run(t, goProcBlocksScript, "20", "1", "2"); out != string(c.binary[elfBlock:3*elfBlock]) {
+		t.Errorf("read %d bytes, want blocks 1 and 2", len(out))
 	}
 }
 
 // The scripts run as they are written, in a real sh, against this test's own
 // process: every line they print is one the parser knows.
 func TestTheScriptsRunInARealShell(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads this process's /proc, which only Linux has")
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
@@ -259,6 +402,21 @@ func TestTheScriptsRunInARealShell(t *testing.T) {
 	list, err := exec.Command(sh, "-c", goProcListScript, "sh", "").Output()
 	if err != nil || !strings.Contains(string(list), "P "+strconv.Itoa(os.Getpid())+" ") {
 		t.Errorf("the list script did not list this process: %v", err)
+	}
+	if _, err := exec.LookPath("dd"); err != nil {
+		t.Skip("no dd")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := exec.Command(sh, "-c", goProcBlocksScript, "sh", strconv.Itoa(os.Getpid()), "1", "2").Output()
+	if err != nil || !bytes.Equal(blocks, binary[elfBlock:3*elfBlock]) {
+		t.Errorf("the blocks script read %d bytes of this test's own binary, want its blocks 1 and 2: %v", len(blocks), err)
 	}
 }
 
@@ -348,10 +506,26 @@ func TestSeveralProcessesAreListedForAChoice(t *testing.T) {
 	}
 }
 
+// The budget running out in the binary's reads is a timeout, not a build
+// that could not be read.
+func TestABudgetThatRunsOutInTheBinarysReadsIsATimeout(t *testing.T) {
+	h := goProcHost(t, "P 7 /app/noprof\ncomm noprof\n")
+	addGoProcReads(t, h, 7, "go1.24-stripped", plain)
+	for argv := range h.execs {
+		if strings.Contains(argv, goProcBlocksScript) {
+			h.execs[argv] = execAnswer{err: fmt.Errorf("%w (budget)", extension.ErrExecTimedOut)}
+		}
+	}
+	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), CodeExecTimedOut) {
+		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // Processes that run and cannot be read are not gone.
 func TestNoReadableProcessIsNotAGoneOne(t *testing.T) {
 	h := goProcHost(t, "")
-	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeProcessUnreadable) {
+	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeProcessUnreadable) ||
+		!strings.Contains(rec.Body.String(), "rights") || strings.Contains(rec.Body.String(), "another user") {
 		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
 	}
 }

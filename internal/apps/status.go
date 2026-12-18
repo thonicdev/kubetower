@@ -101,9 +101,10 @@ type Status struct {
 	// not read, so it is not known to have none.
 	EntryUnread bool `json:"entryUnread,omitempty"`
 	// Deployed is the most recent of its workloads' last rollouts: a
-	// Deployment's newest ReplicaSet, a StatefulSet's or DaemonSet's newest
-	// ControllerRevision, a bare pod's creation. Never moved by a scale, and
-	// zero where none was read. DeployedBy is the workload it was read from,
+	// Deployment's newest ReplicaSet (or, rolled back to an old one, when the
+	// controller brought it back), a StatefulSet's or DaemonSet's newest
+	// ControllerRevision, a bare pod's creation. Never moved by a scale,
+	// except during an unfinished rollback, and zero where none was read. DeployedBy is the workload it was read from,
 	// "<Kind>/<name>".
 	Deployed   time.Time `json:"deployed,omitzero"`
 	DeployedBy string    `json:"deployedBy,omitempty"`
@@ -144,6 +145,9 @@ type run struct {
 	// crash loop, an image it cannot pull, a configuration it cannot make. A
 	// rollout under way never excuses it.
 	crashing bool
+	// failed: its own controller says it is failing (a Job a pod of which
+	// failed), however many of its pods are ready.
+	failed bool
 	// waiting is when each of its live pods not ready yet, none crashing,
 	// was created; leaving is when each of its pods being deleted is due to
 	// go. moved is its newest pod's creation or deletion: the last thing its
@@ -588,7 +592,7 @@ func podsState(o *object, now time.Time) CheckState {
 	rolling := o.check != nil && o.check.State == CheckProgressing
 	short := r.desired - r.ready
 	switch {
-	case r.crashing:
+	case r.crashing, r.failed:
 		return CheckFailing
 	case short <= 0 && rolling:
 		return CheckProgressing

@@ -1015,7 +1015,7 @@ func TestPreviewDoesNotInventAReplicaCount(t *testing.T) {
 }
 
 func TestScaleRefusesNonsense(t *testing.T) {
-	for _, replicas := range []int64{-1, maxReplicas + 1} {
+	for _, replicas := range []int64{-1, MaxReplicas + 1} {
 		h := newHarness(t, nil, deployment("prod", "api"))
 		_, err := h.runner.Run(context.Background(), Request{
 			Target: target("deployments", "prod", "api"), Verb: Scale, Replicas: replicaCount(replicas), Confirm: ConfirmToken,

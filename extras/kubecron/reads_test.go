@@ -134,3 +134,21 @@ func TestTheCollectorsTokenIsInNoAnswer(t *testing.T) {
 		})
 	}
 }
+
+// The environment names a Service this cluster lacks, and the person may not
+// list every Service: the sentence says none they may list is labeled, as the
+// check beside it does, never that there is none here (#595).
+func TestAMissingServiceNamedByTheEnvironmentOnANarrowedListSaysWhatThePersonMayList(t *testing.T) {
+	k := testExtra()
+	k.collector = collectorConfig{Namespace: "elsewhere", Service: "kubecron", Secret: "kubecron-api"}
+	h, _ := hostWithCollector(t)
+	h.hiddenNamespaces = map[string]bool{"kubecron": true}
+	got := statusOf(t, k, h)
+	want := CollectorEnv + " names elsewhere/kubecron, which does not exist in this cluster, and no Service you may list is labeled " + collectorLabel
+	if got.State != "absent" || !strings.HasPrefix(got.Detail, want) || strings.Contains(got.Detail, "no Service here") {
+		t.Errorf("%+v\nwant the sentence to start %q", got, want)
+	}
+	if c := lastCheck(got.Checks); c.State != checkUnlisted {
+		t.Errorf("check %+v, want %q", c, checkUnlisted)
+	}
+}

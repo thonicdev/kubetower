@@ -15,13 +15,19 @@ const (
 	// namespace past it is neither readable nor refused for that build: its
 	// rows read partial, never whole and never unreadable.
 	ProbesPerBuild = 60
-	// ReadableTTL is how long a readable answer is held: a minute, the
-	// core's own hold of an access review's answer (its revocation delay),
-	// so a grant revoked cannot read 0 here longer than the core would serve
-	// it. A held answer carries no row: the narrowed read is made again at
-	// every build, so a revoked grant stops its rows at once, and the answer
-	// only decides whether a namespace that read returned nothing from reads
-	// 0 or unreadable.
+	// ReadableTTL is how long a readable answer is held: a minute, as long
+	// as the core holds an access review's answer (its revocation delay). A
+	// grant revoked can read 0 here for about 2 min 45 s: the core's
+	// minute (access.TTL), in which the probe may still be answered
+	// readable, plus this minute, plus the 45 s an aggregate built on it
+	// lives (CacheTTL), plus the time the probe itself took, since its
+	// answer is stamped when it returns (one API call is bounded at 30 s,
+	// internal/cluster/limits.go). That is 1 min 45 s more than the core
+	// alone, plus that call. A held
+	// answer carries no row: the narrowed read is made again at every
+	// build, so a revoked grant stops its rows once the aggregate is
+	// rebuilt, and the answer only decides whether a namespace that read
+	// returned nothing from reads 0 or unreadable.
 	ReadableTTL = time.Minute
 	// RefusedTTL is how long a refusal is held. Longer, because a stale one
 	// is safe: it reads unreadable, never a count, and a grant added since

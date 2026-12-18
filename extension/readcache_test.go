@@ -123,20 +123,33 @@ func TestAFailedReadIsNeverHeld(t *testing.T) {
 	}
 }
 
-// An answer keep refuses goes to the request that read it, and is not held.
-func TestAnAnswerKeepRefusesIsServedAndNotHeld(t *testing.T) {
-	c := NewReadCache[string](8, time.Minute, nil).Keeping(func(v string) bool { return v != "partial" })
+// An answer keep refuses goes to the request that read it, and is held only
+// briefly: read once within that time, again past it. With no brief time it
+// is not held at all.
+func TestAnAnswerKeepRefusesIsHeldOnlyBriefly(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewReadCache[string](8, time.Minute, func() time.Time { return now }).
+		Keeping(func(v string) bool { return v != "partial" }, 5*time.Second)
 	var reads counter
 	if v, err := c.Read(as("alice"), "kind", "", reads.read("partial")); v != "partial" || err != nil {
 		t.Fatalf("got %q, %v", v, err)
 	}
-	if c.Len() != 0 {
-		t.Fatal("a refused answer was held")
+	now = now.Add(4 * time.Second)
+	if v, _ := c.Read(as("alice"), "kind", "", reads.read("whole")); v != "partial" || reads.n.Load() != 1 {
+		t.Fatalf("within the brief time: %q after %d reads, want the refused one served", v, reads.n.Load())
 	}
+	now = now.Add(time.Second)
 	c.Read(as("alice"), "kind", "", reads.read("whole"))
+	now = now.Add(30 * time.Second)
 	c.Read(as("alice"), "kind", "", reads.read("whole"))
 	if n := reads.n.Load(); n != 2 || c.Len() != 1 {
-		t.Errorf("%d reads, %d held: want the refused one read again and the kept one held", n, c.Len())
+		t.Errorf("%d reads, %d held: want the refused one read again past its time and the kept one held", n, c.Len())
+	}
+
+	never := NewReadCache[string](8, time.Minute, nil).Keeping(func(v string) bool { return v != "partial" }, 0)
+	never.Read(as("alice"), "kind", "", reads.read("partial"))
+	if never.Len() != 0 {
+		t.Error("with no brief time, a refused answer was held")
 	}
 }
 
@@ -280,5 +293,50 @@ func TestAPanickingReadReleasesItsWaiters(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the waiter was never released")
+	}
+}
+
+// The brief time counts from when the answer came back: a part that failed
+// after a 30 s timeout is held all the same, and a whole answer whose read
+// took longer than the time to live is not stored, so it takes no live
+// answer's slot (#583).
+func TestTheBriefTimeCountsFromTheAnswer(t *testing.T) {
+	now := time.Unix(0, 0)
+	c := NewReadCache[string](1, time.Minute, func() time.Time { return now }).
+		Keeping(func(v string) bool { return v != "partial" }, 5*time.Second)
+	var reads counter
+	slow := func(v string, took time.Duration) func() (string, error) {
+		return func() (string, error) { now = now.Add(took); return reads.read(v)() }
+	}
+	for _, took := range []time.Duration{0, 5 * time.Second, 10 * time.Second, 30 * time.Second} {
+		reads.n.Store(0)
+		c.Read(as("alice"), "kind", "", slow("partial", took))
+		now = now.Add(4 * time.Second)
+		c.Read(as("alice"), "kind", "", slow("partial", took))
+		if n := reads.n.Load(); n != 1 {
+			t.Errorf("a part that failed after %v: %d reads within the brief time, want 1", took, n)
+		}
+		now = now.Add(time.Hour)
+	}
+
+	// Carol's read takes over a minute; bob's, made meanwhile, is live when
+	// hers comes back.
+	reads.n.Store(0)
+	c.Read(as("carol"), "kind", "", func() (string, error) {
+		now = now.Add(61 * time.Second)
+		c.Read(as("bob"), "kind", "", slow("whole", 0))
+		return reads.read("whole")()
+	})
+	c.Read(as("bob"), "kind", "", slow("whole", 0))
+	if n := reads.n.Load(); n != 2 {
+		t.Errorf("%d reads: an answer stored already expired evicted a live one", n)
+	}
+}
+
+// The brief time is at most the time to live.
+func TestTheBriefTimeIsAtMostTheTimeToLive(t *testing.T) {
+	c := NewReadCache[string](1, time.Minute, nil).Keeping(func(string) bool { return false }, time.Hour)
+	if c.briefly != time.Minute {
+		t.Errorf("brief time %v with a time to live of a minute", c.briefly)
 	}
 }

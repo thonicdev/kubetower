@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -227,9 +228,11 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 	if heal, _ := automated["selfHeal"].(bool); !heal {
 		return ""
 	}
-	// ignoreDifferences keeps a field from making the Application out of
-	// sync, yet any sync - the next commit's - still writes the whole
-	// manifest back unless RespectIgnoreDifferences=true says otherwise.
+	// Automated with selfHeal: Argo CD syncs again as soon as the count
+	// differs from Git, so the Stop is refused unless every field it writes
+	// is in ignoreDifferences and RespectIgnoreDifferences=true makes the
+	// syncs leave it. Automated without selfHeal, returned above, is allowed:
+	// only a later sync - the next commit's - would put the count back.
 	var ignored []any
 	if respectsIgnored(obj) {
 		ignored, _, _ = unstructured.NestedSlice(obj.Object, "spec", "ignoreDifferences")
@@ -247,15 +250,12 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 }
 
 // respectsIgnored says whether an Application's syncs leave the fields its
-// ignoreDifferences names as they are.
+// ignoreDifferences names as they are. Matched as Argo CD matches it, the
+// exact string: another case or spacing is an option Argo CD does not
+// honour, so it counts as absent.
 func respectsIgnored(obj *unstructured.Unstructured) bool {
 	options, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "syncPolicy", "syncOptions")
-	for _, o := range options {
-		if strings.EqualFold(strings.ReplaceAll(o, " ", ""), "RespectIgnoreDifferences=true") {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(options, "RespectIgnoreDifferences=true")
 }
 
 // ignores says whether one of an Application's ignoreDifferences covers the

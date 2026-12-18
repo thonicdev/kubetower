@@ -159,3 +159,30 @@ func TestConcurrentViewersShareOneRead(t *testing.T) {
 		t.Errorf("%d viewers made %d event reads, want one build (2 reads)", viewers, n)
 	}
 }
+
+// UnsettledTTL is at most a third of the shortest poll that reads the
+// cluster (the page's POLL_MS, the resource list's column every 15 s), so a
+// failure held briefly is never the answer two polls in a row.
+func TestABriefHoldIsWellUnderThePolls(t *testing.T) {
+	polls := map[string]*regexp.Regexp{
+		"../../web/app/extras/events/data.ts":                   regexp.MustCompile(`export const POLL_MS = ([0-9_]+);`),
+		"../../web/ui/src/pages/resources/extensionColumns.tsx": regexp.MustCompile(`refetchInterval: ([0-9_]+),`),
+	}
+	for file, re := range polls {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := re.FindSubmatch(src)
+		if m == nil {
+			t.Fatalf("no poll in %s", file)
+		}
+		ms, err := strconv.Atoi(strings.ReplaceAll(string(m[1]), "_", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if poll := time.Duration(ms) * time.Millisecond; UnsettledTTL > poll/3 {
+			t.Errorf("UnsettledTTL %v is more than a third of %s's poll %v", UnsettledTTL, file, poll)
+		}
+	}
+}
