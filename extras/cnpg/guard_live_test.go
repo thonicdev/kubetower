@@ -382,6 +382,10 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		{"SELECT " + strings.Repeat("abs(", 7) + "1" + strings.Repeat(")", 7), `"command":"SELECT 1"`},
 		// An IN list and a BETWEEN on a column or a value.
 		{"SELECT count(g) OVER (ORDER BY g ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM public.big WHERE g < 3", `"command":"SELECT 2"`},
+		// A frame bound that is a cast, and a column named case beside 8 nested CASE (#591).
+		{"SELECT count(g) OVER (ORDER BY '2026-01-01'::date + g RANGE BETWEEN '1 day'::interval PRECEDING AND CURRENT ROW) FROM public.big WHERE g < 3", `"command":"SELECT 2"`},
+		{"SELECT count(g) OVER (ORDER BY '2026-01-01'::date + g RANGE BETWEEN '1 day'::pg_catalog.interval PRECEDING AND CURRENT ROW) FROM public.big WHERE g < 3", `"command":"SELECT 2"`},
+		{"SELECT v.case, " + strings.Repeat("CASE WHEN true THEN ", 8) + "1" + strings.Repeat(" END", 8) + ` FROM unnest(ARRAY[1]) AS v("case")`, `"command":"SELECT 1"`},
 		{"SELECT groups BETWEEN 1 AND 2 FROM unnest(ARRAY[1]) AS groups", `"command":"SELECT 1"`},
 		{"SELECT g FROM public.big WHERE g IN (1, 2, g - 100000) AND g::text NOT IN ('1') AND 3 IN (g, 3) AND g BETWEEN 1 AND 5", `"2"`},
 	} {

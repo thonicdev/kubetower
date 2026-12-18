@@ -79,7 +79,8 @@ func (KubeCron) Summary() string {
 }
 
 // Needs is drawn beside the switch. The verdicts need nothing; the history needs
-// the collector, and the page says how to install it when it is not there.
+// the collector. Where it is not there, the page says so in one line, and the
+// commands to install it are in KubeCron's window in Settings.
 func (KubeCron) Needs() string {
 	return "a KubeCron collector in the cluster for run history (github.com/schmitech-fr/kubecron, mode=server)"
 }
@@ -140,9 +141,10 @@ func (k KubeCron) Routes(h extension.Host) []extension.Route {
 // collectorState is the collector's standing for one request, in the four
 // words the page branches on.
 type collectorState struct {
-	// State is "absent" (none in the cluster: the ordinary case, and the page's
-	// install instructions), "unusable" (found and not readable),
-	// "misconfigured" (KubeTower's own settings for it cannot be used), or "ok".
+	// State is "absent" (none in the cluster: the ordinary case, whose install
+	// commands are in KubeCron's window in Settings), "unusable" (found and not
+	// readable), "misconfigured" (KubeTower's own settings for it cannot be
+	// used), or "ok".
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 	// Via is how the collector was reached, "configuration" (the environment

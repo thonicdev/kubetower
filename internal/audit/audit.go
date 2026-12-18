@@ -175,6 +175,8 @@ type Record struct {
 	Force bool `json:"force,omitempty"`
 
 	// Decision is the review's answer: allowed, denied or unreviewable; or
+	// narrowed, a custom extra's list denied across every namespace and read
+	// narrowed to the person's namespaces; or
 	// not_in_profile, a request the profile does not make, refused unasked; or
 	// read_only, an act refused unasked on a cluster in KT_READONLY_CLUSTERS.
 	Decision string `json:"decision"`
