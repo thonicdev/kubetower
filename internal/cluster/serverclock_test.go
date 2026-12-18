@@ -36,8 +36,8 @@ func TestServerNowFollowsTheAPIServersDate(t *testing.T) {
 	}
 }
 
-// A proxied answer keeps its backend's Date, on another machine's clock: it
-// does not move ServerNow. The clock transport also lets client-go reach the
+// A proxied answer, or an aggregated API's, keeps its backend's Date, on
+// another machine's clock: it does not move ServerNow. The clock transport also lets client-go reach the
 // transport beneath it.
 func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
 	behind := roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -48,7 +48,8 @@ func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
 	clock := &serverClock{}
 	tr := &clockTransport{base: behind, clock: clock}
 	for _, path := range []string{"/api/v1/nodes/n1/proxy/stats/summary",
-		"/api/v1/namespaces/mon/services/prometheus:9090/proxy/api/v1/query", "/api/v1/namespaces/a/pods/p/proxy/"} {
+		"/api/v1/namespaces/mon/services/prometheus:9090/proxy/api/v1/query", "/api/v1/namespaces/a/pods/p/proxy/",
+		"/apis/metrics.k8s.io/v1beta1/nodes", "/apis/custom.metrics.k8s.io/v1beta1", "/apis", "/healthz"} {
 		req, _ := http.NewRequest(http.MethodGet, "https://k"+path, nil)
 		if _, err := tr.RoundTrip(req); err != nil {
 			t.Fatal(err)
@@ -57,7 +58,8 @@ func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
 			t.Fatalf("%s moved the server clock", path)
 		}
 	}
-	for _, path := range []string{"/api/v1/namespaces/a/pods/proxy", "/api/v1/namespaces/proxy/pods"} {
+	for _, path := range []string{"/api/v1/namespaces/a/pods/proxy", "/api/v1/namespaces/proxy/pods",
+		"/version", "/apis/apps/v1/deployments"} {
 		clock.known.Store(false)
 		req, _ := http.NewRequest(http.MethodGet, "https://k"+path, nil)
 		if _, err := tr.RoundTrip(req); err != nil {

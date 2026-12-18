@@ -42,9 +42,11 @@ func (c *serverClock) now(local time.Time) time.Time {
 	return local.Add(time.Duration(c.offset.Load()))
 }
 
-// clockTransport reads the Date of every answer the API server makes itself
-// into clock. A proxied answer (nodes/proxy, services/proxy, pods/proxy)
-// keeps its backend's Date, on another machine's clock: it is left out.
+// clockTransport reads into clock the Date of every answer the API server
+// certainly makes itself (ownAnswer). A proxied answer (nodes/proxy,
+// services/proxy, pods/proxy) or an aggregated API's (metrics.k8s.io, any
+// group an APIService serves elsewhere) keeps its backend's Date, on another
+// machine's clock: it is left out.
 type clockTransport struct {
 	base  http.RoundTripper
 	clock *serverClock
@@ -52,7 +54,7 @@ type clockTransport struct {
 
 func (t *clockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base.RoundTrip(req)
-	if err == nil && resp != nil && !proxied(req) {
+	if err == nil && resp != nil && ownAnswer(req) {
 		t.clock.observe(resp.Header, time.Now())
 	}
 	return resp, err
@@ -62,21 +64,29 @@ func (t *clockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // connections, reading the TLS configuration) reach the transport beneath.
 func (t *clockTransport) WrappedRoundTripper() http.RoundTripper { return t.base }
 
-// proxied says whether req goes through the API server's proxy to another
-// server: the proxy subresource of a node, a Service or a pod
-// (`.../nodes/<name>/proxy...`), never a namespace or an object that only
-// happens to be named proxy.
-func proxied(req *http.Request) bool {
+// ownAnswer says whether the API server answers req itself: /version, the
+// core group (/api/...), or a built-in group named without a dot (apps,
+// batch, policy, autoscaling...), never through the proxy subresource of a
+// node, a Service or a pod (`.../nodes/<name>/proxy...`). A dotted group may
+// be aggregated, served by another server whose clock it carries; the core
+// group is read often enough to keep the clock.
+func ownAnswer(req *http.Request) bool {
 	if req.URL == nil {
 		return false
 	}
-	seg := strings.Split(req.URL.Path, "/")
+	seg := strings.Split(strings.TrimPrefix(req.URL.Path, "/"), "/")
+	switch {
+	case seg[0] == "version", seg[0] == "api":
+	case seg[0] == "apis" && len(seg) > 1 && seg[1] != "" && !strings.Contains(seg[1], "."):
+	default:
+		return false
+	}
 	for i := 2; i < len(seg); i++ {
 		if seg[i] == "proxy" && slices.Contains([]string{"nodes", "services", "pods"}, seg[i-2]) {
-			return true
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // ServerNow is the time on this cluster's API server, as near as its last

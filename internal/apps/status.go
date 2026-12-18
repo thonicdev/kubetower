@@ -437,6 +437,15 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	sortEntries(s.Entries)
 	s.Rollouts, s.Certificates, s.Databases = checksOf(objects)
 	s.Health = s.health()
+	// Stopped as a whole, the application reads stopped on its page too: a
+	// spec its controller has not read is not a failure there.
+	if s.Health == Stopped {
+		for _, o := range objects {
+			if o.check != nil && o.check.Text == notObserved && o.check.State == CheckFailing {
+				o.check.State = CheckProgressing
+			}
+		}
+	}
 	return s
 }
 
@@ -609,12 +618,14 @@ func podsState(o *object, now time.Time) (state CheckState, undated bool) {
 	case o.check != nil && o.check.Text == notObserved:
 		// The controller has not read its new spec: bounded by when the
 		// spec was written, so a controller down or wedged turns it
-		// degraded. Undated (age 0), it is on its way. Wanting no pod, it is
-		// stopped, as the list says, not failing. Limit: an edit that only
-		// removes fields does not move managedFields, so it is dated by the
-		// write before it, and can read failing until the controller reads it
-		// (seconds, when the controller runs).
-		if age(now, o.specAt) >= startBound && r.desired > 0 {
+		// degraded, whatever it wants: a new DaemonSet's want is its
+		// status's, 0 until read, and a workload scaled to 0 may still run
+		// pods. Undated (age 0), it is on its way. Only an application that
+		// is stopped as a whole reads stopped instead (statusOf). Limit: an
+		// edit that only removes fields does not move managedFields, so it is
+		// dated by the write before it, and can read failing until the
+		// controller reads it (seconds, when the controller runs).
+		if age(now, o.specAt) >= startBound {
 			o.check.State = CheckFailing
 			return CheckFailing, false
 		}

@@ -1065,3 +1065,73 @@ func scaledStsUnobserved(labels map[string]string) *appsv1.StatefulSet {
 	set.Generation, set.Status.ObservedGeneration = 2, 1
 	return set
 }
+
+// specWrittenAgo dates m's spec ago, by an apply; the controller's status was
+// written a moment ago, and is not the spec.
+func specWrittenAgo(m *metav1.ObjectMeta, ago time.Duration) {
+	m.Generation = 2
+	m.ManagedFields = []metav1.ManagedFieldsEntry{
+		{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply,
+			Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
+			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+		{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
+			Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
+			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{}}`)}},
+	}
+}
+
+// A spec written a day ago and never read is degraded whatever the
+// workload wants: a new DaemonSet, whose want is its status's and 0 until
+// read, and a StatefulSet scaled to 0 whose pods still run, beside a healthy
+// Deployment. Only an application stopped as a whole reads stopped, on its
+// page too.
+func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	ds := &appsv1.DaemonSet{ObjectMeta: om("shop", "agent", shop, nil),
+		Spec: appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})}}
+	ds.CreationTimestamp = metav1.NewTime(now.Add(-24 * time.Hour))
+	specWrittenAgo(&ds.ObjectMeta, 24*time.Hour)
+	ds.Status.ObservedGeneration = 1
+
+	scaledDown := scaledSts("shop", "db", shop, 0, 2)
+	scaledDown.Status.Replicas = 2
+	specWrittenAgo(&scaledDown.ObjectMeta, 24*time.Hour)
+	scaledDown.Status.ObservedGeneration = 1
+
+	stopped := scaledSts("shop", "db", shop, 0, 0)
+	specWrittenAgo(&stopped.ObjectMeta, 24*time.Hour)
+	stopped.Status.ObservedGeneration = 1
+
+	for name, c := range map[string]struct {
+		objects []runtime.Object
+		want    Health
+	}{
+		"a new DaemonSet": {[]runtime.Object{ds}, Degraded},
+		"scaled to 0, pods running, beside a healthy": {[]runtime.Object{scaledDown, scaled("shop", "web", shop, 2, 2)}, Degraded},
+		"stopped as a whole":                          {[]runtime.Object{stopped}, Stopped},
+	} {
+		apps := grouped(t, c.objects...)
+		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
+		}
+		for _, a := range apps {
+			for _, m := range a.Members {
+				if (m.Kind == KindStatefulSet || m.Kind == KindDaemonSet) && m.Facts.Check != nil &&
+					(m.Facts.Check.State == CheckFailing) != (c.want == Degraded) {
+					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
+				}
+			}
+		}
+	}
+}
+
+// Every pod ready while a rollout still replaces them: on its way, not
+// healthy, until every pod is of the new revision.
+func TestEveryPodReadyMidRolloutIsProgressing(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	db := scaledSts("shop", "db", shop, 3, 3)
+	db.Status.UpdatedReplicas = 1
+	if got := statusByName(t, grouped(t, db, revision("shop", "StatefulSet", "db", 2, now.Add(-time.Minute))))["shop"]; got.Health != Progressing {
+		t.Errorf("3/3 ready, 1 updated: %+v, want progressing", got)
+	}
+}

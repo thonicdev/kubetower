@@ -129,6 +129,14 @@ describe('an application card', () => {
     expect(el.querySelector('[data-dot]')?.className).toContain('bg-warn');
     expect(el.querySelector<HTMLElement>('[data-partial]')?.title).toContain('Deployment api');
   });
+
+  it('says narrowed, not read, for a kind whose read left the namespace out', () => {
+    const el = card({ ...DEGRADED, unread: [{ kind: 'ControllerRevision', state: 'read' }, { kind: 'Pod', state: 'denied' }] });
+    const title = el.querySelector<HTMLElement>('[data-partial]')?.title ?? '';
+    expect(title).toContain('ControllerRevision: narrowed');
+    expect(title).not.toContain(': read');
+    expect(title).toContain('Pod: denied');
+  });
 });
 
 const session = {
