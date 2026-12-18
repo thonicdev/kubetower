@@ -271,7 +271,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `pprof_unreachable` | 502 | pprof did not answer on its port. |
 | `pprof_failed` | 502 | The goroutine dump could not be read. |
 | `bad_profile` | 400 | Not a profile or a length the tab downloads. |
-| `process_unreadable` | 422 | Every process runs as another user than the reader. |
+| `process_unreadable` | 422 | The reader, with no capability, may read none of the processes. |
 | `process_gone` | 404 | The process chosen is no longer there. |
 | **Node.js** | | |
 | `not_node` | 422 | Nothing in the spec says the container runs Node.js. |

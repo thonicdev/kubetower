@@ -80,12 +80,19 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 	case errors.Is(err, terminal.ErrNotInImage):
 		return extension.ExecResult{}, fmt.Errorf("%w: %q in container %s of pod %s/%s",
 			extension.ErrNoSuchCommand, q.Command[0], q.Container, q.Namespace, q.Pod)
-	case errors.Is(ctx.Err(), context.DeadlineExceeded) && r.Context().Err() == nil:
+	case execTimedOut(ctx, r.Context()):
 		return extension.ExecResult{}, fmt.Errorf("%w (%s, in container %s of pod %s/%s)",
 			extension.ErrExecTimedOut, timeout, q.Container, q.Namespace, q.Pod)
 	}
 	return extension.ExecResult{}, fmt.Errorf("running %q in container %s of pod %s/%s on cluster %q: %w",
 		q.Command[0], q.Container, q.Namespace, q.Pod, client.Context, err)
+}
+
+// execTimedOut is whether a command's ctx ended at a deadline: its own, or the
+// caller's - an extension's budget for a whole view, which is its request's
+// context - and not because the caller went away.
+func execTimedOut(ctx, caller context.Context) bool {
+	return errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(caller.Err(), context.Canceled)
 }
 
 // execQueryProblems refuses a query before anything is counted or reviewed,
