@@ -693,14 +693,19 @@ list, and says when that is part of the cluster.
   forwarded and red for flows dropped, with the policy Hubble names as the
   dropping one, and a *Flows* table. The flows are read through the console's
   own tunnel to Relay (`observer.Observer/GetFlows`), at most 2 000 per read:
-  when the period held more, the newest 2 000 of it, marked as cut. Within
+  when the period held more, the newest 2 000 of it, marked as cut. The 2 000
+  are counted over the flows you may see. Past 100 readable namespaces Relay is
+  asked for every one, and each node answers the last 2 000 flows it holds of
+  them all: traffic you may not see can then leave out some of yours on a busy
+  node, and the read is marked as cut. Within
   ten seconds: a node too slow to answer in them leaves what was read, the
   *Observed* count in orange, the reason on hover and in the badge's
   description to a screen reader; a read the deadline cut before any flow
   arrived fails, as *unreachable*, rather than showing an empty read. A node
   Relay reports unavailable or in error makes the read partial in the same
-  way, the node named. A node whose buffer does not reach back to the
-  period's start (under 2 000 flows, the oldest late in the period) is named
+  way, the node named; past 100 readable namespaces, only a node you see a flow
+  of is named, and the read is partial all the same. A node whose buffer does
+  not reach back to the period's start (under 2 000 flows, the oldest late in the period) is named
   on hover with the time it covers the period from, and the read reaches back
   no further than that. Nothing is kept between reads, and flows are shown
   only when both
