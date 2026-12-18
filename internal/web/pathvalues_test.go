@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/extras/cnpg"
+	"github.com/thonicdev/kubetower/extras/security"
+	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/registry"
 )
 
@@ -63,5 +65,92 @@ func TestAnAddressNamingNoObjectIsRefusedBeforeAnyRoute(t *testing.T) {
 	}
 	if rec := serve("/api/c/prod/r/pods/default/web"); rec.Code == http.StatusBadRequest {
 		t.Errorf("an ordinary object answered 400 %s", rec.Body.String())
+	}
+}
+
+// A policy's detail is asked for by the name its report gives, namespace/name
+// for a namespaced one: that form goes through; anything else that is not a
+// name is refused.
+func TestAPolicyIsAskedForByItsNameOrNamespaceAndName(t *testing.T) {
+	mux := http.NewServeMux()
+	reached := 0
+	for _, route := range security.New().Routes(nil) {
+		pattern, err := registry.Pattern("security", route)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux.Handle(pattern, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached++ }))
+	}
+	guarded := RefusePathValues(mux, mux)
+	serve := func(name string) int {
+		rec := httptest.NewRecorder()
+		guarded.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x/prod/security/policies/kyverno/"+name, nil).WithContext(asAlice()))
+		return rec.Code
+	}
+	for _, good := range []string{"require-owner", "team-a%2Fp", "shop%2Frequire-owner"} {
+		if code := serve(good); code == http.StatusBadRequest {
+			t.Errorf("the policy %s answered 400", good)
+		}
+	}
+	if reached != 3 {
+		t.Fatalf("the policies reached %d handlers, want 3", reached)
+	}
+	for _, bad := range []string{"a%2Fb%2Fc", "%2Fp", "team-a%2F", "team-a%2F%2e%2e", "%2e%2e%2Fp", "team-a%2F.", "a%25b", "team-a%2Fp%5C"} {
+		if code := serve(bad); code != http.StatusBadRequest {
+			t.Errorf("the policy %s answered %d, want 400", bad, code)
+		}
+	}
+	if reached != 3 {
+		t.Errorf("a refused policy reached a handler (%d)", reached)
+	}
+}
+
+// The rules on {ns} and {node}, and the bounds of a namespace and a name,
+// read on a router of their own: no route of the console uses {ns} or {node}
+// today, and the rule must hold for the first that does.
+func TestEveryNamedValueKeepsItsRule(t *testing.T) {
+	mux := http.NewServeMux()
+	for _, pattern := range []string{"GET /x/{cluster}/z/ns/{ns}/x", "GET /x/{cluster}/z/node/{node}", "GET /x/{cluster}/z/obj/{namespace}/{name}"} {
+		mux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) {})
+	}
+	long := strings.Repeat("a", 63)
+	for path, want := range map[string]bool{
+		"/x/prod/z/ns/shop/x":             true,
+		"/x/prod/z/ns/Shop/x":             false,
+		"/x/prod/z/ns/" + long + "/x":     true,
+		"/x/prod/z/ns/" + long + "a/x":    false,
+		"/x/prod/z/node/worker-1":         true,
+		"/x/prod/z/node/a%2Fb":            false,
+		"/x/prod/z/node/a%25b":            false,
+		"/x/prod/z/obj/shop/web":          true,
+		"/x/prod/z/obj/" + long + "a/web": false,
+		"/x/prod/z/obj/shop/100%25":       false,
+		"/x/prod/z/obj/shop/a%2Fb":        false,
+	} {
+		problem := api.PathValueProblem(mux, httptest.NewRequest(http.MethodGet, path, nil))
+		if (problem == "") != want {
+			t.Errorf("%s: problem %q, want accepted %v", path, problem, want)
+		}
+	}
+}
+
+// A control character anywhere, a `\` in a name, and a `.` or `..` part of an
+// escaped segment, whatever value it is, are refused.
+func TestNoSegmentHoldsAControlCharacterOrADotPart(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /x/{cluster}/z/pod/{namespace}/{name}/{container}", func(http.ResponseWriter, *http.Request) {})
+	for path, want := range map[string]bool{
+		"/x/prod/z/pod/shop/web/app":       true,
+		"/x/prod/z/pod/shop/a%00b/app":     false,
+		"/x/prod/z/pod/shop/web/a%0Ab":     false,
+		"/x/prod/z/pod/shop/..%5Cx/app":    false,
+		"/x/prod/z/pod/shop/web/..%2Fx":    false,
+		"/x/prod/z/pod/shop/web/a%2F.%2Fb": false,
+		"/x/prod/z/pod/shop/web/a%2F.b":    true,
+	} {
+		problem := api.PathValueProblem(mux, httptest.NewRequest(http.MethodGet, path, nil))
+		if (problem == "") != want {
+			t.Errorf("%s: problem %q, want accepted %v", path, problem, want)
+		}
 	}
 }

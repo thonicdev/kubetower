@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // dnsLabel is RFC 1123's label, as Kubernetes checks a namespace.
@@ -12,7 +13,8 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 // PathValueProblem is why r's path, under `/api/` or `/x/`, is not one a
 // route could have meant, or "": a segment that is empty, `.` or `..` once
-// decoded, or a value of the route routes matches that names no object.
+// decoded (or holding a `.` or `..` between escaped `/`, or a control
+// character), or a value of the route routes matches that names no object.
 // http.ServeMux cleans only a literal `..`; written `%2e%2e` it reaches the
 // handler as `..`, and a namespace or a name built into an API path, a
 // Secret's name or a file path could then resolve outside the object it
@@ -20,8 +22,12 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 //
 //   - {namespace} and {ns} are DNS labels, as every namespace is.
 //   - {name} and {node} hold no `/` and no `%`, as Kubernetes requires of a
-//     name in a path, except an application's (`/apps/{origin}/`), whose name
-//     is free text a person chose (`team/shop`, `100% done?`).
+//     name in a path, nor a `\`, with two exceptions. An application's
+//     (`/apps/{origin}/`) is free text a person chose (`team/shop`,
+//     `100% done?`). A policy's (`/policies/{engine}/{name}`, the security
+//     extension) is the name its report gives, `namespace/name` for a
+//     namespaced one: one `/` at most, between two parts neither empty, `.`
+//     nor `..`, and no `%`.
 //   - {cluster} and {c} are a kubeconfig's context names, which may hold a
 //     `/` (an EKS ARN): only the rule on every segment applies to them.
 //
@@ -46,9 +52,18 @@ func PathValueProblem(routes *http.ServeMux, r *http.Request) string {
 		if err != nil {
 			return "a segment of the path is not escaped as an address is"
 		}
-		if value == "." || value == ".." ||
-			(strings.Trim(value, "/") == "" && (value != "" || i < len(segments)-1 || !trailing)) {
+		if strings.Trim(value, "/") == "" && (value != "" || i < len(segments)-1 || !trailing) {
 			return "a segment of the path is empty, ., .. or only /"
+		}
+		// Written escaped, a segment may hold a `/`: none of its parts is `.`
+		// or `..` either, whatever the route reads it as.
+		for _, part := range strings.Split(value, "/") {
+			if part == "." || part == ".." {
+				return "a segment of the path is empty, ., .. or only /"
+			}
+		}
+		if strings.IndexFunc(value, unicode.IsControl) >= 0 {
+			return "a segment of the path holds a control character"
 		}
 		values[i] = value
 	}
@@ -67,10 +82,33 @@ func PathValueProblem(routes *http.ServeMux, r *http.Request) string {
 				return "the namespace is not a DNS label"
 			}
 		case "name", "node":
-			if strings.ContainsAny(value, "/%") && !strings.Contains(pattern, "/apps/{origin}/") {
-				return "the name holds a / or a %"
+			switch {
+			case strings.Contains(pattern, "/apps/{origin}/"):
+			case strings.HasSuffix(pattern, "/policies/{engine}/{name}"):
+				if !policyName(value) {
+					return "the policy is not a name or a namespace/name"
+				}
+			case strings.ContainsAny(value, `/%\`):
+				return "the name holds a /, a % or a \\"
 			}
 		}
 	}
 	return ""
+}
+
+// policyName is a policy as its report names it: a name, or namespace/name.
+func policyName(value string) bool {
+	if strings.ContainsAny(value, `%\`) {
+		return false
+	}
+	parts := strings.Split(value, "/")
+	if len(parts) > 2 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }
