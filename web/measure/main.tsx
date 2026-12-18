@@ -37,7 +37,7 @@ import { argocd } from '../app/extras/argocd';
 import { storage } from '../app/extras/storage';
 import { redis } from '../app/extras/redis';
 
-import { ACTIVITY_EXTRA, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
+import { ACTIVITY_EXTRA, ACTIVITY_QUIET, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
 import { replaceReleases } from '../ui/src/whatsnew/changelog';
 import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
@@ -1713,6 +1713,13 @@ const CONSOLES: Readonly<
     answers: withExtraOn(activityAnswers(OVERVIEW_CLUSTER, OVERVIEW_ANSWERS), 'events', 'Event Intelligence'),
     extensions: [eventsExtra],
     extra: ACTIVITY_EXTRA(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
+  },
+  // The same tab, Event Intelligence on, for a pod nothing happened to.
+  'console-activity-quiet': {
+    at: activityPath(OVERVIEW_CLUSTER),
+    answers: withExtraOn(activityAnswers(OVERVIEW_CLUSTER, OVERVIEW_ANSWERS), 'events', 'Event Intelligence'),
+    extensions: [eventsExtra],
+    extra: ACTIVITY_QUIET(OVERVIEW_CLUSTER) as Readonly<Record<string, ExtraAnswer>>,
   },
   // The overview with Storage Inspector on: its tile in the Extras panel.
   'console-overview-storage': {

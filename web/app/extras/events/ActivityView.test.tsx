@@ -114,6 +114,28 @@ describe('the Activity view', () => {
     expect(document.querySelector('[data-source="Pods"]')).toBeNull();
   });
 
+  it('draws no timeline and no axis for an object nothing happened to', async () => {
+    stub(200, { ...answer, causes: [], changes: [], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-none]')?.textContent).toBe('None'));
+    expect(document.querySelector('[data-timeline]')).toBeNull();
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(0);
+  });
+
+  it('keeps the Normal toggle and draws no axis when only Normal events happened', async () => {
+    const normal = { ...answer.causes[0]!, reason: 'Pulled', type: 'Normal', since: undefined, count: 2 };
+    stub(200, { ...answer, causes: [normal], changes: [], tiles: { ...answer.tiles, warnings: { count: 0, state: 'read' } } });
+    mount();
+    const toggle = await waitFor(() => {
+      const found = document.querySelector('[data-timeline] [data-normal-toggle]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    expect(document.querySelectorAll('[data-tick]')).toHaveLength(0);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(document.querySelectorAll('[data-tick]')).toHaveLength(5));
+  });
+
   it('says it failed when the read fails', async () => {
     stub(500, { code: 'internal', message: 'the events could not be read' });
     mount();

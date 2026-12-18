@@ -218,6 +218,17 @@ export const ACTIVITY_EXTRA = (cluster: string): Readonly<Record<string, unknown
   },
 });
 
+/** The extra's answer for that pod when nothing happened to it: no cause, no change. */
+export const ACTIVITY_QUIET = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}object/pods/${ACTIVITY_POD.namespace}/${ACTIVITY_POD.name}?window=1h`]: {
+    ...EVENTS_CHECKOUT,
+    object: { kind: 'Pod', namespace: ACTIVITY_POD.namespace, name: ACTIVITY_POD.name },
+    causes: [],
+    changes: [],
+    tiles: { ...EVENTS_CHECKOUT.tiles, warnings: { count: 0, state: 'read' } },
+  },
+});
+
 /**
  * The same hour with names as long as Kubernetes lets them be: a 63-character
  * namespace and workloads whose pods' names run past a hundred characters. The
