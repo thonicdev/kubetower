@@ -5,7 +5,9 @@ import {
   probeCluster,
   queryKeys,
   setClusterConnection,
+  setRailReveal,
   useCapabilities,
+  useClusters,
   type Reason,
   type Remedy,
   type State,
@@ -14,7 +16,7 @@ import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { CopyButton } from '../../components/CopyButton';
 import { formatClock } from '../../components/instant';
 import { useDockIfPresent } from '../../dock/DockContext';
-import { DISCONNECTED, stateWord } from '../../shell/clusterState';
+import { DISCONNECTED, isDisconnected, stateWord } from '../../shell/clusterState';
 import { CREDENTIAL_CODES } from '../../shell/downCluster';
 import { overviewKey } from './data';
 
@@ -147,17 +149,29 @@ export function ClusterDown({
 /**
  * A cluster the operator disconnected from the rail: nothing is asked of it,
  * so there is no failure to show and Refresh would send nothing. Connect is
- * the one way back, as on the tile's menu.
+ * the one way back, as on the tile's menu. A cluster taken off the rail -
+ * removed from its tile, the page still open - is put back first, as Settings'
+ * Add does: a connect leaves a removed cluster disconnected. A connect that
+ * leaves it disconnected all the same is said, never silent.
  */
 function Disconnected({ cluster }: { cluster: string }): ReactNode {
   const client = useQueryClient();
+  const clusters = useClusters();
+  const hidden =
+    clusters.data?.state === 'ok' && clusters.data.items.find((c) => c.name === cluster)?.hidden === true;
   const connect = useMutation({
-    mutationFn: () => setClusterConnection(cluster, 'connect'),
+    mutationFn: async () => {
+      if (hidden) await setRailReveal(cluster);
+      const answer = await setClusterConnection(cluster, 'connect');
+      if (answer.state !== 'ok') throw new Error(answer.reason.message);
+      if (isDisconnected(answer.data)) throw new Error('it is still disconnected');
+    },
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.clusters }),
         client.invalidateQueries({ queryKey: overviewKey(cluster) }),
         client.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
+        client.invalidateQueries({ queryKey: queryKeys.preferences }),
       ]),
   });
   return (

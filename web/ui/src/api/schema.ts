@@ -302,7 +302,7 @@ export interface paths {
         put?: never;
         /**
          * Build a fresh connection to this cluster, and probe it.
-         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. It clears the cluster's removed mark (`setRailHide`), so the next start asks it. Local profile only, as `disconnectCluster`.
+         * @description The rail's **Connect**: the kubeconfig is read again from disk, every client and answer held for this cluster is dropped, and the probe asks it now, as `probeCluster` does - so it is as slow as a probe of a cluster that is down. Not a retry of the old connection. On a cluster that was not disconnected it is `reconnectCluster`. A cluster marked removed (`setRailHide`) is left disconnected and answered as it is: only putting it back on the rail clears the mark (`setRailReveal`, or assigning or placing its tile). Local profile only, as `disconnectCluster`.
          */
         post: operations["connectCluster"];
         delete?: never;
@@ -5694,7 +5694,7 @@ export interface components {
         };
         RailTileWrite: {
             cluster: string;
-            /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected across a restart until it is revealed or connected. Ignored on a reveal, which clears the mark. */
+            /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected, across a restart and on a connect, until it is back on the rail: a reveal, or its tile assigned or placed, clears the mark. Ignored on a reveal. */
             removed?: boolean;
         };
         /** @description A nameplate is several things. It is what the tile says, what it says when there is no room to say it, and what color it is - and a way back to the derived form for all three, which is what an empty member means. `reset` clears the lot in one gesture, because "nothing chosen" is a nameplate like any other and a route of its own would be a second way to say it that could drift from this one. */

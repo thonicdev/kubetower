@@ -200,7 +200,8 @@ func (s *Store) Show(bar int, contexts []string) (Layout, error) {
 
 // Assign moves a context onto a hotbar, at the end of it.
 // The hotbar on screen stays, so the operator keeps their place while
-// arranging. A hidden context is revealed by being assigned.
+// arranging. A hidden context is revealed by being assigned, and its removed
+// mark cleared, as Reveal does.
 func (s *Store) Assign(context string, bar int, contexts []string) (Layout, error) {
 	if bar < 1 || bar > Count {
 		return Layout{}, fmt.Errorf("hotbar %d does not exist; there are %d", bar, Count)
@@ -211,7 +212,10 @@ func (s *Store) Assign(context string, bar int, contexts []string) (Layout, erro
 	if !statefile.Contains(contexts, context) {
 		return Layout{}, fmt.Errorf("%q is not a context in the kubeconfig", context)
 	}
+	// Back on the rail is back from a Remove too: a mark left on a tile the
+	// rail draws would refuse every connect (IsRemoved).
 	s.hidden = statefile.Remove(s.hidden, context)
+	s.removed = statefile.Remove(s.removed, context)
 
 	layout, held := s.reconcile(contexts, "")
 	for i := range layout.Bars {
@@ -251,7 +255,7 @@ func (s *Store) Move(context string, delta int, contexts []string) (Layout, erro
 // A neighbor rather than an index, because an index is a fact about the list
 // the browser last saw, which may be stale; the server resolves a neighbor
 // against what it holds. Dropping onto another hotbar moves the context there,
-// and a hidden context is revealed by being placed.
+// and a hidden context is revealed by being placed, its removed mark cleared.
 func (s *Store) Place(context, target string, after bool, contexts []string) (Layout, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -268,6 +272,7 @@ func (s *Store) Place(context, target string, after bool, contexts []string) (La
 		return Layout{}, fmt.Errorf("%q is hidden; it cannot be dropped onto", target)
 	}
 	s.hidden = statefile.Remove(s.hidden, context)
+	s.removed = statefile.Remove(s.removed, context)
 
 	layout, held := s.reconcile(contexts, "")
 	bar := layout.BarOf(target)

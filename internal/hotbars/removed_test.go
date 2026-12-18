@@ -140,3 +140,37 @@ func TestARevealDuringARemoveLeavesNoVisibleMarkedTile(t *testing.T) {
 	default:
 	}
 }
+
+// Back on the rail is back from a Remove, whichever way it came back: an
+// Assign (a bar typed in Arrange) and a Place (a drag) clear the mark as
+// Reveal does, in the same write, so a tile the rail draws is never one
+// every connect refuses.
+func TestAssignAndPlaceClearTheRemovedMark(t *testing.T) {
+	contexts := []string{"a", "b", "c"}
+	for name, back := range map[string]func(*Store) (Layout, error){
+		"assign":            func(s *Store) (Layout, error) { return s.Assign("a", 2, contexts) },
+		"place beside":      func(s *Store) (Layout, error) { return s.Place("a", "b", true, contexts) },
+		"place onto itself": func(s *Store) (Layout, error) { return s.Place("a", "a", false, contexts) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			store := New(dir, nil)
+			if _, err := store.Remove("a", contexts); err != nil {
+				t.Fatal(err)
+			}
+			layout, err := back(store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(layout.Hidden, "a") {
+				t.Fatalf("a is still hidden: %v", layout.Hidden)
+			}
+			if store.IsRemoved("a") {
+				t.Error("a is back on the rail and still marked removed")
+			}
+			if got := New(dir, nil).Removed(contexts); len(got) != 0 {
+				t.Errorf("removed %v after a restart, want none", got)
+			}
+		})
+	}
+}

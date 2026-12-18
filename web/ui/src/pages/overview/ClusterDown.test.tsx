@@ -390,4 +390,74 @@ describe('a cluster disconnected from the rail', () => {
       expect(warning()).toBeNull();
     });
   });
+  // Removed from its tile with the page open: Connect puts it back on the
+  // rail first, as Settings' Add does, since a connect leaves a removed
+  // cluster disconnected; and a connect that leaves it so is said.
+  for (const server of ['reveals', 'keeps it disconnected'] as const) {
+    it(`on a removed cluster, reveals it before connecting; a server that ${server} is ${server === 'reveals' ? 'followed' : 'said'}`, async () => {
+      const asked: string[] = [];
+      let revealed = false;
+      let connected = false;
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      const entry = () =>
+        connected
+          ? { name: 'prod', label: 'prod', state: 'ok', checkedAt: new Date().toISOString() }
+          : {
+              name: 'prod',
+              label: 'prod',
+              state: 'unreachable',
+              ...(revealed ? {} : { hidden: true }),
+              reason: { code: 'cluster_disconnected', message: 'disconnected from this console', retryable: false },
+            };
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const path = new URL(raw, 'http://console.test').pathname;
+        asked.push(`${init?.method ?? 'GET'} ${path}`);
+        switch (path) {
+          case '/api/session':
+            return Promise.resolve(
+              json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' }),
+            );
+          case '/api/clusters':
+            return Promise.resolve(json({ state: 'ok', items: [entry()] }));
+          case '/api/preferences/rail/reveal':
+            revealed = server === 'reveals';
+            return Promise.resolve(new Response(null, { status: 204 }));
+          case '/api/c/prod/connect':
+            connected = revealed;
+            return Promise.resolve(json({ state: 'ok', data: entry() }));
+          default:
+            return Promise.resolve(
+              new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+                status: 404,
+                headers: { 'Content-Type': 'application/problem+json' },
+              }),
+            );
+        }
+      });
+      mountApp('/c/prod');
+      await waitFor(() => {
+        expect(warning()?.dataset['clusterDown']).toBe('disconnected');
+      });
+      await waitFor(() => {
+        expect(asked).toContain('GET /api/clusters');
+      });
+      fireEvent.click(refresh());
+      await waitFor(() => {
+        expect(asked).toContain('POST /api/c/prod/connect');
+      });
+      const posts = asked.filter((one) => one.startsWith('POST'));
+      expect(posts.slice(0, 2)).toEqual(['POST /api/preferences/rail/reveal', 'POST /api/c/prod/connect']);
+      if (server === 'reveals') {
+        await waitFor(() => {
+          expect(warning()).toBeNull();
+        });
+      } else {
+        await waitFor(() => {
+          expect(warning()?.textContent).toContain('still disconnected');
+        });
+      }
+    });
+  }
 });

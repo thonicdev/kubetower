@@ -69,6 +69,15 @@ func (c apiClusters) Connection(ctx context.Context, name string, act api.Connec
 		if err := s.clusters.Disconnect(name); err != nil {
 			log.Printf("[kubetower] %s: %v", name, err)
 		}
+		// A Reveal and Connect from another tab, landed between the check and
+		// this Disconnect, would be undone by it: a cluster put back on the
+		// rail is connected again.
+		if !c.removed(name) {
+			if err := s.clusters.Connect(name); err != nil {
+				log.Printf("[kubetower] %s: %v", name, err)
+			}
+			return c.Probe(ctx, name)
+		}
 		return c.keptRemoved(ctx, name)
 	}
 	log.Printf("[kubetower] %s connected from scratch", name)
