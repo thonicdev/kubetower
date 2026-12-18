@@ -227,6 +227,10 @@ func checkQuery(bad func(string, string, ...any), path string, q PromQuery) {
 		bad(path+".query", "is empty")
 	case len(q.Query) > MaxQueryLength:
 		bad(path+".query", "%d bytes; at most %d", len(q.Query), MaxQueryLength)
+	default:
+		for _, problem := range checkSelectors(q.Query) {
+			bad(path+".query", "%s", problem)
+		}
 	}
 	if q.Range == "" && q.Step == "" {
 		return

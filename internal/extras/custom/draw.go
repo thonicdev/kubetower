@@ -235,6 +235,9 @@ func (e *Engine) send(ctx context.Context, cluster string, extra Extra, q PromQu
 	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
 		return answer{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
 	}
+	if problems := checkSelectors(q.Query); len(problems) > 0 {
+		return answer{}, fmt.Errorf("%w: %s: %s", ErrCap, q.ID, problems[0])
+	}
 	var span, step time.Duration
 	verb := VerbQuery
 	if q.ranged() {
