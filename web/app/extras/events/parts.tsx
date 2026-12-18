@@ -742,13 +742,19 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       >
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
-        <span className="shrink-0 font-semibold">
-          {cause.reason}{' '}
-          <span className="tabular-nums" title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}>
+        <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
+          <span className="min-w-0 truncate" title={cause.reason} data-cause-reason="">
+            {cause.reason}
+          </span>{' '}
+          <span
+            className="shrink-0 ps-1 tabular-nums"
+            data-cause-count=""
+            title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
+          >
             × {cause.count}
           </span>
         </span>
-        <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
+        <span className={`flex min-w-0 text-xs text-muted ${since === undefined ? 'shrink-0' : ''}`} data-cause-summary="">
           <span className="shrink-0 whitespace-pre">{`${objectsWord(cause)} · `}</span>
           {since === undefined ? (
             <span className="shrink-0">last {age}</span>

@@ -152,3 +152,42 @@ for (const width of [1440, 1024, 390]) {
     }
   });
 }
+
+/**
+ * A cause whose reason is long (`FailedDiscoveryCheck`) and that has no change
+ * before it, at 390px with glyphs widened past the harness's fonts (#584):
+ * the page draws no sideways scroll, the reason gives way at its end and says
+ * itself whole on hover, and its count and summary stay whole inside the row.
+ */
+test('a long reason with no change before it keeps the page in its width, at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?scene=extra-events-long');
+  await page.waitForSelector('[data-cause="FailedDiscoveryCheck"]');
+  await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const reading = await page.evaluate(() => {
+    const doc = document.scrollingElement as HTMLElement;
+    const row = document.querySelector<HTMLElement>('[data-cause="FailedDiscoveryCheck"] > button');
+    const reason = row?.querySelector<HTMLElement>('[data-cause-reason]') ?? null;
+    const count = row?.querySelector<HTMLElement>('[data-cause-count]') ?? null;
+    const summary = row?.querySelector<HTMLElement>('[data-cause-summary]') ?? null;
+    const box = row?.getBoundingClientRect();
+    const inside = (el: HTMLElement | null) => {
+      const b = el?.getBoundingClientRect();
+      return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
+    };
+    return {
+      scroll: doc.scrollWidth,
+      client: doc.clientWidth,
+      title: reason?.getAttribute('title') ?? '',
+      countWhole: count !== null && count.scrollWidth <= count.clientWidth + 0.5 && inside(count),
+      summaryWhole: summary !== null && summary.scrollWidth <= summary.clientWidth + 0.5 && inside(summary),
+    };
+  });
+  expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+  expect(reading.title, 'the reason is not whole on hover').toBe('FailedDiscoveryCheck');
+  expect(reading.countWhole, 'the count is cut or past the row').toBe(true);
+  expect(reading.summaryWhole, 'the summary is cut or past the row').toBe(true);
+});
