@@ -366,11 +366,15 @@ func TestExtraInstalledIsListedOnTheDesktopAsARead(t *testing.T) {
 // an assistant reads, and repeats to the person, sends them to a page by
 // another name: the skill, the guide, each tool's description and schemas.
 func TestNoTextSendsThePersonToAnExtrasPage(t *testing.T) {
-	guide, err := os.ReadFile(docsPage)
-	if err != nil {
-		t.Fatal(err)
+	page := regexp.MustCompile(`(?i:\bextras\s+(?:page|tab)\b)|\bin\s+Extras\b`)
+	check := func(t *testing.T, where, text string) {
+		t.Helper()
+		if found := page.FindString(text); found != "" {
+			t.Errorf("%s says %q; the place is Settings › Extra › Custom", where, found)
+		}
 	}
-	texts := map[string]string{"the skill": string(custom.Skill()), "docs/MCP.md": string(guide)}
+	t.Run("the guide", func(t *testing.T) { check(t, "docs/MCP.md", string(readDoc(t, docsPage))) })
+	texts := map[string]string{"the skill": string(custom.Skill())}
 	list, err := session(t, newFakeConsole(t).console()).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -385,11 +389,8 @@ func TestNoTextSendsThePersonToAnExtrasPage(t *testing.T) {
 	if _, ok := texts[ToolExtraPropose]; !ok {
 		t.Fatalf("%s is not listed, so its texts are not read", ToolExtraPropose)
 	}
-	page := regexp.MustCompile(`(?i:\bextras\s+(?:page|tab)\b)|\bin\s+Extras\b`)
 	for where, text := range texts {
-		if found := page.FindString(text); found != "" {
-			t.Errorf("%s says %q; the place is Settings › Extra › Custom", where, found)
-		}
+		check(t, where, text)
 	}
 }
 
