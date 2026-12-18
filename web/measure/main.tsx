@@ -1828,7 +1828,6 @@ const REDIS_AT = '/c/demo/x/redis/cache/redis-master/6379';
 const REDIS_ROUTE = '/x/demo/redis/instances/cache/redis-master/6379';
 
 function answerRedis(): void {
-  const real = window.fetch.bind(window);
   const instance = {
     instance: { namespace: 'cache', service: 'redis-master', port: 6379, why: 'the port is named tcp-redis' },
     pod: 'redis-master-0',
@@ -1852,17 +1851,14 @@ function answerRedis(): void {
       ],
     },
   };
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
-    if (!url.pathname.startsWith('/x/') && answers[url.pathname] === undefined) return real(input, init);
-    const body = url.pathname === `${REDIS_ROUTE}/key` ? key : url.pathname === REDIS_ROUTE ? instance : undefined;
-    return Promise.resolve(
-      new Response(JSON.stringify(body ?? { code: 'absent', kind: 'absent', message: `no answer for ${url.pathname}` }), {
-        status: body === undefined ? 404 : 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-  };
+  // The page asks the console itself for nothing: any such request is a miss.
+  answerFromFixture({});
+  const service = { namespace: 'cache', service: 'redis-master', deployments: [] };
+  answerExtra({
+    '/x/demo/redis/services/cache/redis-master': service,
+    [REDIS_ROUTE]: instance,
+    [`${REDIS_ROUTE}/key?key=${encodeURIComponent('session:1')}`]: key,
+  });
 }
 
 function RedisScene(): ReactNode {

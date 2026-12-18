@@ -56,3 +56,15 @@ test('a hash field far longer than the table is one line within about 40 % of it
   expect(reading.title).toBe(LONG_FIELD);
   expect(reading.documentScrollWidth - reading.documentClientWidth, 'the document scrolls sideways').toBeLessThanOrEqual(0);
 });
+
+test('the scene answers all its page asks for, and any other request is a miss', async ({ page }) => {
+  await show(page, 'redis-hash');
+  await page.getByRole('button', { name: /session:1/ }).click();
+  await page.waitForSelector('[data-entries="hash"] [data-field]');
+  const misses = (): Promise<string[]> => page.evaluate(() => (window as { __fixtureMisses?: string[] }).__fixtureMisses ?? []);
+  expect(await misses()).toEqual([]);
+
+  const asked = await page.evaluate(() => Promise.all(['/api/none', '/x/demo/redis/none'].map(async (path) => (await fetch(path)).status)));
+  expect(asked).toEqual([404, 404]);
+  expect(await misses()).toEqual(['GET /api/none', 'GET /x/demo/redis/none']);
+});
