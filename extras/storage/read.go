@@ -81,7 +81,7 @@ type FillSource struct {
 	Via []string `json:"via,omitempty"`
 	// failed says a kubelet failed to answer this time - it timed out, its
 	// node is down - rather than being refused: the next read may answer, so
-	// the reading is not held (reading.settled).
+	// the reading is held only for UnsettledTTL (reading.settled).
 	failed bool
 }
 

@@ -1534,7 +1534,7 @@ export interface PyRecord {
   errors: number;
   threads: number;
   root: FlameNode;
-  /** Samples whose frames were too small to draw. */
+  /** Samples whose innermost frame is not drawn: too small, or too deep. */
   left: number;
 }
 

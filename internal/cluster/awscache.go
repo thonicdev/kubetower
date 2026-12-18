@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/rest"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
@@ -109,9 +110,12 @@ type awsHome struct {
 	// exists yet (linkSSO). Empty shares nothing.
 	SSODir string
 	// ConfigFile and CredentialsFile are the shared ~/.aws/config and
-	// ~/.aws/credentials, or the process environment's own value with its `~`
-	// expanded (AWSFileFor). Empty when the process environment names them
-	// otherwise, since the exec plugin inherits it.
+	// ~/.aws/credentials, or the process environment's own value with its
+	// leading reference to the home expanded, `~`, `$HOME`, `${HOME}`,
+	// `$USERPROFILE` or on Windows `%USERPROFILE%` (AWSFileFor). Empty when the
+	// process environment names them otherwise, since the exec plugin
+	// inherits it. Not given to a block that sets the variable the value
+	// refers to (ExecAWSFile).
 	ConfigFile      string
 	CredentialsFile string
 	// NoLink is why this host cannot link the SSO token cache into a home at
@@ -224,15 +228,16 @@ func (h awsHome) separate(cfg *rest.Config, context string) (string, bool, error
 	}
 
 	env := cfg.ExecProvider.Env
+	own := env[:len(env):len(env)]
 	ExpandExecHomes(env)
 	// HOME for Unix, USERPROFILE because Windows' expanduser reads that.
 	env = addEnv(env, "HOME", dir)
 	env = addEnv(env, "USERPROFILE", dir)
-	if h.ConfigFile != "" {
-		env = addEnv(env, "AWS_CONFIG_FILE", h.ConfigFile)
+	if f := ExecAWSFile(own, "AWS_CONFIG_FILE", h.ConfigFile, h.getenv); f != "" {
+		env = addEnv(env, "AWS_CONFIG_FILE", f)
 	}
-	if h.CredentialsFile != "" {
-		env = addEnv(env, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile)
+	if f := ExecAWSFile(own, "AWS_SHARED_CREDENTIALS_FILE", h.CredentialsFile, h.getenv); f != "" {
+		env = addEnv(env, "AWS_SHARED_CREDENTIALS_FILE", f)
 	}
 	cfg.ExecProvider.Env = env
 
@@ -252,10 +257,8 @@ func (h awsHome) getenv(name string) string {
 // configFile is the AWS config the plugin will read: the exec block's own
 // AWS_CONFIG_FILE, then the one this home points it at, then the process's.
 func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
-	for _, v := range env {
-		if v.Name == "AWS_CONFIG_FILE" && v.Value != "" {
-			return v.Value
-		}
+	if v, _ := execenv.Lookup(env, "AWS_CONFIG_FILE"); v != "" {
+		return v
 	}
 	if h.ConfigFile != "" {
 		return h.ConfigFile
@@ -263,14 +266,23 @@ func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return h.getenv("AWS_CONFIG_FILE")
 }
 
-// hasEnv reports whether an exec block already names a variable.
+// hasEnv reports whether an exec block already names a variable (EnvNamed).
 func hasEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
-	for _, v := range env {
-		if v.Name == name {
-			return true
-		}
-	}
-	return false
+	return EnvNamed(env, name)
+}
+
+// EnvNamed reports whether an exec block names a variable: exactly, and on
+// Windows in any case (execenv). Windows reads `UserProfile` as USERPROFILE,
+// and Go's os/exec keeps the last of two names that differ only in case there,
+// so a USERPROFILE appended after a block's `UserProfile` would replace it.
+func EnvNamed(env []clientcmdapi.ExecEnvVar, name string) bool {
+	return execenv.Named(env, name)
+}
+
+// envNamed is EnvNamed for one platform.
+func envNamed(env []clientcmdapi.ExecEnvVar, name string, windows bool) bool {
+	_, ok := execenv.LookupOn(env, name, windows)
+	return ok
 }
 
 // addEnv appends a variable unless the exec block already names it.
