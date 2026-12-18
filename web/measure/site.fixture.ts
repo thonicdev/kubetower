@@ -1,5 +1,5 @@
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
-import type { LogLine, Transcripts } from './sockets';
+import type { LogFixture, LogLine, Transcripts } from './sockets';
 
 /**
  * The website's pictures that no other scene draws: the cluster picker, an
@@ -449,7 +449,7 @@ export const SITE_PODS_ANSWERS = PODS_ANSWERS;
 export const SITE_POD = PODS[0] as Pod;
 
 /** What the log of `SITE_POD` follows: a JSON access log, one request a line. */
-export const SITE_LOG_LINES: readonly LogLine[] = Array.from({ length: 60 }, (_, at) => {
+const SITE_LOG_LINES: readonly LogLine[] = Array.from({ length: 60 }, (_, at) => {
   const paths = ['/api/cart', '/api/cart/items', '/healthz', '/api/checkout', '/api/cart', '/api/shipping/quote'];
   const status = at % 17 === 9 ? 502 : at % 11 === 4 ? 404 : 200;
   const when = new Date(NOW - (60 - at) * 4_000).toISOString();
@@ -461,6 +461,15 @@ export const SITE_LOG_LINES: readonly LogLine[] = Array.from({ length: 60 }, (_,
     text: `{"time":"${when}","level":"${level}","method":"${path === '/healthz' ? 'GET' : at % 3 === 0 ? 'POST' : 'GET'}","path":"${path}","status":${String(status)},"duration_ms":${String(ms)},"trace_id":"4bf92f35${String(at).padStart(4, '0')}77b34da6"}`,
   };
 });
+
+export const SITE_LOG: LogFixture = {
+  cluster: PROD,
+  kind: 'pods',
+  namespace: SITE_POD.namespace,
+  name: SITE_POD.name,
+  container: SITE_POD.containers[0] ?? '',
+  lines: SITE_LOG_LINES,
+};
 
 export const SITE_LOG_ANSWERS: Readonly<Record<string, unknown>> = {
   ...PODS_ANSWERS,

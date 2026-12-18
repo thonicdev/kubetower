@@ -18,6 +18,7 @@ import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
 import type { Container as JvmContainer, Inspection as JvmInspection, Inventory as JvmInventory, PodAnswer as JvmPod } from '../app/extras/runtime/data';
 import type { Deployment as RedisDeployment, InstanceAnswer, Inventory } from '../app/extras/redis/data';
+import { configKey, configPath } from '../app/extras/security/data';
 import { BADGE_ANSWERS, CASES as BADGE_CASES } from './netinspect-badges.fixture';
 import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
 import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
@@ -1464,8 +1465,13 @@ export const JVM_TILE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   },
 };
 
+const SECURITY_SUPPLIED = withSupply(SECURITY_OVERVIEW);
+/** The rows left with Signature ✗ pressed, whose config checks are asked anew. */
+const SECURITY_UNSIGNED = SECURITY_SUPPLIED.workloads.filter((w) => w.signature?.verdict === 'fail' && w.config !== null);
+
 export const SECURITY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
-  [base('security')]: withSupply(SECURITY_OVERVIEW),
+  [base('security')]: SECURITY_SUPPLIED,
+  [configPath(EXTRA_CLUSTER, SECURITY_UNSIGNED)]: Object.fromEntries(SECURITY_UNSIGNED.map((w) => [configKey(w), w.config])),
   [`${base('security')}cluster`]: SECURITY_CLUSTER,
   [`${base('security')}rbac`]: SECURITY_RBAC,
   [`${base('security')}compliance`]: SECURITY_COMPLIANCE,

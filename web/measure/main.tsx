@@ -84,8 +84,7 @@ import {
   SITE_HELM_ANSWERS,
   SITE_HELM_PATH,
   SITE_LOG_ANSWERS,
-  SITE_LOG_LINES,
-  SITE_POD,
+  SITE_LOG,
   SITE_POD_SHELL_TERMINALS,
   SITE_PODS_ANSWERS,
   SITE_PODS_PATH,
@@ -93,7 +92,7 @@ import {
   NO_CONTENT,
   shellReads,
 } from './site.fixture';
-import { answerLogs, answerTerminals, recordMiss, type LogLine, type Transcripts } from './sockets';
+import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, applicationsSwitchAnswers, monitoringAnswers } from './metricsource.fixture';
 import {
@@ -1417,7 +1416,7 @@ const CONSOLES: Readonly<
       extensions?: readonly Extension[];
       extra?: Readonly<Record<string, ExtraAnswer>>;
       terminals?: Transcripts;
-      logs?: { lines: readonly LogLine[]; container: string };
+      logs?: LogFixture;
       dock?: number;
     }
   >
@@ -1784,7 +1783,7 @@ const CONSOLES: Readonly<
   // The dock opened at a height of its own, so a transcript is whole.
   'site-assistant': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_ASSISTANT_TERMINALS, dock: 400 },
   'site-pod-shell': { at: SITE_PODS_PATH, answers: SITE_PODS_ANSWERS, terminals: SITE_POD_SHELL_TERMINALS, dock: 400 },
-  'site-logs': { at: SITE_PODS_PATH, answers: SITE_LOG_ANSWERS, logs: { lines: SITE_LOG_LINES, container: SITE_POD.containers[0] ?? '' }, dock: 340 },
+  'site-logs': { at: SITE_PODS_PATH, answers: SITE_LOG_ANSWERS, logs: SITE_LOG, dock: 340 },
   // The overview and the in-cluster console as their scenes draw them, with
   // the shell's own reads answered too.
   'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
@@ -1798,7 +1797,8 @@ const CONSOLES: Readonly<
   },
 };
 const consoleScene = CONSOLES[scene];
-if (consoleScene !== undefined) answerFromFixture(consoleScene.answers);
+// Opened for its picture, the shell's own reads are answered too: a miss stops the picture.
+if (consoleScene !== undefined) answerFromFixture(parameters.has('pictured') ? { ...shellReads([OVERVIEW_CLUSTER]), ...consoleScene.answers } : consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
 if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
 if (scene === 'custom-extras-failed-later') answerCustomExtras(OVERVIEW_CLUSTER, { failList: 'later' });
@@ -1806,8 +1806,12 @@ if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { n
 if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
 if (scene === 'menu-favourites') answerKindsKept();
-if (consoleScene?.terminals !== undefined) answerTerminals(consoleScene.terminals);
-if (consoleScene?.logs !== undefined) answerLogs(consoleScene.logs.lines, consoleScene.logs.container);
+// The website's scenes, the extras' pages among them, note a socket or a
+// stream they have no stand-in for (`sockets.ts`); so does a console scene
+// opened for its picture (`&pictured`, `shot-extras.mjs`).
+const pictured = scene.startsWith('site-') || scene.startsWith('extra-') || parameters.has('pictured');
+if (pictured || consoleScene?.terminals !== undefined) answerTerminals(consoleScene?.terminals ?? {});
+if (pictured || consoleScene?.logs !== undefined) answerLogs(consoleScene?.logs);
 // The height a person dragged the dock to, kept as the console keeps it.
 if (consoleScene?.dock !== undefined) localStorage.setItem('kubetower.dock.height', String(consoleScene.dock));
 if (scene.startsWith('columns-')) {
@@ -1850,7 +1854,6 @@ const REDIS_AT = '/c/demo/x/redis/cache/redis-master/6379';
 const REDIS_ROUTE = '/x/demo/redis/instances/cache/redis-master/6379';
 
 function answerRedis(): void {
-  const real = window.fetch.bind(window);
   const instance = {
     instance: { namespace: 'cache', service: 'redis-master', port: 6379, why: 'the port is named tcp-redis' },
     pod: 'redis-master-0',
@@ -1874,17 +1877,14 @@ function answerRedis(): void {
       ],
     },
   };
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, window.location.href);
-    if (!url.pathname.startsWith('/x/') && answers[url.pathname] === undefined) return real(input, init);
-    const body = url.pathname === `${REDIS_ROUTE}/key` ? key : url.pathname === REDIS_ROUTE ? instance : undefined;
-    return Promise.resolve(
-      new Response(JSON.stringify(body ?? { code: 'absent', kind: 'absent', message: `no answer for ${url.pathname}` }), {
-        status: body === undefined ? 404 : 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
-  };
+  // The page asks the console itself for nothing: any such request is a miss.
+  answerFromFixture({});
+  const service = { namespace: 'cache', service: 'redis-master', deployments: [] };
+  answerExtra({
+    '/x/demo/redis/services/cache/redis-master': service,
+    [REDIS_ROUTE]: instance,
+    [`${REDIS_ROUTE}/key?key=${encodeURIComponent('session:1')}`]: key,
+  });
 }
 
 function RedisScene(): ReactNode {
@@ -2045,7 +2045,11 @@ function ExtraScene({ extensionKey, at, tab, shortcut }: { extensionKey: string 
 }
 
 const extraScene = (EXTRA_SCENES as Readonly<Record<string, (typeof EXTRA_SCENES)[keyof typeof EXTRA_SCENES]>>)[scene];
-if (extraScene !== undefined) answerExtra(extraScene.answers);
+if (extraScene !== undefined) {
+  // What an extra's page asks the console itself; any other route is a miss.
+  answerFromFixture({ '/api/capabilities': OVERVIEW_ANSWERS['/api/capabilities'], '/api/clusters': OVERVIEW_ANSWERS['/api/clusters'] });
+  answerExtra(extraScene.answers);
+}
 
 createRoot(root).render(
   <StrictMode>
