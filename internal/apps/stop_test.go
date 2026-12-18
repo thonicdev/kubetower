@@ -194,6 +194,8 @@ func TestBlocksIsWhatADeliveryToolWouldUndo(t *testing.T) {
 			"respectignoredifferences=true"), "Deployment web, CronJob backup back"},
 		{"the option with inner spaces", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
 			"RespectIgnoreDifferences = true"), "Deployment web, CronJob backup back"},
+		{"the option with outer spaces", withOptions(argoApp(map[string]any{"selfHeal": true}, replicas, suspend),
+			" RespectIgnoreDifferences=true "), "Deployment web, CronJob backup back"},
 		{"another group ignored", argoApp(map[string]any{"selfHeal": true},
 			map[string]any{"group": "batch", "kind": "Deployment", "jsonPointers": []any{"/spec/replicas"}}, suspend),
 			"Deployment web back"},

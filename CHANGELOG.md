@@ -33,6 +33,12 @@ dialog draws it first, as a New extra line.
   Windows a name is matched in any case (`Aws_Profile`, `Aws_Config_File`),
   and on every platform the last of two entries wins: the profile a token is
   signed for, and the config files read, are the plugin's own.
+- **An application's Start puts back only the count its Stop kept.** A count
+  past the scale's ceiling of 1000 is put back when it is the very one the
+  annotation holds, as before; a count `spec.replicas` cannot hold reads
+  unreadable and names the manifest editor. Stop is refused for a workload
+  an Argo CD application heals by itself whose `RespectIgnoreDifferences=true`
+  is written in another case or with spaces, which Argo CD does not honour.
 
 ## 0.8.0 — Applications, and pods found by their address
 
