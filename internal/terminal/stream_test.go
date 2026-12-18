@@ -588,9 +588,9 @@ func TestAPeerThatStopsReadingDoesNotBlockTheWriterForever(t *testing.T) {
 	}
 }
 
-// The farewell is the last thing a socket carries, on both wires: an output, an
-// exit status or a second farewell waiting for the lock while it is written is
-// refused. Each either went before it or is told the session has ended.
+// The message that ends a session is the last its socket carries. What was
+// waiting for the lock while it was written - output, an exit status, a second
+// reason - is refused, and an output's copier is told so.
 func TestNothingFollowsTheFarewell(t *testing.T) {
 	for name, dial := range map[string]func(*testing.T, func(*stream)) (*websocket.Conn, func()){
 		"raw": dialStream, "framed": dialFramedStream,
@@ -599,63 +599,65 @@ func TestNothingFollowsTheFarewell(t *testing.T) {
 			const writers = 8
 			errs := make(chan error, writers)
 			client, wait := dial(t, func(s *stream) {
-				// What waits for the lock queues behind the farewell: after a
-				// millisecond's wait the mutex hands over in order.
+				// The message is written with the lock held, and the socket stays open
+				// until every write has had its turn: the order does not hang on timing.
 				s.writeMu.Lock()
 				var all sync.WaitGroup
-				all.Go(func() { s.farewell(stateUnreachable, codeClusterDisconnected, "why it ended") })
-				time.Sleep(50 * time.Millisecond)
-				all.Go(func() { s.farewell(stateForbidden, codeVerbDenied, "why it ended, again") })
-				time.Sleep(50 * time.Millisecond)
 				for range writers {
 					all.Go(func() {
 						_, err := s.Write([]byte("output"))
 						errs <- err
 					})
 				}
-				all.Go(func() { s.ended(nil) })
-				time.Sleep(50 * time.Millisecond)
+				all.Go(func() { s.ended(new(int)) })
+				time.Sleep(20 * time.Millisecond) // most are waiting for the lock by now
+				s.sayBye(stateUnreachable, codeClusterDisconnected, "why it ended")
 				s.writeMu.Unlock()
 				all.Wait()
+				s.farewell(stateForbidden, codeVerbDenied, "another reason")
 			})
-			var last string
-			farewells := 0
-			_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
-			for {
-				_, data, err := client.ReadMessage()
-				if err != nil {
-					break
-				}
-				last = string(data)
-				if strings.Contains(last, "why it ended") {
-					farewells++
-				}
-			}
+			got := readAll(client)
 			wait()
-			if farewells != 1 || !strings.Contains(last, "why it ended") {
-				t.Errorf("%d farewells, the last message %q; want one farewell, last", farewells, last)
+			if len(got) != 1 || !strings.Contains(got[0], "why it ended") {
+				t.Errorf("the socket carried %q, want the reason it ended, alone", got)
 			}
 			for range writers {
-				if err := <-errs; err != nil && !errors.Is(err, errSaidBye) {
-					t.Errorf("a write behind the farewell answered %v", err)
+				if err := <-errs; !errors.Is(err, errSaidBye) {
+					t.Errorf("a write behind the farewell answered %v, want %v", err, errSaidBye)
 				}
 			}
 		})
 	}
 }
 
-// Two reasons to end a session at once: the first said is the one that ended
-// it, and the second says nothing.
-func TestASecondFarewellSaysNothing(t *testing.T) {
+// An ordinary end is as final: a farewell that was waiting while `exit` was
+// written would put its reason over it. It still closes the socket.
+func TestAFarewellAfterAnExitSaysNothing(t *testing.T) {
 	client, wait := dialFramedStream(t, func(s *stream) {
-		s.writeMu.Lock()
-		s.saidBye = true // the first is written, and its socket not closed yet
-		s.writeMu.Unlock()
-		s.farewell(stateForbidden, codeVerbDenied, "another reason")
+		s.ended(nil)
+		s.farewell(stateUnreachable, codeClusterDisconnected, "another reason")
+		select {
+		case <-s.closed():
+		default:
+			t.Error("the farewell left the socket open")
+		}
 	})
-	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, data, err := client.ReadMessage(); err == nil {
-		t.Errorf("the second farewell sent %s", data)
-	}
+	got := readAll(client)
 	wait()
+	if len(got) != 1 || !strings.Contains(got[0], `"exit"`) {
+		t.Errorf("the socket carried %q, want the exit frame alone", got)
+	}
+}
+
+// readAll is every message the socket carries until it ends.
+func readAll(client *websocket.Conn) []string {
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var got []string
+	for {
+		_, data, err := client.ReadMessage()
+		if err != nil {
+			return got
+		}
+		got = append(got, string(data))
+	}
 }
