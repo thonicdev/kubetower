@@ -112,7 +112,10 @@ func (a *Auth) AllowMCP(on func() bool) { a.mcpOn = on }
 // last turned off, the zero time for never. Every MCP session issued at or
 // before that second is refused as no session at all, so turning the switch
 // off revokes every credential handed out before, and turning it on again
-// brings none back. Called once, before serving, on the desktop.
+// brings none back. off must move a whole second forward at each switch-off,
+// whatever the clock says (mcpswitch.Store.Set): a session stamped past one
+// switch-off is then no later than the next. Called once, before serving, on
+// the desktop.
 func (a *Auth) RevokeMCPSessions(off func() time.Time) { a.mcpOff = off }
 
 // mcpRevoked is whether c is an MCP session the switch revoked: issued no
@@ -127,20 +130,27 @@ func (a *Auth) mcpRevoked(c claims) bool {
 	return !off.IsZero() && !c.issued.After(off.Truncate(time.Second))
 }
 
-// mcpIssued is when an MCP session opened at now is stamped issued: now, or,
-// when the switch went off in now's own second and is on again, the next
-// second. A token's stamps are whole seconds and mcpRevoked refuses every
-// session issued no later than the switch-off's second, so a session opened
-// after the switch is back on is stamped past it, and opens.
-func (a *Auth) mcpIssued(now time.Time) time.Time {
-	if a.mcpOff == nil {
-		return now
-	}
-	off := a.mcpOff()
+// mcpIssued is when an MCP session opened at now is stamped issued, off being
+// the last switch-off read before the switch was found on: now, or, when off
+// is in now's own second or later, the second after off. A token's stamps are
+// whole seconds and mcpRevoked refuses every session issued no later than the
+// switch-off's second, so a session opened after the switch is back on is
+// stamped past it, and opens; and as every switch-off is a second past the
+// one before, the next switch-off revokes it.
+func mcpIssued(now, off time.Time) time.Time {
 	if off.IsZero() || now.Truncate(time.Second).After(off.Truncate(time.Second)) {
 		return now
 	}
 	return off.Truncate(time.Second).Add(time.Second)
+}
+
+// mcpOffAt is when the switch was last turned off, the zero time for never
+// or no switch installed.
+func (a *Auth) mcpOffAt() time.Time {
+	if a.mcpOff == nil {
+		return time.Time{}
+	}
+	return a.mcpOff()
 }
 
 // mcpAllowed is whether the switch is installed and on.
@@ -245,6 +255,11 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 			"which is not this machine; it is spent and no session was opened", r.RemoteAddr)
 		ok = false
 	}
+	// The last switch-off, and now, are read before the switch itself. A
+	// switch-off landing after that read is later than both, so the session
+	// stamped from them below is no later than it, and revoked (mcpRevoked).
+	off := a.mcpOffAt()
+	now := a.now()
 	// An MCP code spent after the switch was turned off opens nothing: the
 	// switch ends every MCP session at once, and one still on its way in.
 	if ok && spent.mcp && !a.mcpAllowed() {
@@ -258,7 +273,6 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := a.now()
 	opened := byLaunch
 	switch {
 	case spent.mcp:
@@ -268,7 +282,7 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	issued := now
 	if opened == byMCP {
-		issued = a.mcpIssued(now)
+		issued = mcpIssued(now, off)
 	}
 	token, c := a.mint(issued, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))
