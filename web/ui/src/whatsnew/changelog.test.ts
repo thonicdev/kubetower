@@ -108,6 +108,29 @@ describe('the changelog', () => {
     expect(one?.highlights.map((highlight) => highlight.title)).toEqual(['Reads x\\_y and a\\ b`', 'Keeps _escaped_ and emphasis plain']);
   });
 
+  const titles = (...entries: string[]): (string | undefined)[] =>
+    entries.map((entry) => parseChangelog(`## 1.0.0\n\n### Added\n\n- ${entry}\n`)[0]?.highlights[0]?.title);
+
+  it('ends a title at the first ** or full stop outside a code span (#635)', () => {
+    expect(titles('**A `a**b` c** and more.', 'Reads `a. b` whole. Then more.', '**Ends on `v1.`** Then more.', '**A \\*\\* b** c')).toEqual([
+      'A a**b c',
+      'Reads a. b whole',
+      'Ends on v1.',
+      'A ** b',
+    ]);
+  });
+
+  it('keeps a link inside a code span as written, and reduces one outside (#636)', () => {
+    expect(
+      titles(
+        '**Writes `[name](target)` in a [note](NOTES.md)**',
+        '**Opens [`a_b`](x.md) from the list**',
+        '**Keeps `a  b (#12)` as written (#34)**',
+        '**Keeps \\[name](target) as text**',
+      ),
+    ).toEqual(['Writes [name](target) in a note', 'Opens a_b from the list', 'Keeps a  b (#12) as written', 'Keeps [name](target) as text']);
+  });
+
   it('keeps an extra listed past the limit, before the cut (#125)', () => {
     const plain = ['One', 'Two', 'Three', 'Four', 'Five'].map((word) => `- **${word}.**`).join('\n');
     const [one] = parseChangelog(`## 1.0.0\n\n### Added\n\n${plain}\n- **Storage Inspector** <!-- extra: storage -->\n`);

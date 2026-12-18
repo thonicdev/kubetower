@@ -160,43 +160,56 @@ function extraKey(markers: readonly string[]): string | undefined {
   return undefined;
 }
 
-/** An entry's short title, from its text without markers: its bold lead, else its first sentence, as text. */
+/**
+ * An entry's short title, from its text without markers: its bold lead, else
+ * its first sentence, as text. Links outside code are reduced to their text,
+ * and emphasis is dropped. A code span is kept byte for byte (#635, #636).
+ */
 function titleOf(entry: string): string {
-  const text = entry.trim();
+  const { text, restore } = holdCode(entry.trim());
   const bold = /^\*\*(.+?)\*\*/.exec(text);
   const lead = bold?.[1] ?? text.split(/(?<=\.)\s/)[0] ?? text;
-  return plain(lead)
-    .replace(/\s*\((?:#\d+(?:,\s*)?)+\)/g, '')
-    .replace(/\.$/, '')
-    .trim();
+  return restore(
+    lead
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[*_]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\s*\((?:#\d+(?:,\s*)?)+\)/g, '')
+      .replace(/\.$/, '')
+      .trim(),
+  );
 }
 
+/** Stands around the number of a held piece: a private-use character no changelog writes. */
+const HELD = '\uE000';
+
 /**
- * Markdown links, code and emphasis reduced to their text. A code span's
- * content is kept as written, its backslashes and underscores included, and a
- * run of backticks that closes nothing is text; outside code a backslash
- * escape is its character (#210).
+ * A text with each code span and each backslash escape held aside, so that
+ * nothing read in it - a title's end, a link, emphasis - is found inside one.
+ * `restore` puts back the span's content as written, or the escaped character.
+ * A run of backticks that closes nothing is text (#210).
  */
-function plain(text: string): string {
-  const linked = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-  let out = '';
+function holdCode(entry: string): { text: string; restore: (text: string) => string } {
+  const held: string[] = [];
+  const hold = (piece: string): string => `${HELD}${String(held.push(piece) - 1)}${HELD}`;
+  let text = '';
   let at = 0;
-  while (at < linked.length) {
-    const char = linked[at] ?? '';
-    if (char === '\\' && ESCAPABLE.test(linked[at + 1] ?? '')) {
-      out += linked[at + 1] ?? '';
+  while (at < entry.length) {
+    const char = entry[at] ?? '';
+    const escaped = entry[at + 1] ?? '';
+    if (char === '\\' && ESCAPABLE.test(escaped)) {
+      text += hold(escaped);
       at += 2;
     } else if (char === '`') {
-      const span = codeSpanAt(linked, at);
-      // A run with no closing run is text, as CommonMark reads it.
-      out += span.code ?? linked.slice(at, span.next);
+      const span = codeSpanAt(entry, at);
+      text += span.code === undefined ? entry.slice(at, span.next) : hold(span.code);
       at = span.next;
     } else {
-      if (char !== '*' && char !== '_') out += char;
+      text += char;
       at += 1;
     }
   }
-  return out.replace(/\s+/g, ' ');
+  return { text, restore: (kept) => kept.replace(/\uE000(\d+)\uE000/g, (_, index: string) => held[Number(index)] ?? '') };
 }
 
 /** A version's numbers, and its pre-release identifiers when it has some. */
