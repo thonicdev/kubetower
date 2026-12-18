@@ -254,6 +254,35 @@ no_drivers() {
 }
 run "no database driver and no kubetower-extra module" no_drivers
 
+# --- ci.yml: actionlint -----------------------------------------------------
+
+# step: ci/actionlint: Fetch actionlint and shellcheck, checked against their digests
+# step: ci/actionlint: actionlint
+# runner-only: ci/actionlint: Remove the tools - kept here in a cache, checked against the same digests on every run
+# The versions and digests are read from ci.yml, so the two cannot drift; the
+# tools are fetched once into the cache and checked against them every run.
+actionlint_run() {
+  local d key v
+  [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ] || { echo "the pinned actionlint and shellcheck are linux x86_64 builds"; return 1; }
+  for key in ACTIONLINT_VERSION ACTIONLINT_SHA256 SHELLCHECK_VERSION SHELLCHECK_SHA256; do
+    v=$(sed -nE "s/^ +$key: \"?([^\"]+)\"?\$/\1/p" .github/workflows/ci.yml)
+    [ "$(printf '%s\n' "$v" | grep -c .)" = 1 ] || { echo "ci.yml does not name one $key"; return 1; }
+    printf -v "$key" '%s' "$v"
+  done
+  d="${XDG_CACHE_HOME:-$HOME/.cache}/kubetower-ci/actionlint-$ACTIONLINT_VERSION-shellcheck-$SHELLCHECK_VERSION"
+  mkdir -p "$d" || return 1
+  [ -s "$d/actionlint.tar.gz" ] || curl -fsSL --retry 3 -o "$d/actionlint.tar.gz" \
+    "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" || return 1
+  [ -s "$d/shellcheck.tar.xz" ] || curl -fsSL --retry 3 -o "$d/shellcheck.tar.xz" \
+    "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz" || return 1
+  printf '%s  %s\n' "$ACTIONLINT_SHA256" "$d/actionlint.tar.gz" "$SHELLCHECK_SHA256" "$d/shellcheck.tar.xz" \
+    | sha256sum --check --strict || { rm -f "$d"/*.tar.*; echo "a digest does not match: the downloads were removed"; return 1; }
+  tar -xzf "$d/actionlint.tar.gz" -C "$d" actionlint || return 1
+  tar -xJf "$d/shellcheck.tar.xz" -C "$d" --strip-components=1 "shellcheck-v$SHELLCHECK_VERSION/shellcheck" || return 1
+  SHELLCHECK_OPTS=--severity=warning "$d/actionlint" -color -shellcheck "$d/shellcheck"
+}
+run "actionlint, with shellcheck, on the workflows" actionlint_run
+
 # --- ci.yml: web ------------------------------------------------------------
 
 PNPM=${PNPM:-corepack pnpm}

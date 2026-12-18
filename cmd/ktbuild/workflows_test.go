@@ -1124,9 +1124,11 @@ func TestEveryBinaryThatShipsEmbedsTheConsole(t *testing.T) {
 	// The listing of the setup is an assertion, name by name, in both
 	// workflows: a grep for any one of the names would pass a setup that
 	// lost the others. Each name is matched as a whole
-	// last field of `7z l`, not as a substring.
+	// last field of `7z l`, not as a substring, and grep reads the listing
+	// from a process substitution: a grep -q at the end of a pipe under
+	// pipefail can stop its writer early and fail the step (SC2337).
 	const each = "for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do\n" +
-		"  awk '{print $NF}' <<< \"$list\" | grep -qxF \"$f\" || {"
+		"  grep -qxF -- \"$f\" < <(awk '{print $NF}' <<< \"$list\") || {"
 	for file, job := range map[string]map[string]any{"ci.yml": ci["setup"], "release.yml": release["setup"]} {
 		text := jobText(job)
 		listed := strings.Index(text, `list=$(7z l "`)
@@ -2978,7 +2980,12 @@ func toolsCheckNameProblems(raw []byte) []string {
 //     of checksums.txt is verified with internal/releasesig's public key, and
 //     the setup against checksums.txt;
 //   - the replay asks for every case, the short-name one included, and passes
-//     the script's exit code on.
+//     the script's exit code on;
+//   - the checkout leaves no token in .git/config while the installers run.
+//
+// The steps are read as data, not searched for text: a switch turned off with
+// `:$false`, an `exit 0` beside the exit-code line or a `|| true` after a check
+// all contain the text a substring match looks for.
 func TestTheWindowsUpdateJobHoldsNothingAndFailsLoud(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -3019,7 +3026,7 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 	if err != nil {
 		return append(problems, err.Error())
 	}
-	if strings.Contains(string(whole), "secrets.") {
+	if secretsContext.Match(whole) {
 		problems = append(problems, "the windows-update job reads a secret: it runs off the pool, and holds none")
 	}
 	if _, ok := job["continue-on-error"]; ok {
@@ -3029,10 +3036,19 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 		problems = append(problems, "the windows-update job has no timeout-minutes")
 	}
 	steps, _ := job["steps"].([]any)
-	replay, verify := false, false
+	defaults, _ := job["defaults"].(map[string]any)
+	defaultRun, _ := defaults["run"].(map[string]any)
+	replays, verify := 0, false
 	for i, s := range steps {
 		step, _ := s.(map[string]any)
 		where := fmt.Sprintf("the windows-update job's step %d (%v)", i+1, step["name"])
+		if uses, _ := step["uses"].(string); strings.HasPrefix(uses, "actions/checkout@") {
+			with, _ := step["with"].(map[string]any)
+			if v := fmt.Sprint(with["persist-credentials"]); v != "false" {
+				problems = append(problems, where+" checks out with persist-credentials "+v+", not false: the token "+
+					"would stay in .git/config while the installers run")
+			}
+		}
 		if _, ok := step["continue-on-error"]; ok {
 			problems = append(problems, where+" has continue-on-error: a failure there would read as green")
 		}
@@ -3045,14 +3061,22 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 			strings.Contains(run, "sha256sum --check --strict") &&
 			strings.Contains(run, "set -euo pipefail") && step["shell"] == "bash" {
 			verify = true
+			for _, command := range shellCommands(run) {
+				if (strings.Contains(command, "openssl pkeyutl -verify") || strings.Contains(command, "sha256sum --check")) &&
+					strings.Contains(command, "||") {
+					problems = append(problems, fmt.Sprintf("%s follows a check with || (%q): its failure would "+
+						"not fail the step", where, command))
+				}
+			}
 		}
-		if strings.Contains(run, "packaging/windows/test-update.ps1") {
-			replay = strings.Contains(run, "-RequireShortName") &&
-				strings.Contains(run, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") &&
-				!strings.Contains(run, "-SkipRepro")
-			if !replay {
-				problems = append(problems, where+" runs test-update.ps1 without -RequireShortName, with -SkipRepro, "+
-					"or without passing its exit code on")
+		if strings.Contains(run, "test-update.ps1") {
+			replays++
+			shell := step["shell"]
+			if shell == nil {
+				shell = defaultRun["shell"]
+			}
+			for _, p := range replayProblems(shell, run) {
+				problems = append(problems, where+" "+p)
 			}
 		}
 	}
@@ -3060,10 +3084,77 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 		problems = append(problems, "no step of the windows-update job verifies checksums.txt.sig with "+
 			"internal/releasesig/release-key.pem and the old setup against checksums.txt, in bash with set -euo pipefail")
 	}
-	if !replay && !strings.Contains(fmt.Sprint(problems), "runs test-update.ps1") {
+	if replays == 0 {
 		problems = append(problems, "no step of the windows-update job runs packaging/windows/test-update.ps1")
 	}
 	return problems
+}
+
+// secretsContext is the secrets context in any form an expression allows:
+// secrets.NAME, secrets['NAME'], toJSON(secrets), in any case.
+var secretsContext = regexp.MustCompile(`(?i)\bsecrets\b`)
+
+// shellCommands is a bash script's commands, one per entry: a line ending in
+// a backslash is joined to the next.
+func shellCommands(script string) []string {
+	var out []string
+	cur := ""
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasSuffix(strings.TrimRight(line, " "), "\\") {
+			cur += strings.TrimSuffix(strings.TrimRight(line, " "), "\\") + " "
+			continue
+		}
+		out = append(out, strings.TrimSpace(cur+line))
+		cur = ""
+	}
+	return out
+}
+
+// replayProblems is what is wrong with a step running test-update.ps1, read
+// as data: in pwsh, the script called first, with -RequireShortName passed as
+// a bare switch and no -SkipRepro, then the exit-code line, and nothing else.
+func replayProblems(shell any, run string) []string {
+	var out []string
+	if shell != "pwsh" {
+		out = append(out, fmt.Sprintf("runs test-update.ps1 under shell %v, not pwsh", shell))
+	}
+	var lines []string
+	for _, l := range strings.Split(run, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 || !strings.HasPrefix(lines[0], "& packaging/windows/test-update.ps1") {
+		return append(out, "does not call packaging/windows/test-update.ps1 first: whatever runs before it may stop it")
+	}
+	end := 0
+	for end < len(lines)-1 && strings.HasSuffix(lines[end], "`") {
+		end++
+	}
+	var args []string
+	for _, l := range lines[:end+1] {
+		args = append(args, strings.Fields(strings.TrimSuffix(l, "`"))...)
+	}
+	short := 0
+	for _, a := range args {
+		switch {
+		case strings.EqualFold(a, "-RequireShortName"):
+			short++
+		case len(a) > len("-RequireShortName") && strings.EqualFold(a[:len("-RequireShortName")+1], "-RequireShortName:"):
+			out = append(out, fmt.Sprintf("passes %s: the switch is passed bare, never with a value", a))
+		case strings.HasPrefix(strings.ToLower(a), "-skiprepro"):
+			out = append(out, "passes -SkipRepro: the replay asks for every case")
+		}
+	}
+	if short != 1 {
+		out = append(out, "does not pass -RequireShortName once, as a bare switch")
+	}
+	const exit = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+	if rest := lines[end+1:]; len(rest) != 1 || rest[0] != exit {
+		out = append(out, fmt.Sprintf("is not followed by %q alone: the script's exit code must be what the step "+
+			"exits with (after the call: %q)", exit, rest))
+	}
+	return out
 }
 
 // TestTheWindowsUpdateRuleRefusesEachBreak: the job as ci.yml has it passes,
@@ -3140,6 +3231,57 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 			step(j, "openssl pkeyutl")["continue-on-error"] = true
 			return read
 		},
+		"replay with -RequireShortName:$false": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName:$false")
+			return read
+		},
+		"replay with exit 0 after the exit-code line": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = s["run"].(string) + "\nexit 0\n"
+			return read
+		},
+		"replay with exit 0 before the exit-code line": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "if ($LASTEXITCODE", "exit 0\nif ($LASTEXITCODE")
+			return read
+		},
+		"replay under shell: cmd": func(j map[string]any) any {
+			step(j, "test-update.ps1")["shell"] = "cmd"
+			return read
+		},
+		"|| true after the signature check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `-sigfile "$d/checksums.txt.sig"`, `-sigfile "$d/checksums.txt.sig" || true`)
+			return read
+		},
+		"|| true after the checksum check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "sha256sum --check --strict", "sha256sum --check --strict || true")
+			return read
+		},
+		"secrets['FOO'] in the job env": func(j map[string]any) any {
+			j["env"].(map[string]any)["TOKEN"] = "${{ secrets['FOO'] }}"
+			return read
+		},
+		"toJSON(secrets) in the job env": func(j map[string]any) any {
+			j["env"].(map[string]any)["ALL"] = "${{ toJSON(secrets) }}"
+			return read
+		},
+		"a weaker replay step placed first": func(j map[string]any) any {
+			weak := map[string]any{"name": "Replay, quickly", "run": "& packaging/windows/test-update.ps1 -SkipRepro\n"}
+			j["steps"] = append([]any{weak}, j["steps"].([]any)...)
+			return read
+		},
+		"checkout keeping its token": func(j map[string]any) any {
+			for _, s := range j["steps"].([]any) {
+				m := s.(map[string]any)
+				if uses, _ := m["uses"].(string); strings.HasPrefix(uses, "actions/checkout@") {
+					delete(m["with"].(map[string]any), "persist-credentials")
+				}
+			}
+			return read
+		},
 	} {
 		j := clone()
 		perms := breakIt(j)
@@ -3147,4 +3289,58 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 			t.Errorf("%s: not refused", name)
 		}
 	}
+}
+
+// TestCiLintsTheWorkflows. A change to a workflow or a local action is linted
+// in ci, not believed linted: ci.yml's actionlint job runs when detect says a
+// workflow changed, runs actionlint with shellcheck, and fetches both pinned
+// by version and checked against a digest before running either.
+func TestCiLintsTheWorkflows(t *testing.T) {
+	for _, problem := range actionlintProblems(workflowJobs(t, "ci.yml")) {
+		t.Error(problem)
+	}
+	if got := actionlintProblems(map[string]map[string]any{}); len(got) == 0 {
+		t.Error("a ci.yml without an actionlint job is not refused")
+	}
+}
+
+// actionlintProblems is what is wrong with ci.yml's actionlint job, against
+// TestCiLintsTheWorkflows.
+func actionlintProblems(jobs map[string]map[string]any) []string {
+	job, ok := jobs["actionlint"]
+	if !ok {
+		return []string{"ci.yml has no actionlint job: a workflow change is merged unlinted"}
+	}
+	var out []string
+	outputs, _ := jobs["detect"]["outputs"].(map[string]any)
+	if fmt.Sprint(outputs["workflows"]) != "${{ steps.d.outputs.workflows }}" {
+		out = append(out, "ci.yml's detect job does not output workflows")
+	}
+	if !slices.Contains(needs(job), "detect") || fmt.Sprint(job["if"]) != "needs.detect.outputs.workflows == 'yes'" {
+		out = append(out, fmt.Sprintf("ci.yml's actionlint job does not run on detect's workflows (needs %v, if %v)",
+			needs(job), job["if"]))
+	}
+	env, _ := job["env"].(map[string]any)
+	digest := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	version := regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	for _, tool := range []string{"ACTIONLINT", "SHELLCHECK"} {
+		if !version.MatchString(fmt.Sprint(env[tool+"_VERSION"])) || !digest.MatchString(fmt.Sprint(env[tool+"_SHA256"])) {
+			out = append(out, fmt.Sprintf("ci.yml's actionlint job does not pin %s by version and sha256 (%v, %v)",
+				strings.ToLower(tool), env[tool+"_VERSION"], env[tool+"_SHA256"]))
+		}
+	}
+	fetch := stepWhere(job, runs("sha256sum --check --strict"))
+	lint := stepWhere(job, func(s map[string]any) bool {
+		run, _ := s["run"].(string)
+		return strings.Contains(run, `/actionlint" -color -shellcheck "`)
+	})
+	switch {
+	case fetch < 0:
+		out = append(out, "ci.yml's actionlint job checks no digest before it runs the tools")
+	case lint < 0:
+		out = append(out, "no step of ci.yml's actionlint job runs actionlint with shellcheck")
+	case lint < fetch:
+		out = append(out, "ci.yml's actionlint job runs actionlint before it checks the digests")
+	}
+	return out
 }

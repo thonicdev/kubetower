@@ -745,7 +745,7 @@ jobs:
           list=$(7z l "$setup")
           echo "$list"
           for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do
-            awk '{print $NF}' <<< "$list" | grep -qxF "$f" || { echo "::error::the setup does not install $f"; exit 1; }
+            grep -qxF -- "$f" < <(awk '{print $NF}' <<< "$list") || { echo "::error::the setup does not install $f"; exit 1; }
           done
           7z x -y -bd -o"$x" "$setup" >/dev/null
           exe=$(find "$x" -name kubetower.exe -type f)
@@ -1180,7 +1180,7 @@ jobs:
               out=$(docker image inspect "$REF" 2>&1)
               if [ $? -eq 0 ]; then
                 echo "FAIL $REF is still in the runner's image store"; rc=1
-              elif printf '%s' "$out" | grep -qi 'no such image'; then
+              elif grep -qi 'no such image' <<< "$out"; then
                 echo "ok   $REF is not left on the runner"
               else
                 echo "FAIL could not tell whether $REF is left on the runner: $out"; rc=1
@@ -1509,7 +1509,7 @@ jobs:
             # A draft made before the notice was added gets it on top.
             first=$(sed -n '/./{p;q}' "$notes")
             body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)
-            if ! printf '%s\n' "$body" | grep -qxF -- "$first"; then
+            if ! grep -qxF -- "$first" <<< "$body"; then
               { cat "$notes"; printf '\n'; printf '%s\n' "$body"; } >"$RUNNER_TEMP/notes.md"
               gh release edit "$TAG" --repo "$REPO" --notes-file "$RUNNER_TEMP/notes.md"
               echo "put the unsigned-build notice on top of the draft's notes"
