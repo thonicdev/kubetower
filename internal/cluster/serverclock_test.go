@@ -37,8 +37,8 @@ func TestServerNowFollowsTheAPIServersDate(t *testing.T) {
 }
 
 // A proxied answer, or an aggregated API's, keeps its backend's Date, on
-// another machine's clock: it does not move ServerNow. The clock transport also lets client-go reach the
-// transport beneath it.
+// another machine's clock: it does not move ServerNow. The clock transport
+// also lets client-go reach the transport beneath it.
 func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
 	behind := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		h := http.Header{}
@@ -71,6 +71,37 @@ func TestAProxiedAnswerDoesNotMoveTheServerClock(t *testing.T) {
 	}
 	if tr.WrappedRoundTripper() == nil {
 		t.Error("no transport beneath")
+	}
+}
+
+// A server under a base path, as behind a proxy serving several clusters:
+// its own answers below that path set the clock, and the same paths at the
+// host's root, outside it, do not.
+func TestTheServerClockReadsAnswersBelowTheServersBasePath(t *testing.T) {
+	ahead := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		h := http.Header{}
+		h.Set("Date", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: http.NoBody}, nil
+	})
+	clock := &serverClock{}
+	tr := &clockTransport{base: ahead, clock: clock, root: "/k8s/clusters/c-1"}
+	for path, want := range map[string]bool{
+		"/k8s/clusters/c-1/api/v1/pods":                      true,
+		"/k8s/clusters/c-1/version":                          true,
+		"/k8s/clusters/c-1/apis/apps/v1/deployments":         true,
+		"/k8s/clusters/c-1/api/v1/nodes/n1/proxy/stats":      false,
+		"/k8s/clusters/c-1/apis/metrics.k8s.io/v1beta1/pods": false,
+		"/api/v1/pods":                   false,
+		"/k8s/clusters/c-10/api/v1/pods": false,
+	} {
+		clock.known.Store(false)
+		req, _ := http.NewRequest(http.MethodGet, "https://k"+path, nil)
+		if _, err := tr.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+		if clock.known.Load() != want {
+			t.Errorf("%s set the clock: %v, want %v", path, clock.known.Load(), want)
+		}
 	}
 }
 

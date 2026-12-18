@@ -538,8 +538,12 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	// around it.
 	m.disconnectGate(cfg, context)
 	clock := &serverClock{}
+	root := ""
+	if base, _, err := rest.DefaultServerUrlFor(cfg); err == nil {
+		root = strings.TrimRight(base.Path, "/")
+	}
 	cfg.Wrap(func(base http.RoundTripper) http.RoundTripper {
-		return &clockTransport{base: base, clock: clock}
+		return &clockTransport{base: base, clock: clock, root: root}
 	})
 	httpClient, err := rest.HTTPClientFor(cfg)
 	if err != nil {

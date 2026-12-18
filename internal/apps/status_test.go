@@ -1121,8 +1121,34 @@ func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *te
 					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
 				}
 			}
+			if got := pageHealthOf(a); got != c.want {
+				t.Errorf("%s: the page reads %s, the list %s", name, got, c.want)
+			}
 		}
 	}
+}
+
+// pageHealthOf is the application page's header as the browser computes it
+// (pageHealth, web/ui/src/pages/apps/data.ts) from what the server sends
+// (appHealthOf, internal/web): any failing part first, then stopped.
+func pageHealthOf(a App) Health {
+	failing := func(cs []Check) bool {
+		for _, c := range cs {
+			if c.State == CheckFailing {
+				return true
+			}
+		}
+		return false
+	}
+	if a.Status.Health == Degraded || failing(a.Status.Rollouts) || failing(a.Status.Certificates) || failing(a.Status.Databases) {
+		return Degraded
+	}
+	for _, m := range a.Members {
+		if m.Facts.Counted && m.Facts.Pods == CheckFailing {
+			return Degraded
+		}
+	}
+	return a.Status.Health
 }
 
 // Every pod ready while a rollout still replaces them: on its way, not

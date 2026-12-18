@@ -437,16 +437,36 @@ func statusOf(objects []*object, unread map[string]bool) Status {
 	sortEntries(s.Entries)
 	s.Rollouts, s.Certificates, s.Databases = checksOf(objects)
 	s.Health = s.health()
-	// Stopped as a whole, the application reads stopped on its page too: a
-	// spec its controller has not read is not a failure there.
-	if s.Health == Stopped {
-		for _, o := range objects {
-			if o.check != nil && o.check.Text == notObserved && o.check.State == CheckFailing {
-				o.check.State = CheckProgressing
-			}
+	return s
+}
+
+// settleStopped has an application stopped as a whole read stopped on its
+// page too: a spec its controller has not read is not a failure there,
+// neither in the rollouts the page lists nor in a member's check or pods.
+// It changes this application's copies only: an object shared with another
+// application keeps its reading there.
+func settleStopped(app *App) {
+	if app.Status.Health != Stopped {
+		return
+	}
+	unobserved := func(c *Check) bool { return c != nil && c.Text == notObserved && c.State == CheckFailing }
+	for i := range app.Status.Rollouts {
+		if unobserved(&app.Status.Rollouts[i]) {
+			app.Status.Rollouts[i].State = CheckProgressing
 		}
 	}
-	return s
+	for i := range app.Members {
+		f := &app.Members[i].Facts
+		if !unobserved(f.Check) {
+			continue
+		}
+		c := *f.Check
+		c.State = CheckProgressing
+		f.Check = &c
+		if f.Pods == CheckFailing {
+			f.Pods = CheckProgressing
+		}
+	}
 }
 
 // sortEntries orders entry points as better ranks them: Ingresses, then
@@ -621,7 +641,7 @@ func podsState(o *object, now time.Time) (state CheckState, undated bool) {
 		// degraded, whatever it wants: a new DaemonSet's want is its
 		// status's, 0 until read, and a workload scaled to 0 may still run
 		// pods. Undated (age 0), it is on its way. Only an application that
-		// is stopped as a whole reads stopped instead (statusOf). Limit: an
+		// is stopped as a whole reads stopped instead (settleStopped). Limit: an
 		// edit that only removes fields does not move managedFields, so it is
 		// dated by the write before it, and can read failing until the
 		// controller reads it (seconds, when the controller runs).
