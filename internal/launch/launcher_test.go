@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/thonicdev/kubetower/internal/auth"
+	"github.com/thonicdev/kubetower/internal/identity"
 )
 
 func TestTheLauncherSecretIsWrittenOnceAndOnlyByTheFirstInstance(t *testing.T) {
@@ -72,6 +73,15 @@ func instance(t *testing.T, secret string) (*httptest.Server, *auth.Auth) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+auth.LaunchPath, front.LaunchSignIn)
 	mux.HandleFunc("POST "+auth.HandoffPath, front.Handoff)
+	// What a session is, as the capabilities read it: the native window's
+	// own, or a browser's.
+	mux.HandleFunc("GET /test/window", func(w http.ResponseWriter, r *http.Request) {
+		if who, ok := identity.From(r.Context()); ok && who.Window {
+			_, _ = w.Write([]byte("window"))
+			return
+		}
+		_, _ = w.Write([]byte("browser"))
+	})
 	srv := httptest.NewUnstartedServer(guardHost(front.Middleware(mux)))
 	// The address every proof must name is the one this instance answers on,
 	// known once the listener exists and set before anything is served.
