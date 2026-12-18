@@ -8406,8 +8406,10 @@ components:
           description: One workload whose wanted count is unknown; absent for a whole kind.
         state:
           type: string
-          enum: [denied, unreviewable, choose-namespace, failed]
-          description: What became of the kind's read. Absent for one workload.
+          enum: [denied, unreviewable, choose-namespace, failed, narrowed]
+          description: >-
+            What became of the kind's read. `narrowed`: read, but only in the namespaces
+            the person may list, which left this application's out. Absent for one workload.
         note:
           type: string
           description: The cluster's first line, where there is one.

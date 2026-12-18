@@ -4554,10 +4554,10 @@ export interface components {
             /** @description One workload whose wanted count is unknown; absent for a whole kind. */
             name?: string;
             /**
-             * @description What became of the kind's read. Absent for one workload.
+             * @description What became of the kind's read. `narrowed`: read, but only in the namespaces the person may list, which left this application's out. Absent for one workload.
              * @enum {string}
              */
-            state?: "denied" | "unreviewable" | "choose-namespace" | "failed";
+            state?: "denied" | "unreviewable" | "choose-namespace" | "failed" | "narrowed";
             /** @description The cluster's first line, where there is one. */
             note?: string;
         };

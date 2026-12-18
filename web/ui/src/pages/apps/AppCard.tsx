@@ -142,18 +142,11 @@ function Entry({ app }: { app: AppSummary }): ReactNode {
 }
 
 /** The parts not read, one per line: `Pod: denied`, `Deployment web`. */
-/** A whole kind's part, unread for the application: a kind read whose read
- *  left the application's namespace out is narrowed, not read. */
-function partState(state: AppPart['state']): string {
-  if (state === undefined) return 'not read';
-  return state === 'read' ? 'narrowed' : state;
-}
-
 export function partsTitle(parts: readonly AppPart[]): string {
   return parts
     .map((part) =>
       part.name === undefined
-        ? `${part.kind}: ${partState(part.state)}${part.note === undefined ? '' : ` (${part.note})`}`
+        ? `${part.kind}: ${part.state ?? 'not read'}${part.note === undefined ? '' : ` (${part.note})`}`
         : `${part.kind} ${part.name}: wanted count not read`,
     )
     .join('\n');

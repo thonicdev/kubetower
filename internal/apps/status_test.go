@@ -1135,3 +1135,18 @@ func TestEveryPodReadyMidRolloutIsProgressing(t *testing.T) {
 		t.Errorf("3/3 ready, 1 updated: %+v, want progressing", got)
 	}
 }
+
+// A kind read narrowed, yet unread for an application, is named narrowed on
+// it, never read: the contract's part states have no read. A kind refused
+// keeps its own state and note.
+func TestANarrowedKindIsNamedNarrowedOnTheApplication(t *testing.T) {
+	apps := []App{{Status: Status{Unread: []Part{{Kind: KindControllerRevision}, {Kind: KindPod}, {Kind: KindDeployment, Name: "api"}}}}}
+	withKindStates(apps, []KindRead{
+		{Kind: KindControllerRevision, State: Read, Narrowed: true},
+		{Kind: KindPod, State: Denied, Note: "forbidden"},
+	})
+	got := apps[0].Status.Unread
+	if got[0].State != NarrowedAway || got[1].State != Denied || got[1].Note != "forbidden" || got[2].State != "" {
+		t.Errorf("parts %+v, want narrowed, denied (forbidden), and the workload with none", got)
+	}
+}

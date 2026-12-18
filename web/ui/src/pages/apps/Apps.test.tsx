@@ -131,7 +131,7 @@ describe('an application card', () => {
   });
 
   it('says narrowed, not read, for a kind whose read left the namespace out', () => {
-    const el = card({ ...DEGRADED, unread: [{ kind: 'ControllerRevision', state: 'read' }, { kind: 'Pod', state: 'denied' }] });
+    const el = card({ ...DEGRADED, unread: [{ kind: 'ControllerRevision', state: 'narrowed' }, { kind: 'Pod', state: 'denied' }] });
     const title = el.querySelector<HTMLElement>('[data-partial]')?.title ?? '';
     expect(title).toContain('ControllerRevision: narrowed');
     expect(title).not.toContain(': read');

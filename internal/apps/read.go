@@ -201,8 +201,12 @@ func withKindStates(apps []App, kinds []KindRead) {
 	for i := range apps {
 		for j, p := range apps[i].Status.Unread {
 			if p.Name == "" {
-				apps[i].Status.Unread[j].State = byKind[p.Kind].State
-				apps[i].Status.Unread[j].Note = byKind[p.Kind].Note
+				k := byKind[p.Kind]
+				apps[i].Status.Unread[j].State, apps[i].Status.Unread[j].Note = k.State, k.Note
+				// Read, yet unread for the application: narrowed away.
+				if k.State == Read {
+					apps[i].Status.Unread[j].State = NarrowedAway
+				}
 			}
 		}
 	}

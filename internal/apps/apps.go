@@ -199,6 +199,9 @@ const (
 	ChooseNamespace State = "choose-namespace"
 	// Failed: the read did not complete; Note says why.
 	Failed State = "failed"
+	// NarrowedAway is an application's part only, never a kind's read: the
+	// kind was read narrowed, and the application's namespace left out.
+	NarrowedAway State = "narrowed"
 )
 
 // KindRead is the read of one kind. A kind not Read is unknown, never empty:
