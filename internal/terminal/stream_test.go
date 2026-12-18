@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -585,4 +586,76 @@ func TestAPeerThatStopsReadingDoesNotBlockTheWriterForever(t *testing.T) {
 			"relaying terminal output is parked for ever, with no error and nothing to " +
 			"observe — this is what the write deadline exists for")
 	}
+}
+
+// The farewell is the last thing a socket carries, on both wires: an output, an
+// exit status or a second farewell waiting for the lock while it is written is
+// refused. Each either went before it or is told the session has ended.
+func TestNothingFollowsTheFarewell(t *testing.T) {
+	for name, dial := range map[string]func(*testing.T, func(*stream)) (*websocket.Conn, func()){
+		"raw": dialStream, "framed": dialFramedStream,
+	} {
+		t.Run(name, func(t *testing.T) {
+			const writers = 8
+			errs := make(chan error, writers)
+			client, wait := dial(t, func(s *stream) {
+				// What waits for the lock queues behind the farewell: after a
+				// millisecond's wait the mutex hands over in order.
+				s.writeMu.Lock()
+				var all sync.WaitGroup
+				all.Go(func() { s.farewell(stateUnreachable, codeClusterDisconnected, "why it ended") })
+				time.Sleep(50 * time.Millisecond)
+				all.Go(func() { s.farewell(stateForbidden, codeVerbDenied, "why it ended, again") })
+				time.Sleep(50 * time.Millisecond)
+				for range writers {
+					all.Go(func() {
+						_, err := s.Write([]byte("output"))
+						errs <- err
+					})
+				}
+				all.Go(func() { s.ended(nil) })
+				time.Sleep(50 * time.Millisecond)
+				s.writeMu.Unlock()
+				all.Wait()
+			})
+			var last string
+			farewells := 0
+			_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+			for {
+				_, data, err := client.ReadMessage()
+				if err != nil {
+					break
+				}
+				last = string(data)
+				if strings.Contains(last, "why it ended") {
+					farewells++
+				}
+			}
+			wait()
+			if farewells != 1 || !strings.Contains(last, "why it ended") {
+				t.Errorf("%d farewells, the last message %q; want one farewell, last", farewells, last)
+			}
+			for range writers {
+				if err := <-errs; err != nil && !errors.Is(err, errSaidBye) {
+					t.Errorf("a write behind the farewell answered %v", err)
+				}
+			}
+		})
+	}
+}
+
+// Two reasons to end a session at once: the first said is the one that ended
+// it, and the second says nothing.
+func TestASecondFarewellSaysNothing(t *testing.T) {
+	client, wait := dialFramedStream(t, func(s *stream) {
+		s.writeMu.Lock()
+		s.saidBye = true // the first is written, and its socket not closed yet
+		s.writeMu.Unlock()
+		s.farewell(stateForbidden, codeVerbDenied, "another reason")
+	})
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, data, err := client.ReadMessage(); err == nil {
+		t.Errorf("the second farewell sent %s", data)
+	}
+	wait()
 }
