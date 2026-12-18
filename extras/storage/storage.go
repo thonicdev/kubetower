@@ -16,7 +16,7 @@
 // namespace (extension.ReadCache): the Overview's tile, the page and the
 // claim and pod tabs, and every viewer polling them, make one read of the
 // cluster per time to live, never served to another person. A read one of
-// whose parts failed is served once and not held, and a read its request
+// whose parts failed is held only for UnsettledTTL, and a read its request
 // left is no answer at all.
 //
 // Absent and unreadable stay two answers wherever both can happen: the
@@ -45,12 +45,17 @@ type Storage struct {
 const (
 	CacheTTL     = 60 * time.Second
 	CacheEntries = 32
+	// UnsettledTTL is how long a reading a part of which failed this time
+	// is served (extension.ReadCache.Keeping): to the requests made
+	// together, so a failure that lasts is read once per it rather than at
+	// every request, and short enough that the next visit reads again.
+	UnsettledTTL = 5 * time.Second
 )
 
 // New is the constructor `cmd/kubetower` calls.
 func New() Storage {
 	cache := extension.NewReadCache[*reading](CacheEntries, CacheTTL, func() time.Time { return now() })
-	return Storage{cache: cache.Keeping((*reading).settled)}
+	return Storage{cache: cache.Keeping((*reading).settled, UnsettledTTL)}
 }
 
 // read is the reading of ns in cluster for the person behind r: the one held

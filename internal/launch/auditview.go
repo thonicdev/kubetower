@@ -110,7 +110,7 @@ const readTries = 3
 func readGenerations(path string) (records []audit.Record, cut bool, err error) {
 	names := []string{path + ".1", path}
 	for range readTries {
-		files, err := openAll(names)
+		files, err := openGenerations(names)
 		if err != nil {
 			return nil, false, err
 		}
@@ -134,6 +134,10 @@ func readGenerations(path string) (records []audit.Record, cut bool, err error) 
 	}
 	return nil, false, fmt.Errorf("%s was being set aside on every read", filepath.Base(path))
 }
+
+// openGenerations opens the two generations; a variable so that a test can set
+// one aside before they are read.
+var openGenerations = openAll
 
 // decodeRecords decodes one generation's records; a variable so that a test can
 // see what is still open while it runs.

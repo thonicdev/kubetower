@@ -97,6 +97,8 @@ export function SettingsPage(): ReactNode {
   const { state } = useLocation();
   const way = useSettingsBack();
   useNoteSettingsScroll(way?.origin);
+  // SettingsBack.test.tsx finds this claim by this component's name, read in
+  // the call stack: rename it, or move the claim to another function, there too.
   useKeyLayer(
     KeyLayer.Page,
     (event) => {

@@ -97,27 +97,53 @@ func privateTempDir(t *testing.T) string {
 
 // cacheTempDir is privateTempDir where a cache directory can be: one no other
 // account can change, above it included (trustedCacheDir). A temporary root
-// under a directory open to the group, as a umask of 002 makes, is none, and
-// the test that needs one is skipped rather than failed.
+// under a directory open to the group, as a umask of 002 makes, is none: the
+// directory is then made under the system's own temporary directory (`/tmp`,
+// sticky), and where that does not qualify either the test fails and says
+// why. It never skips: a skipped test reports `ok` without having run.
 //
 // Read here on its own rather than through trustedCacheDir, so a mutation of
 // the check skips nothing.
 func cacheTempDir(t *testing.T) string {
 	t.Helper()
 	dir := privateTempDir(t)
+	open := openAbove(t, dir)
+	if open == "" {
+		return dir
+	}
+	if runtime.GOOS == "windows" {
+		t.Fatalf("the temporary directory is under %s, which others can change: no cache directory can be here", open)
+	}
+	root, err := os.MkdirTemp("/tmp", "kubetower-cache-test-")
+	if err != nil {
+		t.Fatalf("the temporary directory is under %s, which others can change, and /tmp takes none: %v", open, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	if err := os.Chmod(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if other := openAbove(t, root); other != "" {
+		t.Fatalf("the temporary directory is under %s and /tmp under %s, which others can change: no cache directory can be made", open, other)
+	}
+	return root
+}
+
+// openAbove is the first directory above dir that the group or others may
+// write to without the sticky bit, or "" when there is none.
+func openAbove(t *testing.T, dir string) string {
+	t.Helper()
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		info, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if info.Mode().Perm()&0o022 != 0 && info.Mode()&os.ModeSticky == 0 {
-			t.Skipf("the temporary directory is under %s, mode %#o: no cache directory can be here", p, info.Mode().Perm())
+			return fmt.Sprintf("%s, mode %#o", p, info.Mode().Perm())
 		}
 		if filepath.Dir(p) == p {
-			break
+			return ""
 		}
 	}
-	return dir
 }
 
 func entries(t *testing.T, dir string) []string {
@@ -411,31 +437,32 @@ func TestWithNoCacheDirectoryTheFallbackBaseIsStillChecked(t *testing.T) {
 
 // A cache directory another account could change is no cache directory: the
 // base falls back to the per-user temporary one. Open to others, a link, or
-// under a directory others may write to without the sticky bit.
+// under a directory others may write to without the sticky bit. Each case is
+// built where a cache directory can be (cacheTempDir), so the fallback comes
+// from the case and never from the host's temporary root.
 func TestACacheDirectoryOthersCanChangeIsNotUsed(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the cache directory follows XDG_CACHE_HOME on Linux only")
 	}
-	cacheTempDir(t) // a fallback here must come from the case, not from the host
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("kubetower-aws-%d", os.Getuid()))
 	cases := map[string]func(t *testing.T) string{
 		"open to others": func(t *testing.T) string {
-			dir := privateTempDir(t)
+			dir := cacheTempDir(t)
 			if err := os.Chmod(dir, 0o777); err != nil {
 				t.Fatal(err)
 			}
 			return dir
 		},
 		"a symbolic link": func(t *testing.T) string {
-			link := filepath.Join(privateTempDir(t), "cache")
-			if err := os.Symlink(privateTempDir(t), link); err != nil {
+			link := filepath.Join(cacheTempDir(t), "cache")
+			if err := os.Symlink(cacheTempDir(t), link); err != nil {
 				t.Fatal(err)
 			}
 			return link
 		},
 		"under a directory others may write to": func(t *testing.T) string {
-			open := privateTempDir(t)
+			open := cacheTempDir(t)
 			if err := os.Chmod(open, 0o777); err != nil {
 				t.Fatal(err)
 			}
@@ -449,7 +476,7 @@ func TestACacheDirectoryOthersCanChangeIsNotUsed(t *testing.T) {
 	cases["through a link into a directory others may write to"] = func(t *testing.T) string {
 		// Every directory on the path as written passes: the link's target
 		// is private. The one above that target is open to all.
-		open := privateTempDir(t)
+		open := cacheTempDir(t)
 		if err := os.Chmod(open, 0o777); err != nil {
 			t.Fatal(err)
 		}
@@ -460,14 +487,14 @@ func TestACacheDirectoryOthersCanChangeIsNotUsed(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(target, "cache"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		link := filepath.Join(privateTempDir(t), "home")
+		link := filepath.Join(cacheTempDir(t), "home")
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
 		return filepath.Join(link, "cache")
 	}
 	cases["open to the group"] = func(t *testing.T) string {
-		dir := privateTempDir(t)
+		dir := cacheTempDir(t)
 		if err := os.Chmod(dir, 0o775); err != nil {
 			t.Fatal(err)
 		}
