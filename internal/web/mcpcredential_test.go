@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -14,6 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/mcp/mcpgate"
+	"github.com/thonicdev/kubetower/internal/registry"
 )
 
 // Each route of mcpgate.CredentialRoutes, one by one: there an MCP session's
@@ -185,5 +187,51 @@ func TestAConsoleReadsLineIsMarkedForAnMCPSessionOnly(t *testing.T) {
 		if !strings.Contains(line, " via=console") || strings.Contains(line, " mcp=true") != c.marked {
 			t.Errorf("%s: the console's line %q, want mcp=true %v", c.session, line, c.marked)
 		}
+	}
+}
+
+// registerCredentialFixture registers, once, a fixture under the key of an
+// extension whose credential routes mcpgate lists, configured as every
+// fixture is (the Secret shop/db): the routes are matched by key, and the
+// configuration by the registered extension.
+var registerCredentialFixture = sync.OnceValue(func() error {
+	return registry.Register(fixtureExtension{key: "argocd", label: "Credential fixture"})
+})
+
+// The console's read on an MCP session's behalf, driven through
+// ConfiguredSecret on Argo CD's credential route (`GET /resource`) with a
+// configuration naming the Secret: the value is read, and its line says
+// `via=console` and `mcp=true`. The same read for a browser session's says
+// no `mcp=true`.
+func TestTheConsolesReadOnACredentialRouteIsMarkedForAnMCPSession(t *testing.T) {
+	if err := registerCredentialFixture(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		session string
+		ctx     context.Context
+		marked  bool
+	}{
+		{"mcp", asMCP(), true},
+		{"browser", identity.With(context.Background(), alice), false},
+	} {
+		t.Run(c.session, func(t *testing.T) {
+			logged := processLog(t)
+			s, fake, _ := configuredServer(t, consoleOnly, false, &revealSink{})
+			req := httptest.NewRequest(http.MethodGet, "/x/prod/argocd/resource", nil).WithContext(c.ctx)
+			value, err := s.hostFor("argocd").ConfiguredSecret(req, "prod", "shop", "db", "password")
+			if err != nil || value != "hunter2" || len(askedFor(fake, "/secrets/db")) == 0 {
+				t.Fatalf("ConfiguredSecret answered %q, %v", value, err)
+			}
+			line := ""
+			for _, l := range strings.Split(logged.String(), "\n") {
+				if strings.Contains(l, "reveal: ") && strings.Contains(l, " via=console") {
+					line = l
+				}
+			}
+			if line == "" || strings.Contains(line, " mcp=true") != c.marked {
+				t.Errorf("the console's line %q, want mcp=true %v\n%s", line, c.marked, logged.String())
+			}
+		})
 	}
 }
