@@ -80,7 +80,7 @@ var (
 	ErrSameVersion = errors.New("this version is installed with another content; an update is a new version")
 	// ErrNotNewer refuses an update that is not a greater version than the
 	// installed one and than the one held.
-	ErrNotNewer = errors.New("an update is a greater version than the installed one and the one held")
+	ErrNotNewer = errors.New("an update is a greater version than the installed one, and than any held one")
 	// ErrVersionCase refuses a version differing only by case from the
 	// installed one or the held one (1.0.0-RC, 1.0.0-rc): on a filesystem
 	// that ignores case both are one directory, and the second would
@@ -252,7 +252,8 @@ func (s *Store) take(raw []byte) {
 // write over. release lets the lock go. The caller holds mu, until release.
 //
 // The file unchanged, the doc in memory stays, so an act this process could
-// not save is not lost to the next one.
+// not save is not lost to the next one. A file that cannot be read refuses
+// this act alone; one damaged or written by a newer build, every act after it.
 func (s *Store) acquire() (release func(), err error) {
 	if s.unreadable != nil {
 		return nil, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, s.unreadable)
@@ -274,13 +275,14 @@ func (s *Store) acquire() (release func(), err error) {
 		f.Close()
 	}
 	raw, err := os.ReadFile(s.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		raw, err = nil, nil
-	case err != nil:
-		s.unreadable = err
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		// It may pass, as another program holding the file on Windows does:
+		// this act is refused, and the next one reads again.
+		release()
+		s.say.Once("custom extras: %s cannot be read, nothing is changed: %v", s.path, err)
+		return nil, fmt.Errorf("%w (%s): %v", ErrStateUnreadable, s.path, err)
 	}
-	if err == nil && !bytes.Equal(raw, s.seen) {
+	if !bytes.Equal(raw, s.seen) {
 		s.take(raw)
 	}
 	if s.unreadable != nil {
