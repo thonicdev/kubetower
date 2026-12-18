@@ -70,7 +70,7 @@ first experience, so here they are; all of them are visible in the tree.
 
 **Conventional Commits, on every commit message and every pull-request title.**
 [`commitlint.config.js`](commitlint.config.js) is the configuration;
-[`.github/workflows/guards.yml`](.github/workflows/guards.yml) enforces it. Three
+[`.github/workflows/guards.yml`](.github/workflows/guards.yml) enforces it. Four
 traps worth naming:
 
 - **Subjects are lower case.** That is an explicit rule in the config, not a
@@ -80,6 +80,10 @@ traps worth naming:
 - **The pull-request title is linted too**, because a squash merge takes the
   title as the commit subject. A conforming set of commits under a
   non-conforming title still lands a bad subject on the default branch.
+- **A commit body wraps at 100 characters**, checked on a pull request's own
+  commits by [`test/commit-bodies.sh`](test/commit-bodies.sh) (and by the
+  pre-push hook): a line holding no space, such as a URL, is the exception.
+  commitlint leaves this cap off, so it is the one it will not tell you about.
 
 **No machine attribution in the git history.** No `Co-Authored-By:` naming a
 model or a vendor, no "generated with" line in a commit message or a pull-request

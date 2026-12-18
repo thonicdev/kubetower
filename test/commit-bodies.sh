@@ -11,8 +11,11 @@
 # Renovate branch, whose commits carry a member's identity and so cannot be
 # told apart by their author.
 #
-# Merge commits are passed over: their message is git's. A line holding no
-# space - a URL, a path - cannot be wrapped, and passes whatever its length.
+# Every line after the first is read, the message as written (%B): a long line
+# right under the subject, with no blank line between, is folded into %s by
+# git and would be in no body. Merge commits are passed over: their message
+# is git's. A line holding no space - a URL, a path - cannot be wrapped, and
+# passes whatever its length. Characters are counted, not bytes.
 #
 # Exit status: 0 every body wraps, 1 a line is too long, 2 the range could not
 # be read. The last is not a pass.
@@ -26,12 +29,13 @@ shas=$(git rev-list --no-merges "$from..$to") || { echo "could not read $from..$
 found=0 n=0
 for sha in $shas; do
   n=$((n + 1))
-  body=$(git log -1 --format=%b "$sha") || { echo "could not read $sha" >&2; exit 2; }
-  i=0
+  body=$(git log -1 --format=%B "$sha") || { echo "could not read $sha" >&2; exit 2; }
+  body=$(printf '%s\n' "$body" | tail -n +2)
+  i=1
   while IFS= read -r line; do
     i=$((i + 1))
     if [ "${#line}" -gt "$max" ] && [[ $line == *' '* ]]; then
-      echo "::error::$(git log -1 --format='%h %s' "$sha"): body line $i is ${#line} characters, more than $max"
+      echo "::error::$(git log -1 --format='%h %s' "$sha"): message line $i is ${#line} characters, more than $max"
       found=1
     fi
   done <<< "$body"

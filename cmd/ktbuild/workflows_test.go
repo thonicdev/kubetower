@@ -3164,6 +3164,10 @@ func TestAHandWrittenBodyWrapsAt100(t *testing.T) {
 	if got := fmt.Sprint(steps(jobs["commits"])[i]["if"]); got != want {
 		t.Errorf("the body check runs if %q, not %q: only a pull request's own commits, never main's or Renovate's", got, want)
 	}
+	const step = `bash test/commit-bodies.sh "origin/$BASE" HEAD`
+	if got := strings.TrimSpace(fmt.Sprint(steps(jobs["commits"])[i]["run"])); got != step {
+		t.Errorf("the body check runs %q, not %q: from the base branch to the head, its status the step's", got, step)
+	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skipf("no bash here, so test/commit-bodies.sh is UNCHECKED: %v", err)
@@ -3194,27 +3198,37 @@ func TestAHandWrittenBodyWrapsAt100(t *testing.T) {
 	git("switch", "-q", "-c", "topic")
 	commit("fix: a wrapped body", "Every line of this body\nis short.")
 	commit("docs: a link", "See\nhttps://example.invalid/"+strings.Repeat("a", 150))
+	// 100 characters exactly, with a space, accented ones taking two bytes each.
+	commit("docs: an accented line", strings.Repeat("é", 50)+" "+strings.Repeat("e", 49))
 	git("switch", "-q", "main")
 	commit("chore: main moves", "short")
 	git("switch", "-q", "topic")
-	git("merge", "-q", "--no-ff", "-m", "Merge main into topic, a line git writes and nobody wraps: "+strings.Repeat("x ", 60), "main")
+	git("merge", "-q", "--no-ff", "-m", "Merge main into topic", "-m", "A line git writes and nobody wraps: "+strings.Repeat("x ", 60), "main")
 	wrapped := git("rev-parse", "HEAD")
-	commit("fix: a long body", strings.Repeat("one line of words ", 19)+"ok")
+	commit("fix: a long body", "A short line.\n"+strings.Repeat("w", 99)+" x\nshort again")
+	commit("fix: a later commit", "short")
+	long := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "fix: no blank line\n"+strings.Repeat("under the subject ", 9))
 	run := func(from, to string) (string, error) {
 		cmd := exec.Command(bash, script, from, to)
 		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
 	if out, err := run(base, wrapped); err != nil {
-		t.Errorf("wrapped bodies, a link and a merge commit are refused (%v): %s", err, out)
+		t.Errorf("wrapped bodies, a link, 100 accented characters and a merge commit are refused (%v): %s", err, out)
 	}
-	out, err := run(base, "HEAD")
-	if err == nil || !strings.Contains(out, "fix: a long body: body line 1 is 344 characters, more than 100") {
-		t.Errorf("a 344-character body line passes, or is not named (%v): %s", err, out)
+	out, err := run(base, long)
+	if err == nil || !strings.Contains(out, "fix: a long body: message line 4 is 101 characters, more than 100") {
+		t.Errorf("a 101-character line under an older commit, after a short one, passes or is not named (%v): %s", err, out)
 	}
-	if strings.Contains(out, "a wrapped body") || strings.Contains(out, "a link") || strings.Contains(out, "Merge") {
+	if strings.Contains(out, "a wrapped body") || strings.Contains(out, "a link") || strings.Contains(out, "accented") ||
+		strings.Contains(out, "Merge") || strings.Contains(out, "a later commit") {
 		t.Errorf("a commit that wraps is named: %s", out)
+	}
+	if out, err := run(long, "HEAD"); err == nil || !strings.Contains(out, "message line 2 is 161 characters, more than 100") {
+		t.Errorf("a long line right under the subject passes, or is not named (%v): %s", err, out)
 	}
 	if _, err := run("no-such-ref", "HEAD"); err == nil {
 		t.Error("a range that cannot be read passes")
