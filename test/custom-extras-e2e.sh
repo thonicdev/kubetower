@@ -32,8 +32,9 @@
 # built-in tool, none of the person's settings files (so none of their allow
 # rules), and KUBECONFIG pointing at the run's one-context copy.
 #
-# The console, the browser run and any request still running are stopped on
-# exit, Ctrl-C or TERM.
+# The console, the browser run and the request it started are stopped on exit,
+# Ctrl-C or TERM. A request started by hand (`propose`, below) is not: it ends
+# by itself, or at its own 540 s bound.
 #
 # Never run by CI: it asks a real Claude, three times.
 #
