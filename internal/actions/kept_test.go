@@ -46,6 +46,42 @@ func TestAStartDropsTheKeptValueInItsPatch(t *testing.T) {
 	}
 }
 
+// The typo guard is skipped for a Start only at the count its annotation
+// holds: past the ceiling, the kept count goes back, and any other count is
+// refused as typed, with nothing sent.
+func TestAStartPastTheGuardWritesOnlyTheKeptCount(t *testing.T) {
+	for name, c := range map[string]struct {
+		was       string
+		had, drop bool
+		sent      bool
+	}{
+		"the kept count": {"1500", true, true, true},
+		"another count":  {"3", true, true, false},
+		// Not a Start: the annotation is left, or the plan read none.
+		"the kept count, left in place": {"1500", true, false, false},
+		"no annotation read":            {"1500", false, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stopped := deployment("prod", "api")
+			stopped.Object["spec"].(map[string]any)["replicas"] = int64(0)
+			stopped.SetAnnotations(map[string]string{"kubetower.dev/stopped-replicas": c.was})
+			h := newHarness(t, nil, stopped)
+			many := int64(1500)
+			_, err := h.runner.Run(context.Background(), Request{
+				Target: target("deployments", "prod", "api"), Verb: Scale, Replicas: &many, Confirm: ConfirmToken,
+				Kept: &Kept{Annotation: "kubetower.dev/stopped-replicas", Field: "spec.replicas", Value: "0",
+					Was: c.was, Had: c.had, Drop: c.drop},
+			})
+			if c.sent != (err == nil) {
+				t.Fatalf("a scale to 1500, %s: %v", name, err)
+			}
+			if !c.sent && len(h.writes()) != 0 {
+				t.Errorf("a refused start sent %+v", h.writes())
+			}
+		})
+	}
+}
+
 // An object that moved since the plan - its count, or its kept value - is
 // refused as a conflict, and nothing is sent: a second Stop would otherwise
 // keep the first one's zero.

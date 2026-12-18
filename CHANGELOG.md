@@ -33,11 +33,18 @@ dialog draws it first, as a New extra line.
   Windows a name is matched in any case (`Aws_Profile`, `Aws_Config_File`),
   and on every platform the last of two entries wins: the profile a token is
   signed for, and the config files read, are the plugin's own.
+- **An application's Start puts back only the count its Stop kept.** A count
+  past the scale's ceiling of 1000 is put back when it is the very one the
+  annotation holds, as before; a count `spec.replicas` cannot hold reads
+  unreadable and names the manifest editor. Stop is refused for a workload
+  an Argo CD application heals by itself whose `RespectIgnoreDifferences=true`
+  is written in another case or with spaces, which Argo CD does not honour.
 - **A Windows setup install updates where the registry names another
   folder.** An install whose folder was moved, or that is seen through
   another drive letter, updates in place: the console recognises the setup's
-  own uninstaller beside it and tells the setup so. A portable zip unpacked
-  beside another product's `uninstall.exe` is updated as a zip.
+  own uninstaller beside it and tells the setup so. A copy of the install
+  folder is not updated while the original is still there. A portable zip
+  unpacked beside another product's `uninstall.exe` is updated as a zip.
 - **An update that moves the install leaves no folder behind.** When an
   earlier KubeTower still ran from the old folder, what it ran is removed
   once it exits, and the folder with it, after any number of moves; the

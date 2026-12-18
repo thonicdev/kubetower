@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -186,13 +187,19 @@ func TestAHeldAnswerIsAskedAgainOnceItsTimeIsUp(t *testing.T) {
 	}
 }
 
+// A probe that could not be reviewed reads unreadable, as a refusal does; one
+// that answered 500 or timed out says nothing about the person's grants, so
+// the namespace is unknown for the build and its rows read partial. None of
+// them is held.
 func TestOnlyAReadableOrRefusedAnswerIsHeld(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		err  error
+		want string
 	}{
-		{"could not be reviewed", errors.Join(extension.ErrUnreviewable, errors.New("no review"))},
-		{"answered 500", errors.New("the server is currently unable to handle the request (get events)")},
+		{"could not be reviewed", errors.Join(extension.ErrUnreviewable, errors.New("no review")), ColumnUnreadable},
+		{"answered 500", errors.New("the server is currently unable to handle the request (get events)"), ColumnPartial},
+		{"timed out", context.DeadlineExceeded, ColumnPartial},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := twoPeople(t)
@@ -204,8 +211,8 @@ func TestOnlyAReadableOrRefusedAnswerIsHeld(t *testing.T) {
 				if n := h.probes(from)["events in b"]; n != 1 {
 					t.Errorf("build %d: b asked about %d times, want once", build, n)
 				}
-				if got.State != ColumnUnreadable {
-					t.Errorf("build %d: b/p = %+v, want unreadable", build, got)
+				if got.State != c.want || got.Warnings != 0 {
+					t.Errorf("build %d: b/p = %+v, want %s", build, got, c.want)
 				}
 				*now = now.Add(CacheTTL)
 			}
@@ -377,6 +384,65 @@ func TestMeasureTheProbesOfANarrowedBuild(t *testing.T) {
 			t.Logf("%s, build %d: %d one-object reads, %v, rows %v", c.name, build, total(h.probes(from)),
 				took.Round(time.Millisecond), states)
 			*now = now.Add(CacheTTL)
+		}
+	}
+}
+
+// A refused probe reads unreadable, and is held: the person's grants.
+func TestARefusedProbeReadsUnreadable(t *testing.T) {
+	h := twoPeople(t)
+	h.probeErr = map[string]error{"events": fmt.Errorf("%w: you may not list events in b", extension.ErrDenied)}
+	e := newExt()
+	got := decode[Column](t, serve(t, e, h, "/column?kind=pods", "alice")).Objects["b/p"]
+	if got.State != ColumnUnreadable {
+		t.Errorf("b/p = %+v, want unreadable", got)
+	}
+	if n := e.probes.Len(); n != 1 {
+		t.Errorf("%d answers held, want the refusal", n)
+	}
+}
+
+// Two people building in turn, each narrowed to the same 200 namespaces and
+// each with Events in none of them but the first: every namespace is asked
+// about, the answer readable and held a minute, so the questions come back
+// while the rotation goes round. Each person's rotation reaches every
+// question within that person's own bound, however the other's builds
+// interleave: the cursor is the person's, never the cluster's.
+func TestEachPersonsRotationReachesEveryQuestionWithinItsBound(t *testing.T) {
+	h := newHost(t)
+	at := testNow.Add(-5 * time.Minute)
+	var all []string
+	for i := 0; i < 200; i++ {
+		ns := fmt.Sprintf("ns-%03d", i)
+		all = append(all, ns)
+		h.add("pods", podDoc(ns, "p", "", "node-a", nil))
+	}
+	h.add("events", oldEvent("ns-000", "Pod", "p", "Unhealthy", "probe failed", "Warning", 1, at, at))
+	h.allowedTo = map[string]map[string][]string{"alice": {"events": all}, "bob": {"events": all}}
+	e, now := clocked()
+	const questions = 199
+	bound := (questions + ProbesPerBuild - 1) / ProbesPerBuild
+	asked := map[string]map[string]bool{"alice": {}, "bob": {}}
+	for build := 1; build <= bound; build++ {
+		for _, who := range []string{"alice", "bob"} {
+			from := len(h.queries)
+			serve(t, e, h, "/column?kind=pods", who)
+			for k := range h.probes(from) {
+				asked[who][k] = true
+			}
+		}
+		*now = now.Add(CacheTTL)
+	}
+	for who, got := range asked {
+		if len(got) != questions {
+			var missing []string
+			for _, ns := range all[1:] {
+				if !got["events in "+ns] {
+					missing = append(missing, ns)
+				}
+			}
+			t.Errorf("%s: %d of %d questions asked in %d builds; never asked: %v",
+				who, len(got), questions, bound, missing)
 		}
 	}
 }
