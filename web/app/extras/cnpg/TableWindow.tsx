@@ -23,8 +23,10 @@ interface At {
  */
 export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): ReactNode {
   const href = tableHref(at.cluster, at.namespace, at.name, at);
-  // The desktop's native window has no tab to open the page in (#460).
-  const inWindow = useCapabilities().data?.nativeWindow === true;
+  // The desktop's native window has no tab to open the page in (#460): ⧉ is
+  // drawn once the capabilities say this is not it, never while they load.
+  const capabilities = useCapabilities().data;
+  const offerTab = capabilities !== undefined && capabilities.nativeWindow !== true;
   return (
     <Dialog title={`${at.name} · ${at.database} · ${at.schema}.${at.table}`} onClose={onClose} size="viewport" layer={KeyLayer.Overlay}>
       <div
@@ -34,7 +36,7 @@ export function TableWindow({ onClose, ...at }: At & { onClose: () => void }): R
         <Workspace
           at={at}
           extra={
-            inWindow ? undefined : (
+            !offerTab ? undefined : (
               <a href={href} target="_blank" rel="noopener" className={`${btnSecondary} ml-auto`} data-new-window="" title="New window" aria-label="New window">
                 <span aria-hidden="true">⧉</span>
               </a>
