@@ -69,12 +69,11 @@ func (t *clockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (t *clockTransport) WrappedRoundTripper() http.RoundTripper { return t.base }
 
 // ownAnswer says whether the API server under root answers req itself:
-// below root, /version, the
-// core group (/api/...), or a built-in group named without a dot (apps,
-// batch, policy, autoscaling...), never through the proxy subresource of a
-// node, a Service or a pod (`.../nodes/<name>/proxy...`). A dotted group may
-// be aggregated, served by another server whose clock it carries; the core
-// group is read often enough to keep the clock.
+// below root, /version, the core group (/api/...), or a built-in group named
+// without a dot (apps, batch, policy, autoscaling...), never through the
+// proxy subresource of a node, a Service or a pod (`.../nodes/<name>/proxy...`).
+// A dotted group may be aggregated, served by another server whose clock it
+// carries; the core group is read often enough to keep the clock.
 func ownAnswer(req *http.Request, root string) bool {
 	if req.URL == nil {
 		return false

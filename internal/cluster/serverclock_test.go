@@ -2,6 +2,8 @@ package cluster
 
 import (
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +35,46 @@ func TestServerNowFollowsTheAPIServersDate(t *testing.T) {
 	}
 	if d := client.ServerNow().Sub(time.Now()); d < time.Hour-2*time.Second || d > time.Hour+time.Second {
 		t.Errorf("after an answer dated an hour ahead, ServerNow is %v ahead, want an hour", d)
+	}
+}
+
+// A cluster served under a base path, as behind a proxy serving several:
+// the client the manager builds reads its answers below that path into the
+// clock, so the manager hands the transport the path.
+func TestTheManagersClientReadsTheClockUnderTheServersBasePath(t *testing.T) {
+	t.Setenv("KT_IN_CONTAINER", "0")
+	const root = "/k8s/clusters/c-1"
+	ahead := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, root+"/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Date", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"major":"1","minor":"34","gitVersion":"v1.34.0"}`))
+	})
+	served := clustertest.Serve(t, "proxied", ahead)
+	doc, err := os.ReadFile(served.Kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := served.Server.URL
+	if err := os.WriteFile(served.Kubeconfig, []byte(strings.Replace(string(doc), url, url+root, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(served.Kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := manager.Client("proxied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Clients.Discovery().ServerVersion(); err != nil {
+		t.Fatal(err)
+	}
+	if d := client.ServerNow().Sub(time.Now()); d < time.Hour-2*time.Second || d > time.Hour+time.Second {
+		t.Errorf("after an answer under %s dated an hour ahead, ServerNow is %v ahead, want an hour", root, d)
 	}
 }
 

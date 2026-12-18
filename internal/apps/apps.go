@@ -676,7 +676,6 @@ func group(objects []*object, unread map[string]bool, now time.Time, narrowed ma
 	out := make([]App, 0, len(apps))
 	for _, app := range apps {
 		app.Status = statusOf(held[app.Key], unread)
-		settleStopped(app)
 		seen := map[string]bool{}
 		for _, m := range app.Members {
 			if !seen[m.Namespace] {

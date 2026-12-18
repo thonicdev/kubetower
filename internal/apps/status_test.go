@@ -1041,7 +1041,7 @@ func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
 			return set
 		}(), Stopped},
 	} {
-		apps := grouped(t, c.set)
+		apps := displayed(t, c.set)
 		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
 			t.Errorf("%s: %+v, want %s", name, got, c.want)
 		}
@@ -1110,7 +1110,7 @@ func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *te
 		"scaled to 0, pods running, beside a healthy": {[]runtime.Object{scaledDown, scaled("shop", "web", shop, 2, 2)}, Degraded},
 		"stopped as a whole":                          {[]runtime.Object{stopped}, Stopped},
 	} {
-		apps := grouped(t, c.objects...)
+		apps := displayed(t, c.objects...)
 		if got := statusByName(t, apps)["shop"]; got.Health != c.want {
 			t.Errorf("%s: %+v, want %s", name, got, c.want)
 		}
@@ -1121,7 +1121,7 @@ func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *te
 					t.Errorf("%s: the page's rollout reads %s, the list %s", name, m.Facts.Check.State, c.want)
 				}
 			}
-			if got := pageHealthOf(a); got != c.want {
+			if got := pageHealthOf(a, nil); got != c.want {
 				t.Errorf("%s: the page reads %s, the list %s", name, got, c.want)
 			}
 		}
@@ -1129,26 +1129,146 @@ func TestAnUnobservedSpecWantingNoPodIsDegradedUnlessTheApplicationStopped(t *te
 }
 
 // pageHealthOf is the application page's header as the browser computes it
-// (pageHealth, web/ui/src/pages/apps/data.ts) from what the server sends
-// (appHealthOf, internal/web): any failing part first, then stopped.
-func pageHealthOf(a App) Health {
-	failing := func(cs []Check) bool {
-		for _, c := range cs {
+// (pageHealth and partState, web/ui/src/pages/apps/data.ts) from the parts
+// the server sends (appHealthOf, internal/web): the pods part is the card's
+// own health, whatever its items say; a rollout, certificate or database
+// part is failing where an item fails, unreadable where a kind of it went
+// unread in kinds, progressing where an item is on its way. Then any part
+// failing, any stopped, any unreadable, any progressing, in that order.
+func pageHealthOf(a App, kinds []KindRead) Health {
+	unread := map[string]bool{}
+	for _, k := range kinds {
+		if k.State != Read {
+			unread[k.Kind] = true
+		}
+	}
+	part := func(items []Check, of ...string) string {
+		has := func(state CheckState) bool {
+			return slices.ContainsFunc(items, func(c Check) bool { return c.State == state })
+		}
+		switch {
+		case has(CheckFailing):
+			return "failing"
+		case slices.ContainsFunc(of, func(k string) bool { return unread[k] }):
+			return "unreadable"
+		case has(CheckProgressing):
+			return "progressing"
+		}
+		return "ok"
+	}
+	pods := map[Health]string{Healthy: "ok", Progressing: "progressing", Degraded: "failing",
+		Stopped: "stopped", Unknown: "unreadable"}[a.Status.Health]
+	states := []string{pods,
+		part(a.Status.Rollouts, KindDeployment, KindStatefulSet, KindDaemonSet),
+		part(a.Status.Certificates, KindCertificate),
+		part(a.Status.Databases, KindDatabase, KindPod)}
+	for _, c := range []struct {
+		state string
+		reads Health
+	}{{"failing", Degraded}, {"stopped", Stopped}, {"unreadable", Unknown}, {"progressing", Progressing}} {
+		if slices.Contains(states, c.state) {
+			return c.reads
+		}
+	}
+	return Healthy
+}
+
+// The browser's page reads the pods part by its health alone: a crashing
+// pod of an application stopped as a whole, whose card reads stopped, does
+// not turn the page degraded.
+func TestThePageReadsThePodsPartByItsHealth(t *testing.T) {
+	a := App{Status: Status{Health: Stopped}, Members: []Member{{Kind: KindStatefulSet,
+		Facts: Facts{Counted: true, Pods: CheckFailing}}}}
+	if got := pageHealthOf(a, nil); got != Stopped {
+		t.Errorf("stopped, a pod crashing: the page reads %s, want stopped", got)
+	}
+	a.Status.Rollouts = []Check{{State: CheckProgressing}}
+	if got := pageHealthOf(a, []KindRead{{Kind: KindStatefulSet, State: Denied}}); got != Stopped {
+		t.Errorf("stopped, the rollouts unreadable: the page reads %s, want stopped", got)
+	}
+	a.Status.Health = Healthy
+	if got := pageHealthOf(a, []KindRead{{Kind: KindStatefulSet, State: Denied}}); got != Unknown {
+		t.Errorf("healthy, the rollouts unreadable: the page reads %s, want unknown", got)
+	}
+	a.Status.Rollouts[0].State = CheckFailing
+	if got := pageHealthOf(a, nil); got != Degraded {
+		t.Errorf("healthy, a rollout failing: the page reads %s, want degraded", got)
+	}
+}
+
+// displayed is the applications the fixtures make, read in one namespace, as
+// the list and the page receive them: through Merge.
+func displayed(t *testing.T, in ...runtime.Object) []App {
+	t.Helper()
+	return Merge([]Discovery{{Apps: grouped(t, in...)}}).Apps
+}
+
+// An application stopped as a whole across two namespaces reads stopped on
+// its page too, though one namespace alone holds only an unobserved
+// DaemonSet and reads degraded there; one stopped in one namespace and
+// healthy in the other is degraded, and its page still names the failing
+// rollout.
+func TestAnApplicationReadInTwoNamespacesIsSettledOnTheWhole(t *testing.T) {
+	release := kv(AnnotationRelease+"=shop", AnnotationReleaseNS+"=shop")
+	stopped := scaledSts("shop", "db", nil, 0, 0)
+	stopped.Annotations = release
+	specWrittenAgo(&stopped.ObjectMeta, 24*time.Hour)
+	stopped.Status.ObservedGeneration = 1
+
+	ds := &appsv1.DaemonSet{ObjectMeta: om("zone-z", "agent", nil, release),
+		Spec: appsv1.DaemonSetSpec{Template: podTemplate(kv("app=agent"), corev1.PodSpec{})}}
+	ds.CreationTimestamp = metav1.NewTime(now.Add(-24 * time.Hour))
+	specWrittenAgo(&ds.ObjectMeta, 24*time.Hour)
+	ds.Status.ObservedGeneration = 1
+
+	healthy := scaled("zone-z", "web", nil, 2, 2)
+	healthy.Annotations = release
+
+	key := Key{Origin: Helm, Name: "shop", Namespace: "shop"}
+	read := func(other runtime.Object) App {
+		t.Helper()
+		d := Merge([]Discovery{
+			{Namespace: "shop", Apps: grouped(t, stopped)},
+			{Namespace: "zone-z", Apps: grouped(t, other)},
+		})
+		app, ok := d.Find(key)
+		if !ok || len(app.Namespaces) != 2 {
+			t.Fatalf("no shop over both namespaces in %v", appKeys(d.Apps))
+		}
+		return app
+	}
+	failing := func(app App) []string {
+		var out []string
+		for _, c := range app.Status.Rollouts {
 			if c.State == CheckFailing {
-				return true
+				out = append(out, "rollout "+c.Name)
 			}
 		}
-		return false
-	}
-	if a.Status.Health == Degraded || failing(a.Status.Rollouts) || failing(a.Status.Certificates) || failing(a.Status.Databases) {
-		return Degraded
-	}
-	for _, m := range a.Members {
-		if m.Facts.Counted && m.Facts.Pods == CheckFailing {
-			return Degraded
+		for _, m := range app.Members {
+			if m.Facts.Check != nil && m.Facts.Check.State == CheckFailing {
+				out = append(out, "check "+m.Name)
+			}
 		}
+		return out
 	}
-	return a.Status.Health
+
+	app := read(ds)
+	if app.Status.Health != Stopped || pageHealthOf(app, nil) != Stopped {
+		t.Errorf("stopped over both namespaces: the list reads %s, the page %s, want stopped",
+			app.Status.Health, pageHealthOf(app, nil))
+	}
+	if got := failing(app); len(got) > 0 {
+		t.Errorf("stopped over both namespaces, the page shows failing: %v", got)
+	}
+
+	app = read(healthy)
+	if app.Status.Health != Degraded || pageHealthOf(app, nil) != Degraded {
+		t.Errorf("stopped in one namespace, healthy in the other: the list reads %s, the page %s, want degraded",
+			app.Status.Health, pageHealthOf(app, nil))
+	}
+	if got := failing(app); !slices.Equal(got, []string{"rollout db", "check db"}) {
+		t.Errorf("stopped in one namespace, healthy in the other: the page shows failing %v, want the db rollout and check", got)
+	}
 }
 
 // Every pod ready while a rollout still replaces them: on its way, not

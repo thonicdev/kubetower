@@ -307,7 +307,7 @@ func (r apiReads) pageDiscovery(ctx context.Context, name string, client *cluste
 		d, err := apps.Discover(ctx, r.s.gate, client,
 			apps.Options{ClusterNamespaces: clusterNamespaces, Detail: true, Only: selection})
 		if err != nil || chooseNamespace(d.Kinds) == "" {
-			return d, err
+			return apps.Merge([]apps.Discovery{d}), err
 		}
 	}
 	reads := make([]apps.Discovery, 0, len(selection))

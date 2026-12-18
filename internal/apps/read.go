@@ -215,10 +215,16 @@ func withKindStates(apps []App, kinds []KindRead) {
 // Merge is several reads of one cluster, one namespace each, as one: an
 // application read in two of them (a Helm release whose objects sit in two
 // namespaces) is one application, and a kind is read only where every
-// namespace read it.
+// namespace read it. An application stopped as a whole is settled on the
+// final reading (settleStopped), never one namespace's: a single read too
+// goes through Merge before it is shown.
 func Merge(reads []Discovery) Discovery {
 	if len(reads) == 1 {
-		return reads[0]
+		out := reads[0]
+		for i := range out.Apps {
+			settleStopped(&out.Apps[i])
+		}
+		return out
 	}
 	var out Discovery
 	apps := map[Key]*App{}
@@ -281,6 +287,7 @@ func Merge(reads []Discovery) Discovery {
 		// A kind one namespace did not read is unread for every application:
 		// one seen only elsewhere may have members there of that kind.
 		a.Status = a.Status.unreadAnywhere(unread)
+		settleStopped(a)
 		out.Apps = append(out.Apps, *a)
 	}
 	sort.Slice(out.Apps, func(i, j int) bool { return less(out.Apps[i].Key, out.Apps[j].Key) })
