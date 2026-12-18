@@ -822,7 +822,8 @@ func (s *Store) migrate(doc stored, original []byte) {
 	// failed rewrite leaves the original in place, and a converted file is in
 	// the current format, which is never converted again.
 	var err error
-	if worthKeeping(doc) {
+	kept := worthKeeping(doc)
+	if kept {
 		if err = s.keepPerCluster(original); err != nil {
 			s.perCluster = original
 		}
@@ -842,16 +843,24 @@ func (s *Store) migrate(doc stored, original []byte) {
 			"but could not be rewritten, so the conversion is made again at the next start: %v", s.path, on, err)
 		return
 	}
+	if !kept {
+		s.say.Log("%s held no choice and was rewritten in the current format (%d on); %s, if any, is left "+
+			"as it was", s.path, on, BeforeGlobalName)
+		return
+	}
 	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
 		"(%d on), and rewritten, the original kept as %s. A setting kept for every cluster took the first "+
 		"cluster's value, in the kubeconfig's order", s.path, on, BeforeGlobalName)
 }
 
-// worthKeeping says a per-cluster file holds a choice to keep a copy of: a
-// format number, or any of the per-cluster fields. A hand-written `{}` or
-// `null` holds none, and never replaces a copy that does.
+// worthKeeping says a file to convert holds a choice to keep a copy of: a
+// format number, or any field of the document, the current format's included
+// (a hand-written `{"extensions":…}` with no format is converted too). A
+// hand-written `{}` or `null` holds none, and never replaces a copy that does.
 func worthKeeping(doc stored) bool {
-	return doc.Format > 0 || len(doc.On) > 0 || len(doc.Enabled) > 0 || len(doc.Off) > 0 || len(doc.Settings) > 0 || len(doc.Texts) > 0 || len(doc.Pages) > 0
+	return doc.Format > 0 || len(doc.Extensions) > 0 || len(doc.Shared) > 0 || len(doc.SharedTexts) > 0 ||
+		len(doc.Settings) > 0 || len(doc.Texts) > 0 || len(doc.Pages) > 0 ||
+		len(doc.On) > 0 || len(doc.Enabled) > 0 || len(doc.Off) > 0
 }
 
 // keepPerCluster writes original as BeforeGlobalName. A copy already there

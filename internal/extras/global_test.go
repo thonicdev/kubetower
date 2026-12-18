@@ -3,6 +3,7 @@ package extras
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -296,6 +297,45 @@ func TestAFileWithNoChoiceNeverReplacesTheCopy(t *testing.T) {
 				t.Errorf("the copy became %q", kept)
 			}
 		})
+	}
+}
+
+// A file to convert that holds a choice, in whatever field and with or
+// without a format number, is kept before it is rewritten, and the log says
+// so; one that holds none is not, and the log does not claim a copy.
+func TestEveryFileWithAChoiceIsKeptAndTheLogSaysOnlyWhatWasDone(t *testing.T) {
+	for _, body := range []string{
+		`{"extensions":{"alfa":true}}`,
+		`{"shared":{"alfa":{"x":true}}}`,
+		`{"sharedTexts":{"alfa":{"x":"y"}}}`,
+		`{"settings":{"alpha":{"alfa":{"x":true}}}}`,
+		`{"texts":{"alpha":{"alfa":{"x":"y"}}}}`,
+		`{"pages":{"alpha":{"apps":true}}}`,
+		`{"on":{"alpha":{"alfa":true}}}`,
+		`{"enabled":{"alfa":true}}`,
+		`{"off":{"alpha":{"alfa":true}}}`,
+		`{"format":2}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			dir := stateDir(t, body)
+			var said []string
+			New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+			if kept, err := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); err != nil || string(kept) != body {
+				t.Errorf("kept as %q, %v", kept, err)
+			}
+			if !strings.Contains(strings.Join(said, "\n"), "the original kept as") {
+				t.Errorf("the log does not say where it is kept: %q", said)
+			}
+		})
+	}
+	dir := stateDir(t, `{}`)
+	var said []string
+	New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+	if strings.Contains(strings.Join(said, "\n"), "kept as") {
+		t.Errorf("the log claims a copy of a file with no choice: %q", said)
+	}
+	if _, err := os.Stat(filepath.Join(dir, BeforeGlobalName)); !os.IsNotExist(err) {
+		t.Errorf("a file with no choice was copied: %v", err)
 	}
 }
 
