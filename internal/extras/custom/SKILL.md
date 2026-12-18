@@ -108,9 +108,11 @@ gives both); the installed version, or an older one, is refused.
 - An `objects` view's columns are `<render>:<path>`: render `value`, `count`,
   `present` or `per-container`, and a JSONPath from the object's root
   (`value:.status.phase`, `count:.spec.containers`). At most 16.
-- Caps: the file 64 KiB; a range at most `1w`; a step at least `10s`; at most
-  1440 points a series (`range / step + 1`: `6h` at `1m` is 361, `1d` at `1m`
-  is 1441, refused); a query 2048 bytes; 32 sources; 24 views.
+- Caps: the file 64 KiB; a range at most `1w`, and so is every range selector
+  or subquery inside a query (`rate(x[5m])`, `max_over_time(x[1d:5m])`; `[52w]`
+  is refused); a step at least `10s`; at most 1440 points a series
+  (`range / step + 1`: `6h` at `1m` is 361, `1d` at `1m` is 1441, refused); a
+  query 2048 bytes; 32 sources; 24 views.
 - A view on a source the manifest does not declare is refused, and so is a
   widget on the wrong kind of source (a `timeseries` on an instant query).
 

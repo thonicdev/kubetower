@@ -40,8 +40,9 @@ type Prometheus interface {
 // label selector, at most limit objects. more says the list was cut there or
 // narrowed to the namespaces they may list.
 //
-// Review answers the person's review of that list - allowed, denied or
-// unreviewable - before it is read, so the read's record carries it.
+// Review answers the person's review of that list - allowed, denied,
+// unreviewable, or DecisionNarrowed - before it is read, so the read's
+// record carries it.
 type Objects interface {
 	Review(ctx context.Context, cluster string, k Kind) (decision string)
 	List(ctx context.Context, cluster string, k Kind, selector string, limit int) (objects []map[string]any, more bool, err error)
@@ -68,6 +69,14 @@ const (
 	VerbQueryRange = "query_range"
 	VerbList       = "list"
 )
+
+// DecisionNarrowed is the record's decision for a list denied across every
+// namespace and read all the same, narrowed to the namespaces the person may
+// list (access.List): it was sent, so it is not a denial, and cut to what they
+// may see, so it is not allowed. That may be nothing: no row of a kind without
+// a namespace is kept, and a list past the narrowing's limits is an error. A
+// denied list that is never sent stays denied.
+const DecisionNarrowed = "narrowed"
 
 // PrometheusResource is the resource of a query's audit record: the reads go
 // to Prometheus, not to an API server.
@@ -235,6 +244,9 @@ func (e *Engine) send(ctx context.Context, cluster string, extra Extra, q PromQu
 	if len(q.Query) > MaxQueryLength || strings.TrimSpace(q.Query) == "" {
 		return answer{}, fmt.Errorf("%w: %s is empty or longer than %d bytes", ErrCap, q.ID, MaxQueryLength)
 	}
+	if problems := checkSelectors(q.Query); len(problems) > 0 {
+		return answer{}, fmt.Errorf("%w: %s: %s", ErrCap, q.ID, problems[0])
+	}
 	var span, step time.Duration
 	verb := VerbQuery
 	if q.ranged() {
@@ -287,8 +299,9 @@ func (e *Engine) drawObjects(ctx context.Context, cluster string, extra Extra, k
 		return Drawn{}, errors.New("this console lists no objects")
 	}
 	// The record carries the review's own answer, asked before the read; the
-	// list then enforces it (a denial across every namespace is narrowed to
-	// the person's namespaces, any other refusal is answered as an error).
+	// list then enforces it (a denial across every namespace is read and
+	// narrowed to the person's namespaces, recorded DecisionNarrowed; any
+	// other refusal is answered as an error, nothing sent).
 	if err := e.record(ctx, cluster, extra, audit.Record{
 		Verb: VerbList, Group: k.Group, Version: k.Version, Resource: k.Resource, Namespace: k.Namespace, Name: k.ID,
 		Decision: e.Objects.Review(ctx, cluster, k),
