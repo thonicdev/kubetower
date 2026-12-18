@@ -328,6 +328,38 @@ func TestAGenerationPastItsCapIsReadFromItsEnd(t *testing.T) {
 	}
 }
 
+// The same cut with few, large records: the kept end holds fewer acts than the
+// view lists, so only the cut can say that older ones were left out.
+func TestACutGenerationOfFewActsIsSaidTruncated(t *testing.T) {
+	dir := t.TempDir()
+	file, err := os.Create(filepath.Join(dir, auditFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := audit.New(file)
+	long := strings.Repeat("x", 64<<10) // cut to the most a record keeps of each
+	written := 0
+	for info, _ := file.Stat(); info.Size() <= readCap+64<<10; info, _ = file.Stat() {
+		if err := log.Once(audit.Record{Act: audit.MCP, Cluster: "prod", Decision: "allowed",
+			Who: long, OnBehalfOf: long, Reason: long, Command: long, Image: long, Change: long}); err != nil {
+			t.Fatal(err)
+		}
+		written++
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	trail := auditTrail{dir: func() string { return dir }, opened: func() error { return nil }}.AuditTrail(context.Background())
+	if trail.State != api.AuditKept || len(trail.Acts) == 0 || len(trail.Acts) >= min(written, api.AuditLimit) {
+		t.Fatalf("the view answered %s (%s) with %d acts of %d written, want some, fewer than written and than %d",
+			trail.State, trail.Reason, len(trail.Acts), written, api.AuditLimit)
+	}
+	if !trail.Truncated {
+		t.Errorf("a generation read from its end lists its %d acts of %d as all there are", len(trail.Acts), written)
+	}
+}
+
 // One read of the audit file at a time: a second waits for the first, and
 // gives up with its request.
 func TestTheAuditFileIsReadOnceAtATime(t *testing.T) {
