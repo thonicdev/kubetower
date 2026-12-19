@@ -13,47 +13,145 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.9.0 — Custom extras from your assistant, and updates that follow the install
+
+### Added
+
+- **Custom extras can be built from your assistant.** An assistant connected
+  to `kubetower mcp` proposes a custom extra with `extra_propose`, guided by
+  the skill that ships with the binary (#529). It first reads which extras
+  are installed, and at which version, with `extra_installed` (#537), and
+  runs a draft's Prometheus queries on a cluster with `extra_query` before
+  proposing it, so a query that matches nothing is caught while it is
+  written; an update starts from what the installed version holds (#540).
+  A proposal is never loaded until you install it. Desktop only.
+- **Custom extras are reviewed and installed in Settings › Extra › Custom.**
+  One card per extra with its version, state (`active`, `disabled`,
+  `to review`, `modified`), origin and hash, and only the buttons its state
+  allows: Review then Install, Update, Disable, Enable and Remove. The review
+  lists the manifest's queries, kinds and views and, for an update, what it
+  adds and drops; Install sends the reviewed version and hash, so a file
+  replaced in between is not installed (#530). An update marks each view it
+  adds or changes, and a series with no label is named after its query
+  (#536).
+
 ### Changed
 
 - **The Runtime Inspector's tool containers have a read-only root.** One added
   by an earlier version is not reused: in a pod where one still runs after the
   upgrade, a read that needs a tool container asks to add a new one, as on a
-  pod that has none. The earlier one ends by itself within 15 minutes.
+  pod that has none. The earlier one ends by itself within 15 minutes. A tool
+  container's command is held to the deadline of the call it arrives by
+  (#651).
+- **KubeCron with no collector says so in one line.** A pod's KubeCron tab, a
+  CronJob's page and the extra's page show one line and a Settings button,
+  where the install commands are, instead of the whole guide (#542).
 
 ### Fixed
 
+- **A Windows setup install updates where the registry names another
+  folder.** An install whose folder was moved, or that is seen through
+  another drive letter, updates in place: the console recognises the setup's
+  own uninstaller beside it and tells the setup so. A copy of the install
+  folder is not updated while the original is still there. A portable zip
+  unpacked beside another product's `uninstall.exe` is updated as a zip
+  (#692). <!-- highlight -->
+- **An update that moves the install leaves no folder behind.** When an
+  earlier KubeTower still ran from the old folder, what it ran is removed
+  once it exits, and the folder with it, after any number of moves; the
+  uninstall removes them too. An update through a `subst` drive or a
+  junction keeps the install under the name the registry has (#692).
+- **The uninstall waits for an earlier KubeTower an update set aside**, in
+  the install folder or in any folder a move left. While one still runs (an
+  assistant's `kubetower mcp`), the uninstall asks to close it; silently, it
+  uninstalls nothing and exits with 2 (#692).
+- **A zip update no longer deletes a file of yours.** A file or empty folder
+  named `kubetower.exe.old` or `kubetower.exe.N.old` beside the executable is
+  left alone; the update takes the first free name (#667).
+- **Addresses sort as addresses, and search finds an image however it is
+  written.** An address column puts IPv4 before IPv6, each by value, a
+  compressed and a full IPv6 form alike, and addresses before text such as
+  `<pending>`. `nginx:1.27`, `library/nginx:1.27` and
+  `docker.io/library/nginx:1.27` find each other; a digest finds the pods
+  running it; the start of an address (`10.244.1.`, `fd00:10:`) finds every
+  object that carries one, a node's external address and an
+  EndpointSlice's endpoints included (#688). <!-- highlight -->
 - **An AWS config path written with `$HOME` is read in your own home.** An
   `AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` starting with `$HOME`,
   `${HOME}`, `$USERPROFILE` or, on Windows, `%USERPROFILE%` - in your
   environment or in a kubeconfig exec block - used to be read under the
   private home the console gives each EKS context, where there is no config,
   so the context could not sign in. It is now your own home, as `~` already
-  was; a variable the exec block sets itself is left to the AWS CLI.
+  was; a variable the exec block sets itself is left to the AWS CLI (#642).
 - **An exec block's variables are read as the AWS CLI gets them.** On
   Windows a name is matched in any case (`Aws_Profile`, `Aws_Config_File`),
   and on every platform the last of two entries wins: the profile a token is
-  signed for, and the config files read, are the plugin's own.
+  signed for, and the config files read, are the plugin's own (#642).
 - **An application's Start puts back only the count its Stop kept.** A count
   past the scale's ceiling of 1000 is put back when it is the very one the
   annotation holds, as before; a count `spec.replicas` cannot hold reads
   unreadable and names the manifest editor. Stop is refused for a workload
   an Argo CD application heals by itself whose `RespectIgnoreDifferences=true`
-  is written in another case or with spaces, which Argo CD does not honour.
-- **A Windows setup install updates where the registry names another
-  folder.** An install whose folder was moved, or that is seen through
-  another drive letter, updates in place: the console recognises the setup's
-  own uninstaller beside it and tells the setup so. A copy of the install
-  folder is not updated while the original is still there. A portable zip
-  unpacked beside another product's `uninstall.exe` is updated as a zip.
-- **An update that moves the install leaves no folder behind.** When an
-  earlier KubeTower still ran from the old folder, what it ran is removed
-  once it exits, and the folder with it, after any number of moves; the
-  uninstall removes them too. An update through a `subst` drive or a
-  junction keeps the install under the name the registry has.
-- **The uninstall waits for an earlier KubeTower an update set aside**, in
-  the install folder or in any folder a move left. While one still runs (an
-  assistant's `kubetower mcp`), the uninstall asks to close it; silently, it
-  uninstalls nothing and exits with 2.
+  is written in another case or with spaces, which Argo CD does not honour
+  (#683).
+- **An application's health is bounded by the dates that exist.** Pods are
+  aged by the API server's clock, not this machine's; a spec its controller
+  has not observed for 10 minutes reads degraded rather than progressing for
+  ever; a StatefulSet or DaemonSet rollout nothing can date reads unknown and
+  names the ControllerRevision read (#685). A ReplicaSet orphaned from its
+  Deployment stands for itself, and a rollback and a failing Job read as they
+  are (#684).
+- **A custom extra stays safe and drawn.** Two consoles on one state folder
+  no longer write each other's pins away, and an update must be newer than a
+  held version too (#640). Range selectors and subqueries are held to the
+  one-week cap (#644). A partial or oddly shaped Prometheus answer is read,
+  with a warning (#645). The page stays drawn, marked Not refreshed, when a
+  refetch of the list fails (#649). Each conversion of the per-cluster file
+  writes the file it converts (#643). The guide, the skill and the tools name
+  Settings › Extra › Custom, and say when a query's total is absent (#646,
+  #687).
+- **Every dialog is drawn over the whole page.** A confirmation opened in a
+  phone's drawer, or from the selection bar's Delete and Evict, is no longer
+  covered by the menu or held under the list (#539, #696).
+- **An MCP handoff right after the switch went off and on opens**, and the
+  sessions handed out before the switch-off stay refused. A statement that
+  names no database is recorded with the cluster's own, and a statement
+  still arriving when the switch goes off is refused (#652). The policy tool
+  reads a namespaced policy, `namespace/name` (#695).
+- **A path value that names no object is refused before any route.** An
+  escaped `..`, an empty or `.` segment, or a namespace that is not a DNS
+  label answers 400 (#656).
+- **Events read and draw as they are.** A failed namespace probe reads `n+`
+  rather than `?` (#657); a lasting failure is read again once every few
+  seconds per scope, not on every poll (#658); a long reason wraps instead of
+  pushing a phone's page sideways (#659); a quiet window draws no axis and no
+  repeated tick (#670).
+- **Network flows are capped over the flows you may see**, so hidden flows
+  no longer cut the visible ones short (#664).
+- **CloudNativePG's table window.** A frame bound written as a cast
+  (`'1 day'::interval PRECEDING`) is accepted, and no `PG*` variable of the
+  console's environment changes the connection (#661). The Run tooltip names
+  `⌘Enter` on Apple platforms, and another table opens fresh (#662).
+- **Redis module images** (`redisearch`, `redisgears`, `redisai`,
+  `redisml`) read as Redis with no version, not as Redis 2.8 (#663).
+- **KubeCron says what a narrowed Service list holds**: "no Service you may
+  list" where it could not list them all (#660).
+- **The Runtime Inspector reads more and says what it left.** The Go view's
+  budget answers a timeout, not a failure (#653); a JVM started by another
+  launcher is read and its files read through no link (#655); a flame graph
+  counts deep samples as left out, and a cut py-spy header names no process
+  (#665).
+- **The message that ends a terminal session is the last one**: no late
+  output or second reason replaces it (#690).
+- **The keyboard stays in a list whose row just left**, on the row at the
+  same place (#672).
+- **The cause of a broken audit log is reached without a pointer**: its badge
+  and line show it on focus, Enter, Space or a tap (#675).
+- **A What's new title keeps its code spans whole** (#671).
+- **A removed cluster stays disconnected** when a connect from another tab
+  finds its mark (#648).
+- **A second launch's native window is told it is one**, so a CloudNativePG
+  table's ⧉ opens in it rather than in a browser sign-in page (#650).
 
 ## 0.8.0 — Applications, and pods found by their address
 

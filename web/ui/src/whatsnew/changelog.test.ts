@@ -244,6 +244,13 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.9.0: custom extras first, then the two Fixed entries marked.
+    expect(RELEASES.find((one) => one.version === '0.9.0')?.highlights).toEqual([
+      { title: 'Custom extras can be built from your assistant', kind: 'added' },
+      { title: 'Custom extras are reviewed and installed in Settings › Extra › Custom', kind: 'added' },
+      { title: 'A Windows setup install updates where the registry names another folder', kind: 'fixed' },
+      { title: 'Addresses sort as addresses, and search finds an image however it is written', kind: 'fixed' },
+    ]);
     // 0.8.0: Applications first, then its Stop and Start; no Fixed entry marked.
     expect(RELEASES.find((one) => one.version === '0.8.0')?.highlights).toEqual([
       { title: 'Applications, a new entry at the head of the menu', kind: 'added' },
