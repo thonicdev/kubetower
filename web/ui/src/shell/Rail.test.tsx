@@ -511,6 +511,71 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     `RailAssignWrite` is bounded by `barCount` - so the case is every cluster
     on the bar on screen.
   */
+  it('wraps from the last bar that holds a tile to the first', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': twoBars,
+      '/api/preferences': preferences(2, 3),
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 2 of 3');
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 1 }]);
+    });
+  });
+
+  it('ignores a press while the write runs, and the arrow keeps the focus', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': twoBars,
+      '/api/preferences': preferences(1),
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posted.push(JSON.parse(String(init.body)));
+        return new Promise<Response>(() => undefined);
+      }
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const next = rail().querySelector<HTMLButtonElement>('[aria-label="Next hotbar"]')!;
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => {
+      expect(next.getAttribute('aria-disabled')).toBe('true');
+    });
+    fireEvent.click(next);
+    fireEvent.keyDown(next, { key: 'ArrowLeft' });
+    // A write that started would have reached fetch by now.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([{ bar: 2 }]);
+    expect(next.disabled).toBe(false);
+    expect(document.activeElement).toBe(next);
+  });
+
   it('draws no switcher while every cluster is on the bar on screen', async () => {
     stubFetch({
       '/api/session': session,
