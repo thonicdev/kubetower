@@ -31,6 +31,20 @@ dialog draws it first, as a New extra line.
   Jobs are kept without their pod templates. An address whose origin the
   console does not know reads No such application instead of loading for
   ever (#702).
+- **A custom extra left open no longer fills the audit trail.** A view's
+  read is recorded once per opening of the view, and again every ten
+  minutes it stays open, instead of at every refresh; a draft's query and
+  every read by your assistant are still recorded every time. Your assistant
+  may propose at most 6 extras a minute, an invalid one not counted, and keep
+  32 waiting for review, and its proposal never replaces one you made from a
+  file. On the desktop, records the audit file refuses are counted and said
+  in it (#705).
+- **The python tool container respects a pod that runs as non-root.** It runs
+  as root with `SYS_PTRACE`, so it is now refused where the target container
+  runs with `runAsNonRoot: true` (its own value, else the pod's), and its plan
+  marks the user `root`. The Pods terminal refuses every tool container,
+  whatever the command, and a flame graph is never started in one that would
+  end before the record (#708).
 
 - **Stop is refused where Argo CD's label tracking or KEDA would undo it.**
   An object marked only with `app.kubernetes.io/instance` now counts as Argo

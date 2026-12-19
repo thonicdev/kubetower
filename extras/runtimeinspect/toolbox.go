@@ -44,6 +44,7 @@ const (
 	CodeToolsNotSupported = "not_supported_here"
 	CodeUserUnknown       = "uid_unknown"
 	CodeLowHeadroom       = "low_headroom"
+	CodeRunsAsNonRoot     = "runs_as_non_root"
 	CodeToolsNotStarted   = "tools_not_started"
 	CodeToolsForbidden    = "verb_denied"
 	CodeToolsUnreviewed   = "unreviewed"
@@ -139,8 +140,20 @@ func toolContainer(h extension.Host, r *http.Request, t target, purpose extensio
 	}
 	return h.Tools(r, t.cluster, extension.ToolQuery{
 		Namespace: t.namespace, Pod: t.name, Target: t.container, Purpose: purpose,
-		Image: toolsImage(h, r, t.cluster), Plan: plan,
+		Image: toolsImage(h, r, t.cluster), Plan: plan, Left: toolLeft(purpose),
 	})
+}
+
+// toolLeft is the life a tool container of that purpose must still have to be
+// reused: for python, the longest record, its slack, the find before it and
+// the setting up of each exec, so a record never starts in a container that
+// ends under it. The plan and the reads ask the same, so a container the plan
+// reuses is one they take.
+func toolLeft(purpose extension.ToolPurpose) time.Duration {
+	if purpose == extension.ToolsPython {
+		return pyspyLongestRecord*time.Second + pyspyRecordSlack + pyspyStacksTimeout + pyspyExecSetup
+	}
+	return 0
 }
 
 var errToolsOff = errors.New("tool containers are off on this cluster")
@@ -230,6 +243,8 @@ func writeToolsFailure(w http.ResponseWriter, cluster string, err error) {
 		writeProblem(w, http.StatusConflict, CodeToolsNotSupported, "This pod cannot take an ephemeral container.", err)
 	case errors.Is(err, extension.ErrUserUnknown):
 		writeProblem(w, http.StatusConflict, CodeUserUnknown, "The container's user could not be read.", err)
+	case errors.Is(err, extension.ErrRunsAsNonRoot):
+		writeProblem(w, http.StatusConflict, CodeRunsAsNonRoot, "The pod runs as non-root; this tool runs as root.", err)
 	case errors.Is(err, extension.ErrLowHeadroom):
 		writeProblem(w, http.StatusConflict, CodeLowHeadroom, "Too close to its memory limit.", err)
 	case errors.Is(err, extension.ErrToolsNotStarted):

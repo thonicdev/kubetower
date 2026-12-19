@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
@@ -180,4 +183,49 @@ func managerFor(t *testing.T, kubeconfig string) *cluster.Manager {
 		t.Fatalf("reading %s: %v", kubeconfig, err)
 	}
 	return clusters
+}
+
+// A tool container runs only the console's wrapped commands through the Pods
+// terminal too: a python one holds SYS_PTRACE as root, and a shell opened in
+// it would hold it as well. Refused before anything is opened; any other
+// container, or a wrapped command, goes past the guard (and then fails the
+// upgrade, which a plain request cannot make).
+func TestAShellInAToolContainerIsRefused(t *testing.T) {
+	t.Setenv("KT_IN_CONTAINER", "0")
+	kubeconfig := execKubeconfig(t, "prod")
+	term, err := New(managerFor(t, kubeconfig), Options{Kubeconfig: cluster.Kubeconfig{kubeconfig}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsPython]}.Command(10*time.Second, "py-spy", "dump")
+	shellIn := func(argv ...string) []string {
+		return extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsPython]}.Command(600*time.Second, argv...)
+	}
+	for _, c := range []struct {
+		container string
+		command   []string
+		refused   bool
+	}{
+		{"kt-tools-python-ab12c", nil, true},
+		{"kt-tools-python-ab12c", []string{"/bin/sh"}, true},
+		{"kt-tools-proc-ab12c", []string{"sh", "-c", "cat /proc/1/root/etc/shadow"}, true},
+		{"kt-tools-nothing-ab12c", wrapped, true},
+		// The tool's own command too: this door opens no tool container.
+		{"kt-tools-python-ab12c", wrapped, true},
+		// A shell wrapped in the tool's prefix, with a TTY.
+		{"kt-tools-python-ab12c", shellIn("/bin/sh"), true},
+		{"kt-tools-python-ab12c", shellIn("sh", "-i"), true},
+		{"kt-tools-python-ab12c", shellIn("busybox", "sh"), true},
+		{"app", []string{"/bin/sh"}, false},
+	} {
+		v := url.Values{"cluster": {"prod"}, "namespace": {"shop"}, "pod": {"api-1"}, "container": {c.container}}
+		for _, arg := range c.command {
+			v.Add("command", arg)
+		}
+		rec := httptest.NewRecorder()
+		term.ExecHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/kt-api/exec?"+v.Encode(), nil))
+		if got := rec.Code == http.StatusForbidden; got != c.refused {
+			t.Errorf("%s %q answered %d: %s", c.container, c.command, rec.Code, strings.TrimSpace(rec.Body.String()))
+		}
+	}
 }

@@ -208,7 +208,7 @@ count it (`1 ephemeral`).
 |---|---|
 | Image | `ghcr.io/thonicdev/kubetower-tools`, pinned by digest in each release; Settings › Extra, **Tools image**, or `KT_TOOLS_IMAGE` replaces it, and only a digest (`@sha256:`) is taken |
 | On or off | Settings › Extra, **Tool containers**, per cluster; on unless set off |
-| Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused |
+| Process | `sleep` for its life: 5 min, at most 15; one with less than a minute left is not reused, nor a `python` one with less than its longest record (60 s), the record's 30 s slack and the 60 s find before it |
 | User | the target container's user and group, or root for `python` (below); every capability dropped but its purpose's, no privilege escalation, a read-only root filesystem, the runtime's default seccomp profile |
 | Each command | `timeout`, `nice -n 19`, and `ulimit -v` at its purpose's ceiling |
 
@@ -225,7 +225,17 @@ before anything is added: `tools_off`, `tools_image`, `uid_unknown` (the
 target's user could not be read), `not_supported_here` (a static pod's mirror),
 `verb_denied`, `unreviewed`, `pod_security` (the namespace's level, see
 [the access table](EXTRAS-IN-A-CLUSTER.md#runtime-inspector-runtime-formerly-jvm)),
-`admission_denied` (a webhook), `bad_purpose`; and after it, `tools_not_started`.
+`admission_denied` (a webhook), `bad_purpose`, `runs_as_non_root` (`python` on a
+pod whose target container runs with `runAsNonRoot: true`: the container's own
+value where it sets one, else the pod's, as Kubernetes applies them, so a pod
+that sets `true` and a target that sets `false` is not refused); and after it,
+`tools_not_started`.
+
+An extension's tab runs only the console's own wrapped commands in a tool
+container (`timeout`, `nice`, an address-space limit, then the tool). The
+console's Pods terminal opens no `kt-tools-*` container at all, whatever the
+command. Neither is the boundary: anyone allowed `create pods/exec` on the pod
+reaches the container with `kubectl exec`.
 
 ### Every answer the Runtime Inspector refuses with
 
@@ -261,6 +271,7 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 | `uid_unknown` | 409 | The target container's user could not be read. |
 | `not_supported_here` | 409 | The pod cannot take an ephemeral container (a static pod's mirror). |
 | `low_headroom` | 409 | The pod has less memory left than the purpose's line. |
+| `runs_as_non_root` | 409 | `python` on a pod or target container whose spec sets `runAsNonRoot: true`: its tool container runs as root. |
 | `verb_denied` | 403 | Needs `get pods`, `patch pods/ephemeralcontainers` and `create pods/exec` on the pod. |
 | `unreviewed` | 503 | The person's access could not be checked. |
 | `pod_security` | 403 | The namespace's Pod Security level refuses the purpose. |
@@ -433,7 +444,10 @@ user loses `SYS_PTRACE` when it starts, and with the node's
 refused even a process of its own user. Root keeps the one capability. A node at
 scope 3 refuses everyone: `ptrace_denied`, naming the scope. `SYS_PTRACE` is
 outside the `baseline` level, so a namespace that enforces `baseline` or
-`restricted` refuses the container: `pod_security`, naming the level.
+`restricted` refuses the container: `pod_security`, naming the level. A pod or
+target container whose spec sets `runAsNonRoot: true` is refused too
+(`runs_as_non_root`): the console does not override what the workload declares.
+The plan marks the user `root`.
 
 ## The Runtime Inspector’s JVM tab
 

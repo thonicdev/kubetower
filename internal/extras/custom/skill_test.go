@@ -3,6 +3,7 @@ package custom
 import (
 	"bytes"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,13 @@ func TestTheSkillQuotesTheValidator(t *testing.T) {
 func TestTheSkillIsNamedAsItsDirectory(t *testing.T) {
 	if !bytes.HasPrefix(Skill(), []byte("---\nname: "+SkillName+"\ndescription: ")) {
 		t.Error("the skill's front matter does not name it " + SkillName)
+	}
+}
+
+// The skill says the cap the store holds the assistant's proposals to.
+func TestTheSkillSaysTheProposalCap(t *testing.T) {
+	flat := strings.Join(strings.Fields(string(Skill())), " ")
+	if want := "at most " + strconv.Itoa(MaxProposals) + " of yours waiting for review"; !strings.Contains(flat, want) {
+		t.Errorf("the skill does not say %q", want)
 	}
 }

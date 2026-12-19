@@ -550,7 +550,7 @@ type Host interface {
 	//
 	// Refusals are classifiable with errors.Is: ErrDenied, ErrUnreviewable,
 	// ErrReadOnly, ErrPodSecurity, ErrAdmissionDenied, ErrToolsNotSupported,
-	// ErrUserUnknown, ErrLowHeadroom, ErrToolsImage, ErrNoSuchTarget,
+	// ErrUserUnknown, ErrRunsAsNonRoot, ErrLowHeadroom, ErrToolsImage, ErrNoSuchTarget,
 	// ErrToolsNotStarted and ErrUnknownCluster. Anything else is a cluster
 	// that did not answer.
 	Tools(r *http.Request, cluster string, q ToolQuery) (ToolContainer, error)

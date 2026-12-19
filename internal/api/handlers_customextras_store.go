@@ -290,7 +290,9 @@ func (a *API) getCustomView(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "a view's id is 2 to 40 lower-case letters, digits or inner hyphens")
 		return
 	}
-	out, f := a.deps.CustomExtraStore.Draw(r.Context(), name, id, view)
+	// The page's id for this opening of the view: a view opened again is
+	// recorded again (extras.WithOpening).
+	out, f := a.deps.CustomExtraStore.Draw(extras.WithOpening(r.Context(), r.URL.Query().Get("opening")), name, id, view)
 	if f.Invalid() {
 		badRequest(w, f.Reason.Message)
 		return

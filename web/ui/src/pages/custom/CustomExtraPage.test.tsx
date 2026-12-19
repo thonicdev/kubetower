@@ -120,12 +120,17 @@ describe('a custom view', () => {
   });
 });
 
+/** The opening each view read named, in order. */
+let openings: string[] = [];
+
 function serve(state: string, viewAnswer: unknown): string[] {
+  openings = [];
   const read: string[] = [];
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
     const path = decodeURIComponent(raw.split('?')[0] ?? raw);
     read.push(path);
+    if (raw.includes('/views/')) openings.push(new URL(raw, 'http://x').searchParams.get('opening') ?? '');
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
     if (path === '/api/extras/custom') {
@@ -165,6 +170,19 @@ describe('a custom extra page', () => {
     page();
     await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull());
     expect(document.querySelector('[data-custom-page]')?.textContent).toContain('Up board');
+  });
+
+  it('names one opening of a view in each of its reads, and another when it is opened again', async () => {
+    serve('active', { state: 'ok', data: view('value') });
+    page();
+    await waitFor(() => expect(openings.length).toBeGreaterThan(0));
+    const first = openings[0] ?? '';
+    expect(first).toMatch(/^[a-z0-9]{1,32}$/);
+    cleanup();
+    page();
+    await waitFor(() => expect(openings.length).toBeGreaterThan(1));
+    expect(openings.at(-1)).toMatch(/^[a-z0-9]{1,32}$/);
+    expect(openings.at(-1)).not.toBe(first);
   });
 
   it('names a label-less series after the source its manifest declares', async () => {

@@ -598,7 +598,7 @@ func (fakeReads) ListResources(_ context.Context, q ListQuery) (ListPage, *Failu
 				"f:present:.spec.containers[*].readinessProbe": {Text: "1/2", Tone: "warn",
 					Hint: "app: ✓\nenvoy: —"},
 				// A hostNetwork pod: its node's address, marked so.
-				"ip-6": {Text: "192.168.1.27", Copy: "192.168.1.27", Badge: "host",
+				"ip-6": {Text: "192.0.2.27", Copy: "192.0.2.27", Badge: "host",
 					Hint: "hostNetwork: the node's IP"},
 			},
 		}, {

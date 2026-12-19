@@ -198,7 +198,7 @@ func TestANumericColumnsHintIsStillSearched(t *testing.T) {
 // `pod-template-hash` is on every pod a Deployment owns and contains an `m`, a
 // `p`, a `t`, an `a`, an `l` and an `e`, so most first keystrokes would match
 // the whole cluster through it. A key the operator wrote (`network`, `app`,
-// `app.kubernetes.io/managed-by`) is what they search for (#739).
+// `app.kubernetes.io/managed-by`) is what they search for.
 func TestALabelKeyMatchesUnlessAControllerStampedIt(t *testing.T) {
 	labels := map[string]string{
 		"pod-template-hash":            "68c4c49bfb",
@@ -263,7 +263,7 @@ func TestKeysKubernetesStampsOnEveryRowDoNotMatchByName(t *testing.T) {
 	}
 }
 
-// The case of #739: pods labelled `network=redis` whose name and cells say
+// A label as a search: pods labelled `network=redis` whose name and cells say
 // nothing of redis are found by the label's value and by its key, and a pod
 // labelled otherwise is not.
 func TestAPodIsFoundByItsLabelKeyAndValue(t *testing.T) {

@@ -160,7 +160,7 @@ func TestAnIPBlockDecidesAddressesAndDefersOnPods(t *testing.T) {
 	if v := verdictOf(t, h, "shop/web", "10.9.1.1", "443"); v.Answer != "no" {
 		t.Errorf("an address in the except: %+v", v.Egress)
 	}
-	if v := verdictOf(t, h, "shop/web", "192.168.1.1", "443"); v.Answer != "no" {
+	if v := verdictOf(t, h, "shop/web", "192.0.2.1", "443"); v.Answer != "no" {
 		t.Errorf("an address outside the block: %+v", v.Egress)
 	}
 	v := verdictOf(t, h, "shop/web", "shop/api", "80")
