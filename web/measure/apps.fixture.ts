@@ -255,6 +255,8 @@ function appPageAnswers(origin: string, namespace: string, name: string, detail:
 export const APP_HEALTHY = { at: appPagePath('part-of', 'games', 'minecraft'), answers: appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT) };
 export const APP_DEGRADED = { at: appPagePath('argo', 'shop', 'shop', ['shop-db']), answers: appPageAnswers('argo', 'shop', 'shop', SHOP) };
 export const APP_UNREADABLE = { at: appPagePath('instance', 'wiki', 'wiki'), answers: appPageAnswers('instance', 'wiki', 'wiki', WIKI) };
+// An address no application can have: an origin the server does not know.
+export const APP_BOGUS = { at: appPagePath('bogus', 'default', 'web'), answers: appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT) };
 export const APP_OFF = {
   at: appPagePath('part-of', 'games', 'minecraft'),
   answers: { ...appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT), ...appsSwitch(false) },

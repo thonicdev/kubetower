@@ -340,3 +340,82 @@ func TestTheBriefTimeIsAtMostTheTimeToLive(t *testing.T) {
 		t.Errorf("brief time %v with a time to live of a minute", c.briefly)
 	}
 }
+
+// ReadAs keys on the person it is given, as Read keys on the request's: an
+// empty person is read on its own, never held.
+func TestReadAsHoldsForTheNamedPersonOnly(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil)
+	var reads counter
+	ctx := context.Background()
+	c.ReadAs(ctx, "kind", "alice", "shop", reads.read("alice's"))
+	if v, _ := c.ReadAs(ctx, "kind", "alice", "shop", reads.read("x")); v != "alice's" {
+		t.Errorf("alice again got %q", v)
+	}
+	if v, _ := c.ReadAs(ctx, "kind", "bob", "shop", reads.read("bob's")); v != "bob's" {
+		t.Errorf("bob was served %q", v)
+	}
+	c.ReadAs(ctx, "kind", "", "shop", reads.read("x"))
+	c.ReadAs(ctx, "kind", "", "shop", reads.read("x"))
+	if n := reads.n.Load(); n != 4 || c.Len() != 2 {
+		t.Errorf("%d reads, %d held, want 4 and 2", n, c.Len())
+	}
+}
+
+// Forget drops one cluster's answers, whoever they were read for, and only
+// that cluster's.
+func TestForgetDropsOneClustersAnswers(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil)
+	var reads counter
+	ctx := context.Background()
+	for _, k := range []struct{ cluster, person string }{{"kind", "alice"}, {"kind", "bob"}, {"prod", "alice"}} {
+		c.ReadAs(ctx, k.cluster, k.person, "shop", reads.read(k.cluster))
+	}
+	c.Forget("kind")
+	if c.Len() != 1 {
+		t.Fatalf("%d held after forgetting kind, want prod's alone", c.Len())
+	}
+	if v, _ := c.ReadAs(ctx, "prod", "alice", "shop", reads.read("x")); v != "prod" {
+		t.Errorf("prod's answer = %q, want it still held", v)
+	}
+	c.ReadAs(ctx, "kind", "alice", "shop", reads.read("x"))
+	if n := reads.n.Load(); n != 4 {
+		t.Errorf("%d reads, want kind's read again", n)
+	}
+}
+
+// A read that began before a Forget of its cluster - a poll in flight while a
+// Stop ran - is handed to whoever waited on it, and is neither stored nor
+// joined: the next request reads what the write left.
+func TestAReadInFlightAcrossAForgetIsNotHeld(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil)
+	ctx := context.Background()
+	started, release := make(chan struct{}), make(chan struct{})
+	got := make(chan string, 1)
+	go func() {
+		v, _ := c.ReadAs(ctx, "kind", "alice", "shop", func() (string, error) {
+			close(started)
+			<-release
+			return "before the write", nil
+		})
+		got <- v
+	}()
+	<-started
+	c.Forget("kind")
+	// A request after the Forget does not join the read in flight.
+	if v, _ := c.ReadAs(ctx, "kind", "alice", "shop", func() (string, error) { return "after the write", nil }); v != "after the write" {
+		t.Errorf("a request after Forget was served %q", v)
+	}
+	close(release)
+	if v := <-got; v != "before the write" {
+		t.Errorf("the reader was handed %q", v)
+	}
+	if v, _ := c.ReadAs(ctx, "kind", "alice", "shop", func() (string, error) { return "read again", nil }); v != "after the write" {
+		t.Errorf("held %q, want the answer read after the write, never the one from before", v)
+	}
+	// Another cluster's flight is untouched by kind's Forget.
+	c.ReadAs(ctx, "prod", "alice", "shop", func() (string, error) { return "prod", nil })
+	c.Forget("kind")
+	if v, _ := c.ReadAs(ctx, "prod", "alice", "shop", func() (string, error) { return "x", nil }); v != "prod" {
+		t.Errorf("prod's answer = %q after kind's Forget", v)
+	}
+}
