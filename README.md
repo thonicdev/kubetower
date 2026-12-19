@@ -90,7 +90,7 @@ cd web && corepack pnpm install --frozen-lockfile && corepack pnpm build && cd .
 go run ./cmd/ktbuild -o ./kubetower
 ```
 
-Needs the Go version pinned in [`go.mod`](go.mod), Node and pnpm. The development loop is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Needs the Go version pinned in [`go.mod`](go.mod), Node and pnpm. pnpm comes through `corepack`, which Node bundles up to version 24; from Node 25 on, `npm install --global corepack` first. The development loop is in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ## Contributing
 
