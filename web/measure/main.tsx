@@ -48,6 +48,7 @@ import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
+  drawerDeleteAnswers,
   drawerFailedAnswers,
   debugAnswers,
   CLUSTER_ROLES_PATH,
@@ -1684,6 +1685,7 @@ const CONSOLES: Readonly<
   'console-drawer-secrets': { at: drawerPath('secrets'), answers: drawerAnswers() },
   // The pod's drawer failing to render: one line and its × (#223).
   'console-drawer-failed': { at: drawerPath('pods'), answers: drawerFailedAnswers() },
+  'console-drawer-pods-delete': { at: drawerPath('pods'), answers: drawerDeleteAnswers() },
   // Two more lists with short headings over short values, for the headings'
   // width at 900px.
   'console-deployments': { at: DEPLOYMENTS_PATH, answers: listsAnswers() },
