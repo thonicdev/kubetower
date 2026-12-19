@@ -127,6 +127,17 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 	if !ok {
 		return read()
 	}
+	return c.ReadAs(r.Context(), cluster, person, scope, read)
+}
+
+// ReadAs is Read for a caller that has no request but knows whom it reads
+// for: person names them as every read made for them is reviewed, so two
+// callers with one person are served what either read. ctx ends the wait on
+// a read in flight. An empty person is read on its own, never held or shared.
+func (c *ReadCache[V]) ReadAs(ctx context.Context, cluster, person, scope string, read func() (V, error)) (V, error) {
+	if person == "" {
+		return read()
+	}
 	key := readKey{cluster: cluster, person: person, scope: scope}
 	for {
 		c.mu.Lock()
@@ -140,14 +151,14 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 			c.mu.Unlock()
 			select {
 			case <-f.done:
-			case <-r.Context().Done():
+			case <-ctx.Done():
 				var zero V
-				return zero, r.Context().Err()
+				return zero, ctx.Err()
 			}
 			if f.err == nil {
 				return f.value, nil
 			}
-			if readerGone(f.err) && r.Context().Err() == nil {
+			if readerGone(f.err) && ctx.Err() == nil {
 				continue // the reader's request went away; this one has not
 			}
 			return f.value, f.err
@@ -211,6 +222,22 @@ func (c *ReadCache[V]) sweep() {
 	for el := c.lru.Front(); el != nil; {
 		next := el.Next()
 		if e := el.Value.(*readEntry[V]); now.Sub(e.at) >= e.ttl {
+			c.lru.Remove(el)
+			delete(c.by, e.key)
+		}
+		el = next
+	}
+}
+
+// Forget drops every answer held for cluster, whoever it was read for: after
+// a write there, the next request reads what the write left. A read in flight
+// is left to finish; what it stores is what it read.
+func (c *ReadCache[V]) Forget(cluster string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for el := c.lru.Front(); el != nil; {
+		next := el.Next()
+		if e := el.Value.(*readEntry[V]); e.key.cluster == cluster {
 			c.lru.Remove(el)
 			delete(c.by, e.key)
 		}

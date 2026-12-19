@@ -340,3 +340,45 @@ func TestTheBriefTimeIsAtMostTheTimeToLive(t *testing.T) {
 		t.Errorf("brief time %v with a time to live of a minute", c.briefly)
 	}
 }
+
+// ReadAs keys on the person it is given, as Read keys on the request's: an
+// empty person is read on its own, never held.
+func TestReadAsHoldsForTheNamedPersonOnly(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil)
+	var reads counter
+	ctx := context.Background()
+	c.ReadAs(ctx, "kind", "alice", "shop", reads.read("alice's"))
+	if v, _ := c.ReadAs(ctx, "kind", "alice", "shop", reads.read("x")); v != "alice's" {
+		t.Errorf("alice again got %q", v)
+	}
+	if v, _ := c.ReadAs(ctx, "kind", "bob", "shop", reads.read("bob's")); v != "bob's" {
+		t.Errorf("bob was served %q", v)
+	}
+	c.ReadAs(ctx, "kind", "", "shop", reads.read("x"))
+	c.ReadAs(ctx, "kind", "", "shop", reads.read("x"))
+	if n := reads.n.Load(); n != 4 || c.Len() != 2 {
+		t.Errorf("%d reads, %d held, want 4 and 2", n, c.Len())
+	}
+}
+
+// Forget drops one cluster's answers, whoever they were read for, and only
+// that cluster's.
+func TestForgetDropsOneClustersAnswers(t *testing.T) {
+	c := NewReadCache[string](8, time.Minute, nil)
+	var reads counter
+	ctx := context.Background()
+	for _, k := range []struct{ cluster, person string }{{"kind", "alice"}, {"kind", "bob"}, {"prod", "alice"}} {
+		c.ReadAs(ctx, k.cluster, k.person, "shop", reads.read(k.cluster))
+	}
+	c.Forget("kind")
+	if c.Len() != 1 {
+		t.Fatalf("%d held after forgetting kind, want prod's alone", c.Len())
+	}
+	if v, _ := c.ReadAs(ctx, "prod", "alice", "shop", reads.read("x")); v != "prod" {
+		t.Errorf("prod's answer = %q, want it still held", v)
+	}
+	c.ReadAs(ctx, "kind", "alice", "shop", reads.read("x"))
+	if n := reads.n.Load(); n != 4 {
+		t.Errorf("%d reads, want kind's read again", n)
+	}
+}

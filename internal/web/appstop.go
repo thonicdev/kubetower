@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
@@ -124,7 +125,7 @@ func (s *Server) findApp(ctx context.Context, cluster string, key apps.Key, name
 			selection = append(selection, namespace)
 		}
 	}
-	d, err := apiReads{s}.pageDiscovery(ctx, cluster, client, selection)
+	d, err := apiReads{s}.discoverSelection(ctx, cluster, client, selection, true)
 	if err != nil {
 		return apps.App{}, fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
 	}
@@ -325,6 +326,21 @@ func (s *Server) appActions(ctx context.Context, cluster string, app apps.App, k
 	return out
 }
 
+// heldAppActions is appActions held as the reads are (appsCache): a page
+// polled every 10 s reviews its Stop and Start once per hold, not at every
+// poll. The act reviews again whatever is held.
+func (s *Server) heldAppActions(ctx context.Context, cluster string, app apps.App, kinds []apps.KindRead, selection []string) []api.DetailAction {
+	var held *extension.ReadCache[[]api.DetailAction]
+	if s.appsHeld != nil {
+		held = s.appsHeld.actions
+	}
+	scope := string(app.Key.Origin) + "/" + app.Key.Namespace + "/" + app.Key.Name + "|" + strings.Join(selection, ",")
+	actions, _ := heldApps(ctx, s, held, cluster, scope, func() ([]api.DetailAction, error) {
+		return s.appActions(ctx, cluster, app, kinds), nil
+	})
+	return actions
+}
+
 func switchLabel(sw apps.Switch) string {
 	if sw == apps.Stop {
 		return "Stop"
@@ -452,6 +468,9 @@ func (a apiActs) RunApp(ctx context.Context, cluster string, req api.AppActReque
 	part := access.WithNote(ctx, access.Note{Operation: pending.ID()})
 
 	out := api.ActOutcome{Results: []api.ActResult{}}
+	// What was held for this cluster is what the act changes: the page reads
+	// it again.
+	defer s.forgetApps(resolved)
 	for _, step := range steps {
 		if !step.Act && !step.Refused {
 			continue

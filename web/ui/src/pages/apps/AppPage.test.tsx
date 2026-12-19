@@ -321,6 +321,19 @@ describe('the page of one application', () => {
   });
 });
 
+describe('the page of an address no application has', () => {
+  it('draws no such application at once, never a read that does not end', async () => {
+    stubFetch(shell({}));
+    const urls = asked();
+    mountApp('/c/prod/apps/bogus/default/web');
+    await waitFor(() => {
+      expect(page().querySelector('[data-state="absent"]')?.textContent).toContain('No such application');
+    });
+    expect(page().textContent).not.toContain('Reading');
+    expect(urls.some((url) => url.startsWith('/api/c/prod/apps/'))).toBe(false);
+  });
+});
+
 describe('the page of one application while Applications is off', () => {
   it('draws one line and asks nothing of the cluster', async () => {
     stubFetch(
