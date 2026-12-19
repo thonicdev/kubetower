@@ -172,7 +172,7 @@ describe('the annotations block', () => {
   });
 
   it('links a label chip to this kind\'s list, selected on that label', async () => {
-    // #739: a pod labelled network=redis opens the pods carrying it.
+    // A pod labelled network=redis opens the pods carrying it.
     const view = await drawn(pageWith({ labels: { network: 'redis', standalone: '' } }));
 
     const hrefs = [...view.container.querySelectorAll('[data-section="labels"] a[data-chip]')].map((one) =>

@@ -19,10 +19,10 @@ describe('shortLabel', () => {
     expect(out).toContain('…');
   });
   it('keeps the start and the end of other text', () => {
-    const out = shortLabel('10.0.0.0/8 and 192.168.0.0/16 except 192.168.1.0/24', 24);
+    const out = shortLabel('10.0.0.0/8 and 192.168.0.0/16 except 192.168.9.0/24', 24);
     expect([...out]).toHaveLength(24);
     expect(out.startsWith('10.0.0.0/8')).toBe(true);
-    expect(out.endsWith('1.0/24')).toBe(true);
+    expect(out.endsWith('9.0/24')).toBe(true);
   });
   it('never exceeds a tiny max', () => {
     expect(shortLabel('abcdef', 1)).toBe('…');
