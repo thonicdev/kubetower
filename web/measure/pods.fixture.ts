@@ -412,6 +412,35 @@ export function podsTallAnswers(): Readonly<Record<string, unknown>> {
   };
 }
 
+/** How many of the forty pods the bulk scene's plan is about. */
+export const BULK_COUNT = 30;
+
+/** The forty-row list, a log to open in the dock, and the plan the selection
+ *  bar's preview answers with: thirty pods to delete, as the server words it. */
+export function podsBulkAnswers(): Readonly<Record<string, unknown>> {
+  const answers = podsTallAnswers();
+  const page = answers[`/api/c/${CLUSTER}/r/pods`] as { data: { rows: { name: string; namespace: string }[] } };
+  return {
+    ...answers,
+    '/api/logs/containers': { state: 'ok', items: [{ name: 'app', init: false, ready: true, restarts: 0 }] },
+    [`/api/c/${CLUSTER}/bulk/preview`]: {
+      token: 'bulk',
+      expiresAt: '2099-01-01T00:00:00Z',
+      expiresIn: 120,
+      sentence: `Delete ${String(BULK_COUNT)} pods`,
+      facts: {
+        verb: 'delete',
+        button: 'Delete',
+        count: BULK_COUNT,
+        destructive: true,
+        irreversible: false,
+        targets: page.data.rows.slice(0, BULK_COUNT).map((row) => ({ kind: 'pods', namespace: row.namespace, name: row.name })),
+        confirmation: { kind: 'count', expected: String(BULK_COUNT) },
+      },
+    },
+  };
+}
+
 /** The list with the tall pod open in its drawer, and the same pod as a page. */
 export const PODS_TALL_DRAWER = `/c/${CLUSTER}/pods?open=${encodeURIComponent(`observability/${TALL_POD}`)}`;
 export const PODS_TALL_PAGE = `/c/${CLUSTER}/pods/observability/${TALL_POD}`;
