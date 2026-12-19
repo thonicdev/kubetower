@@ -63,6 +63,9 @@ const (
 	pyspyStacksTimeout = 60 * time.Second
 	// pyspyRecordSlack is the deadline a record gets past its duration.
 	pyspyRecordSlack = 30 * time.Second
+	// pyspyExecSetup is what opening the two execs of a record costs on top
+	// of their own deadlines: the API server's upgrade and the kubelet's.
+	pyspyExecSetup = 30 * time.Second
 	// flameMinShare is the smallest share of the samples a frame is drawn at;
 	// smaller ones are left out, and their samples stay in their parent's
 	// total.
@@ -74,7 +77,10 @@ const (
 )
 
 // pyspyDurations are the durations a record may take, in seconds.
-var pyspyDurations = map[int]bool{10: true, 30: true, 60: true}
+var pyspyDurations = map[int]bool{10: true, 30: true, pyspyLongestRecord: true}
+
+// pyspyLongestRecord is the longest record, in seconds.
+const pyspyLongestRecord = 60
 
 // pyspyFind lists the container's Python processes, as seen from the tool
 // container, which shares the target's process namespace: `@@python <pid>
@@ -756,7 +762,7 @@ func (JVM) pythonRecord(h extension.Host) http.Handler {
 			return
 		}
 		timeout := time.Duration(seconds)*time.Second + pyspyRecordSlack
-		ctx, cancel := context.WithTimeout(r.Context(), timeout+pyspyStacksTimeout+30*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout+pyspyStacksTimeout+pyspyExecSetup)
 		defer cancel()
 		r = r.WithContext(ctx)
 		run, ok := pyspyTools(w, r, h)
