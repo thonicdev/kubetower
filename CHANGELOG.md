@@ -45,7 +45,6 @@ dialog draws it first, as a New extra line.
   marks the user `root`. The Pods terminal refuses every tool container,
   whatever the command, and a flame graph is never started in one that would
   end before the record (#708).
-
 - **Stop is refused where Argo CD's label tracking or KEDA would undo it.**
   An object marked only with `app.kubernetes.io/instance` now counts as Argo
   CD's once the Application of that name lists it, and a workload a KEDA
