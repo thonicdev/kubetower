@@ -116,6 +116,9 @@ func (h host) Tools(r *http.Request, name string, q extension.ToolQuery) (extens
 	}
 
 	user, group, known, err := toolsRoot(q.Purpose)
+	if known && user == 0 && asksNonRoot(pod, target) {
+		return extension.ToolContainer{}, fmt.Errorf("%w: %s/%s sets runAsNonRoot", extension.ErrRunsAsNonRoot, q.Pod, q.Target)
+	}
 	if !known {
 		user, group, known, err = h.toolsUser(r, name, q, pod, target)
 	}
@@ -190,17 +193,25 @@ func toolsQueryProblems(q extension.ToolQuery) (time.Duration, extension.ToolBud
 	if !extension.PinnedImage(q.Image) {
 		return 0, extension.ToolBudget{}, fmt.Errorf("%w: %q", extension.ErrToolsImage, q.Image)
 	}
+	life := q.Life
 	switch {
+	case q.Left < 0 || q.Left > extension.MaxToolLife:
+		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container is reused with 0 to %s left; asked for %s",
+			extension.MaxToolLife, q.Left)
 	case q.Life < 0:
 		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container's life is not negative; asked for %s", q.Life)
 	case q.Life == 0:
-		return extension.DefaultToolLife, budget, nil
+		life = extension.DefaultToolLife
 	case q.Life > extension.MaxToolLife:
 		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container lives at most %s; asked for %s", extension.MaxToolLife, q.Life)
 	case q.Life < extension.MinToolReuse:
 		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container lives at least %s; asked for %s", extension.MinToolReuse, q.Life)
 	}
-	return q.Life.Truncate(time.Second), budget, nil
+	life = life.Truncate(time.Second)
+	if q.Left > life {
+		return 0, extension.ToolBudget{}, fmt.Errorf("a tool container living %s never has %s left", life, q.Left)
+	}
+	return life, budget, nil
 }
 
 // specContainer is the pod's container by that name, or nil. Containers only:
@@ -286,6 +297,17 @@ func toolsRoot(purpose extension.ToolPurpose) (int64, int64, bool, error) {
 	return 0, 0, purpose == extension.ToolsPython, nil
 }
 
+// asksNonRoot is whether the pod's or the target container's spec sets
+// runAsNonRoot: true. The container's own value decides where it has one, as
+// the kubelet reads them.
+func asksNonRoot(pod *corev1.Pod, c *corev1.Container) bool {
+	if c.SecurityContext != nil && c.SecurityContext.RunAsNonRoot != nil {
+		return *c.SecurityContext.RunAsNonRoot
+	}
+	return pod.Spec.SecurityContext != nil && pod.Spec.SecurityContext.RunAsNonRoot != nil &&
+		*pod.Spec.SecurityContext.RunAsNonRoot
+}
+
 // parseID reads what `id -u` or `id -g` printed: one number, not negative,
 // from a command that exited 0.
 func parseID(res extension.ExecResult) (int64, bool) {
@@ -317,7 +339,7 @@ func reusableTools(pod *corev1.Pod, q extension.ToolQuery, want *corev1.Security
 			continue
 		}
 		until := status.State.Running.StartedAt.Add(time.Duration(seconds) * time.Second)
-		if until.Sub(now) >= extension.MinToolReuse {
+		if until.Sub(now) >= max(q.Left, extension.MinToolReuse) {
 			return c.Name, until
 		}
 	}

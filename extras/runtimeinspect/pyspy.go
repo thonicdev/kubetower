@@ -74,7 +74,10 @@ const (
 )
 
 // pyspyDurations are the durations a record may take, in seconds.
-var pyspyDurations = map[int]bool{10: true, 30: true, 60: true}
+var pyspyDurations = map[int]bool{10: true, 30: true, pyspyLongestRecord: true}
+
+// pyspyLongestRecord is the longest record, in seconds.
+const pyspyLongestRecord = 60
 
 // pyspyFind lists the container's Python processes, as seen from the tool
 // container, which shares the target's process namespace: `@@python <pid>

@@ -112,6 +112,8 @@ describe('the stacks', () => {
     });
     expect(container.querySelector('[data-jvm-tools-plan]')?.textContent).toContain('0:0');
     expect(container.querySelector('[data-jvm-tools-plan]')?.textContent).toContain('SYS_PTRACE');
+    const root = [...container.querySelectorAll('[data-jvm-tools-plan] [data-tone="warn"]')].map((pill) => pill.textContent);
+    expect(root).toContain('root');
     expect(asked).not.toContain(`POST ${POD}/toolbox?purpose=python&confirm=confirm`);
     fireEvent.click(container.querySelector('[data-jvm-tools-add]') as HTMLButtonElement);
     await waitFor(() => {
@@ -129,6 +131,7 @@ describe('the stacks', () => {
     ['ptrace_denied', 403, 'The kernel refused py-spy the process: ptrace_scope 3.'],
     ['python_unsupported', 422, 'py-spy cannot read this Python.'],
     ['pod_security', 403, "Refused by the namespace's Pod Security level: baseline."],
+    ['runs_as_non_root', 409, 'The pod runs as non-root; this tool runs as root.'],
     ['no_python_process', 404, 'No Python process runs in this container.'],
   ])('says %s in one line', async (code, status, message) => {
     stub({ [`POST ${POD}/python/stacks`]: [{ status, body: { code, message } }] });

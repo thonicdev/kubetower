@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +22,7 @@ import (
 	utilexec "k8s.io/client-go/util/exec"
 	streamhttp "k8s.io/streaming/pkg/httpstream"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/cluster"
@@ -100,6 +102,16 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 	command := q["command"]
 	if len(command) == 0 {
 		command = defaultExecCommand
+	}
+	// A tool container runs only what ToolContainer.Command wrapped for its
+	// purpose, through this door as through the extensions': a python one
+	// holds SYS_PTRACE as root, and a shell there would hold it too.
+	if strings.HasPrefix(container, ToolsContainerPrefix) {
+		purpose, ok := ToolsPurposeOf(container)
+		if !ok || !extension.IsToolCommand(purpose, command) {
+			http.Error(w, container+" is a tool container; it runs only the console's own tools", http.StatusForbidden)
+			return
+		}
 	}
 
 	conn, err := t.upgrader.Upgrade(w, r, nil)

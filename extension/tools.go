@@ -84,6 +84,11 @@ type ToolQuery struct {
 	// Life bounds the container: zero is DefaultToolLife, above MaxToolLife is
 	// refused.
 	Life time.Duration
+	// Left is the life a running tool container must still have to be
+	// reused for this query: a command that runs for a minute needs more than
+	// MinToolReuse. Zero, or less than MinToolReuse, is MinToolReuse; more
+	// than MaxToolLife is refused.
+	Left time.Duration
 	// Plan asks what would be done, and does nothing: no change to the pod,
 	// no command run, no record. The answer's Planned is true; a user that
 	// neither the pod's status nor its spec gives is answered unknown
@@ -184,6 +189,10 @@ var (
 	// ErrUserUnknown is a target whose user could not be read, so the tool
 	// container cannot run as it.
 	ErrUserUnknown = errors.New("the target's user could not be read")
+	// ErrRunsAsNonRoot is a root tool container (ToolsPython) refused on a pod,
+	// or a target container, whose spec asks for non-root containers: the
+	// console does not override what the workload declares.
+	ErrRunsAsNonRoot = errors.New("the pod asks to run as non-root, and this tool runs as root")
 	// ErrLowHeadroom is a pod too close to its memory limit to take the tools.
 	ErrLowHeadroom = errors.New("the pod is too close to its memory limit")
 	// ErrToolsNotStarted is a tool container that was added and did not run:

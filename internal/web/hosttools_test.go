@@ -260,9 +260,8 @@ func TestOnlyPythonGetsAPtraceCapability(t *testing.T) {
 // without asking `id` of the target.
 func TestPythonsToolsRunAsRootWhateverTheTarget(t *testing.T) {
 	pod := toolsPod()
-	pod.Spec.Containers[0].SecurityContext = nil
-	nonRoot := true
-	pod.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsNonRoot: &nonRoot}
+	nonRoot := false
+	pod.Spec.Containers[0].SecurityContext.RunAsNonRoot = &nonRoot
 	api := &toolsAPI{pod: pod}
 	sink := &revealSink{}
 	s := toolsServer(t, api, toolsSetup{}, sink)
@@ -286,6 +285,45 @@ func TestPythonsToolsRunAsRootWhateverTheTarget(t *testing.T) {
 		if r.Act == audit.Exec && strings.HasPrefix(r.Command, `"id"`) {
 			t.Errorf("python's tools asked the target's user: %+v", r)
 		}
+	}
+}
+
+// A pod, or its target container, that asks for non-root containers takes
+// no root tool container: refused before anything is patched; the target's
+// own false wins over the pod's true, as the kubelet reads them.
+func TestPythonsToolsAreRefusedWhereThePodAsksForNonRoot(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		name        string
+		pod, target *bool
+		refused     bool
+	}{
+		{"the pod", &yes, nil, true},
+		{"the target", nil, &yes, true},
+		{"the target overriding the pod", &yes, &no, false},
+		{"neither", nil, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pod := toolsPod()
+			pod.Spec.Containers[0].SecurityContext.RunAsNonRoot = c.target
+			if c.pod != nil {
+				pod.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsNonRoot: c.pod}
+			}
+			api := &toolsAPI{pod: pod}
+			s := toolsServer(t, api, toolsSetup{}, io.Discard)
+			for _, plan := range []bool{true, false} {
+				q := toolsQuery(extension.ToolsPython)
+				q.Plan = plan
+				_, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+				if got := errors.Is(err, extension.ErrRunsAsNonRoot); got != c.refused || (c.refused && len(api.patched()) != 0) {
+					t.Errorf("plan %v answered %v after %d patches", plan, err, len(api.patched()))
+				}
+			}
+			// The other purposes run as the target, and are not refused.
+			if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc)); err != nil {
+				t.Errorf("proc answered %v", err)
+			}
+		})
 	}
 }
 
@@ -330,6 +368,32 @@ func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
 	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsProc))
 	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" {
 		t.Errorf("a container with 30 s left answered %+v, %v", got, err)
+	}
+}
+
+// A query that needs more of the container's life than MinToolReuse - a
+// 60 s record - gets a new container where one with 61 s left would do for
+// anything shorter.
+func TestAToolContainerWithLessLifeThanTheQueryNeedsIsNotReused(t *testing.T) {
+	api := &toolsAPI{pod: podWithTools(239*time.Second, nil)}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	q := toolsQuery(extension.ToolsProc)
+	q.Plan = true
+	if got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err != nil || !got.Reused {
+		t.Fatalf("61 s left for no length answered %+v, %v", got, err)
+	}
+	q.Plan, q.Left = false, 90*time.Second
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
+	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" || len(api.patched()) != 1 {
+		t.Errorf("61 s left for a 60 s record answered %+v, %v", got, err)
+	}
+	q.Left = extension.MaxToolLife + time.Second
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil {
+		t.Error("a Left past MaxToolLife was taken")
+	}
+	q.Left, q.Life = 3*time.Minute, 2*time.Minute
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil {
+		t.Error("a Left past the container's own life was taken")
 	}
 }
 
