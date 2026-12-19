@@ -226,11 +226,16 @@ target's user could not be read), `not_supported_here` (a static pod's mirror),
 `verb_denied`, `unreviewed`, `pod_security` (the namespace's level, see
 [the access table](EXTRAS-IN-A-CLUSTER.md#runtime-inspector-runtime-formerly-jvm)),
 `admission_denied` (a webhook), `bad_purpose`, `runs_as_non_root` (`python` on a
-pod that asks for non-root containers); and after it, `tools_not_started`.
+pod whose target container runs with `runAsNonRoot: true`: the container's own
+value where it sets one, else the pod's, as Kubernetes applies them, so a pod
+that sets `true` and a target that sets `false` is not refused); and after it,
+`tools_not_started`.
 
-A tool container runs only the console's own wrapped commands, from an
-extension's tab and from the Pods terminal alike: a shell opened there in a
-`kt-tools-*` container is refused.
+An extension's tab runs only the console's own wrapped commands in a tool
+container (`timeout`, `nice`, an address-space limit, then the tool). The
+console's Pods terminal opens no `kt-tools-*` container at all, whatever the
+command. Neither is the boundary: anyone allowed `create pods/exec` on the pod
+reaches the container with `kubectl exec`.
 
 ### Every answer the Runtime Inspector refuses with
 

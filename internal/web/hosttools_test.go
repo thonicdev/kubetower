@@ -327,6 +327,24 @@ func TestPythonsToolsAreRefusedWhereThePodAsksForNonRoot(t *testing.T) {
 	}
 }
 
+// The refusal comes before reuse: a python tool container already running,
+// from before the pod asked for non-root, is not handed out again.
+func TestARunningPythonToolIsNotReusedOnceThePodAsksForNonRoot(t *testing.T) {
+	api := &toolsAPI{pod: toolsPod()}
+	s := toolsServer(t, api, toolsSetup{}, io.Discard)
+	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsPython)); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	api.mu.Lock()
+	api.pod.Spec.SecurityContext = &corev1.PodSecurityContext{RunAsNonRoot: &yes}
+	api.mu.Unlock()
+	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", toolsQuery(extension.ToolsPython))
+	if !errors.Is(err, extension.ErrRunsAsNonRoot) || got.Reused {
+		t.Errorf("answered %+v, %v; want refused, the running container not reused", got, err)
+	}
+}
+
 func TestARunningToolContainerIsReusedRatherThanAnotherAdded(t *testing.T) {
 	api := &toolsAPI{pod: toolsPod()}
 	s := toolsServer(t, api, toolsSetup{}, io.Discard)

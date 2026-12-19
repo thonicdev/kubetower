@@ -145,12 +145,13 @@ func toolContainer(h extension.Host, r *http.Request, t target, purpose extensio
 }
 
 // toolLeft is the life a tool container of that purpose must still have to be
-// reused: for python, the longest record, its slack and the find before it,
-// so a record never starts in a container that ends under it. The plan and
-// the reads ask the same, so a container the plan reuses is one they take.
+// reused: for python, the longest record, its slack, the find before it and
+// the setting up of each exec, so a record never starts in a container that
+// ends under it. The plan and the reads ask the same, so a container the plan
+// reuses is one they take.
 func toolLeft(purpose extension.ToolPurpose) time.Duration {
 	if purpose == extension.ToolsPython {
-		return pyspyLongestRecord*time.Second + pyspyRecordSlack + pyspyStacksTimeout
+		return pyspyLongestRecord*time.Second + pyspyRecordSlack + pyspyStacksTimeout + pyspyExecSetup
 	}
 	return 0
 }

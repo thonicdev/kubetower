@@ -23,10 +23,11 @@ dialog draws it first, as a New extra line.
 ### Fixed
 
 - **The python tool container respects a pod that runs as non-root.** It runs
-  as root with `SYS_PTRACE`, so it is now refused on a pod or container whose
-  spec sets `runAsNonRoot: true`, and its plan marks the user `root`. The Pods
-  terminal no longer opens a shell in a tool container, and a flame graph is
-  never started in one that would end before the record (#708).
+  as root with `SYS_PTRACE`, so it is now refused where the target container
+  runs with `runAsNonRoot: true` (its own value, else the pod's), and its plan
+  marks the user `root`. The Pods terminal refuses every tool container,
+  whatever the command, and a flame graph is never started in one that would
+  end before the record (#708).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 

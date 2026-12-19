@@ -22,7 +22,6 @@ import (
 	utilexec "k8s.io/client-go/util/exec"
 	streamhttp "k8s.io/streaming/pkg/httpstream"
 
-	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/cluster"
@@ -103,15 +102,14 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 	if len(command) == 0 {
 		command = defaultExecCommand
 	}
-	// A tool container runs only what ToolContainer.Command wrapped for its
-	// purpose, through this door as through the extensions': a python one
-	// holds SYS_PTRACE as root, and a shell there would hold it too.
+	// A tool container is never opened here, whatever the command: a python
+	// one holds SYS_PTRACE as root, and any command that reaches it - a
+	// shell wrapped in the tool's own prefix as well - would hold it too. The
+	// console's tools run through the extensions' doors (Host.Exec), never
+	// this one.
 	if strings.HasPrefix(container, ToolsContainerPrefix) {
-		purpose, ok := ToolsPurposeOf(container)
-		if !ok || !extension.IsToolCommand(purpose, command) {
-			http.Error(w, container+" is a tool container; it runs only the console's own tools", http.StatusForbidden)
-			return
-		}
+		http.Error(w, container+" is a tool container; it runs only the console's own tools", http.StatusForbidden)
+		return
 	}
 
 	conn, err := t.upgrader.Upgrade(w, r, nil)

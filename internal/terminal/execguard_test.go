@@ -198,6 +198,9 @@ func TestAShellInAToolContainerIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	wrapped := extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsPython]}.Command(10*time.Second, "py-spy", "dump")
+	shellIn := func(argv ...string) []string {
+		return extension.ToolContainer{Budget: extension.ToolBudgets[extension.ToolsPython]}.Command(600*time.Second, argv...)
+	}
 	for _, c := range []struct {
 		container string
 		command   []string
@@ -207,7 +210,12 @@ func TestAShellInAToolContainerIsRefused(t *testing.T) {
 		{"kt-tools-python-ab12c", []string{"/bin/sh"}, true},
 		{"kt-tools-proc-ab12c", []string{"sh", "-c", "cat /proc/1/root/etc/shadow"}, true},
 		{"kt-tools-nothing-ab12c", wrapped, true},
-		{"kt-tools-python-ab12c", wrapped, false},
+		// The tool's own command too: this door opens no tool container.
+		{"kt-tools-python-ab12c", wrapped, true},
+		// A shell wrapped in the tool's prefix, with a TTY.
+		{"kt-tools-python-ab12c", shellIn("/bin/sh"), true},
+		{"kt-tools-python-ab12c", shellIn("sh", "-i"), true},
+		{"kt-tools-python-ab12c", shellIn("busybox", "sh"), true},
 		{"app", []string{"/bin/sh"}, false},
 	} {
 		v := url.Values{"cluster": {"prod"}, "namespace": {"shop"}, "pod": {"api-1"}, "container": {c.container}}

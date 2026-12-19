@@ -156,9 +156,8 @@ const toolScriptFormat = `ulimit -v %d && exec "$@"`
 // IsToolCommand is whether argv is one Command made for a container of that
 // purpose, its address space held to the purpose's budget: Host.Exec and
 // Host.ExecStream run nothing else in a tool container, so a command there is
-// always bounded. It binds the doors an extension is handed, not the
-// console's own terminal, where a person with pods/exec opens what their
-// role lets them.
+// always bounded. It binds the doors an extension is handed; the console's
+// own Pods terminal opens no tool container at all.
 func IsToolCommand(purpose ToolPurpose, argv []string) bool {
 	budget, ok := ToolBudgets[purpose]
 	if !ok || len(argv) < 10 {
