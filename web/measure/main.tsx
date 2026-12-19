@@ -1660,7 +1660,8 @@ const CONSOLES: Readonly<
   'console-pods-bulk': {
     at: `/c/${OVERVIEW_CLUSTER}/pods`,
     answers: podsBulkAnswers(),
-    logs: { lines: SITE_LOG_LINES, container: 'app' },
+    // The site's access log, followed on the pod the spec opens it on.
+    logs: { ...SITE_LOG, cluster: OVERVIEW_CLUSTER, namespace: 'observability', name: 'prometheus-0', container: 'app' },
   },
   // A pod taller than the window, in the drawer and as a page, over a list
   // longer than one: only the drawer body and the list's
