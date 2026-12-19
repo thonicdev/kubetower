@@ -63,7 +63,8 @@ for (const width of [1280, 390]) {
     await expect(page.locator('[data-part="rollouts"]')).toHaveAttribute('data-part-state', 'progressing');
     // Pods short mid-rollout are on their way, not the fault.
     await expect(page.locator('[data-part="pods"]')).toHaveAttribute('data-part-state', 'progressing');
-    await expect(page.locator('[data-usage="cpu"] [data-usage-partial]')).toHaveAttribute('title', '5 of 6 pods measured');
+    // The partial mark's detail opens on a tap as on a hover (DetailTip).
+    await expect(page.locator('[data-usage="cpu"] [data-detail-tip] button')).toHaveAttribute('title', '5 of 6 pods measured');
     await expect(page.locator('[data-entry="HTTPRoute"] a')).toHaveAttribute('href', 'https://api.shop.example.com');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `${String(width)}-app-degraded`);
