@@ -44,7 +44,7 @@ func ipPods() []*corev1.Pod {
 	// The kubelet may leave the addresses on a pod that has terminated.
 	stale := withIPs(pod("stale", corev1.PodFailed, container("app", waiting(""), false)), "10.244.1.7")
 
-	host := withIPs(running("host"), "192.168.1.27")
+	host := withIPs(running("host"), "192.0.2.27")
 	host.Spec.HostNetwork = true
 
 	return []*corev1.Pod{single, dual, legacy, unscheduled, scheduled, finished, stale, host}
@@ -82,7 +82,7 @@ func TestThePodsListShowsEachPodsIP(t *testing.T) {
 		{row: "stale", text: Missing, hint: "Finished: its IP was released"},
 		// The node's address: shown like any other, and marked so it is not
 		// read as the pod's own.
-		{row: "host", text: "192.168.1.27", copy: "192.168.1.27", badge: "host", hint: "hostNetwork: the node's IP"},
+		{row: "host", text: "192.0.2.27", copy: "192.0.2.27", badge: "host", hint: "hostNetwork: the node's IP"},
 	} {
 		t.Run(c.row, func(t *testing.T) {
 			cell := cellOf(t, table, c.row, "IP")
@@ -131,7 +131,7 @@ func TestTheBoxFindsAPodByItsIP(t *testing.T) {
 		{query: "10.244.1.7", want: []string{"single"}},
 		{query: "fd00:10:244:1::8", want: []string{"dual"}},
 		{query: "10.244.1.9", want: []string{"legacy"}},
-		{query: "192.168.1.27", want: []string{"host"}},
+		{query: "192.0.2.27", want: []string{"host"}},
 	} {
 		t.Run(c.query, func(t *testing.T) {
 			got := names(ipTable(t, c.query))
