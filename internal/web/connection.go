@@ -123,6 +123,7 @@ func (s *Server) forgetCluster(name string) {
 	s.custom.Forget(name)
 	s.namespaces.forget(name)
 	s.menuAccess.forget(name)
+	s.forgetApps(name)
 	if h, ok := s.health.(interface{ Forget(string) }); ok {
 		h.Forget(name)
 	}

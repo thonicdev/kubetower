@@ -87,6 +87,14 @@ for (const width of [1280, 390]) {
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `${String(width)}-app-off`);
   });
+
+  test(`an address with an unknown origin at ${String(width)}`, async ({ page }) => {
+    await open(page, 'console-app-bogus', width, '[data-app-page]');
+    await expect(page.locator('[data-app-page] [data-state="absent"]')).toContainText('No such application');
+    await expect(page.locator('[data-app-page]')).not.toContainText('Reading');
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await shot(page, `${String(width)}-app-bogus`);
+  });
 }
 
 test('a card opens its application, and the way back is the list', async ({ page }) => {
