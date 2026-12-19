@@ -67,7 +67,7 @@ func (s *Server) customExtraLinks(cluster, current string) []navLink {
 // the tunnel it digs as itself (metrics), lists with the person's
 // rights through the gate, each read recorded by the gate's audit log.
 func (s *Server) customEngine() *custom.Engine {
-	e := &custom.Engine{Store: s.customStore, Objects: customObjects{s}}
+	e := &custom.Engine{Store: s.customStore, Objects: customObjects{s}, Recent: s.customRecent}
 	// Never a nil held in an interface: the engine refuses a missing one.
 	if s.series != nil {
 		e.Prometheus = s.series
@@ -258,7 +258,7 @@ func customErr(err error) error {
 	case errors.Is(err, custom.ErrNotInstalled), errors.Is(err, custom.ErrNothingHeld), errors.Is(err, custom.ErrNoProposal):
 		return fmt.Errorf("%w: %v", api.ErrNotFound, err)
 	case errors.Is(err, custom.ErrSameVersion), errors.Is(err, custom.ErrNotNewer), errors.Is(err, custom.ErrVersionCase), errors.Is(err, custom.ErrModified),
-		errors.Is(err, custom.ErrInstalled),
+		errors.Is(err, custom.ErrInstalled), errors.Is(err, custom.ErrTooManyProposals), errors.Is(err, custom.ErrFileProposal),
 		errors.Is(err, custom.ErrStateUnreadable):
 		return fmt.Errorf("%w: %v", api.ErrConflict, err)
 	case errors.Is(err, custom.ErrUnavailable):

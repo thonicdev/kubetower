@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/textutil"
 )
@@ -20,10 +21,13 @@ import (
 // runs; it names a source and a widget, and this file sends the source's
 // query or list, as declared, and shapes the answer for the widget.
 //
-// Each read it sends is one audit record (audit.Custom, phase Once), under
-// the person, naming the extra's id and version and the source, written
-// before the read is sent: a record that cannot be written refuses the read,
-// where the log refuses (Recorder). The caps are checked again here, before
+// A read it sends is one audit record (audit.Custom, phase Once), under the
+// person, naming the extra's id and version and the source, written before
+// the read is sent. A view's read is recorded once per RecordEvery for the
+// same source (Recent): a view left open does not fill the trail. Where the
+// log refuses a record (Recorder), the read is refused; the desktop's log
+// never refuses, and a record it cannot write is counted and said there
+// (internal/launch, desktopSink). The caps are checked again here, before
 // anything is sent, whatever the manifest's validation said: the engine does
 // not trust a Manifest it was handed to have come through Parse.
 
@@ -88,7 +92,7 @@ var (
 	ErrNoSuchView = errors.New("no such view of an active custom extra")
 	// ErrCap refuses a source past a cap before it is sent.
 	ErrCap = errors.New("past a cap of custom extras")
-	// ErrRecord refuses a read whose audit record could not be written.
+	// ErrRecord refuses a read whose audit record the log refused.
 	ErrRecord = errors.New("the audit record of the read could not be written")
 	// ErrPrometheus is Prometheus answering with an error of its own.
 	ErrPrometheus = errors.New("Prometheus refused the query")
@@ -100,6 +104,10 @@ type Engine struct {
 	Prometheus Prometheus
 	Objects    Objects
 	Records    Recorder
+	// Recent is which view reads were recorded lately; nil records every
+	// read. Held by the console, not the engine: one engine draws one
+	// request.
+	Recent *Recent
 	// Now is the clock a range query's window ends at; nil is time.Now.
 	Now func() time.Time
 }
@@ -356,7 +364,17 @@ func (e *Engine) record(ctx context.Context, cluster string, extra Extra, r audi
 	if e.Records == nil {
 		return fmt.Errorf("%w: no audit log", ErrRecord)
 	}
+	// A view's read recorded lately is not recorded again; a draft's query
+	// (Preview) and any read through the assistant's gate always are.
+	failed := func() {}
+	if draft, _ := ctx.Value(draftKey{}).(bool); !draft && !r.MCP {
+		var due bool
+		if due, failed = e.Recent.due(r, extras.OpeningOf(ctx), e.now()); !due {
+			return nil
+		}
+	}
 	if err := e.Records.Once(ctx, r); err != nil {
+		failed()
 		return fmt.Errorf("%w: %v", ErrRecord, err)
 	}
 	return nil

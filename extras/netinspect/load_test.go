@@ -50,7 +50,7 @@ func bigCluster(t testing.TB) *fakeHost {
 				{From: []networkingv1.NetworkPolicyPeer{both}, Ports: []networkingv1.NetworkPolicyPort{tcp(8080)}},
 			}
 			p.Spec.Egress = []networkingv1.NetworkPolicyEgressRule{
-				{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.168.0.0/16", Except: []string{"192.168.1.0/24"}}}}},
+				{To: []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: "192.168.0.0/16", Except: []string{"192.168.9.0/24"}}}}},
 				{To: []networkingv1.NetworkPolicyPeer{nsPeer(map[string]string{"kubernetes.io/metadata.name": "kube-system"})}, Ports: []networkingv1.NetworkPolicyPort{tcp(53)}},
 			}
 			h.policy(t, p)

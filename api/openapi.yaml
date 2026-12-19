@@ -2272,9 +2272,11 @@ paths:
         to the Prometheus the console found, through its own tunnel (so also on
         a cluster marked read-only), on `query` or `query_range`; or a list of
         the declared kind with the person's own rights. The caps are checked
-        before anything is sent (400). Each read is one audit record under the
-        person, naming the extra's id and version. `absent` for a view an
-        active extra does not declare, or an extra that is not active.
+        before anything is sent (400). A read is one audit record under the
+        person, naming the extra's id and version, once per `opening` and
+        every ten minutes it stays open; a read through `kubetower mcp` is
+        recorded every time. `absent` for a view an active extra does not
+        declare, or an extra that is not active.
       parameters:
         - $ref: '#/components/parameters/Cluster'
         - $ref: '#/components/parameters/CustomExtraID'
@@ -2282,6 +2284,13 @@ paths:
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$' }
+        - name: opening
+          in: query
+          required: false
+          description: >-
+            The page's own id for one opening of the view: a view opened
+            again is recorded again. Anything else is no opening.
+          schema: { type: string, pattern: '^[a-z0-9]{1,32}$' }
       responses:
         '200':
           description: The view.
