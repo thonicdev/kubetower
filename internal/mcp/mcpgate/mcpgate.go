@@ -289,8 +289,38 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 				"Audit record could not be written", "the read was not made: its audit record could not be written")
 			return
 		}
+		if r.Method == http.MethodPost && customProposal(segments(r)) {
+			// A proposal refused as invalid is given back: the rate counts
+			// what was proposed, not what was mistyped.
+			seen := &statusOf{ResponseWriter: w}
+			next.ServeHTTP(seen, r)
+			if seen.status == http.StatusBadRequest || seen.status == http.StatusUnprocessableEntity {
+				release()
+			}
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// statusOf keeps the status a handler wrote.
+type statusOf struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusOf) WriteHeader(status int) {
+	if s.status == 0 {
+		s.status = status
+	}
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func (s *statusOf) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return s.ResponseWriter.Write(b)
 }
 
 func (g *Gate) say(r *http.Request, format string, args ...any) {

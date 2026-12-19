@@ -86,7 +86,7 @@ func (e *Engine) Preview(ctx context.Context, cluster string, raw []byte, id str
 	if who, ok := identity.From(ctx); ok && who.MCP {
 		tool = PreviewTool
 	}
-	got, err := e.send(ctx, cluster, Extra{ID: m.ID, Version: m.Version}, q, tool)
+	got, err := e.send(context.WithValue(ctx, draftKey{}, true), cluster, Extra{ID: m.ID, Version: m.Version}, q, tool)
 	if err != nil {
 		return Preview{}, err
 	}

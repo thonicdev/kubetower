@@ -1,6 +1,7 @@
 package custom
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -11,9 +12,11 @@ import (
 // A view left open is drawn again every 30 s. Each of its reads would be one
 // audit record, and a page of views would push the person's own acts out of
 // the trail within the hour. So a view's read is recorded once per
-// RecordEvery for the same person, extra, version, source and decision: the
-// first read of an opening, and again only once that much time has passed.
-// A draft's query, an assistant's act, is recorded every time (Preview).
+// RecordEvery for the same person, extra, version, source, decision and
+// opening (extras.WithOpening, a page's own id for one opening of the view): the
+// first read of an opening, and again only once that much time has passed;
+// a view opened again is recorded again. A draft's query and every read
+// through the assistant's gate (Record.MCP) are recorded every time.
 const (
 	// RecordEvery is how long a view's read, once recorded, is not
 	// recorded again.
@@ -30,17 +33,22 @@ type Recent struct {
 	seen map[string]time.Time
 }
 
+// draftKey marks a context reading a draft's query (Preview): recorded every
+// time, never folded into a view's record.
+type draftKey struct{}
+
 // NewRecent is an empty memory of recorded reads.
 func NewRecent() *Recent { return &Recent{seen: map[string]time.Time{}} }
 
-// due says whether r is to be recorded at now, and remembers it when it is,
-// under key; failed gives it back when its record could not be written.
-func (m *Recent) due(r audit.Record, now time.Time) (ok bool, failed func()) {
+// due says whether r, read in opening, is to be recorded at now, and
+// remembers it when it is; failed gives it back when its record could not
+// be written.
+func (m *Recent) due(r audit.Record, opening string, now time.Time) (ok bool, failed func()) {
 	if m == nil {
 		return true, func() {}
 	}
-	key := strings.Join([]string{r.Who, string(r.Via), r.Cluster, r.Extension, r.ExtraVersion, r.Verb,
-		r.Group, r.Version, r.Resource, r.Namespace, r.Name, r.Decision}, "\x00")
+	key := strings.Join([]string{r.Who, string(r.Via), strconv.FormatBool(r.MCP), r.Cluster, r.Extension,
+		r.ExtraVersion, r.Verb, r.Group, r.Version, r.Resource, r.Namespace, r.Name, r.Decision, opening}, "\x00")
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if at, held := m.seen[key]; held && now.Sub(at) < RecordEvery && !now.Before(at) {

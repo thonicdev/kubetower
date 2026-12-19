@@ -94,9 +94,9 @@ person proposed from a file: that one is refused, and theirs stays. To change
 an extra that is already installed, keep its `id` and propose a `version`
 greater than the installed one and than any update held for it
 (`extra_installed` gives both); the installed version, or an older one, is
-refused. At most 6 proposals a minute, and at most 32 of yours waiting for
-review: past either, the proposal is refused; tell the person to review the
-ones waiting.
+refused. At most 6 proposals a minute (one refused as invalid is not
+counted), and at most 32 of yours waiting for review: past either, the
+proposal is refused; tell the person to review the ones waiting.
 
 ## The contract
 

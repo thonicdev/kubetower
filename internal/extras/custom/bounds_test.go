@@ -65,6 +65,10 @@ func TestTheAssistantsProposalsAreCapped(t *testing.T) {
 	named := func(id, v string) []byte {
 		return version(t, v, func(m map[string]any) { m["id"] = id })
 	}
+	// The person's own come first, and leave the assistant its whole count.
+	for i := 0; i < 3; i++ {
+		propose(t, s, named(fmt.Sprintf("file-%d", i), "1.0.0"), OriginFile)
+	}
 	for i := 0; i < MaxProposals; i++ {
 		propose(t, s, named(fmt.Sprintf("x-%d", i), "1.0.0"), OriginClaude)
 	}
@@ -73,8 +77,8 @@ func TestTheAssistantsProposalsAreCapped(t *testing.T) {
 	}
 	propose(t, s, named("x-0", "1.0.1"), OriginClaude)
 	propose(t, s, named("from-a-file", "1.0.0"), OriginFile)
-	if n := len(s.Load()); n != MaxProposals+1 {
-		t.Errorf("%d proposals, want %d", n, MaxProposals+1)
+	if n := len(s.Load()); n != MaxProposals+4 {
+		t.Errorf("%d proposals, want %d", n, MaxProposals+4)
 	}
 }
 

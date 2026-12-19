@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/extras"
 	"github.com/thonicdev/kubetower/internal/fieldpath"
 	"github.com/thonicdev/kubetower/textutil"
 )
@@ -363,12 +364,12 @@ func (e *Engine) record(ctx context.Context, cluster string, extra Extra, r audi
 	if e.Records == nil {
 		return fmt.Errorf("%w: no audit log", ErrRecord)
 	}
-	// A view's read recorded lately is not recorded again; a draft's query,
-	// an assistant's act, always is.
+	// A view's read recorded lately is not recorded again; a draft's query
+	// (Preview) and any read through the assistant's gate always are.
 	failed := func() {}
-	if r.Tool == "" {
+	if draft, _ := ctx.Value(draftKey{}).(bool); !draft && !r.MCP {
 		var due bool
-		if due, failed = e.Recent.due(r, e.now()); !due {
+		if due, failed = e.Recent.due(r, extras.OpeningOf(ctx), e.now()); !due {
 			return nil
 		}
 	}
