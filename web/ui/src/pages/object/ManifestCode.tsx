@@ -355,7 +355,8 @@ function extensions(label: string): Extension {
  * - a plain scalar is the text color, as on the server, which leaves it
  *   uncolored so that color still means something - except a number or a
  *   YAML keyword (`true`, `no`, `null`...), which are `warn`. The grammar
- *   does not tell those apart from text, so `scalars` below marks them.
+ *   tells them apart by another rule than the server's, so `scalars` below
+ *   marks them by the server's.
  *
  * The grammar gives the colon and the dash one tag (`separator`), so it is
  * drawn in the text color here, and `scalars` marks the dash `muted` by its
@@ -384,6 +385,12 @@ export function isScalarWord(text: string): boolean {
   return KEYWORDS.has(text.toLowerCase()) || NUMBER.test(text);
 }
 
+/** The grammar's plain-scalar nodes: `Literal`, and the core-schema literals
+ *  `@codemirror/lang-yaml` resolves since 6.1.4. Their rule is not the
+ *  server's (`yes` stays a `Literal`, `0x1F` becomes an `IntLiteral`), so
+ *  `isScalarWord` still decides. */
+const PLAIN_SCALARS = new Set(['Literal', 'BoolLiteral', 'IntLiteral', 'FloatLiteral', 'NullLiteral']);
+
 const scalar = Decoration.mark({ class: 'cm-yaml-scalar' });
 const dash = Decoration.mark({ class: 'cm-yaml-dash' });
 
@@ -399,7 +406,7 @@ function scalarMarks(view: EditorView): DecorationSet {
           marks.push(dash.range(node.from, node.to));
           return;
         }
-        if (node.name !== 'Literal' || node.node.parent?.name === 'Key') return;
+        if (!PLAIN_SCALARS.has(node.name) || node.node.parent?.name === 'Key') return;
         if (isScalarWord(view.state.sliceDoc(node.from, node.to))) {
           marks.push(scalar.range(node.from, node.to));
         }

@@ -2,7 +2,6 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "types": ["vite/client"],
-    "baseUrl": ".",
     // In this repository the app always compiles against @kubetower/ui's
     // *source*, never its built declarations: one tree, one type-check, no
     // build step between editing the shell and seeing the error.
