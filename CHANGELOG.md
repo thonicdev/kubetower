@@ -20,6 +20,18 @@ dialog draws it first, as a New extra line.
   and the left and right arrow keys, step through the bars that hold a tile
   and wrap, and the number is announced as `Hotbar 2 of 3` (#697).
 
+### Fixed
+
+- **Settings say less and show more.** Settings › General draws badges and
+  tooltips instead of paragraphs; Settings › Extra counts the extras that can
+  open on the picked cluster, and draws one that is on but unavailable there
+  neutral rather than green; Applications off says why it cannot be turned on
+  as a badge. Every dialog keeps Tab inside it, a refused act's reason in the
+  audit and an application's partial marks open on a tap as well as a hover,
+  the MCP card names the proposals it may write, and the browser console no
+  longer logs a failed request for custom extras on a shared console or for
+  Flux CD where it is not installed (#711).
+
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
 ### Added

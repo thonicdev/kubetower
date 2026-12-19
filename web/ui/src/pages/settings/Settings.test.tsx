@@ -366,11 +366,12 @@ describe('the archive says what it costs, and whether it is writing', () => {
     mountApp('/settings/general');
 
     // A user who came for a control and finds none concludes the page has not
-    // finished loading, so the button is there with the sentence beside it.
+    // finished loading, so the button is there, what it destroys in its tooltip.
     await waitFor(() => {
       expect(page().textContent).toContain('Empty the archive');
     });
-    expect(page().textContent).toContain('this is the only copy');
+    const empty = [...page().querySelectorAll('button')].find((b) => b.textContent === 'Empty the archive…');
+    expect(empty?.getAttribute('title')).toContain('the only copy');
     // And it asks first. The ellipsis is the promise, and a control that opened
     // nothing would be lying with it.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -627,7 +628,7 @@ describe('a state directory that does not survive a restart', () => {
     expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
     expect(page().querySelector('select[name="retentionDays"]')).toBeNull();
     expect(text).not.toContain('Node shell');
-    expect(text).toContain('does not survive a restart');
+    expect(page().querySelector('[data-state-persistent="false"] [data-pill]')?.getAttribute('title')).toBe('The state directory does not survive a restart');
   });
 
   it('draws no clear control even where the archive envelope reads ok', async () => {
@@ -685,7 +686,7 @@ describe('the node shell', () => {
     const field = page().querySelector<HTMLInputElement>('input[name="image"]');
     expect(field?.value).toBe('busybox:1.36');
     expect(field?.placeholder).toBe('alpine:3.24');
-    expect(page().textContent).toContain('Empty the field and save to go back to it');
+    expect(page().textContent).toContain('Default alpine:3.24');
   });
 
   it('is absent where the build has no terminal layer, rather than a field that refuses', async () => {
@@ -861,7 +862,7 @@ describe('where several replicas share one address', () => {
     await waitFor(() => {
       expect(page().textContent).toContain('Settings are not kept here');
     });
-    expect(page().textContent).toContain('shared by everybody who signs in');
+    expect(page().textContent).toContain('shared console');
     expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
     expect(page().textContent).not.toContain('Empty the archive');
     expect(page().textContent).toContain('What it costs');
@@ -953,6 +954,21 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
     return document.querySelector('nav[aria-label="Settings sections"]')?.textContent ?? '';
   }
   const tile = (key: string): Element | null => page().querySelector(`[data-extra="${key}"]`);
+
+  it('never asks a shared console for custom extras, which it has none of', async () => {
+    stubFetch(shell({ ...profile('shared'), ...carried }));
+    const asked: string[] = [];
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      asked.push(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      return stubbed(input);
+    });
+    mountApp('/settings/extra');
+    await waitFor(() => {
+      expect(tile('alfa')).not.toBeNull();
+    });
+    expect(asked.some((url) => url.split('?')[0] === '/api/extras/custom')).toBe(false);
+  });
 
   it('lists every extra, each off with its button, disabled with the reason where the values do not name it', async () => {
     stubFetch(shell({ ...profile('shared'), ...carried }));
@@ -1093,7 +1109,7 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
       expect(router.state.location.pathname).toBe('/settings/general');
     });
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Settings are not kept here');
     });
     expect(tabs()).not.toContain('Extra');
     expect(page().querySelector('[data-extras]')).toBeNull();
@@ -1106,7 +1122,7 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
     mountApp('/settings/general');
 
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Settings are not kept here');
     });
     await waitFor(() => {
       expect(tabs()).toContain('Infos');

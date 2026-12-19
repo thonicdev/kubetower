@@ -197,10 +197,7 @@ const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   // Argo CD's own UI is set, so each Application links to it.
   [`${base('argocd')}settings`]: { tool: 'auto', argoUrl: 'https://argocd.example.com' },
   // Flux CD is not installed: the page says nothing of it.
-  [`${base('argocd')}flux`]: new ExtraProblem(404, {
-    code: 'kind_unknown',
-    message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.',
-  }),
+  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.' } as never,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -1505,7 +1502,7 @@ export const SECURITY_INSTALL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 const ARGOCD_NEITHER_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('argocd')]: new ExtraProblem(404, { code: 'kind_unknown', message: 'This cluster serves no applications.argoproj.io, so Argo CD is not installed on it.' }),
   [`${base('argocd')}settings`]: { tool: 'auto' },
-  [`${base('argocd')}flux`]: new ExtraProblem(404, { code: 'kind_unknown', message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.' }),
+  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.' } as never,
 };
 
 /** Flux alone, with the Weave GitOps address set. */

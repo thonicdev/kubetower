@@ -27,7 +27,7 @@ const fluxRows = {
   ],
   complete: true,
 };
-const fluxAbsent = { status: 404, body: { code: 'kind_unknown', message: 'Flux CD is not installed on it.' } };
+const fluxAbsent = { body: { objects: [], complete: true, absent: 'kind_unknown', message: 'Flux CD is not installed on it.' } };
 
 type Replies = Record<string, { status?: number; body: unknown }>;
 

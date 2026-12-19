@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import {
   queryKeys,
@@ -19,6 +19,7 @@ import { ClusterIcon } from './ClusterIcon';
 import { colourLabel, plateClass } from './clusterState';
 import { settleIcon } from './firstIcon';
 import { IconModal } from './IconModal';
+import { keepTabInside } from '../components/keepTabInside';
 import { iconOf, isResetIcon, QUICK_COLOURS, RESET_ICON, recolour, serialiseIcon, type IconRecipe } from './iconRecipe';
 
 /** The menu's width, `w-64`, kept clear of the viewport's edges. */
@@ -249,23 +250,3 @@ function Editor({
   );
 }
 
-/** The controls Tab stops on, in order: what is enabled and in the tab order. */
-const TABBABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** Tab from the last control goes to the first, and Shift+Tab from the first to
- *  the last, so the keyboard never leaves for the page behind the scrim. */
-function keepTabInside(event: KeyboardEvent<HTMLElement>): void {
-  if (event.key !== 'Tab') return;
-  const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(TABBABLE)].filter((each) => each.tabIndex >= 0);
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  if (first === undefined || last === undefined) return;
-  const here = document.activeElement;
-  if (event.shiftKey && (here === first || !event.currentTarget.contains(here))) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (here === last || !event.currentTarget.contains(here))) {
-    event.preventDefault();
-    first.focus();
-  }
-}

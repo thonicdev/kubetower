@@ -86,13 +86,18 @@ func TestFluxWithOneReconcilerListsItAndNamesTheOther(t *testing.T) {
 }
 
 func TestFluxAbsentIsNotInstalledAndNeverAnEmptyList(t *testing.T) {
+	// 200, so no browser logs an expected answer as a failed request; the
+	// absence is the answer's own field, never an empty list.
 	body, status := serveAt(t, newMultiHost(applications), "/flux")
-	if status != http.StatusNotFound {
-		t.Fatalf("status %d, want 404, body %s", status, body)
+	if status != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", status, body)
 	}
-	var got struct{ Code, Message string }
+	var got struct {
+		Absent, Message string
+		Objects         []any
+	}
 	decode(t, body, &got)
-	if got.Code != "kind_unknown" || !strings.Contains(got.Message, "Flux CD is not installed") {
+	if got.Absent != "kind_unknown" || !strings.Contains(got.Message, "Flux CD is not installed") || len(got.Objects) != 0 {
 		t.Errorf("got %+v, want kind_unknown saying Flux CD is not installed", got)
 	}
 }

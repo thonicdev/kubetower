@@ -302,9 +302,8 @@ describe('the page of one application', () => {
     expect(page().querySelector('[data-part="pods"] [role="img"]')?.className).toContain('bg-accent');
     const status = page().querySelector('[data-component="Deployment/games/web"] [data-component-status]');
     expect(status?.firstElementChild?.className).toContain('text-accent');
-    expect(page().querySelector('[data-usage="cpu"] [data-usage-partial]')?.getAttribute('title')).toBe(
-      '1 of 2 pods measured',
-    );
+    const usage = page().querySelector('[data-usage="cpu"] [data-usage-partial]');
+    expect(usage?.closest('[data-detail-tip]')?.querySelector('button')?.title).toBe('1 of 2 pods measured');
   });
 
   it('says an application that is not there is not there', async () => {

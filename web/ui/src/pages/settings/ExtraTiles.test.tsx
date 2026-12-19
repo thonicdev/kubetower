@@ -661,3 +661,24 @@ describe('a card across writes and clusters (#155)', () => {
     expect(modal().querySelector('[data-extra-page]')).toBeNull();
   });
 });
+
+describe('an extra on and not usable on the picked cluster', () => {
+  it('is counted apart from the ones that open, and drawn neutral rather than on', () => {
+    draw([
+      ...items.filter((item) => item.key !== 'kubecron'),
+      row('kubecron', 'KubeCron', { enabled: true, unavailable: { code: 'not_served', reason: 'cronjobs' } }),
+      row('d', 'Delta', { enabled: true }),
+    ]);
+    const count = document.querySelector('[data-extras-count]');
+    expect(count?.textContent).toBe('1/5 usable');
+    expect(count?.getAttribute('title')).toBe('2 of 5 on, 1 usable on prod');
+    const off = tile('kubecron').querySelector('[role="switch"]');
+    const on = tile('d').querySelector('[role="switch"]');
+    expect(off?.getAttribute('aria-checked')).toBe('true');
+    expect(off?.className).toContain('bg-muted');
+    expect(on?.className).not.toContain('bg-muted');
+    expect(tile('kubecron').className).not.toContain('border-ok');
+    expect(tile('d').className).toContain('border-ok');
+  });
+});
+

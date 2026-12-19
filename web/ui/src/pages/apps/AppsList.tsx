@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 
 import { useNamespaces } from '../../api';
 import { btnSecondary, btnToggle } from '../../components/buttons';
+import { DetailTip } from '../../components/DetailTip';
 import { FilterBox } from '../../components/FilterBox';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { useUrlList } from '../../components/useUrlList';
@@ -35,7 +36,7 @@ export function AppsList(): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
   const setting = useAppsSwitch(cluster);
   useDeclarePageFacts({ title: 'Applications' });
-  if (setting.data?.enabled === false) return <AppsOff />;
+  if (setting.data?.enabled === false) return <AppsOff setting={setting.data} />;
   // A switch that could not be read leaves the list to answer for itself.
   if (setting.data === undefined && !setting.isError) return null;
   return <AppsOn cluster={cluster} />;
@@ -91,13 +92,11 @@ function AppsOn({ cluster }: { cluster: string | undefined }): ReactNode {
               : `${String(shown.length)} of ${String(all.length)} listed`}
         </p>
         {partial.length > 0 ? (
-          <span
-            data-partial="list"
-            title={partial.join('\n')}
-            className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted"
-          >
-            partial
-          </span>
+          <DetailTip text={partial.join('\n')}>
+            <span data-partial="list" className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted">
+              partial
+            </span>
+          </DetailTip>
         ) : null}
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
           <div role="group" aria-label="State" className="flex flex-wrap gap-1">

@@ -164,7 +164,7 @@ export {
 //
 // `Dialog`: Escape at a layer from the keyboard stack, a click
 // on the veil and not on the box, the keyboard handed in and given back, and
-// deliberately no focus trap. An extra that writes its own modal gets the
+// Tab kept inside the box. An extra that writes its own modal gets the
 // keyboard wrong in a way nothing fails on.
 //
 // `CopyButton`, and the three-step fallback is the whole point of

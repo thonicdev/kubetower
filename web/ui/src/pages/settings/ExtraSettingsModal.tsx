@@ -242,7 +242,7 @@ export function ExtraSettingsModal({
               {enabled ? 'On' : 'Off'}
             </span>
           ) : (
-            <StateBadge on={item.enabled} />
+            <StateBadge on={item.enabled} unusable={item.unavailable !== undefined} />
           )}
           {item.pinned ? <Pill neutral="muted">pinned</Pill> : null}
           {absent === undefined ? null : (

@@ -83,6 +83,10 @@ describe('the MCP tile', () => {
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
     expect(card.querySelector('[data-mcp-state]')?.textContent).toBe('Off');
     expect(card.querySelector('p')).toBeNull();
+    // Read-only, with the one write it makes named: proposals, kept for review.
+    const pills = [...card.querySelectorAll('[data-pill]')].map((pill) => pill.textContent);
+    expect(pills).toContain('read-only');
+    expect(pills).toContain('proposals');
   });
 
   it('links to the guide of main on a development build', async () => {

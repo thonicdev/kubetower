@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
+import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
 import { focusRing } from '../../focus';
@@ -44,13 +45,11 @@ export function AppCard({ app, cluster }: { app: AppSummary; cluster: string }):
         {app.health === 'degraded' ? <Pill tone="warn">degraded</Pill> : null}
         {app.health === 'progressing' ? <Pill tone="info">progressing</Pill> : null}
         {unread.length > 0 && !unknown ? (
-          <span
-            data-partial=""
-            title={partsTitle(unread)}
-            className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted"
-          >
-            partial
-          </span>
+          <DetailTip text={partsTitle(unread)}>
+            <span data-partial="" className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted">
+              partial
+            </span>
+          </DetailTip>
         ) : null}
       </div>
       <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
@@ -113,9 +112,11 @@ export function Usage({ app, part }: { app: AppSummary; part?: 'cpu' | 'memory' 
   const value = part === undefined ? `${app.cpu ?? '—'} · ${app.memory ?? '—'}` : (app[part] ?? '—');
   if (title === undefined) return value;
   return (
-    <span data-usage-partial="" title={title} className="underline decoration-muted decoration-dashed underline-offset-2">
-      {value}
-    </span>
+    <DetailTip text={title}>
+      <span data-usage-partial="" className="underline decoration-muted decoration-dashed underline-offset-2">
+        {value}
+      </span>
+    </DetailTip>
   );
 }
 
@@ -123,9 +124,11 @@ function Entry({ app }: { app: AppSummary }): ReactNode {
   const entry = app.entry;
   if (entry === undefined) {
     return app.entryUnread === true ? (
-      <span data-entry="unread" title="Ingresses or Services not read" className="text-muted">
-        ?
-      </span>
+      <DetailTip text="Ingresses or Services not read">
+        <span data-entry="unread" className="text-muted">
+          ?
+        </span>
+      </DetailTip>
     ) : (
       '—'
     );

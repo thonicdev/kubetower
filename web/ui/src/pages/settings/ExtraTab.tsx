@@ -34,8 +34,8 @@ import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBa
  * absent, Suggested, the tools it works with), and two buttons side by side,
  * Edit and About. Detail goes in tooltips.
  *
- * **Every extension is off until it is turned on, on every profile, and every
- * one is listed**. The server says, per row, whether the person looking may
+ * **Every extension is listed**, and the count says how many can open on the
+ * picked cluster. The server says, per row, whether the person looking may
  * press its switch (`writable`) and, where not, why (`locked`, `reason`) - the
  * page decides nothing about who may, and the writes refuse on their own:
  *
@@ -104,14 +104,16 @@ export function ExtraTab({
   }
   const ordered = held?.cluster === cluster ? heldOrder(items, held.keys) : natural;
   const on = items.filter((item) => item.enabled).length;
+  // What can open on the picked cluster: on, and not unavailable there.
+  const usable = items.filter((item) => item.enabled && item.unavailable === undefined).length;
 
   return (
     <section className="flex flex-col gap-3" data-extras="">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="text-base font-medium">Extra pages</h2>
-        <span data-extras-count="" title={`${on} of ${items.length} on, for every cluster`}>
+        <span data-extras-count="" title={`${on} of ${items.length} on, ${usable} usable on ${cluster}`}>
           <Pill neutral="muted">
-            {on}/{items.length} on
+            {usable}/{items.length} usable
           </Pill>
         </span>
         <ClusterPicker cluster={cluster} clusters={clusters} />
@@ -302,7 +304,13 @@ function ExtensionCard({
       {...(absent === undefined ? {} : { 'data-extra-absent': absent })}
       {...(suggested === undefined ? {} : { 'data-extra-suggested-card': '' })}
       className={`flex min-w-0 flex-col gap-2.5 rounded-lg border p-3 ${
-        item.enabled ? 'border-ok/40 bg-panel' : suggested !== undefined ? 'border-accent bg-accent/10' : 'border-line bg-panel'
+        item.enabled
+          ? item.unavailable === undefined
+            ? 'border-ok/40 bg-panel'
+            : 'border-line bg-panel'
+          : suggested !== undefined
+            ? 'border-accent bg-accent/10'
+            : 'border-line bg-panel'
       } ${absent === undefined ? '' : 'opacity-70'}`}
     >
       <div className="flex items-start gap-3">
@@ -317,7 +325,7 @@ function ExtensionCard({
             </p>
           )}
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-extra-badges="">
-            <StateBadge on={item.enabled} />
+            <StateBadge on={item.enabled} unusable={item.unavailable !== undefined} />
             <UnavailableBadge item={item} cluster={cluster} />
             {item.pinned ? (
               <span data-extra-pinned="" id={pinReason === undefined ? undefined : reasonId}>
@@ -370,6 +378,7 @@ function ExtensionCard({
             pending={toggle.isPending}
             onToggle={() => toggle.mutate(!item.enabled)}
             describedBy={reason === undefined ? undefined : reasonId}
+            unusable={item.unavailable !== undefined}
           />
         ) : null}
       </div>

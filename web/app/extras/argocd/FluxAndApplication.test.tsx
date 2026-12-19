@@ -59,9 +59,14 @@ const argoAbsent = {
   status: 404,
   body: { code: 'kind_unknown', message: 'This cluster serves no applications.argoproj.io, so Argo CD is not installed on it.' },
 };
+// 200, as the route answers an expected absence (no console error).
 const fluxAbsent = {
-  status: 404,
-  body: { code: 'kind_unknown', message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.' },
+  body: {
+    objects: [],
+    complete: true,
+    absent: 'kind_unknown',
+    message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.',
+  },
 };
 
 describe('Flux CD in the Delivery Center', () => {

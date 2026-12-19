@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { BackLink } from '../../components/BackLink';
+import { DetailTip } from '../../components/DetailTip';
 import { PageHeader } from '../../components/PageHeader';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
@@ -53,7 +54,7 @@ export function AppPage(): ReactNode {
   const setting = useAppsSwitch(cluster);
   const list = `${clusterPath(cluster ?? '')}/apps`;
   useDeclarePageFacts(trail({ label: 'Applications', to: list }, { label: name ?? '' }));
-  if (setting.data?.enabled === false) return <AppsOff />;
+  if (setting.data?.enabled === false) return <AppsOff setting={setting.data} />;
   // A switch that could not be read leaves the page to answer for itself.
   if (setting.data === undefined && !setting.isError) return null;
   const known = originOf(origin);
@@ -120,13 +121,11 @@ function Badges({ detail }: { detail: AppDetail }): ReactNode {
       {health === 'progressing' ? <Pill tone="info">progressing</Pill> : null}
       {health === 'stopped' ? <Pill neutral="muted">stopped</Pill> : null}
       {partial.length > 0 ? (
-        <span
-          data-partial="page"
-          title={partial.join('\n')}
-          className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted"
-        >
-          partial
-        </span>
+        <DetailTip text={partial.join('\n')}>
+          <span data-partial="page" className="rounded-full border border-dashed border-muted px-2 text-2xs text-muted">
+            partial
+          </span>
+        </DetailTip>
       ) : null}
     </span>
   );

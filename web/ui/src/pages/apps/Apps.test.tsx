@@ -50,8 +50,16 @@ function card(app: AppSummary): HTMLElement {
   return found;
 }
 
+/** A fact as it is seen: a DetailTip's hidden description left out. */
 function fact(el: HTMLElement, name: string): string {
-  return el.querySelector(`[data-fact="${name}"]`)?.textContent ?? '';
+  const shown = el.querySelector(`[data-fact="${name}"]`)?.cloneNode(true) as HTMLElement | undefined;
+  shown?.querySelectorAll('[hidden]').forEach((hidden) => hidden.remove());
+  return shown?.textContent ?? '';
+}
+
+/** The text a mark's DetailTip says, by tap or hover. */
+function tipOf(mark: Element | null | undefined): string {
+  return mark?.closest('[data-detail-tip]')?.querySelector('button')?.title ?? '';
 }
 
 describe('an application card', () => {
@@ -99,7 +107,7 @@ describe('an application card', () => {
   it('says how many pods its usage was summed over where some were not measured', () => {
     const el = card({ ...HEALTHY, measured: 2, pods: 3 });
     expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
-    expect(el.querySelector('[data-usage-partial]')?.getAttribute('title')).toBe('2 of 3 pods measured');
+    expect(tipOf(el.querySelector('[data-usage-partial]'))).toBe('2 of 3 pods measured');
     expect(card(HEALTHY).querySelector('[data-usage-partial]')).toBeNull();
   });
 
@@ -127,12 +135,12 @@ describe('an application card', () => {
   it('keeps a degraded dot beside a part not read, and marks it partial', () => {
     const el = card({ ...DEGRADED, unread: [{ kind: 'Deployment', name: 'api' }] });
     expect(el.querySelector('[data-dot]')?.className).toContain('bg-warn');
-    expect(el.querySelector<HTMLElement>('[data-partial]')?.title).toContain('Deployment api');
+    expect(tipOf(el.querySelector('[data-partial]'))).toContain('Deployment api');
   });
 
   it('says narrowed, not read, for a kind whose read left the namespace out', () => {
     const el = card({ ...DEGRADED, unread: [{ kind: 'ControllerRevision', state: 'narrowed' }, { kind: 'Pod', state: 'denied' }] });
-    const title = el.querySelector<HTMLElement>('[data-partial]')?.title ?? '';
+    const title = tipOf(el.querySelector('[data-partial]'));
     expect(title).toContain('ControllerRevision: narrowed');
     expect(title).not.toContain(': read');
     expect(title).toContain('Pod: denied');
@@ -258,8 +266,8 @@ describe('the applications list', () => {
       if (found === null) throw new Error('no partial mark');
       return found;
     });
-    expect(mark.title).toContain('Pod: denied');
-    expect(mark.title).toContain('You may not list pods.');
+    expect(tipOf(mark)).toContain('Pod: denied');
+    expect(tipOf(mark)).toContain('You may not list pods.');
   });
 
   it('draws a list whose every workload kind was refused as unreadable, never as no application', async () => {
@@ -333,5 +341,19 @@ describe('the applications page while it is off on the cluster', () => {
     });
     expect(names()).toEqual([]);
     expect(asked.some((url) => url.split('?')[0] === '/api/c/prod/apps')).toBe(false);
+  });
+
+  it('says why it cannot be turned on where the person may not, as a badge', async () => {
+    stubFetch(
+      shell({
+        '/api/c/prod/settings/apps': { body: { enabled: false, writable: false, locked: 'replicas' } },
+        '/api/c/prod/apps': listed,
+      }),
+    );
+    mountApp('/c/prod/apps');
+    await waitFor(() => {
+      expect(page().querySelector('[data-apps-off="replicas"]')?.textContent).toBe('Several replicas');
+    });
+    expect(page().querySelector('[data-apps-off] [data-pill]')?.getAttribute('data-tone')).toBe('warn');
   });
 });

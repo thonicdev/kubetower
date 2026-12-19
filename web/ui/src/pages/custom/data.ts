@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
 
-import { ApiError, asValue, request, type ValueResult } from '../../api';
+import { ApiError, asValue, request, useCapabilities, type ValueResult } from '../../api';
 import type { ValueEnvelopeWire } from '../../api/envelope';
 import type { components } from '../../api/schema';
 
@@ -44,8 +44,17 @@ export async function getCustomExtras(signal?: AbortSignal): Promise<CustomExtra
   }
 }
 
+/** The custom extras; never asked where the console says it is shared: the
+ *  server profile has no store, and its 404 would be an error in every
+ *  visit's browser console. */
 export function useCustomExtras(): UseQueryResult<CustomExtra[] | null> {
-  return useQuery({ queryKey: customExtrasKey, queryFn: ({ signal }) => getCustomExtras(signal), retry: false });
+  const shared = useCapabilities().data?.mode === 'shared';
+  return useQuery({
+    queryKey: customExtrasKey,
+    queryFn: ({ signal }) => getCustomExtras(signal),
+    retry: false,
+    enabled: !shared,
+  });
 }
 
 /** What the four writes do. */
