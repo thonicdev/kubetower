@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/thonicdev/kubetower/internal/peversion"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -80,14 +82,29 @@ func TestDetectReadsHowItWasInstalled(t *testing.T) {
 			return ""
 		}
 	}
+	setupUninstaller := filepath.Join(filepath.Dir(`C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`), "uninstall.exe")
+	ours := func(paths ...string) func(string) bool {
+		return func(p string) bool { return slices.Contains(paths, p) }
+	}
 	for _, tc := range []struct {
 		name, goos, exe string
 		probe           Probe
 		want            Installation
 	}{
 		{"the per-user setup", "windows", `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`,
-			Probe{Exists: exists(filepath.Join(filepath.Dir(`C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`), "uninstall.exe"))},
+			Probe{Exists: exists(setupUninstaller), Uninstaller: ours(setupUninstaller)},
 			Installation{WindowsSetup, `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`}},
+		// The zip unpacked beside another product's uninstaller: replaced in
+		// place, as any zip, rather than handed to a setup that refuses it.
+		{"the zip beside another product's uninstall.exe", "windows", `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`,
+			Probe{Exists: exists(setupUninstaller), Uninstaller: ours()},
+			Installation{WindowsZip, `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`}},
+		{"an uninstall.exe nobody can read", "windows", `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`,
+			Probe{Exists: exists(setupUninstaller)},
+			Installation{WindowsZip, `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`}},
+		{"the setup's uninstaller, gone", "windows", `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`,
+			Probe{Exists: exists(), Uninstaller: ours(setupUninstaller)},
+			Installation{WindowsZip, `C:\Users\a\AppData\Local\Programs\KubeTower\kubetower.exe`}},
 		{"the zip", "windows", `D:\tools\kubetower.exe`, Probe{Exists: exists()}, Installation{WindowsZip, `D:\tools\kubetower.exe`}},
 		{"an app bundle", "darwin", "/Applications/KubeTower.app/Contents/MacOS/kubetower", Probe{},
 			Installation{MacApp, "/Applications/KubeTower.app"}},
@@ -673,5 +690,33 @@ func TestAStoppedUpdaterEndsItsExitWaitWithoutActing(t *testing.T) {
 	}
 	if s := u.Status(); s.Phase != Installing {
 		t.Fatalf("the stopped wait changed the phase: %+v", s)
+	}
+}
+
+// The setup's uninstaller is the one whose version resource names KubeTower;
+// another product's, or one that cannot be read, is not.
+func TestTheSetupsUninstallerIsKnownByItsName(t *testing.T) {
+	named := func(name string, err error) func(string, string) (string, error) {
+		return func(_, key string) (string, error) {
+			if key != "ProductName" {
+				return "", errors.New("asked for " + key)
+			}
+			return name, err
+		}
+	}
+	if !ownUninstaller(named("KubeTower", nil))(`C:\k\uninstall.exe`) {
+		t.Error("KubeTower's own uninstaller was not recognised")
+	}
+	if ownUninstaller(named("Other App", nil))(`C:\k\uninstall.exe`) {
+		t.Error("another product's uninstaller was taken for KubeTower's")
+	}
+	if ownUninstaller(named("", nil))(`C:\k\uninstall.exe`) {
+		t.Error("an uninstaller naming no product was taken for KubeTower's")
+	}
+	if ownUninstaller(named("KubeTower", errors.New("not a PE file")))(`C:\k\uninstall.exe`) {
+		t.Error("an unreadable uninstaller was taken for KubeTower's")
+	}
+	if ownUninstaller(peversion.Value)(filepath.Join(t.TempDir(), "uninstall.exe")) {
+		t.Error("a missing file was taken for KubeTower's uninstaller")
 	}
 }

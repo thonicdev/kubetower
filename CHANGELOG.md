@@ -39,6 +39,21 @@ dialog draws it first, as a New extra line.
   unreadable and names the manifest editor. Stop is refused for a workload
   an Argo CD application heals by itself whose `RespectIgnoreDifferences=true`
   is written in another case or with spaces, which Argo CD does not honour.
+- **A Windows setup install updates where the registry names another
+  folder.** An install whose folder was moved, or that is seen through
+  another drive letter, updates in place: the console recognises the setup's
+  own uninstaller beside it and tells the setup so. A copy of the install
+  folder is not updated while the original is still there. A portable zip
+  unpacked beside another product's `uninstall.exe` is updated as a zip.
+- **An update that moves the install leaves no folder behind.** When an
+  earlier KubeTower still ran from the old folder, what it ran is removed
+  once it exits, and the folder with it, after any number of moves; the
+  uninstall removes them too. An update through a `subst` drive or a
+  junction keeps the install under the name the registry has.
+- **The uninstall waits for an earlier KubeTower an update set aside**, in
+  the install folder or in any folder a move left. While one still runs (an
+  assistant's `kubetower mcp`), the uninstall asks to close it; silently, it
+  uninstalls nothing and exits with 2.
 
 ## 0.8.0 — Applications, and pods found by their address
 

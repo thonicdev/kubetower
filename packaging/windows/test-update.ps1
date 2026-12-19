@@ -17,7 +17,22 @@
 #      volume that gives none is a failure, not a skip);
 #   4. runs it with /D= a folder holding kubetower.exe beside another
 #      product's uninstall.exe (the portable zip unpacked there): refused,
-#      exit code 2, that uninstall.exe and the registry untouched.
+#      exit code 2, that uninstall.exe and the registry untouched;
+#   5. runs it with the registry naming another folder (a moved profile, a
+#      subst drive): refused alone, accepted with /OWNFOLDER, which the
+#      console passes once it read the setup's own uninstaller there (#562);
+#   5a. runs it with /OWNFOLDER and /D= a copy of the install folder, the
+#      registered one still holding KubeTower: refused, exit code 2, the
+#      install and the registry untouched;
+#   5b. runs it with /D= a drive letter `subst` made for the install folder:
+#      the same install, kept under the registry's name;
+#   6. runs it with /D= a new folder while the holder still runs the old
+#      file: the install moves, and the old folder, still holding what was
+#      set aside, is named under the key (AsideIn, one value per folder);
+#   7. holds the new install's executable too, then moves again: both old
+#      folders are named; uninstalls silently while only an old folder's
+#      executable runs: refused, exit code 2, nothing removed; then, once
+#      nothing runs, the uninstall removes every folder and the key.
 #
 # It installs KubeTower for the current user (HKCU, Start-menu shortcut): run
 # it on a CI runner or in Windows Sandbox, never on a machine whose KubeTower
@@ -63,6 +78,35 @@ function Run-Setup($setup, $folder) {
   return $p.ExitCode
 }
 
+function Run-Setup-Own($setup, $folder) {
+  $p = Start-Process -FilePath $setup -ArgumentList '/S', '/OWNFOLDER', ('/D=' + $folder) -Wait -PassThru
+  return $p.ExitCode
+}
+
+# `kubetower mcp` from $path, kept running on its stdin, as an assistant does.
+function Start-Holder($path) {
+  $si = New-Object System.Diagnostics.ProcessStartInfo
+  $si.FileName = $path
+  $si.Arguments = 'mcp'
+  $si.UseShellExecute = $false
+  $si.RedirectStandardInput = $true
+  $si.RedirectStandardOutput = $true
+  $si.RedirectStandardError = $true
+  return [System.Diagnostics.Process]::Start($si)
+}
+
+function Stop-Holder($h) {
+  if ($h -and -not $h.HasExited) {
+    $h.StandardInput.Close()
+    if (-not $h.WaitForExit(10000)) { $h.Kill() }
+  }
+}
+
+function Uninstall($folder) {
+  $p = Start-Process -FilePath (Join-Path $folder 'uninstall.exe') -ArgumentList '/S', ('_?=' + $folder) -Wait -PassThru
+  return $p.ExitCode
+}
+
 function Version-Of($path) {
   $out = Join-Path $env:TEMP ('kt-version-' + [guid]::NewGuid().ToString('N') + '.txt')
   Start-Process -FilePath $path -ArgumentList '--version' -RedirectStandardOutput $out -Wait -NoNewWindow | Out-Null
@@ -72,7 +116,11 @@ function Version-Of($path) {
 }
 
 $holder = $null
+$holder2 = $null
 $other = $null
+$moved = $null
+$moved2 = $null
+$copy = $null
 try {
   Check ((Run-Setup $OldSetup $dir) -eq 0) "the old release installs into $dir"
   $oldVersion = Version-Of $exe
@@ -80,14 +128,7 @@ try {
 
   # The holder: `kubetower mcp` serves on stdin until it closes, from the
   # installed file, as an assistant runs it.
-  $si = New-Object System.Diagnostics.ProcessStartInfo
-  $si.FileName = $exe
-  $si.Arguments = 'mcp'
-  $si.UseShellExecute = $false
-  $si.RedirectStandardInput = $true
-  $si.RedirectStandardOutput = $true
-  $si.RedirectStandardError = $true
-  $holder = [System.Diagnostics.Process]::Start($si)
+  $holder = Start-Holder $exe
   Start-Sleep -Seconds 2
   Check (-not $holder.HasExited) "kubetower mcp runs from the installed file (pid $($holder.Id))"
   $held = $false
@@ -129,18 +170,109 @@ try {
   Check ((Get-Content -LiteralPath $theirs -Raw) -eq 'another product') "that product's uninstall.exe is untouched"
   $loc = (Get-ItemProperty $key).InstallLocation
   Check (($loc -eq $dir) -or ($loc -eq $short)) "the registry still names the install folder: $loc"
+
+  # 5. The registry names a folder that is not this one any more.
+  $stale = Join-Path $env:TEMP ('KubeTower Update Test gone ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  Set-ItemProperty -Path $key -Name InstallLocation -Value $stale
+  $code = Run-Setup $NewSetup $dir
+  Check ($code -eq 2) "the new setup, registry naming another folder, without /OWNFOLDER: exit code $code (2: refused)"
+  $code = Run-Setup-Own $NewSetup $dir
+  Check ($code -eq 0) "the new setup, registry naming another folder, with /OWNFOLDER: exit code $code"
+  $loc = (Get-ItemProperty $key).InstallLocation
+  Check ($loc -eq $dir) "the registry names the install folder again: $loc"
+
+  # 5a. A copy of the install folder, updated from its own console, while the
+  # registered folder still holds KubeTower.
+  $copy = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test copy ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  Copy-Item -LiteralPath $dir -Destination $copy -Recurse
+  $code = Run-Setup-Own $NewSetup $copy
+  Check ($code -eq 2) "the new setup with /OWNFOLDER on a copy of the install: exit code $code (2: refused)"
+  Check (Test-Path $exe) "kubetower.exe is still in $dir"
+  Check (Test-Path (Join-Path $dir 'LICENSING.md')) "LICENSING.md is still in $dir"
+  $loc = (Get-ItemProperty $key).InstallLocation
+  Check ($loc -eq $dir) "the registry still names the install folder: $loc"
+  Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue
+
+  # 5b. The same folder through a drive letter `subst` made for it.
+  $letter = 'KLMNOPQRSTUVWXYZ'.ToCharArray() | ForEach-Object { [string]$_ } | Where-Object { -not (Test-Path ($_ + ':\')) } | Select-Object -First 1
+  if ($letter) {
+    subst "${letter}:" $dir | Out-Null
+    try {
+      $code = Run-Setup $NewSetup ($letter + ':\')
+      Check ($code -eq 0) "the new setup with /D= ${letter}:\, a subst of the install folder: exit code $code"
+      $loc = (Get-ItemProperty $key).InstallLocation
+      Check ($loc -eq $dir) "the registry still names the install folder, not the subst letter: $loc"
+      Check (Test-Path $exe) "kubetower.exe is still in $dir"
+      Check (-not (Test-Path (Join-Path $dir 'kubetower-same-folder.probe'))) 'no probe file is left'
+    }
+    finally { subst "${letter}:" /D | Out-Null }
+  } else {
+    Check $false 'a free drive letter for subst'
+  }
+
+  # 6. A move while the holder still runs the file set aside in $dir.
+  $moved = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test moved ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $code = Run-Setup $NewSetup $moved
+  Check ($code -eq 0) "the new setup with /D= a new folder: exit code $code"
+  Check (Test-Path (Join-Path $moved 'kubetower.exe')) "kubetower.exe is in $moved"
+  $loc = (Get-ItemProperty $key).InstallLocation
+  Check ($loc -eq $moved) "the registry names the new folder: $loc"
+  Check (-not (Test-Path $exe)) 'the old folder holds no kubetower.exe'
+  $asideKey = Join-Path $key 'AsideIn'
+  $aside = @((Get-Item -LiteralPath $asideKey -ErrorAction SilentlyContinue).Property)
+  Check ($aside -contains $dir) "the old folder, still holding what was set aside, is named under the key: $($aside -join ', ')"
+
+  # 7. The new install's executable held too, then a second move: both old
+  # folders stay named.
+  $holder2 = Start-Holder (Join-Path $moved 'kubetower.exe')
+  Start-Sleep -Seconds 2
+  $code = Run-Setup $NewSetup $moved
+  Check ($code -eq 0) "the new setup over itself, file held: exit code $code"
+  $moved2 = Join-Path $env:LOCALAPPDATA ('KubeTower Update Test moved again ' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $code = Run-Setup $NewSetup $moved2
+  Check ($code -eq 0) "the new setup with /D= a third folder: exit code $code"
+  $aside = @((Get-Item -LiteralPath $asideKey -ErrorAction SilentlyContinue).Property)
+  Check (($aside -contains $dir) -and ($aside -contains $moved)) "both folders the moves left are named: $($aside -join ', ')"
+  # Only the old folders' executables run, none of the install's own.
+  $code = Uninstall $moved2
+  Check ($code -eq 2) "the uninstall, executables set aside in old folders still running: exit code $code (2: refused)"
+  Check (Test-Path (Join-Path $moved2 'kubetower.exe')) 'nothing was uninstalled'
+  Check (Test-Path $key) 'the Apps & features entry is still there'
+  Stop-Holder $holder2
+  Start-Sleep -Seconds 1
+  # One old folder's executable still runs.
+  $code = Uninstall $moved2
+  Check ($code -eq 2) "the uninstall, an executable set aside in the first folder still running: exit code $code (2: refused)"
+  Check (Test-Path (Join-Path $moved2 'kubetower.exe')) 'nothing was uninstalled'
+  Stop-Holder $holder
+  Start-Sleep -Seconds 1
+  $code = Uninstall $moved2
+  Check ($code -eq 0) "the uninstall, nothing running: exit code $code"
+  # Run with _?=, the uninstaller does not delete itself: it is all that is left.
+  $left = @(Get-ChildItem -LiteralPath $moved2 -Force | ForEach-Object { $_.Name })
+  Check (($left.Count -eq 1) -and ($left[0] -eq 'uninstall.exe')) "$moved2 holds only the uninstaller: $($left -join ', ')"
+  Check (-not (Test-Path $dir)) "$dir, the folder the first move left, is removed"
+  Check (-not (Test-Path $moved)) "$moved, the folder the second move left, is removed"
+  Check (-not (Test-Path $key)) 'the Apps & features entry is removed'
 }
 finally {
-  if ($holder -and -not $holder.HasExited) {
-    $holder.StandardInput.Close()
-    if (-not $holder.WaitForExit(10000)) { $holder.Kill() }
-  }
+  Stop-Holder $holder2
+  Stop-Holder $holder
   $un = Join-Path $dir 'uninstall.exe'
   if (Test-Path $un) {
     Start-Process -FilePath $un -ArgumentList '/S', ('_?=' + $dir) -Wait | Out-Null
   }
   Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
   if ($other) { Remove-Item -LiteralPath $other -Recurse -Force -ErrorAction SilentlyContinue }
+  if ($moved) {
+    if (Test-Path (Join-Path $moved 'uninstall.exe')) { Uninstall $moved | Out-Null }
+    Remove-Item -LiteralPath $moved -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if ($copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue }
+  if ($moved2) {
+    if (Test-Path (Join-Path $moved2 'uninstall.exe')) { Uninstall $moved2 | Out-Null }
+    Remove-Item -LiteralPath $moved2 -Recurse -Force -ErrorAction SilentlyContinue
+  }
   Remove-Item -Path $key -Recurse -Force -ErrorAction SilentlyContinue
 }
 
