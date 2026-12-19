@@ -563,3 +563,21 @@ export const OVERVIEW_QUIET_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
   [`/api/c/${CLUSTER}/overview`]: QUIET,
 };
+
+/** The rail's hotbars: one cluster on one bar, and three clusters on three bars. */
+const RAIL_PREFERENCES = (bars: string[][]) => ({
+  columns: { density: 'comfortable', byKind: {} },
+  rail: { barCount: 3, activeBar: 1, bars, hidden: [] },
+});
+
+export const BARS_ONE_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.slice(0, 1).map((cluster) => ({ ...cluster, bar: 1 })) },
+  '/api/preferences': RAIL_PREFERENCES([[CLUSTER]]),
+};
+
+export const BARS_THREE_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.map((cluster, index) => ({ ...cluster, bar: index + 1 })) },
+  '/api/preferences': RAIL_PREFERENCES(CLUSTERS.items.map((cluster) => [cluster.name])),
+};

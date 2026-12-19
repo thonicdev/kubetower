@@ -408,7 +408,7 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     expect(rail().querySelector('[aria-label="Hotbar"]')).not.toBeNull();
   });
 
-  it('draws exactly the digits the server says there are', async () => {
+  it('names the bar on screen out of the count the server says there are', async () => {
     stubFetch({
       '/api/session': session,
       '/api/auth/methods': methods,
@@ -423,8 +423,9 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     // `barCount` is a server constant and is read rather than counted off the
     // clusters: a client that assumed a number would be wrong in the direction
     // that hides a bar's worth of clusters.
-    const digits = rail().querySelectorAll('[aria-label^="Hotbar "]');
-    expect(digits).toHaveLength(4);
+    const pager = rail().querySelector<HTMLElement>('[data-bar-pager]')!;
+    expect(pager.querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 1 of 4');
+    expect(pager.querySelectorAll('button')).toHaveLength(2);
   });
 
   it('writes the chosen bar and re-reads the preferences', async () => {
@@ -448,12 +449,58 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
 
     mountApp('/');
     await waitFor(() => {
-      expect(rail().querySelector('[aria-label="Hotbar 2"]')).not.toBeNull();
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
     });
-    fireEvent.click(rail().querySelector('[aria-label="Hotbar 2"]')!);
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
 
     await waitFor(() => {
       expect(posted).toEqual([{ path: '/api/preferences/rail/bar', body: { bar: 2 } }]);
+    });
+  });
+
+  it('steps through the bars that hold a tile, and wraps, from the arrows and the arrow keys', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': {
+        body: {
+          state: 'ok',
+          items: [
+            { name: 'prod', label: 'prod', state: 'ok', bar: 1 },
+            { name: 'staging', label: 'staging', state: 'ok', bar: 3 },
+          ],
+        },
+      },
+      '/api/preferences': {
+        body: { rail: { barCount: 4, activeBar: 1, bars: [['prod'], [], ['staging']], hidden: [] } },
+      },
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Previous hotbar"]')).not.toBeNull();
+    });
+    // Back from the first bar wraps to the last that holds a tile, past the
+    // empty 4 and over the empty 2.
+    fireEvent.click(rail().querySelector('[aria-label="Previous hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }]);
+    });
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')?.getAttribute('aria-disabled')).toBe('false');
+    });
+    fireEvent.keyDown(rail().querySelector('[aria-label="Next hotbar"]')!, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }, { bar: 3 }]);
     });
   });
 
@@ -842,7 +889,7 @@ describe('the rail is a strip of squares, always 56px, with no fold', () => {
       expect(rail().querySelector('[aria-label="Hotbar"]')).not.toBeNull();
     });
 
-    expect(rail().querySelectorAll('[aria-label^="Hotbar "]')).toHaveLength(3);
+    expect(rail().querySelectorAll('[data-bar-pager] button')).toHaveLength(2);
     const arrange = screen.getByRole('button', { name: 'Arrange' });
     expect(arrange.getAttribute('title')).toBe('Arrange the rail');
   });
