@@ -3598,6 +3598,94 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 	}
 }
 
+// TestAHandWrittenBodyWrapsAt100. guards' commits job runs
+// test/commit-bodies.sh on a pull request's own commits, and not on a push to
+// main (squash bodies are generated there) nor on a Renovate branch. The
+// script refuses a body line over 100 characters, names the commit, and
+// passes a merge commit and a line holding no space.
+func TestAHandWrittenBodyWrapsAt100(t *testing.T) {
+	jobs := workflowJobs(t, "guards.yml")
+	i := stepWhere(jobs["commits"], runs("test/commit-bodies.sh"))
+	if i < 0 {
+		t.Fatal("guards.yml's commits job does not run test/commit-bodies.sh")
+	}
+	const want = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')"
+	if got := fmt.Sprint(steps(jobs["commits"])[i]["if"]); got != want {
+		t.Errorf("the body check runs if %q, not %q: only a pull request's own commits, never main's or Renovate's", got, want)
+	}
+	const step = `bash test/commit-bodies.sh "origin/$BASE" HEAD`
+	if got := strings.TrimSpace(fmt.Sprint(steps(jobs["commits"])[i]["run"])); got != step {
+		t.Errorf("the body check runs %q, not %q: from the base branch to the head, its status the step's", got, step)
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skipf("no bash here, so test/commit-bodies.sh is UNCHECKED: %v", err)
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "test", "commit-bodies.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(subject, body string) {
+		git("commit", "-q", "--allow-empty", "-m", subject, "-m", body)
+	}
+	git("init", "-q", "-b", "main")
+	commit("chore: the base", "A squash body on main may run on "+strings.Repeat("and on ", 40)+"without a wrap.")
+	base := git("rev-parse", "HEAD")
+	git("switch", "-q", "-c", "topic")
+	commit("fix: a wrapped body", "Every line of this body\nis short.")
+	commit("docs: a link", "See\nhttps://example.invalid/"+strings.Repeat("a", 150))
+	// 100 characters exactly, with a space, accented ones taking two bytes each.
+	commit("docs: an accented line", strings.Repeat("é", 50)+" "+strings.Repeat("e", 49))
+	git("switch", "-q", "main")
+	commit("chore: main moves", "short")
+	git("switch", "-q", "topic")
+	git("merge", "-q", "--no-ff", "-m", "Merge main into topic", "-m", "A line git writes and nobody wraps: "+strings.Repeat("x ", 60), "main")
+	wrapped := git("rev-parse", "HEAD")
+	commit("fix: a long body", "A short line.\n"+strings.Repeat("w", 99)+" x\nshort again")
+	commit("fix: a later commit", "short")
+	long := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "fix: no blank line\n"+strings.Repeat("under the subject ", 9))
+	run := func(from, to string) (string, error) {
+		cmd := exec.Command(bash, script, from, to)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(base, wrapped); err != nil {
+		t.Errorf("wrapped bodies, a link, 100 accented characters and a merge commit are refused (%v): %s", err, out)
+	}
+	out, err := run(base, long)
+	if err == nil || !strings.Contains(out, "fix: a long body: message line 4 is 101 characters, more than 100") {
+		t.Errorf("a 101-character line under an older commit, after a short one, passes or is not named (%v): %s", err, out)
+	}
+	if strings.Contains(out, "a wrapped body") || strings.Contains(out, "a link") || strings.Contains(out, "accented") ||
+		strings.Contains(out, "Merge") || strings.Contains(out, "a later commit") {
+		t.Errorf("a commit that wraps is named: %s", out)
+	}
+	if out, err := run(long, "HEAD"); err == nil || !strings.Contains(out, "message line 2 is 161 characters, more than 100") {
+		t.Errorf("a long line right under the subject passes, or is not named (%v): %s", err, out)
+	}
+	if _, err := run("no-such-ref", "HEAD"); err == nil {
+		t.Error("a range that cannot be read passes")
+	} else if code := err.(*exec.ExitError).ExitCode(); code != 2 {
+		t.Errorf("a range that cannot be read exits %d, not 2", code)
+	}
+}
+
 // TestCiLintsTheWorkflows. A change to a workflow or a local action is linted
 // in ci, not believed linted: ci.yml's actionlint job runs when detect says a
 // workflow changed, runs actionlint with shellcheck, and fetches both pinned

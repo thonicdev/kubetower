@@ -125,6 +125,16 @@ jobs:
             exit 0
           fi
           npx commitlint --from "$from" --to HEAD --verbose
+      # A hand-written body wraps at 100, checked where a commit can still be
+      # amended: a pull request's own commits. Never on a push to main, whose
+      # squash bodies are generated, nor on a Renovate branch, whose commits
+      # carry a member's identity. test/commit-bodies.sh says why the cap is
+      # not commitlint's. TestAHandWrittenBodyWrapsAt100 holds the step.
+      - name: A hand-written body wraps at 100
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
+        env:
+          BASE: ${{ github.base_ref }}
+        run: bash test/commit-bodies.sh "origin/$BASE" HEAD
 
   pr-title:
     name: conventional PR title

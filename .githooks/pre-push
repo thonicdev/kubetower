@@ -3,7 +3,7 @@
 # on what the push changes. Opt-in (`task hooks:install`); `git push --no-verify`
 # skips it.
 #
-#   - commitlint and public-check on the commits pushed;
+#   - commitlint, the 100-column body wrap and public-check on the commits pushed;
 #   - public-check on the lines the branch adds (the full tree scan is
 #     `task ci`'s, over a minute);
 #   - gofmt on the changed Go files, and `go test` on their packages;
@@ -38,6 +38,8 @@ while read -r _ local_sha _ remote_sha; do
   else
     note "commitlint is not installed here (npm install --no-save @commitlint/cli @commitlint/config-conventional): commits unchecked"
   fi
+  bash test/commit-bodies.sh "$base" "$local_sha" >/dev/null \
+    || bad "a commit body line over 100 characters in $base..$local_sha: bash test/commit-bodies.sh $base $local_sha"
   bash test/public-check.sh commits "$range" >/dev/null || bad "a commit message in $range names something private"
 
   # What the branch adds.

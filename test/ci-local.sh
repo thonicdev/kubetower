@@ -124,6 +124,9 @@ r2_commits() {
 }
 run "commits - conventional commits" r2_commits
 
+# step: guards/commits: A hand-written body wraps at 100
+run "commits - a hand-written body wraps at 100" bash test/commit-bodies.sh "$base" HEAD
+
 # step: guards/pr-title: npm install --no-save @commitlint/cli @commitlint/config-conventional
 # step: guards/pr-title: Lint the pull-request title
 r2_title() {
