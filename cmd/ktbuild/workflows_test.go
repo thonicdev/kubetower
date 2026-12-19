@@ -2301,9 +2301,11 @@ func TestAReleaseTagIsBareSemver(t *testing.T) {
 
 // TestATagIsOnMainOrItsReleaseBranch. verify builds a tag whose commit is on
 // main, or on the release branch of the tag's own minor - release-0.3 for
-// 0.3.1 - and nothing else. Its block, from the fetch of main to the line
-// that writes the tag, is cut out of the file and run by bash in a clone of a
-// scratch repository holding main, release-0.3 and a branch nobody released.
+// 0.3.1 - and nothing else, and says which in its `on` output: the release
+// branch when it holds the commit, main otherwise. Its block, from the fetch of
+// main to the line that writes `on`, is cut out of the file and run by bash in
+// a clone of a scratch repository holding main, release-0.3 and a branch
+// nobody released.
 func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	jobs := workflowJobs(t, "release.yml")
 	i := stepWhere(jobs["verify"], runs(`git merge-base --is-ancestor HEAD`))
@@ -2312,7 +2314,11 @@ func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	}
 	script, _ := steps(jobs["verify"])[i]["run"].(string)
 	from := strings.Index(script, "git fetch --no-tags --quiet origin +refs/heads/main")
-	to := strings.Index(script, `echo "tag=$tag" >> "$GITHUB_OUTPUT"`)
+	const last = `echo "on=$on" >> "$GITHUB_OUTPUT"` + "\n"
+	to := strings.Index(script, last)
+	if to >= 0 {
+		to += len(last)
+	}
 	if from < 0 || to < from {
 		t.Fatalf("could not cut the ancestry check out of verify's step (from %d, to %d):\n%s", from, to, script)
 	}
@@ -2352,28 +2358,107 @@ func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	next := commit("a feature for 0.4.0")
 	git(work, "switch", "-q", "-c", "experiment", released)
 	stray := commit("never reviewed")
-	git(work, "push", "-q", origin, "main", "release-0.3", "experiment")
+	// ls-remote matches by the tail of the ref: this branch answers a query
+	// for refs/heads/release-0.5, and must not pass for it.
+	git(work, "switch", "-q", "-c", "x/refs/heads/release-0.5", released)
+	suffixed := commit("on a branch named like release-0.5")
+	git(work, "push", "-q", origin, "main", "release-0.3", "experiment", "x/refs/heads/release-0.5")
 	git(dir, "clone", "-q", origin, clone)
 
 	for _, c := range []struct {
 		tag, head, on string
 	}{
 		{"0.4.0", next, "main"},
-		{"0.3.0", released, "main"},
+		{"0.3.0", released, "release-0.3"},
+		{"0.3.5", next, "main"},
 		{"0.3.1", patch, "release-0.3"},
 		{"0.3.1-rc.1", patch, "release-0.3"},
 		{"0.4.1", patch, ""},
 		{"0.3.2", stray, ""},
+		{"0.5.1", suffixed, ""},
 	} {
 		git(clone, "checkout", "-q", "--detach", c.head)
-		cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check+"\necho \"ON=$on\"", "check", c.tag, c.head)
+		output := filepath.Join(t.TempDir(), "output")
+		cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check, "check", c.tag, c.head)
 		cmd.Dir = clone
+		cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+output)
 		out, err := cmd.CombinedOutput()
+		written, _ := os.ReadFile(output)
+		want := "tag=" + c.tag + "\nsha=" + c.head + "\non=" + c.on + "\n"
 		switch {
-		case c.on != "" && (err != nil || !strings.Contains(string(out), "ON="+c.on+"\n")):
-			t.Errorf("%s on %s: want it accepted on %s (%v): %s", c.tag, c.head[:8], c.on, err, out)
+		case c.on != "" && (err != nil || string(written) != want):
+			t.Errorf("%s on %s: want it accepted, writing %q, not %q (%v): %s", c.tag, c.head[:8], want, written, err, out)
 		case c.on == "" && (err == nil || !strings.Contains(string(out), "::error::") || !strings.Contains(string(out), "on neither main nor")):
 			t.Errorf("%s on %s: want it refused with an ::error:: naming main and its release branch (%v): %s", c.tag, c.head[:8], err, out)
+		}
+	}
+
+	// An origin that cannot be asked is an error of its own, never read as
+	// "not there": a git on PATH whose ls-remote exits 128.
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrap := t.TempDir()
+	wrapper := "#!/bin/sh\n[ \"$1\" = ls-remote ] && { echo 'fatal: unable to access origin' >&2; exit 128; }\nexec " +
+		real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(wrap, "git"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(clone, "checkout", "-q", "--detach", stray)
+	cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check, "check", "0.3.2", stray)
+	cmd.Dir = clone
+	cmd.Env = append(os.Environ(), "PATH="+wrap+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "::error::could not ask origin whether release-0.3 exists (git ls-remote exit 128)") {
+		t.Errorf("an origin that cannot be asked: want it refused with \"could not ask origin\" (%v): %s", err, out)
+	}
+}
+
+// TestTheAdviceDispatchesOnTheTaggedBranch. When the tagged commit has no
+// green ci or security run, verify says what to run. A dispatch runs on a
+// branch's HEAD, so it names the branch the commit was found on: release-0.3
+// when it holds the commit, main otherwise - never main for a patch, which
+// would prove a commit the tag is not on. advise() is cut out of the step and
+// run by bash against a gh that answers with a canned run.
+func TestTheAdviceDispatchesOnTheTaggedBranch(t *testing.T) {
+	jobs := workflowJobs(t, "release.yml")
+	i := stepWhere(jobs["verify"], runs("advise() {"))
+	if i < 0 {
+		t.Fatal("release.yml's verify job has no step defining advise()")
+	}
+	step := steps(jobs["verify"])[i]
+	env, _ := step["env"].(map[string]any)
+	if got := fmt.Sprint(env["BRANCH"]); got != "${{ steps.tag.outputs.on }}" {
+		t.Errorf("verify's advice step takes BRANCH from %q, not from the tag step's `on`", got)
+	}
+	script, _ := step["run"].(string)
+	from := strings.Index(script, "advise() {")
+	to := strings.Index(script[max(from, 0):], "\n}\n")
+	if from < 0 || to < 0 {
+		t.Fatalf("could not cut advise() out of verify's step:\n%s", script)
+	}
+	advise := script[from : from+to+len("\n}\n")]
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skipf("no bash here, so release.yml's advice is UNCHECKED: %v", err)
+	}
+	stub := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stub, "gh"), []byte("#!/bin/sh\nprintf '%s' \"$GH_LAST\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ branch, last, want string }{
+		{"release-0.3", "", "gh workflow run ci.yml --ref release-0.3 -R o/r"},
+		{"release-0.3", "42 success", "gh workflow run ci.yml --ref release-0.3 -R o/r"},
+		{"main", "", "gh workflow run ci.yml --ref main -R o/r"},
+	} {
+		cmd := exec.Command(bash, "-c", "set -eu\n"+advise+"\nadvise ci.yml")
+		cmd.Env = append(os.Environ(), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"BRANCH="+c.branch, "GH_LAST="+c.last, "SHA=0123abcd", "REPO=o/r")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), c.want) {
+			t.Errorf("advise on %s with the last run %q: want %q (%v): %s", c.branch, c.last, c.want, err, out)
 		}
 	}
 }

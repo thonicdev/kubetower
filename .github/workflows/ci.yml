@@ -4,7 +4,7 @@
 #
 #   pull request,     the fast tier: gofmt, vet, go test -race, the contract
 #   push to main      from outside, and the front end's lint, typecheck, tests
-#                     and build. About six to eight minutes of the pool.
+#   or release-*      and build. About six to eight minutes of the pool.
 #                     A pull request whose diff touches what only the image
 #                     build reads (detect's IMAGE_INPUTS) also runs the
 #                     `docker build`. layout.yml and smoke.yml run beside this
@@ -22,8 +22,9 @@
 #
 # The weekly run is the only schedule: it finds a target, the setup, the disk
 # images or the image broken by a merge before a tag does. A superseded
-# pull-request run is canceled; a run on main never is, so every merge keeps
-# its own complete verdict.
+# pull-request run is canceled; a run on main or a release branch never is,
+# so every merge, and every commit a tag may be cut from, keeps its own
+# complete verdict.
 #
 # `detect` runs first and writes into the run summary which gates ran and which
 # did not, because a skipped gate must never read as a passing one. Nothing in
