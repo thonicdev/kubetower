@@ -823,7 +823,7 @@ jobs:
       sums: ${{ needs.archives.outputs.sums }}
 
   image:
-    name: build the image, scan it, and push the image that was scanned
+    name: build the image, scan it, push the image that was scanned, then sign and attest it
     # After every file the draft will carry exists, and after sign: a push is
     # the one step a re-run cannot take back, so it waits for the release to be
     # approved (#492). Not in the release Environment itself: sign's approval
@@ -843,8 +843,11 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      # The push to ghcr.io, and nothing else.
+      # The push to ghcr.io, cosign's keyless identity, and the attestation,
+      # as tools-image.yml's push job.
       packages: write
+      id-token: write
+      attestations: write
     steps:
       # See verify's first step. Before the registry is asked anything, so a
       # missing tool never leaves a credential written and the image half done.
@@ -1148,6 +1151,71 @@ jobs:
             echo "::warning::the package is '$pkg' and the repository is '$repo' - set the package's visibility on its settings page"
           fi
 
+      # **What is signed is the digest the registry holds**, never the tag: a
+      # tag can be moved, a digest names the content. Read from the image the
+      # registry gave back - pulled back after the push, or pulled by the probe
+      # on a re-run - so a release that failed after its push ends signed too.
+      # One digest under this repository's name, or the step fails.
+      - name: Name the digest the registry holds
+        id: digest
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: |
+          set -eu
+          name=${REF%:*}
+          digests=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REF" | grep -E "^$name@sha256:[0-9a-f]{64}\$" || true)
+          if [ "$(printf '%s' "$digests" | grep -c .)" != 1 ]; then
+            echo "::error::$REF has not exactly one digest under $name: '${digests:-none}'"
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=${digests#*@}" >> "$GITHUB_OUTPUT"
+          echo "ok   $digests"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless: the certificate names this workflow at the release tag, which
+      # is what `cosign verify --certificate-identity-regexp` checks. cosign
+      # reads the registry credential through DOCKER_CONFIG.
+      - name: Sign the digest (cosign, keyless)
+        env:
+          DIGEST_REF: ${{ steps.digest.outputs.name }}@${{ steps.digest.outputs.digest }}
+        run: DOCKER_CONFIG="$KT_DOCKER_CONFIG" cosign sign --yes "$DIGEST_REF"
+
+      # The attestation reads its registry credential from $HOME/.docker/
+      # config.json only, never DOCKER_CONFIG. It gets a HOME of its own holding
+      # a copy of this job's config, never the runner user's own ~/.docker; the
+      # last step removes it.
+      - name: Give the attestation this job's credential
+        id: attest-home
+        run: |
+          set -eu
+          home=$(mktemp -d "$RUNNER_TEMP/attest-home.XXXXXX")
+          echo "KT_ATTEST_HOME=$home" >> "$GITHUB_ENV"
+          mkdir -m 700 "$home/.docker"
+          install -m 600 "$KT_DOCKER_CONFIG/config.json" "$home/.docker/config.json"
+          grep -q '"ghcr.io"' "$home/.docker/config.json" || { echo "::error::no ghcr.io credential in the job's config"; exit 1; }
+          echo "home=$home" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        env:
+          HOME: ${{ steps.attest-home.outputs.home }}
+        with:
+          subject-name: ${{ steps.digest.outputs.name }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Say how to verify the image
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: |
+          {
+            echo
+            echo "cosign verify $REF --certificate-identity-regexp 'release.yml@refs/tags/' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo
+            echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Whatever happened above: the credential, gh's directory and the image
       # are this job's. The runner is not discarded after the job, so this step is
       # what keeps them from outliving it. Checked gone, not assumed.
@@ -1162,6 +1230,14 @@ jobs:
         run: |
           set +e -u
           rc=0
+          if [ -n "${KT_ATTEST_HOME:-}" ]; then
+            rm -rf "$KT_ATTEST_HOME"
+            if [ -e "$KT_ATTEST_HOME" ]; then
+              echo "FAIL $KT_ATTEST_HOME is still there"; rc=1
+            else
+              echo "ok   the attestation's copy of the credential is gone"
+            fi
+          fi
           if [ -n "${KT_DOCKER_CONFIG:-}" ]; then
             docker --config "$KT_DOCKER_CONFIG" logout ghcr.io
             rm -rf "$KT_DOCKER_CONFIG"
