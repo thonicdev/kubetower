@@ -817,6 +817,22 @@ func subjectKey(subject Subject, user string, groups []string) string {
 	return "person:" + string(h.Sum(nil))
 }
 
+// Reviewer names who the reviews made for ctx are made for, as the held
+// answers file them (subjectKey): two requests with the same name are
+// answered alike by every review, so what was read for one may be served to
+// the other. False where nobody can be reviewed for ctx: what is read for it
+// is never shared.
+func (g *Gate) Reviewer(ctx context.Context) (string, bool) {
+	if g == nil {
+		return "", false
+	}
+	subject, who, groups := g.subjectOf(ctx)
+	if subject == Nobody {
+		return "", false
+	}
+	return subjectKey(subject, who, groups), true
+}
+
 func (g *Gate) sayOnce(cluster string, err error) {
 	if g.logf == nil {
 		return

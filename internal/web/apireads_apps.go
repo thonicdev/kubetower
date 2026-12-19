@@ -9,7 +9,6 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/apps"
-	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/metrics"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
@@ -36,10 +35,9 @@ func appsNavGroup(cluster string) api.NavGroup {
 	}})}
 }
 
-// Applications reads every namespace of the selection, or the cluster's
-// whole when there is none, with the person's own rights (apps.Discover), and
-// merges the reads: a Helm release over two selected namespaces is one
-// application.
+// Applications reads the selection, or the cluster's whole when there is
+// none, with the person's own rights (apps.Discover), as discoverSelection
+// does: a Helm release over two selected namespaces is one application.
 func (r apiReads) Applications(ctx context.Context, name string, namespaces []string) (api.AppReading, *api.Failure) {
 	selection := make([]string, 0, len(namespaces))
 	for _, namespace := range namespaces {
@@ -52,23 +50,13 @@ func (r apiReads) Applications(ctx context.Context, name string, namespaces []st
 	if fail != nil {
 		return api.AppReading{}, fail.Within(scope)
 	}
-	var clusterNamespaces []string
-	if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
-		clusterNamespaces = held.names
+	d, err := r.discoverSelection(ctx, name, client, selection, false)
+	if fail := tooWideFailure(err, scope); fail != nil {
+		return api.AppReading{}, fail
 	}
-	asked := selection
-	if len(asked) == 0 {
-		asked = []string{""}
+	if err != nil {
+		return api.AppReading{}, stateOf(err, scope)
 	}
-	reads := make([]apps.Discovery, 0, len(asked))
-	for _, namespace := range asked {
-		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{Namespace: namespace, ClusterNamespaces: clusterNamespaces})
-		if err != nil {
-			return api.AppReading{}, stateOf(err, scope)
-		}
-		reads = append(reads, d)
-	}
-	d := apps.Merge(reads)
 	if wide := chooseNamespace(d.Kinds); wide != "" {
 		// Too large, or too wide to narrow, across every namespace: the
 		// applications drawn from the rest would be missing that kind's
@@ -238,7 +226,10 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 	if fail != nil {
 		return api.AppDetail{}, fail.Within(scope)
 	}
-	d, err := r.pageDiscovery(ctx, q.Cluster, client, selection)
+	d, err := r.discoverSelection(ctx, q.Cluster, client, selection, true)
+	if fail := tooWideFailure(err, scope); fail != nil {
+		return api.AppDetail{}, fail
+	}
 	if err != nil {
 		return api.AppDetail{}, stateOf(err, scope)
 	}
@@ -272,7 +263,7 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 		out.Entries = append(out.Entries, api.AppEntry{Text: e.Text, Href: e.Href, Kind: e.Kind, Name: e.Name})
 	}
 	out.Health = appHealthOf(app, d.Kinds)
-	out.Actions = r.s.appActions(ctx, q.Cluster, app, d.Kinds)
+	out.Actions = r.s.heldAppActions(ctx, q.Cluster, app, d.Kinds, selection, d.stamp)
 	var narrowed []string
 	for _, k := range d.Kinds {
 		switch {
@@ -288,37 +279,6 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 			" in every namespace, so this shows only the namespaces where you may."
 	}
 	return out, nil
-}
-
-// pageReadsApart is how many namespaces the page reads one by one: beyond,
-// one read across the cluster costs less than a read per namespace.
-const pageReadsApart = 3
-
-// pageDiscovery reads the page's namespaces: each apart while they are few,
-// else the whole cluster at once, kept to those namespaces before anything
-// is grouped - and apart after all where a kind is too large to read across
-// the cluster.
-func (r apiReads) pageDiscovery(ctx context.Context, name string, client *cluster.Client, selection []string) (apps.Discovery, error) {
-	if len(selection) > pageReadsApart {
-		var clusterNamespaces []string
-		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
-			clusterNamespaces = held.names
-		}
-		d, err := apps.Discover(ctx, r.s.gate, client,
-			apps.Options{ClusterNamespaces: clusterNamespaces, Detail: true, Only: selection})
-		if err != nil || chooseNamespace(d.Kinds) == "" {
-			return apps.Merge([]apps.Discovery{d}), err
-		}
-	}
-	reads := make([]apps.Discovery, 0, len(selection))
-	for _, namespace := range selection {
-		d, err := apps.Discover(ctx, r.s.gate, client, apps.Options{Namespace: namespace, Detail: true})
-		if err != nil {
-			return apps.Discovery{}, err
-		}
-		reads = append(reads, d)
-	}
-	return apps.Merge(reads), nil
 }
 
 // usageScope is the namespaces an application's usage is asked in: its own

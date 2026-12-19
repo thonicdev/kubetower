@@ -77,6 +77,9 @@ type ReadCache[V any] struct {
 	lru     *list.List // of *readEntry[V], most recently used first
 	by      map[readKey]*list.Element
 	flights map[readKey]*readFlight[V]
+	// gens counts each cluster's Forget: a read that began before the last
+	// one is not stored, nor joined by a request made after it.
+	gens map[string]uint64
 }
 
 type readKey struct{ cluster, person, scope string }
@@ -89,6 +92,7 @@ type readEntry[V any] struct {
 }
 
 type readFlight[V any] struct {
+	gen   uint64
 	done  chan struct{}
 	value V
 	err   error
@@ -104,7 +108,7 @@ func NewReadCache[V any](entries int, ttl time.Duration, now func() time.Time) *
 		now = time.Now
 	}
 	return &ReadCache[V]{entries: entries, ttl: ttl, now: now, lru: list.New(),
-		by: map[readKey]*list.Element{}, flights: map[readKey]*readFlight[V]{}}
+		by: map[readKey]*list.Element{}, flights: map[readKey]*readFlight[V]{}, gens: map[string]uint64{}}
 }
 
 // Keeping makes c hold for its time to live only the answers keep accepts.
@@ -127,6 +131,17 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 	if !ok {
 		return read()
 	}
+	return c.ReadAs(r.Context(), cluster, person, scope, read)
+}
+
+// ReadAs is Read for a caller that has no request but knows whom it reads
+// for: person names them as every read made for them is reviewed, so two
+// callers with one person are served what either read. ctx ends the wait on
+// a read in flight. An empty person is read on its own, never held or shared.
+func (c *ReadCache[V]) ReadAs(ctx context.Context, cluster, person, scope string, read func() (V, error)) (V, error) {
+	if person == "" {
+		return read()
+	}
 	key := readKey{cluster: cluster, person: person, scope: scope}
 	for {
 		c.mu.Lock()
@@ -140,19 +155,19 @@ func (c *ReadCache[V]) Read(r *http.Request, cluster, scope string, read func() 
 			c.mu.Unlock()
 			select {
 			case <-f.done:
-			case <-r.Context().Done():
+			case <-ctx.Done():
 				var zero V
-				return zero, r.Context().Err()
+				return zero, ctx.Err()
 			}
 			if f.err == nil {
 				return f.value, nil
 			}
-			if readerGone(f.err) && r.Context().Err() == nil {
+			if readerGone(f.err) && ctx.Err() == nil {
 				continue // the reader's request went away; this one has not
 			}
 			return f.value, f.err
 		}
-		f := &readFlight[V]{done: make(chan struct{})}
+		f := &readFlight[V]{gen: c.gens[cluster], done: make(chan struct{})}
 		c.flights[key] = f
 		at := c.now()
 		c.mu.Unlock()
@@ -171,7 +186,7 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 		// read panicked: the waiters are released with an error, and the
 		// panic goes on up this request's stack.
 		c.mu.Lock()
-		delete(c.flights, key)
+		c.land(key, f)
 		c.mu.Unlock()
 		f.err = errReadPanicked
 		close(f.done)
@@ -179,7 +194,7 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 	f.value, f.err = read()
 	settled = true
 	c.mu.Lock()
-	delete(c.flights, key)
+	c.land(key, f)
 	ttl := c.ttl
 	if f.err == nil && c.keep != nil && !c.keep(f.value) {
 		// The brief time counts from the answer, not from the read's start:
@@ -187,8 +202,9 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 		ttl, at = c.briefly, c.now()
 	}
 	// An answer already expired is not stored: it would take the slot of a
-	// live one.
-	if f.err == nil && ttl > 0 && c.now().Sub(at) < ttl {
+	// live one. Nor one read before a Forget of its cluster: it is what the
+	// write changed.
+	if f.err == nil && ttl > 0 && c.now().Sub(at) < ttl && f.gen == c.gens[key.cluster] {
 		if el, ok := c.by[key]; ok {
 			c.lru.Remove(el)
 		}
@@ -204,6 +220,14 @@ func (c *ReadCache[V]) lead(key readKey, f *readFlight[V], at time.Time, read fu
 	return f.value, f.err
 }
 
+// land takes flight f off the flights, if it is still the one for key: a
+// Forget may have let another start since. Called with c.mu held.
+func (c *ReadCache[V]) land(key readKey, f *readFlight[V]) {
+	if c.flights[key] == f {
+		delete(c.flights, key)
+	}
+}
+
 // sweep drops every expired answer. The list is ordered by use, not by age,
 // so it is walked whole: entries is a few dozen. Called with c.mu held.
 func (c *ReadCache[V]) sweep() {
@@ -211,6 +235,29 @@ func (c *ReadCache[V]) sweep() {
 	for el := c.lru.Front(); el != nil; {
 		next := el.Next()
 		if e := el.Value.(*readEntry[V]); now.Sub(e.at) >= e.ttl {
+			c.lru.Remove(el)
+			delete(c.by, e.key)
+		}
+		el = next
+	}
+}
+
+// Forget drops every answer held for cluster, whoever it was read for: after
+// a write there, the next request reads what the write left. A read in flight
+// is left to finish for those already waiting on it, and is neither stored
+// nor joined: a request made after Forget reads again.
+func (c *ReadCache[V]) Forget(cluster string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gens[cluster]++
+	for key := range c.flights {
+		if key.cluster == cluster {
+			delete(c.flights, key)
+		}
+	}
+	for el := c.lru.Front(); el != nil; {
+		next := el.Next()
+		if e := el.Value.(*readEntry[V]); e.key.cluster == cluster {
 			c.lru.Remove(el)
 			delete(c.by, e.key)
 		}
