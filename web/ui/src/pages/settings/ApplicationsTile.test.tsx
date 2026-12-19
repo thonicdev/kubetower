@@ -138,7 +138,7 @@ describe('the Applications tile', () => {
     ['replicas', 'Several replicas'],
     ['ephemeral', 'No state volume'],
     ['forbidden', 'No permission'],
-  ] as const)('is disabled where it cannot be pressed (%s), with why on hover', async (locked, why) => {
+  ] as const)('is disabled where it cannot be pressed (%s), with why as a badge and on hover', async (locked, why) => {
     serve(false, { writable: false, locked });
     mountApp('/settings/general?cluster=prod');
     const card = await drawn();
@@ -147,12 +147,16 @@ describe('the Applications tile', () => {
     expect(hover?.getAttribute('data-applications-locked')).toBe(locked);
     expect(hover?.getAttribute('title')).toBe(why);
     expect(hover?.contains(theSwitch())).toBe(true);
+    const badge = card.querySelector<HTMLElement>('[data-applications-reason]');
+    expect(badge?.getAttribute('data-applications-reason')).toBe(locked);
+    expect(badge?.textContent).toBe(why);
   });
 
   it('carries no hover reason where it can be pressed', async () => {
     serve(false);
     mountApp('/settings/general?cluster=prod');
-    await drawn();
+    const card = await drawn();
+    expect(card.querySelector('[data-applications-reason]')).toBeNull();
     expect(theSwitch().parentElement?.hasAttribute('title')).toBe(false);
     expect(theSwitch().parentElement?.hasAttribute('data-applications-locked')).toBe(false);
   });

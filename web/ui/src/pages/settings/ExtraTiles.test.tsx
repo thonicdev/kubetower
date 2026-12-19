@@ -680,5 +680,17 @@ describe('an extra on and not usable on the picked cluster', () => {
     expect(tile('kubecron').className).not.toContain('border-ok');
     expect(tile('d').className).toContain('border-ok');
   });
+
+  it('counts none usable for a person with no use grant on the cluster, every extra on', () => {
+    const all = [...items, row('d', 'Delta')].map((item) => ({
+      ...item,
+      enabled: true,
+      unavailable: { code: 'permission' as const, reason: 'use' },
+    }));
+    draw(all);
+    const count = document.querySelector('[data-extras-count]');
+    expect(count?.textContent).toBe(`0/${String(all.length)} usable`);
+    expect(count?.getAttribute('title')).toBe(`${String(all.length)} of ${String(all.length)} on, 0 usable on prod`);
+  });
 });
 

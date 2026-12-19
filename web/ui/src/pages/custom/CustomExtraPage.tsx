@@ -17,7 +17,9 @@ export function CustomExtraPage(): ReactNode {
   const list = useCustomExtras();
   const extra = list.data?.find((one) => one.id === id && one.state === 'active');
 
-  if (list.isPending) {
+  // A shared console never asks (`useCustomExtras`): the query stays pending
+  // and idle, which is an absent list, not a read under way.
+  if (list.isPending && list.fetchStatus !== 'idle') {
     return (
       <p role="status" className="p-3 text-sm text-muted">
         Reading…

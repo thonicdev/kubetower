@@ -102,6 +102,23 @@ func TestFluxAbsentIsNotInstalledAndNeverAnEmptyList(t *testing.T) {
 	}
 }
 
+// Flux CD's definitions present and no version of them served: 200 too,
+// with its own code, so the page can tell it from not installed.
+func TestFluxNotServedIsAnAnswerAndNeverAnEmptyList(t *testing.T) {
+	body, status := serveAt(t, &stubHost{lookupErr: extension.ErrNotServed}, "/flux")
+	if status != http.StatusOK {
+		t.Fatalf("status %d, want 200, body %s", status, body)
+	}
+	var got struct {
+		Absent, Message string
+		Objects         []any
+	}
+	decode(t, body, &got)
+	if got.Absent != "kind_not_served" || !strings.Contains(got.Message, "no version of them is served") || len(got.Objects) != 0 {
+		t.Errorf("got %+v, want kind_not_served saying no version is served", got)
+	}
+}
+
 func TestFluxRefusedNamesWhoWasRefused(t *testing.T) {
 	host := newMultiHost(kustomizations, helmReleases)
 	host.listErr["kustomizations"] = forbidden("kustomize.toolkit.fluxcd.io", "kustomizations")
