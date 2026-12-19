@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/extras/custom"
 	"github.com/thonicdev/kubetower/internal/identity"
 )
 
@@ -834,5 +836,37 @@ func TestTheAuditTabKnowsTheDefaultsMark(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"`+DefaultDatabase+`"`) {
 		t.Fatalf("AuditTab.tsx's DEFAULT_DATABASE is not %q", DefaultDatabase)
+	}
+}
+
+// At most ProposalsPerMinute custom extras proposed by a person's assistant
+// in any minute: the next is refused 429 and reaches nothing.
+func TestAnMCPSessionsProposalsAreRateLimitedPerPerson(t *testing.T) {
+	h := newHarness()
+	now := time.Unix(1_800_000_000, 0)
+	h.gate.now = func() time.Time { return now }
+	propose := func() *httptest.ResponseRecorder {
+		return h.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil)
+	}
+	for i := 0; i < ProposalsPerMinute; i++ {
+		if rec := propose(); rec.Code != http.StatusTeapot {
+			t.Fatalf("proposal %d answered %d", i+1, rec.Code)
+		}
+	}
+	reached := h.reached
+	if rec := propose(); rec.Code != http.StatusTooManyRequests || codeOf(t, rec) != api.ProblemRateLimited || h.reached != reached {
+		t.Fatalf("proposal %d within a minute answered %d, reached %d", ProposalsPerMinute+1, rec.Code, h.reached-reached)
+	}
+	now = now.Add(time.Minute)
+	if rec := propose(); rec.Code != http.StatusTeapot {
+		t.Fatalf("a proposal a minute later answered %d", rec.Code)
+	}
+}
+
+// The skill the assistant reads says the rate this gate holds it to.
+func TestTheSkillSaysTheProposalRate(t *testing.T) {
+	flat := strings.Join(strings.Fields(string(custom.Skill())), " ")
+	if want := "At most " + strconv.Itoa(ProposalsPerMinute) + " proposals a minute"; !strings.Contains(flat, want) {
+		t.Errorf("the skill does not say %q", want)
 	}
 }

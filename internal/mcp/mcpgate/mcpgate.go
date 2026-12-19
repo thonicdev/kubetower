@@ -210,6 +210,9 @@ const (
 	// PreviewsPerMinute is how many queries of drafts one person's assistant
 	// runs in a minute (api.CustomExtraPreviewPath).
 	PreviewsPerMinute = 30
+	// ProposalsPerMinute is how many custom extras one person's assistant
+	// proposes in a minute (api.CustomExtraProposalsPath).
+	ProposalsPerMinute = 6
 )
 
 // Decisions on a record.
@@ -227,16 +230,16 @@ type Gate struct {
 	// now is the clock the bounded reads' rate is counted on.
 	now func() time.Time
 	mu  sync.Mutex
-	// When each person made their log reads and their previews, of the last
-	// minute.
-	logReads, previews map[string][]time.Time
+	// When each person made their log reads, their previews and their
+	// proposals, of the last minute.
+	logReads, previews, proposals map[string][]time.Time
 }
 
 // New is a gate reading the switch through on and recording to records. A nil
 // on is a switch that is off. A nil records keeps no record (audit.Log's nil).
 func New(on func() bool, records *audit.Log, logf func(string, ...any)) *Gate {
 	return &Gate{on: on, records: records, logf: logf, now: time.Now,
-		logReads: map[string][]time.Time{}, previews: map[string][]time.Time{}}
+		logReads: map[string][]time.Time{}, previews: map[string][]time.Time{}, proposals: map[string][]time.Time{}}
 }
 
 // Wrap is next behind the gate.
@@ -345,7 +348,19 @@ func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, re
 		}
 		release = taken
 	}
+	if r.Method == http.MethodPost && customProposal(segments(r)) {
+		taken, ok := g.take(g.proposals, ProposalsPerMinute, r)
+		if !ok {
+			return api.ProblemRateLimited, "at most " + strconv.Itoa(ProposalsPerMinute) + " proposals a minute", release
+		}
+		release = taken
+	}
 	return "", "", release
+}
+
+// customProposal is whether parts are api.CustomExtraProposalsPath's.
+func customProposal(parts []string) bool {
+	return slices.Equal(parts, strings.Split(strings.TrimPrefix(api.CustomExtraProposalsPath, "/"), "/"))
 }
 
 // boundedLogRead is a read of the log stream that ends and is bounded: the

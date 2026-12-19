@@ -20,6 +20,16 @@ dialog draws it first, as a New extra line.
   and the left and right arrow keys, step through the bars that hold a tile
   and wrap, and the number is announced as `Hotbar 2 of 3` (#697).
 
+### Fixed
+
+- **A custom extra left open no longer fills the audit trail.** A view's
+  read is recorded once per ten minutes for the same source, instead of at
+  every refresh; a draft's query from your assistant is still recorded every
+  time. Your assistant may propose at most 6 extras a minute and keep 32
+  waiting for review, and its proposal never replaces one you made from a
+  file. On the desktop, records the audit file refuses are counted and said
+  in it (#705).
+
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
 ### Added

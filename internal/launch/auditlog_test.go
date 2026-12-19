@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -402,4 +403,29 @@ func TestTheServerProfileStaysReadyThroughAnAPIServerBlip(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("server profile, audit log broken: the probe answered %d", rec.Code)
 	}
+}
+
+// A record the file refuses is lost, never a refusal: it is counted, and the
+// count is said once the file takes a line again.
+func TestRecordsTheFileRefusesAreCountedAndSaid(t *testing.T) {
+	out := &lockedLog{}
+	var refusing atomic.Bool
+	refusing.Store(true)
+	w := writerFunc(func(p []byte) (int, error) {
+		if refusing.Load() {
+			return 0, errors.New("no space left on device")
+		}
+		return out.Write(p)
+	})
+	sink := newDesktopSink(w, 8)
+	t.Cleanup(sink.Close)
+	_, _ = fmt.Fprintf(sink, "record 0\n")
+	_, _ = fmt.Fprintf(sink, "record 1\n")
+	deadline := time.Now().Add(5 * time.Second)
+	for sink.failed.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	refusing.Store(false)
+	_, _ = fmt.Fprintf(sink, "record 2\n")
+	out.waitFor(t, "audit: 2 records could not be written to the file\nrecord 2\n")
 }

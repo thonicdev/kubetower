@@ -73,7 +73,8 @@ func (s Store) Propose(raw []byte, byAssistant bool) (api.CustomExtraProposal, e
 	switch {
 	case errors.Is(err, custom.ErrInvalid):
 		return api.CustomExtraProposal{}, fmt.Errorf("%w: %v", api.ErrInvalid, err)
-	case errors.Is(err, custom.ErrInstalled), errors.Is(err, custom.ErrNotNewer), errors.Is(err, custom.ErrVersionCase):
+	case errors.Is(err, custom.ErrInstalled), errors.Is(err, custom.ErrNotNewer), errors.Is(err, custom.ErrVersionCase),
+		errors.Is(err, custom.ErrTooManyProposals), errors.Is(err, custom.ErrFileProposal):
 		return api.CustomExtraProposal{}, fmt.Errorf("%w: %v", api.ErrConflict, err)
 	case errors.Is(err, statefile.ErrNotSaved) && e.ID != "":
 		// Kept in this process, its pin lost at the next start. A manifest
