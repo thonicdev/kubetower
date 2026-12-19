@@ -89,6 +89,10 @@ func scaleTarget(obj *unstructured.Unstructured) (string, string) {
 	return kind, ref["name"]
 }
 
+// pausedKeda is whether KEDA leaves the target's replicas alone: paused
+// written exactly "true", with no paused-replicas. Any paused-replicas, "0"
+// included (KEDA would then hold 0), and paused written "True" or "1" are
+// read as not paused: a refused Stop is the cautious mistake.
 func pausedKeda(obj *unstructured.Unstructured) bool {
 	a := obj.GetAnnotations()
 	_, holds := a[AnnotationKedaPausedReplicas]

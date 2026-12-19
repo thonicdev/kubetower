@@ -1184,6 +1184,72 @@ func TestLabelTrackingAndKedaRefuseStopOnlyWhereTheyHold(t *testing.T) {
 	}
 }
 
+// The instance label alone is not enough (#710): most kustomize- and
+// operator-made objects carry it with no Argo CD behind them. A person who
+// may list Applications only in their own namespace, or nowhere, stops and
+// starts such a Deployment; one an Application they can see lists and heals
+// is still refused.
+func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
+	instance := map[string]string{apps.LabelInstance: "minecraft"}
+	inGames := func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Resource == "applications" && q.Attributes.Verb == "list" {
+			return q.Attributes.Namespace == stopNS, nil
+		}
+		return true, nil
+	}
+	nowhere := func(q accesstest.Question) (bool, error) {
+		return !(q.Attributes.Resource == "applications" && q.Attributes.Verb == "list"), nil
+	}
+	// A label value written namespace_name names where the Application
+	// would be: a person who may not list there is not refused either.
+	inArgo := map[string]string{apps.LabelInstance: "argocd_minecraft"}
+	for _, c := range []struct {
+		name   string
+		label  map[string]string
+		answer func(accesstest.Question) (bool, error)
+	}{
+		{"Applications listed in their namespace only", instance, inGames},
+		{"Applications not listed at all", instance, nowhere},
+		{"the label names a namespace they may not list", inArgo, inGames},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStopAPI()
+			labelled(c.label, nil)(a)
+			rig := newStopRig(t, a, c.answer)
+			if _, err := rig.preview("stop"); err != nil {
+				t.Fatalf("the Stop plan answered %v", err)
+			}
+			if out := rig.act(t, "stop"); out.Failed != 0 || out.Succeeded != 1 {
+				t.Fatalf("stop: %+v", out.Results)
+			}
+			if _, err := rig.preview("start"); err != nil {
+				t.Fatalf("the Start plan answered %v", err)
+			}
+			if out := rig.act(t, "start"); out.Failed != 0 || out.Succeeded != 1 {
+				t.Fatalf("start: %+v", out.Results)
+			}
+			if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
+				t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+			}
+		})
+	}
+
+	t.Run("a self-healing Application in their namespace lists it", func(t *testing.T) {
+		a := newStopAPI()
+		labelled(instance, nil)(a)
+		app := selfHealing("mc-server")
+		app["metadata"].(map[string]any)["namespace"] = stopNS
+		a.put(app)
+		rig := newStopRig(t, a, inGames)
+		if _, err := rig.preview("stop"); !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "has selfHeal") {
+			t.Errorf("the plan answered %v, want a conflict naming selfHeal", err)
+		}
+		if p := a.realPatches(); len(p) != 0 {
+			t.Errorf("a refused stop wrote %v", p)
+		}
+	})
+}
+
 // ScaledObjects the person may not list refuse, as a delivery tool that
 // cannot be read does.
 func TestUnreadableScaledObjectsRefuseStop(t *testing.T) {

@@ -141,6 +141,10 @@ func Managers(steps []Step, marks map[string]map[string]string) []Manager {
 		if app, ns, ok := argoMark(step, mk); ok {
 			add(Manager{Kind: "Application", Namespace: ns, Name: app}, step)
 		} else if raw := mk[LabelInstance]; raw != "" && mk[AnnotationRelease] == "" {
+			// Helm sets the same label on what it installs, so an object
+			// carrying Helm's release annotation is not read as tracked. An
+			// app moved from helm install to Argo CD keeps that annotation and
+			// is missed: the same trade as extras/argocd/tracked.go.
 			ns, app := appRef(raw)
 			add(Manager{Kind: "Application", Namespace: ns, Name: app, Listed: true}, step)
 		}
@@ -391,6 +395,12 @@ func ReadManager(ctx context.Context, gate *access.Gate, client *cluster.Client,
 		// The tool is not installed: the mark is stale.
 		return "", nil
 	}
+	// A candidate the instance label alone names (Listed) is a guess: most
+	// kustomize- and operator-made objects carry that label with no Argo CD
+	// behind them. A person refused the list is not refused the act for it.
+	if err != nil && m.Listed && errors.Is(err, access.ErrDenied) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s could not be read: %s", m.Word(), textutil.FirstLineN(err.Error(), noteLength))
 	}
@@ -403,7 +413,11 @@ func ReadManager(ctx context.Context, gate *access.Gate, client *cluster.Client,
 	// Narrowed, a read across namespaces may have missed the one that
 	// matters - Argo CD's own, holding a same-named Application with selfHeal -
 	// while finding another: it says nothing, and refuses.
-	if visible.Filtered() && (len(named) == 0 || m.Namespace == "") {
+	//
+	// Not for a Listed candidate: only an Application found and listing the
+	// object refuses it, so a narrowed read that found none says nothing
+	// against the act, and one that found some is judged on those.
+	if visible.Filtered() && (len(named) == 0 || m.Namespace == "") && !m.Listed {
 		return "", fmt.Errorf("%s could not be read: you may list %s only in some namespaces", m.Word(), q.Attrs.Resource)
 	}
 	return Blocks(m, named), nil
