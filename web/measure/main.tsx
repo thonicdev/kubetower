@@ -45,7 +45,7 @@ import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
+import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
   drawerDeleteAnswers,
@@ -1427,6 +1427,8 @@ const CONSOLES: Readonly<
   >
 > = {
   overview: { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_ANSWERS },
+  'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
+  'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // Settings › General's Monitoring tile: `settings-monitoring-<case>` on the
   // desktop, opened from prod-eu, and `settings-monitoring-server`.
   ...Object.fromEntries(

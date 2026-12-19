@@ -408,7 +408,7 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     expect(rail().querySelector('[aria-label="Hotbar"]')).not.toBeNull();
   });
 
-  it('draws exactly the digits the server says there are', async () => {
+  it('names the bar on screen out of the count the server says there are', async () => {
     stubFetch({
       '/api/session': session,
       '/api/auth/methods': methods,
@@ -423,8 +423,9 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     // `barCount` is a server constant and is read rather than counted off the
     // clusters: a client that assumed a number would be wrong in the direction
     // that hides a bar's worth of clusters.
-    const digits = rail().querySelectorAll('[aria-label^="Hotbar "]');
-    expect(digits).toHaveLength(4);
+    const pager = rail().querySelector<HTMLElement>('[data-bar-pager]')!;
+    expect(pager.querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 1 of 4');
+    expect(pager.querySelectorAll('button')).toHaveLength(2);
   });
 
   it('writes the chosen bar and re-reads the preferences', async () => {
@@ -448,12 +449,58 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
 
     mountApp('/');
     await waitFor(() => {
-      expect(rail().querySelector('[aria-label="Hotbar 2"]')).not.toBeNull();
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
     });
-    fireEvent.click(rail().querySelector('[aria-label="Hotbar 2"]')!);
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
 
     await waitFor(() => {
       expect(posted).toEqual([{ path: '/api/preferences/rail/bar', body: { bar: 2 } }]);
+    });
+  });
+
+  it('steps through the bars that hold a tile, and wraps, from the arrows and the arrow keys', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': {
+        body: {
+          state: 'ok',
+          items: [
+            { name: 'prod', label: 'prod', state: 'ok', bar: 1 },
+            { name: 'staging', label: 'staging', state: 'ok', bar: 3 },
+          ],
+        },
+      },
+      '/api/preferences': {
+        body: { rail: { barCount: 4, activeBar: 1, bars: [['prod'], [], ['staging']], hidden: [] } },
+      },
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Previous hotbar"]')).not.toBeNull();
+    });
+    // Back from the first bar wraps to the last that holds a tile, past the
+    // empty 4 and over the empty 2.
+    fireEvent.click(rail().querySelector('[aria-label="Previous hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }]);
+    });
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')?.getAttribute('aria-disabled')).toBe('false');
+    });
+    fireEvent.keyDown(rail().querySelector('[aria-label="Next hotbar"]')!, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }, { bar: 3 }]);
     });
   });
 
@@ -464,6 +511,241 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     `RailAssignWrite` is bounded by `barCount` - so the case is every cluster
     on the bar on screen.
   */
+  it('wraps from the last bar that holds a tile to the first', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': twoBars,
+      '/api/preferences': preferences(2, 3),
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 2 of 3');
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 1 }]);
+    });
+  });
+
+  it('ignores a press while the write runs, and the arrow keeps the focus', async () => {
+    const posted: unknown[] = [];
+    stubFetch({
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': twoBars,
+      '/api/preferences': preferences(1),
+    });
+    settleIcon('prod');
+    settleIcon('staging');
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posted.push(JSON.parse(String(init.body)));
+        return new Promise<Response>(() => undefined);
+      }
+      return stubbed(input, init);
+    });
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const next = rail().querySelector<HTMLButtonElement>('[aria-label="Next hotbar"]')!;
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => {
+      expect(next.getAttribute('aria-disabled')).toBe('true');
+    });
+    fireEvent.click(next);
+    fireEvent.keyDown(next, { key: 'ArrowLeft' });
+    // A write that started would have reached fetch by now.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([{ bar: 2 }]);
+    expect(next.disabled).toBe(false);
+    expect(document.activeElement).toBe(next);
+  });
+
+  /** Clusters on the given bars, `hidden` as given, and the preferences with `active` on screen. */
+  function onBars(bars: readonly (number | undefined)[], active: number, hidden: readonly boolean[] = []) {
+    const names = bars.map((_bar, index) => `c${String(index + 1)}`);
+    return {
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': {
+        body: {
+          state: 'ok',
+          items: names.map((name, index) => ({
+            name,
+            label: name,
+            state: 'ok',
+            ...(bars[index] === undefined ? {} : { bar: bars[index] }),
+            ...(hidden[index] === true ? { hidden: true } : {}),
+          })),
+        },
+      },
+      '/api/preferences': {
+        body: {
+          rail: {
+            barCount: 4,
+            activeBar: active,
+            bars: [1, 2, 3, 4].map((bar) => names.filter((_name, index) => bars[index] === bar)),
+            hidden: names.filter((_name, index) => hidden[index] === true),
+          },
+        },
+      },
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    } as const;
+  }
+
+  /** Records the bar of every write, and lets a test hold the preferences' re-read. */
+  function recordWrites(): { posted: unknown[]; holdReads: () => () => void } {
+    const posted: unknown[] = [];
+    let held: Promise<void> | undefined;
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      else if (held !== undefined && path.endsWith('/api/preferences')) await held;
+      return stubbed(input, init);
+    });
+    return {
+      posted,
+      holdReads: () => {
+        let release = (): void => undefined;
+        held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return () => {
+          held = undefined;
+          release();
+        };
+      },
+    };
+  }
+
+  it('steps each way to its own neighbour across three bars', async () => {
+    stubFetch(onBars([1, 2, 3], 2));
+    for (const name of ['c1', 'c2', 'c3']) settleIcon(name);
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 2 of 4');
+    });
+    const next = (): HTMLButtonElement => rail().querySelector<HTMLButtonElement>('[aria-label="Next hotbar"]')!;
+    const previous = (): HTMLButtonElement => rail().querySelector<HTMLButtonElement>('[aria-label="Previous hotbar"]')!;
+    const settled = async (count: number): Promise<void> => {
+      await waitFor(() => {
+        expect(posted).toHaveLength(count);
+        expect(next().getAttribute('aria-disabled')).toBe('false');
+      });
+    };
+    fireEvent.click(next());
+    await settled(1);
+    fireEvent.click(previous());
+    await settled(2);
+    fireEvent.keyDown(next(), { key: 'ArrowRight' });
+    await settled(3);
+    fireEvent.keyDown(next(), { key: 'ArrowLeft' });
+    await settled(4);
+    expect(posted).toEqual([{ bar: 3 }, { bar: 1 }, { bar: 3 }, { bar: 1 }]);
+  });
+
+  it('steps from an empty bar on screen to the bars on either side of it', async () => {
+    stubFetch(onBars([1, 3], 2));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }]);
+    });
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Previous hotbar"]')?.getAttribute('aria-disabled')).toBe('false');
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Previous hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }, { bar: 1 }]);
+    });
+  });
+
+  it('draws no switcher when the only other bar holds a hidden tile', async () => {
+    stubFetch(onBars([1, 2], 1, [false, true]));
+    settleIcon('c1');
+    settleIcon('c2');
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(tiles().map((tile) => tile.dataset['cluster'])).toEqual(['c1']);
+    });
+    expect(rail().querySelector('[data-bar-pager]')).toBeNull();
+  });
+
+  it('leaves an arrow key with a modifier to the browser', async () => {
+    stubFetch(onBars([1, 2], 1));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const next = rail().querySelector('[aria-label="Next hotbar"]')!;
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+      for (const key of ['ArrowLeft', 'ArrowRight']) {
+        // fireEvent answers false when a handler called preventDefault.
+        expect(fireEvent.keyDown(next, { key, [modifier]: true }), `${modifier} ${key}`).toBe(true);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([]);
+  });
+
+  it('sends one write for a double press, until the preferences are read back', async () => {
+    stubFetch(onBars([1, 2], 1));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted, holdReads } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const release = holdReads();
+    const next = rail().querySelector('[aria-label="Next hotbar"]')!;
+    fireEvent.click(next);
+    fireEvent.click(next);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 2 }]);
+    });
+    // The write has answered; the re-read is still held.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fireEvent.keyDown(next, { key: 'ArrowRight' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([{ bar: 2 }]);
+    release();
+    await waitFor(() => {
+      expect(next.getAttribute('aria-disabled')).toBe('false');
+    });
+  });
+
   it('draws no switcher while every cluster is on the bar on screen', async () => {
     stubFetch({
       '/api/session': session,
@@ -842,7 +1124,7 @@ describe('the rail is a strip of squares, always 56px, with no fold', () => {
       expect(rail().querySelector('[aria-label="Hotbar"]')).not.toBeNull();
     });
 
-    expect(rail().querySelectorAll('[aria-label^="Hotbar "]')).toHaveLength(3);
+    expect(rail().querySelectorAll('[data-bar-pager] button')).toHaveLength(2);
     const arrange = screen.getByRole('button', { name: 'Arrange' });
     expect(arrange.getAttribute('title')).toBe('Arrange the rail');
   });
