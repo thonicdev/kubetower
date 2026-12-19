@@ -223,37 +223,46 @@ jobs:
             exit 1
           fi
           # The branches a tag may be on. cmd/ktbuild's workflow tests run this
-          # block, from here to the line that writes the tag.
+          # block, from here to the line that writes `on`.
           git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
           core="${tag%%-*}"
           line="release-${core%.*}"
-          if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            on=main
-          else
-            # A branch that is not there is a refusal; an origin that cannot
-            # be asked is an error of its own, never read as "not there".
-            rc=0
-            git ls-remote --exit-code --heads origin "refs/heads/$line" > /dev/null || rc=$?
-            case "$rc" in
-              0) git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line" ;;
-              2) ;;
-              *) echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1 ;;
-            esac
-            if [ "$rc" = 0 ] && git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
+          # The release branch first: a commit on both - the minor tagged where
+          # its branch was cut - is proved on the branch, whose HEAD holds no
+          # later minor's work. A branch that is not there is not an answer; an
+          # origin that cannot be asked is an error of its own, never read as
+          # "not there". ls-remote matches a pattern by its tail, so a branch
+          # named x/refs/heads/release-0.5 answers for release-0.5: only the
+          # exact ref counts as the branch.
+          rc=0
+          heads=$(git ls-remote --heads origin "refs/heads/$line") || rc=$?
+          [ "$rc" = 0 ] || { echo "::error::could not ask origin whether $line exists (git ls-remote exit $rc)"; exit 1; }
+          on=""
+          if printf '%s\n' "$heads" | awk -v ref="refs/heads/$line" '$2 == ref { f = 1 } END { exit !f }'; then
+            git fetch --no-tags --quiet origin "+refs/heads/$line:refs/remotes/origin/$line"
+            if git merge-base --is-ancestor HEAD "refs/remotes/origin/$line"; then
               on=$line
-            else
-              echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
-              exit 1
             fi
           fi
+          if [ -z "$on" ] && git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            on=main
+          fi
+          if [ -z "$on" ]; then
+            echo "::error::$tag is on $head, which is on neither main nor $line - a release is cut from reviewed code only"
+            exit 1
+          fi
+          # The three outputs, `on` the branch the advice below dispatches on.
+          # cmd/ktbuild's workflow tests run them too.
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$head" >> "$GITHUB_OUTPUT"
+          echo "on=$on" >> "$GITHUB_OUTPUT"
           echo "$tag is $head, on $on"
 
       # **A tag only releases a commit that was proved, not one that merely
       # merged**. This workflow builds every target, the setup, the disk
       # images and the image itself, and scans the image before pushing it; what
-      # it does not run is the tests. Those are ci.yml's, on the push to main:
+      # it does not run is the tests. Those are ci.yml's, on the push to main or
+      # its release branch:
       # a run counts only if it succeeded and its Go job and front-end job both
       # succeeded in it, read from the run's jobs and not its trigger. A green
       # security.yml run (govulncheck) on the same commit is the other half.
@@ -265,6 +274,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.tag.outputs.sha }}
+          # The tag's release branch when it holds the commit, main otherwise:
+          # where a run that proves this commit has to be dispatched.
+          BRANCH: ${{ steps.tag.outputs.on }}
         run: |
           set -euo pipefail
           ids=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=50" --jq '.workflow_runs[].id')
@@ -287,11 +299,12 @@ jobs:
           #
           #   none       the commit changed only paths the workflow ignores, so
           #              nothing ran. A dispatch runs on a branch's HEAD, never
-          #              on an older commit: prove main's HEAD and tag that.
+          #              on an older commit: prove the HEAD of the branch the
+          #              commit is on (main, or its release branch), tag that.
           #   failure    a flake, most often: re-running the failed jobs proves
           #              this very commit.
-          #   cancelled  a run on main is not canceled by a later push, but can
-          #              be by hand: re-run it.
+          #   cancelled  a run on main or its release branch is not canceled by a
+          #              later push, but can be by hand: re-run it.
           #
           # Then this release's failed jobs are re-run; a new commit is a new tag.
           advise() {
@@ -300,8 +313,8 @@ jobs:
               --jq '.workflow_runs[0] // empty | "\(.id) \(.conclusion // .status)"')
             id=${last%% *}; state=${last#* }
             case "$state" in
-              "") echo "$wf never ran on $SHA. Run it on main's HEAD, and tag that commit once it is green:"
-                  echo "  gh workflow run $wf --ref main -R $REPO" ;;
+              "") echo "$wf never ran on $SHA. Run it on $BRANCH's HEAD, and tag that commit once it is green:"
+                  echo "  gh workflow run $wf --ref $BRANCH -R $REPO" ;;
               failure|timed_out)
                   echo "$wf run $id on $SHA ended in $state. If that was a flake, re-run its failed jobs:"
                   echo "  gh run rerun $id --failed -R $REPO" ;;
@@ -309,8 +322,8 @@ jobs:
                   echo "$wf run $id on $SHA was canceled. Re-run it on this commit:"
                   echo "  gh run rerun $id -R $REPO" ;;
               success)
-                  echo "$wf run $id on $SHA succeeded without its Go and front-end jobs. Run it on main's HEAD, and tag that commit once it is green:"
-                  echo "  gh workflow run $wf --ref main -R $REPO" ;;
+                  echo "$wf run $id on $SHA succeeded without its Go and front-end jobs. Run it on $BRANCH's HEAD, and tag that commit once it is green:"
+                  echo "  gh workflow run $wf --ref $BRANCH -R $REPO" ;;
               *)  echo "$wf run $id on $SHA is $state: wait for it." ;;
             esac
           }
@@ -745,7 +758,7 @@ jobs:
           list=$(7z l "$setup")
           echo "$list"
           for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do
-            awk '{print $NF}' <<< "$list" | grep -qxF "$f" || { echo "::error::the setup does not install $f"; exit 1; }
+            grep -qxF -- "$f" < <(awk '{print $NF}' <<< "$list") || { echo "::error::the setup does not install $f"; exit 1; }
           done
           7z x -y -bd -o"$x" "$setup" >/dev/null
           exe=$(find "$x" -name kubetower.exe -type f)
@@ -1180,7 +1193,7 @@ jobs:
               out=$(docker image inspect "$REF" 2>&1)
               if [ $? -eq 0 ]; then
                 echo "FAIL $REF is still in the runner's image store"; rc=1
-              elif printf '%s' "$out" | grep -qi 'no such image'; then
+              elif grep -qi 'no such image' <<< "$out"; then
                 echo "ok   $REF is not left on the runner"
               else
                 echo "FAIL could not tell whether $REF is left on the runner: $out"; rc=1
@@ -1509,7 +1522,7 @@ jobs:
             # A draft made before the notice was added gets it on top.
             first=$(sed -n '/./{p;q}' "$notes")
             body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)
-            if ! printf '%s\n' "$body" | grep -qxF -- "$first"; then
+            if ! grep -qxF -- "$first" <<< "$body"; then
               { cat "$notes"; printf '\n'; printf '%s\n' "$body"; } >"$RUNNER_TEMP/notes.md"
               gh release edit "$TAG" --repo "$REPO" --notes-file "$RUNNER_TEMP/notes.md"
               echo "put the unsigned-build notice on top of the draft's notes"

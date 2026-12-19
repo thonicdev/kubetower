@@ -218,6 +218,17 @@ export const ACTIVITY_EXTRA = (cluster: string): Readonly<Record<string, unknown
   },
 });
 
+/** The extra's answer for that pod when nothing happened to it: no cause, no change. */
+export const ACTIVITY_QUIET = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}object/pods/${ACTIVITY_POD.namespace}/${ACTIVITY_POD.name}?window=1h`]: {
+    ...EVENTS_CHECKOUT,
+    object: { kind: 'Pod', namespace: ACTIVITY_POD.namespace, name: ACTIVITY_POD.name },
+    causes: [],
+    changes: [],
+    tiles: { ...EVENTS_CHECKOUT.tiles, warnings: { count: 0, state: 'read' } },
+  },
+});
+
 /**
  * The same hour with names as long as Kubernetes lets them be: a 63-character
  * namespace and workloads whose pods' names run past a hundred characters. The
@@ -292,7 +303,7 @@ const withApiServices = (page: Answer): Answer => ({
   causes: [
     ...page.causes,
     cause(
-      'Unreachable',
+      'FailedDiscoveryCheck',
       'Warning',
       DISCOVERY,
       API_SERVICES.map((name, i) => ({ kind: 'APIService', namespace: '', name, count: 2 + i, firstSeen: at(20 + i), lastSeen: at(3 + i), message: DISCOVERY.replace('*', `${name.slice(name.indexOf('.') + 1)}/${name.slice(0, name.indexOf('.'))}`) })),
@@ -300,6 +311,34 @@ const withApiServices = (page: Answer): Answer => ({
   ],
 });
 export const EVENTS_LONG_PAGE: Answer = withApiServices(withBarePod(hashed(lengthen(EVENTS_PAGE))));
+
+/**
+ * Causes whose reason is long, with no change before them, read from the
+ * review of #584: metrics-server down under three autoscalers, and three
+ * claims a provisioner refuses, each × 277 over 14 minutes. And one reason
+ * longer than any line of a phone, which has to be cut, and a custom kind whose
+ * summary is.
+ */
+const objectsOf = (kind: string, names: string[], namespace: string, message: string): ObjectGroup[] =>
+  names.map((name, i) => ({ kind, namespace, name, count: [92, 92, 93][i] ?? 1, firstSeen: at(40), lastSeen: at(14), message }));
+const METRIC = 'failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API';
+const PROVISION = 'failed to provision volume with StorageClass "fast": rpc error: code = ResourceExhausted';
+export const EVENTS_REASONS_PAGE: Answer = {
+  ...EVENTS_PAGE,
+  causes: [
+    cause('FailedGetResourceMetric', 'Warning', METRIC, objectsOf('HorizontalPodAutoscaler', ['checkout-api', 'payments-worker', 'web'], 'shop', METRIC)),
+    cause('ProvisioningFailed', 'Warning', PROVISION, objectsOf('PersistentVolumeClaim', ['data-ledger-0', 'data-ledger-1', 'data-ledger-2'], 'payments', PROVISION)),
+    cause('FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'Warning', 'Multi-Attach error for volume "pvc-1"', objectsOf('Pod', ['ledger-0'], 'payments', 'Multi-Attach error for volume "pvc-1"')),
+    // A custom resource's kind can be as long: the summary, not the reason, is then the wide part.
+    cause('ReconcileError', 'Warning', 'conflict on apply', objectsOf('ClusterServiceVersionDeploymentRolloutConfiguration', ['a', 'b'], 'ops', 'conflict on apply')),
+    // Only rows with no change before them: a row with one can still push a phone's page sideways.
+  ],
+};
+export const EVENTS_REASONS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}?window=1h`]: EVENTS_REASONS_PAGE,
+  [`${base(cluster)}?window=15m`]: EVENTS_REASONS_PAGE,
+  [`${base(cluster)}?window=3h`]: EVENTS_REASONS_PAGE,
+});
 
 /** The page with long names, by path and query, for a cluster. */
 export const EVENTS_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({

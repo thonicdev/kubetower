@@ -139,7 +139,7 @@ jobs:
           }
           # LC_ALL=C: a runner with a French locale prints "Candidat".
           installable() {
-            LC_ALL=C apt-cache policy hfsprogs | grep -qE 'Candidate: [^(]'
+            grep -qE 'Candidate: [^(]' < <(LC_ALL=C apt-cache policy hfsprogs)
           }
           refresh
           # hfsprogs is in Ubuntu's universe component, which a runner's apt
@@ -254,7 +254,7 @@ jobs:
               "Mach-O 64-bit "*"$macho"*) echo "ok   $name: $kind" ;;
               *) echo "::error::$name's binary is '$kind', not a $macho Mach-O"; exit 1 ;;
             esac
-            if ! grep -A1 '<key>CFBundleShortVersionString</key>' "$app/Contents/Info.plist" | grep -qF "<string>$VERSION</string>"; then
+            if ! grep -qF "<string>$VERSION</string>" < <(grep -A1 '<key>CFBundleShortVersionString</key>' "$app/Contents/Info.plist"); then
               echo "::error::$app/Contents/Info.plist does not say version $VERSION"
               exit 1
             fi

@@ -192,6 +192,23 @@ describe('a verb previews before it acts, and the act is bound to the plan', () 
     });
   });
 
+  it('draws the confirmation on the body, outside the bar and the page', async () => {
+    // The bar is `z-10`: a dialog inside it is held at that level, under the
+    // dock's scope menu (#538).
+    stubFetch(shell({ '/api/c/prod/bulk/preview': plan }));
+    mountApp('/c/prod/pods');
+    await tickTheFirstRow();
+    fireEvent.click(control('Delete'));
+
+    await waitFor(() => {
+      expect(inDialog('Delete 1 pod')).not.toBeNull();
+    });
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(document.getElementById('page')).not.toBeNull();
+    expect(dialog?.closest('#bulk-bar, #page')).toBeNull();
+    expect(dialog?.parentElement?.parentElement).toBe(document.body);
+  });
+
   it('refuses to act until the gesture the plan asked for is made', async () => {
     stubFetch(shell({ '/api/c/prod/bulk/preview': plan }));
     mountApp('/c/prod/pods');

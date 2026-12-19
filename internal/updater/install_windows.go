@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 func init() {
@@ -17,7 +19,7 @@ func init() {
 	sweepers[WindowsZip] = func(path string) { sweepBeside(path, ".kubetower-update-*.exe"); sweepAside(path) }
 	// The executable an update set aside because something still ran it
 	// (#465): removed once nothing holds it.
-	sweepers[WindowsSetup] = sweepAside
+	sweepers[WindowsSetup] = func(path string) { sweepAside(path); sweepLeftFolderMarks() }
 	abandonHelper = stopHelper
 	installsAfterExit = true
 }
@@ -110,4 +112,25 @@ func installZip(_ context.Context, plan Plan) error {
 		return err
 	}
 	return nil
+}
+
+// sweepLeftFolderMarks sweeps the folders upgrades moved away from, which
+// the setup names under its key while something there still ran the old
+// executable (#562), one value each, and removes each mark once nothing set
+// aside is left in its folder.
+func sweepLeftFolderMarks() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey+`\`+leftFoldersKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	dirs, err := k.ReadValueNames(0)
+	if err != nil {
+		return
+	}
+	for _, dir := range dirs {
+		if sweepLeftFolder(dir) {
+			_ = k.DeleteValue(dir)
+		}
+	}
 }

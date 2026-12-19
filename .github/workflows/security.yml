@@ -3,7 +3,7 @@
 # something", so a different workflow.
 #
 # WHAT RUNS WHEN (decided 2026-10-29): govulncheck, on every pull
-# request and push to main, and nightly on main, since an advisory is published
+# request and push to main or a release-* branch, and nightly on main, since an advisory is published
 # on somebody else's calendar and no push will coincide with it. About a minute.
 # release.yml refuses a commit with no green run of this workflow.
 #

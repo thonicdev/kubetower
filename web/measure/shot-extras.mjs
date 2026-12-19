@@ -406,6 +406,16 @@ try {
     const viewport = shot.viewport ?? (shot.height === undefined ? VIEWPORT : { width: VIEWPORT.width, height: shot.height });
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
     const page = await context.newPage();
+    // As in `shot-site.mjs`: a page that threw, a request that never
+    // completed, and what the fixture had no answer for (`recordMiss`).
+    const broken = [];
+    page.on('pageerror', (error) => broken.push(`page error: ${error.message.split('\n')[0]}`));
+    page.on('requestfailed', (request) => broken.push(`request failed: ${request.method()} ${request.url()} (${request.failure()?.errorText ?? '?'})`));
+    const problems = async () => {
+      const misses = await page.evaluate(() => window.__fixtureMisses ?? []);
+      const all = [...broken, ...misses.map((miss) => `no fixture for ${miss}`)];
+      return all.length > 0 ? all.join('; ') : undefined;
+    };
     await page.clock.setFixedTime(CLOCK);
     // An extra's list column is hidden until ticked (Settings > Extra), kept
     // per browser: a shot of one ticks it before the page loads.
@@ -413,7 +423,7 @@ try {
       const ticked = JSON.stringify(Object.fromEntries(shot.columns.map((c) => [c, true])));
       await page.addInitScript((value) => localStorage.setItem('kubetower.extracolumns', value), ticked);
     }
-    await page.goto(`${HARNESS}/?scene=${scene}`);
+    await page.goto(`${HARNESS}/?scene=${scene}&pictured`);
     for (const selector of ready) await page.waitForSelector(selector, { timeout: 30_000 });
     if (shot.act !== undefined) await shot.act(page);
     await page.waitForFunction(
@@ -421,16 +431,16 @@ try {
       undefined,
       { timeout: 15_000 },
     );
-    const wrong = await page.evaluate(drawnWrong, shot.alert ?? null);
+    // Fonts, and a moment for anything laid out, or asked for, after them.
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    const wrong = (await page.evaluate(drawnWrong, shot.alert ?? null)) ?? (await problems());
     if (wrong !== undefined) {
       console.error(`${scene}: ${wrong}`);
       failed = true;
       await context.close();
       continue;
     }
-    // Fonts, and a frame for anything laid out after them.
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(200);
     const out = join(WEB, 'app/extras', key, 'assets', file);
     mkdirSync(dirname(out), { recursive: true });
     // A tab is photographed alone, as the panel draws it.

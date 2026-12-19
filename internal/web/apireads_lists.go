@@ -314,7 +314,7 @@ func arrangedColumns(declared []resources.Column, arrangement columns.Layout, of
 	keys := columnKeys(declared)
 	for i, column := range declared {
 		if added(column.Title) {
-			out = append(out, addedColumn(column, i, stored, order))
+			out = append(out, addedColumn(column, keys[i], i, stored, order))
 			continue
 		}
 		key := keys[i]
@@ -470,10 +470,10 @@ func rowID(row resources.Row) string {
 // order. So inserting a column never renumbers the keys after it, which a
 // browser's stored arrangement is filed under (columnMemory.ts).
 //
-// A custom or an extension's column (`added`) is keyed by its title, as
-// addedColumn does, and counts for nothing: a declared column's key is the same
-// with or without any added beside it, which is what columnTitle resolves
-// against.
+// A custom or an extension's column (`added`) is keyed by its title, here and
+// only here (addedColumn is handed it), and counts for nothing: a declared
+// column's key is the same with or without any added beside it, which is what
+// columnTitle resolves against.
 func columnKeys(table []resources.Column) []string {
 	keys := make([]string, len(table))
 	original := 0

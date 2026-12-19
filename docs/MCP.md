@@ -233,11 +233,11 @@ only.
 
 | Tool | What it does |
 |---|---|
-| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state (`active`, `disabled`, `modified`, `invalid`, `missing`), what it reads and draws (its queries, kinds and views, as the Extras page shows them), the update held with the same, and the proposal to review. Nothing of a file modified, invalid or missing beyond its state. Fails, never answers an empty list, when KubeTower cannot read its custom extras. Changes nothing |
+| `extra_installed` | Every custom extra KubeTower holds: the version installed and its state (`active`, `disabled`, `modified`, `invalid`, `missing`), what it reads and draws (its queries, kinds and views, as **Settings › Extra › Custom** shows them), the update held with the same, and the proposal to review. Nothing of a file modified, invalid or missing beyond its state. Fails, never answers an empty list, when KubeTower cannot read its custom extras. Changes nothing |
 | `extra_schema` | The contract: the manifest's JSON Schema, the widgets and the caps. Changes nothing |
 | `extra_validate` | KubeTower's validator on a manifest: valid, or every reason not. Changes nothing |
 | `extra_query` | One Prometheus query of a draft, run on a cluster as the page would run it: how many series it answers, their labels and a few points, or why it was not answered. Within the same caps, also on a read-only cluster, at most 30 a minute, and recorded in **Settings › Audit** with the draft's `id` and the query's. Prometheus's own warnings come with the answer. Changes nothing |
-| `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's Extras page. Installs nothing |
+| `extra_propose` | Keeps a valid manifest as a proposal, **to review** in KubeTower's **Settings › Extra › Custom**, where **Review** opens it and **Install**, or **Update** over an installed version, installs it. Installs nothing |
 
 KubeTower ships a skill that teaches your assistant the contract and the
 loop: read what is installed, write, validate, run each query, propose. A
@@ -252,7 +252,7 @@ It writes `~/.claude/skills/kubetower-custom-extra/SKILL.md`;
 `kubetower skill install --dir <folder>` writes it under another skills
 folder, such as a project's `.claude/skills`. A `SKILL.md` already there
 that differs, edited by you or written by another version, is left alone
-unless you add `--force`. The Extras page offers the same file to download. Then ask, for example:
+unless you add `--force`. **Settings › Extra › Custom** offers the same file to download, under **Skill**. Then ask, for example:
 
 > Build me a KubeTower extra with a Prometheus dashboard of the API server's
 > request rate.
@@ -314,7 +314,11 @@ unless you add `--force`. The Extras page offers the same file to download. Then
 Each call is written to KubeTower's audit file before its answer is returned,
 and a call that cannot be recorded is refused. A record holds who called (`who`),
 the tool (`tool`), the cluster and object, and the decision (`allowed`, or why
-it was refused). It never holds what was read, a log line or an SQL statement.
+it was refused). An SQL statement let through also records its database
+(`target`): the one it names, or, when it names none, the sentence `none
+named: the cluster's own, its bootstrap database, else its Secret's dbname,
+else app`, which Settings › Audit shows as `default`. It never holds what was
+read, a log line or an SQL statement.
 Every record made for the assistant's session, these and the reveals of a
 credential above, carries `"mcp":true`; a record made for a window never does.
 

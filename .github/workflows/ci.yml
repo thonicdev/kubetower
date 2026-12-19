@@ -4,7 +4,7 @@
 #
 #   pull request,     the fast tier: gofmt, vet, go test -race, the contract
 #   push to main      from outside, and the front end's lint, typecheck, tests
-#                     and build. About six to eight minutes of the pool.
+#   or release-*      and build. About six to eight minutes of the pool.
 #                     A pull request whose diff touches what only the image
 #                     build reads (detect's IMAGE_INPUTS) also runs the
 #                     `docker build`. layout.yml and smoke.yml run beside this
@@ -22,8 +22,9 @@
 #
 # The weekly run is the only schedule: it finds a target, the setup, the disk
 # images or the image broken by a merge before a tag does. A superseded
-# pull-request run is canceled; a run on main never is, so every merge keeps
-# its own complete verdict.
+# pull-request run is canceled; a run on main or a release branch never is,
+# so every merge, and every commit a tag may be cut from, keeps its own
+# complete verdict.
 #
 # `detect` runs first and writes into the run summary which gates ran and which
 # did not, because a skipped gate must never read as a passing one. Nothing in
@@ -81,6 +82,7 @@ jobs:
       contract: ${{ steps.d.outputs.contract }}
       web: ${{ steps.d.outputs.web }}
       image: ${{ steps.d.outputs.image }}
+      workflows: ${{ steps.d.outputs.workflows }}
       full: ${{ steps.d.outputs.full }}
     env:
       # The full tier: the weekly schedule, or a dispatch asking for it. Never
@@ -100,6 +102,9 @@ jobs:
       # The pull request's base, to tell whether it touches what the image is
       # built from. Empty on every other event.
       BASE: ${{ github.event.pull_request.base.sha }}
+      # The commit a push started from, to tell whether it touches a workflow.
+      # Empty on every other event, all zeros on a branch's first push.
+      BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: d
@@ -135,7 +140,30 @@ jobs:
               fi
             fi
           fi
-          { echo "go=$go"; echo "contract=$contract"; echo "web=$web"; echo "image=$image"; echo "full=$full"; } >> "$GITHUB_OUTPUT"
+          # actionlint: on a pull request or a push whose diff touches a
+          # workflow, a local action or actionlint's own config, and on the
+          # full tier. A diff that cannot be taken, and a run with no range to
+          # diff (a branch's first push, a dispatch), are answered by linting.
+          # --no-renames lists a workflow moved out of the directory by its old
+          # path too.
+          workflows=no; wwhy="no workflow or local action changed"
+          from=""
+          case "$EVENT" in pull_request) from=$BASE ;; push) from=$BEFORE ;; esac
+          if [ $full = yes ]; then
+            workflows=yes; wwhy="full tier"
+          elif [ -z "$from" ] || [ "$from" = 0000000000000000000000000000000000000000 ]; then
+            workflows=yes; wwhy="this $EVENT has no range to diff, so linted anyway"
+          else
+            if git fetch -q --depth=1 origin "$from" && changed=$(git diff --no-renames --name-only "$from" HEAD); then
+              if grep -qE '^\.github/(workflows/|actions/|actionlint\.ya?ml$)' <<< "$changed"; then
+                workflows=yes; wwhy="this change touches a workflow, a local action or actionlint's config"
+              fi
+            else
+              echo "::warning::could not diff against $from, so the workflows are linted anyway"
+              workflows=yes; wwhy="the change could not be diffed, so linted anyway"
+            fi
+          fi
+          { echo "go=$go"; echo "contract=$contract"; echo "web=$web"; echo "image=$image"; echo "workflows=$workflows"; echo "full=$full"; } >> "$GITHUB_OUTPUT"
           tier="fast: tests and builds"
           [ $full = yes ] && tier="full (weekly or by hand): tests, builds, every target, the setup, the disk images, the image"
           ran() { [ "$1" = yes ] && echo ran || echo "**did not run** - $2"; }
@@ -152,11 +180,61 @@ jobs:
             echo "| Windows-only tests | **did not run** - no Windows runner in CI; run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
+            echo "| Workflows (\`actionlint\`, with shellcheck) | $(ran $workflows "$wwhy") |"
             echo "| Every target, the Windows setup, the macOS disk images | $(ran $full 'fast tier; release.yml builds them from the tag, or run `gh workflow run ci -f full=true`') |"
             echo
             echo "A gate that did not run has proved nothing."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "go=$go web=$web image=$image full=$full"
+          echo "go=$go web=$web image=$image workflows=$workflows full=$full"
+
+  # ---------------------------------------------------------------------------
+  # The workflows themselves, when a change touches one (detect's workflows).
+  # actionlint reads the workflow syntax, the expressions and the job graph;
+  # shellcheck, which it runs on every `run:` script, reads the shell. Both
+  # are pinned by version and by digest. shellcheck reports warnings and
+  # errors: its info and style notes stay out of the gate.
+  # TestCiLintsTheWorkflows holds the job.
+  # ---------------------------------------------------------------------------
+  actionlint:
+    name: actionlint, with shellcheck, on the workflows
+    needs: detect
+    if: needs.detect.outputs.workflows == 'yes'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      SHELLCHECK_VERSION: "0.12.0"
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch actionlint and shellcheck, checked against their digests
+        run: |
+          set -euo pipefail
+          [ "$(uname -m)" = x86_64 ] || { echo "::error::actionlint and shellcheck are pinned for x86_64, not $(uname -m)"; exit 1; }
+          d="$RUNNER_TEMP/actionlint"
+          rm -rf "$d"; mkdir -p "$d"
+          curl -fsSL -o "$d/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$d/shellcheck.tar.xz" \
+            "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.xz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$d/actionlint.tar.gz" "$SHELLCHECK_SHA256" "$d/shellcheck.tar.xz" \
+            | sha256sum --check --strict
+          tar -xzf "$d/actionlint.tar.gz" -C "$d" actionlint
+          tar -xJf "$d/shellcheck.tar.xz" -C "$d" --strip-components=1 "shellcheck-v$SHELLCHECK_VERSION/shellcheck"
+          "$d/actionlint" -version
+          "$d/shellcheck" --version
+      - name: actionlint
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          d="$RUNNER_TEMP/actionlint"
+          "$d/actionlint" -color -shellcheck "$d/shellcheck"
+      - name: Remove the tools
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/actionlint"
 
   # ---------------------------------------------------------------------------
   # The correctness gate.
@@ -261,7 +339,7 @@ jobs:
       # reaches it, so this cannot quietly go missing again.
       - name: start valkey on the host network
         env:
-          VALKEY_IMAGE: valkey/valkey:9.2.1-alpine3.24@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+          VALKEY_IMAGE: valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
         run: |
           # A hosted runner's name has spaces ("GitHub Actions 1000002868"),
           # which a container name refuses: keep only what docker allows.
@@ -270,7 +348,7 @@ jobs:
           echo "::add-mask::$password"
           echo "KT_CI_VALKEY_NAME=$name" >> "$GITHUB_ENV"
           port=""
-          for try in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             candidate=$(( 20000 + RANDOM % 20000 ))
             if ! timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$candidate" 2>/dev/null; then
               port=$candidate; break
@@ -280,8 +358,8 @@ jobs:
           docker run -d --name "$name" --network host "$VALKEY_IMAGE" \
             valkey-server --bind 127.0.0.1 --port "$port" --requirepass "$password" \
             --save "" --appendonly no >/dev/null
-          for i in $(seq 1 30); do
-            if docker exec "$name" valkey-cli -h 127.0.0.1 -p "$port" -a "$password" --no-auth-warning ping 2>/dev/null | grep -q PONG &&
+          for _ in $(seq 1 30); do
+            if grep -q PONG <<< "$(docker exec "$name" valkey-cli -h 127.0.0.1 -p "$port" -a "$password" --no-auth-warning ping 2>/dev/null)" &&
                timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "AUTH %s\r\nPING\r\n" "$2" >&3 && IFS= read -r -t 2 a <&3 && IFS= read -r -t 2 b <&3 && [[ $b == +PONG* ]]' _ "$port" "$password"; then
               echo "ok   valkey answers PONG at 127.0.0.1:$port, from the runner itself"
               echo "KT_TEST_VALKEY_ADDR=127.0.0.1:$port" >> "$GITHUB_ENV"
@@ -309,11 +387,11 @@ jobs:
         run: |
           out=$(go test -race -count=1 -v -run 'TestValkeyKeepsTheContract|TestAWrongValkeyPasswordRefusesToStart'             ./internal/sharedstate/ ./internal/launch/ 2>&1) || { echo "$out"; exit 1; }
           echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)'
-          if echo "$out" | grep -q -- '--- SKIP'; then
+          if grep -q -- '--- SKIP' <<< "$out"; then
             echo "FAIL a valkey test skipped under CI"; exit 1
           fi
           for want in 'TestValkeyKeepsTheContract' 'TestAWrongValkeyPasswordRefusesToStart'; do
-            echo "$out" | grep -q -- "^--- PASS: $want " || { echo "FAIL $want did not pass"; exit 1; }
+            grep -q -- "^--- PASS: $want " <<< "$out" || { echo "FAIL $want did not pass"; exit 1; }
           done
 
       # The contract, from the only side that can prove anything about it.
@@ -397,7 +475,7 @@ jobs:
         run: |
           if [ -n "${KT_CI_VALKEY_NAME:-}" ]; then
             docker rm -f "$KT_CI_VALKEY_NAME" >/dev/null 2>&1 || true
-            if docker ps -a --format '{{.Names}}' | grep -qx "$KT_CI_VALKEY_NAME"; then
+            if grep -qx "$KT_CI_VALKEY_NAME" < <(docker ps -a --format '{{.Names}}'); then
               echo "FAIL $KT_CI_VALKEY_NAME is still there"; exit 1
             fi
             echo "ok   $KT_CI_VALKEY_NAME removed"
@@ -687,7 +765,7 @@ jobs:
           list=$(7z l "$RUNNER_TEMP/setup/kubetower-setup.exe")
           echo "$list"
           for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do
-            awk '{print $NF}' <<< "$list" | grep -qxF "$f" || { echo "::error::the setup does not install $f"; exit 1; }
+            grep -qxF -- "$f" < <(awk '{print $NF}' <<< "$list") || { echo "::error::the setup does not install $f"; exit 1; }
           done
           7z x -y -bd -o"$x" "$RUNNER_TEMP/setup/kubetower-setup.exe" >/dev/null
           exe=$(find "$x" -name kubetower.exe -type f)
@@ -741,7 +819,10 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # The token is not left in .git/config while the installers run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kubetower-setup-0.0.0-ci.${{ github.run_number }}
@@ -1065,14 +1146,14 @@ jobs:
           docker rm -f "$KT_CI_CONTAINER" >/dev/null 2>&1 || true
           docker image rm "$KT_CI_IMAGE" >/dev/null 2>&1 || true
           rc=0
-          if docker ps -a --format '{{.Names}}' | grep -qx "$KT_CI_CONTAINER"; then
+          if grep -qx "$KT_CI_CONTAINER" < <(docker ps -a --format '{{.Names}}'); then
             echo "FAIL $KT_CI_CONTAINER is still there"; rc=1
           fi
           # Inside the if: the step's shell is `bash -e`, so a bare failing
           # assignment would end it before the answer is read.
           if out=$(docker image inspect "$KT_CI_IMAGE" 2>&1); then
             echo "FAIL $KT_CI_IMAGE is still in the daemon"; rc=1
-          elif printf '%s' "$out" | grep -qi 'no such image'; then
+          elif grep -qi 'no such image' <<< "$out"; then
             echo "ok   $KT_CI_IMAGE is not left on the runner"
           else
             echo "FAIL could not tell whether $KT_CI_IMAGE is left: $out"; rc=1

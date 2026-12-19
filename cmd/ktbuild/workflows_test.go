@@ -623,8 +623,85 @@ func TestNoRunOnMainIsCancelled(t *testing.T) {
 	}
 }
 
-// runsOn is the runs-on of every job here outside the release's files, and
-// releaseRunsOn that of every job in them. A job runs where a repository
+// TestNoJobHoldsAConcurrencyGroup. A group keeps one run in progress and one
+// pending, and a newer pending run cancels the older: a job-level group shared
+// across pull requests, such as the smoke's `smoke-on-the-pool` was, cancels
+// one pull request's run for another's, and it has to be rerun by hand, where
+// the same can happen again (#691). The workflow-level group of ci, guards,
+// layout, security and smoke (TestNoRunOnMainIsCancelled) already cancels a
+// run superseded by a newer push to the same pull request, and that is the
+// only cancellation wanted; release.yml's and tools-image.yml's cancel
+// nothing. A limit on where a job runs is carried by its runner's labels,
+// where a second job waits in GitHub's queue (smokeRunsOn).
+func TestNoJobHoldsAConcurrencyGroup(t *testing.T) {
+	files := workflowFiles(t, filepath.Join("..", "..", ".github", "workflows"))
+	jobs := 0
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, n := jobConcurrencyProblems(filepath.Base(file), raw)
+		jobs += n
+		for _, problem := range problems {
+			t.Error(problem)
+		}
+	}
+	if jobs == 0 {
+		t.Fatal("no job found in .github/workflows, so this test checked nothing")
+	}
+
+	for _, tc := range []struct {
+		name, workflow string
+		refused        bool
+	}{
+		{"the pool's group, as smoke.yml held it", "jobs:\n  smoke:\n    concurrency:\n      group: smoke-on-the-pool\n" +
+			"      cancel-in-progress: false\n", true},
+		{"a group as a bare string", "jobs:\n  smoke:\n    concurrency: smoke-on-the-pool\n", true},
+		{"a group per ref", "jobs:\n  smoke:\n    concurrency:\n      group: ${{ github.ref }}\n", true},
+		{"a group in a flow mapping", "jobs: { smoke: { concurrency: { group: pool } } }\n", true},
+		{"the workflow's own group and none on the job", "concurrency:\n  group: x\njobs:\n  smoke:\n    runs-on: x\n", false},
+		{"no group at all", "jobs:\n  smoke:\n    runs-on: x\n", false},
+	} {
+		problems, _ := jobConcurrencyProblems("test.yml", []byte(tc.workflow))
+		if refused := len(problems) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, problems)
+		}
+	}
+}
+
+// jobConcurrencyProblems is every job of one workflow that holds a concurrency
+// group, and how many jobs it read; read strictly, as runsOnProblems reads.
+func jobConcurrencyProblems(name string, raw []byte) ([]string, int) {
+	var workflow struct {
+		Jobs map[string]map[string]any `json:"jobs"`
+	}
+	strict, err := yaml.YAMLToJSONStrict(raw)
+	if err == nil {
+		err = json.Unmarshal(strict, &workflow)
+	}
+	if err != nil {
+		return []string{fmt.Sprintf("%s cannot be read as a workflow (%v), so its jobs' concurrency is unchecked", name, err)}, 0
+	}
+	ids := make([]string, 0, len(workflow.Jobs))
+	for id := range workflow.Jobs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var problems []string
+	for _, id := range ids {
+		if group, ok := workflow.Jobs[id]["concurrency"]; ok {
+			problems = append(problems, fmt.Sprintf("%s job %q holds the concurrency group %v: a newer pending run "+
+				"cancels the one waiting, another pull request's included. Leave cancelling to the workflow's group, "+
+				"and carry a limit on where it runs in its runner's labels", name, id, group))
+		}
+	}
+	return problems, len(ids)
+}
+
+// runsOn is the runs-on of every job here outside the release's files but
+// smoke.yml's smoke job, releaseRunsOn that of every job in them, and
+// smokeRunsOn the smoke job's. A job runs where a repository
 // variable says - RUNS_ON, or RUNS_ON_RELEASE for the release's jobs, each a
 // JSON list of runner labels such as ["self-hosted","linux"] - and on a
 // GitHub-hosted runner when the variable is unset, so a copy of this
@@ -652,7 +729,21 @@ const (
 	releaseRunsOn = "${{ github.event_name == 'pull_request' && " +
 		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
 		"vars.RUNS_ON_RELEASE && fromJSON(vars.RUNS_ON_RELEASE) || 'ubuntu-latest' }}"
+	// smokeRunsOn is smoke.yml's smoke job's, and no other job's. On the pool,
+	// runners share a VM two by two and two kind clusters on one VM turn the
+	// browser path red, so RUNS_ON_SMOKE names labels one runner per VM
+	// carries, and a second smoke run queues for that runner. Unset, the smoke
+	// runs on a hosted runner even when RUNS_ON names the pool (#691). Only the
+	// expression is checked here: the variable's value is outside the tree, and
+	// one naming RUNS_ON's labels alone would put two clusters on one VM with
+	// every test green (smoke.yml's header says how to set it).
+	smokeRunsOn = "${{ github.event_name == 'pull_request' && " +
+		"github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || " +
+		"vars.RUNS_ON_SMOKE && fromJSON(vars.RUNS_ON_SMOKE) || 'ubuntu-latest' }}"
 )
+
+// smokeJob is the one job that reads RUNS_ON_SMOKE.
+var smokeJob = [2]string{"smoke.yml", "smoke"}
 
 // releaseFiles are the workflows whose jobs run the release's steps:
 // release.yml and the three it calls. ci.yml's full tier calls the same three,
@@ -678,7 +769,8 @@ var releaseFiles = map[string]bool{
 }
 
 // TestEveryJobRunsOnThePool. Every job here runs where runsOn, or
-// releaseRunsOn in the release's files, sends it, written exactly. The rule is
+// releaseRunsOn in the release's files, or smokeRunsOn for smoke.yml's smoke
+// job, sends it, written exactly. The rule is
 // one expression rather than a set of acceptable labels because the other way
 // is not checkable: a self-hosted runner does not have to be asked for as
 // `self-hosted`, and `[linux, other-runner]` or `{ group: other-pool }` both
@@ -774,6 +866,19 @@ func runsOnProblems(name string, raw []byte, local map[string]bool) ([]string, i
 		job := workflow.Jobs[id]
 		where := fmt.Sprintf("%s job %q", name, id)
 		got, hasRunsOn := job["runs-on"]
+		if (smokeJob == [2]string{name, id}) != (got == smokeRunsOn) {
+			if got == smokeRunsOn {
+				problems = append(problems, fmt.Sprintf("%s reads RUNS_ON_SMOKE, which only %s's %s job may: "+
+					"its runners are one per VM, for the kind cluster - write `runs-on: %s`", where, smokeJob[0], smokeJob[1], want))
+			} else {
+				problems = append(problems, fmt.Sprintf("%s runs on %v: it starts a kind cluster, and reads "+
+					"RUNS_ON_SMOKE so that two never share a VM of the pool - write `runs-on: %s`", where, got, smokeRunsOn))
+			}
+			continue
+		}
+		if got == smokeRunsOn {
+			continue
+		}
 		if hosted, ok := offPool[[2]string{name, id}]; ok {
 			if got != hosted {
 				problems = append(problems, fmt.Sprintf("%s runs on %v: it is one of the jobs off the pool "+
@@ -903,6 +1008,14 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"another ci job on windows-latest", "ci.yml", "jobs:\n  go:\n    runs-on: windows-latest\n", true},
 		{"the release's expression in ci.yml", "ci.yml", job(releaseRunsOn), true},
 		{"the release's expression in smoke.yml", "smoke.yml", job(releaseRunsOn), true},
+		// smoke.yml's smoke job, on RUNS_ON_SMOKE only (#691).
+		{"smoke on the smoke's expression", "smoke.yml", "jobs:\n  smoke:\n    runs-on: \"" + smokeRunsOn + "\"\n", false},
+		{"smoke on the pool's expression", "smoke.yml", "jobs:\n  smoke:\n    runs-on: \"" + runsOn + "\"\n", true},
+		{"smoke on ubuntu-latest", "smoke.yml", "jobs:\n  smoke:\n    runs-on: ubuntu-latest\n", true},
+		{"smoke on a self-hosted label list", "smoke.yml", "jobs:\n  smoke:\n    runs-on: [self-hosted, linux, kind]\n", true},
+		{"another smoke.yml job on the smoke's expression", "smoke.yml", "jobs:\n  build:\n    runs-on: \"" + smokeRunsOn + "\"\n", true},
+		{"a job named smoke in ci.yml on the smoke's expression", "ci.yml", "jobs:\n  smoke:\n    runs-on: \"" + smokeRunsOn + "\"\n", true},
+		{"the smoke's expression in the release's files", "release.yml", job(smokeRunsOn), true},
 	} {
 		problems, _ := runsOnProblems(tc.file, []byte(tc.workflow), local)
 		if refused := len(problems) > 0; refused != tc.refused {
@@ -1124,9 +1237,12 @@ func TestEveryBinaryThatShipsEmbedsTheConsole(t *testing.T) {
 	// The listing of the setup is an assertion, name by name, in both
 	// workflows: a grep for any one of the names would pass a setup that
 	// lost the others. Each name is matched as a whole
-	// last field of `7z l`, not as a substring.
+	// last field of `7z l`, not as a substring, and grep reads the listing
+	// from a process substitution, which shellcheck asks for (SC2337): these
+	// steps run without pipefail, so a grep -q at the end of a pipe could not
+	// fail them, but under pipefail it can stop its writer early and fail one.
 	const each = "for f in kubetower.exe LICENSE LICENSING.md THIRD_PARTY_NOTICES.txt; do\n" +
-		"  awk '{print $NF}' <<< \"$list\" | grep -qxF \"$f\" || {"
+		"  grep -qxF -- \"$f\" < <(awk '{print $NF}' <<< \"$list\") || {"
 	for file, job := range map[string]map[string]any{"ci.yml": ci["setup"], "release.yml": release["setup"]} {
 		text := jobText(job)
 		listed := strings.Index(text, `list=$(7z l "`)
@@ -1188,8 +1304,8 @@ func smokeProblems(raw []byte) []string {
 	var problems []string
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
-	if got := fmt.Sprint(job["runs-on"]); got != runsOn {
-		fail("smoke.yml's job runs on %s, not where RUNS_ON says (%s)", got, runsOn)
+	if got := fmt.Sprint(job["runs-on"]); got != smokeRunsOn {
+		fail("smoke.yml's job runs on %s, not where RUNS_ON_SMOKE says (%s)", got, smokeRunsOn)
 	}
 	jobEnv, _ := job["env"].(map[string]any)
 	// The cluster is the run's own: two runs on one VM must never name the
@@ -1399,7 +1515,8 @@ func TestTheSmokeRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"5. a teardown with no if", "        if: always()\n        env:\n          SCAN:", "        env:\n          SCAN:"},
 		{"6. a teardown skipped on cancel", "        if: always()\n        env:\n          SCAN:", "        if: success() || failure()\n        env:\n          SCAN:"},
 		{"7. the build without pnpm build", "(cd web && pnpm build)", "true"},
-		{"8. another runner", "runs-on: " + runsOn, "runs-on: ubuntu-latest"},
+		{"8. another runner", "runs-on: " + smokeRunsOn, "runs-on: ubuntu-latest"},
+		{"8. the pool's runners, which share a VM two by two", "runs-on: " + smokeRunsOn, "runs-on: " + runsOn},
 		{"9. the password echoed before the mask", mask, "          echo \"drew $word\"\n" + mask},
 		{"10. the password through GITHUB_ENV under another name", mask, mask + "          echo \"PW=$word\" >> \"$GITHUB_ENV\"\n"},
 		{"11. the search forced to pass", "sys.exit(1 if found else 0)", "sys.exit(0)"},
@@ -2184,9 +2301,11 @@ func TestAReleaseTagIsBareSemver(t *testing.T) {
 
 // TestATagIsOnMainOrItsReleaseBranch. verify builds a tag whose commit is on
 // main, or on the release branch of the tag's own minor - release-0.3 for
-// 0.3.1 - and nothing else. Its block, from the fetch of main to the line
-// that writes the tag, is cut out of the file and run by bash in a clone of a
-// scratch repository holding main, release-0.3 and a branch nobody released.
+// 0.3.1 - and nothing else, and says which in its `on` output: the release
+// branch when it holds the commit, main otherwise. Its block, from the fetch of
+// main to the line that writes `on`, is cut out of the file and run by bash in
+// a clone of a scratch repository holding main, release-0.3 and a branch
+// nobody released.
 func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	jobs := workflowJobs(t, "release.yml")
 	i := stepWhere(jobs["verify"], runs(`git merge-base --is-ancestor HEAD`))
@@ -2195,7 +2314,11 @@ func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	}
 	script, _ := steps(jobs["verify"])[i]["run"].(string)
 	from := strings.Index(script, "git fetch --no-tags --quiet origin +refs/heads/main")
-	to := strings.Index(script, `echo "tag=$tag" >> "$GITHUB_OUTPUT"`)
+	const last = `echo "on=$on" >> "$GITHUB_OUTPUT"` + "\n"
+	to := strings.Index(script, last)
+	if to >= 0 {
+		to += len(last)
+	}
 	if from < 0 || to < from {
 		t.Fatalf("could not cut the ancestry check out of verify's step (from %d, to %d):\n%s", from, to, script)
 	}
@@ -2235,28 +2358,107 @@ func TestATagIsOnMainOrItsReleaseBranch(t *testing.T) {
 	next := commit("a feature for 0.4.0")
 	git(work, "switch", "-q", "-c", "experiment", released)
 	stray := commit("never reviewed")
-	git(work, "push", "-q", origin, "main", "release-0.3", "experiment")
+	// ls-remote matches by the tail of the ref: this branch answers a query
+	// for refs/heads/release-0.5, and must not pass for it.
+	git(work, "switch", "-q", "-c", "x/refs/heads/release-0.5", released)
+	suffixed := commit("on a branch named like release-0.5")
+	git(work, "push", "-q", origin, "main", "release-0.3", "experiment", "x/refs/heads/release-0.5")
 	git(dir, "clone", "-q", origin, clone)
 
 	for _, c := range []struct {
 		tag, head, on string
 	}{
 		{"0.4.0", next, "main"},
-		{"0.3.0", released, "main"},
+		{"0.3.0", released, "release-0.3"},
+		{"0.3.5", next, "main"},
 		{"0.3.1", patch, "release-0.3"},
 		{"0.3.1-rc.1", patch, "release-0.3"},
 		{"0.4.1", patch, ""},
 		{"0.3.2", stray, ""},
+		{"0.5.1", suffixed, ""},
 	} {
 		git(clone, "checkout", "-q", "--detach", c.head)
-		cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check+"\necho \"ON=$on\"", "check", c.tag, c.head)
+		output := filepath.Join(t.TempDir(), "output")
+		cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check, "check", c.tag, c.head)
 		cmd.Dir = clone
+		cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+output)
 		out, err := cmd.CombinedOutput()
+		written, _ := os.ReadFile(output)
+		want := "tag=" + c.tag + "\nsha=" + c.head + "\non=" + c.on + "\n"
 		switch {
-		case c.on != "" && (err != nil || !strings.Contains(string(out), "ON="+c.on+"\n")):
-			t.Errorf("%s on %s: want it accepted on %s (%v): %s", c.tag, c.head[:8], c.on, err, out)
+		case c.on != "" && (err != nil || string(written) != want):
+			t.Errorf("%s on %s: want it accepted, writing %q, not %q (%v): %s", c.tag, c.head[:8], want, written, err, out)
 		case c.on == "" && (err == nil || !strings.Contains(string(out), "::error::") || !strings.Contains(string(out), "on neither main nor")):
 			t.Errorf("%s on %s: want it refused with an ::error:: naming main and its release branch (%v): %s", c.tag, c.head[:8], err, out)
+		}
+	}
+
+	// An origin that cannot be asked is an error of its own, never read as
+	// "not there": a git on PATH whose ls-remote exits 128.
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrap := t.TempDir()
+	wrapper := "#!/bin/sh\n[ \"$1\" = ls-remote ] && { echo 'fatal: unable to access origin' >&2; exit 128; }\nexec " +
+		real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(wrap, "git"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(clone, "checkout", "-q", "--detach", stray)
+	cmd := exec.Command(bash, "-c", "set -eu\ntag=$1\nhead=$2\n"+check, "check", "0.3.2", stray)
+	cmd.Dir = clone
+	cmd.Env = append(os.Environ(), "PATH="+wrap+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "::error::could not ask origin whether release-0.3 exists (git ls-remote exit 128)") {
+		t.Errorf("an origin that cannot be asked: want it refused with \"could not ask origin\" (%v): %s", err, out)
+	}
+}
+
+// TestTheAdviceDispatchesOnTheTaggedBranch. When the tagged commit has no
+// green ci or security run, verify says what to run. A dispatch runs on a
+// branch's HEAD, so it names the branch the commit was found on: release-0.3
+// when it holds the commit, main otherwise - never main for a patch, which
+// would prove a commit the tag is not on. advise() is cut out of the step and
+// run by bash against a gh that answers with a canned run.
+func TestTheAdviceDispatchesOnTheTaggedBranch(t *testing.T) {
+	jobs := workflowJobs(t, "release.yml")
+	i := stepWhere(jobs["verify"], runs("advise() {"))
+	if i < 0 {
+		t.Fatal("release.yml's verify job has no step defining advise()")
+	}
+	step := steps(jobs["verify"])[i]
+	env, _ := step["env"].(map[string]any)
+	if got := fmt.Sprint(env["BRANCH"]); got != "${{ steps.tag.outputs.on }}" {
+		t.Errorf("verify's advice step takes BRANCH from %q, not from the tag step's `on`", got)
+	}
+	script, _ := step["run"].(string)
+	from := strings.Index(script, "advise() {")
+	to := strings.Index(script[max(from, 0):], "\n}\n")
+	if from < 0 || to < 0 {
+		t.Fatalf("could not cut advise() out of verify's step:\n%s", script)
+	}
+	advise := script[from : from+to+len("\n}\n")]
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skipf("no bash here, so release.yml's advice is UNCHECKED: %v", err)
+	}
+	stub := t.TempDir()
+	if err := os.WriteFile(filepath.Join(stub, "gh"), []byte("#!/bin/sh\nprintf '%s' \"$GH_LAST\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ branch, last, want string }{
+		{"release-0.3", "", "gh workflow run ci.yml --ref release-0.3 -R o/r"},
+		{"release-0.3", "42 success", "gh workflow run ci.yml --ref release-0.3 -R o/r"},
+		{"main", "", "gh workflow run ci.yml --ref main -R o/r"},
+	} {
+		cmd := exec.Command(bash, "-c", "set -eu\n"+advise+"\nadvise ci.yml")
+		cmd.Env = append(os.Environ(), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"BRANCH="+c.branch, "GH_LAST="+c.last, "SHA=0123abcd", "REPO=o/r")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), c.want) {
+			t.Errorf("advise on %s with the last run %q: want %q (%v): %s", c.branch, c.last, c.want, err, out)
 		}
 	}
 }
@@ -2575,6 +2777,20 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		{"an allowed step with another if", []any{signing, with(cleanup, "if", "${{ always() }}")}, nil, true},
 		{"an allowed build step with if: false", []any{signing}, []any{with(build, "if", false)}, true},
 		{"an allowed sign step's if on an image step of the same name", []any{signing}, []any{map[string]any{"name": "Remove the key", "if": "always()"}}, true},
+		{"the scan step named like the build step, with its if", []any{signing}, []any{map[string]any{
+			"name": "docker/build-push-action", "uses": "aquasecurity/trivy-action@0000",
+			"if": "steps.probe.outputs.state == 'absent'"}}, true},
+		{"the build step given a name, keeping its if", []any{signing}, []any{with(build, "name", "Build")}, true},
+		// A named allowed step is keyed on its action too: the scan named like
+		// the push, with the push's if, would skip on a re-run.
+		{"the scan step named like the push step, with its if", []any{signing}, []any{map[string]any{
+			"name": "Push the image that was scanned, then pull it back and ask it", "uses": "aquasecurity/trivy-action@0000",
+			"if": "steps.probe.outputs.state == 'absent'"}}, true},
+		{"the push step, named, with no action, keeping its if", []any{signing}, []any{map[string]any{
+			"name": "Push the image that was scanned, then pull it back and ask it", "run": "push",
+			"if": "steps.probe.outputs.state == 'absent'"}}, false},
+		{"two steps of one job with one label", []any{signing}, []any{build, build}, true},
+		{"two steps of one job with one name", []any{signing, cleanup, cleanup}, nil, true},
 	} {
 		got := imageApprovalProblems(map[string]map[string]any{
 			"sign":  {"steps": tc.sign},
@@ -2583,6 +2799,15 @@ func TestTheImageWaitsForTheReleaseApproval(t *testing.T) {
 		if refused := len(got) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
+	}
+	// Two run steps with neither a name nor an action are refused, with a
+	// message saying so rather than naming a label they do not have.
+	unnamed := imageApprovalProblems(map[string]map[string]any{
+		"sign":  {"steps": []any{signing}},
+		"image": {"needs": []any{"sign"}, "steps": []any{map[string]any{"run": "a"}, map[string]any{"run": "b"}}},
+	})
+	if len(unnamed) != 1 || !strings.Contains(unnamed[0], "neither a name nor an action") {
+		t.Errorf("two unnamed run steps: %v, want one problem saying they have neither a name nor an action", unnamed)
 	}
 	if got := imageApprovalProblems(map[string]map[string]any{}); len(got) == 0 {
 		t.Error("a release.yml without an image job is not refused")
@@ -2623,15 +2848,29 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 			out = append(out, fmt.Sprintf("release.yml's %s job has a job-level continue-on-error (%v): a failed "+
 				"sign would let the image push unsigned, a failed image would read green - remove it", name, v))
 		}
+		seen := map[string]int{}
 		for i, step := range steps(jobs[name]) {
 			label := stepLabel(step)
 			where := fmt.Sprintf("release.yml's %s job's step %d (%s)", name, i+1, label)
+			if label == "" {
+				where = fmt.Sprintf("release.yml's %s job's step %d (no name, no action)", name, i+1)
+			}
+			if first, dup := seen[label]; dup && label == "" {
+				out = append(out, fmt.Sprintf("%s is, like step %d, a step with neither a name nor an action: "+
+					"the two cannot be told apart - give each a name", where, first))
+			} else if dup {
+				out = append(out, fmt.Sprintf("%s has the label of step %d: two steps of one job may not share a "+
+					"name, or an action when they have none, or one could pass for the other - name them apart",
+					where, first))
+			} else {
+				seen[label] = i + 1
+			}
 			if v, ok := step["continue-on-error"]; ok {
 				out = append(out, fmt.Sprintf("%s has continue-on-error (%v): a failure there would read as a "+
 					"success - remove it", where, v))
 			}
 			cond, has := step["if"]
-			allowed, listed := stepConditions[[2]string{name, label}]
+			allowed, listed := stepConditions[conditionKeyOf(name, step)]
 			switch {
 			case has && !listed:
 				out = append(out, fmt.Sprintf("%s has an if (%v): no step of sign or image may skip itself or run "+
@@ -2656,18 +2895,32 @@ func imageApprovalProblems(jobs map[string]map[string]any) []string {
 }
 
 // stepConditions are the steps of release.yml's sign and image jobs allowed a
-// step-level if, keyed by job and step label (stepLabel), each with the one if
-// it may carry.
-var stepConditions = map[[2]string]string{
+// step-level if, keyed by job, step name and action together (conditionKeyOf), each
+// with the one if it may carry. The name alone would let any step renamed like
+// an allowed one borrow its if: the scan named like the build step would skip
+// on a re-run.
+var stepConditions = map[conditionKey]string{
 	// The clean-ups run whatever happened: they remove the key, the registry
 	// credential and the image from the runner.
-	{"sign", "Remove the key"}:                       "always()",
-	{"image", "Remove the credential and the image"}: "always()",
+	{"sign", "Remove the key", ""}:                       "always()",
+	{"image", "Remove the credential and the image", ""}: "always()",
 	// The build and push are skipped when the version tag is already in the
 	// registry (a re-run after the push): the job then scans the registry copy.
-	{"image", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
-	{"image", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
-	{"image", "Push the image that was scanned, then pull it back and ask it"}: "steps.probe.outputs.state == 'absent'",
+	{"image", "", "docker/setup-buildx-action"}:                                    "steps.probe.outputs.state == 'absent'",
+	{"image", "", "docker/build-push-action"}:                                      "steps.probe.outputs.state == 'absent'",
+	{"image", "Push the image that was scanned, then pull it back and ask it", ""}: "steps.probe.outputs.state == 'absent'",
+}
+
+// conditionKey is a step of a job as stepConditions knows it: its name and the
+// action it uses without the ref, either of which may be empty.
+type conditionKey struct{ job, name, action string }
+
+// conditionKeyOf is step's conditionKey in job.
+func conditionKeyOf(job string, step map[string]any) conditionKey {
+	name, _ := step["name"].(string)
+	uses, _ := step["uses"].(string)
+	action, _, _ := strings.Cut(uses, "@")
+	return conditionKey{job, name, action}
 }
 
 // stepLabel names a step: its name, or the action it uses without the ref.
@@ -2978,7 +3231,12 @@ func toolsCheckNameProblems(raw []byte) []string {
 //     of checksums.txt is verified with internal/releasesig's public key, and
 //     the setup against checksums.txt;
 //   - the replay asks for every case, the short-name one included, and passes
-//     the script's exit code on.
+//     the script's exit code on;
+//   - the checkout leaves no token in .git/config while the installers run.
+//
+// The steps are read as data, not searched for text: a switch turned off with
+// `:$false`, an `exit 0` beside the exit-code line or a `|| true` after a check
+// all contain the text a substring match looks for.
 func TestTheWindowsUpdateJobHoldsNothingAndFailsLoud(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -3019,7 +3277,7 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 	if err != nil {
 		return append(problems, err.Error())
 	}
-	if strings.Contains(string(whole), "secrets.") {
+	if secretsContext.Match(whole) {
 		problems = append(problems, "the windows-update job reads a secret: it runs off the pool, and holds none")
 	}
 	if _, ok := job["continue-on-error"]; ok {
@@ -3029,10 +3287,19 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 		problems = append(problems, "the windows-update job has no timeout-minutes")
 	}
 	steps, _ := job["steps"].([]any)
-	replay, verify := false, false
+	defaults, _ := job["defaults"].(map[string]any)
+	defaultRun, _ := defaults["run"].(map[string]any)
+	replays, verify := 0, false
 	for i, s := range steps {
 		step, _ := s.(map[string]any)
 		where := fmt.Sprintf("the windows-update job's step %d (%v)", i+1, step["name"])
+		if uses, _ := step["uses"].(string); strings.HasPrefix(uses, "actions/checkout@") {
+			with, _ := step["with"].(map[string]any)
+			if v := fmt.Sprint(with["persist-credentials"]); v != "false" {
+				problems = append(problems, where+" checks out with persist-credentials "+v+", not false: the token "+
+					"would stay in .git/config while the installers run")
+			}
+		}
 		if _, ok := step["continue-on-error"]; ok {
 			problems = append(problems, where+" has continue-on-error: a failure there would read as green")
 		}
@@ -3045,14 +3312,30 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 			strings.Contains(run, "sha256sum --check --strict") &&
 			strings.Contains(run, "set -euo pipefail") && step["shell"] == "bash" {
 			verify = true
+			// Each check is a command of its own, whose status is the step's:
+			// openssl alone, sha256sum last in its pipe, neither negated nor
+			// under an if, and -e never turned off.
+			openssl := regexp.MustCompile(`^openssl pkeyutl -verify [^;|&#!]*$`)
+			sum := regexp.MustCompile(`^[^;|&#!]*\| sha256sum --check --strict$`)
+			for _, command := range shellCommands(run) {
+				switch {
+				case strings.Contains(command, "openssl pkeyutl -verify") && !openssl.MatchString(command),
+					strings.Contains(command, "sha256sum --check") && !sum.MatchString(command):
+					problems = append(problems, fmt.Sprintf("%s runs a check as part of a longer command (%q): "+
+						"its failure would not fail the step", where, command))
+				case regexp.MustCompile(`^set\s+\+[eo]`).MatchString(command):
+					problems = append(problems, fmt.Sprintf("%s turns errexit or pipefail off (%q)", where, command))
+				}
+			}
 		}
-		if strings.Contains(run, "packaging/windows/test-update.ps1") {
-			replay = strings.Contains(run, "-RequireShortName") &&
-				strings.Contains(run, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") &&
-				!strings.Contains(run, "-SkipRepro")
-			if !replay {
-				problems = append(problems, where+" runs test-update.ps1 without -RequireShortName, with -SkipRepro, "+
-					"or without passing its exit code on")
+		if strings.Contains(run, "test-update.ps1") {
+			replays++
+			shell := step["shell"]
+			if shell == nil {
+				shell = defaultRun["shell"]
+			}
+			for _, p := range replayProblems(shell, run) {
+				problems = append(problems, where+" "+p)
 			}
 		}
 	}
@@ -3060,10 +3343,84 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 		problems = append(problems, "no step of the windows-update job verifies checksums.txt.sig with "+
 			"internal/releasesig/release-key.pem and the old setup against checksums.txt, in bash with set -euo pipefail")
 	}
-	if !replay && !strings.Contains(fmt.Sprint(problems), "runs test-update.ps1") {
+	if replays == 0 {
 		problems = append(problems, "no step of the windows-update job runs packaging/windows/test-update.ps1")
 	}
 	return problems
+}
+
+// secretsContext is the secrets context in any form an expression allows:
+// secrets.NAME, secrets['NAME'], toJSON(secrets), in any case.
+var secretsContext = regexp.MustCompile(`(?i)\bsecrets\b`)
+
+// shellCommands is a bash script's commands, one per entry: a line ending in
+// a backslash is joined to the next.
+func shellCommands(script string) []string {
+	var out []string
+	cur := ""
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasSuffix(strings.TrimRight(line, " "), "\\") {
+			cur += strings.TrimSuffix(strings.TrimRight(line, " "), "\\") + " "
+			continue
+		}
+		out = append(out, strings.TrimSpace(cur+line))
+		cur = ""
+	}
+	return out
+}
+
+// replayProblems is what is wrong with a step running test-update.ps1, read
+// as data: in pwsh, the script called first, with -RequireShortName passed as
+// a bare switch and no -SkipRepro, then the exit-code line, and nothing else.
+func replayProblems(shell any, run string) []string {
+	var out []string
+	if shell != "pwsh" {
+		out = append(out, fmt.Sprintf("runs test-update.ps1 under shell %v, not pwsh", shell))
+	}
+	var lines []string
+	for _, l := range strings.Split(run, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 || !strings.HasPrefix(lines[0], "& packaging/windows/test-update.ps1") {
+		return append(out, "does not call packaging/windows/test-update.ps1 first: whatever runs before it may stop it")
+	}
+	end := 0
+	for end < len(lines)-1 && strings.HasSuffix(lines[end], "`") {
+		end++
+	}
+	var args []string
+	for _, l := range lines[:end+1] {
+		// The call is one command: a ; or | would run something after it in
+		// the same line, a # would comment its switches out, a @ would splat
+		// them from elsewhere.
+		if strings.ContainsAny(l, ";|#@") {
+			out = append(out, fmt.Sprintf("the call's line %q holds ; | # or @: the call is one command, its "+
+				"arguments written out", l))
+		}
+		args = append(args, strings.Fields(strings.TrimSuffix(l, "`"))...)
+	}
+	short := 0
+	for _, a := range args {
+		switch {
+		case strings.EqualFold(a, "-RequireShortName"):
+			short++
+		case len(a) > len("-RequireShortName") && strings.EqualFold(a[:len("-RequireShortName")+1], "-RequireShortName:"):
+			out = append(out, fmt.Sprintf("passes %s: the switch is passed bare, never with a value", a))
+		case strings.HasPrefix(strings.ToLower(a), "-skiprepro"):
+			out = append(out, "passes -SkipRepro: the replay asks for every case")
+		}
+	}
+	if short != 1 {
+		out = append(out, "does not pass -RequireShortName once, as a bare switch")
+	}
+	const exit = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+	if rest := lines[end+1:]; len(rest) != 1 || rest[0] != exit {
+		out = append(out, fmt.Sprintf("is not followed by %q alone: the script's exit code must be what the step "+
+			"exits with (after the call: %q)", exit, rest))
+	}
+	return out
 }
 
 // TestTheWindowsUpdateRuleRefusesEachBreak: the job as ci.yml has it passes,
@@ -3138,6 +3495,98 @@ func TestTheWindowsUpdateRuleRefusesEachBreak(t *testing.T) {
 		},
 		"verify step continue-on-error": func(j map[string]any) any {
 			step(j, "openssl pkeyutl")["continue-on-error"] = true
+			return read
+		},
+		"replay with -RequireShortName:$false": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName:$false")
+			return read
+		},
+		"replay with exit 0 after the exit-code line": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = s["run"].(string) + "\nexit 0\n"
+			return read
+		},
+		"replay with exit 0 before the exit-code line": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "if ($LASTEXITCODE", "exit 0\nif ($LASTEXITCODE")
+			return read
+		},
+		"replay under shell: cmd": func(j map[string]any) any {
+			step(j, "test-update.ps1")["shell"] = "cmd"
+			return read
+		},
+		"; exit 0 after the replay's switch": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName ; exit 0")
+			return read
+		},
+		"| Out-Null after the replay's switch": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName | Out-Null")
+			return read
+		},
+		"the replay's switch commented out": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "# -RequireShortName")
+			return read
+		},
+		"the replay's arguments splatted": func(j map[string]any) any {
+			s := step(j, "test-update.ps1")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "-RequireShortName", "-RequireShortName @extra")
+			return read
+		},
+		"; true after the signature check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `-sigfile "$d/checksums.txt.sig"`, `-sigfile "$d/checksums.txt.sig"; true`)
+			return read
+		},
+		"| cat after the checksum check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "sha256sum --check --strict", "sha256sum --check --strict | cat")
+			return read
+		},
+		"set +e before the checks": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "openssl version", "set +e\nopenssl version")
+			return read
+		},
+		"the checksum check under if !": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `grep -F "  ./$name" checksums.txt | sha256sum --check --strict`,
+				`if ! grep -F "  ./$name" checksums.txt | sha256sum --check --strict; then :; fi`)
+			return read
+		},
+		"|| true after the signature check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), `-sigfile "$d/checksums.txt.sig"`, `-sigfile "$d/checksums.txt.sig" || true`)
+			return read
+		},
+		"|| true after the checksum check": func(j map[string]any) any {
+			s := step(j, "openssl pkeyutl")
+			s["run"] = strings.ReplaceAll(s["run"].(string), "sha256sum --check --strict", "sha256sum --check --strict || true")
+			return read
+		},
+		"secrets['FOO'] in the job env": func(j map[string]any) any {
+			j["env"].(map[string]any)["TOKEN"] = "${{ secrets['FOO'] }}"
+			return read
+		},
+		"toJSON(secrets) in the job env": func(j map[string]any) any {
+			j["env"].(map[string]any)["ALL"] = "${{ toJSON(secrets) }}"
+			return read
+		},
+		"a weaker replay step placed first": func(j map[string]any) any {
+			weak := map[string]any{"name": "Replay, quickly", "run": "& packaging/windows/test-update.ps1 -SkipRepro\n"}
+			j["steps"] = append([]any{weak}, j["steps"].([]any)...)
+			return read
+		},
+		"checkout keeping its token": func(j map[string]any) any {
+			for _, s := range j["steps"].([]any) {
+				m := s.(map[string]any)
+				if uses, _ := m["uses"].(string); strings.HasPrefix(uses, "actions/checkout@") {
+					delete(m["with"].(map[string]any), "persist-credentials")
+				}
+			}
 			return read
 		},
 	} {
@@ -3235,4 +3684,149 @@ func TestAHandWrittenBodyWrapsAt100(t *testing.T) {
 	} else if code := err.(*exec.ExitError).ExitCode(); code != 2 {
 		t.Errorf("a range that cannot be read exits %d, not 2", code)
 	}
+}
+
+// TestCiLintsTheWorkflows. A change to a workflow or a local action is linted
+// in ci, not believed linted: ci.yml's actionlint job runs when detect says a
+// workflow changed, runs actionlint with shellcheck, and fetches both pinned
+// by version and checked against a digest before running either.
+func TestCiLintsTheWorkflows(t *testing.T) {
+	for _, problem := range actionlintProblems(workflowJobs(t, "ci.yml")) {
+		t.Error(problem)
+	}
+	if got := actionlintProblems(map[string]map[string]any{}); len(got) == 0 {
+		t.Error("a ci.yml without an actionlint job is not refused")
+	}
+	base := workflowJobs(t, "ci.yml")
+	clone := func() map[string]map[string]any {
+		raw, _ := json.Marshal(base)
+		var out map[string]map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return out
+	}
+	step := func(jobs map[string]map[string]any, job, sub string) map[string]any {
+		for _, s := range jobs[job]["steps"].([]any) {
+			m := s.(map[string]any)
+			if run, _ := m["run"].(string); strings.Contains(run, sub) {
+				return m
+			}
+		}
+		t.Fatalf("no step of %s runs %q", job, sub)
+		return nil
+	}
+	edit := func(m map[string]any, old, new string) {
+		run := m["run"].(string)
+		if !strings.Contains(run, old) {
+			t.Fatalf("%q is not in the step", old)
+		}
+		m["run"] = strings.Replace(run, old, new, 1)
+	}
+	for name, breakIt := range map[string]func(map[string]map[string]any){
+		"|| true after the digest check": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", "sha256sum --check --strict"), "sha256sum --check --strict", "sha256sum --check --strict || true")
+		},
+		"the digest check without pipefail": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", "sha256sum --check --strict"), "set -euo pipefail", "set -eu")
+		},
+		"actionlint run before the check, in the same step": func(j map[string]map[string]any) {
+			f := step(j, "actionlint", "sha256sum --check --strict")
+			edit(f, "set -euo pipefail", "set -euo pipefail\n\"$RUNNER_TEMP/actionlint/actionlint\" -color -shellcheck \"$RUNNER_TEMP/actionlint/shellcheck\"")
+		},
+		"|| true after the lint": func(j map[string]map[string]any) {
+			edit(step(j, "actionlint", `/actionlint" -color`), `-shellcheck "$d/shellcheck"`, `-shellcheck "$d/shellcheck" || true`)
+		},
+		"the lint continue-on-error": func(j map[string]map[string]any) {
+			step(j, "actionlint", `/actionlint" -color`)["continue-on-error"] = true
+		},
+		"the lint at --severity=error": func(j map[string]map[string]any) {
+			step(j, "actionlint", `/actionlint" -color`)["env"] = map[string]any{"SHELLCHECK_OPTS": "--severity=error"}
+		},
+		"detect no longer writing workflows": func(j map[string]map[string]any) {
+			edit(step(j, "detect", `echo "workflows=$workflows"`), `echo "workflows=$workflows"; `, "")
+		},
+	} {
+		j := clone()
+		breakIt(j)
+		if len(actionlintProblems(j)) == 0 {
+			t.Errorf("%s: not refused", name)
+		}
+	}
+}
+
+// actionlintProblems is what is wrong with ci.yml's actionlint job, against
+// TestCiLintsTheWorkflows.
+func actionlintProblems(jobs map[string]map[string]any) []string {
+	job, ok := jobs["actionlint"]
+	if !ok {
+		return []string{"ci.yml has no actionlint job: a workflow change is merged unlinted"}
+	}
+	var out []string
+	outputs, _ := jobs["detect"]["outputs"].(map[string]any)
+	if fmt.Sprint(outputs["workflows"]) != "${{ steps.d.outputs.workflows }}" {
+		out = append(out, "ci.yml's detect job does not output workflows")
+	}
+	if !slices.Contains(needs(job), "detect") || fmt.Sprint(job["if"]) != "needs.detect.outputs.workflows == 'yes'" {
+		out = append(out, fmt.Sprintf("ci.yml's actionlint job does not run on detect's workflows (needs %v, if %v)",
+			needs(job), job["if"]))
+	}
+	env, _ := job["env"].(map[string]any)
+	digest := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	version := regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	for _, tool := range []string{"ACTIONLINT", "SHELLCHECK"} {
+		if !version.MatchString(fmt.Sprint(env[tool+"_VERSION"])) || !digest.MatchString(fmt.Sprint(env[tool+"_SHA256"])) {
+			out = append(out, fmt.Sprintf("ci.yml's actionlint job does not pin %s by version and sha256 (%v, %v)",
+				strings.ToLower(tool), env[tool+"_VERSION"], env[tool+"_SHA256"]))
+		}
+	}
+	fetch := stepWhere(job, runs("sha256sum --check --strict"))
+	lint := stepWhere(job, func(s map[string]any) bool {
+		run, _ := s["run"].(string)
+		return strings.Contains(run, `/actionlint" -color -shellcheck "`)
+	})
+	switch {
+	case fetch < 0:
+		out = append(out, "ci.yml's actionlint job checks no digest before it runs the tools")
+	case lint < 0:
+		out = append(out, "no step of ci.yml's actionlint job runs actionlint with shellcheck")
+	case lint <= fetch:
+		out = append(out, "ci.yml's actionlint job runs actionlint before, or in the same step as, it checks the digests")
+	}
+	// Each of the two steps fails the job when its command fails: no ||, no
+	// continue-on-error, no if, and the digests read under pipefail, since
+	// sha256sum reads them through a pipe.
+	for _, i := range []int{fetch, lint} {
+		if i < 0 {
+			continue
+		}
+		s := steps(job)[i]
+		run, _ := s["run"].(string)
+		if s["continue-on-error"] != nil || s["if"] != nil {
+			out = append(out, fmt.Sprintf("step %d of ci.yml's actionlint job can fail without failing the job "+
+				"(continue-on-error or an if)", i))
+		}
+		for _, command := range shellCommands(run) {
+			if (strings.Contains(command, "sha256sum --check") && !strings.HasSuffix(command, "| sha256sum --check --strict")) ||
+				(strings.Contains(command, `/actionlint" -color`) && strings.ContainsAny(command, ";|&")) {
+				out = append(out, fmt.Sprintf("ci.yml's actionlint job runs a check as part of a longer command "+
+					"(%q): its failure would not fail the step", command))
+			}
+		}
+	}
+	if fetch >= 0 {
+		if run, _ := steps(job)[fetch]["run"].(string); !strings.HasPrefix(run, "set -euo pipefail\n") {
+			out = append(out, "ci.yml's digest check does not run under set -euo pipefail: a failed sha256sum in "+
+				"its pipe would not fail the step")
+		}
+	}
+	if lint >= 0 {
+		lenv, _ := steps(job)[lint]["env"].(map[string]any)
+		if got := fmt.Sprint(lenv["SHELLCHECK_OPTS"]); got != "--severity=warning" {
+			out = append(out, fmt.Sprintf("ci.yml's actionlint runs shellcheck with %q, not --severity=warning", got))
+		}
+	}
+	// detect writes the output the job runs on.
+	if d := stepWhere(jobs["detect"], runs(`echo "workflows=$workflows"`)); d < 0 {
+		out = append(out, "ci.yml's detect job never writes workflows=, so the actionlint job never runs")
+	}
+	return out
 }

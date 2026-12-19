@@ -69,7 +69,7 @@ one.
   ```powershell
   $dir = "$env:LOCALAPPDATA\Programs\KubeTower"
   $p = Start-Process "$dir\uninstall.exe" -ArgumentList '/S', "_?=$dir" -Wait -PassThru
-  $p.ExitCode   # 0 uninstalled, 2 KubeTower was running and nothing changed
+  $p.ExitCode   # 0 uninstalled; 2 KubeTower, or an earlier one an update set aside here or in a folder a move left, was running, and nothing was uninstalled
   # The folder goes only if it is empty: Delete refuses otherwise, where
   # Remove-Item on a folder with files left in it stops to ask.
   if ($p.ExitCode -eq 0) { Remove-Item "$dir\uninstall.exe"; [IO.Directory]::Delete($dir) }

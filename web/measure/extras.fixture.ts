@@ -11,13 +11,14 @@ import {
   CERTMANAGER_TAB,
 } from './certmanager.fixture';
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
-import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS } from './events.fixture';
+import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
 import type { Container as JvmContainer, Inspection as JvmInspection, Inventory as JvmInventory, PodAnswer as JvmPod } from '../app/extras/runtime/data';
 import type { Deployment as RedisDeployment, InstanceAnswer, Inventory } from '../app/extras/redis/data';
+import { configKey, configPath } from '../app/extras/security/data';
 import { BADGE_ANSWERS, CASES as BADGE_CASES } from './netinspect-badges.fixture';
 import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
 import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
@@ -1464,8 +1465,13 @@ export const JVM_TILE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   },
 };
 
+const SECURITY_SUPPLIED = withSupply(SECURITY_OVERVIEW);
+/** The rows left with Signature ✗ pressed, whose config checks are asked anew. */
+const SECURITY_UNSIGNED = SECURITY_SUPPLIED.workloads.filter((w) => w.signature?.verdict === 'fail' && w.config !== null);
+
 export const SECURITY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
-  [base('security')]: withSupply(SECURITY_OVERVIEW),
+  [base('security')]: SECURITY_SUPPLIED,
+  [configPath(EXTRA_CLUSTER, SECURITY_UNSIGNED)]: Object.fromEntries(SECURITY_UNSIGNED.map((w) => [configKey(w), w.config])),
   [`${base('security')}cluster`]: SECURITY_CLUSTER,
   [`${base('security')}rbac`]: SECURITY_RBAC,
   [`${base('security')}compliance`]: SECURITY_COMPLIANCE,
@@ -1528,6 +1534,8 @@ export const EXTRA_SCENES = {
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
   // The same page with names as long as Kubernetes allows (#34).
   'extra-events-long': { key: 'events', answers: EVENTS_LONG_ANSWERS(EXTRA_CLUSTER) },
+  // Long reasons with no change before them, at a phone's width (#584).
+  'extra-events-reasons': { key: 'events', answers: EVENTS_REASONS_ANSWERS(EXTRA_CLUSTER) },
   // 17 nodes added in 20 minutes and about two thousand Events (#86).
   'extra-events-nodes': { key: 'events', answers: EVENTS_NODES_ANSWERS(EXTRA_CLUSTER) },
   // Not pages: the compact line on a Deployment's Details, and its Events tab, each alone.

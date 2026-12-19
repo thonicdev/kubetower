@@ -2557,6 +2557,8 @@ function paymentsFlows(window: number): Flows {
 }
 
 export const NETINSPECT_ANSWERS: Readonly<Record<string, unknown>> = {
+  // No flow UI to open.
+  '/x/production/netinspect/uis': {},
   '/x/production/netinspect/flows?ns=payments': paymentsFlows(300),
   '/x/production/netinspect/flows?ns=payments&window=live': { ...paymentsFlows(300), window: 0, live: true, oldest: '2026-03-11T09:34:12Z' },
   '/x/production/netinspect/flows?ns=payments&window=60': paymentsFlows(60),

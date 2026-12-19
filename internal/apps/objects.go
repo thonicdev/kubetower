@@ -1,7 +1,9 @@
 package apps
 
 import (
+	"bytes"
 	"strconv"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -44,7 +46,24 @@ func workload(kind string, m *metav1.ObjectMeta, template *corev1.PodTemplateSpe
 	o.template = template.Labels
 	o.secrets, o.claims = references(&template.Spec)
 	o.images = imagesOf(&template.Spec)
+	o.specAt = specWritten(m)
 	return o
+}
+
+// specWritten is the last time a manager wrote a workload's spec, as its
+// managedFields record it (a scale through the scale subresource included,
+// the status left out); zero when none says.
+func specWritten(m *metav1.ObjectMeta) time.Time {
+	var at time.Time
+	for _, f := range m.ManagedFields {
+		if f.Subresource == "status" || f.Time == nil || f.FieldsV1 == nil {
+			continue
+		}
+		if bytes.Contains(f.FieldsV1.Raw, []byte(`"f:spec"`)) {
+			at = later(at, f.Time.Time)
+		}
+	}
+	return at
 }
 
 // references is the Secrets and the PersistentVolumeClaims a pod spec names:
@@ -98,6 +117,7 @@ func fromDeployment(d *appsv1.Deployment) *object {
 	o.scalable = scalableOf(KindDeployment, &d.ObjectMeta, strconv.Itoa(replicas(d.Spec.Replicas)))
 	o.run = deploymentRun(d)
 	o.check = deploymentRollout(d)
+	o.rolled = rolledOf(d)
 	return o
 }
 

@@ -41,8 +41,85 @@ function keyOf(row: Row, column: string): string | number | null {
   return cell.text === '' ? null : cell.text;
 }
 
+/**
+ * A cell's first address as numbers that compare in address order: the family
+ * (4 before 6), then every byte, then a prefix length where one is written
+ * (`10.0.0.0/24`). A dual-stack cell (`10.0.0.9, fd00::9`) sorts by its first.
+ * `null` when the text does not start with an address.
+ */
+export function addressKey(text: string): number[] | null {
+  const first = text.trim().split(/[\s,]+/, 1)[0] ?? '';
+  const slash = first.indexOf('/');
+  const host = (slash < 0 ? first : first.slice(0, slash)).replace(/%.*$/, '');
+  let prefix: number[] = [];
+  if (slash >= 0) {
+    const bits = first.slice(slash + 1);
+    if (!/^\d{1,3}$/.test(bits)) return null;
+    prefix = [Number(bits)];
+  }
+  const v4 = ipv4Bytes(host);
+  if (v4) return [4, ...v4, ...prefix];
+  const v6 = ipv6Bytes(host);
+  if (v6) return [6, ...v6, ...prefix];
+  return null;
+}
+
+function ipv4Bytes(text: string): number[] | null {
+  const parts = text.split('.');
+  if (parts.length !== 4) return null;
+  const bytes = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : NaN));
+  return bytes.every((b) => b <= 255) ? bytes : null;
+}
+
+function ipv6Bytes(text: string): number[] | null {
+  if (!text.includes(':')) return null;
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const groups = (half: string): number[] | null => {
+    if (half === '') return [];
+    const out: number[] = [];
+    const parts = half.split(':');
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i] ?? '';
+      // An IPv4 tail (`::ffff:10.0.0.1`) is the last 32 bits.
+      if (i === parts.length - 1 && part.includes('.')) {
+        const v4 = ipv4Bytes(part);
+        if (!v4) return null;
+        out.push(v4[0]! * 256 + v4[1]!, v4[2]! * 256 + v4[3]!);
+        continue;
+      }
+      if (!/^[0-9a-fA-F]{1,4}$/.test(part)) return null;
+      out.push(parseInt(part, 16));
+    }
+    return out;
+  };
+  const head = groups(halves[0] ?? '');
+  const tail = halves.length === 2 ? groups(halves[1] ?? '') : [];
+  if (!head || !tail) return null;
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return null;
+  const all = [...head, ...new Array<number>(missing).fill(0), ...tail];
+  return all.flatMap((g) => [g >> 8, g & 0xff]);
+}
+
+function compareAddresses(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return a.length - b.length;
+}
+
 function compareKeys(a: string | number, b: string | number): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
+  // Addresses by address: a digit run read as decimal and a letter as text put
+  // `::10` before `::a`. An address goes before what is not one (a host name,
+  // `<pending>`), so the order stays one order on a mixed column.
+  const addrA = typeof a === 'string' ? addressKey(a) : null;
+  const addrB = typeof b === 'string' ? addressKey(b) : null;
+  if (addrA && addrB) return compareAddresses(addrA, addrB);
+  if (addrA) return -1;
+  if (addrB) return 1;
   // `numeric` so `pod-2` precedes `pod-10`, which is what an operator reading a
   // list of replicas means by alphabetical.
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });

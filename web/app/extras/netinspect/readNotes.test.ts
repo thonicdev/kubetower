@@ -27,4 +27,10 @@ describe('readNotes', () => {
     expect(note).toContain('node-09 +15)');
     expect(note).not.toContain('node-10');
   });
+
+  it('says a node could not be read where none is named, and the deadline apart', () => {
+    expect(readNotes(read({ state: 'empty', partial: true }))).toEqual(['partial: a node could not be read']);
+    expect(readNotes(read({ partial: true, cut: true }))).toEqual(['partial: a node did not answer in time']);
+    expect(readNotes(read({}))).toEqual([]);
+  });
 });

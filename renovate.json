@@ -17,6 +17,19 @@
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "postUpdateOptions": ["gomodTidy"],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**",
+    "extras/runtimeinspect/testdata/gobuild/sample/**"
+  ],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "description": "A security fix is not held until Monday, and it is a fix: it belongs in the release notes, where a chore does not appear. One day and not zero, because pnpm itself refuses a release younger than its own minimumReleaseAge (the exclude in web/pnpm-workspace.yaml is where that was met), and a lockfile update pnpm refuses is a red pull request.",

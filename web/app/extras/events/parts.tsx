@@ -288,7 +288,14 @@ export function Controls({
           </option>
         ))}
       </select>
-      <select aria-label="Kind" value={filters.kind} onChange={(e) => set('kind', e.target.value)} className={select}>
+      {/* A custom resource's kind can be as long as a namespace: capped the same way. */}
+      <select
+        aria-label="Kind"
+        title={filters.kind === '' ? 'Kind' : filters.kind}
+        value={filters.kind}
+        onChange={(e) => set('kind', e.target.value)}
+        className={`${select} max-w-full min-w-0 sm:max-w-72`}
+      >
         <option value="">Kind</option>
         {opts.kinds.map((n) => (
           <option key={n} value={n}>
@@ -521,6 +528,10 @@ export function Timeline({
     onClick: () => highlight.pin(to),
   });
   const pct = (bin: number) => `${String((bin / BINS) * 100)}%`;
+  // Nothing to place on the axis - no cause drawn, no node, no change - so no
+  // row and no axis: only the toggle and the figures under it, when there are any.
+  const nothing = lanes.length === 0 && nodes.groups.length === 0 && nodes.others.length === 0;
+  if (nothing && (normal === undefined || normal.count === 0) && held === undefined) return null;
   return (
     <section aria-label="Timeline" data-timeline="" data-axis-start={axis.start} className="flex flex-col gap-1 overflow-hidden rounded-lg border border-line bg-panel px-3.5 py-3">
       {nodes.groups.length > 0 ? (
@@ -669,23 +680,25 @@ export function Timeline({
           );
         })}
       </div>
-      <div className="relative flex border-t border-line pt-1">
-        <div className={`${gutter} shrink-0`} />
-        <div data-axis="" className="relative h-4 min-w-0 flex-1 text-2xs tabular-nums text-muted">
-          {tick.map((t, i) => (
-            <span
-              key={t.at}
-              data-tick=""
-              // On a phone every other inner tick is left out, or their labels meet.
-              className={`absolute whitespace-nowrap ${i === 0 ? '' : i === tick.length - 1 ? '-translate-x-full' : '-translate-x-1/2'} ${i % 2 === 1 && i < tick.length - 1 ? 'max-sm:hidden' : ''}`}
-              style={{ left: `${String(t.at)}%` }}
-            >
-              {t.label}
-            </span>
-          ))}
+      {nothing ? null : (
+        <div className="relative flex border-t border-line pt-1">
+          <div className={`${gutter} shrink-0`} />
+          <div data-axis="" className="relative h-4 min-w-0 flex-1 text-2xs tabular-nums text-muted">
+            {tick.map((t, i) => (
+              <span
+                key={t.at}
+                data-tick=""
+                // On a phone every other inner tick is left out, or their labels meet.
+                className={`absolute whitespace-nowrap ${i === 0 ? '' : i === tick.length - 1 ? '-translate-x-full' : '-translate-x-1/2'} ${i % 2 === 1 && i < tick.length - 1 ? 'max-sm:hidden' : ''}`}
+                style={{ left: `${String(t.at)}%` }}
+              >
+                {t.label}
+              </span>
+            ))}
+          </div>
+          <div className="w-12 shrink-0" />
         </div>
-        <div className="w-12 shrink-0" />
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {normal === undefined ? null : <NormalToggle on={normal.on} count={normal.count} onToggle={normal.onToggle} />}
         <span className="ml-auto flex items-center gap-2 text-2xs tabular-nums text-muted">
@@ -742,24 +755,37 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       >
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
-        <span className="shrink-0 font-semibold">
-          {cause.reason}{' '}
-          <span className="tabular-nums" title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}>
-            × {cause.count}
+        {/* With no change before it, the summary goes to a line of its own
+            rather than squeezing the reason (#584): the reason is cut only
+            when it is wider than a line alone. With a change, the reason
+            stays whole and `since …` gives way, on one line. */}
+        <span className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${since === undefined ? 'flex-wrap' : ''}`}>
+          <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
+            <span className="min-w-0 truncate" title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
+              {cause.reason}
+            </span>{' '}
+            <span
+              className="shrink-0 ps-1 tabular-nums"
+              data-cause-count=""
+              title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
+            >
+              × {cause.count}
+            </span>
           </span>
-        </span>
-        <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
-          <span className="shrink-0 whitespace-pre">{`${objectsWord(cause)} · `}</span>
-          {since === undefined ? (
-            <span className="shrink-0">last {age}</span>
-          ) : (
-            <>
-              <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
-                since {sinceWord}
-              </span>
-              <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
-            </>
-          )}
+          <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
+            <span className={since === undefined ? 'min-w-0 truncate' : 'shrink-0 whitespace-pre'}>{objectsWord(cause)}</span>
+            <span className="shrink-0 whitespace-pre">{' · '}</span>
+            {since === undefined ? (
+              <span className="shrink-0">last {age}</span>
+            ) : (
+              <>
+                <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
+                  since {sinceWord}
+                </span>
+                <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
+              </>
+            )}
+          </span>
         </span>
       </button>
       {open ? (

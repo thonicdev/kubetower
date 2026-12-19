@@ -373,8 +373,10 @@ func (a *aggregate) dropWarning(ev event) {
 // gap is where one source's read left namespaces out: all of them (refused,
 // failed, or cut by a cap) or the ones named. When asked is set, only those
 // namespaces were asked about, and any other counts as left out. unknown is
-// the namespaces past the build's bound (ProbesPerBuild): not asked, so
-// neither readable nor refused, and never read as whole.
+// the namespaces this build has no answer for: past its bound
+// (ProbesPerBuild), not asked, or asked and the read failed without a
+// refusal (a timeout, a 500). Neither readable nor refused, never read as
+// whole.
 type gap struct {
 	all     bool
 	ns      map[string]bool
@@ -426,9 +428,9 @@ func (a *aggregate) gapSources() []struct {
 // ReplicaSet or a Warning seen) is answered from what the person's earlier
 // builds were told (probes: ReadableTTL, RefusedTTL), else asked about with a
 // one-object read, ProbeWorkers at a time and ProbesPerBuild at most per build:
-// one object is enough to tell, and a refused or failed read marks the
-// namespace. A namespace past the bound is unknown for this build, so its rows
-// are never whole. Each build resumes where the person's previous one stopped,
+// one object is enough to tell. A refused read marks the namespace; a failed
+// one, like a namespace past the bound, leaves it unknown for this build, so
+// its rows are never whole. Each build resumes where the person's previous one stopped,
 // in gapSources' order then the namespaces', so no question waits more than
 // ceil(questions / ProbesPerBuild) builds. Nothing is asked when every read
 // was whole.
@@ -579,23 +581,26 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 					fatal = err
 				}
 				mu.Unlock()
-			default:
+			case refusal(err):
 				mark(j)
-				switch {
-				case errors.Is(err, extension.ErrDenied):
+				if errors.Is(err, extension.ErrDenied) {
 					// The person's grants: held, as the next build would only
 					// meet them again.
 					probes.hold(keyOf(j.gvr, j.ns), false)
-				case !refusal(err):
-					// A probe that timed out or answered 500 marks the gap all
-					// the same, but says nothing lasting: neither it nor the
-					// build is held (settled), so the next request asks again
-					// rather than being served this gap for the cache's
-					// lifetime. A refusal is the person's grants, and lasts.
-					mu.Lock()
-					a.transient = true
-					mu.Unlock()
 				}
+			default:
+				// A probe that timed out or answered 500 says nothing about
+				// the person's grants: the namespace is unknown for this
+				// build, as one past the bound is, and its rows read partial,
+				// never unreadable. Nothing lasting either: the probe is not
+				// held, and the build only for UnsettledTTL (settled), so a
+				// request after that rebuilds rather than being served this
+				// gap for the cache's lifetime, and the namespace is asked again in its turn of the
+				// rotation (at most ceil(questions / ProbesPerBuild) builds).
+				mu.Lock()
+				a.gaps[j.gvr.Resource].unknown[j.ns] = true
+				a.transient = true
+				mu.Unlock()
 			}
 		})
 	}

@@ -24,7 +24,8 @@ export function CustomExtraPage(): ReactNode {
       </p>
     );
   }
-  if (list.isError) {
+  // A refetch that fails keeps a page already drawn from the data still held.
+  if (list.isError && extra === undefined) {
     return (
       <p role="alert" className="truncate p-3 text-sm text-bad" data-custom-page-failed="" title={list.error.message}>
         {list.error.message}
@@ -53,6 +54,13 @@ export function CustomExtraPage(): ReactNode {
                 {shortHash(extra.sha256)}
               </Pill>
             </span>
+            {list.isError ? (
+              <span role="status" data-custom-page-stale="">
+                <Pill tone="warn" title={list.error.message}>
+                  Not refreshed
+                </Pill>
+              </span>
+            ) : null}
           </>
         }
         actions={<ExtraGlyph name="extra" on size="title" />}

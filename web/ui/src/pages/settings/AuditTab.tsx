@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
+import { DetailTip } from '../../components/DetailTip';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
@@ -13,10 +14,10 @@ import { useAuditTrail, type AuditAct } from './data';
  *
  * Five answers, each drawn its own way, so an empty trail never reads as one
  * that could not be read: the acts; none recorded (muted); the audit file
- * unreadable (the bad tone, the reason in the tooltip); and the server profile, whose
+ * unreadable (the bad tone, the reason on a press); and the server profile, whose
  * records leave on standard output and are not read back here. Beside the
- * first three, the log of `kubetower mcp` broken: a bad badge whose tooltip
- * says what broke it, over whatever the file answered.
+ * first three, the log of `kubetower mcp` broken: a bad badge that says what
+ * broke it on a press, over whatever the file answered.
  */
 export function AuditTab(): ReactNode {
   const trail = useAuditTrail();
@@ -34,13 +35,16 @@ export function AuditTab(): ReactNode {
         ? trail.error.message
         : undefined
       : trail.data.reason;
+    const line = (
+      <>
+        <Icon name="warning" />
+        The audit records could not be read
+      </>
+    );
     return (
       <section data-audit="unreadable" role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/40 bg-panel p-3 text-sm">
         {broken === undefined ? null : <BrokenBadge reason={broken} />}
-        <p className="flex items-center gap-2 text-bad" title={why}>
-          <Icon name="warning" />
-          The audit records could not be read
-        </p>
+        <p className="flex items-center gap-2 text-bad">{why === undefined || why === '' ? line : <DetailTip text={why}>{line}</DetailTip>}</p>
       </section>
     );
   }
@@ -75,16 +79,18 @@ export function AuditTab(): ReactNode {
 }
 
 /** The log of `kubetower mcp` broken: every read it makes is refused until the
- *  console restarts. What broke it is in the tooltip. */
+ *  console restarts. What broke it is the badge's detail. */
 function BrokenBadge({ reason }: { reason: string }): ReactNode {
   return (
     <span data-audit-broken="" role="alert">
-      <Pill tone="bad" title={[reason, 'Every read of kubetower mcp is refused until KubeTower restarts'].filter((line) => line !== '').join('\n')}>
-        <span className="flex items-center gap-1">
-          <Icon name="warning" />
-          MCP audit broken · reads refused
-        </span>
-      </Pill>
+      <DetailTip text={[reason, 'Every read of kubetower mcp is refused until KubeTower restarts'].filter((line) => line !== '').join('\n')}>
+        <Pill tone="bad">
+          <span className="flex items-center gap-1">
+            <Icon name="warning" />
+            MCP audit broken · reads refused
+          </span>
+        </Pill>
+      </DetailTip>
     </span>
   );
 }
@@ -275,13 +281,22 @@ export function when(iso: string, now: Date = new Date()): { day: string; time: 
   return { day, time };
 }
 
-/** The object an act was about: resource, and namespace/name where there is one. */
-function objectOf(act: AuditAct): { kind: string; where: string } {
+/** The gate's mark for a statement that names no database (mcpgate.DefaultDatabase). */
+export const DEFAULT_DATABASE =
+  "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app";
+
+/** The object an act was about: resource, and namespace/name where there is
+ *  one. A target beside a name - a statement's database - is `into`; the
+ *  default's mark reads `default`, the mark itself in `intoTitle`. */
+function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string } {
   const kind = [act.group, act.resource].filter((part) => part !== undefined && part !== '').join('.');
   const sub = act.subresource !== undefined && act.subresource !== '' ? `/${act.subresource}` : '';
-  const name = act.name !== '' ? act.name : (act.target ?? '');
+  const target = act.target ?? '';
+  const name = act.name !== '' ? act.name : target;
   const where = [act.namespace, name].filter((part) => part !== '').join('/');
-  return { kind: `${kind}${sub}`, where };
+  const beside = act.name !== '' ? target : '';
+  const into = beside === DEFAULT_DATABASE ? 'default' : beside;
+  return { kind: `${kind}${sub}`, where, into, intoTitle: beside };
 }
 
 function Row({ act }: { act: AuditAct }): ReactNode {
@@ -311,11 +326,12 @@ function Row({ act }: { act: AuditAct }): ReactNode {
         </span>
         <span
           className="block max-w-36 truncate font-mono text-xs text-muted sm:max-w-64 md:hidden"
-          title={[who, act.cluster, object.kind, object.where].filter((part) => part !== '').join(' ')}
+          title={[who, act.cluster, object.kind, object.where, object.intoTitle].filter((part) => part !== '').join(' ')}
         >
           <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
           {act.cluster}
           {object.where === '' ? '' : ` · ${object.where}`}
+          {object.into === '' ? '' : ` · ${object.into}`}
         </span>
       </td>
       <td className={`${bodyCell()} hidden font-mono md:table-cell`}>{act.cluster === '' ? '—' : act.cluster}</td>
@@ -326,6 +342,11 @@ function Row({ act }: { act: AuditAct }): ReactNode {
           <span className="font-mono">
             <span className="text-muted">{object.kind}</span>
             {object.where === '' ? null : <span className="ml-1.5">{object.where}</span>}
+            {object.into === '' ? null : (
+              <span data-audit-database className="ml-1.5 text-muted" title={object.intoTitle}>
+                → {object.into}
+              </span>
+            )}
             {act.key === undefined || act.key === '' ? null : <span className="ml-1.5 text-muted">[{act.key}]</span>}
           </span>
         )}

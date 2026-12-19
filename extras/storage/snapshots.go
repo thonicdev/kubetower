@@ -47,7 +47,7 @@ type SnapshotSection struct {
 	Classes  []SnapshotClass `json:"classes"`
 	// failed says the classes or the contents list failed this time, rather
 	// than being refused: only marked incomplete, the section is still read,
-	// and the reading is not held (reading.settled).
+	// and the reading is held only for UnsettledTTL (reading.settled).
 	failed bool
 }
 
@@ -112,7 +112,7 @@ func snapshots(r *http.Request, h extension.Host, cluster, ns string, claims []C
 	}
 
 	// A kind looked up and not found is an answer; one whose lookup failed is
-	// not, and is not held either.
+	// not, and is held only for UnsettledTTL too.
 	lookupFailed := func(what string, err error) {
 		sec := sectionOf(err)
 		incomplete(what, sec.Message)

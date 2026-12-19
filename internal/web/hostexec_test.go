@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -225,5 +226,36 @@ func TestTheRecordedCommandQuotesEachArgument(t *testing.T) {
 	if got := quoteArgv([]string{"jcmd", "1", "VM.native_memory", "summary scale=MB"}); got !=
 		`"jcmd" "1" "VM.native_memory" "summary scale=MB"` {
 		t.Errorf("quoteArgv = %s", got)
+	}
+}
+
+// A command that ends at a deadline timed out, whether the deadline was its
+// own or its caller's (an extension's budget for a whole view); one whose
+// caller went away did not.
+func TestAnExecThatEndsAtADeadlineTimedOut(t *testing.T) {
+	expired := func(parent context.Context) context.Context {
+		ctx, cancel := context.WithDeadline(parent, time.Now().Add(-time.Second))
+		t.Cleanup(cancel)
+		return ctx
+	}
+	caller := context.Background()
+	if !execTimedOut(expired(caller), caller) {
+		t.Error("its own deadline did not time out")
+	}
+	budget := expired(context.Background())
+	own, cancel := context.WithTimeout(budget, time.Minute)
+	defer cancel()
+	if !execTimedOut(own, budget) {
+		t.Error("the caller's budget did not time out")
+	}
+	gone, leave := context.WithCancel(context.Background())
+	leave()
+	if execTimedOut(expired(gone), gone) {
+		t.Error("a caller that went away timed out")
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if execTimedOut(stopped, caller) {
+		t.Error("a cancelled command timed out")
 	}
 }

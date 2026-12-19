@@ -48,8 +48,12 @@ ARG ALPINE_VERSION=3.25
 FROM --platform=$BUILDPLATFORM node:26-alpine AS console
 
 WORKDIR /web
-# Node 25 stopped shipping corepack: installed at a pinned version.
-RUN npm install --global --no-fund --no-audit corepack@0.37.0 && corepack enable
+# Node 25 stopped shipping corepack: installed at a pinned version, checked
+# against the registry's sha512 for it.
+RUN wget -q -O /tmp/corepack.tgz https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz \
+ && echo "514c0655b4f1ef3deda2b51d2625ee957ca16d4e53d4a0a95da984e6897408ea0ed7bf9bae97f6ea3cb97a166f1b42e8e2d8f6291235fdcee8424858196ad38b  /tmp/corepack.tgz" | sha512sum -c - \
+ && npm install --global --no-fund --no-audit /tmp/corepack.tgz \
+ && rm /tmp/corepack.tgz && corepack enable
 # The manifest and the lockfile alone first, so a change to a component does not
 # re-resolve the dependency graph.
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./

@@ -36,13 +36,15 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit', width, '[data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     const all = await page.locator('[data-audit-act]').count();
-    expect(all).toBe(16);
+    expect(all).toBe(18);
+    // Two statements, each with its database beside its object.
+    await expect(page.locator('[data-audit-database]')).toHaveCount(2);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit.png`, fullPage: true });
 
     await page.click('[data-audit-source="mcp"]');
     await expect(page.locator('[data-audit-act][data-source="console"]')).toHaveCount(0);
     const mcp = await page.locator('[data-audit-act][data-source="mcp"]').count();
-    expect(mcp).toBe(7);
+    expect(mcp).toBe(9);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-mcp.png`, fullPage: true });
   });
@@ -51,7 +53,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit-broken', width, '[data-audit="kept"] [data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await expect(page.locator('[data-audit-broken] [data-pill="bad"]')).toHaveCount(1);
-    await expect(page.locator('[data-audit-act]')).toHaveCount(16);
+    await expect(page.locator('[data-audit-act]')).toHaveCount(18);
     const badge = await page.locator('[data-audit-broken]').boundingBox();
     expect(badge !== null && badge.x + badge.width <= width).toBe(true);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-broken.png`, fullPage: true });

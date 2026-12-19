@@ -32,8 +32,10 @@ go install github.com/go-task/task/v3/cmd/task@v3.45.4
 
 It puts `task` in `$(go env GOPATH)/bin`, which has to be on your `PATH`.
 
-**pnpm needs no global install.** `corepack` ships with Node and resolves it on
-demand, which is what the `PNPM` variable in `Taskfile.yaml` uses by default.
+**pnpm needs no global install.** `corepack` resolves it on demand, which is
+what the `PNPM` variable in `Taskfile.yaml` uses by default. Node bundles
+corepack up to version 24; from Node 25 on, install it once with
+`npm install --global corepack`.
 Corepack reads `packageManager` from the nearest `package.json`, and there is
 none at the repository root, so the pinned version is the one you get inside
 `web/` — which is where every task that calls pnpm runs.

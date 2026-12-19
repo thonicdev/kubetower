@@ -66,6 +66,11 @@ RequestExecutionLevel user
 ; instead of adding a second one. internal/launch holds the same string
 ; (installKey), and a test there holds the two together.
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTower"
+; The folders an upgrade moved away from while their executable was held:
+; one value each, named by the folder (internal/updater, sweepLeftFolderMarks).
+!define ASIDE_KEY "${UNINSTALL_KEY}\AsideIn"
+; The file sameFolder writes for a moment to tell one folder by two names.
+!define SAME_PROBE "kubetower-same-folder.probe"
 ; The same path as the shortcut `--install` wrote, so a shortcut somebody
 ; pinned from the Start menu keeps working across the upgrade.
 !define START_MENU_LINK "$SMPROGRAMS\KubeTower.lnk"
@@ -208,11 +213,67 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
       Goto retry
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R9\${EXE} cannot be replaced: KubeTower is running, or another program (an antivirus scan, for instance) holds the file.$\r$\n$\r$\nClose KubeTower, then click Retry." /SD IDCANCEL IDRETRY retry
-    Abort "KubeTower is still running. Nothing was changed."
+    !if "${UN}" == ""
+      Abort "KubeTower is still running. It was not updated; only earlier copies nothing ran were removed."
+    !else
+      Abort "KubeTower is still running. It was not uninstalled; only earlier copies nothing ran were removed."
+    !endif
   FunctionEnd
 !macroend
 !insertmacro CLOSE_RUNNING ""
 !insertmacro CLOSE_RUNNING "un."
+
+; asideLeft sets $R4 to 1 when anything set aside is still in $R9, by the
+; names deleteAside removes.
+Function asideLeft
+  StrCpy $R4 0
+  ${If} ${FileExists} "$R9\${EXE}.old"
+    StrCpy $R4 1
+    Return
+  ${EndIf}
+  StrCpy $R5 1
+  ${Do}
+    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
+      StrCpy $R4 1
+      Return
+    ${EndIf}
+    IntOp $R5 $R5 + 1
+  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+FunctionEnd
+
+; The uninstall, before it changes anything: an executable an update set
+; aside in $R9 and something still runs (a `kubetower mcp` an assistant
+; kept) would keep its folder and keep running from a removed install. Each
+; is deleted, tried again for ten seconds when silent, then the person is
+; asked to close it; silent, the answer is Cancel and the uninstall stops
+; with exit code 2, having removed only the set-aside copies nothing ran.
+Function un.closeAside
+  StrCpy $R8 0
+  retry:
+  Call un.deleteAside
+  StrCpy $R4 0
+  ${If} ${FileExists} "$R9\${EXE}.old"
+    StrCpy $R4 1
+  ${EndIf}
+  StrCpy $R5 1
+  ${Do}
+    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
+      StrCpy $R4 1
+    ${EndIf}
+    IntOp $R5 $R5 + 1
+  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+  ${If} $R4 == 0
+    Return
+  ${EndIf}
+  ${If} ${Silent}
+  ${AndIf} $R8 < 20
+    IntOp $R8 $R8 + 1
+    Sleep 500
+    Goto retry
+  ${EndIf}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "An earlier KubeTower, set aside in $R9 by an update, is still running (an assistant's kubetower mcp, for instance).$\r$\n$\r$\nClose it, then click Retry." /SD IDCANCEL IDRETRY retry
+  Abort "An earlier KubeTower is still running. KubeTower was not uninstalled; only earlier copies nothing ran were removed."
+FunctionEnd
 
 ; ---------------------------------------------------------------------------
 ; The install folder
@@ -239,6 +300,23 @@ Function sameFolder
   ${AndIf} $R3 != ""
   ${AndIf} $R3 == $R4
     StrCpy $R0 1
+    Return
+  ${EndIf}
+  ; The same folder through another name: a drive letter `subst` made, or
+  ; a junction. A file written through one name, then found through the
+  ; other, says so; it is removed at once.
+  ${If} ${FileExists} "$R1\*.*"
+  ${AndIf} ${FileExists} "$R2\*.*"
+    Delete "$R1\${SAME_PROBE}"
+    ClearErrors
+    FileOpen $R3 "$R2\${SAME_PROBE}" w
+    ${IfNot} ${Errors}
+      FileClose $R3
+      ${If} ${FileExists} "$R1\${SAME_PROBE}"
+        StrCpy $R0 1
+      ${EndIf}
+      Delete "$R2\${SAME_PROBE}"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -252,7 +330,18 @@ FunctionEnd
 ; KubeTower's in it would be overwritten now and deleted on uninstall. So the
 ; person is asked, with No as the default; silent, the answer is No and the
 ; install stops with exit code 2. A registered install reached through a
-; junction is not recognised, and is asked about.
+; junction or a `subst` drive is recognised too (sameFolder).
+;
+; One more is accepted: the console's own update passes `/OWNFOLDER` when it
+; read, in the folder it runs from, the setup's own uninstaller - its version
+; resource names KubeTower (internal/updater, Detect). That is a setup install
+; the registry no longer names: the folder or the profile moved, or it is seen
+; through another drive letter. It is taken only where the folder holds
+; KubeTower's executable, an uninstaller and LICENSING.md, which only
+; KubeTower's setup writes, and only where the registered folder holds no
+; KubeTower any more: a copy of an install, updated from its own console,
+; would otherwise take the install over and delete the original's files. It is the console's, not a script's: the setup
+; cannot read whose the uninstaller is.
 Function checkFolder
   ${If} $FolderChecked == $INSTDIR
     Return
@@ -261,6 +350,26 @@ Function checkFolder
   StrCpy $R2 $INSTDIR
   Call sameFolder
   ${If} $R0 == 1
+    ; Installed under the name the registry has: a short name or a `subst`
+    ; letter would name the shortcuts and Apps & features after a path that
+    ; may not outlive the session.
+    StrCpy $INSTDIR $R1
+    StrCpy $FolderChecked $INSTDIR
+    Return
+  ${EndIf}
+  StrCpy $R5 "gone"
+  ${If} $R1 != ""
+  ${AndIf} ${FileExists} "$R1\${EXE}"
+    StrCpy $R5 "held"
+  ${EndIf}
+  ${GetParameters} $R3
+  ClearErrors
+  ${GetOptions} $R3 "/OWNFOLDER" $R4
+  ${IfNot} ${Errors}
+  ${AndIf} $R5 == "gone"
+  ${AndIf} ${FileExists} "$INSTDIR\${EXE}"
+  ${AndIf} ${FileExists} "$INSTDIR\${UNINSTALLER}"
+  ${AndIf} ${FileExists} "$INSTDIR\LICENSING.md"
     StrCpy $FolderChecked $INSTDIR
     Return
   ${EndIf}
@@ -320,6 +429,15 @@ Section "KubeTower" SecApp
       Delete "$0\${UNINSTALLER}"
     ${EndIf}
     RMDir "$0"
+    ; Something still ran the old executable, so it was set aside there and
+    ; the folder stays: named under ASIDE_KEY, beside any folder an earlier
+    ; move left, for the console's next start to sweep (internal/updater,
+    ; sweepLeftFolderMarks) and the uninstall to remove.
+    StrCpy $R9 $0
+    Call asideLeft
+    ${If} $R4 == 1
+      WriteRegStr HKCU "${ASIDE_KEY}" "$0" ""
+    ${EndIf}
   ${EndIf}
 
   SetOutPath "$INSTDIR"
@@ -392,6 +510,20 @@ SectionEnd
 ; apologize that Windows never deletes a running program.
 Section "un.KubeTower" UnSecApp
   SectionIn RO
+  ; Before anything is removed: what an update set aside, here and in every
+  ; folder a move left (ASIDE_KEY), runs no more.
+  StrCpy $R9 $INSTDIR
+  Call un.closeAside
+  StrCpy $6 0
+  ${Do}
+    EnumRegValue $7 HKCU "${ASIDE_KEY}" $6
+    ${If} $7 == ""
+      ${Break}
+    ${EndIf}
+    StrCpy $R9 $7
+    Call un.closeAside
+    IntOp $6 $6 + 1
+  ${Loop}
   StrCpy $R9 $INSTDIR
   Call un.closeRunning
   ; The names the install wrote, and only those. The notices file only where
@@ -406,6 +538,18 @@ Section "un.KubeTower" UnSecApp
   Delete "$INSTDIR\${UNINSTALLER}"
   ; Only when empty: anything else in the folder is the person's.
   RMDir "$INSTDIR"
+  ; The folders upgrades moved away from (ASIDE_KEY), emptied above.
+  StrCpy $6 0
+  ${Do}
+    EnumRegValue $7 HKCU "${ASIDE_KEY}" $6
+    ${If} $7 == ""
+      ${Break}
+    ${EndIf}
+    StrCpy $R9 $7
+    Call un.deleteAside
+    RMDir "$7"
+    IntOp $6 $6 + 1
+  ${Loop}
   Delete "${START_MENU_LINK}"
   Delete "${DESKTOP_LINK}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
