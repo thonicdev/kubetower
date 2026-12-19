@@ -125,7 +125,9 @@ func (s *Server) findApp(ctx context.Context, cluster string, key apps.Key, name
 			selection = append(selection, namespace)
 		}
 	}
-	d, err := apiReads{s}.discoverSelection(ctx, cluster, client, selection, true)
+	// Read now, never from the hold: a member added since the page's
+	// reading is stopped too, and "Stopped N of N" counts it.
+	d, err := apiReads{s}.readSelection(ctx, cluster, client, selection, true)
 	if err != nil {
 		return apps.App{}, fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
 	}
@@ -328,13 +330,16 @@ func (s *Server) appActions(ctx context.Context, cluster string, app apps.App, k
 
 // heldAppActions is appActions held as the reads are (appsCache): a page
 // polled every 10 s reviews its Stop and Start once per hold, not at every
-// poll. The act reviews again whatever is held.
-func (s *Server) heldAppActions(ctx context.Context, cluster string, app apps.App, kinds []apps.KindRead, selection []string) []api.DetailAction {
+// poll. Held under the stamp of the reading they were decided on, so a
+// reading read again is decided again; a reading nothing holds (stamp 0) is
+// decided at every request. The act reviews again whatever is held.
+func (s *Server) heldAppActions(ctx context.Context, cluster string, app apps.App, kinds []apps.KindRead, selection []string, stamp uint64) []api.DetailAction {
 	var held *extension.ReadCache[[]api.DetailAction]
-	if s.appsHeld != nil {
+	if s.appsHeld != nil && stamp != 0 {
 		held = s.appsHeld.actions
 	}
-	scope := string(app.Key.Origin) + "/" + app.Key.Namespace + "/" + app.Key.Name + "|" + strings.Join(selection, ",")
+	scope := strconv.FormatUint(stamp, 10) + "|" + string(app.Key.Origin) + "/" + app.Key.Namespace + "/" + app.Key.Name +
+		"|" + strings.Join(selection, ",")
 	actions, _ := heldApps(ctx, s, held, cluster, scope, func() ([]api.DetailAction, error) {
 		return s.appActions(ctx, cluster, app, kinds), nil
 	})

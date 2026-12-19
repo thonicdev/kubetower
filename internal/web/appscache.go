@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -15,28 +16,40 @@ import (
 
 // What the Applications section read is held for appsCacheTTL, per cluster,
 // person (as the access reviews name them, access.Gate.Reviewer) and
-// selection (extension.ReadCache): the list's and the page's 10 s polls, and
-// the plan and the act of a Stop or a Start, share one read. A reading one of
-// whose kinds failed this time is held only for appsUnsettledTTL. A Stop or a
-// Start drops what was held for its cluster, so the page then reads what it
-// left.
+// selection (extension.ReadCache): the list's and the page's 10 s polls share
+// one read. The plan and the act of a Stop or a Start read the members now
+// (findApp), never from here. A reading one of whose kinds failed this time
+// is held only for appsUnsettledTTL. A Stop or a Start drops what was held
+// for its cluster, and a read already running then is not kept, so the page
+// next reads what it left.
 const (
 	appsCacheTTL     = 20 * time.Second
 	appsUnsettledTTL = 5 * time.Second
 	appsCacheEntries = 32
 )
 
-// appsCache is the Section's two holds: the reads (apps.Discovery), and the
-// page's Stop and Start, whose reviews would otherwise run at every poll.
+// appsCache is the Section's two holds: the reads, and the page's Stop and
+// Start, whose reviews would otherwise run at every poll. **The verdicts are
+// bound to the reading they were decided on**: each reading carries a stamp
+// of its own, and the verdicts are held under it, so a reading read again
+// never meets verdicts decided on an older one - whichever of the two holds
+// dropped its entry first.
 type appsCache struct {
-	reads   *extension.ReadCache[apps.Discovery]
+	reads   *extension.ReadCache[heldReading]
 	actions *extension.ReadCache[[]api.DetailAction]
+	stamps  atomic.Uint64
+}
+
+// heldReading is one reading and its stamp.
+type heldReading struct {
+	apps.Discovery
+	stamp uint64
 }
 
 func newAppsCache(now func() time.Time) *appsCache {
 	return &appsCache{
-		reads: extension.NewReadCache[apps.Discovery](appsCacheEntries, appsCacheTTL, now).
-			Keeping(settledDiscovery, appsUnsettledTTL),
+		reads: extension.NewReadCache[heldReading](appsCacheEntries, appsCacheTTL, now).
+			Keeping(func(h heldReading) bool { return settledDiscovery(h.Discovery) }, appsUnsettledTTL),
 		actions: extension.NewReadCache[[]api.DetailAction](appsCacheEntries, appsCacheTTL, now).
 			Keeping(settledActions, appsUnsettledTTL),
 	}
@@ -114,17 +127,23 @@ func tooWideFailure(err error, scope api.Scope) *api.Failure {
 // before anything is grouped, and apart after all, up to maxReadsApart, where
 // a kind is too large to read across the cluster. detail adds the page's
 // kinds (apps.Options.Detail).
-func (r apiReads) discoverSelection(ctx context.Context, name string, client *cluster.Client, selection []string, detail bool) (apps.Discovery, error) {
+//
+// The reading's stamp is 0 where nothing holds it.
+func (r apiReads) discoverSelection(ctx context.Context, name string, client *cluster.Client, selection []string, detail bool) (heldReading, error) {
 	scope := "list"
 	if detail {
 		scope = "page"
 	}
-	var held *extension.ReadCache[apps.Discovery]
+	var held *extension.ReadCache[heldReading]
 	if r.s.appsHeld != nil {
 		held = r.s.appsHeld.reads
 	}
-	return heldApps(ctx, r.s, held, name, scope+"|"+strings.Join(selection, ","), func() (apps.Discovery, error) {
-		return r.readSelection(ctx, name, client, selection, detail)
+	return heldApps(ctx, r.s, held, name, scope+"|"+strings.Join(selection, ","), func() (heldReading, error) {
+		d, err := r.readSelection(ctx, name, client, selection, detail)
+		if err != nil || r.s.appsHeld == nil {
+			return heldReading{Discovery: d}, err
+		}
+		return heldReading{Discovery: d, stamp: r.s.appsHeld.stamps.Add(1)}, nil
 	})
 }
 

@@ -263,7 +263,7 @@ func (r apiReads) Application(ctx context.Context, q api.AppQuery) (api.AppDetai
 		out.Entries = append(out.Entries, api.AppEntry{Text: e.Text, Href: e.Href, Kind: e.Kind, Name: e.Name})
 	}
 	out.Health = appHealthOf(app, d.Kinds)
-	out.Actions = r.s.heldAppActions(ctx, q.Cluster, app, d.Kinds, selection)
+	out.Actions = r.s.heldAppActions(ctx, q.Cluster, app, d.Kinds, selection, d.stamp)
 	var narrowed []string
 	for _, k := range d.Kinds {
 		switch {
