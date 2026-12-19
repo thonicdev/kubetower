@@ -1166,12 +1166,15 @@ function Scene(): ReactNode {
       return <ShellScene what="rail" />;
     case 'menu':
       return <ShellScene what="menu" />;
+    // A dialog draws itself on the body, so `#root` would hold nothing for
+    // `show` to wait for: the scene is the dialog, and a page-sized element
+    // of its own that is drawn.
     case 'dialog':
-      return <DialogScene />;
+      return <div data-scene="dialog" className="h-screen"><DialogScene /></div>;
     case 'dialog-plain':
-      return <PlainDialogScene />;
+      return <div data-scene="dialog-plain" className="h-screen"><PlainDialogScene /></div>;
     case 'dialog-typed':
-      return <TypedDialogScene />;
+      return <div data-scene="dialog-typed" className="h-screen"><TypedDialogScene /></div>;
     case 'list-controls':
       return <ControlsScene />;
     case 'arm-pod':
