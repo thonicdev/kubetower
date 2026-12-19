@@ -20,6 +20,13 @@ dialog draws it first, as a New extra line.
   and the left and right arrow keys, step through the bars that hold a tile
   and wrap, and the number is announced as `Hotbar 2 of 3` (#697).
 
+### Fixed
+
+- **Stop is refused where Argo CD's label tracking or KEDA would undo it.**
+  An object marked only with `app.kubernetes.io/instance` now counts as Argo
+  CD's once the Application of that name lists it, and a workload a KEDA
+  `ScaledObject` scales is refused unless KEDA is paused on it (#710).
+
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
 ### Added

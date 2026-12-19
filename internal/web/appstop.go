@@ -13,12 +13,15 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/apps"
 	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/customresources"
 	"github.com/thonicdev/kubetower/internal/edit"
 )
 
@@ -264,7 +267,8 @@ func (s *Server) refuseApp(ctx context.Context, cluster string, steps []apps.Ste
 		}
 	}
 	managers := apps.Managers(steps, marks)
-	if len(managers) == 0 {
+	scaled := len(apps.ScaledNamespaces(steps)) > 0
+	if len(managers) == 0 && !scaled {
 		return nil
 	}
 	client, err := s.clusters.Client(cluster)
@@ -282,6 +286,15 @@ func (s *Server) refuseApp(ctx context.Context, cluster string, steps []apps.Ste
 			whys = append(whys, why)
 		}
 	}
+	if scaled && s.servesKeda(ctx, client) {
+		why, err := apps.ReadScalers(ctx, s.gate, client, steps)
+		if err != nil {
+			why = err.Error()
+		}
+		if why != "" {
+			whys = append(whys, why)
+		}
+	}
 	if len(whys) == 0 {
 		return nil
 	}
@@ -289,6 +302,19 @@ func (s *Server) refuseApp(ctx context.Context, cluster string, steps []apps.Ste
 	// controller holds the field.
 	return &appRefusal{sentinel: api.ErrConflict, code: api.CodeNotSupportedHere, decision: access.Allowed,
 		word: "delivery", message: strings.Join(whys, "; ")}
+}
+
+// servesKeda says whether the cluster may hold KEDA ScaledObjects: false only
+// when its catalog of kinds says it does not serve them, so a cluster without
+// KEDA costs no read per namespace. A catalog that could not say is true: the
+// read then answers, and a read that fails refuses.
+func (s *Server) servesKeda(ctx context.Context, client *cluster.Client) bool {
+	if s.custom == nil {
+		return true
+	}
+	gr := schema.GroupResource{Group: apps.KedaScaledObjects.Group, Resource: apps.KedaScaledObjects.Resource}
+	_, err := s.custom.Definition(ctx, client, gr.String())
+	return !errors.Is(err, customresources.ErrUnknownKind) && !errors.Is(err, customresources.ErrNotServed)
 }
 
 // appActions are the page's Stop and Start: each where it has something to

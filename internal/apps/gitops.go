@@ -35,7 +35,10 @@ import (
 //
 // An object is the tool's by the marks the tool writes on it: Argo CD's
 // tracking annotation or its instance label, Flux's name and namespace
-// labels. A mark naming an object the cluster does not serve or does not
+// labels. Argo CD's label tracking writes `app.kubernetes.io/instance`, the
+// label Helm writes too: that one counts only once the Application it names
+// lists the object in its status.resources, and never beside Helm's own
+// release annotation. A mark naming an object the cluster does not serve or does not
 // have is stale and refuses nothing. **A mark whose object cannot be read
 // refuses**: whether it heals is then not known, and the safe answer is no.
 
@@ -48,8 +51,8 @@ const (
 )
 
 // markKeys are the labels and annotations Marks keeps.
-var markKeys = []string{LabelArgo, AnnotationTracking, LabelFluxKustomization, LabelFluxKustomizationNS,
-	LabelFluxHelmRelease, LabelFluxHelmReleaseNS}
+var markKeys = []string{LabelArgo, AnnotationTracking, LabelInstance, AnnotationRelease,
+	LabelFluxKustomization, LabelFluxKustomizationNS, LabelFluxHelmRelease, LabelFluxHelmReleaseNS}
 
 // MarksOf keeps, out of an object's labels and annotations, those naming a
 // delivery tool.
@@ -92,9 +95,17 @@ type Manager struct {
 	Namespace string
 	Name      string
 	Objects   []Step
+	// Listed is an Application named by `app.kubernetes.io/instance` alone:
+	// it manages only the objects its status.resources lists.
+	Listed bool
 }
 
-func (m Manager) id() string { return m.Kind + "/" + m.Namespace + "/" + m.Name }
+func (m Manager) id() string {
+	if m.Listed {
+		return m.Kind + "/" + m.Namespace + "/" + m.Name + "/listed"
+	}
+	return m.Kind + "/" + m.Namespace + "/" + m.Name
+}
 
 // Word names it for a reason.
 func (m Manager) Word() string {
@@ -129,6 +140,9 @@ func Managers(steps []Step, marks map[string]map[string]string) []Manager {
 		mk := marks[step.Kind+"/"+step.Namespace+"/"+step.Name]
 		if app, ns, ok := argoMark(step, mk); ok {
 			add(Manager{Kind: "Application", Namespace: ns, Name: app}, step)
+		} else if raw := mk[LabelInstance]; raw != "" && mk[AnnotationRelease] == "" {
+			ns, app := appRef(raw)
+			add(Manager{Kind: "Application", Namespace: ns, Name: app, Listed: true}, step)
 		}
 		if name := mk[LabelFluxKustomization]; name != "" {
 			add(Manager{Kind: "Kustomization", Namespace: fluxNamespace(mk[LabelFluxKustomizationNS], step), Name: name}, step)
@@ -218,6 +232,12 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 		}
 		return named.Word() + " is not suspended: it would put " + objectsWord(m.Objects) + " back"
 	}
+	if m.Listed {
+		named.Objects = listedBy(obj, m.Objects)
+		if len(named.Objects) == 0 {
+			return ""
+		}
+	}
 	automated, ok, _ := unstructured.NestedMap(obj.Object, "spec", "syncPolicy", "automated")
 	if !ok || automated == nil {
 		return ""
@@ -238,7 +258,7 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 		ignored, _, _ = unstructured.NestedSlice(obj.Object, "spec", "ignoreDifferences")
 	}
 	var healed []Step
-	for _, step := range m.Objects {
+	for _, step := range named.Objects {
 		if !ignores(ignored, step) {
 			healed = append(healed, step)
 		}
@@ -247,6 +267,32 @@ func blocks(m Manager, obj *unstructured.Unstructured) string {
 		return ""
 	}
 	return named.Word() + " has selfHeal: it would put " + objectsWord(healed) + " back"
+}
+
+// listedBy is the steps an Application's status.resources lists: the
+// objects it manages, whatever label they carry.
+func listedBy(app *unstructured.Unstructured, steps []Step) []Step {
+	listed, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
+	var out []Step
+	for _, step := range steps {
+		group := "apps"
+		if step.Kind == KindCronJob {
+			group = "batch"
+		}
+		for _, r := range listed {
+			entry, ok := r.(map[string]any)
+			if !ok {
+				continue
+			}
+			str := func(k string) string { s, _ := entry[k].(string); return s }
+			if str("group") == group && str("kind") == step.Kind && str("name") == step.Name &&
+				str("namespace") == step.Namespace {
+				out = append(out, step)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // respectsIgnored says whether an Application's syncs leave the fields its
