@@ -140,7 +140,7 @@ doer_alts=(
   "$b(ai|coding) agents?$end"
   "${b}agents?-(written|authored|made|generated|produced|opened|created|assisted)$end"
   "(^[[:space:]>*-]*|[.!?:][[:space:]]+)agents$end"
-  "[[:alnum:]]('|’)s sessions?$end"
+  "${b}by [[:alnum:]_.-]+('|’)s sessions?$end"
 )
 doer=$(IFS='|'; printf '%s' "${doer_alts[*]}")
 # Who approved, in every mode: the maintainers by first name, in pieces like
@@ -526,8 +526,8 @@ self_test() {
   for p in attribution commits sessions issues "work items" "done" branches; do
     rule_plants+=("${R}1 ($p)" "${R}1 (${p^})")
   done
-  local doer_plants=("Dana's agent took it" "Dana’s agent took it" "Dana's session took it"
-    "Dana’s sessions took it" "labelled by-agent"
+  local doer_plants=("Dana's agent took it" "Dana’s agent took it" "taken by Dana's session"
+    "Taken by dana-1’s sessions" "labelled by-agent"
     "written by AI agents" "a coding agent wrote it" "Agents opened it." "Done. Agents opened it."
     "- Agents opened it")
   for p in an a the my our this that each one another; do
@@ -573,7 +573,8 @@ self_test() {
   none_caught 'rules doer' 'the ordinary agent' 'the User-Agent header' 'the Datadog agent' \
     'an agent-based collector' 'monitoring agents' 'restart the agent on node-a' \
     'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
-    'Looks good: monitoring agents report in.' || return 2
+    'Looks good: monitoring agents report in.' "botocore's session variable list" \
+    "closing it kills every process group of the PTY's session" "a link to the window's session" || return 2
   # Who approved, where the captures are, and a home network's host: each
   # shape, with each maintainer and each word, in every mode.
   local person_plants=() share_plants=() lan_plants=() name
