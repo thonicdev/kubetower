@@ -64,7 +64,7 @@ export const CASES: Readonly<Record<string, Case>> = {
   'isolated-nothing': { in: isolated([]), out: isolated([]) },
   'by-label': { in: isolated(rules([[pods('pods app=web', ['shop'])]])), out: isolated(rules([[pods('pods app=ledger', ['payments'], 2)], [pods('pods tier=db', ['data'], 1)]])) },
   'by-namespace': { in: isolated(rules([[pods('all pods in namespace monitoring', ['monitoring'], 4)]])), out: isolated(rules([[pods('all pods in 3 namespaces', ['a', 'b', 'c'], 9)]])) },
-  'by-cidr': { in: isolated(rules([[cidr('10.0.0.0/8')], [cidr('192.168.0.0/16 except 192.168.1.0/24')]])), out: isolated(rules([[cidr('172.16.0.0/12 except 172.16.4.0/24, 172.16.8.0/24')], [cidr('2001:db8:1234:5678::/64')]])) },
+  'by-cidr': { in: isolated(rules([[cidr('10.0.0.0/8')], [cidr('192.168.0.0/16 except 192.168.9.0/24')]])), out: isolated(rules([[cidr('172.16.0.0/12 except 172.16.4.0/24, 172.16.8.0/24')], [cidr('2001:db8:1234:5678::/64')]])) },
   'all-pods': { in: isolated(rules([[anyone]])), out: isolated(rules([[anyone]])) },
   'long-names': {
     in: isolated(rules([[pods(`pods ${LONG_SEL} in namespace ${LONG_NS}`, [LONG_NS])]])),

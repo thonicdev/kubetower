@@ -128,7 +128,7 @@ rules=$(IFS='|'; printf '%s' "${rule_alts[*]}")
 tab=$'\t'
 job_name="^    name:([^ $tab]|[ $tab]+[^ $tab#])*"
 # Who did the work, in comments only: an agent named as one - `the agent`,
-# `Thomas's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
+# `Dana's agent`, `our agents`, `by-agent`, `an AI agent`, `agent-written`,
 # `Agents` opening a sentence - not a product's agent (`the Datadog agent`),
 # `agent-based`, `monitoring agents` or the `User-Agent` header.
 b='(^|[^-[:alnum:]])'
@@ -140,8 +140,30 @@ doer_alts=(
   "$b(ai|coding) agents?$end"
   "${b}agents?-(written|authored|made|generated|produced|opened|created|assisted)$end"
   "(^[[:space:]>*-]*|[.!?:][[:space:]]+)agents$end"
+  "[[:alnum:]]('|’)s sessions?$end"
 )
 doer=$(IFS='|'; printf '%s' "${doer_alts[*]}")
+# Who approved, in every mode: the maintainers by first name, in pieces like
+# the private names above. A decision, a go or a review credited to one of
+# them narrates the private process under a person's name; a login
+# (`@name1234`) is not a first name and passes.
+people='Tho:mas Nico:las'
+who=''
+for w in $people; do who="${who:+$who|}${w//:/}"; done
+person_alts=(
+  "\\b(approved|validated|okayed|signed off|decided|asked|requested|agreed|accepted|confirmed|chosen|taken|answered) by ($who)\\b"
+  "\\b($who)('|’)s (sessions?|agents?|call|decision|approval|go|ok|okay|word|answer|request|review|captures?|machine|server|drive|share)\\b"
+  "\\b($who) (approved|decided|validated|asked|agreed|okayed|signed off|chose|wants|answered)\\b"
+)
+person=$(IFS='|'; printf '%s' "${person_alts[*]}")
+# Where the captures are kept, case-sensitive: the private share by the words
+# that place a file on it. A NAS as storage a cluster mounts is ordinary.
+share='\bNAS (folder|share|path|drive|directory)s?\b|\b([Oo]n|[Tt]o|[Ff]rom|[Oo]nto|[Ii]n) the NAS\b|\b[Ss]hared [Dd]rives?\b'
+# A host on a 192.168 network. The allow-list is the network addresses, whose
+# last part is 0 (`192.168.0.0/16`, a CIDR's base); a fixture uses a
+# documentation address instead (`192.0.2.0/24`, RFC 5737).
+lan='\b192\.168\.[0-9]{1,3}\.0*[1-9][0-9]{0,2}\b'
+
 # A daemon is restarted, stopped or installed; a doer is not. Taken out of a
 # comment before the doer is looked for: `restart the agent` on a node is a
 # monitoring agent's.
@@ -170,7 +192,7 @@ match() {
   local label=$1 allow=${2:-} input found=1 rc
   input=$(cat) || return 2
   [ "$allow" = closes ] && input=$(printf '%s\n' "$input" | allow_closes)
-  local specs=("i:$names" "i:$ids" "s:$review")
+  local specs=("i:$names" "i:$ids" "s:$review" "i:$person" "s:$share" "s:$lan")
   [ -n "$extra" ] && specs+=("s:$extra")
   [[ " $strict " == *" rules "* ]] && specs+=("r:$rules")
   [[ " $strict " == *" doer "* ]] && specs+=("d:$doer")
@@ -504,7 +526,8 @@ self_test() {
   for p in attribution commits sessions issues "work items" "done" branches; do
     rule_plants+=("${R}1 ($p)" "${R}1 (${p^})")
   done
-  local doer_plants=("Thomas's agent took it" "Thomas’s agent took it" "labelled by-agent"
+  local doer_plants=("Dana's agent took it" "Dana’s agent took it" "Dana's session took it"
+    "Dana’s sessions took it" "labelled by-agent"
     "written by AI agents" "a coding agent wrote it" "Agents opened it." "Done. Agents opened it."
     "- Agents opened it")
   for p in an a the my our this that each one another; do
@@ -551,6 +574,45 @@ self_test() {
     'an agent-based collector' 'monitoring agents' 'restart the agent on node-a' \
     'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
     'Looks good: monitoring agents report in.' || return 2
+  # Who approved, where the captures are, and a home network's host: each
+  # shape, with each maintainer and each word, in every mode.
+  local person_plants=() share_plants=() lan_plants=() name
+  for name in $people; do
+    name=${name//:/}
+    for p in approved validated okayed "signed off" decided asked requested agreed accepted \
+             confirmed chosen taken answered; do
+      person_plants+=("$p by $name")
+    done
+    for p in session sessions agent agents call decision approval go ok okay word answer request \
+             review capture captures machine server drive share; do
+      person_plants+=("$name's $p" "$name’s $p")
+    done
+    for p in approved decided validated asked agreed okayed "signed off" chose wants answered; do
+      person_plants+=("$name $p it")
+    done
+  done
+  for p in folder share path drive directory folders; do share_plants+=("the NAS $p"); done
+  for p in on On to To from From onto Onto in In; do share_plants+=("$p the NAS"); done
+  p=drive; share_plants+=("on the shared $p" "Shared ${p^}s")
+  lan_plants=("192.168.$((0 + 1)).$((20 + 7))" "192.168.$((60 + 5)).3" "http://192.168.$((0 + 1)).$((0 + 1)):8787"
+    "192.168.$((0 + 1)).$((200 + 54))" "192.168.0.$((0 + 1))0")
+  for planted in "${person_plants[@]}" "${share_plants[@]}" "${lan_plants[@]}"; do
+    for strict in '' 'rules' 'rules doer'; do
+      printf 'kept %s here\n' "$planted" | match planted > /dev/null
+      [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught (${strict:-tree})" >&2; return 2; }
+    done
+    n=$((n + 1))
+  done
+  strict=''
+  none_caught 'rules doer' 'an ordinary person, share or network' 'a 500 MiB claim on a 40 TiB NAS' \
+    'the NAS export' 'statfs() returned the share' "192.168.0.0/16" "except 192.168.$((0 + 1)).0/24" \
+    '192.0.2.27' 'owned by @thonicdev' 'approved by the reviewer' "Dana's call" 'a sharedrive' \
+    '10.192.168.1' || return 2
+  local who1=${people%% *}; who1=${who1//:/}
+  printf 'feat: x\n\napproved by %s\n' "$who1" | bash "$self" message "planted description" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: an approval by name passed a message" >&2; return 2; }
+  printf 'host 192.168.%d.%d\n' 1 27 | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a home network's host passed a comment" >&2; return 2; }
   # And each mode carries the patterns it should, end to end: a rule number
   # fails a message, a commit and a comment (the tree: below); the agent fails
   # a comment and passes a message.

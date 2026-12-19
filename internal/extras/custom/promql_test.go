@@ -68,7 +68,7 @@ func TestASelectorOrSubqueryAtTheRangeCapIsAccepted(t *testing.T) {
 	}
 }
 
-// Thomas's call on #609: an installed extra over a cap is invalid, with the
+// An installed extra over a cap is invalid, with the
 // field that is over it.
 func TestAnInstalledExtraWithASelectorPastTheCapIsInvalid(t *testing.T) {
 	dir := t.TempDir()

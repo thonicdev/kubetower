@@ -925,8 +925,8 @@ describe('what a cut cell or heading offers', () => {
   }
 
   it('adds what a cell draws around its text, rather than flooring it', () => {
-    const plain = columnWidth({ key: 'ip', label: 'IP', cell: () => null }, ['192.168.65.3']);
-    const padded = columnWidth({ key: 'ip', label: 'IP', pad: 28, cell: () => null }, ['192.168.65.3']);
+    const plain = columnWidth({ key: 'ip', label: 'IP', cell: () => null }, ['198.51.100.3']);
+    const padded = columnWidth({ key: 'ip', label: 'IP', pad: 28, cell: () => null }, ['198.51.100.3']);
     expect(padded).toBe(plain + 28);
     // A heavier text costs per character, so a long value gets more than a short.
     const per = (text: string): number =>

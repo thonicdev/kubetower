@@ -38,7 +38,7 @@ describe('splitting what was typed', () => {
     ['   ', { selector: '', search: '' }],
     // A word the user has not finished is still a word.
     ['app=api ', { selector: 'app=api', search: '' }],
-    // `!key`, the key is absent, is the grammar too (#739); a lone `!` is not.
+    // `!key`, the key is absent, is the grammar too; a lone `!` is not.
     ['!network', { selector: '!network', search: '' }],
     ['!network redis', { selector: '!network', search: 'redis' }],
     ['app=api,!canary', { selector: 'app=api,!canary', search: '' }],
