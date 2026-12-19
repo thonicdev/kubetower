@@ -208,3 +208,42 @@ describe('there is deliberately no focus trap', () => {
     expect(document.activeElement).toBe(outside);
   });
 });
+
+describe('where it is drawn', () => {
+  it('is drawn on the body, not inside what opened it, and its events still reach the opener', () => {
+    const clicked = vi.fn();
+    const { container } = render(
+      <KeyboardStack>
+        <div className="relative z-20" onClick={clicked}>
+          <Dialog title="Delete pod web-0?" onClose={() => undefined}>
+            <button type="button">Delete</button>
+          </Dialog>
+        </div>
+      </KeyboardStack>,
+    );
+
+    expect(veil().parentElement).toBe(document.body);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    fireEvent.click(box().querySelector('button:not([aria-label])') as HTMLElement);
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a dialog opened inside another one inside it, over it, even when both open at once', () => {
+    render(
+      <KeyboardStack>
+        <Dialog title="Edit the manifest" onClose={() => undefined}>
+          <Dialog title="Apply?" onClose={() => undefined} layer={KeyLayer.Confirm}>
+            nothing
+          </Dialog>
+        </Dialog>
+      </KeyboardStack>,
+    );
+
+    const [outer, inner] = [...document.querySelectorAll('[role="dialog"]')];
+    expect(outer?.getAttribute('aria-labelledby')).toBe(
+      [...document.querySelectorAll('h2')].find((h) => h.textContent === 'Edit the manifest')?.id,
+    );
+    expect(outer?.parentElement?.parentElement).toBe(document.body);
+    expect(inner !== undefined && outer?.contains(inner)).toBe(true);
+  });
+});

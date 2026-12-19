@@ -48,6 +48,7 @@ import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
+  drawerDeleteAnswers,
   drawerFailedAnswers,
   debugAnswers,
   CLUSTER_ROLES_PATH,
@@ -1165,12 +1166,15 @@ function Scene(): ReactNode {
       return <ShellScene what="rail" />;
     case 'menu':
       return <ShellScene what="menu" />;
+    // A dialog draws itself on the body, so `#root` would hold nothing for
+    // `show` to wait for: the scene is the dialog, and a page-sized element
+    // of its own that is drawn.
     case 'dialog':
-      return <DialogScene />;
+      return <div data-scene="dialog" className="h-screen"><DialogScene /></div>;
     case 'dialog-plain':
-      return <PlainDialogScene />;
+      return <div data-scene="dialog-plain" className="h-screen"><PlainDialogScene /></div>;
     case 'dialog-typed':
-      return <TypedDialogScene />;
+      return <div data-scene="dialog-typed" className="h-screen"><TypedDialogScene /></div>;
     case 'list-controls':
       return <ControlsScene />;
     case 'arm-pod':
@@ -1660,7 +1664,8 @@ const CONSOLES: Readonly<
   'console-pods-bulk': {
     at: `/c/${OVERVIEW_CLUSTER}/pods`,
     answers: podsBulkAnswers(),
-    logs: { lines: SITE_LOG_LINES, container: 'app' },
+    // The site's access log, followed on the pod the spec opens it on.
+    logs: { ...SITE_LOG, cluster: OVERVIEW_CLUSTER, namespace: 'observability', name: 'prometheus-0', container: 'app' },
   },
   // A pod taller than the window, in the drawer and as a page, over a list
   // longer than one: only the drawer body and the list's
@@ -1683,6 +1688,7 @@ const CONSOLES: Readonly<
   'console-drawer-secrets': { at: drawerPath('secrets'), answers: drawerAnswers() },
   // The pod's drawer failing to render: one line and its × (#223).
   'console-drawer-failed': { at: drawerPath('pods'), answers: drawerFailedAnswers() },
+  'console-drawer-pods-delete': { at: drawerPath('pods'), answers: drawerDeleteAnswers() },
   // Two more lists with short headings over short values, for the headings'
   // width at 900px.
   'console-deployments': { at: DEPLOYMENTS_PATH, answers: listsAnswers() },

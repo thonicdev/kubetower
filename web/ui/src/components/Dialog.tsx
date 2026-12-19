@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
@@ -51,6 +52,19 @@ import { focusableIn } from './focusableIn';
  * click on the scrim always close it, whatever its request did - a failed or a
  * hung save included - and its buttons never disable themselves under the
  * keyboard, so focus cannot fall out to the page while a save is pending.
+ *
+ * ## Where it is drawn
+ *
+ * **On the document's body**, whoever opens it. A `z-index` only counts
+ * inside the nearest ancestor that makes a stacking context of its own: a
+ * dialog opened in the drawer's sheet (`z-20` below 640px) or in the selection
+ * bar (`z-10`) was held at that level, whatever its own `z-40` says, and the
+ * menu's flyout (`z-30`) or the dock's scope menu was drawn over its buttons.
+ * React still bubbles its events to the component that opened it.
+ *
+ * A dialog opened from inside another dialog stays inside it: the outer one
+ * is already on the body, and two dialogs mounted in one commit would
+ * otherwise be appended inner first, under the outer one.
  *
  * ## What it is not
  *
@@ -132,46 +146,54 @@ export function Dialog({
 
   useFocusHandover(box);
 
-  return (
-    <div
-      // The veil. `z-40` keeps it over the page and under nothing in particular:
-      // which dialog owns Escape is the `layer` above, so this number is only
-      // about paint.
-      className={`fixed inset-0 z-40 flex items-center justify-center bg-bg/80 p-4 ${VEIL[size]}`}
-      onMouseDown={(event) => {
-        pressedVeil.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (!pressedVeil.current) return;
-        onClose();
-      }}
-    >
+  const nested = useContext(InsideDialog);
+  const veil = (
+    <InsideDialog.Provider value={true}>
       <div
-        ref={box}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        data-tone={tone}
-        className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
+        // The veil. `z-40` keeps it over the page and under nothing in particular:
+        // which dialog owns Escape is the `layer` above, so this number is only
+        // about paint.
+        className={`fixed inset-0 z-40 flex items-center justify-center bg-bg/80 p-4 ${VEIL[size]}`}
+        onMouseDown={(event) => {
+          pressedVeil.current = event.target === event.currentTarget;
+        }}
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (!pressedVeil.current) return;
+          onClose();
+        }}
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
-          <h2 id={titleId} className="text-lg font-medium">
-            {title}
-          </h2>
-          {showClose && <CloseButton onClick={onClose} label={closeLabel} escape={takesEscape} />}
-        </div>
-
         <div
-          data-dialog-body=""
-          className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4"
+          ref={box}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          data-tone={tone}
+          className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
         >
-          {children}
+          <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
+            <h2 id={titleId} className="text-lg font-medium">
+              {title}
+            </h2>
+            {showClose && <CloseButton onClick={onClose} label={closeLabel} escape={takesEscape} />}
+          </div>
+
+          <div
+            data-dialog-body=""
+            className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4"
+          >
+            {children}
+          </div>
         </div>
       </div>
-    </div>
+    </InsideDialog.Provider>
   );
+  return nested ? veil : createPortal(veil, document.body);
 }
+
+/** Whether a dialog is being drawn inside another one (`Dialog`, *Where it is
+ *  drawn*). */
+const InsideDialog = createContext(false);
 
 /** A dialog's row of buttons where it sits inside the body - in the form it
  *  submits, say: it stays at the bottom of the body's scroll, over what scrolls

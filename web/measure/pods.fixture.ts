@@ -544,6 +544,29 @@ export function drawerAnswers(): Readonly<Record<string, unknown>> {
   return answers;
 }
 
+/** The pod's drawer, and the plan its Delete previews: one pod, as the server
+ *  words it. */
+export function drawerDeleteAnswers(): Readonly<Record<string, unknown>> {
+  const { namespace, name } = DRAWER_OBJECTS.pods;
+  return {
+    ...drawerAnswers(),
+    [`/api/c/${CLUSTER}/actions/preview`]: {
+      token: 'delete',
+      expiresAt: '2099-01-01T00:00:00Z',
+      expiresIn: 120,
+      sentence: `Delete pod ${namespace}/${name}`,
+      facts: {
+        verb: 'delete',
+        button: 'Delete',
+        count: 1,
+        destructive: true,
+        irreversible: true,
+        targets: [{ kind: 'pods', namespace, name }],
+      },
+    },
+  };
+}
+
 /**
  * The pod's drawer, its payload a shape the object view cannot draw: what the
  * drawer shows when what it holds throws while it renders (#223), and the ×
