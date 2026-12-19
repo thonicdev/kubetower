@@ -17,7 +17,7 @@ import {
 } from '../api';
 import { clusterPath } from '../clusters/clusterPath';
 import { Icon } from '../components/Icon';
-import { focusRing } from '../focus';
+import { focusRing, focusRingInside } from '../focus';
 import { ListView } from '../state/Result';
 import { CLUSTER_PARAM } from '../pages/settings/data';
 import { OPEN_PARAMETER, openValue } from '../pages/object/address';
@@ -199,7 +199,7 @@ export function Rail(): ReactNode {
         padding.
       */}
       <div className="flex flex-col gap-2 border-t border-line p-2 empty:hidden">
-        {switcher && keeps ? <BarSwitcher count={barCount} active={activeBar} /> : null}
+        {switcher && keeps ? <BarSwitcher count={barCount} active={activeBar} populated={populatedBars(clusters.data)} /> : null}
         {keeps ? (
           <button
             type="button"
@@ -340,7 +340,7 @@ function EditorFor({
  * was drawing. A switcher that moved the tiles before the server agreed would
  * show an arrangement nothing has stored.
  */
-function BarSwitcher({ count, active }: { count: number; active: number }): ReactNode {
+function BarSwitcher({ count, active, populated }: { count: number; active: number; populated: readonly number[] }): ReactNode {
   const client = useQueryClient();
   const choose = useMutation({
     mutationFn: (bar: number) => setRailBar(bar),
@@ -348,33 +348,69 @@ function BarSwitcher({ count, active }: { count: number; active: number }): Reac
       void client.invalidateQueries({ queryKey: queryKeys.preferences });
     },
   });
+  // The arrows step through the bars that hold a tile, in bar order, and wrap:
+  // an empty bar is reached through Arrange, not by paging onto a blank rail.
+  const stops = populated.includes(active) ? populated : [...populated, active].sort((a, b) => a - b);
+  const at = stops.indexOf(active);
+  const step = (by: -1 | 1): void => {
+    if (choose.isPending) return;
+    const target = stops[(at + by + stops.length) % stops.length];
+    if (target !== undefined && target !== active) choose.mutate(target);
+  };
+  // aria-disabled rather than disabled while the write runs, so the focused
+  // arrow keeps the focus and a second press is simply ignored.
+  const arrow = (by: -1 | 1, label: string): ReactNode => (
+    <button
+      type="button"
+      aria-label={label}
+      aria-disabled={choose.isPending}
+      data-bar-step={by}
+      onClick={() => step(by)}
+      className={`inline-flex h-6 w-4 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-fg aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-coarse:h-11 ${focusRingInside}`}
+    >
+      <Icon name="chevron" className={`size-3 ${by < 0 ? 'rotate-180' : ''}`} />
+    </button>
+  );
 
   return (
-    // Centered and wrapping, because 56px is the only width there is: three
-    // digits do not fit across it, so they wrap into a short column rather than
-    // being clipped. Centering is what makes the
-    // wrapped column read as digits under each other rather than as a ragged
-    // left edge.
-    <div role="group" aria-label="Hotbar" className="flex flex-wrap justify-center gap-1">
-      {Array.from({ length: count }, (_, index) => index + 1).map((bar) => (
-        <button
-          key={bar}
-          type="button"
-          aria-pressed={bar === active}
-          aria-label={`Hotbar ${String(bar)}`}
-          disabled={choose.isPending}
-          title={choose.isPending ? 'Switching hotbar…' : undefined}
-          onClick={() => choose.mutate(bar)}
-          // A 24px box (44px tall under a coarse pointer): the digit alone was 20px.
-          className={`inline-flex size-6 items-center justify-center rounded-md border text-2xs disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11 ${focusRing} ${
-            bar === active ? 'border-accent text-fg' : 'border-line text-muted hover:text-fg'
-          }`}
-        >
-          {bar}
-        </button>
-      ))}
+    // The rail's whole 56px, past the foot's padding: two 16px arrows and the
+    // 24px number fit across it exactly.
+    <div
+      role="group"
+      aria-label="Hotbar"
+      data-bar-pager
+      className="-mx-2 flex items-center justify-center"
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          step(event.key === 'ArrowLeft' ? -1 : 1);
+        }
+      }}
+    >
+      {arrow(-1, 'Previous hotbar')}
+      <span
+        aria-live="polite"
+        aria-atomic="true"
+        title={choose.isPending ? 'Switching hotbar…' : undefined}
+        className="inline-flex size-6 items-center justify-center rounded-md border border-accent text-2xs text-fg pointer-coarse:h-11"
+      >
+        <span className="sr-only">Hotbar </span>
+        {active}
+        <span className="sr-only">{` of ${String(count)}`}</span>
+      </span>
+      {arrow(1, 'Next hotbar')}
     </div>
   );
+}
+
+/**
+ * The bars that hold at least one tile, in bar order.
+ */
+function populatedBars(clusters: ListResult<Cluster> | undefined): number[] {
+  if (clusters === undefined || clusters.state !== 'ok') return [];
+  const bars = new Set<number>();
+  for (const cluster of clusters.items) if (cluster.bar !== undefined && cluster.hidden !== true) bars.add(cluster.bar);
+  return [...bars].sort((a, b) => a - b);
 }
 
 /**

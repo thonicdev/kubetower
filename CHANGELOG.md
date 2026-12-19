@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The rail's hotbars are paged with one number between two arrows.** The
+  foot of the rail draws `‹ 2 ›` instead of one digit per bar: the arrows,
+  and the left and right arrow keys, step through the bars that hold a tile
+  and wrap, and the number is announced as `Hotbar 2 of 3` (#697).
+
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
 ### Added
