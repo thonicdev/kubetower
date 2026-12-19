@@ -45,6 +45,18 @@ dialog draws it first, as a New extra line.
   marks the user `root`. The Pods terminal refuses every tool container,
   whatever the command, and a flame graph is never started in one that would
   end before the record (#708).
+- **Stop is refused where Argo CD's label tracking or KEDA would undo it.**
+  An object marked only with `app.kubernetes.io/instance` now counts as Argo
+  CD's once the Application of that name lists it, and a workload a KEDA
+  `ScaledObject` scales is refused unless KEDA is paused on it (#710). The
+  label alone refuses no one: a person who may list Applications only in
+  some namespaces, or nowhere, is refused only by an Application they can
+  read that lists the object. An object Helm installed
+  (`meta.helm.sh/release-name`) is not read as label-tracked, so an app
+  moved from `helm install` to Argo CD that keeps the annotation is not
+  caught. KEDA counts as paused only with `autoscaling.keda.sh/paused:
+  "true"` and no `paused-replicas`; `paused-replicas` (even `"0"`) and
+  `paused` written `"True"` or `"1"` are refused, by caution.
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
