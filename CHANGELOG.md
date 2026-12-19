@@ -22,6 +22,16 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Applications reads a long namespace selection once.** Past three
+  namespaces, the list reads each kind once across the cluster, as the page
+  of one application does, instead of every kind in every namespace; past
+  ten, where a kind is too large to read across the cluster, it asks for
+  fewer namespaces. What the list, the page and a Stop or a Start read is
+  held 20 s for each person, and the old ReplicaSets, ControllerRevisions and
+  Jobs are kept without their pod templates. An address whose origin the
+  console does not know reads No such application instead of loading for
+  ever (#702).
+
 - **Settings say less and show more.** Settings › General draws badges and
   tooltips instead of paragraphs; Settings › Extra counts the extras that can
   open on the picked cluster, and draws one that is on but unavailable there

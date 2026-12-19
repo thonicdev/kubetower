@@ -11,6 +11,7 @@ import { externalHref } from '../../externalHref';
 import { focusRing } from '../../focus';
 import { trail, useDeclarePageFacts } from '../../shell/pageFacts';
 import { ValueView } from '../../state/Result';
+import { StateNotice } from '../../state/StateNotice';
 import { clusterPath } from '../../clusters/clusterPath';
 import { objectPath } from '../object/address';
 import { HealthDot, ORIGIN_TITLE, partsTitle, Usage } from './AppCard';
@@ -62,10 +63,20 @@ export function AppPage(): ReactNode {
     known === undefined || namespace === undefined || name === undefined
       ? undefined
       : { origin: known, namespace, name };
-  return <AppOn cluster={cluster ?? ''} appKey={key} list={list} />;
+  return <AppOn cluster={cluster ?? ''} appKey={key} name={name ?? ''} list={list} />;
 }
 
-function AppOn({ cluster, appKey, list }: { cluster: string; appKey: AppKey | undefined; list: string }): ReactNode {
+function AppOn({
+  cluster,
+  appKey,
+  name,
+  list,
+}: {
+  cluster: string;
+  appKey: AppKey | undefined;
+  name: string;
+  list: string;
+}): ReactNode {
   const [namespaces] = useUrlList('namespace');
   const app = useApplication(cluster, appKey, namespaces);
   const detail = app.data?.state === 'ok' ? app.data.data : undefined;
@@ -74,7 +85,7 @@ function AppOn({ cluster, appKey, list }: { cluster: string; appKey: AppKey | un
       <PageHeader
         back={<BackLink fallback={list} />}
         kind="Application"
-        name={appKey?.name ?? ''}
+        name={name}
         heading="h1"
         badges={detail === undefined ? null : <Badges detail={detail} />}
         actions={
@@ -89,9 +100,15 @@ function AppOn({ cluster, appKey, list }: { cluster: string; appKey: AppKey | un
         }
       />
       <div id="panel" className="min-h-0 flex-1 overflow-auto p-3">
-        <ValueView query={app} what="this application">
-          {(d) => <Body detail={d} cluster={cluster} />}
-        </ValueView>
+        {appKey === undefined ? (
+          // An address no application can have (an origin the server does
+          // not know): nothing is asked, and nothing is waited for.
+          <StateNotice state="absent" title="No such application" reason={{ code: 'no_such_object', message: '' }} />
+        ) : (
+          <ValueView query={app} what="this application">
+            {(d) => <Body detail={d} cluster={cluster} />}
+          </ValueView>
+        )}
       </div>
     </section>
   );

@@ -335,3 +335,33 @@ func TestOnlyTheDesktopsOwnCredentialsGoThroughAnUnreviewableAnswer(t *testing.T
 		t.Error("a desktop gate with nothing behind it let a request through")
 	}
 }
+
+// Reviewer is what a held answer is filed under (extension.ReadCache): two
+// people with one name and different groups are reviewed apart, so are filed
+// apart - a group granting more must never lend its reading to the other.
+func TestReviewerNamesTheGroupsAsWellAsThePerson(t *testing.T) {
+	g := access.New(access.Options{InCluster: true})
+	key := func(name string, groups ...string) string {
+		t.Helper()
+		k, ok := g.Reviewer(identity.With(context.Background(), identity.Who{Name: name, Method: identity.SSO, Groups: groups}))
+		if !ok {
+			t.Fatalf("%s %v: no reviewer", name, groups)
+		}
+		return k
+	}
+	if key("ann", "ops") == key("ann", "dev") {
+		t.Error("ann in ops and ann in dev share a key")
+	}
+	if key("ann", "ops") == key("ann") {
+		t.Error("ann in ops and ann in no group share a key")
+	}
+	if key("ann", "ops", "dev") != key("ann", "dev", "ops") {
+		t.Error("the same groups in another order are another key")
+	}
+	if key("ann", "ops") == key("bob", "ops") {
+		t.Error("ann and bob share a key")
+	}
+	if _, ok := g.Reviewer(context.Background()); ok {
+		t.Error("a request with nobody in-cluster has a reviewer")
+	}
+}

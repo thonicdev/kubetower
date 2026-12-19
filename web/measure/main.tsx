@@ -98,6 +98,7 @@ import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcri
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
 import { MONITORING_CASES, applicationsSwitchAnswers, monitoringAnswers } from './metricsource.fixture';
 import {
+  APP_BOGUS,
   APP_DEGRADED,
   APP_HEALTHY,
   APP_OFF,
@@ -1652,6 +1653,7 @@ const CONSOLES: Readonly<
   'console-app-degraded': APP_DEGRADED,
   'console-app-unreadable': APP_UNREADABLE,
   'console-app-off': APP_OFF,
+  'console-app-bogus': APP_BOGUS,
   // The menu with Applications off on the cluster, and on (#520).
   'console-menu-apps-off': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_OFF_MENU_ANSWERS },
   'console-menu-apps-on': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_ON_MENU_ANSWERS },

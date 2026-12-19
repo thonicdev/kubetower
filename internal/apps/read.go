@@ -15,6 +15,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -129,21 +130,20 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 		func() error {
 			return readKind(k, KindJob, fromJob, func(ctx context.Context) ([]batchv1.Job, access.Visible, error) {
 				return resources.Listed(ctx, r, resources.InNamespace("batch", "v1", "jobs", namespace), opts,
-					c.BatchV1().Jobs(namespace).List, func(l *batchv1.JobList) []batchv1.Job { return l.Items })
+					c.BatchV1().Jobs(namespace).List, jobItems)
 			})
 		},
 		func() error {
 			return readKind(k, KindReplicaSet, fromReplicaSet, func(ctx context.Context) ([]appsv1.ReplicaSet, access.Visible, error) {
 				return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "replicasets", namespace), opts,
-					c.AppsV1().ReplicaSets(namespace).List, func(l *appsv1.ReplicaSetList) []appsv1.ReplicaSet { return l.Items })
+					c.AppsV1().ReplicaSets(namespace).List, replicaSetItems)
 			})
 		},
 		func() error {
 			return readKind(k, KindControllerRevision, fromControllerRevision,
 				func(ctx context.Context) ([]appsv1.ControllerRevision, access.Visible, error) {
 					return resources.Listed(ctx, r, resources.InNamespace("apps", "v1", "controllerrevisions", namespace), opts,
-						c.AppsV1().ControllerRevisions(namespace).List,
-						func(l *appsv1.ControllerRevisionList) []appsv1.ControllerRevision { return l.Items })
+						c.AppsV1().ControllerRevisions(namespace).List, revisionItems)
 				})
 		},
 	}
@@ -189,6 +189,34 @@ func Discover(ctx context.Context, gate *access.Gate, client *cluster.Client, o 
 	d.Apps = group(objects, unread, client.ServerNow(), narrowed)
 	withKindStates(d.Apps, d.Kinds)
 	return d, nil
+}
+
+// jobItems, replicaSetItems and revisionItems are a page's objects cut to
+// what the card reads of them (signals.go), as each page comes in: a Job's,
+// a ReplicaSet's or a ControllerRevision's pod template never outlives the
+// page it came in.
+func jobItems(l *batchv1.JobList) []batchv1.Job {
+	for i := range l.Items {
+		j := &l.Items[i]
+		j.Spec, j.ManagedFields = batchv1.JobSpec{Completions: j.Spec.Completions}, nil
+	}
+	return l.Items
+}
+
+func replicaSetItems(l *appsv1.ReplicaSetList) []appsv1.ReplicaSet {
+	for i := range l.Items {
+		rs := &l.Items[i]
+		rs.Spec, rs.Status, rs.ManagedFields = appsv1.ReplicaSetSpec{}, appsv1.ReplicaSetStatus{}, nil
+	}
+	return l.Items
+}
+
+func revisionItems(l *appsv1.ControllerRevisionList) []appsv1.ControllerRevision {
+	for i := range l.Items {
+		cr := &l.Items[i]
+		cr.Data, cr.ManagedFields = runtime.RawExtension{}, nil
+	}
+	return l.Items
 }
 
 // withKindStates names, on each application's unread kinds, what became of
