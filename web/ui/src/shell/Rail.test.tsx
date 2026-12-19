@@ -576,6 +576,176 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     expect(document.activeElement).toBe(next);
   });
 
+  /** Clusters on the given bars, `hidden` as given, and the preferences with `active` on screen. */
+  function onBars(bars: readonly (number | undefined)[], active: number, hidden: readonly boolean[] = []) {
+    const names = bars.map((_bar, index) => `c${String(index + 1)}`);
+    return {
+      '/api/session': session,
+      '/api/auth/methods': methods,
+      '/api/clusters': {
+        body: {
+          state: 'ok',
+          items: names.map((name, index) => ({
+            name,
+            label: name,
+            state: 'ok',
+            ...(bars[index] === undefined ? {} : { bar: bars[index] }),
+            ...(hidden[index] === true ? { hidden: true } : {}),
+          })),
+        },
+      },
+      '/api/preferences': {
+        body: {
+          rail: {
+            barCount: 4,
+            activeBar: active,
+            bars: [1, 2, 3, 4].map((bar) => names.filter((_name, index) => bars[index] === bar)),
+            hidden: names.filter((_name, index) => hidden[index] === true),
+          },
+        },
+      },
+      '/api/preferences/rail/bar': { status: 204, body: null },
+    } as const;
+  }
+
+  /** Records the bar of every write, and lets a test hold the preferences' re-read. */
+  function recordWrites(): { posted: unknown[]; holdReads: () => () => void } {
+    const posted: unknown[] = [];
+    let held: Promise<void> | undefined;
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)));
+      else if (held !== undefined && path.endsWith('/api/preferences')) await held;
+      return stubbed(input, init);
+    });
+    return {
+      posted,
+      holdReads: () => {
+        let release = (): void => undefined;
+        held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return () => {
+          held = undefined;
+          release();
+        };
+      },
+    };
+  }
+
+  it('steps each way to its own neighbour across three bars', async () => {
+    stubFetch(onBars([1, 2, 3], 2));
+    for (const name of ['c1', 'c2', 'c3']) settleIcon(name);
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-live="polite"]')?.textContent).toBe('Hotbar 2 of 4');
+    });
+    const next = (): HTMLButtonElement => rail().querySelector<HTMLButtonElement>('[aria-label="Next hotbar"]')!;
+    const previous = (): HTMLButtonElement => rail().querySelector<HTMLButtonElement>('[aria-label="Previous hotbar"]')!;
+    const settled = async (count: number): Promise<void> => {
+      await waitFor(() => {
+        expect(posted).toHaveLength(count);
+        expect(next().getAttribute('aria-disabled')).toBe('false');
+      });
+    };
+    fireEvent.click(next());
+    await settled(1);
+    fireEvent.click(previous());
+    await settled(2);
+    fireEvent.keyDown(next(), { key: 'ArrowRight' });
+    await settled(3);
+    fireEvent.keyDown(next(), { key: 'ArrowLeft' });
+    await settled(4);
+    expect(posted).toEqual([{ bar: 3 }, { bar: 1 }, { bar: 3 }, { bar: 1 }]);
+  });
+
+  it('steps from an empty bar on screen to the bars on either side of it', async () => {
+    stubFetch(onBars([1, 3], 2));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Next hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }]);
+    });
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Previous hotbar"]')?.getAttribute('aria-disabled')).toBe('false');
+    });
+    fireEvent.click(rail().querySelector('[aria-label="Previous hotbar"]')!);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 3 }, { bar: 1 }]);
+    });
+  });
+
+  it('draws no switcher when the only other bar holds a hidden tile', async () => {
+    stubFetch(onBars([1, 2], 1, [false, true]));
+    settleIcon('c1');
+    settleIcon('c2');
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(tiles().map((tile) => tile.dataset['cluster'])).toEqual(['c1']);
+    });
+    expect(rail().querySelector('[data-bar-pager]')).toBeNull();
+  });
+
+  it('leaves an arrow key with a modifier to the browser', async () => {
+    stubFetch(onBars([1, 2], 1));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const next = rail().querySelector('[aria-label="Next hotbar"]')!;
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+      for (const key of ['ArrowLeft', 'ArrowRight']) {
+        // fireEvent answers false when a handler called preventDefault.
+        expect(fireEvent.keyDown(next, { key, [modifier]: true }), `${modifier} ${key}`).toBe(true);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([]);
+  });
+
+  it('sends one write for a double press, until the preferences are read back', async () => {
+    stubFetch(onBars([1, 2], 1));
+    settleIcon('c1');
+    settleIcon('c2');
+    const { posted, holdReads } = recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    const release = holdReads();
+    const next = rail().querySelector('[aria-label="Next hotbar"]')!;
+    fireEvent.click(next);
+    fireEvent.click(next);
+    await waitFor(() => {
+      expect(posted).toEqual([{ bar: 2 }]);
+    });
+    // The write has answered; the re-read is still held.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    fireEvent.keyDown(next, { key: 'ArrowRight' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posted).toEqual([{ bar: 2 }]);
+    release();
+    await waitFor(() => {
+      expect(next.getAttribute('aria-disabled')).toBe('false');
+    });
+  });
+
   it('draws no switcher while every cluster is on the bar on screen', async () => {
     stubFetch({
       '/api/session': session,

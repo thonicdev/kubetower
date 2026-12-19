@@ -342,10 +342,15 @@ function EditorFor({
  */
 function BarSwitcher({ count, active, populated }: { count: number; active: number; populated: readonly number[] }): ReactNode {
   const client = useQueryClient();
+  // Held from the press until the preferences are read back, so a second press
+  // or a held key cannot send the same write again: returning the re-read keeps
+  // the mutation pending, and the ref covers presses before the next render.
+  const sending = useRef(false);
   const choose = useMutation({
     mutationFn: (bar: number) => setRailBar(bar),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: queryKeys.preferences });
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.preferences }),
+    onSettled: () => {
+      sending.current = false;
     },
   });
   // The arrows step through the bars that hold a tile, in bar order, and wrap:
@@ -353,9 +358,11 @@ function BarSwitcher({ count, active, populated }: { count: number; active: numb
   const stops = populated.includes(active) ? populated : [...populated, active].sort((a, b) => a - b);
   const at = stops.indexOf(active);
   const step = (by: -1 | 1): void => {
-    if (choose.isPending) return;
+    if (choose.isPending || sending.current) return;
     const target = stops[(at + by + stops.length) % stops.length];
-    if (target !== undefined && target !== active) choose.mutate(target);
+    if (target === undefined || target === active) return;
+    sending.current = true;
+    choose.mutate(target);
   };
   // aria-disabled rather than disabled while the write runs, so the focused
   // arrow keeps the focus and a second press is simply ignored.
@@ -381,7 +388,9 @@ function BarSwitcher({ count, active, populated }: { count: number; active: numb
       data-bar-pager
       className="-mx-2 flex items-center justify-center"
       onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        // A bare arrow only: Alt+Left is the browser's Back.
+        const bare = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+        if (bare && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           event.preventDefault();
           step(event.key === 'ArrowLeft' ? -1 : 1);
         }
@@ -421,11 +430,14 @@ function populatedBars(clusters: ListResult<Cluster> | undefined): number[] {
  * `hidden` also says and is the state a hidden tile is in" - so it does not
  * populate a bar and does not count. And a list that is not `ok` has no clusters
  * to count: the envelope's own arm says why there are no tiles, and a switcher
- * over that notice would be a control for reaching bars of nothing.
+ * over that notice would be a control for reaching bars of nothing. A hidden
+ * tile is on no bar either, whatever `bar` it still carries.
  */
 function anotherBarPopulated(clusters: ListResult<Cluster> | undefined, activeBar: number): boolean {
   if (clusters === undefined || clusters.state !== 'ok') return false;
-  return clusters.items.some((cluster) => cluster.bar !== undefined && cluster.bar !== activeBar);
+  return clusters.items.some(
+    (cluster) => cluster.bar !== undefined && cluster.bar !== activeBar && cluster.hidden !== true,
+  );
 }
 
 function Tiles({
