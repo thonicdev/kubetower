@@ -460,6 +460,17 @@ func TestARecordIsConfirmedBoundedAndFollowsChildren(t *testing.T) {
 	if h.timeouts[len(h.timeouts)-1] != 45*time.Second {
 		t.Errorf("the record's exec deadline is %s", h.timeouts[len(h.timeouts)-1])
 	}
+	// The python tool container is reused only with the longest record, its
+	// slack and the find still left: one with 61 s left is not, so a 60 s
+	// record never starts in a container that ends under it.
+	for _, q := range h.toolsAsked {
+		if q.Purpose != extension.ToolsPython || q.Left < 60*time.Second+pyspyRecordSlack+pyspyStacksTimeout {
+			t.Errorf("the record asked a tool container with %s left: %+v", q.Left, q)
+		}
+	}
+	if len(h.toolsAsked) == 0 {
+		t.Error("the record asked for no tool container")
+	}
 	if !strings.Contains(pyspyRecordScript, `--rate "$rate"`) || !strings.Contains(pyspyRecordScript, `--duration "$secs"`) {
 		t.Error("the record script does not bound its rate and duration")
 	}

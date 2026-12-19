@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { ApiError, asValue, request, useCapabilities, type ValueResult } from '../../api';
 import type { ValueEnvelopeWire } from '../../api/envelope';
@@ -100,13 +101,20 @@ export const customViewKey = (cluster: string, id: string, view: string) => ['cu
 /** A view is drawn again on the lists' pace. */
 const REFRESH_MS = 30_000;
 
+/** A short id for one opening of a view: its audit record is kept once per
+ *  opening, so a view opened again is recorded again. */
+function newOpening(): string {
+  return Math.random().toString(36).slice(2, 12) || '0';
+}
+
 export function useCustomView(cluster: string, id: string, view: string): UseQueryResult<ValueResult<CustomView>> {
+  const [opening] = useState(newOpening);
   return useQuery({
     queryKey: customViewKey(cluster, id, view),
     queryFn: async ({ signal }) =>
       asValue(
         await request<ValueEnvelopeWire<CustomView>>(
-          `/api/c/${encodeURIComponent(cluster)}/extras/custom/${encodeURIComponent(id)}/views/${encodeURIComponent(view)}`,
+          `/api/c/${encodeURIComponent(cluster)}/extras/custom/${encodeURIComponent(id)}/views/${encodeURIComponent(view)}?opening=${opening}`,
           { signal },
         ),
       ),

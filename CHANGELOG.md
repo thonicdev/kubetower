@@ -31,7 +31,32 @@ dialog draws it first, as a New extra line.
   Jobs are kept without their pod templates. An address whose origin the
   console does not know reads No such application instead of loading for
   ever (#702).
-
+- **A custom extra left open no longer fills the audit trail.** A view's
+  read is recorded once per opening of the view, and again every ten
+  minutes it stays open, instead of at every refresh; a draft's query and
+  every read by your assistant are still recorded every time. Your assistant
+  may propose at most 6 extras a minute, an invalid one not counted, and keep
+  32 waiting for review, and its proposal never replaces one you made from a
+  file. On the desktop, records the audit file refuses are counted and said
+  in it (#705).
+- **The python tool container respects a pod that runs as non-root.** It runs
+  as root with `SYS_PTRACE`, so it is now refused where the target container
+  runs with `runAsNonRoot: true` (its own value, else the pod's), and its plan
+  marks the user `root`. The Pods terminal refuses every tool container,
+  whatever the command, and a flame graph is never started in one that would
+  end before the record (#708).
+- **Stop is refused where Argo CD's label tracking or KEDA would undo it.**
+  An object marked only with `app.kubernetes.io/instance` now counts as Argo
+  CD's once the Application of that name lists it, and a workload a KEDA
+  `ScaledObject` scales is refused unless KEDA is paused on it (#710). The
+  label alone refuses no one: a person who may list Applications only in
+  some namespaces, or nowhere, is refused only by an Application they can
+  read that lists the object. An object Helm installed
+  (`meta.helm.sh/release-name`) is not read as label-tracked, so an app
+  moved from `helm install` to Argo CD that keeps the annotation is not
+  caught. KEDA counts as paused only with `autoscaling.keda.sh/paused:
+  "true"` and no `paused-replicas`; `paused-replicas` (even `"0"`) and
+  `paused` written `"True"` or `"1"` are refused, by caution.
 - **Settings say less and show more.** Settings › General draws badges and
   tooltips instead of paragraphs; Settings › Extra counts the extras that can
   open on the picked cluster, and draws one that is on but unavailable there

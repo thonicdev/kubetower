@@ -2,6 +2,7 @@ package mcpgate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/audit"
+	"github.com/thonicdev/kubetower/internal/extras/custom"
 	"github.com/thonicdev/kubetower/internal/identity"
 )
 
@@ -30,6 +33,7 @@ type harness struct {
 	gate    *Gate
 	on      bool
 	reached int
+	status  int // what the handler answers; 0 is 418
 	records bytes.Buffer
 }
 
@@ -50,7 +54,7 @@ func (h *harness) do(who identity.Who, method, target string, header http.Header
 	rec := httptest.NewRecorder()
 	h.gate.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		h.reached++
-		w.WriteHeader(http.StatusTeapot)
+		w.WriteHeader(cmp.Or(h.status, http.StatusTeapot))
 	})).ServeHTTP(rec, req)
 	return rec
 }
@@ -834,5 +838,73 @@ func TestTheAuditTabKnowsTheDefaultsMark(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"`+DefaultDatabase+`"`) {
 		t.Fatalf("AuditTab.tsx's DEFAULT_DATABASE is not %q", DefaultDatabase)
+	}
+}
+
+// At most ProposalsPerMinute custom extras proposed by a person's assistant
+// in any minute: the next is refused 429 and reaches nothing.
+func TestAnMCPSessionsProposalsAreRateLimitedPerPerson(t *testing.T) {
+	h := newHarness()
+	now := time.Unix(1_800_000_000, 0)
+	h.gate.now = func() time.Time { return now }
+	propose := func() *httptest.ResponseRecorder {
+		return h.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil)
+	}
+	for i := 0; i < ProposalsPerMinute; i++ {
+		if rec := propose(); rec.Code != http.StatusTeapot {
+			t.Fatalf("proposal %d answered %d", i+1, rec.Code)
+		}
+	}
+	reached := h.reached
+	if rec := propose(); rec.Code != http.StatusTooManyRequests || codeOf(t, rec) != api.ProblemRateLimited || h.reached != reached {
+		t.Fatalf("proposal %d within a minute answered %d, reached %d", ProposalsPerMinute+1, rec.Code, h.reached-reached)
+	}
+	// Another person's assistant has a count of its own.
+	other := identity.Who{Name: "grace", Method: identity.Launch, MCP: true}
+	if rec := h.do(other, http.MethodPost, api.CustomExtraProposalsPath, nil); rec.Code != http.StatusTeapot {
+		t.Fatalf("another person's first proposal answered %d", rec.Code)
+	}
+	now = now.Add(time.Minute)
+	if rec := propose(); rec.Code != http.StatusTeapot {
+		t.Fatalf("a proposal a minute later answered %d", rec.Code)
+	}
+}
+
+// A proposal the store refuses as invalid is given back: only what was
+// proposed counts toward the rate.
+func TestAnInvalidProposalIsNotCounted(t *testing.T) {
+	h := newHarness()
+	h.gate.now = func() time.Time { return time.Unix(1_800_000_000, 0) }
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnprocessableEntity} {
+		h.status = status
+		for i := 0; i < ProposalsPerMinute+2; i++ {
+			if rec := h.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil); rec.Code != status {
+				t.Fatalf("invalid proposal %d answered %d, want %d", i+1, rec.Code, status)
+			}
+		}
+	}
+	h.status = 0
+	for i := 0; i < ProposalsPerMinute; i++ {
+		if rec := h.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil); rec.Code != http.StatusTeapot {
+			t.Fatalf("valid proposal %d after invalid ones answered %d", i+1, rec.Code)
+		}
+	}
+	// A proposal refused for anything else - the store full - counts.
+	h2 := newHarness()
+	h2.gate.now = h.gate.now
+	h2.status = http.StatusConflict
+	for i := 0; i < ProposalsPerMinute; i++ {
+		h2.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil)
+	}
+	if rec := h2.do(mcpSession, http.MethodPost, api.CustomExtraProposalsPath, nil); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("after %d refused as conflicts: %d, want 429", ProposalsPerMinute, rec.Code)
+	}
+}
+
+// The skill the assistant reads says the rate this gate holds it to.
+func TestTheSkillSaysTheProposalRate(t *testing.T) {
+	flat := strings.Join(strings.Fields(string(custom.Skill())), " ")
+	if want := "At most " + strconv.Itoa(ProposalsPerMinute) + " proposals a minute"; !strings.Contains(flat, want) {
+		t.Errorf("the skill does not say %q", want)
 	}
 }

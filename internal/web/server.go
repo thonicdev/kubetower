@@ -395,6 +395,9 @@ type Server struct {
 	customExtras api.CustomExtras
 	// customStore is Options.CustomExtraStore, nil under the server profile.
 	customStore *custom.Store
+	// customRecent is which custom-extra view reads were recorded lately,
+	// so a view left open is not recorded at every refresh (custom.Recent).
+	customRecent *custom.Recent
 	// windows keeps what usage-window reads came to (metrics.WindowCache).
 	// Nil on a Server built as a literal, which reads every window afresh.
 	windows *metrics.WindowCache
@@ -632,6 +635,7 @@ func New(opts Options) (*Server, error) {
 		customExtras:   opts.CustomExtras,
 		audit:          opts.Audit,
 		customStore:    opts.CustomExtraStore,
+		customRecent:   custom.NewRecent(),
 		windows:        windows,
 		dns:            metrics.NewDNSCache(windows),
 		claude:         opts.Terminal,

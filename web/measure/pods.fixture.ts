@@ -225,10 +225,10 @@ export function podsWithCoreDNSAnswers(): Readonly<Record<string, unknown>> {
  * and a pod not scheduled yet, an em dash with why on the hover.
  */
 const IP_ROWS = (() => {
-  const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.168.1.27', 'kubeworker1', 'BestEffort', '41d'], 1, 3);
+  const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.0.2.27', 'kubeworker1', 'BestEffort', '41d'], 1, 3);
   const pending = pod('ledger-migrate-5c8d9-hq7vn', 'payments', ['0/1', 'Pending', '0', '—', '—', '1', 'Job/ledger-migrate', '—', '—', 'Burstable', '12s'], 0, 0);
   return [
-    { ...host, cells: { ...host.cells, 'ip-12': { text: '192.168.1.27', copy: '192.168.1.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
+    { ...host, cells: { ...host.cells, 'ip-12': { text: '192.0.2.27', copy: '192.0.2.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
     { ...pending, cells: { ...pending.cells, 'ip-12': { text: '—', hint: 'Not scheduled yet' } } },
   ];
 })();

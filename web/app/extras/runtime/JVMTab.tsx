@@ -324,6 +324,7 @@ const FAILURE_TITLE: Record<string, string> = {
   not_supported_here: 'This pod takes no ephemeral container',
   uid_unknown: 'The container’s user is unknown',
   low_headroom: 'Too close to its memory limit',
+  runs_as_non_root: 'The pod runs as non-root',
   tools_not_started: 'The tool container did not start',
   verb_denied: 'You may not add a tool container here',
   unreviewed: 'Your access could not be checked',

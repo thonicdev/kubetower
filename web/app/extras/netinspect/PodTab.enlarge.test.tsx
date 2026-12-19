@@ -363,7 +363,7 @@ describe('the enlarged pod picture', () => {
   });
 
   it("keeps a host-network pod's flows, which the flow source names by its node's address", async () => {
-    const node = '192.168.1.40';
+    const node = '192.0.2.40';
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) => {

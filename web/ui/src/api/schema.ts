@@ -1348,7 +1348,7 @@ export interface paths {
         };
         /**
          * One view of an active custom extra, drawn on a cluster.
-         * @description The view's source is sent as the manifest declares it: a PromQL query to the Prometheus the console found, through its own tunnel (so also on a cluster marked read-only), on `query` or `query_range`; or a list of the declared kind with the person's own rights. The caps are checked before anything is sent (400). Each read is one audit record under the person, naming the extra's id and version. `absent` for a view an active extra does not declare, or an extra that is not active.
+         * @description The view's source is sent as the manifest declares it: a PromQL query to the Prometheus the console found, through its own tunnel (so also on a cluster marked read-only), on `query` or `query_range`; or a list of the declared kind with the person's own rights. The caps are checked before anything is sent (400). A read is one audit record under the person, naming the extra's id and version, once per `opening` and every ten minutes it stays open; a read through `kubetower mcp` is recorded every time. `absent` for a view an active extra does not declare, or an extra that is not active.
          */
         get: operations["getCustomView"];
         put?: never;
@@ -8040,7 +8040,10 @@ export interface operations {
     };
     getCustomView: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The page's own id for one opening of the view: a view opened again is recorded again. Anything else is no opening. */
+                opening?: string;
+            };
             header?: never;
             path: {
                 /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */

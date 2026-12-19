@@ -44,6 +44,9 @@ type stopAPI struct {
 	onPatch func(a *stopAPI, path string) int
 	// failList answers a list of that resource with that status.
 	failList map[string]int
+	// keda serves KEDA's ScaledObject definition, as a cluster with KEDA
+	// installed does.
+	keda bool
 }
 
 func newStopAPI() *stopAPI { return &stopAPI{objects: map[string]map[string]any{}, version: 100} }
@@ -56,6 +59,7 @@ var stopKinds = map[string]struct{ prefix, list string }{
 	"CronJob":       {"/apis/batch/v1", "cronjobs"},
 	"Application":   {"/apis/argoproj.io/v1alpha1", "applications"},
 	"Kustomization": {"/apis/kustomize.toolkit.fluxcd.io/v1", "kustomizations"},
+	"ScaledObject":  {"/apis/keda.sh/v1alpha1", "scaledobjects"},
 }
 
 func objectPath(kind, namespace, name string) string {
@@ -132,7 +136,10 @@ func (a *stopAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return map[string]any{"name": name, "versions": []any{gv}, "preferredVersion": gv}
 		}
 		write(map[string]any{"kind": "APIGroupList", "apiVersion": "v1",
-			"groups": []any{group("apps", "v1"), group("batch", "v1")}})
+			"groups": []any{group("apps", "v1"), group("batch", "v1"), group("keda.sh", "v1alpha1")}})
+		return
+	case path == "/apis/keda.sh/v1alpha1":
+		resources("keda.sh/v1alpha1", [3]string{"scaledobjects", "ScaledObject", "ns"})
 		return
 	case path == "/api/v1":
 		resources("v1", [3]string{"pods", "Pod", "ns"}, [3]string{"namespaces", "Namespace", ""},
@@ -147,6 +154,19 @@ func (a *stopAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if path == "/apis/apiextensions.k8s.io/v1/customresourcedefinitions" {
+		items := []any{}
+		if a.keda {
+			items = append(items, map[string]any{"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+				"metadata": map[string]any{"name": "scaledobjects.keda.sh"},
+				"spec": map[string]any{"group": "keda.sh", "scope": "Namespaced",
+					"names":    map[string]any{"plural": "scaledobjects", "singular": "scaledobject", "kind": "ScaledObject"},
+					"versions": []any{map[string]any{"name": "v1alpha1", "served": true, "storage": true}}}})
+		}
+		write(map[string]any{"kind": "CustomResourceDefinitionList", "apiVersion": "apiextensions.k8s.io/v1",
+			"metadata": map[string]any{}, "items": items})
+		return
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if object, ok := a.objects[path]; ok {
@@ -1065,5 +1085,184 @@ func TestTwoNamesOfOneClusterShareTheApplicationsLock(t *testing.T) {
 	}
 	if p := a.realPatches(); len(p) != 0 {
 		t.Errorf("the refused act wrote %d patches", len(p))
+	}
+}
+
+// labelled is mc-server marked only by labels, as Argo CD's label tracking
+// and Helm both mark what they render, and annotations beside them.
+func labelled(labels, annotations map[string]string) func(a *stopAPI) {
+	return func(a *stopAPI) {
+		d := stopWorkload("Deployment", "mc-server", 3, annotations)
+		for k, v := range labels {
+			d["metadata"].(map[string]any)["labels"].(map[string]any)[k] = v
+		}
+		a.put(d)
+	}
+}
+
+// selfHealing is a self-healing Application named minecraft whose
+// status.resources lists Deployments of the stop namespace by name.
+func selfHealing(names ...string) map[string]any {
+	listed := []any{}
+	for _, n := range names {
+		listed = append(listed, map[string]any{"group": "apps", "version": "v1", "kind": "Deployment",
+			"namespace": stopNS, "name": n})
+	}
+	return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
+		"spec":     map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true}}},
+		"status":   map[string]any{"resources": listed}}
+}
+
+func scaledObjectFor(target string, annotations map[string]any) map[string]any {
+	meta := map[string]any{"name": target, "namespace": stopNS}
+	if annotations != nil {
+		meta["annotations"] = annotations
+	}
+	return map[string]any{"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "metadata": meta,
+		"spec": map[string]any{"scaleTargetRef": map[string]any{"name": target}, "minReplicaCount": 1}}
+}
+
+// Argo CD's label tracking marks mc-server with app.kubernetes.io/instance
+// alone: Stop is refused once the self-healing Application of that name lists
+// it, and goes ahead for a release no Application lists, or one Helm
+// installed. A KEDA ScaledObject scaling it refuses too, unless paused.
+func TestLabelTrackingAndKedaRefuseStopOnlyWhereTheyHold(t *testing.T) {
+	instance := map[string]string{apps.LabelInstance: "minecraft"}
+	cases := []struct {
+		name    string
+		seed    func(a *stopAPI)
+		refused string
+	}{
+		{"listed by a self-healing Application", func(a *stopAPI) {
+			labelled(instance, nil)(a)
+			a.put(selfHealing("mc-server"))
+		}, "Argo CD Application argocd/minecraft has selfHeal"},
+		{"a release no Application has", labelled(instance, nil), ""},
+		{"KEDA not installed", func(a *stopAPI) {
+			labelled(nil, nil)(a)
+			a.put(scaledObjectFor("mc-server", nil))
+		}, ""},
+		{"an Application that lists other objects", func(a *stopAPI) {
+			labelled(instance, nil)(a)
+			a.put(selfHealing("mc-map"))
+		}, ""},
+		{"installed by Helm", func(a *stopAPI) {
+			labelled(instance, map[string]string{apps.AnnotationRelease: "minecraft"})(a)
+			a.put(selfHealing("mc-server"))
+		}, ""},
+		{"scaled by KEDA", func(a *stopAPI) {
+			a.keda = true
+			labelled(nil, nil)(a)
+			a.put(scaledObjectFor("mc-server", nil))
+		}, "KEDA ScaledObject " + stopNS + "/mc-server scales Deployment mc-server"},
+		{"KEDA paused", func(a *stopAPI) {
+			a.keda = true
+			labelled(nil, nil)(a)
+			a.put(scaledObjectFor("mc-server", map[string]any{apps.AnnotationKedaPaused: "true"}))
+		}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStopAPI()
+			c.seed(a)
+			rig := newStopRig(t, a, nil)
+			if c.refused != "" {
+				_, err := rig.preview("stop")
+				if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), c.refused) {
+					t.Errorf("the plan answered %v, want a conflict saying %q", err, c.refused)
+				}
+				if p := a.realPatches(); len(p) != 0 {
+					t.Errorf("a refused stop wrote %v", p)
+				}
+				return
+			}
+			if out := rig.act(t, "stop"); out.Succeeded != 1 {
+				t.Errorf("stop did %d of 1: %+v", out.Succeeded, out.Results)
+			}
+		})
+	}
+}
+
+// The instance label alone is not enough (#710): most kustomize- and
+// operator-made objects carry it with no Argo CD behind them. A person who
+// may list Applications only in their own namespace, or nowhere, stops and
+// starts such a Deployment; one an Application they can see lists and heals
+// is still refused.
+func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
+	instance := map[string]string{apps.LabelInstance: "minecraft"}
+	inGames := func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Resource == "applications" && q.Attributes.Verb == "list" {
+			return q.Attributes.Namespace == stopNS, nil
+		}
+		return true, nil
+	}
+	nowhere := func(q accesstest.Question) (bool, error) {
+		return !(q.Attributes.Resource == "applications" && q.Attributes.Verb == "list"), nil
+	}
+	// A label value written namespace_name names where the Application
+	// would be: a person who may not list there is not refused either.
+	inArgo := map[string]string{apps.LabelInstance: "argocd_minecraft"}
+	for _, c := range []struct {
+		name   string
+		label  map[string]string
+		answer func(accesstest.Question) (bool, error)
+	}{
+		{"Applications listed in their namespace only", instance, inGames},
+		{"Applications not listed at all", instance, nowhere},
+		{"the label names a namespace they may not list", inArgo, inGames},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStopAPI()
+			labelled(c.label, nil)(a)
+			rig := newStopRig(t, a, c.answer)
+			if _, err := rig.preview("stop"); err != nil {
+				t.Fatalf("the Stop plan answered %v", err)
+			}
+			if out := rig.act(t, "stop"); out.Failed != 0 || out.Succeeded != 1 {
+				t.Fatalf("stop: %+v", out.Results)
+			}
+			if _, err := rig.preview("start"); err != nil {
+				t.Fatalf("the Start plan answered %v", err)
+			}
+			if out := rig.act(t, "start"); out.Failed != 0 || out.Succeeded != 1 {
+				t.Fatalf("start: %+v", out.Results)
+			}
+			if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
+				t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+			}
+		})
+	}
+
+	t.Run("a self-healing Application in their namespace lists it", func(t *testing.T) {
+		a := newStopAPI()
+		labelled(instance, nil)(a)
+		app := selfHealing("mc-server")
+		app["metadata"].(map[string]any)["namespace"] = stopNS
+		a.put(app)
+		rig := newStopRig(t, a, inGames)
+		if _, err := rig.preview("stop"); !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "has selfHeal") {
+			t.Errorf("the plan answered %v, want a conflict naming selfHeal", err)
+		}
+		if p := a.realPatches(); len(p) != 0 {
+			t.Errorf("a refused stop wrote %v", p)
+		}
+	})
+}
+
+// ScaledObjects the person may not list refuse, as a delivery tool that
+// cannot be read does.
+func TestUnreadableScaledObjectsRefuseStop(t *testing.T) {
+	a := newStopAPI()
+	a.keda = true
+	labelled(nil, nil)(a)
+	rig := newStopRig(t, a, func(q accesstest.Question) (bool, error) {
+		return !(q.Attributes.Resource == "scaledobjects" && q.Attributes.Verb == "list"), nil
+	})
+	if _, err := rig.preview("stop"); !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "KEDA ScaledObjects in "+stopNS+" could not be read") {
+		t.Errorf("the plan answered %v", err)
+	}
+	if p := a.realPatches(); len(p) != 0 {
+		t.Errorf("wrote %v", p)
 	}
 }

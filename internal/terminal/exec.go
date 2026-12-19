@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"sync"
 
 	corev1 "k8s.io/api/core/v1"
@@ -100,6 +101,15 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 	command := q["command"]
 	if len(command) == 0 {
 		command = defaultExecCommand
+	}
+	// A tool container is never opened here, whatever the command: a python
+	// one holds SYS_PTRACE as root, and any command that reaches it - a
+	// shell wrapped in the tool's own prefix as well - would hold it too. The
+	// console's tools run through the extensions' doors (Host.Exec), never
+	// this one.
+	if strings.HasPrefix(container, ToolsContainerPrefix) {
+		http.Error(w, container+" is a tool container; it runs only the console's own tools", http.StatusForbidden)
+		return
 	}
 
 	conn, err := t.upgrader.Upgrade(w, r, nil)

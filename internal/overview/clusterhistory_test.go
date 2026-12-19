@@ -323,7 +323,7 @@ func labelKey(labels map[string]string) string {
 // --- the series ------------------------------------------------------------------
 
 func cg(name string, value float64, labels ...string) cgroupSeries {
-	l := map[string]string{"job": "kubelet", "instance": "192.168.65.3:10250", "service": "kps-kubelet"}
+	l := map[string]string{"job": "kubelet", "instance": "192.0.2.3:10250", "service": "kps-kubelet"}
 	for i := 0; i+1 < len(labels); i += 2 {
 		l[labels[i]] = labels[i+1]
 	}

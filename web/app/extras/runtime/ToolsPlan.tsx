@@ -32,7 +32,14 @@ export function ToolsPlan({ plan, onAdd, onCancel }: { plan: ToolboxPlan; onAdd:
           {plan.image.split('@')[0]}@{digest.slice(0, 19)}…
         </dd>
         <dt className="text-muted">Runs as</dt>
-        <dd>{plan.user === null || plan.group === null ? 'the container’s user' : `${String(plan.user)}:${String(plan.group)}`}</dd>
+        <dd className="flex items-center gap-2">
+          {plan.user === null || plan.group === null ? 'the container’s user' : `${String(plan.user)}:${String(plan.group)}`}
+          {plan.user === 0 ? (
+            <Pill tone="warn" title="uid 0">
+              root
+            </Pill>
+          ) : null}
+        </dd>
         <dt className="text-muted">Capabilities</dt>
         <dd>{plan.capabilities.length === 0 ? 'none' : plan.capabilities.join(', ')}</dd>
         <dt className="text-muted">Until</dt>

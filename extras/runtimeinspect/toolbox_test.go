@@ -167,6 +167,7 @@ func TestEachRefusalHasItsOwnCode(t *testing.T) {
 		{extension.ErrToolsNotSupported, http.StatusConflict, CodeToolsNotSupported},
 		{extension.ErrUserUnknown, http.StatusConflict, CodeUserUnknown},
 		{extension.ErrLowHeadroom, http.StatusConflict, CodeLowHeadroom},
+		{extension.ErrRunsAsNonRoot, http.StatusConflict, CodeRunsAsNonRoot},
 		{extension.ErrToolsNotStarted, http.StatusBadGateway, CodeToolsNotStarted},
 		{extension.ErrNoSuchTarget, http.StatusNotFound, CodeUnknownContainer},
 		{errors.New("the cluster did not answer"), http.StatusBadGateway, CodeExecFailed},
