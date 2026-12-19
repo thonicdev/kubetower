@@ -41,6 +41,11 @@ for (const width of [390, 1440]) {
 
       await page.locator('#bulk-bar').getByRole('button', { name: 'Delete' }).press('Enter');
       await page.getByRole('dialog', { name: `Delete ${String(BULK_COUNT)} objects?` }).waitFor();
+      // Still open under the dialog: otherwise the readings below are of a
+      // closed menu.
+      if (dock === 'with its scope menu open') {
+        await expect(page.getByRole('menu', { name: 'Where the open panels are' })).toBeVisible();
+      }
 
       const found = await page.evaluate(() => {
         const commit = document.querySelector('[role="dialog"] [data-commit]');
