@@ -210,6 +210,9 @@ const (
 	// PreviewsPerMinute is how many queries of drafts one person's assistant
 	// runs in a minute (api.CustomExtraPreviewPath).
 	PreviewsPerMinute = 30
+	// ProposalsPerMinute is how many custom extras one person's assistant
+	// proposes in a minute (api.CustomExtraProposalsPath).
+	ProposalsPerMinute = 6
 )
 
 // Decisions on a record.
@@ -227,16 +230,16 @@ type Gate struct {
 	// now is the clock the bounded reads' rate is counted on.
 	now func() time.Time
 	mu  sync.Mutex
-	// When each person made their log reads and their previews, of the last
-	// minute.
-	logReads, previews map[string][]time.Time
+	// When each person made their log reads, their previews and their
+	// proposals, of the last minute.
+	logReads, previews, proposals map[string][]time.Time
 }
 
 // New is a gate reading the switch through on and recording to records. A nil
 // on is a switch that is off. A nil records keeps no record (audit.Log's nil).
 func New(on func() bool, records *audit.Log, logf func(string, ...any)) *Gate {
 	return &Gate{on: on, records: records, logf: logf, now: time.Now,
-		logReads: map[string][]time.Time{}, previews: map[string][]time.Time{}}
+		logReads: map[string][]time.Time{}, previews: map[string][]time.Time{}, proposals: map[string][]time.Time{}}
 }
 
 // Wrap is next behind the gate.
@@ -286,8 +289,38 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 				"Audit record could not be written", "the read was not made: its audit record could not be written")
 			return
 		}
+		if r.Method == http.MethodPost && customProposal(segments(r)) {
+			// A proposal refused as invalid is given back: the rate counts
+			// what was proposed, not what was mistyped.
+			seen := &statusOf{ResponseWriter: w}
+			next.ServeHTTP(seen, r)
+			if seen.status == http.StatusBadRequest || seen.status == http.StatusUnprocessableEntity {
+				release()
+			}
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// statusOf keeps the status a handler wrote.
+type statusOf struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusOf) WriteHeader(status int) {
+	if s.status == 0 {
+		s.status = status
+	}
+	s.ResponseWriter.WriteHeader(status)
+}
+
+func (s *statusOf) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return s.ResponseWriter.Write(b)
 }
 
 func (g *Gate) say(r *http.Request, format string, args ...any) {
@@ -345,7 +378,19 @@ func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, re
 		}
 		release = taken
 	}
+	if r.Method == http.MethodPost && customProposal(segments(r)) {
+		taken, ok := g.take(g.proposals, ProposalsPerMinute, r)
+		if !ok {
+			return api.ProblemRateLimited, "at most " + strconv.Itoa(ProposalsPerMinute) + " proposals a minute", release
+		}
+		release = taken
+	}
 	return "", "", release
+}
+
+// customProposal is whether parts are api.CustomExtraProposalsPath's.
+func customProposal(parts []string) bool {
+	return slices.Equal(parts, strings.Split(strings.TrimPrefix(api.CustomExtraProposalsPath, "/"), "/"))
 }
 
 // boundedLogRead is a read of the log stream that ends and is bounded: the

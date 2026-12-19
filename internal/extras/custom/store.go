@@ -102,10 +102,21 @@ var (
 	ErrInstalled = errors.New("this version is already installed or waiting for confirmation")
 	// ErrOrigin refuses a proposal whose origin is not one of the Origins.
 	ErrOrigin = errors.New("a proposal comes from claude or from a file")
+	// ErrTooManyProposals refuses an assistant's proposal of a new extra
+	// while MaxProposals of its own are waiting for review.
+	ErrTooManyProposals = errors.New("too many proposals from the assistant are waiting for review")
+	// ErrFileProposal refuses an assistant's proposal over one the person
+	// made from a file, still waiting for review.
+	ErrFileProposal = errors.New("a proposal from a file is waiting for review for this extra")
 	// ErrUnavailable is every call on a nil Store: there is none under the
 	// server profile.
 	ErrUnavailable = errors.New("custom extras are not available here")
 )
+
+// MaxProposals is the most proposals from the assistant that wait for review
+// at once: one more of a new extra is refused until the person reviews,
+// installs or dismisses one. The person's own, from a file, are not counted.
+const MaxProposals = 32
 
 // pin is one installed extra in the state file.
 type pin struct {
@@ -193,6 +204,10 @@ type Store struct {
 	seen []byte
 	// unreadable is why the state file could not be read, nil when it could.
 	unreadable error
+	// parsed is each pinned file's manifest by its sha256: a file whose bytes
+	// hash to a pin already parsed is not parsed again. Only pinned sums are
+	// kept (Load drops the rest).
+	parsed map[string]*Manifest
 }
 
 // Open reads the state file in dir. It never fails: a state file that cannot
@@ -647,6 +662,7 @@ func (s *Store) Load() []Extra {
 		}
 	}
 	sort.Strings(ids)
+	s.keepParsed()
 	out := make([]Extra, 0, len(ids))
 	for _, id := range ids {
 		if _, ok := s.doc.Extras[id]; ok {
@@ -704,6 +720,12 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 				current.Held.Version, m.Version)
 		}
 	}
+	if before, ok := s.doc.Proposals[m.ID]; ok && origin == OriginClaude && before.Origin == OriginFile {
+		return Extra{}, fmt.Errorf("%w: %s %s", ErrFileProposal, m.ID, before.Version)
+	}
+	if _, ok := s.doc.Proposals[m.ID]; !ok && origin == OriginClaude && s.proposedBy(OriginClaude) >= MaxProposals {
+		return Extra{}, fmt.Errorf("%w: %d", ErrTooManyProposals, MaxProposals)
+	}
 	if before, ok := s.doc.Proposals[m.ID]; ok && sameButCase(m.Version, before.Version) {
 		return Extra{}, fmt.Errorf("%w: %s %s is proposed as %s", ErrVersionCase, m.ID, m.Version, before.Version)
 	}
@@ -730,6 +752,18 @@ func (s *Store) Propose(raw []byte, origin Origin) (Extra, error) {
 		s.removeManifest(m.ID, before.Version)
 	}
 	return s.findProposal(m.ID), err
+}
+
+// proposedBy is how many proposals of origin wait for review. The caller
+// holds the lock.
+func (s *Store) proposedBy(origin Origin) int {
+	n := 0
+	for _, p := range s.doc.Proposals {
+		if p.Origin == origin {
+			n++
+		}
+	}
+	return n
 }
 
 // pinned says whether id's installed or held version is version, whatever
@@ -792,6 +826,29 @@ func (s *Store) find(id string) Extra {
 	return e
 }
 
+// keepParsed drops every parsed manifest no pin names any more. The caller
+// holds the lock.
+func (s *Store) keepParsed() {
+	if len(s.parsed) == 0 {
+		return
+	}
+	pinned := map[string]bool{}
+	for _, p := range s.doc.Extras {
+		pinned[p.SHA256] = true
+		if p.Held != nil {
+			pinned[p.Held.SHA256] = true
+		}
+	}
+	for _, p := range s.doc.Proposals {
+		pinned[p.SHA256] = true
+	}
+	for sum := range s.parsed {
+		if !pinned[sum] {
+			delete(s.parsed, sum)
+		}
+	}
+}
+
 // read is one pinned version from disk: its manifest when the file is the one
 // pinned and validates, and otherwise why not. Nothing is read from a path the
 // pin does not name properly: the state file is a file too.
@@ -812,6 +869,9 @@ func (s *Store) read(id, version, sum string) (*Manifest, State, []Reason) {
 		return nil, StateModified, []Reason{{Problem: fmt.Sprintf(
 			"%s has sha256 %s; %s was pinned at install", path, got, sum)}}
 	}
+	if m, ok := s.parsed[sum]; ok {
+		return m, StateActive, nil
+	}
 	m, err := Parse(raw)
 	if err != nil {
 		reasons := Reasons(err)
@@ -820,6 +880,10 @@ func (s *Store) read(id, version, sum string) (*Manifest, State, []Reason) {
 		}
 		return nil, StateInvalid, reasons
 	}
+	if s.parsed == nil {
+		s.parsed = map[string]*Manifest{}
+	}
+	s.parsed[sum] = m
 	return m, StateActive, nil
 }
 

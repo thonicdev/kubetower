@@ -32,6 +32,15 @@ dialog draws it first, as a New extra line.
   console does not know reads No such application instead of loading for
   ever (#702).
 
+- **A custom extra left open no longer fills the audit trail.** A view's
+  read is recorded once per opening of the view, and again every ten
+  minutes it stays open, instead of at every refresh; a draft's query and
+  every read by your assistant are still recorded every time. Your assistant
+  may propose at most 6 extras a minute, an invalid one not counted, and keep
+  32 waiting for review, and its proposal never replaces one you made from a
+  file. On the desktop, records the audit file refuses are counted and said
+  in it (#705).
+
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
 ### Added

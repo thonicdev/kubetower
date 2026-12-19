@@ -2744,8 +2744,8 @@ const desktopQueue = 1024
 // desktopSink takes every record at once, whatever becomes of it: the
 // desktop's records never refuse an act and never hold one. Records go to w
 // in the order taken, from one goroutine; one taken while the queue is full
-// is dropped, and a line says how many were as soon as the queue has been
-// written out, and on Close.
+// is dropped, and one w refuses is lost: a line says how many of each as soon
+// as the queue has been written out, and on Close, once w takes it.
 //
 // Close writes out what is queued and ends that goroutine: Run calls it on
 // the way out (profile.closeAudit), so a returned Run leaves nothing running.
@@ -2756,19 +2756,30 @@ type desktopSink struct {
 	lines   chan []byte
 	done    chan struct{}
 	dropped atomic.Int64
+	failed  atomic.Int64
 }
 
 func newDesktopSink(w io.Writer, depth int) *desktopSink {
 	s := &desktopSink{lines: make(chan []byte, depth), done: make(chan struct{})}
 	safego.Go("audit: the desktop's records", func() error {
-		said := func() {
-			if n := s.dropped.Swap(0); n > 0 {
-				_, _ = fmt.Fprintf(w, "audit: %d records were dropped while the file did not take them\n", n)
+		// A count goes back when its line could not be written: it is said
+		// with the next line the file takes.
+		say := func(n *atomic.Int64, format string) {
+			if k := n.Swap(0); k > 0 {
+				if _, err := fmt.Fprintf(w, format, k); err != nil {
+					n.Add(k)
+				}
 			}
+		}
+		said := func() {
+			say(&s.dropped, "audit: %d records were dropped while the file did not take them\n")
+			say(&s.failed, "audit: %d records could not be written to the file\n")
 		}
 		for line := range s.lines {
 			said()
-			_, _ = w.Write(line)
+			if _, err := w.Write(line); err != nil {
+				s.failed.Add(1)
+			}
 			if len(s.lines) == 0 {
 				said()
 			}
