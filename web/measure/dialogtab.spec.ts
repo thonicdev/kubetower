@@ -55,7 +55,7 @@ test('a confirm that disables itself while its request runs keeps Tab in the dia
   }
 });
 
-test('a dialog whose last controls are hidden wraps from the last drawn one', async ({ page }) => {
+test('a dialog whose last controls are hidden, inert or disabled wraps from the last one Tab reaches', async ({ page }) => {
   await openDialog(page);
   const last = await page.evaluate(() => {
     const box = document.querySelector('[role="dialog"][aria-modal="true"]');
@@ -69,7 +69,16 @@ test('a dialog whose last controls are hidden wraps from the last drawn one', as
     const none = document.createElement('button');
     none.style.display = 'none';
     none.textContent = 'Not displayed';
-    box.append(drawn, hidden, none);
+    const inert = document.createElement('button');
+    inert.inert = true;
+    inert.textContent = 'Inert';
+    const under = document.createElement('div');
+    under.inert = true;
+    under.append(Object.assign(document.createElement('button'), { textContent: 'Under inert' }));
+    const fieldset = document.createElement('fieldset');
+    fieldset.disabled = true;
+    fieldset.append(Object.assign(document.createElement('button'), { textContent: 'In a disabled fieldset' }));
+    box.append(drawn, hidden, none, inert, under, fieldset);
     drawn.focus();
     return document.activeElement?.textContent ?? '';
   });
@@ -80,4 +89,52 @@ test('a dialog whose last controls are hidden wraps from the last drawn one', as
   expect(now.at).not.toContain('Last drawn');
   await page.keyboard.press('Shift+Tab');
   expect((await where(page)).at, 'Shift+Tab from the first control did not wrap to the last drawn one').toContain('Last drawn');
+});
+
+test('a dialog with nothing Tab reaches keeps the focus on itself', async ({ page }) => {
+  await openDialog(page);
+  await page.evaluate(() => {
+    const box = document.querySelector('[role="dialog"][aria-modal="true"]');
+    for (const child of box?.children ?? []) (child as HTMLElement).inert = true;
+  });
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    const now = await where(page);
+    expect(now.inside, `${key} with nothing to reach left the dialog for ${now.at}`).toBe(true);
+  }
+});
+
+test("the cluster editor keeps Tab when its confirm disables itself", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?scene=names&at=%2F');
+  const tile = page.locator('#rail a[data-cluster]').first();
+  await tile.waitFor();
+  await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change color and icon' }).click();
+  const editor = page.locator('[data-editor]');
+  await editor.waitFor();
+  await page.evaluate(() => {
+    const box = document.querySelector('[data-editor]');
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.textContent = 'Confirm';
+    box?.append(confirm);
+    confirm.focus();
+    confirm.disabled = true;
+  });
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    const inside = await page.evaluate(() => {
+      const at = document.activeElement;
+      return at !== null && at !== document.body && document.querySelector('[data-editor]')?.contains(at) === true;
+    });
+    expect(inside, `${key} after the confirm disabled itself left the editor`).toBe(true);
+    await page.evaluate(() => {
+      const confirm = [...document.querySelectorAll<HTMLButtonElement>('[data-editor] button')].pop();
+      if (confirm === undefined) return;
+      confirm.disabled = false;
+      confirm.focus();
+      confirm.disabled = true;
+    });
+  }
 });

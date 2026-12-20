@@ -120,6 +120,42 @@ test.describe('a table under a finger', () => {
     expect(rows.filter((row) => row.covers), "a tick's area covers its name").toEqual([]);
   });
 
+  test('at 1280 a row with a copy button is 44px, and the button takes a tap across the row', async ({ page }) => {
+    await show(page, 'console-pods-ip');
+    await page.locator('#panel tbody tr[data-rowid] button[data-copy-state]').first().waitFor();
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')].map((row) => {
+        const box = row.getBoundingClientRect();
+        let scroller = row.parentElement;
+        while (scroller !== null && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        const view = scroller?.getBoundingClientRect();
+        // A row the list shows whole: one under the header or past the end of
+        // the view takes no tap there.
+        const whole = view !== undefined && box.top >= view.top + 40 && box.bottom <= Math.min(view.bottom, window.innerHeight);
+        const found = whole ? row.querySelector<HTMLElement>('button[data-copy-state]') : null;
+        // One its cell clips (a badge beside the value pushes it out) is
+        // another defect, not this one.
+        const cell = found?.closest('td')?.getBoundingClientRect();
+        const own = found?.getBoundingClientRect();
+        const copy = cell !== undefined && own !== undefined && own.right <= cell.right + 0.5 ? found : null;
+        const area = copy?.getBoundingClientRect();
+        // The tap a finger makes at the row's top and bottom, over the button,
+        // inside the row's 1px border.
+        const reached =
+          copy !== null && area !== undefined
+            ? [box.top + 2, box.bottom - 2].every(
+                (y) => document.elementFromPoint(area.left + area.width / 2, y)?.closest('button') === copy,
+              )
+            : null;
+        return { height: Math.round(box.height), reached };
+      }),
+    );
+    console.log(`1280 touch, IP rows: ${[...new Set(rows.map((row) => row.height))].join(' ')}`);
+    expect([...new Set(rows.map((row) => row.height))]).toEqual([44]);
+    expect(rows.filter((row) => row.reached === false), "a copy button's tap misses the row's height").toEqual([]);
+    expect(rows.filter((row) => row.reached === true).length).toBeGreaterThan(0);
+  });
+
   test('at 1280 under a finger Compact rows is not offered, as rows stay 44px', async ({ page }) => {
     await show(page, 'console-pods');
     await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
@@ -221,54 +257,41 @@ test('at 390 a long JSON log line wraps, the dock goes full height, and its cont
   expect(found).toEqual([]);
 });
 
-test('at 320 a long list scrolled to its end again and again lands in one place, long names included', async ({ page }) => {
+test('at 320 a long list holds every row at the counted height, and its end in one place', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await show(page, 'console-pods-many');
   await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
-  const ends: string[] = [];
-  for (let round = 0; round < 6; round += 1) {
-    await page.evaluate(() => {
+  const read = (): Promise<{ end: string; heights: number[] }> =>
+    page.evaluate(() => {
       const body = document.querySelector('#panel tbody');
       let at = body?.parentElement ?? null;
       while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
-      if (at !== null) at.scrollTop = at.scrollHeight;
+      const rows = [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')];
+      return {
+        end: `${String(Math.round(at?.scrollTop ?? -1))}/${String(rows.length)}`,
+        heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+      };
     });
-    await page.waitForTimeout(250);
-    ends.push(
-      await page.evaluate(() => {
-        const body = document.querySelector('#panel tbody');
-        let at = body?.parentElement ?? null;
-        while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
-        const drawn = document.querySelectorAll('#panel tbody tr[data-rowid]').length;
-        return `${String(Math.round(at?.scrollTop ?? -1))}/${String(drawn)}`;
-      }),
-    );
-  }
-  const tall = await page.evaluate(
-    () => [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')].filter((row) => row.getBoundingClientRect().height > 82).length,
-  );
-  // Down from the top a screen at a time, so the rows above are measured and
-  // many are taller than counted: the rows in view are drawn, never a blank
-  // stretch of spacer.
-  const blank = await page.evaluate(async () => {
+  await page.evaluate(() => {
     const body = document.querySelector('#panel tbody');
     let at = body?.parentElement ?? null;
     while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
-    if (at === null) return ['no scroller'];
-    const found: string[] = [];
-    const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-    for (let step = 0; step <= 80; step += 1) {
-      at.scrollTop = step * 400;
-      await frame();
-      await frame();
-      const view = at.getBoundingClientRect();
-      const hit = document.elementFromPoint(view.left + view.width / 2, view.top + view.height / 2);
-      if (hit?.closest('tr[data-rowid]') == null) found.push(String(at.scrollTop));
-    }
-    return found;
+    if (at !== null) at.scrollTop = at.scrollHeight;
   });
-  console.log(`320, ends: ${ends.join(' ')}, taller rows drawn: ${String(tall)}, blank at: ${blank.slice(0, 5).join(' ') || 'none'}`);
-  expect(blank, 'the middle of the view shows no row').toEqual([]);
-  expect(tall, 'the scene draws no row taller than counted, so it tests nothing').toBeGreaterThan(0);
-  expect(new Set(ends.slice(1)).size, `the end moved: ${ends.join(' ')}`).toBe(1);
+  await page.waitForTimeout(250);
+  const box = await page.locator('#panel tbody').boundingBox();
+  await page.mouse.move((box?.x ?? 0) + 40, 400);
+  const ends: string[] = [];
+  const heights = new Set<number>();
+  // Further down at the bottom, again and again: each lands where the last did.
+  for (let round = 0; round < 6; round += 1) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(250);
+    const now = await read();
+    ends.push(now.end);
+    for (const height of now.heights) heights.add(height);
+  }
+  console.log(`320, ends: ${ends.join(' ')}, row heights: ${[...heights].join(' ')}`);
+  expect([...heights], 'a row is not the height the window counts').toEqual([81]);
+  expect(new Set(ends).size, `the end moved: ${ends.join(' ')}`).toBe(1);
 });

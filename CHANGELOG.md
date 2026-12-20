@@ -82,12 +82,13 @@ dialog draws it first, as a New extra line.
   and back with one button (#714).
 - **Dialogs keep the keyboard, and a finger reaches what it presses.** Tab
   stays in a dialog when its confirm disables itself while the request runs,
-  and skips hidden controls. A badge in Settings › General and on the MCP card
+  and skips hidden, inert and disabled controls. A badge in Settings › General and on the MCP card
   shows its detail on a tap, not on a hover only. Under a finger, the pod
-  drawer's tab, copy buttons and section toggles take 44px, every point of a
-  list's tick reaches the tick, and Compact rows is not offered, as a row
-  stays 44px. A list of long names scrolled to its end lands in one place
-  (#729, #730, #733, #753, #754, #755, #756, #757).
+  drawer's tab, copy buttons and section toggles take 44px, a copy button in
+  a list takes a tap across its 44px row, every point of a list's tick reaches
+  the tick, and Compact rows is not offered, as a row stays 44px. On a phone, a
+  pod's name too long for its row ends in an ellipsis, so every row is as tall
+  as the list counts and its end lands in one place (#729, #730, #733, #753, #754, #755, #756, #757).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 

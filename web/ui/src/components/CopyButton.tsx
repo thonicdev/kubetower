@@ -62,6 +62,12 @@ const SAID: Readonly<Record<Outcome, string>> = {
   refused: 'This browser would not let the page write to the clipboard.',
 };
 
+/** Under a finger: a 44px button with the frame drawn on the mark inside it. */
+const COARSE =
+  'pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:border-transparent pointer-coarse:px-0';
+/** Under a finger, in a counted row: the button as drawn, its tap area 44px. */
+const COARSE_IN_ROW = 'pointer-coarse:after:-inset-3';
+
 export interface CopyButtonProps {
   /** The whole value, which may be longer than what is drawn. */
   value: string;
@@ -73,9 +79,12 @@ export interface CopyButtonProps {
    *  in a list's cell, which clips what it holds and, at the compact density,
    *  leaves 1.5px above the button where the default ring reaches 4px out. */
   ring?: string;
+  /** Drawn in a list's row, whose height is counted: under a finger the
+   *  button keeps its size and only what it takes a tap on grows to 44px. */
+  inRow?: boolean;
 }
 
-export function CopyButton({ value, label, selectRef, ring = focusRing }: CopyButtonProps): ReactNode {
+export function CopyButton({ value, label, selectRef, ring = focusRing, inRow = false }: CopyButtonProps): ReactNode {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -131,14 +140,15 @@ export function CopyButton({ value, label, selectRef, ring = focusRing }: CopyBu
       // would be invisible; the ordinary ring carries that information.
       // The `after:` box widens what the pointer hits to 24px and more without
       // making a table row taller. Under a finger the button is a 44px area
-      // with the same small frame drawn inside it.
-      className={`relative rounded-sm border border-line px-1 text-xs after:absolute after:-inset-1 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:border-transparent pointer-coarse:px-0 ${ring} ${
+      // with the same small frame drawn inside it; in a list's row the box
+      // alone reaches 44px, so the row keeps the height the list counts.
+      className={`relative rounded-sm border border-line px-1 text-xs after:absolute after:-inset-1 ${inRow ? COARSE_IN_ROW : COARSE} ${ring} ${
         outcome === 'copied' ? 'text-ok' : outcome === null ? 'text-muted' : 'text-warn'
       }`}
     >
       {/* The mark is a state of one control rather than an icon of its own, so
           it is drawn here and not added to anything shared. */}
-      <span aria-hidden="true" className="pointer-coarse:rounded-sm pointer-coarse:border pointer-coarse:border-line pointer-coarse:px-1">
+      <span aria-hidden="true" className={inRow ? undefined : 'pointer-coarse:rounded-sm pointer-coarse:border pointer-coarse:border-line pointer-coarse:px-1'}>
         {outcome === 'copied' ? '✓' : '⧉'}
       </span>
       {/* What happened, for a screen reader, without waiting for the button to

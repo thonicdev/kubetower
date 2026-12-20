@@ -5,11 +5,12 @@ const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), ' +
   '[contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
-/** Whether a control is drawn: not under `hidden`, not `display: none` nor
- *  `visibility: hidden`. The browser's Tab skips one that is not, so the trap
- *  must not count it as the last stop. */
+/** Whether Tab can reach a control: drawn (not under `hidden`, not `display:
+ *  none` nor `visibility: hidden`), not `inert` nor under it, and not disabled,
+ *  which covers one in a disabled `<fieldset>`. The browser's Tab skips any
+ *  other, so the trap must not count it as the last stop. */
 function drawn(control: HTMLElement): boolean {
-  if (control.closest('[hidden]') !== null) return false;
+  if (control.closest('[hidden], [inert]') !== null || control.matches(':disabled')) return false;
   if (typeof control.checkVisibility !== 'function') return true;
   return control.checkVisibility({ visibilityProperty: true });
 }
@@ -66,7 +67,13 @@ export function useTabStaysInside(box: RefObject<HTMLElement | null>): void {
       const stops = tabStops(mine);
       const to = event.shiftKey ? stops[stops.length - 1] : stops[0];
       event.preventDefault();
-      (to ?? mine).focus();
+      if (to !== undefined) {
+        to.focus();
+        return;
+      }
+      // Nothing inside takes Tab: the box itself holds the focus, off the page.
+      if (!mine.hasAttribute('tabindex')) mine.tabIndex = -1;
+      mine.focus();
     };
     document.addEventListener('keydown', fallen);
     return () => {

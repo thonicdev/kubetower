@@ -309,6 +309,7 @@ export function ResourceCell({
       </span>
       {badge}
       <CopyButton
+        inRow
         ring={focusRingInside}
         value={copyable}
         label={`Copy this ${column.label.toLowerCase()}`}
