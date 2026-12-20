@@ -12,6 +12,8 @@
 #   kubectl — for the operator, in the terminal. Nothing in the server calls it.
 #   helm    — likewise, for the operator in the terminal, where
 #             internal/terminal installs a read-only override for it.
+#             Both come from their upstream releases (the `tools` stage), not
+#             from Alpine packages.
 #   claude  — Claude Code, started by the Claude control in the drawer. It runs
 #             on the operator's own subscription, authenticated once through
 #             /login into a named volume; there is no API key in this project
@@ -184,6 +186,53 @@ RUN case "${KT_GATE}" in \
 # (`no-cache-filters: runtime`).
 # Nothing selects it with --target; it is the last stage, so a plain build
 # still produces it.
+
+# **helm and kubectl, from their upstream releases, pinned by checksum.**
+# Not Alpine's packages: the `helm` package lagged three minors and six
+# security advisories behind upstream (3.19.0 when 3.22.2 was out), and trivy
+# attributes a file an OS package installed to that package, so it never read
+# the two binaries' own Go modules. Copied from here into /usr/local/bin, they
+# are Go binaries trivy reads module by module.
+#
+# Each download is refused unless its SHA-256 is the one written here, read
+# from the release's own checksum file (get.helm.sh/helm-v<version>-linux-
+# <arch>.tar.gz.sha256sum, dl.k8s.io/release/v<version>/bin/linux/<arch>/
+# kubectl.sha256). **A version bump is three lines per tool**: the version and
+# both checksums. Renovate does not move them; a version moved without its
+# checksums fails the build.
+#
+# helm stays on Helm 3, whose security fixes end on 2027-02-10; Helm 4 changes
+# the CLI and is a move of its own. kubectl is the current patch of the minor
+# the image shipped.
+FROM alpine:${ALPINE_VERSION} AS tools
+ARG HELM_VERSION=3.22.2
+ARG HELM_SHA256_AMD64=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+ARG HELM_SHA256_ARM64=1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d
+ARG KUBECTL_VERSION=1.37.4
+ARG KUBECTL_SHA256_AMD64=dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8
+ARG KUBECTL_SHA256_ARM64=266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871
+RUN set -eux; \
+    case "$(uname -m)" in \
+        x86_64) arch=amd64; helm_sum="${HELM_SHA256_AMD64}"; kubectl_sum="${KUBECTL_SHA256_AMD64}" ;; \
+        aarch64) arch=arm64; helm_sum="${HELM_SHA256_ARM64}"; kubectl_sum="${KUBECTL_SHA256_ARM64}" ;; \
+        *) echo "no pinned helm and kubectl for $(uname -m)"; exit 1 ;; \
+    esac; \
+    apk add --no-cache curl; \
+    mkdir -p /out /tmp/helm; \
+    # Bounded as the Claude Code download below is: a stalled network fails
+    # the build in words rather than holding the job to its timeout.
+    get() { curl -fsSL --connect-timeout 30 --max-time 600 --speed-limit 1024 --speed-time 60 \
+        --retry 3 --retry-all-errors --retry-max-time 1200 -o "$1" "$2"; }; \
+    get /tmp/helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${arch}.tar.gz"; \
+    echo "${helm_sum}  /tmp/helm.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/helm.tar.gz -C /tmp/helm "linux-${arch}/helm"; \
+    install -m 755 "/tmp/helm/linux-${arch}/helm" /out/helm; \
+    get /out/kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"; \
+    echo "${kubectl_sum}  /out/kubectl" | sha256sum -c -; \
+    chmod 755 /out/kubectl; \
+    /out/helm version --short | grep -qx "v${HELM_VERSION}+g[0-9a-f]*"; \
+    /out/kubectl version --client | grep -qx "Client Version: v${KUBECTL_VERSION}"
+
 FROM alpine:${ALPINE_VERSION} AS runtime
 
 # The Alpine aws-cli package, not the installer from AWS: the official v2 build
@@ -198,13 +247,14 @@ FROM alpine:${ALPINE_VERSION} AS runtime
 RUN apk upgrade --no-cache \
     && apk add --no-cache \
         aws-cli \
-        kubectl \
-        helm \
         bash \
         ca-certificates \
         coreutils \
         tini \
     && update-ca-certificates
+
+# helm and kubectl, checked in the `tools` stage above.
+COPY --from=tools /out/helm /out/kubectl /usr/local/bin/
 
 # A fixed uid, 100, so a bind-mounted ~/.aws and ~/.kube keep working without a
 # chown.
