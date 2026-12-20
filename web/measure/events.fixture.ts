@@ -1,4 +1,5 @@
 import type { Answer, Cause, Change, Line, ObjectGroup, Section } from '../app/extras/events/data';
+import type { Answer as ApiAnswer } from './answer';
 
 /**
  * Event Intelligence's fake cluster, for its preview pictures
@@ -189,7 +190,7 @@ export function activityAnswers(cluster: string, base: Readonly<Record<string, u
         name: ACTIVITY_POD.name,
         title: 'Pod',
         tabs: [
-          { key: 'events', label: 'Events' },
+          { key: 'events', label: 'Events', lazy: false },
           { key: 'changes', label: 'Changes', lazy: true },
           { key: 'manifest', label: 'Manifest', lazy: true },
         ],
@@ -202,11 +203,11 @@ export function activityAnswers(cluster: string, base: Readonly<Record<string, u
         ],
         eventsNote: '',
       },
-    },
+    } satisfies ApiAnswer<'/api/c/{cluster}/r/{kind}/{namespace}/{name}'>,
     [`/api/c/${cluster}/changes`]: {
       state: 'ok',
       data: { entries: [{ at: at(22), summary: 'kubectl-edit Update' }] },
-    },
+    } satisfies ApiAnswer<'/api/c/{cluster}/changes'>,
   };
 }
 
@@ -215,7 +216,7 @@ export const ACTIVITY_EXTRA = (cluster: string): Readonly<Record<string, unknown
   [`${base(cluster)}object/pods/${ACTIVITY_POD.namespace}/${ACTIVITY_POD.name}?window=1h`]: {
     ...EVENTS_CHECKOUT,
     object: { kind: 'Pod', namespace: ACTIVITY_POD.namespace, name: ACTIVITY_POD.name },
-  },
+  } satisfies Answer,
 });
 
 /** The extra's answer for that pod when nothing happened to it: no cause, no change. */
@@ -226,7 +227,7 @@ export const ACTIVITY_QUIET = (cluster: string): Readonly<Record<string, unknown
     causes: [],
     changes: [],
     tiles: { ...EVENTS_CHECKOUT.tiles, warnings: { count: 0, state: 'read' } },
-  },
+  } satisfies Answer,
 });
 
 /**
@@ -253,7 +254,7 @@ const lengthen = <T>(value: T): T => {
  * the end that tells two pods of one workload apart is what a cut in the
  * middle must keep, at every width.
  */
-const RS_HASH: Readonly<Record<string, string>> = {};
+const RS_HASH: Record<string, string> = {};
 const hashed = (page: Answer): Answer => {
   const renamed = new Map<string, string>();
   let n = 0;

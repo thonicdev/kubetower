@@ -1,3 +1,5 @@
+import type { Answer } from './answer';
+import type { Cell, Column } from '../ui/src/api';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 import type { LogFixture, LogLine, Transcripts } from './sockets';
 
@@ -256,7 +258,7 @@ export const SITE_REACHABILITY_ANSWERS: Readonly<Record<string, unknown>> = flee
 /* Lists                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function column(label: string, order: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+function column(label: string, order: number, extra: Partial<Column> = {}): Column {
   return {
     key: `${label.toLowerCase().replace(/ /g, '-')}-${String(order)}`,
     label,
@@ -273,12 +275,12 @@ function column(label: string, order: number, extra: Record<string, unknown> = {
   };
 }
 
-const END = { align: 'end' };
+const END: Partial<Column> = { align: 'end' };
 
 type Tone = 'ok' | 'warn' | 'bad';
 
 /** A gauge cell, or a dash where nothing was measured. */
-function gauge(percent: number | undefined): Record<string, unknown> {
+function gauge(percent: number | undefined): Cell {
   if (percent === undefined) return { text: '—' };
   return { text: `${String(percent)}%`, gauge: { percent, tone: percent >= 90 ? 'bad' : percent >= 80 ? 'warn' : 'ok' } };
 }
@@ -357,8 +359,8 @@ function statusTone(status: string): Tone {
 }
 
 function podRow(pod: Pod) {
-  const keys = POD_COLUMNS.map((one) => one.key as string);
-  const texts: readonly Record<string, unknown>[] = [
+  const keys = POD_COLUMNS.map((one) => one.key);
+  const texts: readonly Cell[] = [
     { text: pod.name },
     { text: pod.namespace },
     { text: pod.ready },
@@ -372,7 +374,7 @@ function podRow(pod: Pod) {
     { text: pod.qos },
     { text: pod.age },
   ];
-  const cells = Object.fromEntries(keys.map((key, at) => [key, texts[at]]));
+  const cells = cellsOf(keys, texts);
   return { id: `${pod.namespace}/${pod.name}`, name: pod.name, namespace: pod.namespace, cells };
 }
 
@@ -383,7 +385,7 @@ const PODS_PAGE = {
     label: 'Pods',
     namespaced: true,
     columns: POD_COLUMNS.map((one) => {
-      const width = POD_WIDTHS[one.key as string];
+      const width = POD_WIDTHS[one.key];
       return width === undefined ? one : { ...one, width };
     }),
     rows: PODS.map(podRow),
@@ -436,7 +438,7 @@ const PODS_ANSWERS: Readonly<Record<string, unknown>> = {
   [`/api/c/${PROD}/namespaces`]: {
     state: 'ok',
     items: ['checkout', 'data', 'observability', 'payments', 'reporting', 'search'].map((name) => ({ name })),
-  },
+  } satisfies Answer<'/api/c/{cluster}/namespaces'>,
   ...POD_DETAILS,
 };
 
@@ -547,7 +549,7 @@ const NODE_COLUMNS = [
   column('Internal IP', 7, { copyable: true }),
   column('Instance type', 8, { filterable: true, filterValues: ['m6i.2xlarge', 'm7g.xlarge', 'r6i.2xlarge'] }),
   column('Age', 9, END),
-].map((one) => ({ ...one, role: one.order === 0 ? 'name' : 'other' }));
+].map((one): Column => ({ ...one, role: one.order === 0 ? 'name' : 'other' }));
 
 // Address, instance type, taints, CPU, memory, disk, age.
 const NODES: readonly (readonly [string, string, number, number, number, number, string])[] = [
@@ -568,11 +570,21 @@ const NODES: readonly (readonly [string, string, number, number, number, number,
 /** The one node being drained: cordoned, still Ready. */
 const CORDONED = '10.0.93.62';
 
+/** A row's cells, one per key, in the columns' order. */
+function cellsOf(keys: readonly string[], texts: readonly Cell[]): Record<string, Cell> {
+  const cells: Record<string, Cell> = {};
+  keys.forEach((key, at) => {
+    const cell = texts[at];
+    if (cell !== undefined) cells[key] = cell;
+  });
+  return cells;
+}
+
 function nodeRow([ip, type, taints, cpu, memory, disk, age]: (typeof NODES)[number]) {
   const name = `ip-${ip.replace(/\./g, '-')}.eu-west-1.compute.internal`;
   const status = ip === CORDONED ? 'Ready,SchedulingDisabled' : 'Ready';
-  const keys = NODE_COLUMNS.map((one) => one.key as string);
-  const texts: readonly Record<string, unknown>[] = [
+  const keys = NODE_COLUMNS.map((one) => one.key);
+  const texts: readonly Cell[] = [
     { text: name },
     { text: status, tone: ip === CORDONED ? 'warn' : 'ok' },
     { text: String(taints) },
@@ -584,7 +596,7 @@ function nodeRow([ip, type, taints, cpu, memory, disk, age]: (typeof NODES)[numb
     { text: type },
     { text: age },
   ];
-  return { id: name, name, cells: Object.fromEntries(keys.map((key, at) => [key, texts[at]])) };
+  return { id: name, name, cells: cellsOf(keys, texts) };
 }
 
 export const SITE_EKS_NODES_PATH = `/c/${encodeURIComponent(EKS_PROD)}/nodes`;
@@ -594,7 +606,7 @@ export const SITE_EKS_NODES_ANSWERS: Readonly<Record<string, unknown>> = {
   [`/api/c/${EKS_PROD}/r/nodes`]: {
     state: 'ok',
     data: { kind: 'nodes', label: 'Nodes', namespaced: false, columns: NODE_COLUMNS, rows: NODES.map(nodeRow), bulk: { scope: `${EKS_PROD}|nodes`, verbs: [] } },
-  },
+  } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
 };
 
 /* ---- a Helm release -------------------------------------------------------- */
@@ -607,7 +619,7 @@ interface Revision {
   readonly chart: string;
   readonly app: string;
   readonly description: string;
-  readonly mark?: string;
+  readonly mark?: 'current' | 'deployed' | 'current-and-deployed';
 }
 
 const REVISIONS: readonly Revision[] = [
@@ -654,7 +666,7 @@ export const SITE_HELM_ANSWERS: Readonly<Record<string, unknown>> = {
       valuesSupplied: true,
       notesRendered: true,
     },
-  },
+  } satisfies Answer<'/api/c/{cluster}/helm/{namespace}/{name}'>,
 };
 
 /* ---- a Deployment's drawer -------------------------------------------------- */
@@ -691,8 +703,8 @@ const DEPLOYMENTS: readonly (readonly [string, string, number, number, string])[
 ];
 
 function deploymentRow([name, namespace, ready, wanted, age]: (typeof DEPLOYMENTS)[number]) {
-  const keys = DEPLOYMENT_COLUMNS.map((one) => one.key as string);
-  const texts: readonly Record<string, unknown>[] = [
+  const keys = DEPLOYMENT_COLUMNS.map((one) => one.key);
+  const texts: readonly Cell[] = [
     { text: name },
     { text: namespace },
     { text: `${String(ready)}/${String(wanted)}`, tone: ready === wanted ? 'ok' : 'warn' },
@@ -700,7 +712,7 @@ function deploymentRow([name, namespace, ready, wanted, age]: (typeof DEPLOYMENT
     { text: String(ready) },
     { text: age },
   ];
-  return { id: `${namespace}/${name}`, name, namespace, cells: Object.fromEntries(keys.map((key, at) => [key, texts[at]])) };
+  return { id: `${namespace}/${name}`, name, namespace, cells: cellsOf(keys, texts) };
 }
 
 const OPENED = { namespace: 'checkout', name: 'checkout-api' };
@@ -720,11 +732,14 @@ export const SITE_DRAWER_ANSWERS: Readonly<Record<string, unknown>> = {
       label: 'Deployments',
       namespaced: true,
       // Stored widths, so the names are whole beside the drawer.
-      columns: DEPLOYMENT_COLUMNS.map((one, at) => ({ ...one, width: [210, 120, 64, 96, 84, 56][at] })),
+      columns: DEPLOYMENT_COLUMNS.map((one, at): Column => {
+        const width = [210, 120, 64, 96, 84, 56][at];
+        return width === undefined ? one : { ...one, width };
+      }),
       rows: DEPLOYMENTS.map(deploymentRow),
       bulk: { scope: `${PROD}|deployments`, verbs: [{ verb: 'delete', label: 'Delete', permitted: true, destructive: true }] },
     },
-  },
+  } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   [`/api/c/${PROD}/r/deployments/${OPENED.namespace}/${OPENED.name}`]: {
     state: 'ok',
     data: {
@@ -764,10 +779,10 @@ export const SITE_DRAWER_ANSWERS: Readonly<Record<string, unknown>> = {
         { role: 'Secret', kind: 'secrets', namespace: OPENED.namespace, name: 'checkout-api-payments', label: 'checkout-api-payments', detail: 'env PAYMENTS_TOKEN', linkable: true },
       ],
       actions: [
-        { verb: 'restart', label: 'Restart', permitted: true, destructive: true },
-        { verb: 'scale', label: 'Scale', permitted: true, destructive: false },
+        { verb: 'restart', label: 'Restart', permitted: true, destructive: true, irreversible: false },
+        { verb: 'scale', label: 'Scale', permitted: true, destructive: false, irreversible: false },
         { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
       ],
     },
-  },
+  } satisfies Answer<'/api/c/{cluster}/r/{kind}/{namespace}/{name}'>,
 };

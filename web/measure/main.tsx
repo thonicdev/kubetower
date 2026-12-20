@@ -228,6 +228,9 @@ function column(key: string, label: string, extra: Partial<Column> = {}): Column
     gauged: false,
     copyable: false,
     prose: false,
+    filterable: false,
+    // The contract's default, as the server answers a column with no role.
+    role: 'other',
     ...extra,
   };
 }
@@ -335,19 +338,24 @@ function Panel({ children }: { children: ReactNode }): ReactNode {
  */
 function ListScene({ columns, live = false }: { columns: readonly Column[]; live?: boolean }): ReactNode {
   const asked = storedWidths();
-  const declared = columns.map((source) =>
-    asked[source.key] === undefined ? source : { ...source, width: asked[source.key] },
-  );
+  const declared = columns.map((source): Column => {
+    const width = asked[source.key];
+    return width === undefined ? source : { ...source, width };
+  });
   const [kept, setKept] = useState<Record<string, number | null>>({});
   const [posted, setPosted] = useState<readonly { key: string; width: number | null }[]>([]);
 
   const shown = !live
     ? declared
-    : declared.map((source) =>
-        kept[source.key] === undefined
-          ? source
-          : { ...source, ...(kept[source.key] === null ? { width: undefined } : { width: kept[source.key] as number }) },
-      );
+    : declared.map((source): Column => {
+        const width = kept[source.key];
+        if (width === undefined) return source;
+        // A width put back to null is no width at all.
+        const next: Column = { ...source };
+        if (width === null) delete next.width;
+        else next.width = width;
+        return next;
+      });
 
   return (
     <Panel>

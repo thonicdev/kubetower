@@ -1,3 +1,7 @@
+import type { Cell, Column } from '../ui/src/api';
+import type { components } from '../ui/src/api/schema';
+
+type ColumnField = components['schemas']['ColumnField'];
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 import { listsAnswers } from './pods.fixture';
 
@@ -61,7 +65,7 @@ const DEPLOYMENTS: Obj[] = [
   deployment('argocd-server', 'argocd', [container('server', 'quay.io/argoproj/argocd:v3.1.0', 'Always', 9, true)], '1/1', '61d'),
 ];
 
-function column(label: string, order: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
+function column(label: string, order: number, extra: Partial<Column> = {}): Column {
   return {
     key: `${label.toLowerCase().replace(/ /g, '-')}-${String(order)}`,
     label,
@@ -77,7 +81,7 @@ function column(label: string, order: number, extra: Record<string, unknown> = {
     ...extra,
   };
 }
-const END = { align: 'end' };
+const END: Partial<Column> = { align: 'end' };
 
 const DEPLOYMENT_COLUMNS = [
   column('Name', 0),
@@ -139,7 +143,7 @@ function scalar(value: Json): string {
   return value === null || typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
-function cellFor(object: Json, render: string, path: string): Record<string, unknown> {
+function cellFor(object: Json, render: string, path: string): Cell {
   if (render === 'per-container') {
     const each = perContainer(object, path);
     if (each.every((one) => one.values.length === 0)) return DASH;
@@ -281,12 +285,12 @@ export const CERTIFICATES_PATH = `/c/${CLUSTER}/${CERTIFICATES_KIND}`;
 
 // ---- The answers
 
-function rows(objects: readonly Obj[], columns: readonly Record<string, unknown>[], texts: (object: Obj) => string[], fields: readonly string[]) {
+function rows(objects: readonly Obj[], columns: readonly Column[], texts: (object: Obj) => string[], fields: readonly string[]) {
   return objects.map((object) => {
     const meta = object.metadata as Obj;
     const name = String(meta.name);
     const namespace = String(meta.namespace);
-    const cells: Record<string, unknown> = {};
+    const cells: Record<string, Cell> = {};
     [name, namespace, ...texts(object)].forEach((text, at) => {
       cells[columns[at]?.key as string] = { text };
     });
@@ -336,12 +340,18 @@ function heading(path: string): string {
  * extensions' (`x.<ext>.<col>`) the read asked for, drawn before Age, as
  * `internal/web/addedcolumns.go` adds them.
  */
-function withAdded(declared: readonly Record<string, unknown>[], fields: readonly string[], extras: readonly string[]): Record<string, unknown>[] {
+/** A field spec's render, as the server accepts it. */
+function renderOf(render: string): ColumnField['render'] {
+  if (render === 'value' || render === 'count' || render === 'present' || render === 'per-container') return render;
+  throw new Error(`no such render: ${render}`);
+}
+
+function withAdded(declared: readonly Column[], fields: readonly string[], extras: readonly string[]): Column[] {
   const age = declared.length - 1;
-  const added = [
-    ...fields.map((spec) => {
+  const added: Column[] = [
+    ...fields.map((spec): Column => {
       const split = spec.indexOf(':');
-      const render = spec.slice(0, split);
+      const render = renderOf(spec.slice(0, split));
       const path = spec.slice(split + 1);
       return {
         ...column(heading(path), 0, render === 'count' ? END : {}),
@@ -351,7 +361,7 @@ function withAdded(declared: readonly Record<string, unknown>[], fields: readonl
         field: { render, path },
       };
     }),
-    ...extras.map((key) => ({ ...column('', 0), key, sortable: false, role: 'other' })),
+    ...extras.map((key): Column => ({ ...column('', 0), key, sortable: false, role: 'other' })),
   ];
   return [
     ...declared.map((one, at) => (at >= age ? { ...one, order: at + added.length } : one)),
