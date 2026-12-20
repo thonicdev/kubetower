@@ -173,7 +173,8 @@ func TestTheReleaseChecksTheSetupItShips(t *testing.T) {
 }
 
 // TestTheReleaseWriteScopesAreHeldAndDropped. release.yml's image and draft
-// jobs hold its only write scopes, and run on a GitHub-hosted runner
+// jobs hold its only write scopes (image's identity token and attestation
+// included, to sign and attest what it pushed), and run on a GitHub-hosted runner
 // (TestEveryJobRunsOnThePool pins where). Should one ever run on a runner that
 // is not discarded, what is pinned here is what keeps a credential from outliving
 // the job: the workflow grants nothing, each holds exactly its
@@ -204,9 +205,11 @@ func TestTheReleaseWriteScopesAreHeldAndDropped(t *testing.T) {
 			if level != "write" {
 				continue
 			}
-			want := map[string]string{"image": "packages", "draft": "contents"}[name]
-			if scope != want {
-				t.Errorf("release.yml's %s job holds %s: write; only image may write packages and only draft contents", name, scope)
+			// image also signs and attests what it pushed (#715): cosign's
+			// keyless identity and the attestation are its two other writes.
+			allowed := map[string][]string{"image": {"packages", "id-token", "attestations"}, "draft": {"contents"}}[name]
+			if !slices.Contains(allowed, scope) {
+				t.Errorf("release.yml's %s job holds %s: write; only image may write packages, id-token and attestations, and only draft contents", name, scope)
 			}
 		}
 	}
@@ -2683,6 +2686,250 @@ func TestOnlyTheSignJobHoldsTheKey(t *testing.T) {
 	if !strings.Contains(script, `if [ "$REF" != "refs/tags/$tag" ]; then`) {
 		t.Errorf("release.yml's verify job lets a run started by hand build from a branch; the release Environment would refuse its sign job at the end")
 	}
+}
+
+// TestTheImageIsSignedAndAttested (#715). release.yml's image job signs the
+// digest the registry holds with cosign, keyless, and attests its build
+// provenance, as tools-image.yml does for the tools image. Both read the
+// digest from the step that names it, never the tag, and come after the push,
+// so a re-run after the push signs the published image too. The job holds
+// the identity token and the attestation write it needs for that.
+// imageSigningProblems is the rule, held to a refusal of each part below.
+func TestTheImageIsSignedAndAttested(t *testing.T) {
+	for _, problem := range imageSigningProblems(workflowJobs(t, "release.yml")["image"]) {
+		t.Error(problem)
+	}
+	perms := map[string]any{"contents": "read", "packages": "write", "id-token": "write", "attestations": "write"}
+	digest := map[string]any{"id": "digest", "name": "Name the digest the registry holds", "run": "inspect"}
+	push := map[string]any{"name": "Push the image that was scanned, then pull it back and ask it", "run": "push"}
+	pin := "@" + strings.Repeat("0", 40)
+	installer := map[string]any{"uses": "sigstore/cosign-installer" + pin}
+	signRun := `[ "$GITHUB_REF" != "refs/tags/${REF##*:}" ] && exit 1; cosign sign --yes --recursive "$DIGEST_REF"`
+	sign := map[string]any{"name": "Sign", "run": signRun,
+		"env": map[string]any{"DIGEST_REF": "${{ steps.digest.outputs.name }}@${{ steps.digest.outputs.digest }}"}}
+	home := map[string]any{"id": "attest-home", "run": `echo "KT_ATTEST_HOME=$home" >> "$GITHUB_ENV"`}
+	attestWith := map[string]any{"subject-name": "${{ steps.digest.outputs.name }}",
+		"subject-digest": "${{ steps.digest.outputs.digest }}", "push-to-registry": true}
+	attest := map[string]any{"uses": "actions/attest-build-provenance" + pin,
+		"env": map[string]any{"HOME": "${{ steps.attest-home.outputs.home }}"}, "with": attestWith}
+	summary := map[string]any{"run": "echo \"cosign verify $REF " + releaseIdentity + "\"\necho \"gh attestation verify oci://$REF " + releaseSigner + "\""}
+	cleanup := map[string]any{"if": "always()", "run": `rm -rf "$KT_ATTEST_HOME"`}
+	with := func(step map[string]any, key string, value any) map[string]any {
+		out := maps.Clone(step)
+		out[key] = value
+		return out
+	}
+	without := func(m map[string]any, key string) map[string]any {
+		out := maps.Clone(m)
+		delete(out, key)
+		return out
+	}
+	all := func(s ...any) []any { return append(s, summary, cleanup) }
+	steps := all(push, digest, installer, sign, home, attest)
+	for _, tc := range []struct {
+		name    string
+		job     map[string]any
+		refused bool
+	}{
+		{"the job as it should be", map[string]any{"permissions": perms, "steps": steps}, false},
+		{"no id-token", map[string]any{"permissions": without(perms, "id-token"), "steps": steps}, true},
+		{"id-token read", map[string]any{"permissions": with(perms, "id-token", "read"), "steps": steps}, true},
+		{"no attestations", map[string]any{"permissions": without(perms, "attestations"), "steps": steps}, true},
+		{"no packages", map[string]any{"permissions": without(perms, "packages"), "steps": steps}, true},
+		{"no permissions", map[string]any{"steps": steps}, true},
+		{"no cosign installer", map[string]any{"permissions": perms, "steps": all(push, digest, sign, home, attest)}, true},
+		{"no signing step", map[string]any{"permissions": perms, "steps": all(push, digest, installer, home, attest)}, true},
+		{"no attestation", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home)}, true},
+		{"no digest step", map[string]any{"permissions": perms, "steps": all(push, installer, sign, home, attest)}, true},
+		{"the tag signed", map[string]any{"permissions": perms, "steps": all(push, digest, installer,
+			with(sign, "env", map[string]any{"DIGEST_REF": "${{ steps.image.outputs.ref }}"}), home, attest)}, true},
+		{"the attestation of another digest", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home,
+			with(attest, "with", with(attestWith, "subject-digest", "${{ steps.push.outputs.digest }}")))}, true},
+		{"the attestation kept off the registry", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home,
+			with(attest, "with", without(attestWith, "push-to-registry")))}, true},
+		{"signed before the push", map[string]any{"permissions": perms, "steps": all(digest, installer, sign, home, attest, push)}, true},
+		{"signed before the digest is named", map[string]any{"permissions": perms, "steps": all(push, installer, sign, digest, home, attest)}, true},
+		{"cosign before its installer", map[string]any{"permissions": perms, "steps": all(push, digest, sign, installer, home, attest)}, true},
+		{"the installer on a tag", map[string]any{"permissions": perms, "steps": all(push, digest,
+			with(installer, "uses", "sigstore/cosign-installer@v4"), sign, home, attest)}, true},
+		{"the attestation on a tag", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home,
+			with(attest, "uses", "actions/attest-build-provenance@v4"))}, true},
+		{"the attestation of another name", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home,
+			with(attest, "with", with(attestWith, "subject-name", "ghcr.io/someone/else")))}, true},
+		{"the attestation with the runner's own HOME", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, home,
+			without(attest, "env"))}, true},
+		{"no attestation HOME", map[string]any{"permissions": perms, "steps": all(push, digest, installer, sign, attest)}, true},
+		{"the attestation HOME never removed", map[string]any{"permissions": perms, "steps": []any{push, digest, installer, sign, home, attest, summary}}, true},
+		{"the attestation HOME removed only on success", map[string]any{"permissions": perms, "steps": []any{push, digest, installer, sign, home, attest, summary,
+			without(cleanup, "if")}}, true},
+		{"signed without --recursive", map[string]any{"permissions": perms, "steps": all(push, digest, installer,
+			with(sign, "run", strings.Replace(signRun, " --recursive", "", 1)), home, attest)}, true},
+		{"signed from any ref", map[string]any{"permissions": perms, "steps": all(push, digest, installer,
+			with(sign, "run", `cosign sign --yes --recursive "$DIGEST_REF"`), home, attest)}, true},
+		{"a summary that checks any identity", map[string]any{"permissions": perms, "steps": []any{push, digest, installer, sign, home, attest,
+			with(summary, "run", "echo \"cosign verify $REF --certificate-identity-regexp 'release.yml@refs/tags/' "+releaseSigner+"\""), cleanup}}, true},
+		{"a summary that checks any workflow's attestation", map[string]any{"permissions": perms, "steps": []any{push, digest, installer, sign, home, attest,
+			with(summary, "run", "echo \"cosign verify $REF "+releaseIdentity+"\"\necho \"gh attestation verify oci://$REF -R $GITHUB_REPOSITORY\""), cleanup}}, true},
+	} {
+		got := imageSigningProblems(tc.job)
+		if refused := len(got) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
+		}
+	}
+}
+
+// releaseIdentity and releaseSigner are what the run summary's verify commands
+// name: the certificate's exact identity, this repository's release.yml at the
+// ref the run signed from, and the one workflow whose attestation counts.
+const (
+	releaseIdentity = "--certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+	releaseSigner   = "-R $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml"
+)
+
+// commitPin is an action's ref when it is a full commit sha.
+var commitPin = regexp.MustCompile(`@[0-9a-f]{40}$`)
+
+// The verify commands docs/INSTALL.md publishes name the certificate's exact
+// identity, this repository's release.yml at the release tag, and the one
+// workflow whose attestation counts: a pattern, or a repository with no
+// workflow, accepts a signature or an attestation made anywhere else.
+func TestTheDocumentedImageCheckNamesTheReleaseWorkflow(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "INSTALL.md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("docs/INSTALL.md is not in this tree (the image's build context excludes docs), so it is UNCHECKED here: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range documentedImageCheckProblems(string(raw)) {
+		t.Error(problem)
+	}
+	good := "cosign verify ghcr.io/thonicdev/kubetower:<version> \\\n" +
+		"  --certificate-identity https://github.com/thonicdev/kubetower/.github/workflows/release.yml@refs/tags/<version> \\\n" +
+		"gh attestation verify oci://ghcr.io/thonicdev/kubetower:<version> -R thonicdev/kubetower \\\n" +
+		"  --signer-workflow thonicdev/kubetower/.github/workflows/release.yml\n"
+	for _, tc := range []struct {
+		name, doc string
+		refused   bool
+	}{
+		{"the check as it should be", good, false},
+		{"an identity pattern", strings.Replace(good, "--certificate-identity https://github.com/thonicdev/kubetower/.github/workflows/release.yml@refs/tags/<version>",
+			"--certificate-identity-regexp 'release.yml@refs/tags/'", 1), true},
+		{"another repository's release.yml", strings.Replace(good, "github.com/thonicdev/kubetower/", "github.com/someone/kubetower/", 1), true},
+		{"a branch instead of the tag", strings.Replace(good, "@refs/tags/<version>", "@refs/heads/main", 1), true},
+		{"any workflow's attestation", strings.Replace(good, "\\\n  --signer-workflow thonicdev/kubetower/.github/workflows/release.yml", "", 1), true},
+		{"no check at all", "", true},
+	} {
+		if refused := len(documentedImageCheckProblems(tc.doc)) > 0; refused != tc.refused {
+			t.Errorf("%s: refused=%v, want %v", tc.name, refused, tc.refused)
+		}
+	}
+}
+
+func documentedImageCheckProblems(doc string) []string {
+	var problems []string
+	for _, want := range []string{
+		"--certificate-identity https://github.com/thonicdev/kubetower/.github/workflows/release.yml@refs/tags/<version>",
+		"--signer-workflow thonicdev/kubetower/.github/workflows/release.yml",
+	} {
+		if !strings.Contains(doc, want) {
+			problems = append(problems, "docs/INSTALL.md does not publish "+want)
+		}
+	}
+	if strings.Contains(doc, "certificate-identity-regexp") {
+		problems = append(problems, "docs/INSTALL.md publishes an identity pattern, which a release.yml of any repository matches")
+	}
+	return problems
+}
+
+// imageSigningProblems is what keeps job, release.yml's image job, from
+// shipping an image nobody can verify: see TestTheImageIsSignedAndAttested.
+func imageSigningProblems(job map[string]any) []string {
+	var problems []string
+	perms, _ := job["permissions"].(map[string]any)
+	for _, scope := range []string{"packages", "id-token", "attestations"} {
+		if perms[scope] != "write" {
+			problems = append(problems, fmt.Sprintf("image: permissions.%s is %v, want write", scope, perms[scope]))
+		}
+	}
+	const digestRef = "${{ steps.digest.outputs.digest }}"
+	const digestName = "${{ steps.digest.outputs.name }}"
+	at := map[string]int{"push": -1, "digest": -1, "installer": -1, "sign": -1, "home": -1, "attest": -1, "summary": -1, "cleanup": -1}
+	steps, _ := job["steps"].([]any)
+	for i, raw := range steps {
+		step, _ := raw.(map[string]any)
+		name, _ := step["name"].(string)
+		id, _ := step["id"].(string)
+		uses, _ := step["uses"].(string)
+		action, _, _ := strings.Cut(uses, "@")
+		run, _ := step["run"].(string)
+		env, _ := step["env"].(map[string]any)
+		with, _ := step["with"].(map[string]any)
+		cond, _ := step["if"].(string)
+		if (action == "sigstore/cosign-installer" || action == "actions/attest-build-provenance") && !commitPin.MatchString(uses) {
+			problems = append(problems, fmt.Sprintf("image: %s is not pinned to a commit", uses))
+			continue
+		}
+		switch {
+		case name == "Push the image that was scanned, then pull it back and ask it":
+			at["push"] = i
+		case id == "digest":
+			at["digest"] = i
+		case action == "sigstore/cosign-installer":
+			at["installer"] = i
+		case strings.Contains(run, "cosign sign"):
+			ref, _ := env["DIGEST_REF"].(string)
+			if !strings.Contains(run, `"$DIGEST_REF"`) || ref != digestName+"@"+digestRef {
+				problems = append(problems, fmt.Sprintf("image: cosign signs %q, not the digest the registry holds (%s)", ref, digestRef))
+				continue
+			}
+			if !strings.Contains(run, "--recursive") {
+				problems = append(problems, "image: cosign sign has no --recursive, so an index's platforms go unsigned")
+				continue
+			}
+			if !strings.Contains(run, `"$GITHUB_REF"`) || !strings.Contains(run, `refs/tags/${REF##*:}`) {
+				problems = append(problems, "image: cosign signs from any ref, not only the release tag the published check names")
+				continue
+			}
+			at["sign"] = i
+		case id == "attest-home":
+			at["home"] = i
+		case action == "actions/attest-build-provenance":
+			if with["subject-digest"] != digestRef || with["subject-name"] != digestName || with["push-to-registry"] != true {
+				problems = append(problems, fmt.Sprintf("image: the attestation is of %v@%v with push-to-registry %v, want %s@%s pushed to the registry",
+					with["subject-name"], with["subject-digest"], with["push-to-registry"], digestName, digestRef))
+				continue
+			}
+			if env["HOME"] != "${{ steps.attest-home.outputs.home }}" {
+				problems = append(problems, fmt.Sprintf("image: the attestation runs with HOME %v, not the job's own attest-home", env["HOME"]))
+				continue
+			}
+			at["attest"] = i
+		case strings.Contains(run, "cosign verify"):
+			if !strings.Contains(run, releaseIdentity) || strings.Contains(run, "identity-regexp") || !strings.Contains(run, releaseSigner) {
+				problems = append(problems, "image: the summary's verify commands do not name this repository's release.yml exactly")
+				continue
+			}
+			at["summary"] = i
+		case strings.Contains(run, `rm -rf "$KT_ATTEST_HOME"`) && cond == "always()":
+			at["cleanup"] = i
+		}
+	}
+	for _, part := range []string{"push", "digest", "installer", "sign", "home", "attest", "summary", "cleanup"} {
+		if at[part] < 0 {
+			problems = append(problems, "image: no "+part+" step")
+		}
+	}
+	if len(problems) > 0 {
+		return problems
+	}
+	for _, order := range [][2]string{{"push", "digest"}, {"digest", "sign"}, {"installer", "sign"}, {"digest", "attest"},
+		{"home", "attest"}, {"attest", "cleanup"}} {
+		if at[order[0]] > at[order[1]] {
+			problems = append(problems, fmt.Sprintf("image: the %s step comes after the %s step", order[0], order[1]))
+		}
+	}
+	return problems
 }
 
 // TestTheImageWaitsForTheReleaseApproval (#492). release.yml's image job is
