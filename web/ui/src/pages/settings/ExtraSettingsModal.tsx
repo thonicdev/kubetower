@@ -1,5 +1,5 @@
 import { Contained } from '../../components/Contained';
-import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import {
@@ -18,30 +18,6 @@ import { extraColumnShown, setExtraColumnShown } from '../resources/extraColumnM
 import { AboutBadges, badgesOf, ExtraGlyph, ExtraSwitch, failure, isText, lockState, PinnedSetting, settingsOf, StateBadge, useExtraReread } from './extraParts';
 
 type SettingInfo = ExtensionInfo['settings'][number];
-
-/** The controls Tab stops on inside the window. */
-const TABBABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
-/** Tab from the last control goes to the first and Shift+Tab from the first to
- *  the last, so the keyboard stays in the window while it is open. Escape and
- *  the veil still close it, whatever a save did. */
-function keepTabInside(event: KeyboardEvent<HTMLElement>): void {
-  if (event.key !== 'Tab') return;
-  const box = event.currentTarget.closest<HTMLElement>('[role="dialog"]');
-  if (box === null) return;
-  const stops = [...box.querySelectorAll<HTMLElement>(TABBABLE)].filter((each) => each.tabIndex >= 0);
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  if (first === undefined || last === undefined) return;
-  const here = document.activeElement;
-  if (event.shiftKey && (here === first || !box.contains(here))) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (here === last || !box.contains(here))) {
-    event.preventDefault();
-    first.focus();
-  }
-}
 
 /**
  * One extra's settings, in a window over the Extra tab: its switch, its
@@ -218,7 +194,6 @@ export function ExtraSettingsModal({
         className="flex flex-col gap-3"
         data-extra-modal={item.key}
         aria-label={`${item.label} settings`}
-        onKeyDown={keepTabInside}
         onSubmit={(event) => {
           event.preventDefault();
           if (!saving) void save();

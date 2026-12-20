@@ -19,7 +19,7 @@ import { ClusterIcon } from './ClusterIcon';
 import { colourLabel, plateClass } from './clusterState';
 import { settleIcon } from './firstIcon';
 import { IconModal } from './IconModal';
-import { keepTabInside } from '../components/keepTabInside';
+import { keepTabInside, useTabStaysInside } from '../components/keepTabInside';
 import { iconOf, isResetIcon, QUICK_COLOURS, RESET_ICON, recolour, serialiseIcon, type IconRecipe } from './iconRecipe';
 
 /** The menu's width, `w-64`, kept clear of the viewport's edges. */
@@ -86,6 +86,8 @@ function Editor({
   const [customising, setCustomising] = useState(false);
   const client = useQueryClient();
   const title = useId();
+  const box = useRef<HTMLDivElement>(null);
+  useTabStaysInside(box);
   // What the tile draws now: the stored recipe, or the default icon.
   const drawn = iconOf(cluster.name, cluster.colour, stored?.icon);
 
@@ -157,6 +159,7 @@ function Editor({
     <>
       <MenuScrim onDismiss={onClose} />
       <div
+        ref={box}
         role="dialog"
         aria-labelledby={title}
         data-editor={cluster.name}

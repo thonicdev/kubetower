@@ -11,6 +11,7 @@ import {
   type Cluster,
   type KubeconfigContext,
 } from '../../api';
+import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { btnSecondary } from '../../components/buttons';
 import { FilterBox } from '../../components/FilterBox';
@@ -152,15 +153,15 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
         <td className={`${bodyCell()} hidden sm:table-cell`}>—</td>
         <td className={`${bodyCell()} hidden sm:table-cell`}>—</td>
         <td className={bodyCell()}>
-          <span className="hidden sm:inline">
-            <Pill tone="bad" title={`${context.file} could not be read`}>
-              unreadable
-            </Pill>
-          </span>
-          <span className="inline-flex items-center sm:hidden" title={`${context.file} could not be read`}>
-            <span aria-hidden="true" className="size-2 rounded-full bg-bad" />
-            <span className="sr-only">unreadable</span>
-          </span>
+          <DetailTip text={`${context.file} could not be read`}>
+            <span className="hidden sm:inline">
+              <Pill tone="bad">unreadable</Pill>
+            </span>
+            <span className="inline-flex items-center sm:hidden">
+              <span aria-hidden="true" className="size-2 rounded-full bg-bad" />
+              <span className="sr-only">unreadable</span>
+            </span>
+          </DetailTip>
         </td>
         <td className={bodyCell()} />
       </tr>
@@ -190,9 +191,9 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
       <td className={`${bodyCell()} hidden font-mono sm:table-cell`}>{context.server ?? '—'}</td>
       <td className={bodyCell()}>
         {shadowed ? (
-          <Pill neutral="muted" title={`${context.name} is taken from an earlier file`}>
-            shadowed
-          </Pill>
+          <DetailTip text={`${context.name} is taken from an earlier file`}>
+            <Pill neutral="muted">shadowed</Pill>
+          </DetailTip>
         ) : cluster === undefined ? (
           '—'
         ) : (

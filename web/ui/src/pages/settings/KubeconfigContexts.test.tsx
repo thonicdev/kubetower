@@ -129,7 +129,9 @@ describe('the kubeconfig list', () => {
 
     const shadow = row('prod', true);
     expect(shadow.textContent).toContain('shadowed');
-    expect(shadow.querySelector('button')).toBeNull();
+    // No act on a shadowed context: its one button is the badge's detail.
+    expect([...shadow.querySelectorAll('button')].map((each) => each.closest('[data-detail-tip]') !== null)).toEqual([true]);
+    expect(shadow.querySelector('[data-detail-tip] button')?.getAttribute('title')).toBe('prod is taken from an earlier file');
   });
 
   it('removes a cluster by taking it off the rail and disconnecting it', async () => {
@@ -226,7 +228,8 @@ describe('the kubeconfig list', () => {
     const broken = list().querySelector('tr[data-unreadable="/home/u/.kube/broken"]') as HTMLElement;
     expect(broken.textContent).toContain('unreadable');
     expect(broken.textContent).toContain('broken');
-    expect(broken.querySelector('button')).toBeNull();
+    expect([...broken.querySelectorAll('button')].map((each) => each.closest('[data-detail-tip]') !== null)).toEqual([true]);
+    expect(broken.querySelector('[data-detail-tip] button')?.getAttribute('title')).toBe('/home/u/.kube/broken could not be read');
   });
 
   it('reads the list again while the page is open', async () => {

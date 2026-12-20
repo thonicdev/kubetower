@@ -92,6 +92,11 @@ function badge(): HTMLElement {
   return found;
 }
 
+/** The badge's own words, without the detail a press shows. */
+function pill(): string | undefined {
+  return badge().querySelector('[data-pill]')?.textContent;
+}
+
 async function settled(state: string): Promise<void> {
   await waitFor(() => {
     expect(badge().getAttribute('data-source-state')).toBe(state);
@@ -123,7 +128,7 @@ describe('the Monitoring tile', () => {
     mountApp('/settings/general?cluster=prod-eu');
 
     await settled('found');
-    expect(badge().textContent).toBe('Prometheus');
+    expect(pill()).toBe('Prometheus');
     expect(badge().querySelector('[title]')?.getAttribute('title')).toContain('kube-prometheus-stack-prometheus');
     expect(tile().querySelector('input')).toBeNull();
   });
@@ -133,7 +138,7 @@ describe('the Monitoring tile', () => {
     mountApp('/settings/general?cluster=prod-eu');
 
     await settled('found');
-    expect(badge().textContent).toBe('VictoriaMetrics');
+    expect(pill()).toBe('VictoriaMetrics');
     expect(tile().querySelector('input')?.value).toBe('vm/vmselect-main:8481/select/0/prometheus');
   });
 
@@ -153,7 +158,7 @@ describe('the Monitoring tile', () => {
     mountApp('/settings/general?cluster=lab');
 
     await settled('metrics-server');
-    expect(badge().textContent).toBe('metrics-server');
+    expect(pill()).toBe('metrics-server');
     expect(tile().querySelector('input')?.value).toBe('');
   });
 
@@ -173,7 +178,7 @@ describe('the Monitoring tile', () => {
     fireEvent.click(save);
 
     await waitFor(() => {
-      expect(badge().textContent).toBe('VictoriaMetrics');
+      expect(pill()).toBe('VictoriaMetrics');
     });
     expect(sent).toEqual([{ path: '/api/c/lab/metrics/source', body: { source: 'vm/vmsingle-main:8428' } }]);
     expect((tile().querySelector('input') as HTMLInputElement).value).toBe('vm/vmsingle-main:8428');
@@ -188,7 +193,7 @@ describe('the Monitoring tile', () => {
     fireEvent.click(tile().querySelector('button[type="submit"]') as HTMLButtonElement);
 
     await waitFor(() => {
-      expect(badge().textContent).toBe('Prometheus');
+      expect(pill()).toBe('Prometheus');
     });
     expect(sent).toEqual([{ path: '/api/c/prod-eu/metrics/source', body: { source: '' } }]);
     expect(tile().querySelector('input')).toBeNull();
@@ -217,7 +222,8 @@ describe('the Monitoring tile', () => {
 
     await settled('found');
     expect(tile().querySelector('input')).toBeNull();
-    expect(tile().querySelector('button')).toBeNull();
+    // No act: the one button is the badge's detail.
+    expect([...tile().querySelectorAll('button')].filter((each) => each.closest('[data-detail-tip]') === null)).toEqual([]);
     expect(tile().textContent).toContain('vm/vmsingle-main:8428');
   });
 

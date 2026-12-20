@@ -506,7 +506,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
             // short for the ordinary case. There is no other landing tab for the
             // comparison to be wrong about.
             onClick={() => setTab(one.key === 'details' ? '' : one.key)}
-            className={`-mb-px border-b-2 px-2 py-1 text-xs ${focusRingTight} ${
+            className={`-mb-px border-b-2 px-2 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${focusRingTight} ${
               active === one.key
                 ? 'border-accent text-fg'
                 : 'border-transparent text-muted hover:text-fg'

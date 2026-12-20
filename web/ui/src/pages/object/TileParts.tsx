@@ -244,7 +244,7 @@ export function Section({
           onClick={() => {
             remember(!flipped);
           }}
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm text-2xs text-muted uppercase hover:text-fg ${focusRing}`}
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm text-2xs text-muted uppercase hover:text-fg pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${focusRing}`}
         >
           <Icon name="chevron" className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />
           <span>{heading}</span>

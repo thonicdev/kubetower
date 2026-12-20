@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { NoMetrics } from '../../state/NoMetrics';
 import { btnPrimary } from '../../components/buttons';
@@ -125,18 +126,18 @@ function SourceBadge({
   if (source.kind === 'prometheus') {
     return (
       <span data-source-state="found">
-        <Pill tone="ok" title={title}>
-          {ENGINE[source.engine ?? 'prometheus'] ?? 'Prometheus'}
-        </Pill>
+        <Detailed text={title}>
+          <Pill tone="ok">{ENGINE[source.engine ?? 'prometheus'] ?? 'Prometheus'}</Pill>
+        </Detailed>
       </span>
     );
   }
   if (source.kind === 'metrics-server') {
     return (
       <span data-source-state="metrics-server">
-        <Pill neutral="normal" title={title}>
-          metrics-server
-        </Pill>
+        <Detailed text={title}>
+          <Pill neutral="normal">metrics-server</Pill>
+        </Detailed>
       </span>
     );
   }
@@ -145,4 +146,9 @@ function SourceBadge({
       <NoMetrics variant="badge" detail={title} />
     </span>
   );
+}
+
+/** A badge with its detail a tap away, or the badge alone when there is none. */
+function Detailed({ text, children }: { text: string; children: ReactNode }): ReactNode {
+  return text === '' ? children : <DetailTip text={text}>{children}</DetailTip>;
 }

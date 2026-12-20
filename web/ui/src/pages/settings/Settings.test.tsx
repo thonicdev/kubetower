@@ -628,7 +628,10 @@ describe('a state directory that does not survive a restart', () => {
     expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
     expect(page().querySelector('select[name="retentionDays"]')).toBeNull();
     expect(text).not.toContain('Node shell');
-    expect(page().querySelector('[data-state-persistent="false"] [data-pill]')?.getAttribute('title')).toBe('The state directory does not survive a restart');
+    // The detail is a press away, not a hover only.
+    expect(page().querySelector('[data-state-persistent="false"] [data-detail-tip] button')?.getAttribute('title')).toBe(
+      'The state directory does not survive a restart',
+    );
   });
 
   it('draws no clear control even where the archive envelope reads ok', async () => {

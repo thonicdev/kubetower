@@ -533,7 +533,7 @@ function Fold({
           onClick={() => {
             remember(!open);
           }}
-          className={`inline-flex cursor-pointer items-center gap-1 rounded-sm text-2xs text-muted uppercase hover:text-fg ${focusRing}`}
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-sm text-2xs text-muted uppercase hover:text-fg pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${focusRing}`}
         >
           {/* Rotated rather than swapped, as on the menu's groups: one shape
               turning is what the eye follows. */}

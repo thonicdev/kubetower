@@ -631,11 +631,13 @@ const SQUEEZED = 40;
  * Where a tick takes a press: the box alone under a mouse, 44px around it
  * under a finger. The negative margins keep the line as tall as before, the
  * area reaching into the row's padding: under a finger a row is 44px tall
- * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row,
- * and it ends 6px right of the box, inside the 8px gap before the name.
+ * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row.
+ * It starts at the cell's edge, not past it, where the list's scroller would
+ * take the press, and ends 6px right of the box, inside the 8px gap before
+ * the name.
  */
 const TICK_AREA =
-  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-3.5 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
+  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-2 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
 
 /** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
 export const PHONE_ROOM = 640;
@@ -648,6 +650,9 @@ export const PHONE_ROOM = 640;
  * draws are laid out after them.
  */
 export const PHONE_ROW = 81;
+/** A phone row's name: the one line `PHONE_ROW` holds above the values, cut
+ *  with an ellipsis where it is longer; the drawer, a tap away, has it whole. */
+const PHONE_NAME = 'line-clamp-1 break-all';
 /** A phone row's cell: `PHONE_ROW` tall, its 12px top included. */
 const PHONE_CELL = 'wrap h-[81px] pt-3 align-top'; // style-allow: PHONE_ROW, the row window's count
 /** A row's height in a table under a finger: as tall as its 44px targets. */
@@ -657,10 +662,12 @@ const COARSE_ROW = 44;
  * A phone row's values: every column but the carrier, its label then its
  * value, in the columns' order, on two lines at most so that every row is as
  * tall as the row window counts. What does not fit is in the drawer, a tap away.
+ * A press passes through them: to the tick where its 44px area reaches under
+ * them, to the row everywhere else.
  */
 function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
   return (
-    <span data-phone-rest="" className="mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+    <span data-phone-rest="" className="pointer-events-none mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
       {columns
         .filter((column) => column !== carrier)
         .map((column) => (
@@ -1298,7 +1305,7 @@ export function DataGrid<T>({
                                 />
                               </label>
                             ) : null}
-                            <span className={`min-w-0 flex-1 ${phone ? 'break-all' : 'truncate'}`}>{column.cell(row)}</span>
+                            <span className={`min-w-0 flex-1 ${phone ? PHONE_NAME : 'truncate'}`}>{column.cell(row)}</span>
                             {menu !== undefined && column === menuCell ? (
                               <button
                                 type="button"

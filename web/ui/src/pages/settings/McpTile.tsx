@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { Icon } from '../../components/Icon';
+import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
 import { focusRing } from '../../focus';
@@ -56,12 +57,12 @@ export function McpTile(): ReactNode {
             <span data-mcp-state={on ? 'on' : 'off'}>
               {on ? <Pill tone="ok">On</Pill> : <Pill neutral="muted">Off</Pill>}
             </span>
-            <Pill neutral="muted" title="Writes, terminals and revealed values are refused">
-              read-only
-            </Pill>
-            <Pill neutral="muted" title="Custom extras it proposes are installed only after your review">
-              proposals
-            </Pill>
+            <DetailTip text="Writes, terminals and revealed values are refused">
+              <Pill neutral="muted">read-only</Pill>
+            </DetailTip>
+            <DetailTip text="Custom extras it proposes are installed only after your review">
+              <Pill neutral="muted">proposals</Pill>
+            </DetailTip>
             {repository === undefined ? null : (
               <a
                 href={`${repository.replace(/\/+$/, '')}/blob/${ref}/docs/MCP.md`}
