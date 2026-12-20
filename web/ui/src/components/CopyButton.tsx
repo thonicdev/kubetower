@@ -66,13 +66,14 @@ const SAID: Readonly<Record<Outcome, string>> = {
 const COARSE =
   'pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:border-transparent pointer-coarse:px-0';
 /**
- * Under a finger, in a counted row: the button as drawn, its tap area 44px.
+ * Under a finger, in a counted row: the button as drawn, at least 20px wide
+ * whatever its glyph's width in the font at hand, its tap area 44px.
  * The inset is measured from inside the 1px border, so 13px reaches the 12px
  * past the button a 20px button needs in a 44px row. The 4px margin keeps that
  * 12px inside the cell, whose 8px padding is all it would otherwise get on the
  * right: the cell clips what it holds (`IN_ROW_MARGIN`, which the list reserves).
  */
-const COARSE_IN_ROW = 'pointer-coarse:mr-1 pointer-coarse:after:-inset-[13px]'; // style-allow: 12px past a 20px button bordered 1px, a 44px tap in a 44px row
+const COARSE_IN_ROW = 'pointer-coarse:mr-1 pointer-coarse:min-w-5 pointer-coarse:after:-inset-[13px]'; // style-allow: 12px past a 20px button bordered 1px, a 44px tap in a 44px row
 
 /** The margin `COARSE_IN_ROW` puts right of the button, for the list to reserve. */
 export const IN_ROW_MARGIN = 4;
