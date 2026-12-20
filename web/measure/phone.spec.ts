@@ -120,7 +120,9 @@ test.describe('a table under a finger', () => {
     expect(rows.filter((row) => row.covers), "a tick's area covers its name").toEqual([]);
   });
 
-  test('at 1280 a row with a copy button is 44px, and the button takes a tap across the row', async ({ page }) => {
+  test('at 1280 a row with a copy button is 44px, the button is whole in its cell, and takes a tap across the row and 10px right', async ({
+    page,
+  }) => {
     await show(page, 'console-pods-ip');
     await page.locator('#panel tbody tr[data-rowid] button[data-copy-state]').first().waitFor();
     const rows = await page.evaluate(() =>
@@ -132,28 +134,41 @@ test.describe('a table under a finger', () => {
         // A row the list shows whole: one under the header or past the end of
         // the view takes no tap there.
         const whole = view !== undefined && box.top >= view.top + 40 && box.bottom <= Math.min(view.bottom, window.innerHeight);
-        const found = whole ? row.querySelector<HTMLElement>('button[data-copy-state]') : null;
-        // One its cell clips (a badge beside the value pushes it out) is
-        // another defect, not this one.
-        const cell = found?.closest('td')?.getBoundingClientRect();
-        const own = found?.getBoundingClientRect();
-        const copy = cell !== undefined && own !== undefined && own.right <= cell.right + 0.5 ? found : null;
+        const copy = whole ? row.querySelector<HTMLElement>('button[data-copy-state]') : null;
+        const cell = copy?.closest('td')?.getBoundingClientRect();
         const area = copy?.getBoundingClientRect();
-        // The tap a finger makes at the row's top and bottom, over the button,
-        // inside the row's 1px border.
-        const reached =
-          copy !== null && area !== undefined
-            ? [box.top + 2, box.bottom - 2].every(
-                (y) => document.elementFromPoint(area.left + area.width / 2, y)?.closest('button') === copy,
-              )
-            : null;
-        return { height: Math.round(box.height), reached };
+        if (copy === null || cell === undefined || area === undefined) return { id: row.dataset['rowid'], height: Math.round(box.height), copy: false };
+        const hits = (x: number, y: number): boolean => document.elementFromPoint(x, y)?.closest('button') === copy;
+        const middle = area.left + area.width / 2;
+        // The tap area is the button's `::after`, set from inside its border.
+        const own = getComputedStyle(copy);
+        const after = getComputedStyle(copy, '::after');
+        const px = (value: string): number => parseFloat(value);
+        const tall = area.height - px(own.borderTopWidth) - px(own.borderBottomWidth) - px(after.top) - px(after.bottom);
+        const wide = area.width - px(own.borderLeftWidth) - px(own.borderRightWidth) - px(after.left) - px(after.right);
+        return {
+          id: row.dataset['rowid'],
+          height: Math.round(box.height),
+          copy: true,
+          inside: area.left >= cell.left - 0.5 && area.right <= cell.right + 0.5,
+          tap: `${String(wide)}x${String(tall)}`,
+          big: tall >= 44 && wide >= 44,
+          // The row's first and last whole pixel rows, over the button.
+          across: hits(middle, Math.ceil(box.top) + 0.5) && hits(middle, Math.floor(box.bottom) - 0.5),
+          right: hits(area.right + 10, area.top + area.height / 2),
+        };
       }),
     );
-    console.log(`1280 touch, IP rows: ${[...new Set(rows.map((row) => row.height))].join(' ')}`);
+    console.log(`1280 touch, IP rows: ${JSON.stringify(rows)}`);
     expect([...new Set(rows.map((row) => row.height))]).toEqual([44]);
-    expect(rows.filter((row) => row.reached === false), "a copy button's tap misses the row's height").toEqual([]);
-    expect(rows.filter((row) => row.reached === true).length).toBeGreaterThan(0);
+    const tapped = rows.filter((row) => row.copy);
+    expect(tapped.length, 'no copy button in a whole row').toBeGreaterThan(0);
+    expect(tapped.filter((row) => row.inside !== true).map((row) => row.id), 'a copy button past its cell').toEqual([]);
+    expect(tapped.filter((row) => row.big !== true).map((row) => `${String(row.id)} ${String(row.tap)}`), 'a copy button tap area under 44x44').toEqual([]);
+    expect(tapped.filter((row) => row.across !== true).map((row) => row.id), "a tap on the row's edge misses the copy button").toEqual([]);
+    expect(tapped.filter((row) => row.right !== true).map((row) => row.id), 'a tap 10px right of the copy button misses it').toEqual([]);
+    // The host row is the one a badge used to push out.
+    expect(tapped.map((row) => row.id)).toContain('observability/node-exporter-7xk2p');
   });
 
   test('at 1280 under a finger Compact rows is not offered, as rows stay 44px', async ({ page }) => {

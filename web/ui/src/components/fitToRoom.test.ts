@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fitToRoom, type Fitting } from './DataGrid';
+import { columnWidth, fitToRoom, headFloor, type Fitting, type GridColumn } from './DataGrid';
 
 const sum = (widths: readonly number[]): number => widths.reduce((total, each) => total + each, 0);
 
@@ -73,5 +73,24 @@ describe('fitToRoom', () => {
       expect(fit.widths).toHaveLength(6);
       for (const width of fit.widths) expect(width).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('headFloor', () => {
+  // An IP column: a short heading, and a copy button and a badge beside the value.
+  const plain: GridColumn<unknown> = { key: 'ip', label: 'IP', cell: () => null };
+  const ip: GridColumn<unknown> = { ...plain, pad: 66 };
+
+  it('keeps what a column draws beside its value, which does not shrink with it', () => {
+    expect(headFloor(ip, 500)).toBe(columnWidth(ip, ['x']));
+    expect(headFloor(ip, 500)).toBeGreaterThan(headFloor(plain, 500));
+  });
+
+  it('is the heading alone for a column with nothing beside its value', () => {
+    expect(headFloor(plain, 500)).toBe(columnWidth(plain, []));
+  });
+
+  it('is never more than the column has', () => {
+    expect(headFloor(ip, 40)).toBe(40);
   });
 });

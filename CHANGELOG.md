@@ -22,6 +22,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A list's copy button stays whole in its cell, and takes a finger's tap
+  around it.** A value with a badge beside it, a hostNetwork pod's IP and its
+  `host`, no longer pushes the copy button out of a narrow column. Under a
+  finger the tap area is 44x44, its border counted, and it reaches as far to
+  the right of the button as to its other sides (#766, #767, #768).
+
 - **A custom extra opened from a link on a shared console asks for nothing
   it would be refused.** Its list waits for the console's capabilities, so a
   shared console never requests it, loaded cold or not; until they answer,

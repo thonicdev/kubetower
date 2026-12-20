@@ -1506,6 +1506,35 @@ describe('the cell', () => {
     expect(dashed.querySelector('button[aria-label^="Copy this"]')).toBeNull();
   });
 
+  it('reserves, under a finger, the margin a copy button keeps on its right', async () => {
+    // Under a finger the button keeps 4px on its right, so that its tap area
+    // fits inside the cell, which clips it.
+    const pointer =
+      (coarse: boolean) =>
+      (query: string): MediaQueryList =>
+        ({
+          matches: coarse && query === '(pointer: coarse)',
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList;
+    const width = (): number =>
+      Number.parseInt(document.querySelector<HTMLElement>('colgroup col')?.style.width ?? '0', 10);
+
+    vi.stubGlobal('matchMedia', pointer(true));
+    mount(oneCell({ text: '10.0.0.7', copy: '10.0.0.7' }, { copyable: true }));
+    await settled();
+    const finger = width();
+
+    cleanup();
+    vi.unstubAllGlobals();
+
+    vi.stubGlobal('matchMedia', pointer(false));
+    mount(oneCell({ text: '10.0.0.7', copy: '10.0.0.7' }, { copyable: true }));
+    await settled();
+    expect(finger - width()).toBe(4);
+  });
+
   it('draws a cell badge beside the text, outside what is copied', async () => {
     // A hostNetwork pod's IP is its node's, and `host` says so. The badge is not
     // in the text: the copy control still takes the address alone.
