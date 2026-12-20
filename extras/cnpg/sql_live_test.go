@@ -9,17 +9,25 @@ import (
 	"testing"
 )
 
-// livePassword is user's password on the live Postgres: the superuser's from
-// KT_TEST_POSTGRES_PASSWORD (CI draws one per job), `postgres` when that is
-// unset, and every role the suites create has its own name as its password.
+// livePassword is user's password on the live Postgres, the one a role is
+// created with and the one it logs in with. Where KT_TEST_POSTGRES_PASSWORD
+// is set (CI draws one per job), the superuser's is that value and every role
+// the suites create takes it with its own name added: a role whose password
+// is its name, as kt_su a superuser, would be a door anyone on the runner
+// could open while the suites run. Unset, for a local run, the superuser's is
+// `postgres` and each role's is its own name.
 func livePassword(user string) string {
-	if user != "postgres" {
+	drawn := os.Getenv("KT_TEST_POSTGRES_PASSWORD")
+	switch {
+	case drawn == "" && user == "postgres":
+		return "postgres"
+	case drawn == "":
 		return user
+	case user == "postgres":
+		return drawn
+	default:
+		return drawn + "-" + user
 	}
-	if password := os.Getenv("KT_TEST_POSTGRES_PASSWORD"); password != "" {
-		return password
-	}
-	return "postgres"
 }
 
 // Against a real Postgres, when KT_TEST_POSTGRES names one (host:port, the

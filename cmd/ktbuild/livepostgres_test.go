@@ -51,7 +51,13 @@ func TestTheLivePostgresIsTheJobsOwn(t *testing.T) {
 			`echo "::add-mask::$password"`,
 			`POSTGRES_PASSWORD=$password docker run -d --name "$name" --network host --memory=1g \`,
 			`  -e POSTGRES_PASSWORD -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 "$POSTGRES_IMAGE"`,
-			`if docker exec -e PGPASSWORD=postgres "$name" psql -U postgres -tAc 'SELECT 1'; then`,
+			`if refused=$(PGPASSWORD=postgres docker exec -e PGPASSWORD "$name" psql -U postgres -tAc 'SELECT 1' 2>&1); then`,
+			`  echo "FAIL"; exit 1`,
+			`fi`,
+			`if ! grep -q 'password authentication failed' <<< "$refused"; then`,
+			`  echo "FAIL"; exit 1`,
+			`fi`,
+			`if ! PGPASSWORD=$password docker exec -e PGPASSWORD "$name" psql -U postgres -tAc 'SELECT 1'; then`,
 			`  echo "FAIL"; exit 1`,
 			`fi`,
 			`echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"`,
@@ -90,7 +96,9 @@ func TestTheLivePostgresIsTheJobsOwn(t *testing.T) {
 		{"the password on the command line", job(edit(`POSTGRES_PASSWORD=$password docker run -d`, `docker run -d -e POSTGRES_PASSWORD="$password"`), main, live), goodCI, goodComment, true},
 		{"the password not masked", job(edit(`echo "::add-mask::$password"`, `true`), main, live), goodCI, goodComment, true},
 		{"127.0.0.1 trusted", job(edit(` -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256`, ``), main, live), goodCI, goodComment, true},
-		{"the refusal of postgres unchecked", job(edit(`-e PGPASSWORD=postgres`, `-e PGPASSWORD="$password"`), main, live), goodCI, goodComment, true},
+		{"the refusal of postgres unchecked", job(edit(`PGPASSWORD=postgres docker exec`, `PGPASSWORD=$password docker exec`), main, live), goodCI, goodComment, true},
+		{"any failure taken for the refusal", job(edit(`grep -q 'password authentication failed' <<< "$refused"`, `true`), main, live), goodCI, goodComment, true},
+		{"PGPASSWORD on docker's command line", job(edit(`PGPASSWORD=$password docker exec -e PGPASSWORD "$name"`, `docker exec -e PGPASSWORD="$password" "$name"`), main, live), goodCI, goodComment, true},
 		{"the address in the job's environment", job(edit(`echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"`,
 			`echo "KT_TEST_POSTGRES=127.0.0.1:$port" >> "$GITHUB_ENV"`), main, live), goodCI, goodComment, true},
 		{"the address also in the environment", job(edit(`echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"`,
@@ -134,7 +142,8 @@ func livePostgresProblems(job map[string]any, ci, comment string) []string {
 		{`POSTGRES_PASSWORD=$password docker run`, "its password is not handed to docker from the environment"},
 		{`-e POSTGRES_PASSWORD -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256`,
 			"it trusts every connection from 127.0.0.1, so any password works"},
-		{`-e PGPASSWORD=postgres "$name"`, "nothing checks that the password postgres is refused"},
+		{`PGPASSWORD=postgres docker exec -e PGPASSWORD "$name"`, "nothing checks that the password postgres is refused"},
+		{`grep -q 'password authentication failed' <<< "$refused"`, "any failure of psql counts as the refusal of postgres"},
 		{`echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"`, "its address is not the step's output"},
 		{`echo "KT_TEST_POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"`, "the live suites are not given its password"},
 	} {
@@ -142,7 +151,7 @@ func livePostgresProblems(job map[string]any, ci, comment string) []string {
 			problems = append(problems, "ci.yml's postgres: "+want.why+" (no "+want.text+")")
 		}
 	}
-	if strings.Contains(run, "-e POSTGRES_PASSWORD=") {
+	if strings.Contains(run, "-e POSTGRES_PASSWORD=") || strings.Contains(run, "-e PGPASSWORD=") {
 		problems = append(problems, "ci.yml's postgres: its password is on docker's command line, or fixed")
 	}
 	if strings.Contains(run, "KT_TEST_POSTGRES=") {

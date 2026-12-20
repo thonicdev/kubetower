@@ -70,7 +70,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	}
 	for _, role := range []string{"kt_owner", "kt_other", "kt_priv", "kt_su", "kt_member"} {
 		exec(admin, "DROP ROLE IF EXISTS "+role)
-		exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+role+"'")
+		exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+livePassword(role)+"'")
 	}
 	// A member of a server role that neither inherits it nor may SET it is
 	// still refused; and a superuser, or another member of the owner, whose

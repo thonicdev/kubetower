@@ -390,7 +390,9 @@ jobs:
       # `--auth-host=scram-sha-256` makes Postgres ask for it: the image's
       # default trusts every connection from 127.0.0.1, so on a VM several
       # runners share, another job could otherwise log in as the superuser
-      # with any password. The step checks that `postgres` is refused.
+      # with any password. The step checks that `postgres` is refused for its
+      # password. The roles the live suites create take passwords derived from
+      # it too (livePassword in extras/cnpg), never their own names.
       #
       # The address is this step's output, given to the named step below only:
       # in the environment, the main `go test` would run the live suites too.
@@ -422,12 +424,18 @@ jobs:
             if docker exec "$name" pg_isready -U postgres -h 127.0.0.1 -p "$port" >/dev/null 2>&1 &&
                timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
               echo "ok   postgres accepts connections at 127.0.0.1:$port, from the runner itself"
-              if docker exec -e PGPASSWORD=postgres "$name" \
-                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
+              # Each password reaches psql through docker's environment, never
+              # its command line; and the refusal counts only when it is the
+              # password's, not any failure.
+              if refused=$(PGPASSWORD=postgres docker exec -e PGPASSWORD "$name" \
+                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' 2>&1); then
                 echo "FAIL postgres let the superuser in over 127.0.0.1 with the password postgres"; exit 1
               fi
+              if ! grep -q 'password authentication failed' <<< "$refused"; then
+                echo "FAIL the password postgres failed for another reason: $refused"; exit 1
+              fi
               echo "ok   the password postgres is refused over 127.0.0.1"
-              if ! docker exec -e PGPASSWORD="$password" "$name" \
+              if ! PGPASSWORD=$password docker exec -e PGPASSWORD "$name" \
                    psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' >/dev/null; then
                 echo "FAIL postgres refused the password this job drew"; exit 1
               fi
