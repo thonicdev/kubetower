@@ -625,6 +625,10 @@ func leaveEarly(args []string, setup string) (bool, error) {
 	return false, nil
 }
 
+// processLog is the process's log file once startLog opened it, kept so a
+// test can close it; the process itself never does (startLog).
+var processLog *logFile
+
 // startLog opens the log file, decides whether a window opens, and logs the
 // version and that decision.
 func startLog(o runOptions) (window bool, windowWhy string) {
@@ -642,7 +646,8 @@ func startLog(o runOptions) (window bool, windowWhy string) {
 	// The handle is deliberately not closed: this file is the process's log for
 	// as long as the process runs, and closing it before exit would silence
 	// exactly the shutdown an operator is trying to read.
-	if path, _ := logToFile(); path != "" {
+	if path, file := logToFile(); path != "" {
+		processLog = file
 		log.Printf("[kubetower] logging to %s", path)
 	}
 	// The desktop's audit records, in a file of their own (auditfile.go). A

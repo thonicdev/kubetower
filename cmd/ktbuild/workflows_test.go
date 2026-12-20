@@ -342,6 +342,7 @@ func TestTheHeavyJobsAreFullTierOnly(t *testing.T) {
 		"setup":          "${{ !cancelled() && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
 		"dmg":            "needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes'",
 		"windows-update": "${{ !cancelled() && needs.setup.result == 'success' && needs.detect.outputs.full == 'yes' }}",
+		"go-windows":     "${{ !cancelled() && needs.go.result == 'success' && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}",
 		"image":          "needs.detect.outputs.image == 'yes'",
 	} {
 		j, ok := jobs[job]
@@ -760,11 +761,15 @@ var smokeJob = [2]string{"smoke.yml", "smoke"}
 // release's approval (#492). ci.yml's windows-update job
 // runs installers on Windows, which no runner of the pool is (#477); it holds
 // no secret, and runs on the full tier only (TestTheHeavyJobsAreFullTierOnly).
+// ci.yml's go-windows job runs the tests whose answer is Windows's (#558,
+// #564), on the full tier only, and holds nothing
+// (TestTheGoWindowsJobHoldsNothingAndRunsRealTests).
 var offPool = map[[2]string]string{
 	{"release.yml", "sign"}:      "ubuntu-latest",
 	{"release.yml", "image"}:     "ubuntu-latest",
 	{"release.yml", "draft"}:     "ubuntu-latest",
 	{"ci.yml", "windows-update"}: "windows-latest",
+	{"ci.yml", "go-windows"}:     "windows-latest",
 }
 
 var releaseFiles = map[string]bool{
@@ -1009,6 +1014,9 @@ func TestTheRunsOnRuleRefusesEachWayRoundIt(t *testing.T) {
 		{"ci's windows-update on another hosted image", "ci.yml", "jobs:\n  windows-update:\n    runs-on: windows-2022\n", true},
 		{"a job named windows-update in another file on windows-latest", "smoke.yml", "jobs:\n  windows-update:\n    runs-on: windows-latest\n", true},
 		{"another ci job on windows-latest", "ci.yml", "jobs:\n  go:\n    runs-on: windows-latest\n", true},
+		{"ci's go-windows on windows-latest", "ci.yml", "jobs:\n  go-windows:\n    runs-on: windows-latest\n", false},
+		{"ci's go-windows on the pool's expression", "ci.yml", "jobs:\n  go-windows:\n    runs-on: \"" + runsOn + "\"\n", true},
+		{"ci's go-windows on a self-hosted label list", "ci.yml", "jobs:\n  go-windows:\n    runs-on: [self-hosted, windows]\n", true},
 		{"the release's expression in ci.yml", "ci.yml", job(releaseRunsOn), true},
 		{"the release's expression in smoke.yml", "smoke.yml", job(releaseRunsOn), true},
 		// smoke.yml's smoke job, on RUNS_ON_SMOKE only (#691).
@@ -3594,6 +3602,199 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 		problems = append(problems, "no step of the windows-update job runs packaging/windows/test-update.ps1")
 	}
 	return problems
+}
+
+// TestTheGoWindowsJobHoldsNothingAndRunsRealTests. ci.yml's go-windows job
+// runs off the pool, on a GitHub-hosted Windows runner (offPool), the tests
+// whose answer depends on Windows (#558, #564). It holds nothing, a failure
+// fails it, and every test it names is a test of its package: a name that
+// matches no function would pass as a run of no test. The step itself fails
+// on any named test that did not print its PASS line.
+func TestTheGoWindowsJobHoldsNothingAndRunsRealTests(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skipf("ci.yml is not in this tree, so the go-windows job is UNCHECKED here: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Jobs map[string]map[string]any `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range goWindowsProblems(doc.Jobs["go-windows"], testFuncsIn) {
+		t.Error(problem)
+	}
+}
+
+// goWindowsTestPackages maps each variable of the go-windows step to the
+// package it names tests of.
+var goWindowsTestPackages = map[string]string{
+	"CLUSTER_TESTS": "cluster",
+	"LAUNCH_TESTS":  "launch",
+}
+
+// testFuncsIn is the set of Test functions in internal/<pkg>'s test files,
+// every platform's.
+func testFuncsIn(pkg string) (map[string]bool, error) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "internal", pkg, "*_test.go"))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no test file in internal/%s", pkg)
+	}
+	decl := regexp.MustCompile(`(?m)^func (Test\w+)\(t \*testing\.T\)`)
+	out := map[string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range decl.FindAllSubmatch(b, -1) {
+			out[string(m[1])] = true
+		}
+	}
+	return out, nil
+}
+
+// goWindowsProblems is what is wrong with the go-windows job;
+// TestTheGoWindowsRuleRefusesEachBreak holds it.
+func goWindowsProblems(job map[string]any, funcs func(pkg string) (map[string]bool, error)) []string {
+	if job == nil {
+		return []string{"ci.yml has no go-windows job"}
+	}
+	var problems []string
+	if p, ok := job["permissions"]; ok {
+		problems = append(problems, fmt.Sprintf("the go-windows job sets permissions %v: it needs none", p))
+	}
+	whole, err := json.Marshal(job)
+	if err != nil {
+		return append(problems, err.Error())
+	}
+	if secretsContext.Match(whole) {
+		problems = append(problems, "the go-windows job reads a secret: it runs off the pool, and holds none")
+	}
+	if _, ok := job["continue-on-error"]; ok {
+		problems = append(problems, "the go-windows job has continue-on-error: a failed test would read as green")
+	}
+	if _, ok := job["timeout-minutes"]; !ok {
+		problems = append(problems, "the go-windows job has no timeout-minutes")
+	}
+	steps, _ := job["steps"].([]any)
+	runs := 0
+	for i, s := range steps {
+		step, _ := s.(map[string]any)
+		where := fmt.Sprintf("the go-windows job's step %d (%v)", i+1, step["name"])
+		if uses, _ := step["uses"].(string); strings.HasPrefix(uses, "actions/checkout@") {
+			with, _ := step["with"].(map[string]any)
+			if v := fmt.Sprint(with["persist-credentials"]); v != "false" {
+				problems = append(problems, where+" checks out with persist-credentials "+v+", not false")
+			}
+		}
+		if _, ok := step["continue-on-error"]; ok {
+			problems = append(problems, where+" has continue-on-error: a failure there would read as green")
+		}
+		if _, ok := step["if"]; ok {
+			problems = append(problems, where+" has an if: every step runs, or the job proves less than it says")
+		}
+		run, _ := step["run"].(string)
+		if !strings.Contains(run, "go test") {
+			continue
+		}
+		runs++
+		for _, want := range []string{"set -euo pipefail", `grep -qE "^--- PASS: $name \(" "$out"`, "exit $failed"} {
+			if !strings.Contains(run, want) {
+				problems = append(problems, fmt.Sprintf("%s does not carry %q: a named test that did not pass "+
+					"could leave it green", where, want))
+			}
+		}
+		if step["shell"] != "bash" {
+			problems = append(problems, fmt.Sprintf("%s runs under shell %v, not bash", where, step["shell"]))
+		}
+		env, _ := step["env"].(map[string]any)
+		for name, pkg := range goWindowsTestPackages {
+			names := strings.Fields(fmt.Sprint(env[name]))
+			if env[name] == nil || len(names) == 0 {
+				problems = append(problems, fmt.Sprintf("%s names no test in %s", where, name))
+				continue
+			}
+			have, err := funcs(pkg)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: reading internal/%s's tests: %v", where, pkg, err))
+				continue
+			}
+			for _, n := range names {
+				if !have[n] {
+					problems = append(problems, fmt.Sprintf("%s names %s in %s, which is no test of internal/%s",
+						where, n, name, pkg))
+				}
+			}
+		}
+	}
+	if runs != 1 {
+		problems = append(problems, fmt.Sprintf("the go-windows job has %d steps running go test, not 1", runs))
+	}
+	return problems
+}
+
+// TestTheGoWindowsRuleRefusesEachBreak. goWindowsProblems refuses each way
+// the job could hold something or pass without running what it names.
+func TestTheGoWindowsRuleRefusesEachBreak(t *testing.T) {
+	funcs := func(pkg string) (map[string]bool, error) {
+		return map[string]bool{"TestA": true, "TestB": true}, nil
+	}
+	good := func() map[string]any {
+		return map[string]any{
+			"timeout-minutes": 30,
+			"steps": []any{
+				map[string]any{"uses": "actions/checkout@x", "with": map[string]any{"persist-credentials": false}},
+				map[string]any{
+					"shell": "bash",
+					"env":   map[string]any{"CLUSTER_TESTS": "TestA", "LAUNCH_TESTS": "TestA TestB"},
+					"run":   "set -euo pipefail\ngo test ./x\ngrep -qE \"^--- PASS: $name \\(\" \"$out\"\nexit $failed\n",
+				},
+			},
+		}
+	}
+	if p := goWindowsProblems(good(), funcs); len(p) != 0 {
+		t.Fatalf("a sound job is refused: %v", p)
+	}
+	step := func(j map[string]any) map[string]any { return j["steps"].([]any)[1].(map[string]any) }
+	for name, breakIt := range map[string]func(j map[string]any){
+		"permissions":            func(j map[string]any) { j["permissions"] = map[string]any{"contents": "write"} },
+		"a secret":               func(j map[string]any) { step(j)["env"].(map[string]any)["T"] = "${{ secrets.X }}" },
+		"continue-on-error":      func(j map[string]any) { j["continue-on-error"] = true },
+		"no timeout":             func(j map[string]any) { delete(j, "timeout-minutes") },
+		"a token left behind":    func(j map[string]any) { delete(j["steps"].([]any)[0].(map[string]any), "with") },
+		"a step's if":            func(j map[string]any) { step(j)["if"] = "false" },
+		"a step's error ignored": func(j map[string]any) { step(j)["continue-on-error"] = true },
+		"no pipefail": func(j map[string]any) {
+			step(j)["run"] = strings.Replace(step(j)["run"].(string), "set -euo pipefail", "", 1)
+		},
+		"no PASS check": func(j map[string]any) {
+			step(j)["run"] = strings.Replace(step(j)["run"].(string), "--- PASS", "--- RUN", 1)
+		},
+		"exit 0": func(j map[string]any) {
+			step(j)["run"] = strings.Replace(step(j)["run"].(string), "exit $failed", "exit 0", 1)
+		},
+		"pwsh":                 func(j map[string]any) { step(j)["shell"] = "pwsh" },
+		"a name of no test":    func(j map[string]any) { step(j)["env"].(map[string]any)["LAUNCH_TESTS"] = "TestA TestGone" },
+		"no cluster test":      func(j map[string]any) { delete(step(j)["env"].(map[string]any), "CLUSTER_TESTS") },
+		"an empty launch list": func(j map[string]any) { step(j)["env"].(map[string]any)["LAUNCH_TESTS"] = " " },
+		"no go test step":      func(j map[string]any) { j["steps"] = j["steps"].([]any)[:1] },
+	} {
+		j := good()
+		breakIt(j)
+		if len(goWindowsProblems(j, funcs)) == 0 {
+			t.Errorf("%s: the job is accepted", name)
+		}
+	}
+	if len(goWindowsProblems(nil, funcs)) == 0 {
+		t.Error("no go-windows job is accepted")
+	}
 }
 
 // secretsContext is the secrets context in any form an expression allows:
