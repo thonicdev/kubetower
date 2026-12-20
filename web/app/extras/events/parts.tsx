@@ -70,7 +70,7 @@ export function tailOf(name: string): string {
   return name.slice(-10);
 }
 
-/** The longest start kept whole: an EKS node's `ip-192-168-255-255` and some room. */
+/** The longest start kept whole: an EKS node's `ip-` and four three-digit parts, and some room. */
 const HEAD_MAX = 20;
 
 /**
