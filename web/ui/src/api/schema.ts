@@ -5996,6 +5996,7 @@ export interface components {
         /**
          * @description The console refuses the caller this operation - a read-only fence, a profile that disables it, or the cluster's own authorization saying no to the whole request. A Kubernetes 403 arrives here with its message intact and never as a 500: the operator needs to read what the API server said.
          *     On a preview or an act, `rbac_not_in_profile` is a change to RBAC - a create, edit, apply, patch, delete or bulk delete of a Role, ClusterRole, RoleBinding or ClusterRoleBinding - under the server profile, which this version does not make whoever asks: it is refused before any review and nothing reaches the cluster.
+         *     `origin_rejected` is a request another site started: on a mutation, one with no request marker or a foreign `Origin`; on a read that reveals or records, one with a foreign `Origin` or a `Sec-Fetch-Site` other than `same-origin` or `none`. For a session of `kubetower mcp`, `mcp_read_only` is a request it may not make and `mcp_off` the Settings switch off.
          */
         Refused: {
             headers: {
@@ -6286,6 +6287,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            403: components["responses"]["Refused"];
             /**
              * @description Too many password attempts: from this client (a per-client budget,
              *     kept only where the address names one client), or for the whole
@@ -6316,6 +6318,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: components["responses"]["Refused"];
             /** @description The store did not record the sign-out, so the session is still live. The cookie is kept, and a retry once the store answers signs it out. */
             503: {
                 headers: {
@@ -7063,6 +7066,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             409: components["responses"]["PlanStale"];
         };
     };
@@ -7970,6 +7974,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["NotSaved"];
@@ -8005,6 +8010,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["NotSaved"];
         };
@@ -8034,6 +8040,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["NotSaved"];
         };
@@ -8980,6 +8987,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9008,6 +9016,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9036,6 +9045,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9064,6 +9074,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9092,6 +9103,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9120,6 +9132,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9148,6 +9161,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9176,6 +9190,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9204,6 +9219,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9232,6 +9248,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9260,6 +9277,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9288,6 +9306,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9316,6 +9335,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9344,6 +9364,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9372,6 +9393,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9400,6 +9422,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9453,6 +9476,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
         };
     };
@@ -9638,6 +9662,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
         };
     };

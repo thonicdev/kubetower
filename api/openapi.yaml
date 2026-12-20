@@ -411,6 +411,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Refused' }
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: |
@@ -440,6 +441,7 @@ paths:
       responses:
         '204':
           description: The session cookie is cleared.
+        '403': { $ref: '#/components/responses/Refused' }
         '503':
           description: >-
             The store did not record the sign-out, so the session is still live. The
@@ -1269,6 +1271,7 @@ paths:
                   - $ref: '#/components/schemas/ActOutcome'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '409': { $ref: '#/components/responses/PlanStale' }
 
   /api/settings/update-check:
@@ -2208,6 +2211,7 @@ paths:
               schema: { $ref: '#/components/schemas/CustomExtra' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '500': { $ref: '#/components/responses/NotSaved' }
@@ -2236,6 +2240,7 @@ paths:
               schema: { $ref: '#/components/schemas/CustomExtra' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
@@ -2259,6 +2264,7 @@ paths:
         '204': { description: Removed. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
@@ -3257,6 +3263,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/assign:
@@ -3274,6 +3281,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/move:
@@ -3291,6 +3299,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/place:
@@ -3311,6 +3320,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/hide:
@@ -3328,6 +3338,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/reveal:
@@ -3349,6 +3360,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/rail/nameplate:
@@ -3370,6 +3382,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/size:
@@ -3387,6 +3400,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/place:
@@ -3404,6 +3418,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/show:
@@ -3426,6 +3441,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/density:
@@ -3446,6 +3462,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/seen-version:
@@ -3466,6 +3483,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/reset:
@@ -3490,6 +3508,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/add:
@@ -3512,6 +3531,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/remove:
@@ -3530,6 +3550,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/label:
@@ -3551,6 +3572,7 @@ paths:
         '204': { description: Written. }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   /api/preferences/columns/export:
@@ -3597,6 +3619,7 @@ paths:
               schema: { $ref: '#/components/schemas/ColumnImport' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
   # -------------------------------------------------------------------------
@@ -3832,6 +3855,7 @@ paths:
       responses:
         '204': { description: Closed. }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
 components:
@@ -4000,6 +4024,13 @@ components:
         RoleBinding or ClusterRoleBinding - under the server profile, which this
         version does not make whoever asks: it is refused before any review and
         nothing reaches the cluster.
+
+        `origin_rejected` is a request another site started: on a mutation, one
+        with no request marker or a foreign `Origin`; on a read that reveals or
+        records, one with a foreign `Origin` or a `Sec-Fetch-Site` other than
+        `same-origin` or `none`. For a session of
+        `kubetower mcp`, `mcp_read_only` is a request it may not make and `mcp_off`
+        the Settings switch off.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

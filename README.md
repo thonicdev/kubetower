@@ -40,7 +40,7 @@ Optional pages for what only some clusters run. All are **off by default** and t
 
 ## MCP server
 
-`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console: read-only, with your access, every call recorded. Off until turned on in **Settings > General**. [`docs/MCP.md`](docs/MCP.md) shows how to connect Claude Code, Claude Desktop or another client, step by step.
+`kubetower mcp` lets an assistant you run yourself read your clusters through the desktop console, with your access, every call recorded. From 0.9.0 it can also propose **custom extras**: pages of your own, Prometheus queries and lists of Kubernetes objects drawn by KubeTower's widgets, never a Secret, installed only once you review them in **Settings > Extra > Custom**, where a manifest file installs the same way ([`docs/EXTRAS.md`](docs/EXTRAS.md#custom-extras)). Off until turned on in **Settings > General**. [`docs/MCP.md`](docs/MCP.md) shows how to connect Claude Code, Claude Desktop or another client, step by step.
 
 ## Install
 

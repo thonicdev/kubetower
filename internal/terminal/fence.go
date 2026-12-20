@@ -105,8 +105,9 @@ const fenceRefusal = "is refused, this session is read-only"
 //
 // `--help` makes it safe: without the override, the real kubectl prints help
 // for `delete`, opening no connection and reading no kubeconfig. Verified in a
-// container against Alpine's kubectl and helm: with the override, exit 1 and the
-// refusal; without, exit 0 and help text.
+// container against the image's kubectl and helm, upstream's releases (the
+// Dockerfile's `tools` stage): with the override, exit 1 and the refusal;
+// without, exit 0 and help text.
 func fenceProbeArgs(binary string) []string {
 	if binary == "helm" {
 		// `uninstall` rather than `delete`: both are on helm's list (helmOnlyVerbs),

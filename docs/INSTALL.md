@@ -225,6 +225,23 @@ $want = ((Select-String -Path checksums.txt -SimpleMatch $file).Line -split '\s+
 
 It prints `True` when the file is the one published.
 
+### Check the container image
+
+The image a cluster runs, `ghcr.io/thonicdev/kubetower:<version>`, is signed
+with [cosign](https://docs.sigstore.dev/cosign/) by the release workflow,
+keyless, and carries a build provenance attestation. From version 0.9.1 on,
+with cosign v3 or later:
+
+```sh
+cosign verify ghcr.io/thonicdev/kubetower:<version> \
+  --certificate-identity https://github.com/thonicdev/kubetower/.github/workflows/release.yml@refs/tags/<version> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/thonicdev/kubetower:<version> -R thonicdev/kubetower \
+  --signer-workflow thonicdev/kubetower/.github/workflows/release.yml
+```
+
+Both name the digest they checked.
+
 ---
 
 ## What the desktop listens on
