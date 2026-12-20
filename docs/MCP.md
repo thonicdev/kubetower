@@ -4,8 +4,9 @@
 Code, Claude Desktop, or any client of the
 [Model Context Protocol](https://modelcontextprotocol.io) — to the KubeTower
 console running there. The assistant can then read your clusters for you: list
-what runs, find what is failing, read its events and logs. It reads only, with
-your access, and every call is recorded.
+what runs, find what is failing, read its events and logs. It reads with your
+access, and proposes custom extras that only you install; every call is
+recorded.
 
 ![Claude Code asking KubeTower which pods are failing in a namespace](images/mcp-claude-code.png)
 
@@ -21,8 +22,9 @@ your access, and every call is recorded.
 
 ## Before you start
 
-- **KubeTower 0.6.0 or later, installed on your machine** ([Install](INSTALL.md)).
-  `kubetower --version` prints the version. `kubetower mcp` works with the
+- **KubeTower 0.6.0 or later, installed on your machine** ([Install](INSTALL.md)),
+  and 0.9.0 or later for the custom-extra tools ([Building a custom
+  extra](#building-a-custom-extra)). `kubetower --version` prints the version. `kubetower mcp` works with the
   desktop console only, not with the Helm chart.
 - **The console is running.** The assistant reaches your clusters through it:
   close KubeTower and the tools stop answering.
@@ -280,10 +282,18 @@ unless you add `--force`. **Settings › Extra › Custom** offers the same file
 - **It never changes anything.** KubeTower refuses anything from the assistant
   that is not a read, whatever the assistant asks, but a custom extra's
   proposal, which waits for you and installs nothing: no edit, no delete, no
-  shell, no pod exec, no port-forward. Nothing of an extra that runs a command
+  shell, no pod exec, no port-forward of its own. The Postgres reads go
+  through a port-forward KubeTower opens with your rights, as when you open
+  them; the KubeCron and Argo CD reads through the console's own tunnel. Nothing of an extra that runs a command
   in a container is offered either: the Runtime Inspector reads its overview,
   a pod's page and its history, but takes no thread dump, heap dump, flight
   recording or profile; and CloudNativePG's replication lag is not read.
+- **It holds `kubetower mcp`, not your terminal.** These limits bind what
+  reaches KubeTower through `kubetower mcp`. An assistant that can also run
+  commands in a terminal as you can read the files in KubeTower's state
+  directory, as any program you run can, and reach KubeTower as you do, around
+  them. Give such an assistant your terminal only as far as you would give it
+  your account.
 - **Secrets stay secret.** A Secret is returned with its key names, each value
   replaced by `<masked>`, and no value KubeTower hides can be revealed. An
   address in an extra's answer never carries its user or password, and a

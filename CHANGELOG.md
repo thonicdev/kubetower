@@ -66,6 +66,14 @@ dialog draws it first, as a New extra line.
   the MCP card names the proposals it may write, and the browser console no
   longer logs a failed request for custom extras on a shared console or for
   Flux CD where it is not installed (#711).
+- **The security documents say what the assistant, custom extras and SQL
+  reach.** The threat model has a section on `kubetower mcp` and custom extras:
+  what a steered assistant can still do, what bounds it, and that the limits
+  bind `kubetower mcp`, not an assistant holding your terminal. The Postgres
+  pages say Connect and SQL read as the database's owner, through the owner's
+  Secret; the MCP page and the README say an assistant also proposes custom
+  extras, from 0.9.0; the extras page describes custom extras; and every
+  operation the API refuses to another site declares its 403 (#721).
 - **Lists and logs read on a phone.** A list whose panel is under 640px, on a
   phone or beside the drawer, draws each row as its name, whole, and the other
   columns' values below it, instead of every column cut to a letter. Under a
