@@ -44,8 +44,8 @@ while read -r _ local_sha _ remote_sha; do
 
   # What the branch adds.
   git diff "$base" "$local_sha" -- . | sed -n 's/^+//p' | grep -v '^++ ' \
-    | bash test/public-check.sh message "the lines this branch adds" >/dev/null \
-    || bad "a line this branch adds names something private: git diff $base $local_sha | sed -n 's/^+//p' | bash test/public-check.sh message diff"
+    | bash test/public-check.sh lines "the lines this branch adds" >/dev/null \
+    || bad "a line this branch adds names something private: git diff $base $local_sha | sed -n 's/^+//p' | bash test/public-check.sh lines diff"
 
   mapfile -t changed < <(git diff --name-only --diff-filter=ACMR "$base" "$local_sha")
   go_files=() packages=() web=no

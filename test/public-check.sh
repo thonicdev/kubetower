@@ -13,6 +13,11 @@
 #                                               description, of each owner/repo
 #                                               given or else of each public
 #                                               repository of this one's owner
+#   bash test/public-check.sh comments [repo]... every comment, review comment
+#                                               and review body already
+#                                               published on each owner/repo
+#                                               given or else on each public
+#                                               repository of this one's owner
 #   bash test/public-check.sh --self-test       prove every scan can fail, then stop
 #
 # What it refuses: the names of the organization's private repositories and
@@ -150,24 +155,67 @@ doer=$(IFS='|'; printf '%s' "${doer_alts[*]}")
 people='Tho:mas Nico:las'
 who=''
 for w in $people; do who="${who:+$who|}${w//:/}"; done
+# A name glued to a hyphen or an underscore (a `dana-thomas` slug) is not a
+# name: each one is anchored like the doer shapes below. Any run of white
+# space, a line break included, may stand between the words: match() reads
+# each line joined to the next for these.
+nb='(^|[^-_[:alnum:]])'
+ne='([^-_[:alnum:]]|$)'
+sp='[[:space:]]+'
 person_alts=(
-  "\\b(approved|validated|okayed|signed off|decided|asked|requested|agreed|accepted|confirmed|chosen|taken|answered) by ($who)\\b"
-  "\\b($who)('|’)s (sessions?|agents?|call|decision|approval|go|ok|okay|word|answer|request|review|captures?|machine|server|drive|share)\\b"
-  "\\b($who) (approved|decided|validated|asked|agreed|okayed|signed off|chose|wants|answered)\\b"
+  "\\b(approved|validated|okayed|signed${sp}off|decided|asked|requested|agreed|accepted|confirmed|chosen|taken|answered|merged)${sp}by${sp}($who)$ne"
+  "$nb($who)('|’)s${sp}(sessions?|agents?|call|decision|approval|go|ok|okay|word|answer|request|review|captures?|machine|server|drive|share|pr|prs|pull${sp}requests?)\\b"
+  "$nb($who)${sp}(approved|decided|validated|asked|agreed|okayed|signed${sp}off|chose|wants|answered|merged)\\b"
+  "\\bper${sp}($who)$ne"
 )
 person=$(IFS='|'; printf '%s' "${person_alts[*]}")
-# Where the captures are kept, case-sensitive: the private share by the words
-# that place a file on it. A NAS as storage a cluster mounts is ordinary.
-share='\bNAS (folder|share|path|drive|directory)s?\b|\b([Oo]n|[Tt]o|[Ff]rom|[Oo]nto|[Ii]n) the NAS\b|\b[Ss]hared [Dd]rives?\b'
+# Where the captures are kept, in any case: a capture or a binary placed on
+# the maintainers' NAS, or a folder, path or directory of the NAS named as a
+# place. A NAS as storage - a PersistentVolume, a backup target, files over
+# NFS, a build cache, recordings on a volume - is ordinary, and so is a
+# drive-sharing product: the nouns are what a person drops on a share, not
+# what a system keeps on storage, read up to 60 characters before it.
+held="(captures?|screenshots?|screen${sp}recordings?|binar(y|ies)|installers?|apks?|aabs?|executables?|exes?)"
+share_alts=(
+  "\\b$held\\b[^.!?]{0,60}\\b(on|to|onto|in|into|from|under)${sp}the${sp}nas\\b"
+  "\\bnas${sp}(folder|path|directory)s?\\b"
+)
+share=$(IFS='|'; printf '%s' "${share_alts[*]}")
+# A Windows share's UNC path (two backslashes or more, a host, a backslash or
+# more, a share - Markdown doubles each one), and its long form
+# (`\\?\UNC\host\share`), in prose only - a commit message, a pull request, a
+# comment or a label: the code has UNC paths of its own, in tests of Windows
+# path handling. After a space, punctuation or a word and its colon
+# (`see:\\host\share`); not after a letter, a digit, `.`, `%` or `$`, where
+# the backslashes are a JSON escape (`a\\nb`), a registry key's
+# (`HKLM\\SOFTWARE\\x`), or a relative or variable path's
+# (`.\\scripts\\x`, `%APPDATA%\\x`, `${HOME}\\x`). The host starts with a letter or a
+# digit: `\\.\pipe\docker_engine` is a local pipe, not a share.
+unc='(^|[^[:alnum:].%$}\])\\{2,}([?.]\\+UNC\\+)?[[:alnum:]][[:alnum:]._-]*\\+[[:alnum:]._$-]+'
+# A drive's path, whole - one letter and a colon after anything but a letter
+# or a digit, then its parts (`C:\\Users\\x\\AppData\\f.yaml`, written for a
+# JSON string, `C:\\Program Files (x86)\\x`) - is taken out first, as the
+# placeholder hosts are. A part never runs past a space or a colon into
+# backslashes, nor through a lone letter (the next drive's): `C:\\x then
+# \\host\share` still reads the share, and `C:\\x, then D:\\y\\z` two drives.
+unc_drive='(^|[^[:alnum:]])[[:alpha:]]:(\\+[^[:space:]:"`'"'"'\]+([[:space:]]+[^[:space:]:"`'"'"'\]{2,})*)+'
+# The conventional placeholder hosts of documentation and of a review talking
+# about UNC paths are taken out first: `\\server\share` names nobody's share.
+unc_placeholder='\\{2,}([?.]\\+UNC\\+)?(server|host|srv|computer|machine|[[:alnum:]-]+\.example)\\+'
 # A host on a 192.168 network. The allow-list is the network addresses, whose
 # last part is 0 (`192.168.0.0/16`, a CIDR's base); a fixture uses a
 # documentation address instead (`192.0.2.0/24`, RFC 5737).
-lan='\b192\.168\.[0-9]{1,3}\.0*[1-9][0-9]{0,2}\b'
+# The same host written with dashes, as an EC2 or a node name spells it
+# (`ip-192-168-x-y`), is refused too.
+lan='\b192\.168\.[0-9]{1,3}\.0*[1-9][0-9]{0,2}\b|\b192-168-[0-9]{1,3}-0*[1-9][0-9]{0,2}\b'
 
 # A daemon is restarted, stopped or installed; a doer is not. Taken out of a
 # comment before the doer is looked for: `restart the agent` on a node is a
 # monitoring agent's.
 daemon="\\b(re)?(start|stop|load|install|deploy|upgrade|kill|run|enable|disable|configure)(s|ed|ped|ing|ping)?[[:space:]]+(the|that|this|each|an?|one|another|our|my)[[:space:]]+agents?\\b"
+# A session held by root or by a program is a terminal's, not a person's:
+# taken out of a comment the same way before the doer is looked for.
+program_session="\\bby[[:space:]]+(root|tmux|screen|zellij|byobu|ssh|sshd|bash|zsh|fish|sh|systemd|login|kubectl)('|’)s[[:space:]]+sessions?\\b"
 # Set by the scan: `rules` for the tree, `rules` for messages and labels,
 # `rules doer` for comments; `jobs` lets the tree pass a CI job's name.
 strict=''
@@ -192,17 +240,29 @@ match() {
   local label=$1 allow=${2:-} input found=1 rc
   input=$(cat) || return 2
   [ "$allow" = closes ] && input=$(printf '%s\n' "$input" | allow_closes)
-  local specs=("i:$names" "i:$ids" "s:$review" "i:$person" "s:$share" "s:$lan")
+  local specs=("i:$names" "i:$ids" "s:$review" "p:$person" "i:$share" "s:$lan")
   [ -n "$extra" ] && specs+=("s:$extra")
   [[ " $strict " == *" rules "* ]] && specs+=("r:$rules")
   [[ " $strict " == *" doer "* ]] && specs+=("d:$doer")
+  [[ " $strict " == *" prose "* ]] && specs+=("u:$unc")
   for spec in "${specs[@]}"; do
     local flags=-nE text=$input
     case ${spec%%:*} in
       i) flags=-niE ;;
       # A CI job's name, in a workflow only, may carry its rule's number.
       r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
-      d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig") ;;
+      u) text=$(printf '%s\n' "$input" | sed -E "s/$unc_drive/\\1/g; s/$unc_placeholder//Ig") ;;
+      d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig; s/$program_session//Ig") ;;
+      # Each line joined to the next one that is not blank, blank lines
+      # between included, so a name after its verb on a later line is read;
+      # the line number stays the first line's.
+      p) flags=-niE; text=$(printf '%s\n' "$input" | awk '{ l[NR] = $0 } END {
+           for (i = 1; i <= NR; i++) {
+             t = l[i]; k = i + 1
+             while (k <= NR && l[k] ~ /^[[:space:]]*$/) { t = t " " l[k]; k++ }
+             if (k <= NR) t = t " " l[k]
+             print t
+           } }') ;;
     esac
     printf '%s\n' "$text" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
     rc=${PIPESTATUS[1]}
@@ -366,6 +426,64 @@ labels() {
     n=$((n + $(printf '%s\n' "$rows" | wc -l)))
   done
   echo "scanned $n labels of ${#repos[@]} repositories: ${repos[*]}" >&2
+  return $hit
+}
+
+# Every comment already published on each repository given, or else on each
+# public repository of the current one's owner, read as a comment is before
+# it is posted: issue and pull-request comments, review comments on a diff,
+# and the bodies of reviews (`pulls/<n>/reviews`), which neither of the
+# other two lists. Each is scanned on its own and named by its URL.
+comments() {
+  local repos=("$@") repo owner listed hit=0 rc n=0 url body prs pr record
+  if [ ${#repos[@]} -eq 0 ]; then
+    owner=$(gh repo view --json owner --jq .owner.login) || { echo "gh repo view failed" >&2; return 2; }
+    listed=$(gh repo list "$owner" --visibility public --limit 1000 \
+      --json nameWithOwner --jq '.[].nameWithOwner') || { echo "gh repo list $owner failed" >&2; return 2; }
+    [ -n "$listed" ] && mapfile -t repos <<< "$listed"
+    if [ ${#repos[@]} -eq 0 ]; then
+      echo "no public repository of $owner listed - nothing was scanned" >&2
+      return 2
+    fi
+  fi
+  local all
+  for repo in "${repos[@]}"; do
+    # Each record is its URL, a newline and its body, ended by a NUL. Into a
+    # file first: a process substitution would hide gh's failure.
+    all=$(mktemp) || return 2
+    if ! gh api --paginate "repos/$repo/issues/comments?per_page=100" \
+           --jq '.[] | .html_url + "\n" + (.body // "") + "\u0000"' > "$all" \
+       || ! gh api --paginate "repos/$repo/pulls/comments?per_page=100" \
+           --jq '.[] | .html_url + "\n" + (.body // "") + "\u0000"' >> "$all"; then
+      echo "reading the comments of $repo failed" >&2; rm -f "$all"; return 2
+    fi
+    prs=$(gh api --paginate "repos/$repo/pulls?state=all&per_page=100" --jq '.[].number') \
+      || { echo "listing the pull requests of $repo failed" >&2; rm -f "$all"; return 2; }
+    for pr in $prs; do
+      gh api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" \
+        --jq '.[] | select((.body // "") != "") | .html_url + "\n" + .body + "\u0000"' >> "$all" \
+        || { echo "reading the reviews of $repo#$pr failed" >&2; rm -f "$all"; return 2; }
+    done
+    while IFS= read -r -d '' record; do
+      # gh ends each result with a newline, which lands before the next one.
+      record=${record#$'\n'}
+      url=${record%%$'\n'*}
+      body=${record#*$'\n'}
+      # A record that does not start with its URL was read out of step, and
+      # every one after it would be named after the wrong comment.
+      [[ $url == https://* ]] || { echo "a record of $repo does not start with its URL: '${url:0:80}'" >&2; rm -f "$all"; return 2; }
+      [ -n "${body//[[:space:]]/}" ] || continue
+      # The URL alone: the matching line would print the leak again, in a
+      # log that may be public.
+      printf '%s\n' "$body" | match "$url" > /dev/null
+      rc=${PIPESTATUS[1]}
+      [ $rc -eq 2 ] && { rm -f "$all"; return 2; }
+      [ $rc -eq 0 ] && { hit=1; printf '%s\n' "$url"; }
+      n=$((n + 1))
+    done < "$all"
+    rm -f "$all"
+  done
+  echo "scanned $n comments, review comments and review bodies of ${#repos[@]} repositories: ${repos[*]}" >&2
   return $hit
 }
 
@@ -575,28 +693,69 @@ self_test() {
     'Restarted the agents.' 'reinstall each agent' 'stop that agent' \
     'Looks good: monitoring agents report in.' "botocore's session variable list" \
     "closing it kills every process group of the PTY's session" "a link to the window's session" || return 2
-  # Who approved, where the captures are, and a home network's host: each
-  # shape, with each maintainer and each word, in every mode.
-  local person_plants=() share_plants=() lan_plants=() name
-  for name in $people; do
-    name=${name//:/}
+  # Who approved, where the captures are, and a private network's host: each
+  # shape, with each maintainer and each word, in every mode. The maintainers'
+  # names come from a list of the self-test's own, cut in other places than
+  # `people`, so a name truncated or replaced there fails here instead of
+  # being planted from the same mistake.
+  local own_people=('Th''omas' 'Ni''colas') person_plants=() share_plants=() lan_plants=() name
+  local listed=() k
+  for name in $people; do listed+=("${name//:/}"); done
+  [ "${listed[*]}" = "${own_people[*]}" ] \
+    || { echo "self-test: people lists ${listed[*]}, not the self-test's ${own_people[*]}" >&2; return 2; }
+  for name in "${own_people[@]}"; do
     for p in approved validated okayed "signed off" decided asked requested agreed accepted \
-             confirmed chosen taken answered; do
-      person_plants+=("$p by $name")
+             confirmed chosen taken answered merged; do
+      person_plants+=("$p by $name" "$p  by $name" "${p^} by ${name,,}")
     done
     for p in session sessions agent agents call decision approval go ok okay word answer request \
-             review capture captures machine server drive share; do
+             review capture captures machine server drive share PR PRs "pull request" "pull requests"; do
       person_plants+=("$name's $p" "$name’s $p")
     done
-    for p in approved decided validated asked agreed okayed "signed off" chose wants answered; do
+    for p in approved decided validated asked agreed okayed "signed off" chose wants answered merged; do
       person_plants+=("$name $p it")
     done
+    person_plants+=("per $name" "Per ${name,,}," "(per $name)")
   done
-  for p in folder share path drive directory folders; do share_plants+=("the NAS $p"); done
-  for p in on On to To from From onto Onto in In; do share_plants+=("$p the NAS"); done
-  p=drive; share_plants+=("on the shared $p" "Shared ${p^}s")
-  lan_plants=("192.168.$((0 + 1)).$((20 + 7))" "192.168.$((60 + 5)).3" "http://192.168.$((0 + 1)).$((0 + 1)):8787"
-    "192.168.$((0 + 1)).$((200 + 54))" "192.168.0.$((0 + 1))0")
+  for p in capture captures screenshot screenshots "screen recording" binary \
+           binaries installer installers apk aab executable exe; do
+    share_plants+=("the $p is on the NAS" "copied the $p to the nas")
+  done
+  for p in on to onto in into from under; do share_plants+=("the captures $p the NAS"); done
+  # Words between the noun and the storage, 40 to 55 characters of them: the
+  # window is 60, and a narrower one lets a capture or a package through.
+  share_plants+=("the captures from yesterday's run of the release job are on the"" NAS"
+    "the apk for the alpha track, signed and zipped, is on the"" NAS")
+  for p in folder folders path directory; do share_plants+=("the NAS $p" "the nas ${p^^}"); done
+  p="the captures are on the"" nas"; share_plants+=("${p^^}")
+  # UNC paths, built from a backslash so this file spells none, refused in
+  # prose and passed in the tree.
+  local bs='\' unc_plants=()
+  unc_plants=("kept in $bs$bs""files01$bs""share" "see $bs$bs""fileserver$bs""captures\$$bs""2026"
+    "($bs$bs""192.0.2.9$bs""depot)" "at $bs$bs""nas.local$bs""captures"
+    "see $bs$bs$bs$bs""files01$bs$bs""depot" "the long form $bs$bs?$bs""UNC$bs""files01$bs""depot"
+    "see:$bs$bs""files01$bs""depot" "Path:$bs$bs""files01$bs""depot" "(1:$bs$bs""files01$bs""depot)" "from C:$bs$bs""kt$bs$bs""x then $bs$bs""files01$bs""depot"
+    "C:$bs$bs""kt$bs$bs""x see:$bs$bs""files01$bs""depot"
+    "the long form $bs$bs.$bs""UNC$bs""files01$bs""depot" "\`$bs$bs""files01$bs""depot\`")
+  for planted in "${unc_plants[@]}"; do
+    for strict in 'rules prose' 'rules doer prose'; do
+      printf '%s\n' "$planted" | match planted > /dev/null
+      [ $? -eq 0 ] || { echo "self-test: '$planted' was not caught ($strict)" >&2; return 2; }
+    done
+    printf '%s\n' "$planted" | strict='rules' match planted > /dev/null
+    [ $? -eq 1 ] || { echo "self-test: '$planted' was caught in the tree" >&2; return 2; }
+    n=$((n + 1))
+  done
+  strict=''
+  printf 'see %s\n' "$bs$bs""files01$bs""share" | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a UNC path passed a comment" >&2; return 2; }
+  none_caught 'rules doer prose' 'a placeholder UNC path' "On UNC paths, \`$bs$bs""server$bs""share$bs\` is the path statted." \
+    "$bs$bs""host$bs""share" "$bs$bs""srv$bs""win$bs""explorer.exe" "$bs$bs""files.example$bs""docs" || return 2
+  # Hosts on a 192.168 network, none of them a real one, and the same written
+  # with dashes as a node name spells it.
+  lan_plants=("192.168.$((60 + 5)).3" "192.168.$((70 + 7)).$((20 + 7))" "http://192.168.$((40 + 2)).$((0 + 1)):8787"
+    "192.168.$((50 + 3)).$((200 + 54))" "192.168.0.$((0 + 1))0" "ip-192-168-$((70 + 7))-$((20 + 7)).ec2.internal"
+    "node-192-168-$((40 + 2))-9")
   for planted in "${person_plants[@]}" "${share_plants[@]}" "${lan_plants[@]}"; do
     for strict in '' 'rules' 'rules doer'; do
       printf 'kept %s here\n' "$planted" | match planted > /dev/null
@@ -604,16 +763,65 @@ self_test() {
     done
     n=$((n + 1))
   done
+  # A name and its verb on two lines, or with blank lines between, in every mode.
+  for name in "${own_people[@]}"; do
+    for planted in "approved by"$'\n'"$name" "per"$'\n'"$name" "$name"$'\n'"merged it" \
+                   "approved by"$'\n\n'"$name" "per"$'\n \n\n'"$name" "$name"$'\r\n\r\n'"merged it"; do
+      for strict in '' 'rules' 'rules doer'; do
+        printf '%s\n' "$planted" | match planted > /dev/null
+        [ $? -eq 0 ] || { echo "self-test: '${planted//$'\n'/ / }' over two lines was not caught (${strict:-tree})" >&2; return 2; }
+      done
+      n=$((n + 1))
+    done
+  done
   strict=''
-  none_caught 'rules doer' 'an ordinary person, share or network' 'a 500 MiB claim on a 40 TiB NAS' \
-    'the NAS export' 'statfs() returned the share' "192.168.0.0/16" "except 192.168.$((0 + 1)).0/24" \
+  for name in "${own_people[@]}"; do k=${name,,}
+    none_caught 'rules doer' 'a name glued to a hyphen' "the dana-$k slug" "dana-$k's session" \
+      "the ${k}_bot account" "$k-ops approved it" "approved by $k-ops" || return 2
+  done
+  none_caught 'rules doer prose' 'an ordinary person, share or network' 'a 500 MiB claim on a 40 TiB NAS' \
+    'the NAS export' 'statfs() returned the share' "192.168.0.0/16" "except 192.168.$((60 + 5)).0/24" \
     '192.0.2.27' 'owned by @thonicdev' 'approved by the reviewer' "Dana's call" 'a sharedrive' \
-    '10.192.168.1' || return 2
+    '10.192.168.1' 'a NAS mounted as a PersistentVolume' 'the backup is copied onto the NAS nightly' \
+    'files on the NAS over NFS' 'Google Shared Drives are not supported' 'mount the NAS drive in the pod' \
+    'on the shared drive' 'the NAS share holds the volumes' 'a path like C:\Users\dana' \
+    'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'D:\\x\\y' 'at C:\\\\Users\\\\x' \
+    '"C:\\Users\\x\\AppData\\f.yaml"' 'C:\\Program Files\\KubeTower\\kubetower.exe' \
+    '"D:\\a\\b\\c\\f2"' 'C:\\Program Files (x86)\\KubeTower\\bin\\kt.exe' '${HOME}\\kt\\x\\y' 'see C:\\kt\\a\\b, then D:\\x\\y\\z.' '"C:\\\\Users\\\\x\\\\AppData\\\\f.yaml"' 'see c:\\kt\\build 2\\out\\x64' \
+    'HKLM\\SOFTWARE\\Microsoft\\Windows' '"HKCU\\Software\\Classes\\kubetower"' \
+    '"line1\\nline2\\nline3"' '%APPDATA%\\kubetower\\config.yaml' '.\\scripts\\build\\win.ps1' \
+    '\\.\pipe\docker_engine' '\\.\PhysicalDrive0' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
+    "opened by tmux's session" "held by root's session" "closed by ssh’s session" "kept by screen's sessions" \
+    'In this setup, volumes live on the NAS' 'the build cache is kept on the NAS' \
+    'builds pull images from a registry on the NAS' 'session recordings are stored on a volume of the NAS' 'the recordings are on the NAS' \
+    'it is on the NAS' 'the logs go to the NAS' \
+    'see \\\\server\\share' 'the long form \\?\UNC\server\share' || return 2
+  # A pattern given through PUBLIC_CHECK_EXTRA is applied as it is, so the
+  # network under its prefix is refused although the 192.168 allow-list
+  # passes any .0. Planted with a documentation prefix: the real ones are
+  # only ever in the secret.
+  local planted_extra='\b198\.51\.100\.' extra_line
+  for extra_line in '198.51.100.0/24' 'the 198.51.100.0/24 network' 'host 198.51.100.27'; do
+    for mode in message comment; do
+      printf 'feat: x\n\n%s\n' "$extra_line" | PUBLIC_CHECK_EXTRA=$planted_extra bash "$self" $mode "planted extra" > /dev/null 2>&1
+      [ $? -eq 1 ] || { echo "self-test: '$extra_line' passed a $mode through PUBLIC_CHECK_EXTRA" >&2; return 2; }
+      printf 'feat: x\n\n%s\n' "$extra_line" | PUBLIC_CHECK_EXTRA= bash "$self" $mode "planted extra" > /dev/null 2>&1
+      [ $? -eq 0 ] || { echo "self-test: '$extra_line' failed a $mode with no PUBLIC_CHECK_EXTRA" >&2; return 2; }
+    done
+    n=$((n + 1))
+  done
+  printf 'feat: x\n\n192.168.0.0/16\n' | PUBLIC_CHECK_EXTRA=$planted_extra bash "$self" message "planted extra" > /dev/null 2>&1
+  [ $? -eq 0 ] || { echo "self-test: 192.168.0.0/16 failed a message under PUBLIC_CHECK_EXTRA" >&2; return 2; }
   local who1=${people%% *}; who1=${who1//:/}
   printf 'feat: x\n\napproved by %s\n' "$who1" | bash "$self" message "planted description" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: an approval by name passed a message" >&2; return 2; }
-  printf 'host 192.168.%d.%d\n' 1 27 | bash "$self" comment "planted comment" > /dev/null 2>&1
-  [ $? -eq 1 ] || { echo "self-test: a home network's host passed a comment" >&2; return 2; }
+  # The lines a branch adds are read as the tree reads them: a closing line
+  # naming the private repository fails them, as it fails the tree.
+  local closes="Closes thonicdev/kubetower-""docs#12"
+  printf '%s\n' "$closes" | bash "$self" lines "planted lines" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a closing line naming the private repository passed lines" >&2; return 2; }
+  printf 'host 192.168.%d.%d\n' 77 27 | bash "$self" comment "planted comment" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a private network's host passed a comment" >&2; return 2; }
   # And each mode carries the patterns it should, end to end: a rule number
   # fails a message, a commit and a comment (the tree: below); the agent fails
   # a comment and passes a message.
@@ -840,21 +1048,31 @@ case "${1:-}" in
     echo "ok    self-test - the same again under LC_ALL=C"
     exit 0 ;;
   tree) strict='rules'; tree; rc=$? ;;
-  labels) shift; strict='rules'; labels "$@"; rc=$? ;;
+  labels) shift; strict='rules prose'; labels "$@"; rc=$? ;;
+  # Read as a comment is before it is posted.
+  comments) shift; strict='rules doer prose'; comments "$@"; rc=$? ;;
   commits)
     [ -n "${2:-}" ] || { echo "usage: $0 commits <range>" >&2; exit 2; }
-    strict='rules'
+    strict='rules prose'
     commits "$2"; rc=$? ;;
+  # Lines a branch adds to files, read as the tree is: no prose shapes.
+  # Close to the tree, not the same: no closing line is blanked, as the tree
+  # blanks none, but a workflow job's name and the file names are not known
+  # here.
+  lines)
+    [ -n "${2:-}" ] || { echo "usage: $0 lines <label> < text" >&2; exit 2; }
+    strict='rules'
+    message "$2" none; rc=$? ;;
   message)
     [ -n "${2:-}" ] || { echo "usage: $0 message <label> < text" >&2; exit 2; }
-    strict='rules'
+    strict='rules prose'
     message "$2"; rc=$? ;;
   comment)
     # A comment gets no Closes allowance: closing is the pull request's.
     [ -n "${2:-}" ] || { echo "usage: $0 comment <label> < text" >&2; exit 2; }
-    strict='rules doer'
+    strict='rules doer prose'
     message "$2" none; rc=$? ;;
-  *) echo "usage: $0 tree | commits <range> | message <label> | comment <label> | labels [owner/repo]... | --self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 tree | commits <range> | message <label> | lines <label> | comment <label> | labels [owner/repo]... | comments [owner/repo]... | --self-test" >&2; exit 2 ;;
 esac
 
 case $rc in
