@@ -342,6 +342,10 @@ func TestAnMCPSessionPostsOnlyToTheStatementRoute(t *testing.T) {
 		"/x/prod/cnpg/clusters/db/pg/statement/more",
 		"/x/prod/argocd/clusters/db/pg/statement",
 		"/x/prod/cnpg/clusters//pg/statement",
+		// An empty cluster, and an empty name: each segment of the route
+		// that names something must name it.
+		"/x//cnpg/clusters/db/pg/statement",
+		"/x/prod/cnpg/clusters/db//statement",
 		"/api/c/prod/actions",
 	} {
 		if rec := h.do(mcpSession, http.MethodPost, target, nil); rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {

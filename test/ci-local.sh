@@ -220,8 +220,41 @@ start_valkey() {
   echo "valkey did not answer within 30s"; return 1
 }
 stop_valkey() { [ -z "$valkey_name" ] || docker rm -f "$valkey_name" >/dev/null 2>&1 || true; }
-trap stop_valkey EXIT
+
+# step: ci/go: start postgres on the host network
+# step: ci/go: remove postgres
+# The image is ci.yml's own pin, read from it, and the flags are its flags.
+postgres_name=""
+start_postgres() {
+  local image port candidate
+  image=$(sed -nE 's/^[[:space:]]*POSTGRES_IMAGE:[[:space:]]*([^[:space:]]+).*/\1/p' .github/workflows/ci.yml | head -1)
+  [ -n "$image" ] || { echo "no POSTGRES_IMAGE in ci.yml"; return 1; }
+  command -v docker >/dev/null || { echo "docker is not on PATH: the cnpg live tests would skip, which is not a pass"; return 1; }
+  for _ in $(seq 1 20); do
+    candidate=$(( 20000 + RANDOM % 20000 ))
+    if ! timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$candidate" 2>/dev/null; then port=$candidate; break; fi
+  done
+  [ -n "${port:-}" ] || { echo "no free port for postgres"; return 1; }
+  postgres_name="kt-ci-local-postgres-$$"
+  docker run -d --rm --name "$postgres_name" --network host --memory=1g -e POSTGRES_PASSWORD=postgres "$image" \
+    -c listen_addresses=127.0.0.1 -c port="$port" \
+    -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
+    -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
+    -c wal_level=logical -c track_functions=pl >/dev/null || return 1
+  for _ in $(seq 1 60); do
+    if docker exec "$postgres_name" pg_isready -U postgres -h 127.0.0.1 -p "$port" >/dev/null 2>&1; then
+      export KT_TEST_POSTGRES="127.0.0.1:$port"
+      echo "postgres accepts connections at 127.0.0.1:$port"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "postgres did not accept connections within 60s"; return 1
+}
+stop_postgres() { [ -z "$postgres_name" ] || docker rm -f "$postgres_name" >/dev/null 2>&1 || true; }
+trap 'stop_valkey; stop_postgres' EXIT
 run "start valkey" start_valkey
+run "start postgres" start_postgres
 
 # step: ci/go: go test -race
 run "go test -race" go test -race -p 2 -count=1 ./...
@@ -239,6 +272,20 @@ valkey_ran() {
 }
 run "the valkey tests ran against valkey" valkey_ran
 stop_valkey
+
+# step: ci/go: the cnpg live tests ran against postgres
+cnpg_live_ran() {
+  local out want
+  out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; return 1; }
+  echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)' || true
+  if echo "$out" | grep -q -- '--- SKIP'; then echo "a cnpg live test skipped"; return 1; fi
+  for want in TestLivePostgres TestLiveStatementsRun TestLivePagesFollow TestLiveTheRowsStatementsRun \
+              TestLiveTheStatementGuardHolds TestLiveOnlyTheOwnerReads; do
+    echo "$out" | grep -q -- "^--- PASS: $want " || { echo "$want did not pass"; return 1; }
+  done
+}
+run "the cnpg live tests ran against postgres" cnpg_live_ran
+stop_postgres
 
 # step: ci/go: the extension contract compiles from outside the core module
 run "the extension contract from outside the core" bash -c 'cd boundary && go vet ./... && go test -race -count=1 ./...'
