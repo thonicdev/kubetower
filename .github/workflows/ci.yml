@@ -885,6 +885,12 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: false
+      # Two tests of the audit file are not listed, as they skip on Windows
+      # by design: TestAStrictFileIsNeverEmptiedByAFailedRotation fails its
+      # rename with a read-only directory, which Windows does not refuse, and
+      # TestAReadBegunDuringARotationIsBegunAgain sets a generation aside
+      # under an open read, which Windows refuses. What both hold there is
+      # TestAReadHoldingThePreviousGenerationHoldsTheRotation's, listed.
       - name: The windows cases, each by name
         shell: bash
         env:
@@ -894,12 +900,11 @@ jobs:
             TestTheLogIsSetAsideRatherThanGrowingForever
             TestAFailedRotationKeepsLoggingAndTheBound
             TestALostFileStopsOnlyAStrictLog
-            TestAStrictFileIsNeverEmptiedByAFailedRotation
+            TestAReadHoldingThePreviousGenerationHoldsTheRotation
             TestAGenerationReadDuringItsRotationLosesNoRecord
             TestARotationTriesAHeldRenameAgain
             TestAGenerationOpenForReadingCanBeSetAside
             TestAFileSetAsideDuringAReadIsReadAgain
-            TestAReadBegunDuringARotationIsBegunAgain
             TestAnMCPReadWhoseRecordIsLostIsRefused
         run: |
           set -euo pipefail
