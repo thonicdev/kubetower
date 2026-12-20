@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
+
 ### Changed
 
 - **The rail's hotbars are paged with one number between two arrows.** The
@@ -27,7 +29,6 @@ dialog draws it first, as a New extra line.
   `host`, no longer pushes the copy button out of a narrow column. Under a
   finger the tap area is 44x44, its border counted, and it reaches as far to
   the right of the button as to its other sides (#766, #767, #768).
-
 - **A custom extra opened from a link on a shared console asks for nothing
   it would be refused.** Its list waits for the console's capabilities, so a
   shared console never requests it, loaded cold or not; until they answer,
@@ -95,16 +96,27 @@ dialog draws it first, as a New extra line.
   columns' values below it, instead of every column cut to a letter. Under a
   finger every control of a list, the rail and the log dock is at least 44px.
   On a phone the log wraps from the start, and the dock goes to full height
-  and back with one button (#714).
+  and back with one button (#714). <!-- highlight -->
 - **Dialogs keep the keyboard, and a finger reaches what it presses.** Tab
   stays in a dialog when its confirm disables itself while the request runs,
-  and skips hidden, inert and disabled controls. A badge in Settings › General and on the MCP card
-  shows its detail on a tap, not on a hover only. Under a finger, the pod
-  drawer's tab, copy buttons and section toggles take 44px, a copy button in
-  a list takes a tap across its 44px row, every point of a list's tick reaches
-  the tick, and Compact rows is not offered, as a row stays 44px. On a phone, a
-  pod's name too long for its row ends in an ellipsis, so every row is as tall
-  as the list counts and its end lands in one place (#729, #730, #733, #753, #754, #755, #756, #757).
+  and skips hidden, inert and disabled controls. A badge in Settings ›
+  General and on the MCP card shows its detail on a tap, not on a hover only.
+  Under a finger, the pod drawer's tab, copy buttons and section toggles take
+  44px, a copy button in a list takes a tap across its 44px row, every point
+  of a list's tick reaches the tick, and Compact rows is not offered, as a row
+  stays 44px. On a phone, a pod's name too long for its row ends in an
+  ellipsis, so every row is as tall as the list counts and its end lands in
+  one place (#729, #730, #733, #753, #754, #755, #756, #757).
+  <!-- highlight -->
+- **The console image takes helm and kubectl from their upstream releases.**
+  helm 3.22.2 and kubectl 1.37.4, each checked against its published SHA-256,
+  replace the Alpine package's helm 3.19.0, which six helm security
+  advisories concern. The release scan now reads the Go modules inside both
+  tools (#719).
+- **A release's console image is signed and attested.** Its digest is signed
+  with cosign, keyless, and its build provenance is attested in the registry;
+  [`docs/INSTALL.md`](docs/INSTALL.md) gives the command that verifies it
+  (#715). <!-- highlight -->
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 

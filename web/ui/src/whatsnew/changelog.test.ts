@@ -244,6 +244,12 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.9.1: no Added entry, so the three Fixed entries marked.
+    expect(RELEASES.find((one) => one.version === '0.9.1')?.highlights).toEqual([
+      { title: 'Lists and logs read on a phone', kind: 'fixed' },
+      { title: 'Dialogs keep the keyboard, and a finger reaches what it presses', kind: 'fixed' },
+      { title: "A release's console image is signed and attested", kind: 'fixed' },
+    ]);
     // 0.9.0: custom extras first, then the two Fixed entries marked.
     expect(RELEASES.find((one) => one.version === '0.9.0')?.highlights).toEqual([
       { title: 'Custom extras can be built from your assistant', kind: 'added' },
