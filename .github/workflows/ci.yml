@@ -372,6 +372,49 @@ jobs:
           docker logs "$name" 2>&1 | tail -20
           exit 1
 
+      # **A real PostgreSQL for the CloudNativePG extra's live suites**: the
+      # statement guard an assistant can reach, the read-only transaction and
+      # the owner's rights, attacked as Postgres itself parses them. Without one
+      # every `TestLive*` in extras/cnpg skipped on every run. Started like the
+      # Valkey above and for the same reasons: on the host network, bound to
+      # 127.0.0.1, on a port drawn per job, named after the run and the runner,
+      # removed in an always() step. TLS on with the image's snakeoil
+      # certificate (the tests skip its verification), `wal_level=logical` for
+      # the replication slot the guard is attacked with, `track_functions=pl`
+      # for whether a function ran. The password is the tests' own, `postgres`,
+      # on a loopback nothing else reaches.
+      - name: start postgres on the host network
+        env:
+          POSTGRES_IMAGE: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        run: |
+          name="kt-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(printf '%s' "$RUNNER_NAME" | tr -c 'a-zA-Z0-9_.-' '-')"
+          echo "KT_CI_POSTGRES_NAME=$name" >> "$GITHUB_ENV"
+          port=""
+          for _ in $(seq 1 20); do
+            candidate=$(( 20000 + RANDOM % 20000 ))
+            if ! timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$candidate" 2>/dev/null; then
+              port=$candidate; break
+            fi
+          done
+          [ -n "$port" ] || { echo "FAIL no free port for postgres on this runner"; exit 1; }
+          docker run -d --name "$name" --network host --memory=1g -e POSTGRES_PASSWORD=postgres "$POSTGRES_IMAGE" \
+            -c listen_addresses=127.0.0.1 -c port="$port" \
+            -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
+            -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
+            -c wal_level=logical -c track_functions=pl >/dev/null
+          for _ in $(seq 1 60); do
+            if docker exec "$name" pg_isready -U postgres -h 127.0.0.1 -p "$port" >/dev/null 2>&1 &&
+               timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+              echo "ok   postgres accepts connections at 127.0.0.1:$port, from the runner itself"
+              echo "KT_TEST_POSTGRES=127.0.0.1:$port" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "FAIL postgres did not accept connections at 127.0.0.1:$port within 60s"
+          docker logs "$name" 2>&1 | tail -20
+          exit 1
+
       # `-p 2`: without it go test runs one race-instrumented binary per CPU at
       # once, and the race detector multiplies each one's memory several times.
       # On 2026-10-07 that got `internal/access` SIGKILLed at 49 s twice, and the
@@ -391,6 +434,21 @@ jobs:
             echo "FAIL a valkey test skipped under CI"; exit 1
           fi
           for want in 'TestValkeyKeepsTheContract' 'TestAWrongValkeyPasswordRefusesToStart'; do
+            grep -q -- "^--- PASS: $want " <<< "$out" || { echo "FAIL $want did not pass"; exit 1; }
+          done
+
+      # The CloudNativePG live suites, by name and verbose, as the Valkey tests
+      # above: a SKIP is a failure here, because under CI it means the Postgres
+      # was not reached, and each suite must have passed by name.
+      - name: the cnpg live tests ran against postgres
+        run: |
+          out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)'
+          if grep -q -- '--- SKIP' <<< "$out"; then
+            echo "FAIL a cnpg live test skipped under CI"; exit 1
+          fi
+          for want in TestLivePostgres TestLiveStatementsRun TestLivePagesFollow TestLiveTheRowsStatementsRun \
+                      TestLiveTheStatementGuardHolds TestLiveOnlyTheOwnerReads; do
             grep -q -- "^--- PASS: $want " <<< "$out" || { echo "FAIL $want did not pass"; exit 1; }
           done
 
@@ -481,6 +539,20 @@ jobs:
             echo "ok   $KT_CI_VALKEY_NAME removed"
           else
             echo "no valkey was started by this job"
+          fi
+
+      # The same for the Postgres.
+      - name: remove postgres
+        if: always()
+        run: |
+          if [ -n "${KT_CI_POSTGRES_NAME:-}" ]; then
+            docker rm -f "$KT_CI_POSTGRES_NAME" >/dev/null 2>&1 || true
+            if grep -qx "$KT_CI_POSTGRES_NAME" < <(docker ps -a --format '{{.Names}}'); then
+              echo "FAIL $KT_CI_POSTGRES_NAME is still there"; exit 1
+            fi
+            echo "ok   $KT_CI_POSTGRES_NAME removed"
+          else
+            echo "no postgres was started by this job"
           fi
 
   # ---------------------------------------------------------------------------

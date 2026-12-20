@@ -1619,7 +1619,7 @@ func ciImageFileProblems(file string, raw []byte) []string {
 // no other run shares, so the same variable set to a fixed name in another job
 // or another workflow is refused. KT_CI_IMAGE and KT_CI_CONTAINER are ci.yml's
 // image job's (run id and attempt, held by ciImageProblems), KT_CI_VALKEY_NAME
-// ci.yml's Go job's (run id, attempt and runner), and REF the image
+// and KT_CI_POSTGRES_NAME ci.yml's Go job's (run id, attempt and runner), and REF the image
 // release.yml's image job built and pushed, under a name no other run shares.
 // TOOLS_IMAGE and TOOLS_CONTAINER are tools-image.yml's check job's (run id,
 // attempt and matrix index, in the job's env).
@@ -1629,7 +1629,7 @@ func ciImageFileProblems(file string, raw []byte) []string {
 // A new one is added here, under its job, with its reason.
 var ownNames = map[string]map[string]bool{
 	"ci.yml image":            {`"$KT_CI_IMAGE"`: true, `"$KT_CI_CONTAINER"`: true},
-	"ci.yml go":               {`"$KT_CI_VALKEY_NAME"`: true},
+	"ci.yml go":               {`"$KT_CI_VALKEY_NAME"`: true, `"$KT_CI_POSTGRES_NAME"`: true},
 	"release.yml image":       {`"$REF"`: true},
 	"tools-image.yml check":   {`"$TOOLS_IMAGE"`: true, `"$TOOLS_CONTAINER"`: true},
 	"tools-image.yml publish": {`"$BUILDER"`: true},

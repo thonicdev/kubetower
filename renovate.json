@@ -46,6 +46,13 @@
       "datasourceTemplate": "docker"
     },
     {
+      "description": "The PostgreSQL image ci.yml's go job runs the CloudNativePG extra's live suites against: an env value, which no built-in manager reads.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "matchStrings": ["POSTGRES_IMAGE: (?<depName>postgres):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "The node shell's default image: a Go constant, which no built-in manager reads. Pinned by the multi-arch index digest because the pod it runs in is privileged with the node's / mounted; this keeps the tag and the digest moving together, in the alpine group below.",
       "customType": "regex",
       "managerFilePatterns": ["/^internal/nodeshell/nodeshell\\.go$/"],
