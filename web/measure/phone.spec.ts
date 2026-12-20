@@ -68,7 +68,9 @@ test('at 390 a tapped row draws no control under 44px, its menu included', async
   console.log(`390, a tapped row's menu: ${String(box?.width)}x${String(box?.height)}`);
   expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  const found = (await small(page)).filter((each) => each.startsWith('list '));
+  // The whole page after the tap, the drawer the tap opened included.
+  await expect(page.locator('[role="tablist"][aria-label="Panels"]')).toBeVisible();
+  const found = await small(page);
   console.log(`390, Pods after a tap: ${String(found.length)} under 44px\n  ${found.join('\n  ')}`);
   expect(found).toEqual([]);
 });
@@ -117,7 +119,44 @@ test.describe('a table under a finger', () => {
     expect(rows.filter((row) => row.out > 0), 'a target reaches into the next row').toEqual([]);
     expect(rows.filter((row) => row.covers), "a tick's area covers its name").toEqual([]);
   });
+
+  test('at 1280 under a finger Compact rows is not offered, as rows stay 44px', async ({ page }) => {
+    await show(page, 'console-pods');
+    await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+    await expect(page.locator('[data-control="density"]')).toBeHidden();
+  });
 });
+
+/** The points of each row's tick area, 2px inside its corners and edges, that
+ *  a press would not reach the tick at: what a finger meets, not the box. */
+async function deadTicks(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const dead: string[] = [];
+    for (const label of [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid] label')].slice(0, 5)) {
+      const box = label.getBoundingClientRect();
+      const xs = [box.left + 2, box.left + box.width / 2, box.right - 2];
+      const ys = [box.top + 2, box.top + box.height / 2, box.bottom - 2];
+      for (const x of xs)
+        for (const y of ys) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit === null || !(hit === label || label.contains(hit)))
+            dead.push(`${String(Math.round(x - box.left))},${String(Math.round(y - box.top))} on ${hit?.tagName ?? 'nothing'}`);
+        }
+    }
+    return dead;
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${String(width)} under a finger every point of the tick's area reaches the tick`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await show(page, 'console-pods');
+    await page.locator('#panel tbody tr[data-rowid] label').first().waitFor();
+    const dead = await deadTicks(page);
+    console.log(`${String(width)}, tick points not reached: ${String(dead.length)}${dead.length ? `\n  ${dead.join('\n  ')}` : ''}`);
+    expect(dead).toEqual([]);
+  });
+}
 
 /** A stand-in log stream: long lines, a JSON one among them. */
 async function longLines(page: Page): Promise<void> {
@@ -180,4 +219,56 @@ test('at 390 a long JSON log line wraps, the dock goes full height, and its cont
   const found = (await small(page)).filter((each) => !each.includes('Select '));
   console.log(`390, dock: ${String(found.length)} under 44px\n  ${found.join('\n  ')}`);
   expect(found).toEqual([]);
+});
+
+test('at 320 a long list scrolled to its end again and again lands in one place, long names included', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await show(page, 'console-pods-many');
+  await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+  const ends: string[] = [];
+  for (let round = 0; round < 6; round += 1) {
+    await page.evaluate(() => {
+      const body = document.querySelector('#panel tbody');
+      let at = body?.parentElement ?? null;
+      while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
+      if (at !== null) at.scrollTop = at.scrollHeight;
+    });
+    await page.waitForTimeout(250);
+    ends.push(
+      await page.evaluate(() => {
+        const body = document.querySelector('#panel tbody');
+        let at = body?.parentElement ?? null;
+        while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
+        const drawn = document.querySelectorAll('#panel tbody tr[data-rowid]').length;
+        return `${String(Math.round(at?.scrollTop ?? -1))}/${String(drawn)}`;
+      }),
+    );
+  }
+  const tall = await page.evaluate(
+    () => [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')].filter((row) => row.getBoundingClientRect().height > 82).length,
+  );
+  // Down from the top a screen at a time, so the rows above are measured and
+  // many are taller than counted: the rows in view are drawn, never a blank
+  // stretch of spacer.
+  const blank = await page.evaluate(async () => {
+    const body = document.querySelector('#panel tbody');
+    let at = body?.parentElement ?? null;
+    while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
+    if (at === null) return ['no scroller'];
+    const found: string[] = [];
+    const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    for (let step = 0; step <= 80; step += 1) {
+      at.scrollTop = step * 400;
+      await frame();
+      await frame();
+      const view = at.getBoundingClientRect();
+      const hit = document.elementFromPoint(view.left + view.width / 2, view.top + view.height / 2);
+      if (hit?.closest('tr[data-rowid]') == null) found.push(String(at.scrollTop));
+    }
+    return found;
+  });
+  console.log(`320, ends: ${ends.join(' ')}, taller rows drawn: ${String(tall)}, blank at: ${blank.slice(0, 5).join(' ') || 'none'}`);
+  expect(blank, 'the middle of the view shows no row').toEqual([]);
+  expect(tall, 'the scene draws no row taller than counted, so it tests nothing').toBeGreaterThan(0);
+  expect(new Set(ends.slice(1)).size, `the end moved: ${ends.join(' ')}`).toBe(1);
 });

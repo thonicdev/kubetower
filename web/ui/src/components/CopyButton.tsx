@@ -130,14 +130,17 @@ export function CopyButton({ value, label, selectRef, ring = focusRing }: CopyBu
       // Drawn at full contrast with a border, so an opacity-on-focus treatment
       // would be invisible; the ordinary ring carries that information.
       // The `after:` box widens what the pointer hits to 24px and more without
-      // making a table row taller.
-      className={`relative rounded-sm border border-line px-1 text-xs after:absolute after:-inset-1 ${ring} ${
+      // making a table row taller. Under a finger the button is a 44px area
+      // with the same small frame drawn inside it.
+      className={`relative rounded-sm border border-line px-1 text-xs after:absolute after:-inset-1 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:border-transparent pointer-coarse:px-0 ${ring} ${
         outcome === 'copied' ? 'text-ok' : outcome === null ? 'text-muted' : 'text-warn'
       }`}
     >
       {/* The mark is a state of one control rather than an icon of its own, so
           it is drawn here and not added to anything shared. */}
-      <span aria-hidden="true">{outcome === 'copied' ? '✓' : '⧉'}</span>
+      <span aria-hidden="true" className="pointer-coarse:rounded-sm pointer-coarse:border pointer-coarse:border-line pointer-coarse:px-1">
+        {outcome === 'copied' ? '✓' : '⧉'}
+      </span>
       {/* What happened, for a screen reader, without waiting for the button to
           be focused again. `aria-label` is only read when the control is next
           visited; the live region says it now. */}

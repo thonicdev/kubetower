@@ -40,7 +40,7 @@ export function TableMenu({ compact, onDensity }: TableMenuProps): ReactNode {
       onClick={() => {
         onDensity(!compact);
       }}
-      className={`${toolbarBase} w-8 pointer-coarse:w-11 ${compact ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted'} ${focusRing}`}
+      className={`${toolbarBase} w-8 pointer-coarse:hidden ${compact ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted'} ${focusRing}`}
     >
       {/* U+2630, the trigram for heaven: three bars, rows. */}
       <span aria-hidden="true">☰</span>

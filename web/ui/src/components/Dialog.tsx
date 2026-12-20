@@ -5,7 +5,7 @@ import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { CloseButton } from './CloseButton';
 import { focusableIn } from './focusableIn';
-import { keepTabInside } from './keepTabInside';
+import { keepTabInside, useTabStaysInside } from './keepTabInside';
 
 /**
  * A modal dialog, and the three gestures no attribute can express.
@@ -141,6 +141,7 @@ export function Dialog({
   useEscape(layer, onClose, takesEscape);
 
   useFocusHandover(box);
+  useTabStaysInside(box);
 
   const nested = useContext(InsideDialog);
   const veil = (

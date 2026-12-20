@@ -45,6 +45,9 @@ export function useRowWindow(
   count: number,
   rowHeight: number,
   pinned: readonly number[],
+  /** Where a pixel offset into the body falls, in rows, when some rows are
+   *  taller than `rowHeight`. */
+  rowsAt: (px: number) => number = (px) => px / rowHeight,
 ): Span[] {
   const on = count > WINDOW_AFTER;
   const [seen, setSeen] = useState<Span>({ from: 0, to: Math.ceil(FALLBACK_VIEWPORT / rowHeight) });
@@ -57,8 +60,8 @@ export function useRowWindow(
     const top = scroller === null ? 0 : scroller.getBoundingClientRect().top;
     const height = (scroller === null ? window.innerHeight : scroller.clientHeight) || FALLBACK_VIEWPORT;
     const above = top - tbody.getBoundingClientRect().top;
-    const from = Math.max(0, Math.floor(above / rowHeight));
-    const to = Math.max(from, Math.ceil((above + height) / rowHeight));
+    const from = Math.max(0, Math.floor(rowsAt(above)));
+    const to = Math.max(from, Math.ceil(rowsAt(above + height)));
     setSeen((held) => (held.from === from && held.to === to ? held : { from, to }));
   };
 

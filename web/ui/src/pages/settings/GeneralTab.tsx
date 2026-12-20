@@ -10,6 +10,7 @@ import {
   type ConfirmationPlan,
 } from '../../api';
 import { PlanDialog } from '../../components/PlanDialog';
+import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { btnDanger, btnPrimary } from '../../components/buttons';
 import { focusRing, focusRingTight } from '../../focus';
@@ -82,11 +83,17 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-medium">Settings are not kept here</h2>
             {notKept === 'shared' ? (
-              <Pill title="Shared by everybody who signs in: the deployment sets the archive">shared console</Pill>
+              <DetailTip text="Shared by everybody who signs in: the deployment sets the archive">
+                <Pill>shared console</Pill>
+              </DetailTip>
             ) : (
-              <Pill title="Each setting is a file in one replica: the deployment sets them">replicated</Pill>
+              <DetailTip text="Each setting is a file in one replica: the deployment sets them">
+                <Pill>replicated</Pill>
+              </DetailTip>
             )}
-            <Pill title="Set by the deployment">read-only</Pill>
+            <DetailTip text="Set by the deployment">
+              <Pill>read-only</Pill>
+            </DetailTip>
           </div>
         </section>
         <ArchiveFacts settings={settings} canEmpty={false} />
@@ -124,7 +131,9 @@ function NothingKept(): ReactNode {
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-medium text-muted">Nothing here is kept</h2>
-        <Pill title="The state directory does not survive a restart">not persistent</Pill>
+        <DetailTip text="The state directory does not survive a restart">
+          <Pill>not persistent</Pill>
+        </DetailTip>
       </div>
     </section>
   );
@@ -205,9 +214,9 @@ function ArchiveForm({ settings }: { settings: Settings }): ReactNode {
         {/* The expensive half, said so. Events cost kilobytes a day per cluster;
             logs cost whatever the applications feel like printing. */}
         <span className="-mt-2 ml-6">
-          <Pill tone="warn" title="Writes production application output to a volume">
-            costly
-          </Pill>
+          <DetailTip text="Writes production application output to a volume">
+            <Pill tone="warn">costly</Pill>
+          </DetailTip>
         </span>
 
         <label className="flex items-center gap-2 text-sm">

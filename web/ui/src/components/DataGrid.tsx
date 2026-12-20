@@ -6,6 +6,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
 import { focusRing, focusRingClear, focusRingFlush, focusRingTight } from '../focus';
@@ -631,11 +632,55 @@ const SQUEEZED = 40;
  * Where a tick takes a press: the box alone under a mouse, 44px around it
  * under a finger. The negative margins keep the line as tall as before, the
  * area reaching into the row's padding: under a finger a row is 44px tall
- * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row,
- * and it ends 6px right of the box, inside the 8px gap before the name.
+ * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row.
+ * It starts at the cell's edge, not past it, where the list's scroller would
+ * take the press, and ends 6px right of the box, inside the 8px gap before
+ * the name.
  */
 const TICK_AREA =
-  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-3.5 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
+  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-2 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
+
+/**
+ * How much taller than `rowHeight` each drawn row turned out, by its id: a
+ * phone row whose long name wraps. The row window's spacers add it for the
+ * rows they stand in for, so once a row has been drawn the list is as tall
+ * whether it is drawn or not, and a scroll to the bottom lands in one place.
+ * Forgotten when the row height or the panel's width changes, which rewraps
+ * every name.
+ */
+function useTallerRows(
+  body: RefObject<HTMLTableSectionElement | null>,
+  rowHeight: number,
+  room: number | null,
+): ReadonlyMap<string, number> {
+  const [taller, setTaller] = useState<{ basis: string; by: ReadonlyMap<string, number> }>({ basis: '', by: new Map() });
+  const basis = `${String(rowHeight)}:${String(room)}`;
+  useLayoutEffect(() => {
+    const tbody = body.current;
+    if (tbody === null) return;
+    const known = taller.basis === basis ? taller.by : new Map<string, number>();
+    let next: Map<string, number> | undefined;
+    for (const row of tbody.querySelectorAll<HTMLElement>(':scope > tr[data-rowid]')) {
+      const id = row.dataset['rowid'];
+      if (id === undefined) continue;
+      // Whole pixels only: a half pixel of a collapsed border is not a taller row.
+      const extra = Math.max(0, Math.floor(row.getBoundingClientRect().height - rowHeight));
+      if ((known.get(id) ?? 0) === extra) continue;
+      next ??= new Map(known);
+      if (extra === 0) next.delete(id);
+      else next.set(id, extra);
+    }
+    if (next !== undefined || taller.basis !== basis) {
+      const by = next ?? known;
+      queueMicrotask(() => {
+        setTaller({ basis, by });
+      });
+    }
+  });
+  return taller.basis === basis ? taller.by : EMPTY_HEIGHTS;
+}
+
+const EMPTY_HEIGHTS: ReadonlyMap<string, number> = new Map();
 
 /** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
 export const PHONE_ROOM = 640;
@@ -657,10 +702,12 @@ const COARSE_ROW = 44;
  * A phone row's values: every column but the carrier, its label then its
  * value, in the columns' order, on two lines at most so that every row is as
  * tall as the row window counts. What does not fit is in the drawer, a tap away.
+ * A press passes through them: to the tick where its 44px area reaches under
+ * them, to the row everywhere else.
  */
 function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
   return (
-    <span data-phone-rest="" className="mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+    <span data-phone-rest="" className="pointer-events-none mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
       {columns
         .filter((column) => column !== carrier)
         .map((column) => (
@@ -942,15 +989,36 @@ export function DataGrid<T>({
       ? holding.map((id) => rows.findIndex((row) => rowKey(row) === id))
       : [];
   const keyboardRef = useKeyboardKept(bodyRef, rows, rowKey);
-  const spans = useRowWindow(bodyRef, rows.length, rowHeight, pinned);
-  const entries: ({ row: T } | { gap: number; key: string })[] = [];
+  const taller = useTallerRows(bodyRef, rowHeight, room);
+  // The taller rows by index, for the window to turn a scroll position into a
+  // row: the pixels they add above a point are not rows.
+  const tallAt: [number, number][] = [];
+  if (taller.size > 0)
+    rows.forEach((row, at) => {
+      const extra = taller.get(rowKey(row));
+      if (extra !== undefined) tallAt.push([at, extra]);
+    });
+  const spans = useRowWindow(bodyRef, rows.length, rowHeight, pinned, (px) => {
+    let added = 0;
+    for (const [at, extra] of tallAt) {
+      if (at * rowHeight + added >= px) break;
+      added += extra;
+    }
+    return (px - added) / rowHeight;
+  });
+  const entries: ({ row: T } | { gap: number; height: number; key: string })[] = [];
   let walked = 0;
+  const gap = (from: number, to: number): { gap: number; height: number; key: string } => {
+    let height = (to - from) * rowHeight;
+    if (taller.size > 0) for (let at = from; at < to; at += 1) height += taller.get(rowKey(rows[at] as T)) ?? 0;
+    return { gap: to - from, height, key: `gap-${String(from)}` };
+  };
   for (const span of spans) {
-    if (span.from > walked) entries.push({ gap: span.from - walked, key: `gap-${String(walked)}` });
+    if (span.from > walked) entries.push(gap(walked, span.from));
     for (let at = span.from; at < span.to; at += 1) entries.push({ row: rows[at] as T });
     walked = span.to;
   }
-  if (walked < rows.length) entries.push({ gap: rows.length - walked, key: `gap-${String(walked)}` });
+  if (walked < rows.length) entries.push(gap(walked, rows.length));
   const sizingRef = useRef<{
     key: string;
     startX: number;
@@ -1170,7 +1238,7 @@ export function DataGrid<T>({
               if ('gap' in entry) {
                 return (
                   <tr key={entry.key} aria-hidden="true" data-spacer="">
-                    <td colSpan={span} className="p-0" style={{ height: entry.gap * rowHeight }} />
+                    <td colSpan={span} className="p-0" style={{ height: entry.height }} />
                   </tr>
                 );
               }
