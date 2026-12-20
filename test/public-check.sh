@@ -174,10 +174,10 @@ person=$(IFS='|'; printf '%s' "${person_alts[*]}")
 # place. A NAS as storage - a PersistentVolume, a backup target, files over
 # NFS, a build cache, recordings on a volume - is ordinary, and so is a
 # drive-sharing product: the nouns are what a person drops on a share, not
-# what a system keeps on storage, and they sit within a few words of it.
+# what a system keeps on storage, read up to 60 characters before it.
 held="(captures?|screenshots?|screen${sp}recordings?|binar(y|ies)|installers?|apks?|aabs?|executables?|exes?)"
 share_alts=(
-  "\\b$held\\b[^.!?]{0,30}\\b(on|to|onto|in|into|from|under)${sp}the${sp}nas\\b"
+  "\\b$held\\b[^.!?]{0,60}\\b(on|to|onto|in|into|from|under)${sp}the${sp}nas\\b"
   "\\bnas${sp}(folder|path|directory)s?\\b"
 )
 share=$(IFS='|'; printf '%s' "${share_alts[*]}")
@@ -185,9 +185,10 @@ share=$(IFS='|'; printf '%s' "${share_alts[*]}")
 # more, a share - Markdown doubles each one), and its long form
 # (`\\?\UNC\host\share`), in prose only - a commit message, a pull request, a
 # comment or a label: the code has UNC paths of its own, in tests of Windows
-# path handling. Not after a drive's colon or a letter: `C:\\kt\\x` is a
-# local path written for a JSON string.
-unc='(^|[^[:alnum:]:\])\\{2,}([?.]\\+UNC\\+)?[[:alnum:]._-]+\\+[[:alnum:]._$-]+'
+# path handling. Not after a drive - one letter and a colon, after anything
+# but a letter: `C:\\kt\\x` is a local path written for a JSON string,
+# while `see:\\host\share` and a path glued to a word are read.
+unc='(^|[^[:alpha:]:\]|[[:alpha:]]|[[:alpha:]]{2}:|(^|[^[:alpha:]]):)\\{2,}([?.]\\+UNC\\+)?[[:alnum:]._-]+\\+[[:alnum:]._$-]+'
 # The conventional placeholder hosts of documentation and of a review talking
 # about UNC paths are taken out first: `\\server\share` names nobody's share.
 unc_placeholder='\\{2,}([?.]\\+UNC\\+)?(server|host|srv|computer|machine|[[:alnum:]-]+\.example)\\+'
@@ -711,6 +712,10 @@ self_test() {
     share_plants+=("the $p is on the NAS" "copied the $p to the nas")
   done
   for p in on to onto in into from under; do share_plants+=("the captures $p the NAS"); done
+  # Words between the noun and the storage, 40 to 55 characters of them: the
+  # window is 60, and a narrower one lets a capture or a package through.
+  share_plants+=("the captures from yesterday's run of the release job are on the"" NAS"
+    "the apk for the alpha track, signed and zipped, is on the"" NAS")
   for p in folder folders path directory; do share_plants+=("the NAS $p" "the nas ${p^^}"); done
   p="the captures are on the"" nas"; share_plants+=("${p^^}")
   # UNC paths, built from a backslash so this file spells none, refused in
@@ -718,7 +723,8 @@ self_test() {
   local bs='\' unc_plants=()
   unc_plants=("kept in $bs$bs""files01$bs""share" "see $bs$bs""fileserver$bs""captures\$$bs""2026"
     "($bs$bs""192.0.2.9$bs""depot)" "at $bs$bs""nas.local$bs""captures"
-    "see $bs$bs$bs$bs""files01$bs$bs""depot" "the long form $bs$bs?$bs""UNC$bs""files01$bs""depot")
+    "see $bs$bs$bs$bs""files01$bs$bs""depot" "the long form $bs$bs?$bs""UNC$bs""files01$bs""depot"
+    "see:$bs$bs""files01$bs""depot" "Path:$bs$bs""files01$bs""depot" "word$bs$bs""files01$bs""depot")
   for planted in "${unc_plants[@]}"; do
     for strict in 'rules prose' 'rules doer prose'; do
       printf '%s\n' "$planted" | match planted > /dev/null
@@ -767,7 +773,7 @@ self_test() {
     '10.192.168.1' 'a NAS mounted as a PersistentVolume' 'the backup is copied onto the NAS nightly' \
     'files on the NAS over NFS' 'Google Shared Drives are not supported' 'mount the NAS drive in the pod' \
     'on the shared drive' 'the NAS share holds the volumes' 'a path like C:\Users\dana' \
-    'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
+    'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'D:\\x\\y' 'at C:\\\\Users\\\\x' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
     "opened by tmux's session" "held by root's session" "closed by ssh’s session" "kept by screen's sessions" \
     'In this setup, volumes live on the NAS' 'the build cache is kept on the NAS' \
     'builds pull images from a registry on the NAS' 'session recordings are stored on a volume of the NAS' 'the recordings are on the NAS' \
@@ -792,6 +798,11 @@ self_test() {
   local who1=${people%% *}; who1=${who1//:/}
   printf 'feat: x\n\napproved by %s\n' "$who1" | bash "$self" message "planted description" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: an approval by name passed a message" >&2; return 2; }
+  # The lines a branch adds are read as the tree reads them: a closing line
+  # naming the private repository fails them, as it fails the tree.
+  local closes="Closes thonicdev/kubetower-""docs#12"
+  printf '%s\n' "$closes" | bash "$self" lines "planted lines" > /dev/null 2>&1
+  [ $? -eq 1 ] || { echo "self-test: a closing line naming the private repository passed lines" >&2; return 2; }
   printf 'host 192.168.%d.%d\n' 77 27 | bash "$self" comment "planted comment" > /dev/null 2>&1
   [ $? -eq 1 ] || { echo "self-test: a private network's host passed a comment" >&2; return 2; }
   # And each mode carries the patterns it should, end to end: a rule number
@@ -1028,10 +1039,13 @@ case "${1:-}" in
     strict='rules prose'
     commits "$2"; rc=$? ;;
   # Lines a branch adds to files, read as the tree is: no prose shapes.
+  # Close to the tree, not the same: no closing line is blanked, as the tree
+  # blanks none, but a workflow job's name and the file names are not known
+  # here.
   lines)
     [ -n "${2:-}" ] || { echo "usage: $0 lines <label> < text" >&2; exit 2; }
     strict='rules'
-    message "$2"; rc=$? ;;
+    message "$2" none; rc=$? ;;
   message)
     [ -n "${2:-}" ] || { echo "usage: $0 message <label> < text" >&2; exit 2; }
     strict='rules prose'
