@@ -1,0 +1,63 @@
+# Findings the release scan accepts, each for a reason and until a date.
+#
+# Read by the trivy step of release.yml (`trivyignores`). Every entry names
+# the binaries it covers and expires: past `expired_at` the finding blocks the
+# release again, so the next upstream patch has to be taken rather than the
+# date moved.
+#
+# helm v3.22.2 and kubectl v1.37.4 are upstream's latest patch releases, built
+# by upstream with Go 1.26.11 and golang.org/x/net v0.60 (helm) or v0.62
+# (kubectl). No upstream release of either is built with a fixed toolchain yet.
+# None of these findings is in helm's or kubectl's own code, and none is
+# reachable by a third party against the console: both run only as commands an
+# operator starts from the console's terminal.
+vulnerabilities:
+  - id: CVE-2026-78661
+    paths:
+      - usr/local/bin/helm
+    statement: >-
+      golang.org/x/net/html, quadratic parsing of crafted HTML. The module is
+      in helm's build list but the html package is not linked into the binary.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97044
+    paths:
+      - usr/local/bin/helm
+      - usr/local/bin/kubectl
+    statement: >-
+      IDNA, CPU exhaustion on a very long Unicode host name. Needs the operator
+      or a chart to supply the crafted host; the cost falls on the CLI process
+      the operator started.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97047
+    paths:
+      - usr/local/bin/helm
+      - usr/local/bin/kubectl
+    statement: >-
+      Reverse proxy, excessive trailers. Not linked into helm; in kubectl only
+      behind `kubectl proxy`, whose backend is the cluster's API server.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97048
+    paths:
+      - usr/local/bin/helm
+      - usr/local/bin/kubectl
+    statement: >-
+      Content-Type parsing, memory use in a server parsing forms. helm runs no
+      server; kubectl only behind `kubectl proxy`.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths:
+      - usr/local/bin/helm
+      - usr/local/bin/kubectl
+    statement: >-
+      Content-Disposition parsing, memory use in a server parsing forms. helm
+      runs no server; kubectl only behind `kubectl proxy`.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths:
+      - usr/local/bin/helm
+      - usr/local/bin/kubectl
+    statement: >-
+      HTTP client through an https:// proxy, a plain http:// request lets the
+      proxy read a later HTTPS one. Needs HTTPS_PROXY set to an https:// proxy
+      and a chart repository served over plain http://.
+    expired_at: 2027-01-31
