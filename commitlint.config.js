@@ -2,6 +2,9 @@
 // The config has to be in the tree: commitlint with no config refuses every
 // subject it is given, valid ones included, with "Please add rules to your
 // commitlint.config.js". A check that cannot pass is not a check.
+// A push to main: the guards' commits job linting the squash GitHub made.
+const squashOnMain = process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main';
+
 module.exports = {
   extends: ['@commitlint/config-conventional'],
 
@@ -86,6 +89,17 @@ module.exports = {
     ],
 
     'subject-case': [2, 'always', 'lower-case'],
+
+    // A wrapped body line that starts `word: ` is read as the start of the
+    // footer, and the preset only warns that no blank line comes before it,
+    // with exit code 0. Nothing then stops the commit before the push, and a
+    // pushed commit cannot be repaired without a force-push. An error, so the
+    // check before a push refuses it: rewrap the line, or put the blank line
+    // before a real footer. On a push to main it stays a warning: the squash
+    // body there is GitHub's, built from the branch's commits after the
+    // check, and it often holds such a line; an error would turn main red on
+    // a commit nothing can amend, as the body caps below would.
+    'footer-leading-blank': [squashOnMain ? 1 : 2, 'always'],
 
     // The preset caps body and footer lines at 100 characters. A squash
     // commit's body is built by GitHub from the branch's commit messages, and

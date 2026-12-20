@@ -44,7 +44,7 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		host, port, _ := strings.Cut(addr, ":")
-		cfg.Host, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, user, user, database, insecure, nil
+		cfg.Host, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, user, livePassword(user), database, insecure, nil
 		var p uint64
 		for _, c := range port {
 			p = p*10 + uint64(c-'0')
@@ -188,7 +188,7 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		t.Helper()
 		x := testExtra()
 		x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
-			return dialPostgres(ctx, addr, credential{user: user, password: user, database: database}, insecure)
+			return dialPostgres(ctx, addr, credential{user: user, password: livePassword(user), database: database}, insecure)
 		}
 		body, _ := json.Marshal(map[string]string{"database": "notes", "statement": statement})
 		rec := servePage(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg/statement", string(body))
@@ -198,7 +198,7 @@ func TestLiveTheStatementGuardHolds(t *testing.T) {
 		t.Helper()
 		x := testExtra()
 		x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
-			return dialPostgres(ctx, addr, credential{user: user, password: user, database: database}, insecure)
+			return dialPostgres(ctx, addr, credential{user: user, password: livePassword(user), database: database}, insecure)
 		}
 		rec := serveWith(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg/statement?db=notes")
 		return rec.Code, rec.Body.String()

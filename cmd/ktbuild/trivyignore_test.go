@@ -70,6 +70,11 @@ func TestTheReleaseScanAcceptsOnlyDatedFindingsOnTheTools(t *testing.T) {
 		{"the scan no longer fails", goodIgnore, strings.Replace(goodRelease, "exit-code: '1'", "exit-code: '0'", 1), true},
 		{"the scan reads CRITICAL only", goodIgnore, strings.Replace(goodRelease, "severity: HIGH,CRITICAL", "severity: CRITICAL", 1), true},
 		{"the scan skips files", goodIgnore, strings.Replace(goodRelease, "          image-ref: x\n", "          image-ref: x\n          skip-files: usr/local/bin/helm\n", 1), true},
+		{"TRIVY_ on the workflow", goodIgnore, "env:\n  TRIVY_SKIP_FILES: usr/local/bin/helm\n" + goodRelease, true},
+		{"TRIVY_ on the image job", goodIgnore, strings.Replace(goodRelease, "  image:\n", "  image:\n    env:\n      TRIVY_SKIP_FILES: usr/local/bin/helm\n", 1), true},
+		{"TRIVY_ written by an earlier step", goodIgnore, strings.Replace(goodRelease, "    steps:\n",
+			"    steps:\n      - run: echo \"TRIVY_SKIP_FILES=x\" >> \"$GITHUB_ENV\"\n", 1), true},
+		{"another variable on the image job", goodIgnore, strings.Replace(goodRelease, "  image:\n", "  image:\n    env:\n      KT_X: y\n", 1), false},
 		{"the scan narrowed through its environment", goodIgnore, strings.Replace(goodRelease, "          TRIVY_IMAGE_SRC: docker\n", "          TRIVY_IMAGE_SRC: docker\n          TRIVY_SEVERITY: CRITICAL\n", 1), true},
 		{"a date far ahead", strings.Replace(goodIgnore, "2027-01-31", "2099-12-31", 1), goodRelease, true},
 		{"a date just past the bound", strings.Replace(goodIgnore, "2027-01-31", "2027-03-23", 1), goodRelease, true},
@@ -114,16 +119,21 @@ var scanSettings = map[string]string{
 }
 
 // maxIgnoreDays bounds how far ahead an accepted finding may expire, counted
-// from the day the test runs: an entry is renewed by a reviewed change, a few
-// weeks at a time, never parked for years.
+// from the day the test runs. The policy, as .trivyignore.yaml states it: an
+// expired entry is removed by taking a fixed upstream release; its date is
+// moved only while no fixed release exists, by a reviewed change, and never
+// further ahead than this.
 const maxIgnoreDays = 92
 
 func scanIgnoreProblems(ignore, release []byte, now time.Time) []string {
 	var problems []string
 
 	var workflow struct {
+		Env  map[string]string `json:"env"`
 		Jobs map[string]struct {
+			Env   map[string]string `json:"env"`
 			Steps []struct {
+				Run  string            `json:"run"`
 				Uses string            `json:"uses"`
 				Env  map[string]string `json:"env"`
 				With map[string]string `json:"with"`
@@ -133,8 +143,22 @@ func scanIgnoreProblems(ignore, release []byte, now time.Time) []string {
 	if err := yaml.Unmarshal(release, &workflow); err != nil {
 		return []string{"release.yml: " + err.Error()}
 	}
+	// trivy reads its settings from the environment as well as from the step:
+	// a TRIVY_* set on the workflow, on the image job, or written into the
+	// job's environment by an earlier step reaches the scan too (#749).
+	for where, env := range map[string]map[string]string{"release.yml's env": workflow.Env, "release.yml's image job's env": workflow.Jobs["image"].Env} {
+		for key, value := range env {
+			if strings.HasPrefix(strings.ToUpper(key), "TRIVY_") {
+				problems = append(problems, fmt.Sprintf("%s sets %s=%s, which the image scan reads", where, key, value))
+			}
+		}
+	}
 	scans := 0
 	for _, step := range workflow.Jobs["image"].Steps {
+		if strings.Contains(strings.ToUpper(step.Run), "TRIVY_") {
+			problems = append(problems, "a step of release.yml's image job names a TRIVY_ variable, which may reach the scan: "+
+				strings.SplitN(strings.TrimSpace(step.Run), "\n", 2)[0])
+		}
 		if !strings.HasPrefix(step.Uses, "aquasecurity/trivy-action@") {
 			continue
 		}

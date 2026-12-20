@@ -9,18 +9,36 @@ import (
 	"testing"
 )
 
-// Against a real Postgres, when KT_TEST_POSTGRES names one (host:port, user
-// and password `postgres`, TLS on): the read-only transaction, the timeout,
-// and the statements as Postgres parses them. Skipped otherwise; CI's go job
-// starts one (ci.yml, "start postgres on the host network") and fails when a
-// live suite skips there.
+// livePassword is user's password on the live Postgres: the superuser's from
+// KT_TEST_POSTGRES_PASSWORD (CI draws one per job), `postgres` when that is
+// unset, and every role the suites create has its own name as its password.
+func livePassword(user string) string {
+	if user != "postgres" {
+		return user
+	}
+	if password := os.Getenv("KT_TEST_POSTGRES_PASSWORD"); password != "" {
+		return password
+	}
+	return "postgres"
+}
+
+// Against a real Postgres, when KT_TEST_POSTGRES names one (host:port, the
+// superuser `postgres` with the password KT_TEST_POSTGRES_PASSWORD, or
+// `postgres` when that is unset; TLS on): the read-only transaction, the
+// timeout, and the statements as Postgres parses them. Skipped otherwise; CI's
+// go job starts one (ci.yml, "start postgres on the host network") and fails
+// when a live suite skips there.
 //
 // The image and flags are that step's: TLS for this suite, `wal_level=logical`
-// for guard_live_test.go's slot, `track_functions=pl` for owner_live_test.go.
-// Bound to 127.0.0.1 only, the password being the tests' own:
+// for guard_live_test.go's slot, `track_functions=pl` for owner_live_test.go,
+// and `--auth-host=scram-sha-256`, without which the image trusts every
+// connection from 127.0.0.1 whatever the password. The image is read from
+// ci.yml rather than written here, so the two cannot disagree. Bound to
+// 127.0.0.1 only, from the repository's root:
 //
+//	POSTGRES_IMAGE=$(grep -oE 'postgres:[^ ]+@sha256:[0-9a-f]{64}' .github/workflows/ci.yml)
 //	docker run -d --rm --name kt-pg --memory=1g -p 127.0.0.1:55439:5432 \
-//	  -e POSTGRES_PASSWORD=postgres postgres:18.7-trixie \
+//	  -e POSTGRES_PASSWORD=postgres -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 "$POSTGRES_IMAGE" \
 //	  -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
 //	  -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
 //	  -c wal_level=logical -c track_functions=pl
@@ -31,7 +49,7 @@ func TestLivePostgres(t *testing.T) {
 		t.Skip("KT_TEST_POSTGRES names no Postgres")
 	}
 	ctx := context.Background()
-	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
+	cred := credential{user: "postgres", password: livePassword("postgres"), database: "postgres"}
 	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
 
 	q, err := dialPostgres(ctx, addr, cred, insecure)
@@ -61,7 +79,7 @@ func TestLiveStatementsRun(t *testing.T) {
 		t.Skip("KT_TEST_POSTGRES names no Postgres")
 	}
 	ctx := context.Background()
-	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
+	cred := credential{user: "postgres", password: livePassword("postgres"), database: "postgres"}
 	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
 	for _, statement := range []string{sqlVersion, sqlTotals, sqlDatabases, sqlReplicas, sqlSchemas, sqlTables} {
 		q, err := dialPostgres(ctx, addr, cred, insecure)
@@ -109,7 +127,7 @@ func TestLivePagesFollow(t *testing.T) {
 		t.Skip("KT_TEST_POSTGRES names no Postgres")
 	}
 	ctx := context.Background()
-	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
+	cred := credential{user: "postgres", password: livePassword("postgres"), database: "postgres"}
 	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
 	q, err := dialPostgres(ctx, addr, cred, insecure)
 	if err != nil {
@@ -183,7 +201,7 @@ func TestLiveTheRowsStatementsRun(t *testing.T) {
 		t.Skip("KT_TEST_POSTGRES names no Postgres")
 	}
 	ctx := context.Background()
-	cred := credential{user: "postgres", password: "postgres", database: "postgres"}
+	cred := credential{user: "postgres", password: livePassword("postgres"), database: "postgres"}
 	insecure := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // a local test server's snakeoil certificate
 	q, err := dialPostgres(ctx, addr, cred, insecure)
 	if err != nil {

@@ -384,13 +384,24 @@ jobs:
       # removed in an always() step. TLS on with the image's snakeoil
       # certificate (the tests skip its verification), `wal_level=logical` for
       # the replication slot the guard is attacked with, `track_functions=pl`
-      # for whether a function ran. The password is the tests' own, `postgres`,
-      # on a loopback nothing else reaches.
+      # for whether a function ran.
+      #
+      # The superuser's password is drawn per job, as the Valkey's is, and
+      # `--auth-host=scram-sha-256` makes Postgres ask for it: the image's
+      # default trusts every connection from 127.0.0.1, so on a VM several
+      # runners share, another job could otherwise log in as the superuser
+      # with any password. The step checks that `postgres` is refused.
+      #
+      # The address is this step's output, given to the named step below only:
+      # in the environment, the main `go test` would run the live suites too.
       - name: start postgres on the host network
+        id: postgres
         env:
           POSTGRES_IMAGE: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         run: |
           name="kt-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(printf '%s' "$RUNNER_NAME" | tr -c 'a-zA-Z0-9_.-' '-')"
+          password=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::add-mask::$password"
           echo "KT_CI_POSTGRES_NAME=$name" >> "$GITHUB_ENV"
           port=""
           for _ in $(seq 1 20); do
@@ -400,7 +411,9 @@ jobs:
             fi
           done
           [ -n "$port" ] || { echo "FAIL no free port for postgres on this runner"; exit 1; }
-          docker run -d --name "$name" --network host --memory=1g -e POSTGRES_PASSWORD=postgres "$POSTGRES_IMAGE" \
+          # From the environment, never the command line: a process list shows that.
+          POSTGRES_PASSWORD=$password docker run -d --name "$name" --network host --memory=1g \
+            -e POSTGRES_PASSWORD -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 "$POSTGRES_IMAGE" \
             -c listen_addresses=127.0.0.1 -c port="$port" \
             -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
             -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
@@ -409,7 +422,18 @@ jobs:
             if docker exec "$name" pg_isready -U postgres -h 127.0.0.1 -p "$port" >/dev/null 2>&1 &&
                timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
               echo "ok   postgres accepts connections at 127.0.0.1:$port, from the runner itself"
-              echo "KT_TEST_POSTGRES=127.0.0.1:$port" >> "$GITHUB_ENV"
+              if docker exec -e PGPASSWORD=postgres "$name" \
+                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' >/dev/null 2>&1; then
+                echo "FAIL postgres let the superuser in over 127.0.0.1 with the password postgres"; exit 1
+              fi
+              echo "ok   the password postgres is refused over 127.0.0.1"
+              if ! docker exec -e PGPASSWORD="$password" "$name" \
+                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' >/dev/null; then
+                echo "FAIL postgres refused the password this job drew"; exit 1
+              fi
+              echo "ok   the password this job drew is accepted"
+              echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"
+              echo "KT_TEST_POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 1
@@ -444,6 +468,8 @@ jobs:
       # above: a SKIP is a failure here, because under CI it means the Postgres
       # was not reached, and each suite must have passed by name.
       - name: the cnpg live tests ran against postgres
+        env:
+          KT_TEST_POSTGRES: ${{ steps.postgres.outputs.addr }}
         run: |
           out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; exit 1; }
           # `|| true`: a filter that matches nothing is no failure; the checks

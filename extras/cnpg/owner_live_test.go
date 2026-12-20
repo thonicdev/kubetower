@@ -36,7 +36,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, uint16(port), user, user, database, insecure, nil
+		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, uint16(port), user, livePassword(user), database, insecure, nil
 		conn, err := pgconn.ConnectConfig(ctx, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -200,7 +200,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		t.Helper()
 		x := testExtra()
 		x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
-			return dialPostgres(ctx, addr, credential{user: user, password: user, database: database}, insecure)
+			return dialPostgres(ctx, addr, credential{user: user, password: livePassword(user), database: database}, insecure)
 		}
 		if body == "" {
 			rec := serveWith(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg"+path)
