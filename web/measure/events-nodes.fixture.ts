@@ -110,7 +110,7 @@ function pods(namespace: string, workload: string, n: number, per: number, first
   }));
 }
 
-const nodeGroups = (reason: string, message: (n: string) => string, delay: number): ObjectGroup[] =>
+const nodeGroups = (message: (n: string) => string, delay: number): ObjectGroup[] =>
   NEW_NODES.map((n) => ({ kind: 'Node', namespace: '', name: n.name, count: 1, firstSeen: at(n.addedAgo - delay), lastSeen: at(n.addedAgo - delay), message: message(n.name), since: `node-added//${n.name}/0` }));
 
 // The 22 cilium pods: one on each new node, and five on nodes it had before.
@@ -139,9 +139,9 @@ const CAUSES: Cause[] = [
   cause('SuccessfulDelete', 'Normal', 'Deleted pod: cilium-*', [
     { kind: 'DaemonSet', namespace: 'kube-system', name: 'cilium', count: 22, firstSeen: at(36), lastSeen: at(2), workloadKind: 'DaemonSet', workloadName: 'cilium', message: 'Deleted pod: cilium-x2k9q' },
   ]),
-  cause('RegisteredNode', 'Normal', 'Node * event: Registered Node * in Controller', nodeGroups('RegisteredNode', (n) => `Node ${n} event: Registered Node ${n} in Controller`, 0)),
-  cause('NodeReady', 'Normal', 'Node * status is now: NodeReady', nodeGroups('NodeReady', (n) => `Node ${n} status is now: NodeReady`, 1)),
-  cause('Starting', 'Normal', 'Starting kubelet.', nodeGroups('Starting', () => 'Starting kubelet.', 0)),
+  cause('RegisteredNode', 'Normal', 'Node * event: Registered Node * in Controller', nodeGroups((n) => `Node ${n} event: Registered Node ${n} in Controller`, 0)),
+  cause('NodeReady', 'Normal', 'Node * status is now: NodeReady', nodeGroups((n) => `Node ${n} status is now: NodeReady`, 1)),
+  cause('Starting', 'Normal', 'Starting kubelet.', nodeGroups(() => 'Starting kubelet.', 0)),
   cause('Scheduled', 'Normal', 'Successfully assigned */* to *', [
     ...pods('shop', 'storefront', 30, 1, 30, 30, 'Successfully assigned shop/storefront-5d8c7b9f6-q1x2z to ip-10-20-30-11.eu-central-1.compute.internal'),
     ...pods('shop', 'search-indexer', 6, 1, 26, 26, 'Successfully assigned shop/search-indexer-5d8c7b9f6-q3x4z to ip-10-20-33-48.eu-central-1.compute.internal'),

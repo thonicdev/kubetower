@@ -1,3 +1,4 @@
+import type { Answer, Answered } from './answer';
 /**
  * One cluster, answered from here, for the dashboard mock.
  *
@@ -43,7 +44,7 @@ function series(values: (number | null)[], stepSeconds: number) {
   return { startedAt: started, stepSeconds, values, trustworthy: true };
 }
 
-const OVERVIEW = {
+const OVERVIEW: Answered<Answer<'/api/c/{cluster}/overview'>> = {
   state: 'ok',
   data: {
     cluster: CLUSTER,
@@ -108,7 +109,6 @@ const OVERVIEW = {
     history: {
       state: 'ok',
       data: {
-        source: 'prometheus',
         caption: 'Cluster totals over the last 6 hours, from Prometheus, one sample a minute.',
         zoomable: false,
         series: [
@@ -398,7 +398,7 @@ export const OVERVIEW_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/preferences': { state: 'ok', data: {} },
   '/api/forwards': { state: 'empty', items: [] },
   [`/api/c/${CLUSTER}/nav`]: NAV,
-  [`/api/c/${CLUSTER}/extensions`]: { state: 'empty', items: [] },
+  [`/api/c/${CLUSTER}/extensions`]: { state: 'empty', items: [] } satisfies Answer<'/api/c/{cluster}/extensions'>,
   [`/api/c/${CLUSTER}/overview`]: OVERVIEW,
 };
 
@@ -450,13 +450,17 @@ export const DESKTOP_ONE_ANSWERS: Readonly<Record<string, unknown>> = {
  */
 const NO_BACKEND = 'the cluster answered: no Prometheus service matched, and metrics.k8s.io is not registered';
 
+const CAPACITY = OVERVIEW.data.capacity;
+if (CAPACITY?.items === undefined) throw new Error('the overview fixture answers no capacity');
+const CAPACITY_ITEMS = CAPACITY.items;
+
 const UNMEASURED = {
   ...OVERVIEW,
   data: {
     ...OVERVIEW.data,
     capacity: {
-      ...OVERVIEW.data.capacity,
-      items: OVERVIEW.data.capacity.items.map((cell) => ({
+      ...CAPACITY,
+      items: CAPACITY_ITEMS.map((cell) => ({
         ...cell,
         used: reading(
           null,
@@ -499,7 +503,7 @@ export const OVERVIEW_NO_PROMETHEUS_ANSWERS: Readonly<Record<string, unknown>> =
         reason: { code: 'cluster_unreachable', message: PROMETHEUS_UNREACHED, retryable: true },
       },
     },
-  },
+  } satisfies Answer<'/api/c/{cluster}/overview'>,
 };
 
 /**

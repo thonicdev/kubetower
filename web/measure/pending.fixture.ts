@@ -1,4 +1,4 @@
-import type { Category, Failure, Fit, NodeBar, PageAnswer, PodView, Preemption, Row, WorkloadView } from '../app/extras/pending/data';
+import type { Brief, Category, Failure, Fit, NodeBar, PageAnswer, PodView, Preemption, Row, WorkloadView } from '../app/extras/pending/data';
 
 /**
  * Pending's fake cluster, for its preview pictures (`extras.fixture.ts` names
@@ -255,7 +255,7 @@ const POD: PodView = {
 export const PENDING_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
   [base(cluster)]: PAGE,
   [`${base(cluster)}pod/shop/${POD_ROW.name}`]: POD,
-  [`${base(cluster)}brief/shop/${POD_ROW.name}`]: { pending: true, row: POD_ROW },
+  [`${base(cluster)}brief/shop/${POD_ROW.name}`]: { pending: true, row: POD_ROW } satisfies Brief,
 });
 
 /** The pending pod the tile and its window are drawn for. */
@@ -302,7 +302,7 @@ const REFUSED: WorkloadView = {
 
 export const PENDING_WORKLOAD_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
   [`${base(cluster)}workload/deployments/shop/checkout-api`]: CHECKOUT,
-  [`${base(cluster)}workload/deployments/tenants/globex-api`]: { ...REFUSED, kind: 'Deployment' },
+  [`${base(cluster)}workload/deployments/tenants/globex-api`]: { ...REFUSED, kind: 'Deployment' } satisfies WorkloadView,
 });
 
 export const PENDING_CHECKOUT = { key: 'workload', kind: 'deployments', namespace: 'shop', name: 'checkout-api' };

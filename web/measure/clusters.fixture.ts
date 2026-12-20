@@ -1,3 +1,4 @@
+import type { Answer, Answered } from './answer';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 
 /**
@@ -41,10 +42,7 @@ const CLUSTERS = [
   },
 ].map((cluster, order) => ({ ...cluster, order, bar: 1 }));
 
-const OVERVIEW = OVERVIEW_ANSWERS[`/api/c/${OVERVIEW_CLUSTER}/overview`] as {
-  state: string;
-  data: Record<string, unknown>;
-};
+const OVERVIEW = OVERVIEW_ANSWERS[`/api/c/${OVERVIEW_CLUSTER}/overview`] as Answered<Answer<'/api/c/{cluster}/overview'>>;
 
 const PODS = {
   state: 'ok',
@@ -77,7 +75,7 @@ export const LONG_NAME_ANSWERS: Readonly<Record<string, unknown>> = {
   // The home reads the machine's notices from here; none.
   '/api/health': { state: 'ok', data: { checks: [] } },
   [`/api/c/${LONG_ARN}/nav`]: OVERVIEW_ANSWERS[`/api/c/${OVERVIEW_CLUSTER}/nav`],
-  [`/api/c/${LONG_ARN}/extensions`]: { state: 'empty', items: [] },
-  [`/api/c/${LONG_ARN}/overview`]: { ...OVERVIEW, data: { ...OVERVIEW.data, cluster: LONG_ARN } },
+  [`/api/c/${LONG_ARN}/extensions`]: { state: 'empty', items: [] } satisfies Answer<'/api/c/{cluster}/extensions'>,
+  [`/api/c/${LONG_ARN}/overview`]: { ...OVERVIEW, data: { ...OVERVIEW.data, cluster: LONG_ARN } } satisfies Answer<'/api/c/{cluster}/overview'>,
   [`/api/c/${LONG_ARN}/r/pods`]: PODS,
 };

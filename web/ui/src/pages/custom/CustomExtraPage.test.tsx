@@ -124,7 +124,21 @@ describe('a custom view', () => {
 /** The opening each view read named, in order. */
 let openings: string[] = [];
 
-function serve(state: string, viewAnswer: unknown, mode?: 'shared'): string[] {
+/** Capabilities a test answers itself, when it chooses (`serve`'s `later`). */
+const SHARED_CAPABILITIES = {
+  mode: 'shared',
+  localShell: false,
+  podExec: true,
+  nodeShell: false,
+  assistant: false,
+  portForward: false,
+  preferences: false,
+  kindPreferences: false,
+  replicated: false,
+  readOnly: { writesRefused: false, detailWritesRefused: false, fence: 'off', measured: true },
+};
+
+function serve(state: string, viewAnswer: unknown, mode?: 'shared', later?: Promise<unknown>): string[] {
   openings = [];
   const read: string[] = [];
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
@@ -134,6 +148,9 @@ function serve(state: string, viewAnswer: unknown, mode?: 'shared'): string[] {
     if (raw.includes('/views/')) openings.push(new URL(raw, 'http://x').searchParams.get('opening') ?? '');
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    if (path === '/api/capabilities' && later !== undefined) {
+      return later.then((body) => json(200, body));
+    }
     if (path === '/api/extras/custom' && mode === undefined) {
       return json(200, {
         items: [
@@ -262,6 +279,21 @@ describe('a custom extra page', () => {
     page(client);
     await waitFor(() => expect(document.querySelector('[data-custom-page-absent="up-board"]')).not.toBeNull());
     expect(document.body.textContent).not.toContain('Reading');
+    expect(read).not.toContain('/api/extras/custom');
+  });
+
+  it('opened cold on a shared console, asks for no list while the capabilities are still on their way', async () => {
+    let answer: (body: unknown) => void = () => undefined;
+    const capabilities = new Promise<unknown>((done) => {
+      answer = done;
+    });
+    const read = serve('active', { state: 'ok', data: view('value') }, 'shared', capabilities);
+    page();
+    await waitFor(() => expect(read).toContain('/api/capabilities'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(read).not.toContain('/api/extras/custom');
+    answer(SHARED_CAPABILITIES);
+    await waitFor(() => expect(document.querySelector('[data-custom-page-absent="up-board"]')).not.toBeNull());
     expect(read).not.toContain('/api/extras/custom');
   });
 
