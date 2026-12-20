@@ -180,8 +180,9 @@ var setAside = os.Rename
 // setAsideTries and setAsideWait bound how long a rotation keeps trying a
 // rename that fails: a reader that holds the file (Settings › Audit reading
 // the generations back, an antivirus or an indexer) lets go of it within a
-// few tens of milliseconds, and a strict file that gives up is refused until
-// the console restarts.
+// few tens of milliseconds. A strict file whose rotation gives up refuses the
+// write that needed it; the next write opens the file again and tries the
+// rotation again.
 const (
 	setAsideTries = 5
 	setAsideWait  = 20 * time.Millisecond

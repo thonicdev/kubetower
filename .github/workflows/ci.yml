@@ -177,7 +177,9 @@ jobs:
             echo "| Go (\`go.mod\`) | $(ran $go 'no go.mod') |"
             echo "| The contract from outside (\`boundary/go.mod\`) | $(ran $contract 'nothing proved the extension contract compiles outside the core module') |"
             echo "| Front end (\`web/package.json\`) | $(ran $web 'no web/package.json') |"
-            echo "| The windows cases of \`cluster\` and \`launch\`, on Windows (\`go-windows\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
+            gowin="$(ran $full 'fast tier; run `gh workflow run ci -f full=true`')"
+            [ $full = yes ] && gowin="runs once \`go\` passed; its job lists each test"
+            echo "| The windows cases of \`cluster\` and \`launch\`, on Windows (\`go-windows\`) | $gowin |"
             echo "| Every other Windows-only test | **did not run** - run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
@@ -909,6 +911,7 @@ jobs:
         run: |
           set -euo pipefail
           failed=0
+          { echo "### The windows cases, on Windows"; echo; echo "| Test | on Windows |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
           for pkg in cluster launch; do
             case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; esac
             re="^($(echo $names | tr ' ' '|'))\$"

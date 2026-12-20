@@ -625,12 +625,12 @@ func leaveEarly(args []string, setup string) (bool, error) {
 	return false, nil
 }
 
-// startLog opens the log file, decides whether a window opens, and logs the
-// version and that decision.
 // processLog is the process's log file once startLog opened it, kept so a
 // test can close it; the process itself never does (startLog).
 var processLog *logFile
 
+// startLog opens the log file, decides whether a window opens, and logs the
+// version and that decision.
 func startLog(o runOptions) (window bool, windowWhy string) {
 	// The log gets a file, on every start that serves anything. Placed after the
 	// argument loop on purpose: `--version` and `--help` answer and leave, and
