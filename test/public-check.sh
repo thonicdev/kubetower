@@ -185,10 +185,20 @@ share=$(IFS='|'; printf '%s' "${share_alts[*]}")
 # more, a share - Markdown doubles each one), and its long form
 # (`\\?\UNC\host\share`), in prose only - a commit message, a pull request, a
 # comment or a label: the code has UNC paths of its own, in tests of Windows
-# path handling. Not after a drive - one letter and a colon, after anything
-# but a letter: `C:\\kt\\x` is a local path written for a JSON string,
-# while `see:\\host\share` and a path glued to a word are read.
-unc='(^|[^[:alpha:]:\]|[[:alpha:]]|[[:alpha:]]{2}:|(^|[^[:alpha:]]):)\\{2,}([?.]\\+UNC\\+)?[[:alnum:]._-]+\\+[[:alnum:]._$-]+'
+# path handling. After a space, punctuation or a word and its colon
+# (`see:\\host\share`); not after a letter, a digit, `.`, `%` or `$`, where
+# the backslashes are a JSON escape (`a\\nb`), a registry key's
+# (`HKLM\\SOFTWARE\\x`), or a relative or variable path's
+# (`.\\scripts\\x`, `%APPDATA%\\x`, `${HOME}\\x`). The host starts with a letter or a
+# digit: `\\.\pipe\docker_engine` is a local pipe, not a share.
+unc='(^|[^[:alnum:].%$}\])\\{2,}([?.]\\+UNC\\+)?[[:alnum:]][[:alnum:]._-]*\\+[[:alnum:]._$-]+'
+# A drive's path, whole - one letter and a colon after anything but a letter
+# or a digit, then its parts (`C:\\Users\\x\\AppData\\f.yaml`, written for a
+# JSON string, `C:\\Program Files (x86)\\x`) - is taken out first, as the
+# placeholder hosts are. A part never runs past a space or a colon into
+# backslashes, nor through a lone letter (the next drive's): `C:\\x then
+# \\host\share` still reads the share, and `C:\\x, then D:\\y\\z` two drives.
+unc_drive='(^|[^[:alnum:]])[[:alpha:]]:(\\+[^[:space:]:"`'"'"'\]+([[:space:]]+[^[:space:]:"`'"'"'\]{2,})*)+'
 # The conventional placeholder hosts of documentation and of a review talking
 # about UNC paths are taken out first: `\\server\share` names nobody's share.
 unc_placeholder='\\{2,}([?.]\\+UNC\\+)?(server|host|srv|computer|machine|[[:alnum:]-]+\.example)\\+'
@@ -241,7 +251,7 @@ match() {
       i) flags=-niE ;;
       # A CI job's name, in a workflow only, may carry its rule's number.
       r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
-      u) text=$(printf '%s\n' "$input" | sed -E "s/$unc_placeholder//Ig") ;;
+      u) text=$(printf '%s\n' "$input" | sed -E "s/$unc_drive/\\1/g; s/$unc_placeholder//Ig") ;;
       d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig; s/$program_session//Ig") ;;
       # Each line joined to the next one that is not blank, blank lines
       # between included, so a name after its verb on a later line is read;
@@ -724,7 +734,9 @@ self_test() {
   unc_plants=("kept in $bs$bs""files01$bs""share" "see $bs$bs""fileserver$bs""captures\$$bs""2026"
     "($bs$bs""192.0.2.9$bs""depot)" "at $bs$bs""nas.local$bs""captures"
     "see $bs$bs$bs$bs""files01$bs$bs""depot" "the long form $bs$bs?$bs""UNC$bs""files01$bs""depot"
-    "see:$bs$bs""files01$bs""depot" "Path:$bs$bs""files01$bs""depot" "word$bs$bs""files01$bs""depot")
+    "see:$bs$bs""files01$bs""depot" "Path:$bs$bs""files01$bs""depot" "(1:$bs$bs""files01$bs""depot)" "from C:$bs$bs""kt$bs$bs""x then $bs$bs""files01$bs""depot"
+    "C:$bs$bs""kt$bs$bs""x see:$bs$bs""files01$bs""depot"
+    "the long form $bs$bs.$bs""UNC$bs""files01$bs""depot" "\`$bs$bs""files01$bs""depot\`")
   for planted in "${unc_plants[@]}"; do
     for strict in 'rules prose' 'rules doer prose'; do
       printf '%s\n' "$planted" | match planted > /dev/null
@@ -773,7 +785,12 @@ self_test() {
     '10.192.168.1' 'a NAS mounted as a PersistentVolume' 'the backup is copied onto the NAS nightly' \
     'files on the NAS over NFS' 'Google Shared Drives are not supported' 'mount the NAS drive in the pod' \
     'on the shared drive' 'the NAS share holds the volumes' 'a path like C:\Users\dana' \
-    'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'D:\\x\\y' 'at C:\\\\Users\\\\x' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
+    'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'D:\\x\\y' 'at C:\\\\Users\\\\x' \
+    '"C:\\Users\\x\\AppData\\f.yaml"' 'C:\\Program Files\\KubeTower\\kubetower.exe' \
+    '"D:\\a\\b\\c\\f2"' 'C:\\Program Files (x86)\\KubeTower\\bin\\kt.exe' '${HOME}\\kt\\x\\y' 'see C:\\kt\\a\\b, then D:\\x\\y\\z.' '"C:\\\\Users\\\\x\\\\AppData\\\\f.yaml"' 'see c:\\kt\\build 2\\out\\x64' \
+    'HKLM\\SOFTWARE\\Microsoft\\Windows' '"HKCU\\Software\\Classes\\kubetower"' \
+    '"line1\\nline2\\nline3"' '%APPDATA%\\kubetower\\config.yaml' '.\\scripts\\build\\win.ps1' \
+    '\\.\pipe\docker_engine' '\\.\PhysicalDrive0' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
     "opened by tmux's session" "held by root's session" "closed by ssh’s session" "kept by screen's sessions" \
     'In this setup, volumes live on the NAS' 'the build cache is kept on the NAS' \
     'builds pull images from a registry on the NAS' 'session recordings are stored on a volume of the NAS' 'the recordings are on the NAS' \
