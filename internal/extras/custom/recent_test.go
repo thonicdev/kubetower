@@ -2,6 +2,7 @@ package custom
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -123,5 +124,90 @@ func TestAnOpeningIsAShortID(t *testing.T) {
 		if got := extras.OpeningOf(extras.WithOpening(context.Background(), opening)) != ""; got != kept {
 			t.Errorf("%q kept %v, want %v", opening, got, kept)
 		}
+	}
+}
+
+// A person sending a new opening with every read writes no more than
+// maxOpenings records of one read within RecordEvery: past the cap, a new
+// opening is folded as if it had none. Another person keeps their own
+// openings apart, and once the window has passed the first person's are
+// kept apart again.
+func TestOpeningsPastTheCapAreFolded(t *testing.T) {
+	m := NewRecent()
+	r := audit.Record{Who: "anna", Cluster: "prod", Extension: "latency", Name: "p99", Decision: "allowed"}
+	recorded := 0
+	for i := range 4 * maxOpenings {
+		if ok, _ := m.due(r, fmt.Sprintf("o%03d", i), drawNow.Add(time.Duration(i)*time.Millisecond)); ok {
+			recorded++
+		}
+	}
+	if recorded != maxOpenings {
+		t.Errorf("%d openings of one read by one person wrote %d records, want %d", 4*maxOpenings, recorded, maxOpenings)
+	}
+	if len(m.openings["anna"]) != maxOpenings-1 {
+		t.Errorf("anna holds %d openings apart, want %d", len(m.openings["anna"]), maxOpenings-1)
+	}
+
+	// The fold is one view's: past the cap another view anna reads is still
+	// recorded, under a new opening, and an opening she already holds keeps
+	// its own record rather than the fold's.
+	other := r
+	other.Name = "p50"
+	if ok, _ := m.due(other, "o900", drawNow.Add(time.Second)); !ok {
+		t.Error("past the cap, anna's read of another view was not recorded")
+	}
+	if ok, _ := m.due(other, "o000", drawNow.Add(time.Second)); !ok {
+		t.Error("past the cap, an opening anna holds was folded")
+	}
+
+	bob := r
+	bob.Who = "bob"
+	for i := range 3 {
+		if ok, _ := m.due(bob, fmt.Sprintf("b%d", i), drawNow.Add(time.Second)); !ok {
+			t.Errorf("bob's opening %d was folded by anna's", i)
+		}
+	}
+
+	later := drawNow.Add(RecordEvery + time.Second)
+	for _, opening := range []string{"fresh", "fresher"} {
+		if ok, _ := m.due(r, opening, later); !ok {
+			t.Errorf("past the window, anna's new opening %s was folded", opening)
+		}
+	}
+	if ok, _ := m.due(r, "o000", later); !ok {
+		t.Error("past the window, anna's old opening was not recorded again")
+	}
+}
+
+func TestAFullTableOfPeopleDropsOnlyTheQuietOnes(t *testing.T) {
+	read := func(m *Recent, who string, at time.Time) bool {
+		r := audit.Record{Who: who, Cluster: "prod", Extension: "latency", Name: "p99", Decision: "allowed"}
+		ok, _ := m.due(r, "o1", at)
+		return ok
+	}
+	m := NewRecent()
+	for i := range maxRecent {
+		read(m, fmt.Sprintf("p%04d", i), drawNow)
+	}
+	if len(m.openings) != maxRecent {
+		t.Fatalf("the table holds %d people, want %d", len(m.openings), maxRecent)
+	}
+	// Nobody quiet yet: the newcomer is added and nobody is dropped, so no
+	// one's cap starts again.
+	if !read(m, "newcomer", drawNow.Add(time.Second)) {
+		t.Error("a newcomer to a full table of active people was not recorded")
+	}
+	if len(m.openings) != maxRecent+1 || m.openings["p0000"] == nil {
+		t.Errorf("a full table of active people dropped someone: %d people, p0000 kept %v", len(m.openings), m.openings["p0000"] != nil)
+	}
+	// Past the window everybody but the newcomer is quiet: the next newcomer
+	// clears them.
+	later := drawNow.Add(RecordEvery + time.Millisecond)
+	read(m, "newcomer", later)
+	if !read(m, "late", later) {
+		t.Error("a newcomer after the window was not recorded")
+	}
+	if len(m.openings) != 2 || m.openings["newcomer"] == nil || m.openings["late"] == nil {
+		t.Errorf("past the window the table holds %d people, want newcomer and late only", len(m.openings))
 	}
 }
