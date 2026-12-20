@@ -177,7 +177,8 @@ jobs:
             echo "| Go (\`go.mod\`) | $(ran $go 'no go.mod') |"
             echo "| The contract from outside (\`boundary/go.mod\`) | $(ran $contract 'nothing proved the extension contract compiles outside the core module') |"
             echo "| Front end (\`web/package.json\`) | $(ran $web 'no web/package.json') |"
-            echo "| Windows-only tests | **did not run** - no Windows runner in CI; run \`task test\` on Windows |"
+            echo "| The windows cases of \`cluster\` and \`launch\`, on Windows (\`go-windows\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
+            echo "| Every other Windows-only test | **did not run** - run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
             echo "| Workflows (\`actionlint\`, with shellcheck) | $(ran $workflows "$wwhy") |"
@@ -858,6 +859,69 @@ jobs:
             -NewVersion "0.0.0-ci.${{ github.run_number }}" `
             -RequireShortName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  # ---------------------------------------------------------------------------
+  # The tests whose answer depends on Windows, on Windows.
+  # ---------------------------------------------------------------------------
+  # `go test` runs on Linux everywhere else, where a process that is gone
+  # cannot be opened by pid the way Windows opens it, and an open file never
+  # stops a rename. These tests hold what Windows decides: processAlive's
+  # reading of a reaped child (#558), and the audit file's rotation with a
+  # generation held open (#564). Each test named must pass by name: a name
+  # that matches nothing would otherwise pass as a run of no test. Off the
+  # pool, as windows-update is, and on the full tier only.
+  go-windows:
+    name: go test, the windows cases, on windows
+    needs: [detect, go]
+    if: ${{ !cancelled() && needs.go.result == 'success' && needs.detect.outputs.go == 'yes' && needs.detect.outputs.full == 'yes' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: false
+      - name: The windows cases, each by name
+        shell: bash
+        env:
+          CLUSTER_TESTS: >-
+            TestProcessAliveTellsARunningProcessFromAReapedOne
+          LAUNCH_TESTS: >-
+            TestTheLogIsSetAsideRatherThanGrowingForever
+            TestAFailedRotationKeepsLoggingAndTheBound
+            TestALostFileStopsOnlyAStrictLog
+            TestAStrictFileIsNeverEmptiedByAFailedRotation
+            TestAGenerationReadDuringItsRotationLosesNoRecord
+            TestARotationTriesAHeldRenameAgain
+            TestAGenerationOpenForReadingCanBeSetAside
+            TestAFileSetAsideDuringAReadIsReadAgain
+            TestAReadBegunDuringARotationIsBegunAgain
+            TestAnMCPReadWhoseRecordIsLostIsRefused
+        run: |
+          set -euo pipefail
+          failed=0
+          for pkg in cluster launch; do
+            case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; esac
+            re="^($(echo $names | tr ' ' '|'))\$"
+            out="$RUNNER_TEMP/go-test-$pkg.txt"
+            rc=0
+            go test -count=1 -v -run "$re" "./internal/$pkg" > "$out" 2>&1 || rc=$?
+            cat "$out"
+            [ "$rc" = 0 ] || { echo "::error::go test ./internal/$pkg exited $rc"; failed=1; }
+            for name in $names; do
+              if grep -qE "^--- PASS: $name \(" "$out"; then
+                echo "| \`$name\` | passed on Windows |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::$name did not pass on Windows"; failed=1
+                echo "| \`$name\` | **did not pass** |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
+          done
+          exit $failed
 
   # ---------------------------------------------------------------------------
   # The Linux .deb and .rpm, made and installed exactly as a tag makes them.
