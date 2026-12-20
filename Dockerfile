@@ -181,11 +181,6 @@ RUN case "${KT_GATE}" in \
     esac
 
 # ---------------------------------------------------------------------------
-#
-# Named `runtime` so a build can refuse the cache for this stage alone
-# (`no-cache-filters: runtime`).
-# Nothing selects it with --target; it is the last stage, so a plain build
-# still produces it.
 
 # **helm and kubectl, from their upstream releases, pinned by checksum.**
 # Not Alpine's packages: the `helm` package lagged three minors and six
@@ -233,6 +228,12 @@ RUN set -eux; \
     /out/helm version --short | grep -qx "v${HELM_VERSION}+g[0-9a-f]*"; \
     /out/kubectl version --client | grep -qx "Client Version: v${KUBECTL_VERSION}"
 
+# ---------------------------------------------------------------------------
+#
+# Named `runtime` so a build can refuse the cache for this stage alone
+# (`no-cache-filters: runtime`).
+# Nothing selects it with --target; it is the last stage, so a plain build
+# still produces it.
 FROM alpine:${ALPINE_VERSION} AS runtime
 
 # The Alpine aws-cli package, not the installer from AWS: the official v2 build

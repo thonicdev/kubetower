@@ -14,7 +14,8 @@ import (
 )
 
 // The release scan accepts a finding only through .trivyignore.yaml, and only
-// one that names the upstream binaries it covers, says why, and expires (#719).
+// one that names the upstream binaries it covers, says why, and expires within
+// maxIgnoreDays (#719). The scan itself keeps the settings it fails on.
 // An entry with no paths would hide the same finding in the console's own
 // binary; one with no date would keep the gate open after upstream ships a fix.
 //
@@ -31,7 +32,7 @@ func TestTheReleaseScanAcceptsOnlyDatedFindingsOnTheTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range scanIgnoreProblems(ignore, release) {
+	for _, problem := range scanIgnoreProblems(ignore, release, time.Now()) {
 		t.Error(problem)
 	}
 
@@ -44,14 +45,18 @@ func TestTheReleaseScanAcceptsOnlyDatedFindingsOnTheTools(t *testing.T) {
       a reason
     expired_at: 2027-01-31
 `
+	today := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 	goodRelease := `jobs:
   image:
     steps:
       - uses: aquasecurity/trivy-action@0000
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
           image-ref: x
           exit-code: '1'
           severity: HIGH,CRITICAL
+          ignore-unfixed: true
           trivyignores: .trivyignore.yaml
 `
 	for _, tc := range []struct {
@@ -63,6 +68,13 @@ func TestTheReleaseScanAcceptsOnlyDatedFindingsOnTheTools(t *testing.T) {
 		{"the scan does not read the file", goodIgnore, strings.Replace(goodRelease, "          trivyignores: .trivyignore.yaml\n", "", 1), true},
 		{"the scan reads another file", goodIgnore, strings.Replace(goodRelease, ": .trivyignore.yaml", ": .trivyignore", 1), true},
 		{"the scan no longer fails", goodIgnore, strings.Replace(goodRelease, "exit-code: '1'", "exit-code: '0'", 1), true},
+		{"the scan reads CRITICAL only", goodIgnore, strings.Replace(goodRelease, "severity: HIGH,CRITICAL", "severity: CRITICAL", 1), true},
+		{"the scan skips files", goodIgnore, strings.Replace(goodRelease, "          image-ref: x\n", "          image-ref: x\n          skip-files: usr/local/bin/helm\n", 1), true},
+		{"the scan narrowed through its environment", goodIgnore, strings.Replace(goodRelease, "          TRIVY_IMAGE_SRC: docker\n", "          TRIVY_IMAGE_SRC: docker\n          TRIVY_SEVERITY: CRITICAL\n", 1), true},
+		{"a date far ahead", strings.Replace(goodIgnore, "2027-01-31", "2099-12-31", 1), goodRelease, true},
+		{"a date just past the bound", strings.Replace(goodIgnore, "2027-01-31", "2027-03-23", 1), goodRelease, true},
+		{"a date at the bound", strings.Replace(goodIgnore, "2027-01-31", "2027-03-22", 1), goodRelease, false},
+		{"a date already past", strings.Replace(goodIgnore, "2027-01-31", "2026-12-01", 1), goodRelease, false},
 		{"no date", strings.Replace(goodIgnore, "    expired_at: 2027-01-31\n", "", 1), goodRelease, true},
 		{"a date that is not one", strings.Replace(goodIgnore, "2027-01-31", "soon", 1), goodRelease, true},
 		{"no reason", strings.Replace(goodIgnore, "    statement: >-\n      a reason\n", "    statement: \"\"\n", 1), goodRelease, true},
@@ -73,9 +85,9 @@ func TestTheReleaseScanAcceptsOnlyDatedFindingsOnTheTools(t *testing.T) {
 		{"by package rather than by finding", strings.Replace(goodIgnore, "    paths:", "    purls:\n      - pkg:golang/stdlib\n    paths:", 1), goodRelease, true},
 		{"misconfigurations too", goodIgnore + "misconfigurations:\n  - id: AVD-DS-0002\n", goodRelease, true},
 	} {
-		if refused := len(scanIgnoreProblems([]byte(tc.ignore), []byte(tc.release))) > 0; refused != tc.refused {
+		if refused := len(scanIgnoreProblems([]byte(tc.ignore), []byte(tc.release), today)) > 0; refused != tc.refused {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused,
-				scanIgnoreProblems([]byte(tc.ignore), []byte(tc.release)))
+				scanIgnoreProblems([]byte(tc.ignore), []byte(tc.release), today))
 		}
 	}
 }
@@ -89,13 +101,31 @@ var ignorablePaths = map[string]bool{
 
 var cveID = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]+$`)
 
-func scanIgnoreProblems(ignore, release []byte) []string {
+// scanSettings are the inputs the release scan may set, and the value each
+// must hold where one is fixed: any other input (skip-files, skip-dirs,
+// vuln-type, scanners, ignore-policy...) can narrow what it fails on.
+var scanSettings = map[string]string{
+	"image-ref":      "",
+	"format":         "",
+	"exit-code":      "1",
+	"severity":       "HIGH,CRITICAL",
+	"ignore-unfixed": "true",
+	"trivyignores":   ".trivyignore.yaml",
+}
+
+// maxIgnoreDays bounds how far ahead an accepted finding may expire, counted
+// from the day the test runs: an entry is renewed by a reviewed change, a few
+// weeks at a time, never parked for years.
+const maxIgnoreDays = 92
+
+func scanIgnoreProblems(ignore, release []byte, now time.Time) []string {
 	var problems []string
 
 	var workflow struct {
 		Jobs map[string]struct {
 			Steps []struct {
 				Uses string            `json:"uses"`
+				Env  map[string]string `json:"env"`
 				With map[string]string `json:"with"`
 			} `json:"steps"`
 		} `json:"jobs"`
@@ -109,11 +139,22 @@ func scanIgnoreProblems(ignore, release []byte) []string {
 			continue
 		}
 		scans++
-		if step.With["exit-code"] != "1" {
-			problems = append(problems, "release.yml's image scan does not fail on a finding")
+		for key, value := range step.With {
+			if want, ok := scanSettings[key]; !ok {
+				problems = append(problems, "release.yml's image scan sets "+key+", which can narrow what it fails on")
+			} else if want != "" && value != want {
+				problems = append(problems, fmt.Sprintf("release.yml's image scan has %s %q, not %q", key, value, want))
+			}
 		}
-		if step.With["trivyignores"] != ".trivyignore.yaml" {
-			problems = append(problems, fmt.Sprintf("release.yml's image scan reads %q, not .trivyignore.yaml", step.With["trivyignores"]))
+		for key, want := range scanSettings {
+			if _, ok := step.With[key]; want != "" && !ok {
+				problems = append(problems, "release.yml's image scan does not set "+key)
+			}
+		}
+		for key, value := range step.Env {
+			if key != "TRIVY_IMAGE_SRC" || value != "docker" {
+				problems = append(problems, fmt.Sprintf("release.yml's image scan sets %s=%s in its environment", key, value))
+			}
 		}
 	}
 	if scans != 1 {
@@ -155,8 +196,11 @@ func scanIgnoreProblems(ignore, release []byte) []string {
 		}
 		if d, _ := entry["expired_at"].(string); d == "" {
 			problems = append(problems, where+": does not expire")
-		} else if _, err := time.Parse("2006-01-02", d); err != nil {
+		} else if at, err := time.Parse("2006-01-02", d); err != nil {
 			problems = append(problems, where+": expired_at is not a date: "+d)
+		} else if limit := now.AddDate(0, 0, maxIgnoreDays); at.After(limit) {
+			problems = append(problems, fmt.Sprintf("%s: expires on %s, more than %d days from %s",
+				where, d, maxIgnoreDays, now.Format("2006-01-02")))
 		}
 		paths, _ := entry["paths"].([]any)
 		if len(paths) == 0 {
