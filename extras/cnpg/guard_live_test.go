@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// The statement's guard against a real Postgres (KT_TEST_POSTGRES, as in
-// sql_live_test.go; `-c wal_level=logical` for the slot), through the route:
+// The statement's guard against a real Postgres (KT_TEST_POSTGRES, started as
+// sql_live_test.go says, whose flags include `-c wal_level=logical` for the slot), through the route:
 // every class of bypass the reviews reproduced is refused, and nothing it
 // would have done happened. Run on PostgreSQL 16, 17 and 18:
 //

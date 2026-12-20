@@ -277,7 +277,7 @@ export function FilterChips({
             }}
             // The toolbar's height (`toolbar.ts`): the chips sit on the line
             // of the search box and its controls.
-            className={`flex h-8 max-w-56 items-center gap-1 rounded-md border border-line bg-panel-2 px-2 text-xs ${focusRingTight}`}
+            className={`flex h-8 max-w-56 items-center gap-1 rounded-md border border-line bg-panel-2 px-2 text-xs pointer-coarse:h-11 ${focusRingTight}`}
           >
             <span className="text-muted">{chip.column}:</span>
             <span className="min-w-0 truncate">{shownValue(chip.value)}</span>

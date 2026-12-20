@@ -60,7 +60,7 @@ export function KindsToggle({ form }: { form: 'rail' | 'corner' }): ReactNode {
       data-kinds-at={form}
       onClick={() => setColumnHidden(!hidden)}
       data-kinds-open={hidden ? undefined : ''}
-      className={`flex min-h-6 items-center justify-center rounded-md border px-1 py-1 text-xs hover:bg-panel-2 pointer-coarse:min-h-11 ${
+      className={`flex min-h-6 items-center justify-center rounded-md border px-1 py-1 text-xs hover:bg-panel-2 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
         hidden ? 'border-line text-muted' : 'border-accent text-fg'
       } ${focusRing}`}
     >

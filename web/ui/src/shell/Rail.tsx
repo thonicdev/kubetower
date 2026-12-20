@@ -166,7 +166,7 @@ export function Rail(): ReactNode {
         `overflow-x-hidden` is the belt: one long nameplate must not put a
         horizontal scrollbar under a 56px column.
       */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto p-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto p-2 pointer-coarse:px-1">
         <ListView query={clusters} what="clusters" compact>
           {(items) => (
             <Tiles
@@ -198,7 +198,7 @@ export function Rail(): ReactNode {
         with none of them is `empty:hidden` rather than a ruled-off strip of
         padding.
       */}
-      <div className="flex flex-col gap-2 border-t border-line p-2 empty:hidden">
+      <div className="flex flex-col gap-2 border-t border-line p-2 empty:hidden pointer-coarse:px-1">
         {switcher && keeps ? <BarSwitcher count={barCount} active={activeBar} populated={populatedBars(clusters.data)} /> : null}
         {keeps ? (
           <button
@@ -857,7 +857,7 @@ function TileLink({
   ...props
 }: Omit<ComponentProps<typeof Link>, 'className' | 'style'> & { chosenIn: boolean | undefined }): ReactNode {
   const ring = (on: boolean): string =>
-    `relative mx-auto flex size-9 items-center justify-center rounded-lg bg-panel-2 ${focusRing} ${
+    `relative mx-auto flex size-9 items-center pointer-coarse:size-11 justify-center rounded-lg bg-panel-2 ${focusRing} ${
       on ? 'ring-2 ring-accent ring-offset-2 ring-offset-panel' : ''
     }`;
   return chosenIn === undefined ? (

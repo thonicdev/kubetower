@@ -13,6 +13,7 @@ import { focusableIn } from './focusableIn';
 import { Icon } from './Icon';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from './tableLook';
 import { useRowWindow, WINDOW_AFTER } from './useRowWindow';
+import { useMedia } from './useWindowFacts';
 
 /**
  * The grid every list in this console is drawn with.
@@ -627,6 +628,57 @@ export interface Fitting {
 const SQUEEZED = 40;
 
 /**
+ * Where a tick takes a press: the box alone under a mouse, 44px around it
+ * under a finger. The negative margins keep the line as tall as before, the
+ * area reaching into the row's padding: under a finger a row is 44px tall
+ * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row,
+ * and it ends 6px right of the box, inside the 8px gap before the name.
+ */
+const TICK_AREA =
+  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-3.5 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
+
+/** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
+export const PHONE_ROOM = 640;
+/**
+ * A phone row's height, for the row window: the name's line under a 12px top
+ * (room for its 44px targets), then two lines of values, the row's border
+ * and a pixel to spare for a font's half pixel, so the cell's height decides. Every row whose name
+ * fits one line is this tall; a longer name stays whole and its row grows,
+ * which the row window absorbs: its spacers count this height, and the rows it
+ * draws are laid out after them.
+ */
+export const PHONE_ROW = 81;
+/** A phone row's cell: `PHONE_ROW` tall, its 12px top included. */
+const PHONE_CELL = 'wrap h-[81px] pt-3 align-top'; // style-allow: PHONE_ROW, the row window's count
+/** A row's height in a table under a finger: as tall as its 44px targets. */
+const COARSE_ROW = 44;
+
+/**
+ * A phone row's values: every column but the carrier, its label then its
+ * value, in the columns' order, on two lines at most so that every row is as
+ * tall as the row window counts. What does not fit is in the drawer, a tap away.
+ */
+function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
+  return (
+    <span data-phone-rest="" className="mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+      {columns
+        .filter((column) => column !== carrier)
+        .map((column) => (
+          <span key={column.key} data-phone-field={column.key} className="inline-flex min-w-0 items-baseline gap-1">
+            <span className="text-muted">{column.label}</span>
+            {/* Read, not pressed: a control in a value (a namespace's Show
+                only) is too small for a finger here, so a tap goes to the row
+                and opens it; the wide table and the drawer keep the control. */}
+            <span inert className="min-w-0 break-all">
+              {column.cell(row)}
+            </span>
+          </span>
+        ))}
+    </span>
+  );
+}
+
+/**
  * The widths an unarranged list draws at, so that it fits `room`, its panel's
  * width, and never scrolls sideways.
  *
@@ -873,7 +925,17 @@ export function DataGrid<T>({
   */
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const [heldId, setHeldId] = useState<string | null>(null);
-  const rowHeight = compact ? 28 : 36;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const room = useRoom(scrollRef, stickyHead);
+  /*
+    **A list narrower than `PHONE_ROOM` is drawn as a phone list**: one cell a
+    row, the name first and whole, every other column after it as its label
+    and value. Squeezing eleven columns into a phone's panel left every name
+    one letter long. A list only (`stickyHead`): a fact table sizes to itself.
+  */
+  const phone = room !== null && room < PHONE_ROOM;
+  const coarse = useMedia('(pointer: coarse)');
+  const rowHeight = phone ? PHONE_ROW : coarse ? COARSE_ROW : compact ? 28 : 36;
   const holding = [heldId, rowMenuOpen].filter((id): id is string => typeof id === 'string');
   const pinned =
     rows.length > WINDOW_AFTER && holding.length > 0
@@ -944,8 +1006,6 @@ export function DataGrid<T>({
     others need (`fitToRoom`), so the table never scrolls sideways. An arranged
     one already fits, by its shares.
   */
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const room = useRoom(scrollRef, stickyHead);
   const fit =
     sized || room === null
       ? undefined
@@ -973,7 +1033,7 @@ export function DataGrid<T>({
   const shares = sized || fit?.squeezed === true;
   // No column is added for the ticks, so the notice spans exactly the columns
   // the operator asked for.
-  const span = columns.length;
+  const span = phone ? 1 : columns.length;
   /*
     The column that carries the tick.
 
@@ -997,7 +1057,10 @@ export function DataGrid<T>({
      with it. A list only, as `stickyHead` says: a fact table or a card sizes
      to itself and keeps no edge. `data-held` on its heading tells the list's
      sideways fade where the held column ends. */
-  const held = stickyHead && columns[0] === carrier ? carrier : undefined;
+  const held = stickyHead && !phone && columns[0] === carrier ? carrier : undefined;
+  /* What is drawn as a column: on a phone, the carrier alone, which then
+     carries the others' values as a second line (`PhoneRest`). */
+  const drawn = phone && carrier !== undefined ? [carrier] : columns;
 
   return (
     // `table-scroll` is a selector `theme.css` matches on, not a bundle of
@@ -1027,11 +1090,12 @@ export function DataGrid<T>({
       */}
       <table
         data-density={compact ? 'compact' : 'comfortable'}
-        className={`${TABLE}${sized ? ' sized' : ' w-full'}`}
+        data-phone={phone ? '' : undefined}
+        className={`${TABLE}${sized && !phone ? ' sized' : ' w-full'}`}
         aria-label={label}
       >
         <colgroup>
-          {columns.map((column, at) => (
+          {(phone ? [] : columns).map((column, at) => (
             <col
               key={column.key}
               style={{ width: declareWidth(drawnEach[at] ?? 0, declared, shares) }}
@@ -1051,7 +1115,7 @@ export function DataGrid<T>({
             line that scrolls away from what it underlines.
           */}
           <tr className={HEAD_ROW}>
-            {columns.map((column) => (
+            {drawn.map((column) => (
               <Heading
                 key={column.key}
                 sticky={stickyHead}
@@ -1062,8 +1126,8 @@ export function DataGrid<T>({
                 sort={sort}
                 {...(onSort === undefined ? {} : { onSort })}
                 {...(selection !== undefined && column === leading ? { selection } : {})}
-                {...(onResize === undefined ? {} : { onResize })}
-                {...(onPlace === undefined ? {} : { onPlace })}
+                {...(onResize === undefined || phone ? {} : { onResize })}
+                {...(onPlace === undefined || phone ? {} : { onPlace })}
                 dragWidth={dragWidth}
                 setDragWidth={setDragWidth}
                 sizingRef={sizingRef}
@@ -1192,7 +1256,7 @@ export function DataGrid<T>({
                     open === undefined ? '' : ` cursor-pointer hover:bg-panel-2 ${focusRingFlush}`
                   }`}
                 >
-                  {columns.map((column) => {
+                  {drawn.map((column) => {
                     // The wrap name goes on the cell and only on the cell: on
                     // anything this cell contains it is inert. `title` is on the
                     // cell for the neighboring reason: it is the element whose
@@ -1203,7 +1267,7 @@ export function DataGrid<T>({
                         key={column.key}
                         className={`${cellClass(column, compact)}${
                           column === held ? pinCell(picked, open !== undefined) : ''
-                        }`}
+                        }${phone ? ` ${PHONE_CELL}` : ' pointer-coarse:h-11'}`}
                         {...(title === undefined || title === ''
                           ? { onPointerEnter: offerWhole(() => column.measure?.(row) ?? '') }
                           : { title })}
@@ -1216,23 +1280,25 @@ export function DataGrid<T>({
                           // cell renderer is about one column of it.
                           <span className="flex min-w-0 items-center gap-2">
                             {selection !== undefined && column === leading ? (
-                              <input
-                                type="checkbox"
-                                // **Declines to open the row**, like every other
-                                // control inside one. Without it, ticking a box
-                                // opens the drawer as well - so building a
-                                // selection of six pods opens and replaces the
-                                // drawer six times.
-                                data-no-open
-                                className={`shrink-0 ${focusRing}`}
-                                aria-label={`Select ${id}`}
-                                checked={picked}
-                                onChange={() => {
-                                  selection.toggle(id);
-                                }}
-                              />
+                              <label data-no-open className={TICK_AREA}>
+                                <input
+                                  type="checkbox"
+                                  // **Declines to open the row**, like every other
+                                  // control inside one. Without it, ticking a box
+                                  // opens the drawer as well - so building a
+                                  // selection of six pods opens and replaces the
+                                  // drawer six times.
+                                  data-no-open
+                                  className={`shrink-0 ${focusRing}`}
+                                  aria-label={`Select ${id}`}
+                                  checked={picked}
+                                  onChange={() => {
+                                    selection.toggle(id);
+                                  }}
+                                />
+                              </label>
                             ) : null}
-                            <span className="min-w-0 flex-1 truncate">{column.cell(row)}</span>
+                            <span className={`min-w-0 flex-1 ${phone ? 'break-all' : 'truncate'}`}>{column.cell(row)}</span>
                             {menu !== undefined && column === menuCell ? (
                               <button
                                 type="button"
@@ -1256,9 +1322,12 @@ export function DataGrid<T>({
                                   stays in the tab order, which a hidden element
                                   leaves.
                                   A 24px box, its -4px margins keeping a compact
-                                  row as tall as it was.
+                                  row as tall as it was; 44px under a finger,
+                                  its -14px margins keeping the name's line, the
+                                  row as tall as its 44px (or a phone row's 12px
+                                  top) holding it whole.
                                 */
-                                className={`-my-1 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:text-fg ${
+                                className={`-my-1 flex size-6 shrink-0 pointer-coarse:-my-3.5 pointer-coarse:size-11 items-center justify-center rounded-sm text-muted hover:text-fg ${
                                   rowMenuOpen === id
                                     ? 'opacity-100'
                                     : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
@@ -1274,6 +1343,7 @@ export function DataGrid<T>({
                         ) : (
                           column.cell(row)
                         )}
+                        {phone ? <PhoneRest columns={columns} carrier={column} row={row} /> : null}
                       </td>
                     );
                   })}
@@ -1524,28 +1594,30 @@ function Heading<T>({
 
   const all =
     selection === undefined ? null : (
-      <input
-        type="checkbox"
-        // Not in a row, so nothing would open - carried for the same reason the
-        // row's is, which is that the next person to move this element should
-        // not have to rediscover the rule.
-        data-no-open
-        className={`shrink-0 ${focusRing}`}
-        aria-label="Select every row listed"
-        title="Select every row this filter lists, drawn or not. The bar says how many that is."
-        checked={selection.allPicked}
-        ref={(box) => {
-          // The third state: some rows picked, not all. `indeterminate` is a DOM
-          // property with no attribute behind it, so it cannot be written in JSX.
-          // no attribute behind it, so it cannot be written in JSX.
-          if (box !== null) {
-            box.indeterminate = selection.somePicked && !selection.allPicked;
-          }
-        }}
-        onChange={(event) => {
-          selection.setAll(event.target.checked);
-        }}
-      />
+      <label data-no-open className={TICK_AREA}>
+        <input
+          type="checkbox"
+          // Not in a row, so nothing would open - carried for the same reason the
+          // row's is, which is that the next person to move this element should
+          // not have to rediscover the rule.
+          data-no-open
+          className={`shrink-0 ${focusRing}`}
+          aria-label="Select every row listed"
+          title="Select every row this filter lists, drawn or not. The bar says how many that is."
+          checked={selection.allPicked}
+          ref={(box) => {
+            // The third state: some rows picked, not all. `indeterminate` is a DOM
+            // property with no attribute behind it, so it cannot be written in JSX.
+            // no attribute behind it, so it cannot be written in JSX.
+            if (box !== null) {
+              box.indeterminate = selection.somePicked && !selection.allPicked;
+            }
+          }}
+          onChange={(event) => {
+            selection.setAll(event.target.checked);
+          }}
+        />
+      </label>
     );
 
   /**
@@ -1863,7 +1935,7 @@ function Heading<T>({
           // `+3` and not `+2`: the control is inline inside a padded `<th>`,
           // and at `+2` its ring sits closer to the heading beside it than to
           // its own column.
-          className={`inline-flex min-w-0 items-center gap-1 uppercase ${active ? 'text-fg' : 'text-muted'} ${focusRingClear}`}
+          className={`inline-flex min-w-0 items-center gap-1 uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${active ? 'text-fg' : 'text-muted'} ${focusRingClear}`}
         >
           {label}
           <span aria-hidden="true" className="text-2xs">

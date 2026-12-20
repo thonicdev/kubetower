@@ -11,12 +11,19 @@ import (
 
 // Against a real Postgres, when KT_TEST_POSTGRES names one (host:port, user
 // and password `postgres`, TLS on): the read-only transaction, the timeout,
-// and the statements as Postgres parses them. Skipped otherwise; the CI has
-// no Postgres, and the fake above holds the rest.
+// and the statements as Postgres parses them. Skipped otherwise; CI's go job
+// starts one (ci.yml, "start postgres on the host network") and fails when a
+// live suite skips there.
 //
-//	docker run -d --name kt-pg -p 55439:5432 -e POSTGRES_PASSWORD=postgres postgres:17 \
+// The image and flags are that step's: TLS for this suite, `wal_level=logical`
+// for guard_live_test.go's slot, `track_functions=pl` for owner_live_test.go.
+// Bound to 127.0.0.1 only, the password being the tests' own:
+//
+//	docker run -d --rm --name kt-pg --memory=1g -p 127.0.0.1:55439:5432 \
+//	  -e POSTGRES_PASSWORD=postgres postgres:18.7-trixie \
 //	  -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
-//	  -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+//	  -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
+//	  -c wal_level=logical -c track_functions=pl
 //	KT_TEST_POSTGRES=127.0.0.1:55439 go test ./extras/cnpg/ -run Live
 func TestLivePostgres(t *testing.T) {
 	addr := os.Getenv("KT_TEST_POSTGRES")

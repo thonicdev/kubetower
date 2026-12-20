@@ -83,16 +83,13 @@ for (const scene of ['console-deployments', 'console-clusterroles']) {
   namespace give up width first, then other free text, then every column down
   to its heading, and only past that is every column narrower in proportion.
   No column is dropped. Headings stay whole wherever every heading fits:
-  the list alone from 1280, and beside the drawer at 1920.
+  the list alone from 1280, and beside the drawer at 1920. Under 640px of
+  panel the list is a phone list instead (below).
 */
 for (const [width, scene, whole] of [
   [900, 'console-pods', false],
-  [900, 'console-pods-open', false],
-  [900, 'console-pods-arranged-open', false],
   [1280, 'console-pods', true],
-  [1280, 'console-pods-open', false],
   [1440, 'console-pods', true],
-  [1440, 'console-pods-open', false],
   [1920, 'console-pods', true],
   [1920, 'console-pods-open', true],
   [1280, 'console-deployments', true],
@@ -132,23 +129,43 @@ for (const [width, scene, whole] of [
   });
 }
 
-test('at 1280 with the drawer open a cut name is offered whole on hover', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await show(page, 'console-pods-open');
-  await page.locator('#drawer:not([hidden])').waitFor();
-  const cell = page.locator('#panel tbody tr[data-rowid] td').first();
-  await cell.waitFor();
-  const [scroll, client] = await cell.evaluate((td) => {
-    const text = td.querySelector<HTMLElement>('.truncate') ?? td;
-    return [text.scrollWidth, text.clientWidth];
+/*
+  Beside the drawer, from 900 to 1440, the list's panel is under 640px: it is
+  drawn as a phone list, one cell a row, the name whole and the other columns'
+  values below it, so no name is cut to a letter or two.
+*/
+for (const [width, scene] of [
+  [900, 'console-pods-open'],
+  [900, 'console-pods-arranged-open'],
+  [1280, 'console-pods-open'],
+  [1440, 'console-pods-open'],
+] as const) {
+  test(`at ${String(width)} ${scene} is a phone list, every name whole, and fits its panel`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await show(page, scene);
+    await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+    await page.locator('#drawer:not([hidden])').waitFor();
+    await expect(page.locator('#panel table[data-phone]')).toHaveCount(1);
+    const seen = await page.evaluate(() => {
+      const panel = document.getElementById('panel');
+      if (panel === null) throw new Error('no list');
+      const names = [...panel.querySelectorAll<HTMLElement>('tbody tr[data-rowid] td span.break-all')].filter(
+        (name) => name.closest('[data-phone-rest]') === null,
+      );
+      return {
+        panel: [panel.scrollWidth, panel.clientWidth],
+        names: names.length,
+        cut: names.filter((name) => name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
+        fields: panel.querySelectorAll('tbody tr[data-rowid] [data-phone-field]').length,
+      };
+    });
+    console.log(`${String(width)}, ${scene}: panel ${seen.panel.join(' in ')}, ${String(seen.names)} names, ${String(seen.fields)} values`);
+    expect(seen.panel[0], 'the list scrolls sideways').toBeLessThanOrEqual(seen.panel[1] ?? 0);
+    expect(seen.names, 'no name drawn').toBeGreaterThan(0);
+    expect(seen.cut, 'a name is cut').toEqual([]);
+    expect(seen.fields, 'no value drawn under the names').toBeGreaterThan(seen.names);
   });
-  expect(scroll, 'the name is not cut at 1280 beside the drawer').toBeGreaterThan(client);
-  await cell.hover();
-  const id = await cell.evaluate((td) => td.closest('tr')?.getAttribute('data-rowid') ?? '');
-  const title = await cell.getAttribute('title');
-  expect(title, 'a cut name has no hover').not.toBeNull();
-  expect(id.endsWith(title ?? '\u0000'), `the hover ${title ?? ''} is not the whole name of ${id}`).toBe(true);
-});
+}
 
 test('at 390 the read-only manifest wraps between words: a timestamp reads whole on one line', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
@@ -190,8 +207,8 @@ test('at 390 the breadcrumb keeps its last part whole', async ({ page }) => {
   expect(await last.textContent()).toBe('prometheus-0');
 });
 
-test('at 900 with the drawer open the name stays at the left edge of a table held wider than its panel', async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 800 });
+test('at 1920 with the drawer open the name stays at the left edge of a table held wider than its panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 800 });
   await show(page, 'console-pods-open');
   await page.locator('#panel thead th').first().waitFor();
   await page.locator('#drawer:not([hidden])').waitFor();
@@ -234,7 +251,7 @@ test('at 900 with the drawer open the name stays at the left edge of a table hel
       heldRight: c.right,
     };
   });
-  console.log(`900, console-pods-open scrolled ${String(held.scrolled)}: name heading at ${px(held.head)}, cell at ${px(held.cell)}, panel at ${px(before)}, ${held.background}`);
+  console.log(`1920, console-pods-open scrolled ${String(held.scrolled)}: name heading at ${px(held.head)}, cell at ${px(held.cell)}, panel at ${px(before)}, ${held.background}`);
   expect(held.scrolled, 'the panel did not scroll').toBeGreaterThan(0);
   expect(held.heading).toContain('name');
   expect(held.head, 'the name heading scrolled away').toBeCloseTo(before, 0);

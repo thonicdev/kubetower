@@ -18,6 +18,7 @@ import { LogPane } from './LogPane';
 import { TerminalPane } from './TerminalPane';
 import { FINE, STEP } from '../shell/drawerWidth';
 import { DEFAULT_HEIGHT, MIN_HEIGHT, clampHeight, useDock } from './DockContext';
+import { useWindowHeight } from '../components/useWindowFacts';
 import {
   endIsConfirmed,
   endWarning,
@@ -137,6 +138,7 @@ export function Dock(): ReactNode {
           )}
         </div>
 
+        {collapsed ? null : <TallButton height={height} onResize={setHeight} />}
         <FoldButton folded={state.folded} onFold={(folded) => dispatch({ type: 'fold', folded })} />
         <EndButton />
       </div>
@@ -463,6 +465,29 @@ function FoldButton({ folded, onFold }: { folded: boolean; onFold: (folded: bool
       onClick={() => onFold(!folded)}
     >
       {folded ? '▴' : '▾'}
+    </button>
+  );
+}
+
+/**
+ * The panel at its tallest, and back to its default height: on a phone the
+ * default is a third of the window and a log line needs the rest. The grip's
+ * End and Home, as one button a finger can reach.
+ */
+export function TallButton({ height, onResize }: { height: number; onResize: (px: number) => void }): ReactNode {
+  // The window's height followed, not read once: a rotation changes what
+  // the tallest is.
+  const tall = height >= clampHeight(Number.POSITIVE_INFINITY, useWindowHeight());
+  return (
+    <button
+      type="button"
+      data-dock-tall={tall ? 'on' : 'off'}
+      aria-label={tall ? 'Panel back to its height' : 'Panel at full height'}
+      aria-pressed={tall}
+      className={`shrink-0 ${btnSecondary}`}
+      onClick={() => onResize(tall ? DEFAULT_HEIGHT : Number.POSITIVE_INFINITY)}
+    >
+      {tall ? '⤓' : '⤒'}
     </button>
   );
 }
