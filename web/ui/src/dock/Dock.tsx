@@ -137,6 +137,7 @@ export function Dock(): ReactNode {
           )}
         </div>
 
+        {collapsed ? null : <TallButton height={height} onResize={setHeight} />}
         <FoldButton folded={state.folded} onFold={(folded) => dispatch({ type: 'fold', folded })} />
         <EndButton />
       </div>
@@ -463,6 +464,27 @@ function FoldButton({ folded, onFold }: { folded: boolean; onFold: (folded: bool
       onClick={() => onFold(!folded)}
     >
       {folded ? '▴' : '▾'}
+    </button>
+  );
+}
+
+/**
+ * The panel at its tallest, and back to its default height: on a phone the
+ * default is a third of the window and a log line needs the rest. The grip's
+ * End and Home, as one button a finger can reach.
+ */
+function TallButton({ height, onResize }: { height: number; onResize: (px: number) => void }): ReactNode {
+  const tall = height >= clampHeight(Number.POSITIVE_INFINITY, window.innerHeight);
+  return (
+    <button
+      type="button"
+      data-dock-tall={tall ? 'on' : 'off'}
+      aria-label={tall ? 'Panel back to its height' : 'Panel at full height'}
+      aria-pressed={tall}
+      className={`shrink-0 ${btnSecondary}`}
+      onClick={() => onResize(tall ? DEFAULT_HEIGHT : Number.POSITIVE_INFINITY)}
+    >
+      {tall ? '⤓' : '⤒'}
     </button>
   );
 }

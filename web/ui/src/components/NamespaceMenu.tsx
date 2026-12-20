@@ -239,7 +239,7 @@ export function NamespaceMenu({
           });
         }}
         // The toolbar's height (`toolbar.ts`), as the search box beside it.
-        className={`h-8 max-w-56 truncate rounded-md border border-line px-2 text-xs text-muted ${focusRing}`}
+        className={`h-8 max-w-56 truncate rounded-md border border-line px-2 text-xs text-muted pointer-coarse:h-11 ${focusRing}`}
       >
         {summary(selected)}
       </button>

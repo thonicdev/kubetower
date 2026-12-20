@@ -626,6 +626,13 @@ export interface Fitting {
 /** What a column is left with, at the least, before the held ones give way. */
 const SQUEEZED = 40;
 
+/**
+ * Where a tick takes a press: the box alone under a mouse, 44px around it
+ * under a finger. The negative margin keeps the row as tall as before, the
+ * area reaching into its padding.
+ */
+const TICK_AREA = 'inline-flex shrink-0 items-center justify-center pointer-coarse:-m-3.5 pointer-coarse:size-11';
+
 /** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
 export const PHONE_ROOM = 640;
 /** A phone row's height, for the row window: the name and two lines of values. */
@@ -644,7 +651,12 @@ function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<
         .map((column) => (
           <span key={column.key} data-phone-field={column.key} className="inline-flex min-w-0 items-baseline gap-1">
             <span className="text-muted">{column.label}</span>
-            <span className="min-w-0 break-all">{column.cell(row)}</span>
+            {/* Read, not pressed: a control in a value (a namespace's Show
+                only) is too small for a finger here, so a tap goes to the row
+                and opens it; the wide table and the drawer keep the control. */}
+            <span inert className="min-w-0 break-all">
+              {column.cell(row)}
+            </span>
           </span>
         ))}
     </span>
@@ -1098,8 +1110,8 @@ export function DataGrid<T>({
                 sort={sort}
                 {...(onSort === undefined ? {} : { onSort })}
                 {...(selection !== undefined && column === leading ? { selection } : {})}
-                {...(onResize === undefined ? {} : { onResize })}
-                {...(onPlace === undefined ? {} : { onPlace })}
+                {...(onResize === undefined || phone ? {} : { onResize })}
+                {...(onPlace === undefined || phone ? {} : { onPlace })}
                 dragWidth={dragWidth}
                 setDragWidth={setDragWidth}
                 sizingRef={sizingRef}
@@ -1252,21 +1264,23 @@ export function DataGrid<T>({
                           // cell renderer is about one column of it.
                           <span className="flex min-w-0 items-center gap-2">
                             {selection !== undefined && column === leading ? (
-                              <input
-                                type="checkbox"
-                                // **Declines to open the row**, like every other
-                                // control inside one. Without it, ticking a box
-                                // opens the drawer as well - so building a
-                                // selection of six pods opens and replaces the
-                                // drawer six times.
-                                data-no-open
-                                className={`shrink-0 ${focusRing}`}
-                                aria-label={`Select ${id}`}
-                                checked={picked}
-                                onChange={() => {
-                                  selection.toggle(id);
-                                }}
-                              />
+                              <label data-no-open className={TICK_AREA}>
+                                <input
+                                  type="checkbox"
+                                  // **Declines to open the row**, like every other
+                                  // control inside one. Without it, ticking a box
+                                  // opens the drawer as well - so building a
+                                  // selection of six pods opens and replaces the
+                                  // drawer six times.
+                                  data-no-open
+                                  className={`shrink-0 ${focusRing}`}
+                                  aria-label={`Select ${id}`}
+                                  checked={picked}
+                                  onChange={() => {
+                                    selection.toggle(id);
+                                  }}
+                                />
+                              </label>
                             ) : null}
                             <span className={`min-w-0 flex-1 ${phone ? 'break-all' : 'truncate'}`}>{column.cell(row)}</span>
                             {menu !== undefined && column === menuCell ? (
@@ -1561,28 +1575,30 @@ function Heading<T>({
 
   const all =
     selection === undefined ? null : (
-      <input
-        type="checkbox"
-        // Not in a row, so nothing would open - carried for the same reason the
-        // row's is, which is that the next person to move this element should
-        // not have to rediscover the rule.
-        data-no-open
-        className={`shrink-0 ${focusRing}`}
-        aria-label="Select every row listed"
-        title="Select every row this filter lists, drawn or not. The bar says how many that is."
-        checked={selection.allPicked}
-        ref={(box) => {
-          // The third state: some rows picked, not all. `indeterminate` is a DOM
-          // property with no attribute behind it, so it cannot be written in JSX.
-          // no attribute behind it, so it cannot be written in JSX.
-          if (box !== null) {
-            box.indeterminate = selection.somePicked && !selection.allPicked;
-          }
-        }}
-        onChange={(event) => {
-          selection.setAll(event.target.checked);
-        }}
-      />
+      <label data-no-open className={TICK_AREA}>
+        <input
+          type="checkbox"
+          // Not in a row, so nothing would open - carried for the same reason the
+          // row's is, which is that the next person to move this element should
+          // not have to rediscover the rule.
+          data-no-open
+          className={`shrink-0 ${focusRing}`}
+          aria-label="Select every row listed"
+          title="Select every row this filter lists, drawn or not. The bar says how many that is."
+          checked={selection.allPicked}
+          ref={(box) => {
+            // The third state: some rows picked, not all. `indeterminate` is a DOM
+            // property with no attribute behind it, so it cannot be written in JSX.
+            // no attribute behind it, so it cannot be written in JSX.
+            if (box !== null) {
+              box.indeterminate = selection.somePicked && !selection.allPicked;
+            }
+          }}
+          onChange={(event) => {
+            selection.setAll(event.target.checked);
+          }}
+        />
+      </label>
     );
 
   /**
@@ -1900,7 +1916,7 @@ function Heading<T>({
           // `+3` and not `+2`: the control is inline inside a padded `<th>`,
           // and at `+2` its ring sits closer to the heading beside it than to
           // its own column.
-          className={`inline-flex min-w-0 items-center gap-1 uppercase ${active ? 'text-fg' : 'text-muted'} ${focusRingClear}`}
+          className={`inline-flex min-w-0 items-center gap-1 uppercase pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${active ? 'text-fg' : 'text-muted'} ${focusRingClear}`}
         >
           {label}
           <span aria-hidden="true" className="text-2xs">

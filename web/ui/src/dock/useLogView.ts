@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
-/** The three view options of a log pane, all off to begin with. */
+/** The three view options of a log pane: all off to begin with, but wrap on
+ *  a phone, where a line that does not wrap is read by scrolling sideways. */
 interface LogView {
   readonly timestamps: boolean;
   readonly wrap: boolean;
@@ -16,11 +17,16 @@ export function useLogView(): LogView & {
   readonly toggleWrap: () => void;
   readonly toggleJSON: () => void;
 } {
-  const [view, setView] = useState<LogView>({ timestamps: false, wrap: false, json: false });
+  const [view, setView] = useState<LogView>(() => ({ timestamps: false, wrap: narrowWindow(), json: false }));
   return {
     ...view,
     toggleTimestamps: () => setView((was) => ({ ...was, timestamps: !was.timestamps })),
     toggleWrap: () => setView((was) => ({ ...was, wrap: !was.wrap })),
     toggleJSON: () => setView((was) => ({ ...was, json: !was.json })),
   };
+}
+
+/** A window narrower than a phone's 640px; never in a test's jsdom. */
+function narrowWindow(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639.98px)').matches;
 }
