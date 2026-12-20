@@ -337,7 +337,7 @@ const CLUSTERS = {
     { name: 'staging', label: 'Staging', initials: 'ST', colour: 'green-pale', state: 'ok', order: 1 },
     { name: 'docker-desktop', label: 'Docker Desktop', initials: 'DD', colour: 'teal', state: 'unreachable', order: 2 },
   ],
-};
+} satisfies Answer<'/api/clusters'>;
 
 const NAV = {
   state: 'ok',
@@ -380,7 +380,7 @@ const NAV = {
       },
     ],
   },
-};
+} satisfies Answer<'/api/c/{cluster}/nav'>;
 
 /**
  * Path → body. Anything not here is refused with a 404 problem, never answered
@@ -392,7 +392,7 @@ export const OVERVIEW_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/session': SESSION,
   // A password is offered, so the session is drawn at the rail's foot; on the
   // loopback desktop (neither method) it is not (`SessionTile.tsx`).
-  '/api/auth/methods': { password: true, sso: { state: 'off' } },
+  '/api/auth/methods': { password: true, sso: { state: 'off' } } satisfies Answer<'/api/auth/methods'>,
   '/api/capabilities': CAPABILITIES,
   '/api/clusters': CLUSTERS,
   '/api/preferences': { state: 'ok', data: {} },
@@ -435,7 +435,7 @@ export const IN_CLUSTER_ENDING_ANSWERS: Readonly<Record<string, unknown>> = {
  */
 export const DESKTOP_ONE_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
-  '/api/auth/methods': { password: false, sso: { state: 'off' } },
+  '/api/auth/methods': { password: false, sso: { state: 'off' } } satisfies Answer<'/api/auth/methods'>,
   '/api/capabilities': { ...CAPABILITIES, mode: 'desktop' },
   '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.slice(0, 1) },
 };
@@ -472,7 +472,7 @@ const UNMEASURED = {
     history: { state: 'absent', reason: { code: 'not_installed', message: 'this cluster keeps no series', detail: NO_BACKEND } },
     top: { state: 'absent', reason: { code: 'not_installed', message: 'no metrics backend was found on this cluster', detail: NO_BACKEND } },
   },
-};
+} satisfies Answer<'/api/c/{cluster}/overview'>;
 
 export const OVERVIEW_UNMEASURED_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,

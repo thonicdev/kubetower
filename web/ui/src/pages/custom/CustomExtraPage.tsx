@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router';
 
+import { useCapabilities } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
@@ -14,12 +15,16 @@ import { shortHash, useCustomExtras, useCustomView, type CustomSeries, type Cust
  */
 export function CustomExtraPage(): ReactNode {
   const { cluster = '', id = '' } = useParams();
+  const capabilities = useCapabilities();
   const list = useCustomExtras();
   const extra = list.data?.find((one) => one.id === id && one.state === 'active');
 
-  // A shared console never asks (`useCustomExtras`): the query stays pending
-  // and idle, which is an absent list, not a read under way.
-  if (list.isPending && list.fetchStatus !== 'idle') {
+  // The list is asked once the capabilities have answered, or failed
+  // (`useCustomExtras`): until then it is a read under way, retries included.
+  // Once they say the console is shared it is never asked: the query stays
+  // pending and idle, which is an absent list.
+  const unknown = capabilities.data === undefined && !capabilities.isError;
+  if (unknown || (list.isPending && list.fetchStatus !== 'idle')) {
     return (
       <p role="status" className="p-3 text-sm text-muted">
         Reading…

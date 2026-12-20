@@ -147,7 +147,7 @@ function podsPage(arranged: boolean, create = false): Answered<Answer<'/api/c/{c
 const NAMESPACES = {
   state: 'ok',
   items: ['argocd', 'observability', 'payments', 'shop-prod'].map((name) => ({ name })),
-};
+} satisfies Answer<'/api/c/{cluster}/namespaces'>;
 
 /** The containers of each pod, all running: what Shell offers, one entry each. */
 const CONTAINERS: Readonly<Record<string, readonly string[]>> = {
@@ -193,7 +193,7 @@ const DETAILS = Object.fromEntries(
 const PREFERENCES = {
   rail: { barCount: 1, activeBar: 1, bars: [[CLUSTER]], hidden: [] },
   columns: { kinds: {} },
-};
+} satisfies Answer<'/api/preferences'>;
 
 /** The answers, with the table as a console nobody has arranged draws it, or
  *  `arranged` as stored widths draw it. */
@@ -201,7 +201,7 @@ export function podsAnswers(arranged: boolean, create = false): Readonly<Record<
   return {
     ...OVERVIEW_ANSWERS,
     '/api/preferences': PREFERENCES,
-    [`/api/c/${CLUSTER}/r/pods`]: podsPage(arranged, create),
+    [`/api/c/${CLUSTER}/r/pods`]: podsPage(arranged, create) satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
     ...DETAILS,
   };
@@ -425,7 +425,7 @@ export function podsBulkAnswers(): Readonly<Record<string, unknown>> {
   const page = answers[`/api/c/${CLUSTER}/r/pods`] as { data: { rows: { name: string; namespace: string }[] } };
   return {
     ...answers,
-    '/api/logs/containers': { state: 'ok', items: [{ name: 'app', init: false, ready: true, restarts: 0 }] },
+    '/api/logs/containers': { state: 'ok', items: [{ name: 'app', init: false, ready: true, restarts: 0 }] } satisfies Answer<'/api/logs/containers'>,
     [`/api/c/${CLUSTER}/bulk/preview`]: {
       token: 'bulk',
       expiresAt: '2099-01-01T00:00:00Z',

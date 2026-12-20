@@ -60,7 +60,7 @@ const APPS: AppItem[] = [
 const NAMESPACES = {
   state: 'ok',
   items: ['games', 'monitoring', 'shop', 'shop-db', 'tools', 'wiki'].map((name) => ({ name })),
-};
+} satisfies Answer<'/api/c/{cluster}/namespaces'>;
 
 /** The menu with Applications in it, as the server sends it. */
 function withApplications(nav: unknown): unknown {
@@ -92,7 +92,7 @@ function appsAnswers(list: AppList): Readonly<Record<string, unknown>> {
     ...OVERVIEW_ANSWERS,
     [`/api/c/${CLUSTER}/nav`]: withApplications(OVERVIEW_ANSWERS[`/api/c/${CLUSTER}/nav`]),
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
-    [`/api/c/${CLUSTER}/apps`]: list,
+    [`/api/c/${CLUSTER}/apps`]: list satisfies Answer<'/api/c/{cluster}/apps'>,
     ...appsSwitch(true),
   };
 }

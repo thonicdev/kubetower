@@ -161,7 +161,7 @@ const SETTINGS = {
     repositoryUrl: 'https://github.com/thonicdev/kubetower',
     documentationUrl: 'https://thonicdev.github.io/kubetower-site/docs/',
   },
-};
+} satisfies Answer<'/api/settings'>;
 
 /** Every kind in the menu holds something, so the menu hides none. */
 const OCCUPANCY = {
@@ -208,9 +208,9 @@ function fleetAnswers(clusters: readonly unknown[]): Record<string, unknown> {
     '/api/preferences': {
       rail: { barCount: 1, activeBar: 1, bars: [FLEET.map((cluster) => cluster.name)], hidden: [] },
       columns: { kinds: {} },
-    },
+    } satisfies Answer<'/api/preferences'>,
     // The home reads the machine's notices from here; none.
-    '/api/health': { state: 'ok', data: { checks: [] } },
+    '/api/health': { state: 'ok', data: { checks: [] } } satisfies Answer<'/api/health'>,
     ...shellReads(FLEET.map((cluster) => cluster.name)),
   };
   for (const cluster of FLEET) {
@@ -397,7 +397,7 @@ const PODS_PAGE = {
       ],
     },
   },
-};
+} satisfies Answer<'/api/c/{cluster}/r/{kind}'>;
 
 /** Each pod's own read, which a row's `⋯` asks for its verbs and its shells. */
 const POD_DETAILS = Object.fromEntries(
@@ -433,7 +433,7 @@ const PODS_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/preferences': {
     rail: { barCount: 1, activeBar: 1, bars: [FLEET.slice(0, 4).map((cluster) => cluster.name)], hidden: [] },
     columns: { kinds: {} },
-  },
+  } satisfies Answer<'/api/preferences'>,
   [`/api/c/${PROD}/r/pods`]: PODS_PAGE,
   [`/api/c/${PROD}/namespaces`]: {
     state: 'ok',
@@ -475,7 +475,7 @@ export const SITE_LOG: LogFixture = {
 
 export const SITE_LOG_ANSWERS: Readonly<Record<string, unknown>> = {
   ...PODS_ANSWERS,
-  '/api/logs/containers': { state: 'ok', items: [{ name: 'api', init: false, ready: true, restarts: 0 }] },
+  '/api/logs/containers': { state: 'ok', items: [{ name: 'api', init: false, ready: true, restarts: 0 }] } satisfies Answer<'/api/logs/containers'>,
 };
 
 /* ---- what a terminal prints ------------------------------------------------ */

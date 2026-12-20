@@ -72,8 +72,12 @@ var templated = regexp.MustCompile(`\{[^}]+\}`)
 // client generated from the contract meets a refusal it was never told of.
 func TestEveryOperationAnMCPSessionReachesDeclaresItsRefusal(t *testing.T) {
 	ops := sessionOperations(t)
-	if len(ops) < 50 {
-		t.Fatalf("the contract lists %d operations behind a session: was it read?", len(ops))
+	// Pinned, as the origin guard's count is: an operation that leaves the set
+	// by declaring `security: []` is one this test stops sending, and the
+	// change has to be seen here.
+	const sessionOps = 108
+	if len(ops) != sessionOps {
+		t.Fatalf("the contract lists %d operations behind a session, not %d: a public one added or one made public is decided here", len(ops), sessionOps)
 	}
 	h := newHarness()
 	h.on = false

@@ -171,6 +171,19 @@ function serve(state: string, viewAnswer: unknown, mode?: 'shared', later?: Prom
   return read;
 }
 
+/** Whether the line saying the extra is absent was drawn, at any moment from now. */
+function watchAbsent(): () => boolean {
+  let seen = false;
+  const observer = new MutationObserver(() => {
+    if (document.querySelector('[data-custom-page-absent]') !== null) seen = true;
+  });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+  return () => {
+    observer.disconnect();
+    return seen || document.querySelector('[data-custom-page-absent]') !== null;
+  };
+}
+
 function page(client = createQueryClient()): void {
   const router = createMemoryRouter([{ path: '/c/:cluster/x/custom/:id', element: <CustomExtraPage /> }], {
     initialEntries: ['/c/prod/x/custom/up-board'],
@@ -296,6 +309,39 @@ describe('a custom extra page', () => {
     await waitFor(() => expect(document.querySelector('[data-custom-page-absent="up-board"]')).not.toBeNull());
     expect(read).not.toContain('/api/extras/custom');
   });
+
+  it('opened cold on a desktop console, reads until the capabilities answer, never saying the extra is absent', async () => {
+    let answer: (body: unknown) => void = () => undefined;
+    const capabilities = new Promise<unknown>((done) => {
+      answer = done;
+    });
+    const read = serve('active', { state: 'ok', data: view('value') }, undefined, capabilities);
+    const absent = watchAbsent();
+    page();
+    await waitFor(() => expect(read).toContain('/api/capabilities'));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(document.querySelector('[role="status"]')?.textContent).toBe('Reading…');
+    answer({ ...SHARED_CAPABILITIES, mode: 'desktop' });
+    await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull());
+    expect(absent()).toBe(false);
+  });
+
+  it('where the capabilities fail, reads the list anyway, never saying the extra is absent', async () => {
+    const read = serve('active', { state: 'ok', data: view('value') });
+    const served = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) =>
+      String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url).startsWith('/api/capabilities')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : served(input),
+    );
+    const absent = watchAbsent();
+    page();
+    await waitFor(() => expect(document.querySelector('[data-custom-view="jobs"] [data-custom-value]')).not.toBeNull(), {
+      timeout: 10_000,
+    });
+    expect(read).toContain('/api/extras/custom');
+    expect(absent()).toBe(false);
+  }, 15_000);
 
   it('draws nothing of an extra that is not active, and asks for no view', async () => {
     const read = serve('disabled', { state: 'ok', data: view('value') });

@@ -73,7 +73,7 @@ export const LONG_NAME_ANSWERS: Readonly<Record<string, unknown>> = {
   },
   '/api/forwards': { state: 'empty', items: [] },
   // The home reads the machine's notices from here; none.
-  '/api/health': { state: 'ok', data: { checks: [] } },
+  '/api/health': { state: 'ok', data: { checks: [] } } satisfies Answer<'/api/health'>,
   [`/api/c/${LONG_ARN}/nav`]: OVERVIEW_ANSWERS[`/api/c/${OVERVIEW_CLUSTER}/nav`],
   [`/api/c/${LONG_ARN}/extensions`]: { state: 'empty', items: [] } satisfies Answer<'/api/c/{cluster}/extensions'>,
   [`/api/c/${LONG_ARN}/overview`]: { ...OVERVIEW, data: { ...OVERVIEW.data, cluster: LONG_ARN } } satisfies Answer<'/api/c/{cluster}/overview'>,

@@ -1,3 +1,4 @@
+import type { Answer } from './answer';
 import type { components } from '../ui/src/api/schema';
 
 /**
@@ -92,7 +93,7 @@ export function updateSettings(install: UpdateInstall): Readonly<Record<string, 
           install,
         },
       },
-    },
-    '/api/settings/update': install,
+    } satisfies Answer<'/api/settings'>,
+    '/api/settings/update': install satisfies Answer<'/api/settings/update'>,
   };
 }
