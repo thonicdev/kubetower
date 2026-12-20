@@ -2792,6 +2792,10 @@ func TestTheImageIsSignedAndAttested(t *testing.T) {
 			[]any{login, installer, sign, home, attest, summary}), true},
 		{"the attestation HOME removed only on success", with(job(perms, installer, sign, home, attest), "steps",
 			[]any{login, installer, sign, home, attest, summary, without(cleanup, "if")}), true},
+		{"DIGEST_REF set again in the step", job(perms, installer,
+			with(sign, "run", `DIGEST_REF=$(crane digest ghcr.io/x/kubetower:0.9.1)`+"\n"+signRun), home, attest), true},
+		{"DIGEST_REF read in the step", job(perms, installer,
+			with(sign, "run", `read -r DIGEST_REF < /tmp/ref`+"\n"+signRun), home, attest), true},
 		{"signed without --recursive", job(perms, installer,
 			with(sign, "run", strings.Replace(signRun, " --recursive", "", 1)), home, attest), true},
 		{"a summary that checks any identity", with(job(perms, installer, sign, home, attest), "steps",
@@ -2864,6 +2868,79 @@ func TestTheImageNamesOnlyTheDigestItPushed(t *testing.T) {
 			t.Errorf("%s: refused=%v, want %v (%v)", tc.name, refused, tc.refused, got)
 		}
 	}
+}
+
+// TestTheReRunComparesTheRecordedDigest (#740). The re-run's comparison is
+// run, not read: its script, from release.yml, under bash -eu - an equal
+// record passes, a different one and a missing one fail, and the different
+// one names a new run rather than a re-run.
+func TestTheReRunComparesTheRecordedDigest(t *testing.T) {
+	image := workflowJobs(t, "release.yml")["image"]
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash on PATH to run the re-run's comparison with")
+	}
+	check := stepWhere(image, func(s map[string]any) bool { return s["name"] == "The tag holds the digest this run pushed" })
+	if check < 0 {
+		t.Fatal("release.yml's image job has no re-run comparison")
+	}
+	script, _ := steps(image)[check]["run"].(string)
+	for _, problem := range recordCheckProblems(t, script) {
+		t.Error(problem)
+	}
+	for name, mutated := range map[string]string{
+		"the record overwritten by the tag's digest": strings.Replace(script, `recorded=$(cat "$RUNNER_TEMP/pushed-digest/digest")`,
+			`recorded=$(cat "$RUNNER_TEMP/pushed-digest/digest")`+"\n"+`recorded="$DIGEST_REF"`, 1),
+		"the comparison inverted": strings.Replace(script, `if [ "$recorded" != "$DIGEST_REF" ]`, `if [ "$recorded" = "$DIGEST_REF" ]`, 1),
+		"exit 1 replaced by true": strings.Replace(script, "exit 1", "true", 1),
+		"a missing record read as empty": strings.Replace(script, `recorded=$(cat "$RUNNER_TEMP/pushed-digest/digest")`,
+			`recorded=$(cat "$RUNNER_TEMP/pushed-digest/digest" 2>/dev/null || true)`+"\n"+`[ -n "$recorded" ] || recorded="$DIGEST_REF"`, 1),
+	} {
+		if mutated == script {
+			t.Fatalf("%s: the comparison is not where this test changes it", name)
+		}
+		if len(recordCheckProblems(t, mutated)) == 0 {
+			t.Errorf("%s: the re-run's comparison is not refused", name)
+		}
+	}
+}
+
+// recordCheckProblems runs script, the re-run's comparison, as release.yml
+// would: with the digest the tag holds, the image's ref, and a record equal,
+// different or missing.
+func recordCheckProblems(t *testing.T, script string) []string {
+	t.Helper()
+	const held = "ghcr.io/thonicdev/kubetower@sha256:" + "1111111111111111111111111111111111111111111111111111111111111111"
+	const other = "ghcr.io/thonicdev/kubetower@sha256:" + "2222222222222222222222222222222222222222222222222222222222222222"
+	var problems []string
+	for _, tc := range []struct {
+		name, record  string
+		missing, pass bool
+	}{
+		{"an equal record", held, false, true},
+		{"a different record", other, false, false},
+		{"no record", "", true, false},
+	} {
+		temp := t.TempDir()
+		if !tc.missing {
+			if err := os.MkdirAll(filepath.Join(temp, "pushed-digest"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(temp, "pushed-digest", "digest"), []byte(tc.record+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("bash", "-eu", "-c", script)
+		cmd.Env = append(os.Environ(), "RUNNER_TEMP="+temp, "DIGEST_REF="+held, "REF=ghcr.io/thonicdev/kubetower:0.9.1")
+		out, err := cmd.CombinedOutput()
+		if passed := err == nil; passed != tc.pass {
+			problems = append(problems, fmt.Sprintf("the re-run's comparison with %s: passed=%v, want %v (%s)", tc.name, passed, tc.pass, out))
+			continue
+		}
+		if tc.name == "a different record" && !strings.Contains(string(out), "gh workflow run release --ref 0.9.1 -f tag=0.9.1") {
+			problems = append(problems, fmt.Sprintf("the re-run's comparison refuses a different record without naming a new run: %s", out))
+		}
+	}
+	return problems
 }
 
 func pushedDigestProblems(job map[string]any) []string {
@@ -3012,6 +3089,10 @@ const (
 	releaseSigner   = "-R $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml"
 )
 
+// digestRefSet is a shell line that gives DIGEST_REF a value of its own:
+// an assignment, an export, a read or a declare.
+var digestRefSet = regexp.MustCompile(`(^|[\s;&|(])((export|declare|local|typeset|readonly)(\s+-\S+)*\s+)?DIGEST_REF\+?=|\bread\b[^\n;]*\bDIGEST_REF\b|\bprintf\s+-v\s+DIGEST_REF\b`)
+
 // commitPin is an action's ref when it is a full commit sha.
 var commitPin = regexp.MustCompile(`@[0-9a-f]{40}$`)
 
@@ -3111,6 +3192,10 @@ func imageSigningProblems(job map[string]any) []string {
 			}
 			if !strings.Contains(run, "--recursive") {
 				problems = append(problems, "image-sign: cosign sign has no --recursive, so an index's platforms go unsigned")
+				continue
+			}
+			if digestRefSet.MatchString(run) {
+				problems = append(problems, "image-sign: the signing step sets DIGEST_REF itself, so it may sign something other than image's digest")
 				continue
 			}
 			at["sign"] = i

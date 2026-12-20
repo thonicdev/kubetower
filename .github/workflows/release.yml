@@ -41,8 +41,10 @@
 #             hash the job that made it computed, once the image is signed.
 #
 # So a tag whose binaries, setup, disk images, Linux packages, AppImage or
-# image fail pushes nothing and drafts nothing, and any failure after the push
-# is recovered by re-running the failed jobs.
+# image fail pushes nothing and drafts nothing, and a failure once image has
+# recorded the digest it pushed is recovered by re-running the failed jobs. A
+# failure between the push and that record leaves the tag with no record: the
+# re-run refuses it, and a person deletes the tag and starts a new run.
 #
 # WHERE: where the RUNS_ON_RELEASE variable says, on a GitHub-hosted runner when
 # it is unset (ci.yml's workflows test pins the expression). sign, image,
@@ -933,7 +935,9 @@ jobs:
       #               asserts). That is a re-run after a push whose later steps
       #               failed: nothing is built or pushed, the registry copy is
       #               pulled, checked and scanned like a fresh build, and the job
-      #               goes green so the draft can follow.
+      #               goes green so the draft can follow - provided the digest
+      #               the tag holds is the one the first attempt recorded
+      #               (below); with no record, or another digest, it fails.
       #   refused     the tag exists and was built from another commit. Never
       #               replaced by a workflow; deleting it is a person's act.
       #
@@ -1129,9 +1133,12 @@ jobs:
             exit 1
           fi
           docker --config "$cfg" push "$REF"
-          # **From here a failure is recoverable by re-running this job**: the
-          # tag exists and carries this commit, so the probe resumes rather
-          # than refusing.
+          # **From here, a failure is recoverable by re-running this job only
+          # once the digest is recorded, a few steps below**: the probe then
+          # resumes rather than refusing. A failure before the record - the
+          # pull-back, the layer check, the version asked - leaves no record,
+          # and the re-run refuses the tag: a person deletes it and starts a
+          # new run.
           #
           # The published image, asked about itself: removed locally first, so
           # the answer comes from the registry and not from the daemon. Its
@@ -1236,11 +1243,13 @@ jobs:
         if: steps.probe.outputs.state == 'published'
         env:
           DIGEST_REF: ${{ steps.digest.outputs.name }}@${{ steps.digest.outputs.digest }}
+          REF: ${{ steps.image.outputs.ref }}
         run: |
           set -eu
+          tag=${REF##*:}
           recorded=$(cat "$RUNNER_TEMP/pushed-digest/digest")
           if [ "$recorded" != "$DIGEST_REF" ]; then
-            echo "::error::the tag now holds $DIGEST_REF, and this run pushed $recorded: nothing is signed. Delete the tag on the package page and run the release again."
+            echo "::error::the tag now holds $DIGEST_REF, and this run pushed $recorded: nothing is signed. Delete the tag on the package page, then start a new run, not a re-run of this one: gh workflow run release --ref $tag -f tag=$tag"
             exit 1
           fi
           echo "ok   the tag still holds $recorded, the digest this run pushed"
