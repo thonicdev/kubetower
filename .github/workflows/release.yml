@@ -1174,13 +1174,24 @@ jobs:
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      # Keyless: the certificate names this workflow at the release tag, which
-      # is what `cosign verify --certificate-identity-regexp` checks. cosign
+      # Keyless: the certificate names this workflow at the ref it ran from,
+      # which `cosign verify --certificate-identity` checks exactly. That ref
+      # must be the release tag, or the published check would refuse the
+      # signature: a run dispatched from a branch signs nothing. --recursive:
+      # an index and each platform's manifest, as tools-image.yml signs. cosign
       # reads the registry credential through DOCKER_CONFIG.
       - name: Sign the digest (cosign, keyless)
         env:
           DIGEST_REF: ${{ steps.digest.outputs.name }}@${{ steps.digest.outputs.digest }}
-        run: DOCKER_CONFIG="$KT_DOCKER_CONFIG" cosign sign --yes "$DIGEST_REF"
+          REF: ${{ steps.image.outputs.ref }}
+        run: |
+          set -eu
+          want="refs/tags/${REF##*:}"
+          if [ "$GITHUB_REF" != "$want" ]; then
+            echo "::error::this run is on $GITHUB_REF, not $want: its signature would not match the published check"
+            exit 1
+          fi
+          DOCKER_CONFIG="$KT_DOCKER_CONFIG" cosign sign --yes --recursive "$DIGEST_REF"
 
       # The attestation reads its registry credential from $HOME/.docker/
       # config.json only, never DOCKER_CONFIG. It gets a HOME of its own holding
@@ -1211,14 +1222,14 @@ jobs:
         run: |
           {
             echo
-            echo "cosign verify $REF --certificate-identity-regexp 'release.yml@refs/tags/' --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "cosign verify $REF --certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo
-            echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY"
+            echo "gh attestation verify oci://$REF -R $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Whatever happened above: the credential, gh's directory and the image
-      # are this job's. The runner is not discarded after the job, so this step is
-      # what keeps them from outliving it. Checked gone, not assumed.
+      # are this job's. A hosted runner is discarded after the job; this step
+      # removes them anyway, so nothing depends on that. Checked gone, not assumed.
       - name: Remove the credential and the image
         if: always()
         env:
