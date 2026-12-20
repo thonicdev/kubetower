@@ -590,6 +590,27 @@ verb and the same held answers:
   masked value on `/env` - are GETs recorded in the person's audit trail, and
   meet the same refusal, so a link on another site cannot record a reveal in
   the person's name.
+- **The statement a person writes** (CloudNativePG's SQL tab,
+  `POST /x/{cluster}/cnpg/clusters/{namespace}/{name}/statement`) is
+  the one route where a person's own text reaches a backend. It opens the same
+  door as the rows: the tunnel first, reviewed as `create pods/portforward`, so
+  a read-only cluster refuses before any Secret is read; then `get secrets/<name>`
+  by name on the database owner's Secret, reviewed and recorded as a reveal.
+  A person who passes both could take the password and run `psql` through
+  `kubectl port-forward` themselves, with more reach, so the route adds no
+  right; what it holds is the statement itself (`extras/cnpg/statement.go`,
+  `guard.go`, `owner.go`): one `SELECT`, `TABLE` or `VALUES`, as the owner and
+  never a superuser, refused where another role owns an object in the
+  database or may create one, in a `REPEATABLE READ READ ONLY` transaction
+  whose flag is read back, names resolved in `pg_catalog` only, its functions
+  held to an allow-list on the text and on the plan, no `WITH` and no subquery
+  in `FROM`, 5 s, 1,000 rows, 4 MiB. `extras/cnpg/statement_test.go` holds
+  each (`TestOnlyAReadIsRun`, `TestAReadOnlyClusterRefusesBeforeAnySecret`,
+  `TestASuperusersCredentialReadsNoContent`,
+  `TestAnotherRolesObjectRefusesTheStatementAndTheCheck`,
+  `TestThePlanIsHeldToTheAllowList`, `TestAResultIsCappedAtItsRows`), and
+  `owner_live_test.go` and `guard_live_test.go` run them against a real
+  Postgres.
 - **A hostile extra.** The guard holds honest code to the contract - the
   core's own and an extra's - and turns a mistake into a refusal. It is not a
   boundary against an extra that means harm: one is compiled into this
@@ -1220,6 +1241,76 @@ The absence can be revisited. The shape that would make it safe is an assistant
 that runs with *the viewer's own* credentials and *the viewer's own*
 subscription. That is not a smaller version of what exists; it is a different
 feature, and it would need its own pass of this document.
+
+### 10.1 On the desktop: `kubetower mcp` and custom extras
+
+The server profile has neither; the desktop has both, `kubetower mcp` since
+0.6.0 and custom extras since 0.9.0. They add one principal: **the person's
+own assistant**, reaching the running console through `kubetower mcp`. It acts
+as the person, with their kubeconfig, so it never reaches more than they can.
+The question is what it does in their name when something it read - a log
+line, an annotation, a SQL value - was written by somebody else to steer it.
+
+**Who the principal is.** `kubetower mcp` is started by the assistant, reads
+the launcher secret from the state directory, and asks the running console for
+a code of the kind `mcp` through the mutual handoff (`internal/auth/handoff.go`).
+The console mints one only while the MCP switch in Settings is on. The session
+it opens is marked (`identity.Who.MCP`), and one middleware in front of every
+route, `internal/mcp/mcpgate`, holds it.
+
+**What a steered assistant can still do**, and what bounds each:
+
+| It can | Bounded by |
+|---|---|
+| Read what the person may read: the console's GET routes and the extras' read views (`ExtensionReads`) | the person's access; every request one audit record marked `mcp`, and a record that cannot be written refuses the request |
+| Read logs | a tail that ends: `follow=false`, at most 500 lines, 30 reads a minute per person |
+| Use a credential on 13 reads: Postgres (`run_sql`, `cnpg_stats`, `cnpg_tables`, `cnpg_sql_available`), Argo CD's API (`argocd_resource`), the KubeCron collector (the eight `kubecron_*` tools) | `CredentialRoutes` only; each reveal reviewed for the person and recorded with `mcp=true`; the value goes to that backend only, never into an answer, a record or a log (`internal/web`, `mcpCredential`) |
+| Run one SQL statement | §5's statement route, unchanged; refused once the switch goes off, a statement still coming in included |
+| Run a draft's Prometheus query | 30 a minute per person, recorded under the draft's id, nothing kept |
+| Propose a custom extra | 6 a minute per person, at most 32 of the assistant's waiting at once (`custom.MaxProposals`); a proposal installs nothing |
+
+**What it cannot do**, whatever it asks: any method but GET and HEAD, except
+four exact POSTs (the statement, and the custom extras' validator, proposals
+and preview); any protocol upgrade, so no shell, pod exec, debug container,
+port-forward or log stream; any reveal of a masked value; the audit records;
+any command in a container (`errMCPExec`); installing, enabling or removing a
+custom extra, which is the person's, in Settings.
+
+**Custom extras.** A custom extra is a manifest, not code: it names Prometheus
+queries and lists of Kubernetes objects, and the console's own widgets draw
+them. Nothing of it runs. Its lists are read with the person's rights. **Its
+queries go to the cluster's Prometheus through the console's own tunnel**, so
+they read whatever that Prometheus holds, as PromQL the person typed would.
+The validator refuses a list of Secrets (`internal/extras/custom/validate.go`).
+An install pins the version and the SHA-256 the person reviewed, and a file
+changed after that loads as `modified`, not as the extra. Every read is one
+audit record under the person, naming the extra's id and version. Under the
+server profile the store is nil and none of the routes is registered.
+
+**The limit: the gate binds `kubetower mcp`, not the account.** The launcher
+secret that lets `kubetower mcp` ask for an `mcp` code also lets whoever holds
+it ask for a window's session (`0` or `1`), which the gate never sees. An
+assistant that can also run commands as the same account can read that secret
+from the state directory, as it can read `credentials.json` or run `kubectl`
+with the same kubeconfig. Nothing in the console can tell that from the person,
+because it is the person's account. The gate guarantees what `kubetower mcp`
+does; it is not a sandbox for an assistant holding the person's shell.
+`docs/MCP.md` §What it can and cannot do says so to the person.
+
+**The tests that hold it.** `internal/mcp/mcpgate/mcpgate_test.go`:
+`TestAnMCPSessionCannotWrite`, `TestAnMCPSessionCannotUpgrade`,
+`TestAnMCPSessionNeverReadsAMaskedValue`,
+`TestAnMCPSessionNeverReadsTheAuditRecords`,
+`TestAnMCPSessionReadsTheExtensionsReadViewsAndNoOther`,
+`TestAnMCPSessionPostsToTheCustomExtrasValidatorAndProposalsOnly`,
+`TestTheSwitchOffEndsEveryMCPSession`, `TestAReadWhoseRecordCannotBeWrittenIsRefused`,
+and the three rate limits. `internal/web/mcpcredential_test.go`:
+`TestEachCredentialRouteLetsItsExtensionRevealForAnMCPSessionAndNoOther`,
+`TestAnMCPSessionRunsNoCommand`,
+`TestARevealForAnMCPSessionIsMarkedAndOneForAWindowIsNot`.
+`internal/extras/custom`: `validate_test.go` (a list of Secrets refused),
+`store_test.go` and `bounds_test.go` (a pinned file no longer valid, or changed, is not loaded),
+`propose_test.go` (a proposal is never active).
 
 ---
 

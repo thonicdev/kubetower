@@ -461,6 +461,29 @@ func TestRealResponsesMatchTheSchemasInTheContract(t *testing.T) {
 	})
 }
 
+// contractMux is the router with every dependency the contract needs, so
+// every operation it declares is served.
+func contractMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	New(Deps{
+		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
+		// Both ways in, so both the password route and the single sign-on pair
+		// are registered: an operation the router does not serve cannot be
+		// checked against the contract.
+		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
+		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		CustomExtras:     fakeCustomExtras{},
+		CustomExtraStore: fakeCustomStore{},
+		// Every channel on offer: this exercises every operation the contract
+		// declares, and two of them - the node-shell preview and its setting -
+		// exist only where the node-shell channel does. A build offering no
+		// channels is real, and is the one that must NOT serve them.
+		Channels: allChannels(),
+	}).Mount(mux)
+	return mux
+}
+
 // walkContract runs every exercise, in the run order, against a router serving
 // every operation the contract declares, and hands each answer to visit.
 //
@@ -480,23 +503,7 @@ func walkContract(t *testing.T, spec map[string]any,
 		byID[op.id] = op
 	}
 
-	mux := http.NewServeMux()
-	New(Deps{
-		Sessions: fakeSessions{}, Profile: fakeProfile{}, Clusters: fakeClusters{},
-		// Both ways in, so both the password route and the single sign-on pair
-		// are registered: an operation the router does not serve cannot be
-		// checked against the contract.
-		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
-		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
-		CustomExtras:     fakeCustomExtras{},
-		CustomExtraStore: fakeCustomStore{},
-		// Every channel on offer: this exercises every operation the contract
-		// declares, and two of them - the node-shell preview and its setting -
-		// exist only where the node-shell channel does. A build offering no
-		// channels is real, and is the one that must NOT serve them.
-		Channels: allChannels(),
-	}).Mount(mux)
+	mux := contractMux()
 
 	planned := exercises()
 	state := map[string]string{}
@@ -1066,4 +1073,40 @@ func requestSchema(op operation) (schema, string, bool) {
 		}
 	}
 	return nil, "", false
+}
+
+// TestEveryOperationTheOriginGuardRefusesDeclaresA403 sends every operation of
+// the contract as a page on another site would: no request marker, a foreign
+// Origin, Sec-Fetch-Site cross-site. Every operation behind the guard, or
+// behind the same-site check of a read with an effect, answers 403; one that
+// does must say so in the contract, or a generated client reads the refusal
+// as an error the contract never mentioned.
+func TestEveryOperationTheOriginGuardRefusesDeclaresA403(t *testing.T) {
+	spec := loadSpec(t)
+	mux := contractMux()
+	planned := exercises()
+	refused := 0
+	for _, op := range operationsIn(t, spec) {
+		plan, ok := planned[op.id]
+		if !ok {
+			continue // TestEveryOperationInTheContractIsExercised says so
+		}
+		request := httptest.NewRequest(op.method, plan.path(map[string]string{}), strings.NewReader("{}"))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", "https://elsewhere.invalid")
+		request.Header.Set("Sec-Fetch-Site", "cross-site")
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusForbidden {
+			continue
+		}
+		refused++
+		if _, ok := op.responses["403"]; !ok {
+			t.Errorf("%s (%s %s) answers 403 to another site and declares no 403", op.id, op.method, op.path)
+		}
+	}
+	if refused == 0 {
+		t.Fatal("no operation was refused: the guard was not reached")
+	}
+	t.Logf("%d operations refuse another site", refused)
 }

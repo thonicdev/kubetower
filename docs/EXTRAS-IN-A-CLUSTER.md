@@ -125,12 +125,15 @@ Nothing is read with the console's rights.
 |---|---|---|
 | Clusters, Backups, ScheduledBackups, Poolers, Databases, Publications, Subscriptions, their pods and Events | for the person | to the namespaces where they may `list` them |
 | Disk usage of an instance's volumes (kubelet summary) | for the person | `list nodes`, then the pods on each node narrowed to the namespaces where they may `list pods` |
-| Statistics and tables, on **Connect** | for the person | a port-forward to `<cluster>-rw` (`create pods/portforward`), the application Secret's user, password and database (`get` on that Secret, recorded in the audit log) and the cluster's CA when they may read it; then fixed read-only statements as the database's own application user |
+| Statistics and tables, on **Connect** | for the person | a port-forward to `<cluster>-rw` (`create pods/portforward`), the user, password and database of the database owner's Secret (`get` on that Secret by name, recorded in the audit log): the application Secret, or, for a database a `Database` resource declares, the Secret its owner's role names (`list` on `databases` and `databaseroles` to find it); and the cluster's CA when they may read it; then fixed read-only statements as the database's owner, never a superuser |
+| One statement the person writes, on **SQL** | for the person | the same port-forward and Secret as Connect; one `SELECT`, `TABLE` or `VALUES` statement as the database's owner, in a read-only transaction, its functions held to an allow-list, stopped after 5 seconds, at most 1,000 rows and 4 MiB |
 | Replication lag, on **Read lag** | for the person | `create pods/exec` on the primary, by name, recorded in the audit log with its argv; one fixed read-only `psql` query through the instance's own socket, no password |
 
-Nothing is read with the console's rights. What Connect shows is what the
-cluster's application user may read in its database, whoever presses it: the
-Kubernetes gates above decide who may connect, not which tables they see.
+Nothing is read with the console's rights. What Connect and SQL show is what
+the database's owner may read in it, whoever presses them: the Kubernetes gates
+above decide who may connect, not which tables they see. A group given
+`create pods/portforward` and `get` on an owner's Secret runs any read SQL
+admits, as that owner: grant the two as you would the password.
 
 ### Runtime Inspector (`runtime`, formerly `jvm`)
 
