@@ -626,6 +626,31 @@ export interface Fitting {
 /** What a column is left with, at the least, before the held ones give way. */
 const SQUEEZED = 40;
 
+/** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
+export const PHONE_ROOM = 640;
+/** A phone row's height, for the row window: the name and two lines of values. */
+const PHONE_ROW = 76;
+
+/**
+ * A phone row's values: every column but the carrier, its label then its
+ * value, in the columns' order, on two lines at most so that every row is as
+ * tall as the row window counts. What does not fit is in the drawer, a tap away.
+ */
+function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
+  return (
+    <span data-phone-rest="" className="mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+      {columns
+        .filter((column) => column !== carrier)
+        .map((column) => (
+          <span key={column.key} data-phone-field={column.key} className="inline-flex min-w-0 items-baseline gap-1">
+            <span className="text-muted">{column.label}</span>
+            <span className="min-w-0 break-all">{column.cell(row)}</span>
+          </span>
+        ))}
+    </span>
+  );
+}
+
 /**
  * The widths an unarranged list draws at, so that it fits `room`, its panel's
  * width, and never scrolls sideways.
@@ -873,7 +898,16 @@ export function DataGrid<T>({
   */
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const [heldId, setHeldId] = useState<string | null>(null);
-  const rowHeight = compact ? 28 : 36;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const room = useRoom(scrollRef, stickyHead);
+  /*
+    **A list narrower than `PHONE_ROOM` is drawn as a phone list**: one cell a
+    row, the name first and whole, every other column after it as its label
+    and value. Squeezing eleven columns into a phone's panel left every name
+    one letter long. A list only (`stickyHead`): a fact table sizes to itself.
+  */
+  const phone = room !== null && room < PHONE_ROOM;
+  const rowHeight = phone ? PHONE_ROW : compact ? 28 : 36;
   const holding = [heldId, rowMenuOpen].filter((id): id is string => typeof id === 'string');
   const pinned =
     rows.length > WINDOW_AFTER && holding.length > 0
@@ -944,8 +978,6 @@ export function DataGrid<T>({
     others need (`fitToRoom`), so the table never scrolls sideways. An arranged
     one already fits, by its shares.
   */
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const room = useRoom(scrollRef, stickyHead);
   const fit =
     sized || room === null
       ? undefined
@@ -973,7 +1005,7 @@ export function DataGrid<T>({
   const shares = sized || fit?.squeezed === true;
   // No column is added for the ticks, so the notice spans exactly the columns
   // the operator asked for.
-  const span = columns.length;
+  const span = phone ? 1 : columns.length;
   /*
     The column that carries the tick.
 
@@ -997,7 +1029,10 @@ export function DataGrid<T>({
      with it. A list only, as `stickyHead` says: a fact table or a card sizes
      to itself and keeps no edge. `data-held` on its heading tells the list's
      sideways fade where the held column ends. */
-  const held = stickyHead && columns[0] === carrier ? carrier : undefined;
+  const held = stickyHead && !phone && columns[0] === carrier ? carrier : undefined;
+  /* What is drawn as a column: on a phone, the carrier alone, which then
+     carries the others' values as a second line (`PhoneRest`). */
+  const drawn = phone && carrier !== undefined ? [carrier] : columns;
 
   return (
     // `table-scroll` is a selector `theme.css` matches on, not a bundle of
@@ -1027,11 +1062,12 @@ export function DataGrid<T>({
       */}
       <table
         data-density={compact ? 'compact' : 'comfortable'}
-        className={`${TABLE}${sized ? ' sized' : ' w-full'}`}
+        data-phone={phone ? '' : undefined}
+        className={`${TABLE}${sized && !phone ? ' sized' : ' w-full'}`}
         aria-label={label}
       >
         <colgroup>
-          {columns.map((column, at) => (
+          {(phone ? [] : columns).map((column, at) => (
             <col
               key={column.key}
               style={{ width: declareWidth(drawnEach[at] ?? 0, declared, shares) }}
@@ -1051,7 +1087,7 @@ export function DataGrid<T>({
             line that scrolls away from what it underlines.
           */}
           <tr className={HEAD_ROW}>
-            {columns.map((column) => (
+            {drawn.map((column) => (
               <Heading
                 key={column.key}
                 sticky={stickyHead}
@@ -1192,7 +1228,7 @@ export function DataGrid<T>({
                     open === undefined ? '' : ` cursor-pointer hover:bg-panel-2 ${focusRingFlush}`
                   }`}
                 >
-                  {columns.map((column) => {
+                  {drawn.map((column) => {
                     // The wrap name goes on the cell and only on the cell: on
                     // anything this cell contains it is inert. `title` is on the
                     // cell for the neighboring reason: it is the element whose
@@ -1203,7 +1239,7 @@ export function DataGrid<T>({
                         key={column.key}
                         className={`${cellClass(column, compact)}${
                           column === held ? pinCell(picked, open !== undefined) : ''
-                        }`}
+                        }${phone ? ' wrap align-top' : ''}`}
                         {...(title === undefined || title === ''
                           ? { onPointerEnter: offerWhole(() => column.measure?.(row) ?? '') }
                           : { title })}
@@ -1232,7 +1268,7 @@ export function DataGrid<T>({
                                 }}
                               />
                             ) : null}
-                            <span className="min-w-0 flex-1 truncate">{column.cell(row)}</span>
+                            <span className={`min-w-0 flex-1 ${phone ? 'break-all' : 'truncate'}`}>{column.cell(row)}</span>
                             {menu !== undefined && column === menuCell ? (
                               <button
                                 type="button"
@@ -1274,6 +1310,7 @@ export function DataGrid<T>({
                         ) : (
                           column.cell(row)
                         )}
+                        {phone ? <PhoneRest columns={columns} carrier={column} row={row} /> : null}
                       </td>
                     );
                   })}
