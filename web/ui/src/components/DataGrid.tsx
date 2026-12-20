@@ -600,9 +600,13 @@ export function yieldFloor<T>(column: GridColumn<T>, own: number, menu = false):
 }
 
 /** What any column keeps before the table falls back to shares: its heading
- *  whole, with its tick and `⋯` - or its own width, where that is less. */
+ *  whole, and what it draws beside a value (`pad`: a copy button, a badge),
+ *  which does not shrink with the value, with its tick and `⋯` - or its own
+ *  width, where that is less. */
 export function headFloor<T>(column: GridColumn<T>, own: number, menu = false): number {
-  return Math.min(own, columnWidth({ ...column, reserve: 0 }, [], menu));
+  // One character: the value's ellipsis, beside what does not shrink.
+  const beside = column.pad === undefined ? 0 : columnWidth({ ...column, reserve: 0 }, ['x'], menu);
+  return Math.min(own, Math.max(columnWidth({ ...column, reserve: 0 }, [], menu), beside));
 }
 
 /** One column, as `fitToRoom` reads it. */

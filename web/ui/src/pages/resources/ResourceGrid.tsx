@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 
 import type { Cell, Column, ListPage, Row } from '../../api';
 import { arrange } from '../../components/columns';
+import { IN_ROW_MARGIN } from '../../components/CopyButton';
 import { DataGrid, type GridColumn, type GridSort, type RowMenuAnchor } from '../../components/DataGrid';
+import { useMedia } from '../../components/useWindowFacts';
 import type { useSelection } from '../../components/useSelection';
 import { isExtraKey } from './customColumns';
 import { answered, extensionGridColumn, extensionGridColumns, type ContributedColumn } from './extensionColumns';
@@ -95,10 +97,10 @@ const PILL_PER_CHARACTER = 1;
  * text, so a column of `Warning` sized for the word clipped every one of them.
  * The namespace arm is never a pill (`ResourceCell` says why), so it adds none.
  */
-function padFor(column: Column, graded: boolean, badge = 0): { pad?: number; perCharacter?: number } {
+function padFor(column: Column, graded: boolean, badge = 0, coarse = false): { pad?: number; perCharacter?: number } {
   const pill = graded && column.role !== 'namespace';
-  const pad =
-    (pill ? PILL_CHROME : 0) + (column.copyable ? COPY_CONTROL + GAP : 0) + (badge > 0 ? badge + GAP : 0);
+  const copy = COPY_CONTROL + (coarse ? IN_ROW_MARGIN : 0);
+  const pad = (pill ? PILL_CHROME : 0) + (column.copyable ? copy + GAP : 0) + (badge > 0 ? badge + GAP : 0);
   return { ...(pad === 0 ? {} : { pad }), ...(pill ? { perCharacter: PILL_PER_CHARACTER } : {}) };
 }
 
@@ -202,6 +204,8 @@ export function Grid({
   rowMenuOpen: string | undefined;
 }): ReactNode {
   const usage = usageNote(page);
+  // Under a finger a list's copy button keeps a margin its tap area needs.
+  const coarse = useMedia('(pointer: coarse)');
   const columns: GridColumn<Row>[] = arrange(page.columns).flatMap((column: Column): GridColumn<Row>[] => {
     /*
       An extension's column takes the place, the width and the heading the
@@ -269,7 +273,7 @@ export function Grid({
       // here from the heading text is what must not be done.
       ...(column.prose ? { wrap: 'prose' as const } : {}),
       ...(reserve === 0 ? {} : { reserve }),
-      ...padFor(column, gradedColumn, badgeSpan(page.rows, column.key)),
+      ...padFor(column, gradedColumn, badgeSpan(page.rows, column.key), coarse),
       ...(usage !== undefined && emptyColumn(page, column) ? { headTitle: usage } : {}),
       cell: (row: Row) => {
         /*

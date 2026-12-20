@@ -65,8 +65,17 @@ const SAID: Readonly<Record<Outcome, string>> = {
 /** Under a finger: a 44px button with the frame drawn on the mark inside it. */
 const COARSE =
   'pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:border-transparent pointer-coarse:px-0';
-/** Under a finger, in a counted row: the button as drawn, its tap area 44px. */
-const COARSE_IN_ROW = 'pointer-coarse:after:-inset-3';
+/**
+ * Under a finger, in a counted row: the button as drawn, its tap area 44px.
+ * The inset is measured from inside the 1px border, so 13px reaches the 12px
+ * past the button a 20px button needs in a 44px row. The 4px margin keeps that
+ * 12px inside the cell, whose 8px padding is all it would otherwise get on the
+ * right: the cell clips what it holds (`IN_ROW_MARGIN`, which the list reserves).
+ */
+const COARSE_IN_ROW = 'pointer-coarse:mr-1 pointer-coarse:after:-inset-[13px]'; // style-allow: 12px past a 20px button bordered 1px, a 44px tap in a 44px row
+
+/** The margin `COARSE_IN_ROW` puts right of the button, for the list to reserve. */
+export const IN_ROW_MARGIN = 4;
 
 export interface CopyButtonProps {
   /** The whole value, which may be longer than what is drawn. */

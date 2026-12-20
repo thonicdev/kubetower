@@ -22,6 +22,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A list's copy button stays whole in its cell, and takes a finger's tap
+  around it.** A value with a badge beside it, a hostNetwork pod's IP and its
+  `host`, no longer pushes the copy button out of a narrow column. Under a
+  finger the tap area is 44x44, its border counted, and it reaches as far to
+  the right of the button as to its other sides (#766, #767, #768).
+
 - **Applications reads a long namespace selection once.** Past three
   namespaces, the list reads each kind once across the cluster, as the page
   of one application does, instead of every kind in every namespace; past
