@@ -66,6 +66,12 @@ dialog draws it first, as a New extra line.
   the MCP card names the proposals it may write, and the browser console no
   longer logs a failed request for custom extras on a shared console or for
   Flux CD where it is not installed (#711).
+- **Lists and logs read on a phone.** A list whose panel is under 640px, on a
+  phone or beside the drawer, draws each row as its name, whole, and the other
+  columns' values below it, instead of every column cut to a letter. Under a
+  finger every control of a list, the rail and the log dock is at least 44px.
+  On a phone the log wraps from the start, and the dock goes to full height
+  and back with one button (#714).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 

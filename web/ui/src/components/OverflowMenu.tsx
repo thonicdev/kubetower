@@ -100,7 +100,7 @@ export function OverflowMenu({
   flaggedText,
   placement = 'below',
   face,
-  triggerClassName = 'rounded-sm border border-line px-1 text-muted hover:text-fg',
+  triggerClassName = 'rounded-sm border border-line px-1 text-muted hover:text-fg pointer-coarse:min-h-11 pointer-coarse:min-w-11',
   children,
 }: OverflowMenuProps): ReactNode {
   const [open, setOpen] = useState(false);

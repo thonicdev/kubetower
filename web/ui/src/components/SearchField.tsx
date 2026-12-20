@@ -80,7 +80,7 @@ export function SearchField({ inputRef, ...props }: {
         onKeyDown={(event) => {
           if (event.key === 'Enter') props.onEnter(event.shiftKey);
         }}
-        className={`min-w-32 max-w-md flex-1 rounded-sm border bg-panel-2 px-1 ${
+        className={`min-w-32 max-w-md flex-1 rounded-sm border bg-panel-2 px-1 pointer-coarse:min-h-11 ${
           props.error === null ? 'border-line' : 'border-warn'
         }`}
       />
@@ -128,7 +128,7 @@ export function Toggle({
       aria-pressed={on}
       disabled={disabled}
       title={title}
-      className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md border px-1 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 ${focusRingTight} ${
+      className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md border px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:cursor-not-allowed disabled:opacity-50 ${focusRingTight} ${
         on ? 'border-accent text-fg' : 'border-line text-muted'
       }`}
       onClick={onClick}

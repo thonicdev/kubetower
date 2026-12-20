@@ -18,7 +18,7 @@ import { focusRingTight } from '../focus';
  */
 export const btn =
   'inline-flex min-h-6 items-center justify-center gap-1 rounded-md border px-2 py-0.5 text-xs leading-none ' +
-  'pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 ' +
+  'pointer-coarse:min-h-11 pointer-coarse:min-w-11 disabled:cursor-not-allowed disabled:opacity-50 ' +
   focusRingTight;
 
 /** The usual button: Cancel, Close, Refresh, Hide, Copy. */
