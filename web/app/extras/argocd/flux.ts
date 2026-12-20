@@ -34,6 +34,16 @@ export const FLUX_CD: Engine = {
   product: 'Flux CD',
 };
 
+/** The 200 body as `flux.go`'s `fluxAnswer` sends it, for the fixtures that
+ *  stand in for it; `getFlux` reads it field by field. */
+export interface FluxAnswer {
+  objects: FluxObject[];
+  complete: boolean;
+  note?: string;
+  absent?: string;
+  message?: string;
+}
+
 export interface Flux {
   list: ListResult<FluxObject>;
   /** A sentence beside the rows: a reconciler that is absent, a read that stopped. */

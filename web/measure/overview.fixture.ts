@@ -1,3 +1,4 @@
+import type { Answer, Answered } from './answer';
 /**
  * One cluster, answered from here, for the dashboard mock.
  *
@@ -43,7 +44,7 @@ function series(values: (number | null)[], stepSeconds: number) {
   return { startedAt: started, stepSeconds, values, trustworthy: true };
 }
 
-const OVERVIEW = {
+const OVERVIEW: Answered<Answer<'/api/c/{cluster}/overview'>> = {
   state: 'ok',
   data: {
     cluster: CLUSTER,
@@ -108,7 +109,6 @@ const OVERVIEW = {
     history: {
       state: 'ok',
       data: {
-        source: 'prometheus',
         caption: 'Cluster totals over the last 6 hours, from Prometheus, one sample a minute.',
         zoomable: false,
         series: [
@@ -337,7 +337,7 @@ const CLUSTERS = {
     { name: 'staging', label: 'Staging', initials: 'ST', colour: 'green-pale', state: 'ok', order: 1 },
     { name: 'docker-desktop', label: 'Docker Desktop', initials: 'DD', colour: 'teal', state: 'unreachable', order: 2 },
   ],
-};
+} satisfies Answer<'/api/clusters'>;
 
 const NAV = {
   state: 'ok',
@@ -380,7 +380,7 @@ const NAV = {
       },
     ],
   },
-};
+} satisfies Answer<'/api/c/{cluster}/nav'>;
 
 /**
  * Path → body. Anything not here is refused with a 404 problem, never answered
@@ -392,13 +392,13 @@ export const OVERVIEW_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/session': SESSION,
   // A password is offered, so the session is drawn at the rail's foot; on the
   // loopback desktop (neither method) it is not (`SessionTile.tsx`).
-  '/api/auth/methods': { password: true, sso: { state: 'off' } },
+  '/api/auth/methods': { password: true, sso: { state: 'off' } } satisfies Answer<'/api/auth/methods'>,
   '/api/capabilities': CAPABILITIES,
   '/api/clusters': CLUSTERS,
   '/api/preferences': { state: 'ok', data: {} },
   '/api/forwards': { state: 'empty', items: [] },
   [`/api/c/${CLUSTER}/nav`]: NAV,
-  [`/api/c/${CLUSTER}/extensions`]: { state: 'empty', items: [] },
+  [`/api/c/${CLUSTER}/extensions`]: { state: 'empty', items: [] } satisfies Answer<'/api/c/{cluster}/extensions'>,
   [`/api/c/${CLUSTER}/overview`]: OVERVIEW,
 };
 
@@ -435,7 +435,7 @@ export const IN_CLUSTER_ENDING_ANSWERS: Readonly<Record<string, unknown>> = {
  */
 export const DESKTOP_ONE_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
-  '/api/auth/methods': { password: false, sso: { state: 'off' } },
+  '/api/auth/methods': { password: false, sso: { state: 'off' } } satisfies Answer<'/api/auth/methods'>,
   '/api/capabilities': { ...CAPABILITIES, mode: 'desktop' },
   '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.slice(0, 1) },
 };
@@ -450,13 +450,17 @@ export const DESKTOP_ONE_ANSWERS: Readonly<Record<string, unknown>> = {
  */
 const NO_BACKEND = 'the cluster answered: no Prometheus service matched, and metrics.k8s.io is not registered';
 
+const CAPACITY = OVERVIEW.data.capacity;
+if (CAPACITY?.items === undefined) throw new Error('the overview fixture answers no capacity');
+const CAPACITY_ITEMS = CAPACITY.items;
+
 const UNMEASURED = {
   ...OVERVIEW,
   data: {
     ...OVERVIEW.data,
     capacity: {
-      ...OVERVIEW.data.capacity,
-      items: OVERVIEW.data.capacity.items.map((cell) => ({
+      ...CAPACITY,
+      items: CAPACITY_ITEMS.map((cell) => ({
         ...cell,
         used: reading(
           null,
@@ -468,7 +472,7 @@ const UNMEASURED = {
     history: { state: 'absent', reason: { code: 'not_installed', message: 'this cluster keeps no series', detail: NO_BACKEND } },
     top: { state: 'absent', reason: { code: 'not_installed', message: 'no metrics backend was found on this cluster', detail: NO_BACKEND } },
   },
-};
+} satisfies Answer<'/api/c/{cluster}/overview'>;
 
 export const OVERVIEW_UNMEASURED_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
@@ -499,7 +503,7 @@ export const OVERVIEW_NO_PROMETHEUS_ANSWERS: Readonly<Record<string, unknown>> =
         reason: { code: 'cluster_unreachable', message: PROMETHEUS_UNREACHED, retryable: true },
       },
     },
-  },
+  } satisfies Answer<'/api/c/{cluster}/overview'>,
 };
 
 /**

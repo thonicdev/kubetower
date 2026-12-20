@@ -1,3 +1,22 @@
+import type { components } from '../ui/src/api/schema';
+import type { DeliveryAnswer } from '../app/extras/argocd/data';
+import type { FluxAnswer } from '../app/extras/argocd/flux';
+import type { SettingsAnswer } from '../app/extras/argocd/settings';
+import type { Tracked } from '../app/extras/argocd/tracked';
+import type { Lag, Rows, StatementAnswer, Stats, Tables } from '../app/extras/cnpg/data';
+import type { CollectorState } from '../app/extras/kubecron/data';
+import type { ServiceAnswer } from '../app/extras/redis/data';
+import type {
+  GCWork,
+  PerfReading,
+  PodAnswer as RuntimePod,
+  PyRecord,
+  PyStacks,
+  PythonMetricsState,
+  PythonProcesses,
+  ToolboxPlan,
+  Tools,
+} from '../app/extras/runtime/data';
 import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
@@ -175,7 +194,20 @@ const ARGOCD_TAB_ANSWERS: Readonly<Record<string, unknown>> = {
     managed: true,
     via: 'annotation',
     copied: false,
-    application: { namespace: 'argocd', name: 'checkout', syncRevision: 'c0ffee1234', resources: [] },
+    application: {
+      namespace: 'argocd',
+      name: 'checkout',
+      deleting: false,
+      source: { repoURL: 'https://git.example.com/shop/deploy.git', path: 'checkout', targetRevision: 'main' },
+      destination: { name: 'in-cluster', namespace: 'shop' },
+      sync: 'OutOfSync',
+      syncRevision: 'c0ffee1234',
+      health: 'Healthy',
+      automatedSync: false,
+      history: [],
+      conditions: [],
+      resources: [],
+    },
     resource: { group: 'apps', kind: 'Deployment', namespace: 'shop', name: 'checkout-api', status: 'OutOfSync', requiresPruning: false },
     syncedRevision: 'beefcafe99',
     drift: { compared: true, masked: false, fields: [] },
@@ -188,16 +220,16 @@ const ARGOCD_TAB_ANSWERS: Readonly<Record<string, unknown>> = {
         { path: 'spec.replicas', applied: '4', live: '2', change: 'changed' },
       ],
     },
-  },
+  } satisfies Tracked,
 };
 
 const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
-  [base('argocd')]: { applications: ARGO_APPS, complete: true },
+  [base('argocd')]: { applications: ARGO_APPS, complete: true } satisfies DeliveryAnswer,
   [`${base('argocd')}report`]: ARGO_REPORT,
   // Argo CD's own UI is set, so each Application links to it.
-  [`${base('argocd')}settings`]: { tool: 'auto', argoUrl: 'https://argocd.example.com' },
+  [`${base('argocd')}settings`]: { tool: 'auto', argoUrl: 'https://argocd.example.com' } satisfies SettingsAnswer,
   // Flux CD is not installed: the page says nothing of it.
-  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.' },
+  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.' } satisfies FluxAnswer,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -266,7 +298,7 @@ const COLLECTOR = {
   metricsEnabled: true,
   runDays: 30,
   logDays: 7,
-};
+} satisfies CollectorState;
 
 const CRON_BOARD: Board & { cronJobs: CronJob[] } = {
   collectedAt: at(0),
@@ -394,8 +426,6 @@ const ADJUST_TOP: AdjustRow[] = [
 const ADJUST_PAGE: AdjustPage = {
   cluster: EXTRA_CLUSTER,
   namespace: '',
-  view: 'overview',
-  category: '',
   namespaces: ['data', 'observability', 'payments', 'shop'],
   notes: [
     { ok: true, label: 'Usage', detail: 'Prometheus, 7 days of series' },
@@ -411,9 +441,9 @@ const ADJUST_PAGE: AdjustPage = {
     { kind: 'overkill', label: 'Over-provisioned', count: 6 },
   ],
   categories: [
-    { key: 'cpu', label: 'CPU', count: 5, selected: false },
-    { key: 'memory', label: 'Memory', count: 4, selected: false },
-    { key: 'storage', label: 'Storage', count: 1, selected: false },
+    { key: 'cpu', label: 'CPU', count: 5 },
+    { key: 'memory', label: 'Memory', count: 4 },
+    { key: 'storage', label: 'Storage', count: 1 },
   ],
   groups: [],
   commands: [],
@@ -455,7 +485,6 @@ const ADJUST_SHOP_ROWS = ADJUST_TOP.filter((row) => row.namespace === 'shop');
 const ADJUST_NAMESPACE: AdjustPage = {
   ...ADJUST_PAGE,
   namespace: 'shop',
-  view: 'namespace',
   groups: [{ kind: 'warning', label: 'Worth a look', mark: '!', rows: ADJUST_SHOP_ROWS }],
   commands: ADJUST_SHOP_ROWS.map((row) => row.kubectl).filter((command) => command !== ''),
   namespaceCards: null,
@@ -622,7 +651,7 @@ const CART_PRIMARY: InstanceAnswer = {
 
 export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
-  [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] },
+  [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
 };
 
 export const REDIS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -815,14 +844,14 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
       { name: 'orders-2', state: 'streaming', sync: 'async', write: 0.0012, flush: 0.0067, replay: 0.0124 },
       { name: 'orders-3', state: 'streaming', sync: 'async', write: 0.4, flush: 1.9, replay: 12.6 },
     ],
-  },
+  } satisfies Lag,
   // The SQL door, once Connect is pressed.
   [`${base('cnpg')}clusters/shop/orders/stats`]: {
     database: 'app', verified: true, version: '18.1', startedAt: '2026-11-02 06:12:40+00', connections: 37, maxConnections: 100, cacheHit: 0.9874,
     commits: 18_204_551, rollbacks: 1_203, deadlocks: 0,
     databases: [{ name: 'app', bytes: 12_884_901_888 }, { name: 'postgres', bytes: 7_861_740 }],
     replicas: [{ name: 'orders-2', state: 'streaming' }, { name: 'orders-3', state: 'streaming' }],
-  },
+  } satisfies Stats,
   [`${base('cnpg')}clusters/shop/orders/tables`]: {
     database: 'app', databases: ['app', 'reporting'], verified: true, schemas: ['billing', 'public'], complete: true,
     tables: [
@@ -833,7 +862,7 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
       { schema: 'public', name: 'orders', kind: 'table', rows: 2_402_118, bytes: 3_221_225_472 },
       { schema: 'public', name: 'v_open_orders', kind: 'view', rows: -1, bytes: 0 },
     ],
-  },
+  } satisfies Tables,
   [`${base('cnpg')}clusters/shop/orders/tables/public/orders`]: {
     schema: 'public', table: 'orders', verified: true, columnsTotal: 8, more: true, key: 'primary', next: 'opaque-cursor-1', start: 0,
     columns: [
@@ -842,7 +871,7 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
       { name: 'details', type: 'jsonb' }, { name: 'receipt', type: 'bytea' },
     ],
     rows: Array.from({ length: 14 }, (_, i) => [
-      { text: String(2_402_118 - i) }, { text: String(48_000 + ((i * 37) % 310)) }, { text: ['paid', 'shipped', 'pending', 'paid', 'refunded'][i % 5] },
+      { text: String(2_402_118 - i) }, { text: String(48_000 + ((i * 37) % 310)) }, { text: ['paid', 'shipped', 'pending', 'paid', 'refunded'][i % 5] ?? 'paid' },
       { text: i % 5 === 2 ? 'f' : 't' }, { text: (19.9 + i * 13.37).toFixed(2) },
       { text: `2026-11-11 ${String(9 + (i % 10)).padStart(2, '0')}:${String((i * 7) % 60).padStart(2, '0')}:00+00` },
       i % 3 === 0
@@ -850,7 +879,7 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
         : { text: `{"gift": ${String(i % 2 === 0)}, "channel": "web", "lines": [{"sku": "SKU-${String(1000 + i)}", "qty": ${String(1 + (i % 3))}}]}` },
       i % 4 === 1 ? { null: true } : { bytes: 18_432 + i * 211, hex: '255044462d312e370a25e2e3cfd30a31' },
     ]),
-  },
+  } satisfies Rows,
 };
 
 /** One statement's answer. */
@@ -873,7 +902,7 @@ const SQL_ANSWER = {
     ['refunded', '388', '30114.25', '2026-11-10 21:03:00+00'],
     ['cancelled', '142', null, '2026-11-09 08:12:00+00'],
   ].map((r) => r.map((v) => (v === null ? { null: true } : { text: v }))),
-};
+} satisfies StatementAnswer;
 
 /* -------------------------------------------------------------------------- */
 /* The Runtime Inspector                                                       */
@@ -1028,6 +1057,18 @@ const JVM_POD: JvmPod = {
 
 const fig = (mib: number) => ({ bytes: Math.round(mib * MIB), text: `${mib.toFixed(1)} MiB` });
 
+// Three days and four hours of a busy G1 JVM: 0.6 % of it in pauses.
+const JVM_GC: GCWork = {
+  collectors: [
+    { name: 'G1 young collection pauses', young: true, invocations: 18402, seconds: 1520.4, share: 0.6 },
+    { name: 'G1 full collection pauses', young: false, invocations: 2, seconds: 3.1, share: 0 },
+    { name: 'G1 concurrent cycle pauses', young: false, invocations: 96, seconds: 9.8, share: 0 },
+  ],
+  policy: 'GarbageFirst',
+  uptime: 273600,
+  share: 0.6,
+};
+
 const JVM_INSPECTION: JvmInspection = {
   cluster: EXTRA_CLUSTER,
   namespace: 'shop',
@@ -1106,17 +1147,7 @@ const JVM_INSPECTION: JvmInspection = {
     { key: 'java.version', value: '21.0.13', masked: false },
     { key: 'spring.datasource.password', value: '••••••', masked: true },
   ],
-  // Three days and four hours of a busy G1 JVM: 0.6 % of it in pauses.
-  gc: {
-    collectors: [
-      { name: 'G1 young collection pauses', young: true, invocations: 18402, seconds: 1520.4, share: 0.6 },
-      { name: 'G1 full collection pauses', young: false, invocations: 2, seconds: 3.1, share: 0 },
-      { name: 'G1 concurrent cycle pauses', young: false, invocations: 96, seconds: 9.8, share: 0 },
-    ],
-    policy: 'GarbageFirst',
-    uptime: 273600,
-    share: 0.6,
-  },
+  gc: JVM_GC,
   notes: [],
 };
 
@@ -1124,7 +1155,7 @@ const JVM_POD_PATH = `/x/${EXTRA_CLUSTER}/runtime/pod/shop/billing-7c9f4d-x2kq`;
 
 export const JVM_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [JVM_POD_PATH]: JVM_POD,
-  [`${JVM_POD_PATH}/app/tools`]: { jcmd: true },
+  [`${JVM_POD_PATH}/app/tools`]: { jcmd: true } satisfies Tools,
   [`${JVM_POD_PATH}/app/inspect`]: JVM_INSPECTION,
   [`${JVM_POD_PATH}/app/threads`]: jvmThreadDump(EXTRA_CLUSTER),
   [`${JVM_POD_PATH}/app/histogram`]: jvmClassHistogram(EXTRA_CLUSTER),
@@ -1171,7 +1202,7 @@ const JVM_PERF = {
     heapGauge: { usedPct: 48.4, committedPct: 80 },
     notes: [],
   },
-  gc: JVM_INSPECTION.gc,
+  gc: JVM_GC,
   runtime: {
     threadsLive: 46,
     threadsPeak: 58,
@@ -1187,7 +1218,7 @@ const JVM_PERF = {
       { name: 'old', used: fig(170), committed: fig(256), max: fig(640) },
     ],
   },
-};
+} satisfies PerfReading;
 
 export const JVM_JRE_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   ...JVM_TAB_ANSWERS,
@@ -1211,7 +1242,7 @@ const JVM_TOOLS_PLAN = {
   headroomMiB: 244,
   budgetMiB: 32,
   stays: true,
-};
+} satisfies ToolboxPlan;
 
 /** A distroless JVM, with no shell: its performance file read from a tool container. */
 export const JVM_DISTROLESS_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -1221,8 +1252,8 @@ export const JVM_DISTROLESS_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> =
     message: 'No sh in this container: read it from a tool container.',
   }),
   [`${JVM_POD_PATH}/app/toolbox?purpose=jvm`]: JVM_TOOLS_PLAN,
-  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm&confirm=confirm`]: { ...JVM_TOOLS_PLAN, planned: false, name: 'kt-tools-jvm-q7m2x' },
-  [`${JVM_POD_PATH}/app/perfdata?via=tools`]: { ...JVM_PERF, via: 'tools' },
+  [`${JVM_POD_PATH}/app/toolbox?purpose=jvm&confirm=confirm`]: { ...JVM_TOOLS_PLAN, planned: false, name: 'kt-tools-jvm-q7m2x' } satisfies ToolboxPlan,
+  [`${JVM_POD_PATH}/app/perfdata?via=tools`]: { ...JVM_PERF, via: 'tools' } satisfies PerfReading,
 };
 
 /** The same pod as the JVM tab answered it before tool containers: no shell, nothing read. */
@@ -1260,7 +1291,7 @@ const PY_POD = {
     },
   ],
   owner: { kind: 'Deployment', name: 'catalog' },
-};
+} satisfies RuntimePod;
 
 const PY_PROCESSES = {
   reader: 'sh',
@@ -1274,7 +1305,7 @@ const PY_PROCESSES = {
     { pid: 9, ppid: 1, comm: 'gunicorn', executable: '/usr/local/bin/python3.12', version: '3.12', rss: 172 * MIB, peak: 219 * MIB,
       threads: 4, threadNames: ['gunicorn', 'gunicorn', 'gunicorn', 'gunicorn'], started: '2026-03-09T06:12:45Z' },
   ],
-};
+} satisfies PythonProcesses;
 
 const PY_METRICS = {
   port: 8000,
@@ -1295,7 +1326,7 @@ const PY_METRICS = {
     maxFds: 1048576,
     startTime: Date.parse('2026-03-09T06:12:45Z') / 1000,
   },
-};
+} satisfies PythonMetricsState;
 
 export const PY_TAB_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [PY_POD_PATH]: PY_POD as never,
@@ -1358,7 +1389,7 @@ const PY_STACKS = {
       ],
     },
   ],
-};
+} satisfies PyStacks;
 
 interface Flame { name: string; file?: string; line?: number; total: number; self: number; children?: Flame[] }
 
@@ -1405,7 +1436,7 @@ const PY_FLAME_ROOT = (() => {
   ]);
 })();
 
-const PY_RECORD = { pid: 1, seconds: 30, rate: 50, subprocesses: true, samples: PY_FLAME_ROOT.total, errors: 0, threads: 7, root: PY_FLAME_ROOT, left: 12 };
+const PY_RECORD = { pid: 1, seconds: 30, rate: 50, subprocesses: true, samples: PY_FLAME_ROOT.total, errors: 0, threads: 7, root: PY_FLAME_ROOT, left: 12 } satisfies PyRecord;
 
 const PY_TOOLS_PLAN = {
   image: `ghcr.io/thonicdev/kubetower-tools@sha256:${'3f'.repeat(32)}`,
@@ -1420,7 +1451,7 @@ const PY_TOOLS_PLAN = {
   headroomMiB: 212,
   budgetMiB: 64,
   stays: true,
-};
+} satisfies ToolboxPlan;
 
 /** The same pod, its stacks and a 30-second flame graph read by py-spy. */
 export const PY_PYSPY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -1449,7 +1480,7 @@ export const PY_PYSPY_REFUSED_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 /** The same pod, its application serving no /metrics. */
 export const PY_TAB_NO_METRICS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   ...PY_TAB_ANSWERS,
-  [`${PY_POD_PATH}/app/python/metrics`]: { port: 8000, source: 'default', reachable: false, detail: 'dial tcp 10.244.0.41:8000: connect: connection refused', metrics: null } as never,
+  [`${PY_POD_PATH}/app/python/metrics`]: { port: 8000, source: 'default', reachable: false, detail: 'dial tcp 10.244.0.41:8000: connect: connection refused', metrics: null } satisfies PythonMetricsState as never,
 };
 
 /** The pod's tile on its Details: the spec route, and the console's menu
@@ -1459,7 +1490,7 @@ export const JVM_TILE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`/api/c/${EXTRA_CLUSTER}/nav`]: {
     state: 'ok',
     data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Runtime Inspector', href: `/c/${EXTRA_CLUSTER}/x/runtime` }], deferred: false }] },
-  },
+  } satisfies components['schemas']['NavEnvelope'],
 };
 
 const SECURITY_SUPPLIED = withSupply(SECURITY_OVERVIEW);
@@ -1487,7 +1518,7 @@ export const SECURITY_PANEL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`/api/c/${EXTRA_CLUSTER}/nav`]: {
     state: 'ok',
     data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Security Center', href: `/c/${EXTRA_CLUSTER}/x/security` }], deferred: false }] },
-  },
+  } satisfies components['schemas']['NavEnvelope'],
 };
 
 /** A cluster without trivy-operator: the page's own route, and the console's
@@ -1501,14 +1532,14 @@ export const SECURITY_INSTALL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 /** Neither Argo CD nor Flux on the cluster: one short state. */
 const ARGOCD_NEITHER_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('argocd')]: new ExtraProblem(404, { code: 'kind_unknown', message: 'This cluster serves no applications.argoproj.io, so Argo CD is not installed on it.' }),
-  [`${base('argocd')}settings`]: { tool: 'auto' },
-  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.' },
+  [`${base('argocd')}settings`]: { tool: 'auto' } satisfies SettingsAnswer,
+  [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.' } satisfies FluxAnswer,
 };
 
 /** Flux alone, with the Weave GitOps address set. */
 const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('argocd')]: new ExtraProblem(404, { code: 'kind_unknown', message: 'This cluster serves no applications.argoproj.io, so Argo CD is not installed on it.' }),
-  [`${base('argocd')}settings`]: { tool: 'auto', fluxUrl: 'https://gitops.example.com' },
+  [`${base('argocd')}settings`]: { tool: 'auto', fluxUrl: 'https://gitops.example.com' } satisfies SettingsAnswer,
   [`${base('argocd')}flux`]: {
     complete: true,
     objects: [
@@ -1516,7 +1547,7 @@ const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
       { kind: 'Kustomization', namespace: 'flux-system', name: 'infrastructure', ready: 'False', reason: 'BuildFailed', reconciling: false, stalled: true, suspended: false, deleting: false },
       { kind: 'HelmRelease', namespace: 'podinfo', name: 'podinfo', ready: 'True', reason: 'InstallSucceeded', reconciling: false, stalled: false, suspended: false, revision: '6.7.1', deleting: false },
     ],
-  },
+  } satisfies FluxAnswer,
 };
 
 /** The scenes, by name: which extra, and what its routes answer. */
@@ -1543,7 +1574,7 @@ export const EXTRA_SCENES = {
       [`/api/c/${EXTRA_CLUSTER}/nav`]: {
         state: 'ok',
         data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Event Intelligence', href: `/c/${EXTRA_CLUSTER}/x/events` }], deferred: false }] },
-      },
+      } satisfies components['schemas']['NavEnvelope'],
     },
     shortcut: { kind: 'deployments', namespace: 'shop', name: 'checkout-api' },
   },
@@ -1576,7 +1607,7 @@ export const EXTRA_SCENES = {
       [`/api/c/${EXTRA_CLUSTER}/nav`]: {
         state: 'ok',
         data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Network Inspector', href: `/c/${EXTRA_CLUSTER}/x/netinspect` }], deferred: false }] },
-      },
+      } satisfies components['schemas']['NavEnvelope'],
     },
     shortcut: { kind: 'pods', namespace: 'payments', name: 'ledger-db-0' },
   },
@@ -1591,7 +1622,7 @@ export const EXTRA_SCENES = {
         [`/api/c/${EXTRA_CLUSTER}/nav`]: {
           state: 'ok',
           data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Network Inspector', href: `/c/${EXTRA_CLUSTER}/x/netinspect` }], deferred: false }] },
-        },
+        } satisfies components['schemas']['NavEnvelope'],
       };
       return [
         [`extra-netinspect-tile-${name}`, { key: 'netinspect', answers, shortcut: { kind: 'pods', namespace: 'cases', name } }],
@@ -1612,7 +1643,7 @@ export const EXTRA_SCENES = {
       [`/api/c/${EXTRA_CLUSTER}/nav`]: {
         state: 'ok',
         data: { groups: [{ key: 'extra', label: 'Extra', items: [{ text: 'Pod Debugging', href: `/c/${EXTRA_CLUSTER}/x/pending` }], deferred: false }] },
-      },
+      } satisfies components['schemas']['NavEnvelope'],
     },
     shortcut: PENDING_POD,
   },
@@ -1742,10 +1773,10 @@ export const EXTRA_SCENES = {
     answers: {
       ...CNPG_ANSWERS,
       [`${base('cnpg')}clusters/shop/orders/tables`]: {
-        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as object),
+        ...(CNPG_ANSWERS[`${base('cnpg')}clusters/shop/orders/tables`] as Tables),
         role: 'app',
         unreadable: 0,
-      },
+      } satisfies Tables,
 
     },
     at: 'x/cnpg/clusters/shop/orders',
@@ -1767,7 +1798,7 @@ export const EXTRA_SCENES = {
     key: 'cnpg',
     answers: {
       ...CNPG_ANSWERS,
-      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true },
+      [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true } satisfies { available: boolean },
       [`${base('cnpg')}clusters/shop/orders/statement`]: new ExtraProblem(422, {
         code: 'statement_failed',
         message: 'column "totl" does not exist',
@@ -1796,7 +1827,7 @@ export const EXTRA_SCENES = {
       ...CNPG_ANSWERS,
       [`${base('cnpg')}clusters/shop/orders/tables`]: {
         database: 'app', databases: ['app', 'ledger', 'notes'], role: 'app', verified: true, schemas: ['public'], complete: true, tables: [], unreadable: 16,
-      },
+      } satisfies Tables,
     },
     at: 'x/cnpg/clusters/shop/orders',
   },

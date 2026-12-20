@@ -551,6 +551,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/capabilities:
     get:
@@ -569,6 +570,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Capabilities' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   # -------------------------------------------------------------------------
   # Clusters, navigation, extensions
@@ -593,6 +595,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ClusterListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/c/{cluster}/probe:
     post:
@@ -728,6 +731,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/NavEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/nav/{group}:
@@ -769,6 +773,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/NavGroupEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/nav/occupancy:
@@ -810,6 +815,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/NavOccupancyEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/extensions:
@@ -848,6 +854,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtensionListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/extensions/suggestions:
@@ -875,6 +882,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ExtensionSuggestionListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/extensions/{key}:
@@ -1017,6 +1025,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
     put:
       operationId: saveSettings
       tags: [session]
@@ -1066,6 +1075,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/KubeconfigContextListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/settings/nodeshell:
     put:
@@ -1117,6 +1127,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MCPSettings' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
     put:
       operationId: setMCPSettings
       tags: [session]
@@ -1161,6 +1172,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CustomExtraSchema' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
   /api/extras/custom/validate:
     post:
       operationId: validateCustomExtra
@@ -1233,6 +1245,7 @@ paths:
             text/markdown:
               schema: { type: string }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/settings/clear:
     post:
@@ -1323,6 +1336,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/UpdateInstall' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
     put:
       operationId: setUpdateInstall
       tags: [session]
@@ -1469,6 +1483,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuditTrail' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/health:
     get:
@@ -1509,6 +1524,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/HealthEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   # -------------------------------------------------------------------------
   # Resources. Everything the cluster names lives under /r/.
@@ -1545,6 +1561,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/NamespaceListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/r/{kind}:
@@ -1676,6 +1693,7 @@ paths:
               schema: { $ref: '#/components/schemas/ListPageEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/fields:
@@ -1716,6 +1734,7 @@ paths:
               schema: { $ref: '#/components/schemas/FieldTreeEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/r/{kind}/{name}:
@@ -1738,6 +1757,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DetailEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/r/{kind}/{namespace}/{name}:
@@ -1757,6 +1777,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DetailEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/helm:
@@ -1779,6 +1800,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/HelmListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/apps:
@@ -1809,6 +1831,7 @@ paths:
               schema: { $ref: '#/components/schemas/AppListEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/apps/{origin}/{namespace}/{name}:
@@ -1846,6 +1869,7 @@ paths:
               schema: { $ref: '#/components/schemas/AppDetailEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/helm/{namespace}/{name}:
@@ -1864,6 +1888,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/HelmReleaseEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/helm/{namespace}/{name}/values:
@@ -2009,6 +2034,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OverviewEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/metrics:
@@ -2043,6 +2069,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MetricsEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/metrics/source:
@@ -2065,6 +2092,7 @@ paths:
               schema: { $ref: '#/components/schemas/MetricsSource' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
     put:
       operationId: saveMetricsSource
@@ -2118,6 +2146,7 @@ paths:
               schema: { $ref: '#/components/schemas/AppsSetting' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
     put:
       operationId: setAppsSetting
@@ -2175,6 +2204,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CustomExtraList' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '500':
           description: >-
             `internal`: the custom extras' state file cannot be read (damaged,
@@ -2305,6 +2335,7 @@ paths:
               schema: { $ref: '#/components/schemas/CustomViewEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/extras/custom/preview:
@@ -2370,6 +2401,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ChangesEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/env:
@@ -2531,6 +2563,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DataPanelEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: applyData
@@ -2617,6 +2650,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ManifestEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/manifest/preview:
@@ -2709,6 +2743,7 @@ paths:
               schema: { $ref: '#/components/schemas/CreateTemplateEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/create/preview:
@@ -3095,6 +3130,7 @@ paths:
               schema: { $ref: '#/components/schemas/PrereqEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/c/{cluster}/prereq/{key}/preview:
@@ -3244,6 +3280,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Preferences' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/preferences/rail/bar:
     post:
@@ -3591,6 +3628,7 @@ paths:
             application/json:
               schema: { type: object, additionalProperties: true }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
 
   /api/preferences/columns/import:
     post:
@@ -3676,6 +3714,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ContainerListEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/logs:
@@ -3780,6 +3819,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LogPageEnvelope' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/forwards:
@@ -3808,6 +3848,7 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Forward' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
     post:
       operationId: openForward
       tags: [dock]

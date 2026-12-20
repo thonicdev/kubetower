@@ -47,14 +47,18 @@ export async function getCustomExtras(signal?: AbortSignal): Promise<CustomExtra
 
 /** The custom extras; never asked where the console says it is shared: the
  *  server profile has no store, and its 404 would be an error in every
- *  visit's browser console. */
+ *  visit's browser console. Asked only once the capabilities have answered,
+ *  so a deep link opened cold on a shared console asks nothing; where they
+ *  could not be read, asked anyway, as nothing says the console is shared. */
 export function useCustomExtras(): UseQueryResult<CustomExtra[] | null> {
-  const shared = useCapabilities().data?.mode === 'shared';
+  const capabilities = useCapabilities();
+  const known = capabilities.data !== undefined || capabilities.isError;
+  const shared = capabilities.data?.mode === 'shared';
   return useQuery({
     queryKey: customExtrasKey,
     queryFn: ({ signal }) => getCustomExtras(signal),
     retry: false,
-    enabled: !shared,
+    enabled: known && !shared,
   });
 }
 

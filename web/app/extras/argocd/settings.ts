@@ -9,6 +9,14 @@ import { request } from '@kubetower/ui';
  */
 export type Tool = 'auto' | 'argocd' | 'flux' | 'both';
 
+/** The body `settings.go`'s `SettingsAnswer` sends, for the fixtures that
+ *  stand in for it; `getSettings` reads it field by field. */
+export interface SettingsAnswer {
+  tool: Tool;
+  argoUrl?: string;
+  fluxUrl?: string;
+}
+
 export interface DeliverySettings {
   tool: Tool;
   argoUrl: string | undefined;
