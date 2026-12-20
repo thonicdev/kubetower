@@ -10,6 +10,7 @@ import {
   type ConfirmationPlan,
 } from '../../api';
 import { PlanDialog } from '../../components/PlanDialog';
+import { Pill } from '../../components/Pill';
 import { btnDanger, btnPrimary } from '../../components/buttons';
 import { focusRing, focusRingTight } from '../../focus';
 import { ApplicationsTile } from './ApplicationsTile';
@@ -78,20 +79,15 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
     return (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <section data-settings="not-kept" className="rounded-lg border border-line bg-panel p-3 text-sm">
-          <h2 className="text-base font-medium">Settings are not kept here</h2>
-          {notKept === 'shared' ? (
-            <p className="mt-1 text-muted">
-              This console is shared by everybody who signs in to it. What the archive keeps and
-              emptying the archive would change it for every one of them, so neither can be changed
-              here: the deployment sets them.
-            </p>
-          ) : (
-            <p className="mt-1 text-muted">
-              This console runs as several replicas behind one address. What the archive keeps, the
-              node shell&apos;s image and emptying the archive are each a file in one replica&apos;s
-              state directory, so none of them can be changed here: the deployment sets them.
-            </p>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-medium">Settings are not kept here</h2>
+            {notKept === 'shared' ? (
+              <Pill title="Shared by everybody who signs in: the deployment sets the archive">shared console</Pill>
+            ) : (
+              <Pill title="Each setting is a file in one replica: the deployment sets them">replicated</Pill>
+            )}
+            <Pill title="Set by the deployment">read-only</Pill>
+          </div>
         </section>
         <ArchiveFacts settings={settings} canEmpty={false} />
         <MonitoringTile />
@@ -126,11 +122,10 @@ function NothingKept(): ReactNode {
       data-state-persistent="false"
       className="rounded-lg border border-line bg-panel-2 p-3 text-sm"
     >
-      <h2 className="text-base font-medium text-muted">Nothing here is kept</h2>
-      <p className="mt-1 text-muted">
-        This console&apos;s state directory does not survive a restart - the deployment says so -
-        so it offers no setting that would be gone at the next one.
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-medium text-muted">Nothing here is kept</h2>
+        <Pill title="The state directory does not survive a restart">not persistent</Pill>
+      </div>
     </section>
   );
 }
@@ -155,10 +150,10 @@ function ArchiveForm({ settings }: { settings: Settings }): ReactNode {
   if (settings.retentionChoices === undefined || general.retentionDays === undefined) {
     return (
       <section className="rounded-lg border border-line bg-panel p-3 text-sm">
-        <h2 className="text-base font-medium">What the archive keeps</h2>
-        <p className="mt-1 text-muted">
-          This build has no archive, so there is nothing to keep and nothing to configure.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-medium">What the archive keeps</h2>
+          <Pill>no archive in this build</Pill>
+        </div>
       </section>
     );
   }
@@ -177,11 +172,9 @@ function ArchiveForm({ settings }: { settings: Settings }): ReactNode {
 
   return (
     <section className="rounded-lg border border-line bg-panel p-3">
-      <h2 className="text-base font-medium">What the archive keeps</h2>
-      <p className="mt-1 text-xs text-muted">
-        A window of this cluster&apos;s own events, so an object the cluster has already forgotten
-        can still be read. Turning it off stops writing and discards nothing.
-      </p>
+      <h2 className="text-base font-medium" title="Turning it off stops writing and discards nothing">
+        What the archive keeps
+      </h2>
 
       <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
         <label className="flex items-center gap-2 text-sm">
@@ -211,9 +204,11 @@ function ArchiveForm({ settings }: { settings: Settings }): ReactNode {
         </label>
         {/* The expensive half, said so. Events cost kilobytes a day per cluster;
             logs cost whatever the applications feel like printing. */}
-        <p className="-mt-2 ml-6 text-xs text-muted">
-          This is the expensive half: it writes production application output to a volume.
-        </p>
+        <span className="-mt-2 ml-6">
+          <Pill tone="warn" title="Writes production application output to a volume">
+            costly
+          </Pill>
+        </span>
 
         <label className="flex items-center gap-2 text-sm">
           Keep them for
@@ -407,15 +402,12 @@ function EmptyArchive(): ReactNode {
         disabled={review.isPending}
         onClick={() => review.mutate()}
         className={btnDanger}
+        title="Deletes every kept event and log line: the only copy"
       >
         Empty the archive…
       </button>
       {/* The ellipsis is not decoration: it is the promise that this asks
           first, and the control would be lying without it. */}
-      <span className="text-xs text-muted">
-        Deletes every kept event and log line. They are gone from the cluster; this is the only
-        copy.
-      </span>
 
       {failure === null || plan !== undefined ? null : (
         <span role="alert" className="text-bad text-xs">
@@ -492,15 +484,12 @@ function NodeShellForm({ settings }: { settings: Settings }): ReactNode {
 
   return (
     <section className="rounded-lg border border-line bg-panel p-3">
-      <h2 className="text-base font-medium">Node shell</h2>
-      <p className="mt-1 text-xs text-muted">
-        A node cannot be <code className="font-mono">exec</code>&apos;d into, so opening a shell on
-        one creates a pod on that node — sharing its process, network and IPC namespaces, with the
-        node&apos;s root filesystem at <code className="font-mono">/host</code>. This is the image
-        that pod runs. It needs <code className="font-mono">/bin/sh</code> and nothing else, and the
-        node&apos;s own container runtime is what pulls it, so it has to be a reference that node can
-        reach.
-      </p>
+      <h2
+        className="text-base font-medium"
+        title="The image of the pod a node shell creates on the node: it needs /bin/sh, and the node pulls it"
+      >
+        Node shell
+      </h2>
 
       <form
         onSubmit={(event) => {
@@ -524,10 +513,9 @@ function NodeShellForm({ settings }: { settings: Settings }): ReactNode {
           />
         </label>
         {shell.defaultImage === undefined ? null : (
-          <p className="text-xs text-muted">
-            Default: <code className="font-mono">{shell.defaultImage}</code>. Empty the field and
-            save to go back to it.
-          </p>
+          <span className="flex items-center gap-2 text-xs text-muted" title="An empty field goes back to it">
+            Default <code className="font-mono">{shell.defaultImage}</code>
+          </span>
         )}
         <div className="flex items-center gap-2">
           <button

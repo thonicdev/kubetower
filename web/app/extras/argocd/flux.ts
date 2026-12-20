@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { EnvelopeError, request, type ApiError, type ListResult } from '@kubetower/ui';
 
-import { refusalOf, refused, said, subjectOf, type Engine, type Problem, type Refusal } from './data';
+import { REFUSALS, refusalOf, refused, said, subjectOf, type Engine, type Problem, type Refusal } from './data';
 
 /**
  * What `GET /x/{cluster}/argocd/flux` answers (`flux.go`), and what the page
@@ -47,7 +47,7 @@ export function fluxPath(cluster: string): string {
 }
 
 export async function getFlux(cluster: string, signal?: AbortSignal): Promise<Flux> {
-  let body: { objects?: unknown; complete?: unknown; note?: unknown };
+  let body: { objects?: unknown; complete?: unknown; note?: unknown; absent?: unknown; message?: unknown };
   try {
     body = await request(fluxPath(cluster), signal === undefined ? {} : { signal });
   } catch (error) {
@@ -57,6 +57,13 @@ export async function getFlux(cluster: string, signal?: AbortSignal): Promise<Fl
       return { list: refused(refusal, problem, cluster, FLUX_CD), note: undefined, refusal, subject: subjectOf(problem) };
     }
     throw said(error);
+  }
+  // Flux CD not installed, or none of its kinds served: an expected answer,
+  // drawn as the refusal of that code.
+  const absent = REFUSALS.find((refusal) => refusal === body.absent);
+  if (absent !== undefined) {
+    const problem: Problem = { code: absent, message: body.message };
+    return { list: refused(absent, problem, cluster, FLUX_CD), note: undefined, refusal: absent, subject: undefined };
   }
   if (!Array.isArray(body.objects) || typeof body.complete !== 'boolean') {
     throw new EnvelopeError('the Delivery Center answered Flux without an objects array and a complete flag', body);

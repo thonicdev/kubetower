@@ -191,21 +191,36 @@ describe('the keyboard is handed in and given back', () => {
   });
 });
 
-describe('there is deliberately no focus trap', () => {
-  it('leaves focusable elements outside the dialog reachable', () => {
+describe('Tab stays inside', () => {
+  it('cycles from the last control to the first and back, and pulls nothing back by itself', () => {
     const outside = document.createElement('button');
     document.body.appendChild(outside);
 
     render(
-      <Dialog title="Arrange" onClose={vi.fn()}>
-        <input aria-label="nameplate" />
+      <Dialog title="Delete pod web-0?" onClose={vi.fn()}>
+        <input aria-label="name" />
+        <button type="button">Cancel</button>
+        <button type="button" disabled>
+          Delete
+        </button>
       </Dialog>,
     );
+    const stops = [...box().querySelectorAll<HTMLElement>('button:not([disabled]), input')];
+    const first = stops[0] as HTMLElement;
+    const last = stops[stops.length - 1] as HTMLElement;
+    expect(last.textContent).toBe('Cancel');
 
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // Escape and the veil are the ways out; focus put outside by a script is
+    // not pulled back.
     outside.focus();
-    // "A trap that survives a failed request is a browser tab the operator has
-    // to close." Nothing here pulls focus back.
     expect(document.activeElement).toBe(outside);
+    outside.remove();
   });
 });
 

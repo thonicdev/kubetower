@@ -145,6 +145,7 @@ export function ExtraSwitch({
   describedBy,
   focusFirst = false,
   pending = false,
+  unusable = false,
 }: {
   on: boolean;
   label: string;
@@ -156,6 +157,8 @@ export function ExtraSwitch({
    *  (`aria-disabled`, never `disabled`), and its new state is said once
    *  the write lands. */
   pending?: boolean;
+  /** On, and unavailable on the picked cluster: drawn neutral, not green. */
+  unusable?: boolean;
 }): ReactNode {
   // Said once a write has landed, and then as the listing read again has it.
   const [said, setSaid] = useState(false);
@@ -179,7 +182,7 @@ export function ExtraSwitch({
         onClick={pending ? undefined : onToggle}
         data-extra-switch={on ? 'on' : 'off'}
         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${focusRingTight} ${
-          on ? 'border-ok bg-ok/60' : 'border-line bg-panel-2'
+          on ? (unusable ? 'border-line bg-muted/40' : 'border-ok bg-ok/60') : 'border-line bg-panel-2'
         }`}
       >
         <span
@@ -195,10 +198,14 @@ export function ExtraSwitch({
 }
 
 /** On or Off, for every cluster, as a badge. */
-export function StateBadge({ on }: { on: boolean }): ReactNode {
+export function StateBadge({ on, unusable = false }: { on: boolean; unusable?: boolean }): ReactNode {
   return (
     <span data-extra-state={on ? 'on' : 'off'}>
-      {on ? (
+      {on && unusable ? (
+        <Pill neutral="muted" title="On for every cluster">
+          On
+        </Pill>
+      ) : on ? (
         <Pill tone="ok" title="On for every cluster">
           On
         </Pill>
