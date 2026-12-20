@@ -185,11 +185,12 @@ func managerFor(t *testing.T, kubeconfig string) *cluster.Manager {
 	return clusters
 }
 
-// A tool container runs only the console's wrapped commands through the Pods
-// terminal too: a python one holds SYS_PTRACE as root, and a shell opened in
-// it would hold it as well. Refused before anything is opened; any other
-// container, or a wrapped command, goes past the guard (and then fails the
-// upgrade, which a plain request cannot make).
+// The Pods terminal opens no tool container at all: a python one holds
+// SYS_PTRACE as root, and a shell opened in it would hold it as well. Every
+// `kt-tools-*` container is refused before anything is opened, whatever the
+// command - the tool's own command and a shell wrapped in its prefix
+// included. Only a container outside `kt-tools-*` goes past the guard (and
+// then fails the upgrade, which a plain request cannot make).
 func TestAShellInAToolContainerIsRefused(t *testing.T) {
 	t.Setenv("KT_IN_CONTAINER", "0")
 	kubeconfig := execKubeconfig(t, "prod")

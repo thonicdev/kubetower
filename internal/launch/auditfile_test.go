@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,12 @@ func startedIn(t *testing.T) string {
 		log.SetOutput(restore)
 		log.SetFlags(flags)
 		forgetAuditFile()
+		// The process log too: Windows will not remove the test's directory
+		// while a file in it is open.
+		if processLog != nil {
+			_ = processLog.Close()
+			processLog = nil
+		}
 	})
 	log.SetFlags(0) // as Run does
 	startLog(runOptions{noWindow: true})
@@ -160,14 +167,29 @@ func TestAFileSetAsideDuringAReadIsReadAgain(t *testing.T) {
 		t.Fatal("files nobody moved read as moved")
 	}
 	// The current file set aside, and a fresh one begun, after the opens.
-	if err := os.Rename(path, path+".1"); err != nil {
-		t.Fatal(err)
+	// Windows refuses it while the read holds the previous generation: the
+	// rotation waits for the read (rotateLocked tries again), so what the read
+	// opened stays what is there. It is set aside once the read lets go.
+	err = os.Rename(path, path+".1")
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			t.Fatal("Windows set a file aside over a generation a read held open")
+		}
+		closeAll(files)
+		if err := os.Rename(path, path+".1"); err != nil {
+			t.Fatal(err)
+		}
+		write(path, strings.Repeat("c", 32))
+	} else {
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(path, strings.Repeat("c", 32))
+		if stillAt(names, files) {
+			t.Fatal("a file set aside after it was opened was not noticed")
+		}
+		closeAll(files)
 	}
-	write(path, strings.Repeat("c", 32))
-	if stillAt(names, files) {
-		t.Fatal("a file set aside after it was opened was not noticed")
-	}
-	closeAll(files)
 
 	records, _, err := readGenerations(path)
 	if err != nil {
@@ -200,6 +222,10 @@ func TestAFileSetAsideDuringAReadIsReadAgain(t *testing.T) {
 // itself: what it answers is the two generations there now, not the pair it
 // had opened. A file set aside on every try is an error, not a partial answer.
 func TestAReadBegunDuringARotationIsBegunAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses a rotation while a read holds the previous generation " +
+			"(TestAReadHoldingThePreviousGenerationHoldsTheRotation)")
+	}
 	path := filepath.Join(t.TempDir(), auditFileName)
 	write := func(name, id string) {
 		t.Helper()

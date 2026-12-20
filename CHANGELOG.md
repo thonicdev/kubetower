@@ -66,6 +66,10 @@ dialog draws it first, as a New extra line.
   the MCP card names the proposals it may write, and the browser console no
   longer logs a failed request for custom extras on a shared console or for
   Flux CD where it is not installed (#711).
+- **A custom extra opened again and again no longer pushes your older reads
+  out of the audit trail.** Within ten minutes each person keeps at most 31
+  openings apart, across every view; a view read under a further opening is
+  recorded once for all of them (#727).
 - **The security documents say what the assistant, custom extras and SQL
   reach.** The threat model has a section on `kubetower mcp` and custom extras:
   what a steered assistant can still do, what bounds it, and that the limits
