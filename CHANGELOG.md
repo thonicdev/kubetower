@@ -67,9 +67,9 @@ dialog draws it first, as a New extra line.
   longer logs a failed request for custom extras on a shared console or for
   Flux CD where it is not installed (#711).
 - **A custom extra opened again and again no longer pushes your older reads
-  out of the audit trail.** Within ten minutes each person keeps at most 32
-  openings of a view apart; the reads of more openings are recorded as one
-  (#727).
+  out of the audit trail.** Within ten minutes each person keeps at most 31
+  openings apart, across every view; a view read under a further opening is
+  recorded once for all of them (#727).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
