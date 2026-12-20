@@ -121,8 +121,7 @@ func archiveNote(status archive.Status, usage archive.Usage) string {
 	case usage.Approximate:
 		// The figure a retention change is decided on: a measurement adjusted by writes
 		// since, so it says so.
-		return "This figure is approximate: it was measured at " +
-			usage.ComputedAt.Format("15:04:05") + " and adjusted by writes since."
+		return "approximate · measured " + usage.ComputedAt.Format("15:04:05") + ", adjusted by writes since"
 	case status.LastPruneNote != "":
 		return status.LastPruneNote
 	}

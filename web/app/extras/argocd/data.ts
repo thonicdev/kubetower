@@ -91,7 +91,7 @@ export interface Problem {
  */
 export type Refusal = 'kind_unknown' | 'kind_not_served' | 'kind_ambiguous' | 'list_forbidden' | 'cluster_unknown';
 
-const REFUSALS: readonly Refusal[] = ['kind_unknown', 'kind_not_served', 'kind_ambiguous', 'list_forbidden', 'cluster_unknown'];
+export const REFUSALS: readonly Refusal[] = ['kind_unknown', 'kind_not_served', 'kind_ambiguous', 'list_forbidden', 'cluster_unknown'];
 
 /** The kind the page asks for. The same string as `argocd.ApplicationKind`. */
 export const APPLICATION_KIND = 'applications.argoproj.io';

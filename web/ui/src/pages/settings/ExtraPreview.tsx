@@ -43,7 +43,7 @@ export function ExtraPreview({
             <ExtraGlyph name={own?.icon} on={item.enabled} size="title" />
           </span>
           <span data-extra-preview-state="">
-            <StateBadge on={item.enabled} />
+            <StateBadge on={item.enabled} unusable={item.unavailable !== undefined} />
             <UnavailableBadge item={item} cluster={cluster} />
           </span>
           <Pill neutral="muted" title={`Cluster ${cluster}`}>

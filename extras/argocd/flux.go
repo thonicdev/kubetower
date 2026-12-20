@@ -47,6 +47,12 @@ type fluxAnswer struct {
 	Objects  []FluxObject `json:"objects"`
 	Complete bool         `json:"complete"`
 	Note     string       `json:"note,omitempty"`
+	// Absent is why there is nothing to read, where Flux CD is not installed
+	// (CodeKindUnknown) or none of its kinds is served (CodeKindNotServed):
+	// an expected answer, 200 so no browser logs it as a failed request, with
+	// the sentence in Message.
+	Absent  string `json:"absent,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 func (d Delivery) flux(h extension.Host) http.Handler {
@@ -83,10 +89,12 @@ func (d Delivery) flux(h extension.Host) http.Handler {
 		}
 		if len(crds) == 0 {
 			if len(unserved) > 0 {
-				writeProblem(w, http.StatusNotFound, CodeKindNotServed, "Flux CD's custom resource definitions are present on this cluster and no version of them is served, so nothing can be read.", nil)
+				writeJSON(w, http.StatusOK, fluxAnswer{Objects: []FluxObject{}, Complete: true, Absent: CodeKindNotServed,
+					Message: "Flux CD's custom resource definitions are present on this cluster and no version of them is served, so nothing can be read."})
 				return
 			}
-			writeProblem(w, http.StatusNotFound, CodeKindUnknown, "This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it.", nil)
+			writeJSON(w, http.StatusOK, fluxAnswer{Objects: []FluxObject{}, Complete: true, Absent: CodeKindUnknown,
+				Message: "This cluster serves neither Kustomizations nor HelmReleases, so Flux CD is not installed on it."})
 			return
 		}
 

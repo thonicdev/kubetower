@@ -59,6 +59,9 @@ export function McpTile(): ReactNode {
             <Pill neutral="muted" title="Writes, terminals and revealed values are refused">
               read-only
             </Pill>
+            <Pill neutral="muted" title="Custom extras it proposes are installed only after your review">
+              proposals
+            </Pill>
             {repository === undefined ? null : (
               <a
                 href={`${repository.replace(/\/+$/, '')}/blob/${ref}/docs/MCP.md`}

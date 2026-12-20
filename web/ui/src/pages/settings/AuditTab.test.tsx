@@ -163,6 +163,20 @@ describe('the audit tab', () => {
     expect(document.querySelector('[data-audit-act="t0"]')?.textContent).toContain('db/orders-pg');
   });
 
+  it('says why an act was refused by a press as well as a hover, on the badge and on the dot', async () => {
+    serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toContain('m0');
+    });
+    const outcome = document.querySelector('[data-audit-act="m0"] [data-audit-outcome] [data-detail-tip] button');
+    expect(outcome?.textContent).toBe('refused');
+    expect(outcome?.getAttribute('title')).toContain('mcp');
+    const dot = document.querySelector('[data-audit-act="m0"] [data-audit-dot] [data-detail-tip] button');
+    expect(dot?.getAttribute('title')).toContain('refused');
+    expect(dot?.getAttribute('title')).toContain('mcp');
+  });
+
   it('keeps only the calls of kubetower mcp under the MCP filter, then narrows by tool and cluster', async () => {
     serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
     mountApp('/settings/audit');

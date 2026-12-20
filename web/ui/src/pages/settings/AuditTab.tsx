@@ -466,13 +466,9 @@ function Outcome({ act }: { act: AuditAct }): ReactNode {
     );
   }
   const tone = act.outcome === 'applied' ? 'ok' : 'bad';
-  return (
-    <span data-audit-outcome={act.outcome}>
-      <Pill tone={tone} title={reason}>
-        {act.outcome}
-      </Pill>
-    </span>
-  );
+  const pill = <Pill tone={tone}>{act.outcome}</Pill>;
+  // Why, by tap and keyboard as well as by hover (`DetailTip`).
+  return <span data-audit-outcome={act.outcome}>{reason === undefined ? pill : <DetailTip text={reason}>{pill}</DetailTip>}</span>;
 }
 
 /** What became of an act, where there is no room for a word: a dot in its
@@ -488,10 +484,15 @@ function Dot({ act }: { act: AuditAct }): ReactNode {
           ? 'bg-ok'
           : 'bg-muted';
   const said = `${act.decision.replaceAll('_', ' ')} · ${outcome}`;
+  const reason = act.reason !== undefined && act.reason !== '' ? act.reason : undefined;
+  // The decision, the outcome and why, by tap and keyboard (`DetailTip`): at
+  // this width the dot is all the row draws of them.
   return (
-    <span className="inline-flex items-center sm:hidden" title={said} data-audit-dot={outcome}>
-      <span aria-hidden="true" className={`size-2 rounded-full ${tone}`} />
-      <span className="sr-only">{said}</span>
+    <span className="inline-flex items-center sm:hidden" data-audit-dot={outcome}>
+      <DetailTip text={reason === undefined ? said : `${said}\n${reason}`}>
+        <span aria-hidden="true" className={`m-1.5 inline-block size-2 rounded-full ${tone}`} />
+        <span className="sr-only">{said}</span>
+      </DetailTip>
     </span>
   );
 }

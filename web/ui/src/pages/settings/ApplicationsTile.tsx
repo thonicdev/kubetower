@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
 import { Pill } from '../../components/Pill';
-import { type AppsSetting, useAppsSwitch, useSetAppsSwitch } from '../apps/data';
+import { APPS_LOCKED } from '../apps/AppsOff';
+import { useAppsSwitch, useSetAppsSwitch } from '../apps/data';
 import { ExtraGlyph, ExtraSwitch, WriteFailure, failure } from './extraParts';
 import { useSettingsCluster } from './data';
 
@@ -20,13 +21,6 @@ export function ApplicationsTile(): ReactNode {
   if (cluster === undefined) return null;
   return <Tile key={cluster.name} cluster={cluster.name} label={cluster.label} />;
 }
-
-/** Why the switch cannot be pressed, on hover, one phrase per `locked`. */
-const LOCKED: Record<NonNullable<AppsSetting['locked']>, string> = {
-  replicas: 'Several replicas',
-  ephemeral: 'No state volume',
-  forbidden: 'No permission',
-};
 
 function Tile({ cluster, label }: { cluster: string; label: string }): ReactNode {
   const setting = useAppsSwitch(cluster);
@@ -56,7 +50,7 @@ function Tile({ cluster, label }: { cluster: string; label: string }): ReactNode
     );
   }
   const on = current.enabled;
-  const locked = current.writable ? undefined : current.locked === undefined ? 'Locked' : LOCKED[current.locked];
+  const locked = current.writable ? undefined : current.locked === undefined ? 'Locked' : APPS_LOCKED[current.locked];
   return (
     <section
       data-settings="applications"
@@ -75,6 +69,11 @@ function Tile({ cluster, label }: { cluster: string; label: string }): ReactNode
             <span data-applications-state={on ? 'on' : 'off'}>
               {on ? <Pill tone="ok">On</Pill> : <Pill neutral="muted">Off</Pill>}
             </span>
+            {locked === undefined ? null : (
+              <span data-applications-reason={current.locked ?? ''}>
+                <Pill tone="warn">{locked}</Pill>
+              </span>
+            )}
           </div>
         </div>
         <span className="inline-flex shrink-0" data-applications-locked={current.locked} title={locked}>

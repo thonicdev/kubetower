@@ -5,6 +5,7 @@ import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { CloseButton } from './CloseButton';
 import { focusableIn } from './focusableIn';
+import { keepTabInside } from './keepTabInside';
 
 /**
  * A modal dialog, and the three gestures no attribute can express.
@@ -40,18 +41,13 @@ import { focusableIn } from './focusableIn';
  * else to the first row of the page's list (`returnTarget`), rather than to
  * `<body>`.
  *
- * **No focus trap, and it is a decision rather than an omission:** *a trap that
- * survives a failed request is a browser tab the operator has to close.* Tab
- * can leave. Escape and the veil are both ways out that work whether the request
- * behind the dialog succeeded, failed, or never answered.
- *
- * **One exception, and why it is safe:** the rail's nameplate editor
- * (`shell/ClusterEditor.tsx`) keeps Tab inside, because it
- * sits on a scrim that takes every click and the page behind it cannot be used.
- * It is not the trap this note refuses: Escape (from the keyboard stack) and a
- * click on the scrim always close it, whatever its request did - a failed or a
- * hung save included - and its buttons never disable themselves under the
- * keyboard, so focus cannot fall out to the page while a save is pending.
+ * **Tab stays inside** (`keepTabInside`), as `aria-modal` tells assistive
+ * technology it does: the page behind the veil takes no click, so a Tab that
+ * reached it walked into controls nobody can see. It is not the trap that
+ * survives a failed request: Escape and the veil always close the dialog,
+ * whatever the request behind it did - failed, hung or never answered - and
+ * the rail's nameplate editor (`shell/ClusterEditor.tsx`) holds Tab the same
+ * way.
  *
  * ## Where it is drawn
  *
@@ -168,6 +164,7 @@ export function Dialog({
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
+          onKeyDown={keepTabInside}
           data-tone={tone}
           className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
         >

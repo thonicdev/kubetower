@@ -3,6 +3,7 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { capabilitiesQuery } from '../../api/queries';
 import { createQueryClient } from '../../query/client';
 import { renderWithClient } from '../../testing/harness';
 import { CustomExtraPage, formatValue, seriesLabel, Widget } from './CustomExtraPage';
@@ -123,7 +124,7 @@ describe('a custom view', () => {
 /** The opening each view read named, in order. */
 let openings: string[] = [];
 
-function serve(state: string, viewAnswer: unknown): string[] {
+function serve(state: string, viewAnswer: unknown, mode?: 'shared'): string[] {
   openings = [];
   const read: string[] = [];
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
@@ -133,7 +134,7 @@ function serve(state: string, viewAnswer: unknown): string[] {
     if (raw.includes('/views/')) openings.push(new URL(raw, 'http://x').searchParams.get('opening') ?? '');
     const json = (status: number, body: unknown) =>
       Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
-    if (path === '/api/extras/custom') {
+    if (path === '/api/extras/custom' && mode === undefined) {
       return json(200, {
         items: [
           {
@@ -240,6 +241,28 @@ describe('a custom extra page', () => {
     serve('active', { state: 'ok', data: view('value') });
     await client.refetchQueries({ queryKey: customExtrasKey });
     await waitFor(() => expect(document.querySelector('[data-custom-page-stale]')).toBeNull());
+  });
+
+  it('says a shared console has no such extra, without asking for the list', async () => {
+    const read = serve('active', { state: 'ok', data: view('value') }, 'shared');
+    // Known before the page opens, as after any other page of the console.
+    const client = createQueryClient();
+    client.setQueryData(capabilitiesQuery().queryKey, {
+      mode: 'shared',
+      localShell: false,
+      podExec: true,
+      nodeShell: false,
+      assistant: false,
+      portForward: false,
+      preferences: false,
+      kindPreferences: false,
+      replicated: false,
+      readOnly: { writesRefused: false, detailWritesRefused: false, fence: 'off', measured: true },
+    });
+    page(client);
+    await waitFor(() => expect(document.querySelector('[data-custom-page-absent="up-board"]')).not.toBeNull());
+    expect(document.body.textContent).not.toContain('Reading');
+    expect(read).not.toContain('/api/extras/custom');
   });
 
   it('draws nothing of an extra that is not active, and asks for no view', async () => {
