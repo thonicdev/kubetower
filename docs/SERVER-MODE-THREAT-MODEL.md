@@ -1283,8 +1283,11 @@ queries go to the cluster's Prometheus through the console's own tunnel**, so
 they read whatever that Prometheus holds, as PromQL the person typed would.
 The validator refuses a list of Secrets (`internal/extras/custom/validate.go`).
 An install pins the version and the SHA-256 the person reviewed, and a file
-changed after that loads as `modified`, not as the extra. Every read is one
-audit record under the person, naming the extra's id and version. Under the
+changed after that loads as `modified`, not as the extra. Its reads are
+recorded under the person, naming the extra's id and version: every read
+through the assistant's gate and every preview of a draft, one record each; a
+view's reads once per opening, then again at most every 10 minutes while it
+stays open and redraws (`internal/extras/custom/recent.go`). Under the
 server profile the store is nil and none of the routes is registered.
 
 **The limit: the gate binds `kubetower mcp`, not the account.** The launcher

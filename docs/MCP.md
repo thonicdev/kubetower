@@ -282,8 +282,9 @@ unless you add `--force`. **Settings › Extra › Custom** offers the same file
 - **It never changes anything.** KubeTower refuses anything from the assistant
   that is not a read, whatever the assistant asks, but a custom extra's
   proposal, which waits for you and installs nothing: no edit, no delete, no
-  shell, no pod exec, no port-forward of its own. The Postgres and KubeCron
-  reads go through a tunnel KubeTower opens itself, as it does for you. Nothing of an extra that runs a command
+  shell, no pod exec, no port-forward of its own. The Postgres reads go
+  through a port-forward KubeTower opens with your rights, as when you open
+  them; the KubeCron and Argo CD reads through the console's own tunnel. Nothing of an extra that runs a command
   in a container is offered either: the Runtime Inspector reads its overview,
   a pod's page and its history, but takes no thread dump, heap dump, flight
   recording or profile; and CloudNativePG's replication lag is not read.

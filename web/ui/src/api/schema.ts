@@ -5996,7 +5996,7 @@ export interface components {
         /**
          * @description The console refuses the caller this operation - a read-only fence, a profile that disables it, or the cluster's own authorization saying no to the whole request. A Kubernetes 403 arrives here with its message intact and never as a 500: the operator needs to read what the API server said.
          *     On a preview or an act, `rbac_not_in_profile` is a change to RBAC - a create, edit, apply, patch, delete or bulk delete of a Role, ClusterRole, RoleBinding or ClusterRoleBinding - under the server profile, which this version does not make whoever asks: it is refused before any review and nothing reaches the cluster.
-         *     On every mutation, and on a read that reveals or records, `origin_rejected` is a request another site started: no request marker, a foreign `Origin`, or `Sec-Fetch-Site` other than `same-origin` or `none`. For a session of `kubetower mcp`, `mcp_read_only` is a request it may not make and `mcp_off` the Settings switch off.
+         *     `origin_rejected` is a request another site started: on a mutation, one with no request marker or a foreign `Origin`; on a read that reveals or records, one with a foreign `Origin` or a `Sec-Fetch-Site` other than `same-origin` or `none`. For a session of `kubetower mcp`, `mcp_read_only` is a request it may not make and `mcp_off` the Settings switch off.
          */
         Refused: {
             headers: {

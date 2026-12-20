@@ -1098,6 +1098,10 @@ func TestEveryOperationTheOriginGuardRefusesDeclaresA403(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		mux.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusForbidden {
+			if op.method != http.MethodGet && op.method != http.MethodHead && !notGuarded[op.id] {
+				t.Errorf("%s (%s %s) changes something and answers %d to another site, not 403: is its guard gone?",
+					op.id, op.method, op.path, recorder.Code)
+			}
 			continue
 		}
 		refused++
@@ -1105,8 +1109,22 @@ func TestEveryOperationTheOriginGuardRefusesDeclaresA403(t *testing.T) {
 			t.Errorf("%s (%s %s) answers 403 to another site and declares no 403", op.id, op.method, op.path)
 		}
 	}
-	if refused == 0 {
-		t.Fatal("no operation was refused: the guard was not reached")
+	// The count is pinned: a read with an effect whose same-site check is
+	// dropped answers 200 and would otherwise pass unseen. A route added
+	// behind the guard moves it, on purpose.
+	if refused != guardedOperations {
+		t.Errorf("%d operations refuse another site, not %d: a guard was added or dropped", refused, guardedOperations)
 	}
-	t.Logf("%d operations refuse another site", refused)
+}
+
+// guardedOperations is how many operations of the contract another site is
+// refused (TestEveryOperationTheOriginGuardRefusesDeclaresA403).
+const guardedOperations = 66
+
+// notGuarded are the operations that change something and are not behind
+// the origin guard, each with its reason. handoffLaunch is a second launch on
+// the same desktop asking for a code: it proves itself with the launcher's
+// secret, not with a session cookie a page could ride.
+var notGuarded = map[string]bool{
+	"handoffLaunch": true,
 }

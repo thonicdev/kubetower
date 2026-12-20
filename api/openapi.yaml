@@ -4025,9 +4025,10 @@ components:
         version does not make whoever asks: it is refused before any review and
         nothing reaches the cluster.
 
-        On every mutation, and on a read that reveals or records, `origin_rejected`
-        is a request another site started: no request marker, a foreign `Origin`,
-        or `Sec-Fetch-Site` other than `same-origin` or `none`. For a session of
+        `origin_rejected` is a request another site started: on a mutation, one
+        with no request marker or a foreign `Origin`; on a read that reveals or
+        records, one with a foreign `Origin` or a `Sec-Fetch-Site` other than
+        `same-origin` or `none`. For a session of
         `kubetower mcp`, `mcp_read_only` is a request it may not make and `mcp_off`
         the Settings switch off.
       content:
