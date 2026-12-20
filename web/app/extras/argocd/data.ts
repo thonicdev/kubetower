@@ -73,6 +73,14 @@ interface Answer {
   note?: unknown;
 }
 
+/** The 200 body as `delivery.go`'s `answer` sends it, for the fixtures that
+ *  stand in for it; `getDelivery` reads it as `Answer`, field by field. */
+export interface DeliveryAnswer {
+  applications: Application[];
+  complete: boolean;
+  note?: string;
+}
+
 /** The problem body `writeProblem` sends on every refusal. */
 export interface Problem {
   code?: unknown;

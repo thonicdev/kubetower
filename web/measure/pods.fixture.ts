@@ -1,3 +1,5 @@
+import type { Cell, Column, PodContainer } from '../ui/src/api';
+import type { Answer, Answered } from './answer';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 
 /**
@@ -22,8 +24,8 @@ const CLUSTER = OVERVIEW_CLUSTER;
 function column(
   label: string,
   order: number,
-  extra: Record<string, unknown> = {},
-): Record<string, unknown> {
+  extra: Partial<Column> = {},
+): Column {
   return {
     key: `${label.toLowerCase().replace(/ /g, '-')}-${String(order)}`,
     label,
@@ -40,7 +42,7 @@ function column(
   };
 }
 
-const END = { align: 'end' };
+const END: Partial<Column> = { align: 'end' };
 
 const COLUMNS = [
   column('Name', 0),
@@ -63,11 +65,11 @@ const COLUMNS = [
   column('Age', 12, { ...END, key: 'age-11' }),
 ];
 
-const KEYS = COLUMNS.map((one) => one.key as string);
+const KEYS = COLUMNS.map((one) => one.key);
 
 /** One row, cells in the columns' order. */
 function pod(name: string, namespace: string, texts: readonly string[], cpu: number, memory: number) {
-  const cells: Record<string, unknown> = {};
+  const cells: Record<string, Cell> = {};
   const all = [name, namespace, ...texts];
   all.forEach((text, at) => {
     const key = KEYS[at] ?? '';
@@ -109,7 +111,7 @@ const ARRANGED: Readonly<Record<string, number>> = {
   'age-11': 64,
 };
 
-function podsPage(arranged: boolean, create = false) {
+function podsPage(arranged: boolean, create = false): Answered<Answer<'/api/c/{cluster}/r/{kind}'>> {
   return {
     state: 'ok',
     data: {
@@ -120,7 +122,7 @@ function podsPage(arranged: boolean, create = false) {
       ...(create ? { create: { permitted: true, namespace: 'observability' } } : {}),
       columns: arranged
         ? COLUMNS.map((one) => {
-            const width = ARRANGED[one.key as string];
+            const width = ARRANGED[one.key];
             return width === undefined ? one : { ...one, width };
           })
         : COLUMNS,
@@ -145,7 +147,7 @@ function podsPage(arranged: boolean, create = false) {
 const NAMESPACES = {
   state: 'ok',
   items: ['argocd', 'observability', 'payments', 'shop-prod'].map((name) => ({ name })),
-};
+} satisfies Answer<'/api/c/{cluster}/namespaces'>;
 
 /** The containers of each pod, all running: what Shell offers, one entry each. */
 const CONTAINERS: Readonly<Record<string, readonly string[]>> = {
@@ -153,7 +155,7 @@ const CONTAINERS: Readonly<Record<string, readonly string[]>> = {
   'storefront-web-6f8d7c9b5-lm2xr': ['web', 'envoy', 'log-shipper'],
 };
 
-function running(name: string) {
+function running(name: string): PodContainer {
   return { name, image: 'x', init: false, probes: [], status: { state: 'running', ready: true, restarts: 0 } };
 }
 
@@ -191,7 +193,7 @@ const DETAILS = Object.fromEntries(
 const PREFERENCES = {
   rail: { barCount: 1, activeBar: 1, bars: [[CLUSTER]], hidden: [] },
   columns: { kinds: {} },
-};
+} satisfies Answer<'/api/preferences'>;
 
 /** The answers, with the table as a console nobody has arranged draws it, or
  *  `arranged` as stored widths draw it. */
@@ -199,7 +201,7 @@ export function podsAnswers(arranged: boolean, create = false): Readonly<Record<
   return {
     ...OVERVIEW_ANSWERS,
     '/api/preferences': PREFERENCES,
-    [`/api/c/${CLUSTER}/r/pods`]: podsPage(arranged, create),
+    [`/api/c/${CLUSTER}/r/pods`]: podsPage(arranged, create) satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
     ...DETAILS,
   };
@@ -215,7 +217,7 @@ export function podsWithCoreDNSAnswers(): Readonly<Record<string, unknown>> {
   const page = podsPage(false);
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, rows: [...COREDNS_ROWS, ...ROWS] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, rows: [...COREDNS_ROWS, ...ROWS] } } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   };
 }
 
@@ -237,12 +239,12 @@ const IP_ROWS = (() => {
  *  default columns leave it (hidden), or `shown` as ticked in Columns. */
 export function podsIPAnswers(shown: boolean): Readonly<Record<string, unknown>> {
   const page = podsPage(false);
-  const columns = (page.data.columns as Record<string, unknown>[]).map((one) =>
+  const columns = page.data.columns.map((one) =>
     one.key === 'ip-12' && shown ? { ...one, visible: true } : one,
   );
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, columns, rows: [...ROWS, ...IP_ROWS], filters: [] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...page, data: { ...page.data, columns, rows: [...ROWS, ...IP_ROWS], filters: [] } } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   };
 }
 
@@ -291,7 +293,7 @@ export function ingressAnswers(): Readonly<Record<string, unknown>> {
     [`/api/c/${CLUSTER}/r/ingresses`]: {
       state: 'ok',
       data: { kind: 'ingresses', label: 'Ingresses', namespaced: true, columns: INGRESS_COLUMNS, rows: INGRESS_ROWS },
-    },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
     ...Object.fromEntries(
       INGRESS_ROWS.map((row) => [
@@ -333,11 +335,12 @@ export function podsLongStatusAnswers(): Readonly<Record<string, unknown>> {
   const base = podsPage(false);
   const rows = ROWS.map((row, at) => {
     const status = LONG_STATUSES[at] ?? 'Running';
-    return { ...row, cells: { ...row.cells, 'status-3': { text: status, tone: status === 'Running' ? 'ok' : 'bad' } } };
+    const cell: Cell = { text: status, tone: status === 'Running' ? 'ok' : 'bad' };
+    return { ...row, cells: { ...row.cells, 'status-3': cell } };
   });
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, rows, filters: [] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, rows, filters: [] } } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   };
 }
 
@@ -371,7 +374,7 @@ const TALL_CONTAINERS = [
 
 export function podsTallAnswers(): Readonly<Record<string, unknown>> {
   const base = podsPage(false);
-  const columns = (base.data.columns as Record<string, unknown>[]).map((one) =>
+  const columns = base.data.columns.map((one) =>
     one.key === 'node-9' ? { ...one, copyable: true } : one,
   );
   const rows = Array.from({ length: 40 }, (_, at) => {
@@ -388,7 +391,7 @@ export function podsTallAnswers(): Readonly<Record<string, unknown>> {
   });
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, columns, rows, filters: [] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, columns, rows, filters: [] } } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
     [`/api/c/${CLUSTER}/r/pods/observability/${TALL_POD}`]: {
       state: 'ok',
       data: {
@@ -408,7 +411,7 @@ export function podsTallAnswers(): Readonly<Record<string, unknown>> {
         })),
         actions: [{ verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true }],
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}/{namespace}/{name}'>,
   };
 }
 
@@ -422,7 +425,7 @@ export function podsBulkAnswers(): Readonly<Record<string, unknown>> {
   const page = answers[`/api/c/${CLUSTER}/r/pods`] as { data: { rows: { name: string; namespace: string }[] } };
   return {
     ...answers,
-    '/api/logs/containers': { state: 'ok', items: [{ name: 'app', init: false, ready: true, restarts: 0 }] },
+    '/api/logs/containers': { state: 'ok', items: [{ name: 'app', init: false, ready: true, restarts: 0 }] } satisfies Answer<'/api/logs/containers'>,
     [`/api/c/${CLUSTER}/bulk/preview`]: {
       token: 'bulk',
       expiresAt: '2099-01-01T00:00:00Z',
@@ -437,7 +440,7 @@ export function podsBulkAnswers(): Readonly<Record<string, unknown>> {
         targets: page.data.rows.slice(0, BULK_COUNT).map((row) => ({ kind: 'pods', namespace: row.namespace, name: row.name })),
         confirmation: { kind: 'count', expected: String(BULK_COUNT) },
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/bulk/preview', 'post'>,
   };
 }
 
@@ -563,7 +566,7 @@ export function drawerDeleteAnswers(): Readonly<Record<string, unknown>> {
         irreversible: true,
         targets: [{ kind: 'pods', namespace, name }],
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/actions/preview', 'post'>,
   };
 }
 
@@ -711,10 +714,10 @@ const CLUSTER_ROLE_COLUMNS = [
   column('Resources', 2),
   column('Wildcards', 3),
   column('Age', 4, END),
-].map((one) => (one.key === 'name-0' ? one : { ...one, role: 'other' }));
+].map((one): Column => (one.key === 'name-0' ? one : { ...one, role: 'other' }));
 
-function plainRow(name: string, namespace: string | undefined, columns: readonly Record<string, unknown>[], texts: readonly string[]) {
-  const cells: Record<string, unknown> = {};
+function plainRow(name: string, namespace: string | undefined, columns: readonly Column[], texts: readonly string[]) {
+  const cells: Record<string, Cell> = {};
   [name, ...(namespace === undefined ? [] : [namespace]), ...texts].forEach((text, at) => {
     cells[columns[at]?.key as string] = { text };
   });
@@ -738,7 +741,7 @@ export function listsAnswers(): Readonly<Record<string, unknown>> {
           plainRow('storefront-web', 'shop-prod', DEPLOYMENT_COLUMNS, ['3/3', '3', '3', 'ghcr.io/example/storefront:4.2.0', '6h']),
         ],
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
     [`/api/c/${CLUSTER}/r/clusterroles`]: {
       state: 'ok',
       data: {
@@ -751,7 +754,7 @@ export function listsAnswers(): Readonly<Record<string, unknown>> {
           plainRow('view', undefined, CLUSTER_ROLE_COLUMNS, ['9', 'pods, services', '—', '130d']),
         ],
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   };
 }
 
@@ -769,7 +772,7 @@ export function podsManyAnswers(length = 5000): Readonly<Record<string, unknown>
   });
   return {
     ...podsAnswers(false),
-    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, rows, filters: [] } },
+    [`/api/c/${CLUSTER}/r/pods`]: { ...base, data: { ...base.data, rows, filters: [] } } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
   };
 }
 
@@ -806,7 +809,7 @@ export function podImageAnswers(): Readonly<Record<string, unknown>> {
         containers: IMAGE_SHAPES.map(({ container, image }) => ({ ...running(container), image })),
         actions: [],
       },
-    },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}/{namespace}/{name}'>,
   };
 }
 

@@ -22,6 +22,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **A custom extra opened from a link on a shared console asks for nothing
+  it would be refused.** Its list waits for the console's capabilities, so a
+  shared console never requests it, loaded cold or not; until they answer,
+  the page says it is reading, never that the extra is absent (#732). Every
+  operation a `kubetower mcp` session can reach declares the 403 the
+  assistant's switch answers with (#734).
 - **Applications reads a long namespace selection once.** Past three
   namespaces, the list reads each kind once across the cluster, as the page
   of one application does, instead of every kind in every namespace; past

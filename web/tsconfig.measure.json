@@ -1,0 +1,17 @@
+{
+  // The layout harness (`measure/`): its scenes, its fixtures and its specs,
+  // held to the same flags as the app and against the app's own types, so a
+  // fixture answer cannot drift from the API it stands in for.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    // measure/vite.config.ts imports the app's changelog plugin by its .ts
+    // name, as Vite reads it; nothing here is emitted.
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "paths": {
+      "@kubetower/ui": ["./ui/src/index.ts"]
+    }
+  },
+  "include": ["measure", "ui/src/whatsnew/virtual-changelog.d.ts"]
+}

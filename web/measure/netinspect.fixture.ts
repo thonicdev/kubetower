@@ -1436,8 +1436,7 @@ const SHOP: Overview = {
         "pods": 4,
         "isolatedIn": 4,
         "isolatedOut": 0,
-        "internal": 0,
-        "focus": true
+        "internal": 0
       },
       {
         "id": "wl:shop/storefront",
@@ -1447,8 +1446,7 @@ const SHOP: Overview = {
         "pods": 3,
         "isolatedIn": 3,
         "isolatedOut": 0,
-        "internal": 0,
-        "focus": true
+        "internal": 0
       },
       {
         "id": "wl:shop/cart-redis",
@@ -1458,8 +1456,7 @@ const SHOP: Overview = {
         "pods": 1,
         "isolatedIn": 1,
         "isolatedOut": 0,
-        "internal": 0,
-        "focus": true
+        "internal": 0
       },
       {
         "id": "wl:shop/order-worker",
@@ -1469,8 +1466,7 @@ const SHOP: Overview = {
         "pods": 2,
         "isolatedIn": 2,
         "isolatedOut": 0,
-        "internal": 0,
-        "focus": true
+        "internal": 0
       },
       {
         "id": "ns:payments",
@@ -2090,10 +2086,12 @@ const POD: PodAnswer = {
 
 const FLOWS: Flows = {
   "mode": "observed",
+  "source": "hubble",
   "state": "read",
   "window": 300,
+  "live": false,
+  "narrowed": false,
   "read": 1613,
-  "hidden": 0,
   "truncated": false,
   "forwarded": 1589,
   "dropped": 24,
@@ -2266,10 +2264,12 @@ const FLOWS: Flows = {
 
 const SHOP_FLOWS: Flows = {
   "mode": "observed",
+  "source": "hubble",
   "state": "read",
   "window": 300,
+  "live": false,
+  "narrowed": false,
   "read": 1613,
-  "hidden": 0,
   "truncated": false,
   "forwarded": 1501,
   "dropped": 7,

@@ -1,3 +1,10 @@
+import type { Answer } from './answer';
+
+/** The list of applications, one of them, and one application's page, as the
+ *  contract answers them. */
+type AppList = Answer<'/api/c/{cluster}/apps'>;
+type AppItem = NonNullable<AppList['items']>[number];
+type AppDetail = NonNullable<Answer<'/api/c/{cluster}/apps/{origin}/{namespace}/{name}'>['data']>;
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 
 /**
@@ -11,7 +18,7 @@ export const APPS_PATH = `/c/${CLUSTER}/apps`;
 
 const deployedAt = (days: number) => new Date(Date.UTC(2026, 11, 12 - days, 9, 0)).toISOString();
 
-const APPS = [
+const APPS: AppItem[] = [
   {
     name: 'minecraft', origin: 'part-of', namespace: 'games', namespaces: ['games'], health: 'healthy',
     workloads: 2, ready: 2, desired: 2,
@@ -53,7 +60,7 @@ const APPS = [
 const NAMESPACES = {
   state: 'ok',
   items: ['games', 'monitoring', 'shop', 'shop-db', 'tools', 'wiki'].map((name) => ({ name })),
-};
+} satisfies Answer<'/api/c/{cluster}/namespaces'>;
 
 /** The menu with Applications in it, as the server sends it. */
 function withApplications(nav: unknown): unknown {
@@ -78,14 +85,14 @@ function withApplications(nav: unknown): unknown {
 }
 
 /** The Applications switch on the cluster (#520). */
-const appsSwitch = (enabled: boolean) => ({ [`/api/c/${CLUSTER}/settings/apps`]: { enabled, writable: true } });
+const appsSwitch = (enabled: boolean) => ({ [`/api/c/${CLUSTER}/settings/apps`]: { enabled, writable: true } satisfies Answer<'/api/c/{cluster}/settings/apps'> });
 
-function appsAnswers(list: unknown): Readonly<Record<string, unknown>> {
+function appsAnswers(list: AppList): Readonly<Record<string, unknown>> {
   return {
     ...OVERVIEW_ANSWERS,
     [`/api/c/${CLUSTER}/nav`]: withApplications(OVERVIEW_ANSWERS[`/api/c/${CLUSTER}/nav`]),
     [`/api/c/${CLUSTER}/namespaces`]: NAMESPACES,
-    [`/api/c/${CLUSTER}/apps`]: list,
+    [`/api/c/${CLUSTER}/apps`]: list satisfies Answer<'/api/c/{cluster}/apps'>,
     ...appsSwitch(true),
   };
 }
@@ -126,12 +133,22 @@ export const appPagePath = (origin: string, namespace: string, name: string, als
   return also.length === 0 ? base : `${base}?${also.map((ns) => `namespace=${ns}`).join('&')}`;
 };
 
-const check = (kind: string, namespace: string, name: string, state: string, text?: string) => ({
+type Check = NonNullable<AppDetail['components'][number]['check']>;
+type Unread = NonNullable<AppItem['unread']>[number];
+
+const check = (kind: string, namespace: string, name: string, state: Check['state'], text?: string): Check => ({
   kind, namespace, name, state, ...(text === undefined ? {} : { text }),
 });
 
-const MINECRAFT = {
-  app: APPS[0],
+/** The list's application at `at`, which the pages below open. */
+function appAt(at: number): AppItem {
+  const app = APPS[at];
+  if (app === undefined) throw new Error(`no application at ${String(at)}`);
+  return app;
+}
+
+const MINECRAFT: AppDetail = {
+  app: appAt(0),
   components: [
     {
       kind: 'Deployment', namespace: 'games', name: 'mc-server', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
@@ -174,8 +191,8 @@ const MINECRAFT = {
   ],
 };
 
-const SHOP = {
-  app: { ...APPS[2], health: 'progressing', measured: 5, pods: 6 },
+const SHOP: AppDetail = {
+  app: { ...appAt(2), health: 'progressing', measured: 5, pods: 6 },
   components: [
     {
       kind: 'Deployment', namespace: 'shop', name: 'shop-api', resource: 'deployments', via: 'claim', ready: 1, desired: 2,
@@ -222,10 +239,10 @@ const SHOP = {
   ],
 };
 
-const denied = (kind: string, resource: string) => ({ kind, state: 'denied', note: `${resource} is forbidden: User "frank" cannot list resource "${resource}"` });
+const denied = (kind: string, resource: string): Unread => ({ kind, state: 'denied', note: `${resource} is forbidden: User "frank" cannot list resource "${resource}"` });
 
-const WIKI = {
-  app: { ...APPS[4], unread: [denied('Pod', 'pods')] },
+const WIKI: AppDetail = {
+  app: { ...appAt(4), unread: [denied('Pod', 'pods')] },
   components: [
     {
       kind: 'StatefulSet', namespace: 'wiki', name: 'wiki', resource: 'statefulsets', via: 'claim', ready: 1, desired: 1,
@@ -245,10 +262,10 @@ const WIKI = {
   unread: [denied('Pod', 'pods'), denied('NetworkPolicy', 'networkpolicies'), denied('Certificate', 'certificates')],
 };
 
-function appPageAnswers(origin: string, namespace: string, name: string, detail: unknown): Readonly<Record<string, unknown>> {
+function appPageAnswers(origin: string, namespace: string, name: string, detail: AppDetail): Readonly<Record<string, unknown>> {
   return {
     ...appsAnswers({ state: 'ok', items: APPS }),
-    [`/api/c/${CLUSTER}/apps/${origin}/${namespace}/${name}`]: { state: 'ok', data: detail },
+    [`/api/c/${CLUSTER}/apps/${origin}/${namespace}/${name}`]: { state: 'ok', data: detail } satisfies Answer<'/api/c/{cluster}/apps/{origin}/{namespace}/{name}'>,
   };
 }
 
