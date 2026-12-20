@@ -84,12 +84,15 @@ users:
 		t.Fatal(err)
 	}
 
-	send := func(method, target string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, target, strings.NewReader("{}"))
+	send := func(method, target, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:50001"
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Requested-With", "fetch")
+		// The console's own mutation marker, so a write the gate let through
+		// would reach its handler rather than stop at the origin check.
+		req.Header.Set(api.RequestMarker, "1")
 		for _, c := range cookies {
 			req.AddCookie(c)
 		}
@@ -105,21 +108,30 @@ users:
 		return body.Code
 	}
 
-	// Writes of several kinds, each refused by the gate before its route.
+	// The write that would succeed without the gate: turning the MCP switch
+	// off, a route that answers 200 to this very request when nothing stands
+	// in front of it. Refused, and the switch is still on.
+	if rec := send(http.MethodPut, "/api/settings/mcp", `{"enabled":false}`); rec.Code != http.StatusForbidden || problem(rec) != string(api.ProblemMCPReadOnly) {
+		t.Errorf("PUT /api/settings/mcp from an MCP session answered %d %q; want 403 %s", rec.Code, problem(rec), api.ProblemMCPReadOnly)
+	}
+	if !sw.MCPSettings().Enabled {
+		t.Error("an MCP session turned the MCP switch off")
+	}
+
+	// Writes of other kinds, each refused by the gate before its route.
 	for _, w := range []struct{ method, target string }{
 		{http.MethodPost, "/api/c/kind/actions"},
-		{http.MethodPost, "/api/settings/mcp"},
-		{http.MethodPut, "/api/c/kind/preferences"},
+		{http.MethodPatch, "/api/c/kind/namespaces/default/deployments/web"},
 		{http.MethodDelete, "/api/c/kind/namespaces/default/pods/web"},
 	} {
-		rec := send(w.method, w.target)
+		rec := send(w.method, w.target, "{}")
 		if rec.Code != http.StatusForbidden || problem(rec) != string(api.ProblemMCPReadOnly) {
 			t.Errorf("%s %s from an MCP session answered %d %q; want 403 %s",
 				w.method, w.target, rec.Code, problem(rec), api.ProblemMCPReadOnly)
 		}
 	}
 	// And a read goes past the gate to its route.
-	if rec := send(http.MethodGet, "/api/clusters"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"kind"`) {
+	if rec := send(http.MethodGet, "/api/clusters", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"kind"`) {
 		t.Errorf("GET /api/clusters from an MCP session answered %d %q; want 200 naming the cluster, past the gate", rec.Code, problem(rec))
 	}
 }

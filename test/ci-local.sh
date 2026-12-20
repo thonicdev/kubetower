@@ -277,7 +277,7 @@ stop_valkey
 cnpg_live_ran() {
   local out want
   out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; return 1; }
-  echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)'
+  echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)' || true
   if echo "$out" | grep -q -- '--- SKIP'; then echo "a cnpg live test skipped"; return 1; fi
   for want in TestLivePostgres TestLiveStatementsRun TestLivePagesFollow TestLiveTheRowsStatementsRun \
               TestLiveTheStatementGuardHolds TestLiveOnlyTheOwnerReads; do

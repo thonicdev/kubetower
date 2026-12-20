@@ -443,7 +443,9 @@ jobs:
       - name: the cnpg live tests ran against postgres
         run: |
           out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; exit 1; }
-          echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)'
+          # `|| true`: a filter that matches nothing is no failure; the checks
+          # below say in words what is missing.
+          echo "$out" | grep -E '^(=== RUN|--- |    --- |ok|FAIL|PASS)' || true
           if grep -q -- '--- SKIP' <<< "$out"; then
             echo "FAIL a cnpg live test skipped under CI"; exit 1
           fi

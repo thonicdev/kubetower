@@ -165,6 +165,12 @@
       "matchPackageNames": ["valkey/valkey"]
     },
     {
+      "description": "PostgreSQL, tag and digest together in one pull request, as the Valkey group does it. A major waits on the dashboard under the general major rule.",
+      "groupName": "postgres image",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"]
+    },
+    {
       "description": "Alpine, wherever it is named: the Dockerfile's ALPINE_VERSION and the node shell's pinned default in internal/nodeshell. One pull request, because TestTheDefaultImageIsTheDockerfilesAlpine fails when the two tags differ.",
       "groupName": "alpine image",
       "matchDatasources": ["docker"],
