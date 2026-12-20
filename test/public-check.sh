@@ -172,20 +172,25 @@ person=$(IFS='|'; printf '%s' "${person_alts[*]}")
 # Where the captures are kept, in any case: a capture or a binary placed on
 # the maintainers' NAS, or a folder, path or directory of the NAS named as a
 # place. A NAS as storage - a PersistentVolume, a backup target, files over
-# NFS - is ordinary, and so is a drive-sharing product.
-held="(captures?|screenshots?|screen${sp}recordings?|recordings?|binar(y|ies)|builds?|installers?|apks?|aabs?|setups?|executables?|exes?)"
+# NFS, a build cache, recordings on a volume - is ordinary, and so is a
+# drive-sharing product: the nouns are what a person drops on a share, not
+# what a system keeps on storage, and they sit within a few words of it.
+held="(captures?|screenshots?|screen${sp}recordings?|binar(y|ies)|installers?|apks?|aabs?|executables?|exes?)"
 share_alts=(
-  "\\b$held\\b[^.!?]{0,60}\\b(on|to|onto|in|into|from|under)${sp}the${sp}nas\\b"
+  "\\b$held\\b[^.!?]{0,30}\\b(on|to|onto|in|into|from|under)${sp}the${sp}nas\\b"
   "\\bnas${sp}(folder|path|directory)s?\\b"
 )
 share=$(IFS='|'; printf '%s' "${share_alts[*]}")
-# A Windows share's UNC path (two backslashes, a host, a backslash, a share),
-# in prose only - a commit message, a pull request, a comment or a label: the
-# code has UNC paths of its own, in tests of Windows path handling.
-unc='(^|[^\])\\\\[[:alnum:]._-]+\\[[:alnum:]._$-]+'
+# A Windows share's UNC path (two backslashes or more, a host, a backslash or
+# more, a share - Markdown doubles each one), and its long form
+# (`\\?\UNC\host\share`), in prose only - a commit message, a pull request, a
+# comment or a label: the code has UNC paths of its own, in tests of Windows
+# path handling. Not after a drive's colon or a letter: `C:\\kt\\x` is a
+# local path written for a JSON string.
+unc='(^|[^[:alnum:]:\])\\{2,}([?.]\\+UNC\\+)?[[:alnum:]._-]+\\+[[:alnum:]._$-]+'
 # The conventional placeholder hosts of documentation and of a review talking
 # about UNC paths are taken out first: `\\server\share` names nobody's share.
-unc_placeholder='\\\\(server|host|srv|computer|machine|[[:alnum:]-]+\.example)\\'
+unc_placeholder='\\{2,}([?.]\\+UNC\\+)?(server|host|srv|computer|machine|[[:alnum:]-]+\.example)\\+'
 # A host on a 192.168 network. The allow-list is the network addresses, whose
 # last part is 0 (`192.168.0.0/16`, a CIDR's base); a fixture uses a
 # documentation address instead (`192.0.2.0/24`, RFC 5737).
@@ -237,9 +242,16 @@ match() {
       r) [[ " $strict " == *" jobs "* ]] && text=$(printf '%s\n' "$input" | sed -E "s/$job_name/    name:/") ;;
       u) text=$(printf '%s\n' "$input" | sed -E "s/$unc_placeholder//Ig") ;;
       d) flags=-niE; text=$(printf '%s\n' "$input" | sed -E "s/$daemon//Ig; s/$program_session//Ig") ;;
-      # Each line joined to the next, so a name on the line after its verb is
-      # read; the line number stays the first line's.
-      p) flags=-niE; text=$(printf '%s\n' "$input" | awk 'NR > 1 { print prev " " $0 } { prev = $0 } END { if (NR) print prev }') ;;
+      # Each line joined to the next one that is not blank, blank lines
+      # between included, so a name after its verb on a later line is read;
+      # the line number stays the first line's.
+      p) flags=-niE; text=$(printf '%s\n' "$input" | awk '{ l[NR] = $0 } END {
+           for (i = 1; i <= NR; i++) {
+             t = l[i]; k = i + 1
+             while (k <= NR && l[k] ~ /^[[:space:]]*$/) { t = t " " l[k]; k++ }
+             if (k <= NR) t = t " " l[k]
+             print t
+           } }') ;;
     esac
     printf '%s\n' "$text" | grep $flags -e "${spec#*:}" | sed "s|^|$label:|"
     rc=${PIPESTATUS[1]}
@@ -450,10 +462,12 @@ comments() {
       # every one after it would be named after the wrong comment.
       [[ $url == https://* ]] || { echo "a record of $repo does not start with its URL: '${url:0:80}'" >&2; rm -f "$all"; return 2; }
       [ -n "${body//[[:space:]]/}" ] || continue
-      printf '%s\n' "$body" | match "$url"
+      # The URL alone: the matching line would print the leak again, in a
+      # log that may be public.
+      printf '%s\n' "$body" | match "$url" > /dev/null
       rc=${PIPESTATUS[1]}
       [ $rc -eq 2 ] && { rm -f "$all"; return 2; }
-      [ $rc -eq 0 ] && hit=1
+      [ $rc -eq 0 ] && { hit=1; printf '%s\n' "$url"; }
       n=$((n + 1))
     done < "$all"
     rm -f "$all"
@@ -692,8 +706,8 @@ self_test() {
     done
     person_plants+=("per $name" "Per ${name,,}," "(per $name)")
   done
-  for p in capture captures screenshot screenshots "screen recording" recording recordings binary \
-           binaries build builds installer installers apk aab setup executable exe; do
+  for p in capture captures screenshot screenshots "screen recording" binary \
+           binaries installer installers apk aab executable exe; do
     share_plants+=("the $p is on the NAS" "copied the $p to the nas")
   done
   for p in on to onto in into from under; do share_plants+=("the captures $p the NAS"); done
@@ -703,7 +717,8 @@ self_test() {
   # prose and passed in the tree.
   local bs='\' unc_plants=()
   unc_plants=("kept in $bs$bs""files01$bs""share" "see $bs$bs""fileserver$bs""captures\$$bs""2026"
-    "($bs$bs""192.0.2.9$bs""partage)" "at $bs$bs""nas.local$bs""captures")
+    "($bs$bs""192.0.2.9$bs""depot)" "at $bs$bs""nas.local$bs""captures"
+    "see $bs$bs$bs$bs""files01$bs$bs""depot" "the long form $bs$bs?$bs""UNC$bs""files01$bs""depot")
   for planted in "${unc_plants[@]}"; do
     for strict in 'rules prose' 'rules doer prose'; do
       printf '%s\n' "$planted" | match planted > /dev/null
@@ -730,9 +745,10 @@ self_test() {
     done
     n=$((n + 1))
   done
-  # A name and its verb on two lines, in every mode.
+  # A name and its verb on two lines, or with blank lines between, in every mode.
   for name in "${own_people[@]}"; do
-    for planted in "approved by"$'\n'"$name" "per"$'\n'"$name" "$name"$'\n'"merged it"; do
+    for planted in "approved by"$'\n'"$name" "per"$'\n'"$name" "$name"$'\n'"merged it" \
+                   "approved by"$'\n\n'"$name" "per"$'\n \n\n'"$name" "$name"$'\r\n\r\n'"merged it"; do
       for strict in '' 'rules' 'rules doer'; do
         printf '%s\n' "$planted" | match planted > /dev/null
         [ $? -eq 0 ] || { echo "self-test: '${planted//$'\n'/ / }' over two lines was not caught (${strict:-tree})" >&2; return 2; }
@@ -752,7 +768,11 @@ self_test() {
     'files on the NAS over NFS' 'Google Shared Drives are not supported' 'mount the NAS drive in the pod' \
     'on the shared drive' 'the NAS share holds the volumes' 'a path like C:\Users\dana' \
     'the regex \\d+' 'starting C:\\kt\\kubetower.exe' 'ip-10-0-1-27.ec2.internal' 'node-192-168-0-0' \
-    "opened by tmux's session" "held by root's session" "closed by ssh’s session" "kept by screen's sessions" || return 2
+    "opened by tmux's session" "held by root's session" "closed by ssh’s session" "kept by screen's sessions" \
+    'In this setup, volumes live on the NAS' 'the build cache is kept on the NAS' \
+    'builds pull images from a registry on the NAS' 'session recordings are stored on a volume of the NAS' 'the recordings are on the NAS' \
+    'it is on the NAS' 'the logs go to the NAS' \
+    'see \\\\server\\share' 'the long form \\?\UNC\server\share' || return 2
   # A pattern given through PUBLIC_CHECK_EXTRA is applied as it is, so the
   # network under its prefix is refused although the 192.168 allow-list
   # passes any .0. Planted with a documentation prefix: the real ones are
@@ -1007,6 +1027,11 @@ case "${1:-}" in
     [ -n "${2:-}" ] || { echo "usage: $0 commits <range>" >&2; exit 2; }
     strict='rules prose'
     commits "$2"; rc=$? ;;
+  # Lines a branch adds to files, read as the tree is: no prose shapes.
+  lines)
+    [ -n "${2:-}" ] || { echo "usage: $0 lines <label> < text" >&2; exit 2; }
+    strict='rules'
+    message "$2"; rc=$? ;;
   message)
     [ -n "${2:-}" ] || { echo "usage: $0 message <label> < text" >&2; exit 2; }
     strict='rules prose'
@@ -1016,7 +1041,7 @@ case "${1:-}" in
     [ -n "${2:-}" ] || { echo "usage: $0 comment <label> < text" >&2; exit 2; }
     strict='rules doer prose'
     message "$2" none; rc=$? ;;
-  *) echo "usage: $0 tree | commits <range> | message <label> | comment <label> | labels [owner/repo]... | comments [owner/repo]... | --self-test" >&2; exit 2 ;;
+  *) echo "usage: $0 tree | commits <range> | message <label> | lines <label> | comment <label> | labels [owner/repo]... | comments [owner/repo]... | --self-test" >&2; exit 2 ;;
 esac
 
 case $rc in
