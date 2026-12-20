@@ -74,6 +74,12 @@ dialog draws it first, as a New extra line.
   Secret; the MCP page and the README say an assistant also proposes custom
   extras, from 0.9.0; the extras page describes custom extras; and every
   operation the API refuses to another site declares its 403 (#721).
+- **Lists and logs read on a phone.** A list whose panel is under 640px, on a
+  phone or beside the drawer, draws each row as its name, whole, and the other
+  columns' values below it, instead of every column cut to a letter. Under a
+  finger every control of a list, the rail and the log dock is at least 44px.
+  On a phone the log wraps from the start, and the dock goes to full height
+  and back with one button (#714).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
