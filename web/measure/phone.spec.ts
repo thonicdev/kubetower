@@ -21,13 +21,16 @@ async function small(page: Page): Promise<string[]> {
       if (box.right <= 0 || box.bottom <= 0 || box.left >= window.innerWidth || box.top >= window.innerHeight) continue;
       if (node.closest("[inert]") !== null) continue;
       const style = getComputedStyle(node);
-      if (style.visibility === 'hidden' || style.opacity === '0') continue;
+      // Transparent is not out of reach: a control drawn on hover still takes
+      // a tap where it sits. Only one that takes no press is left out.
+      if (style.visibility === 'hidden' || style.pointerEvents === 'none') continue;
       // A control inside a label or a row takes the target of what holds it.
       const target = node.closest('label') ?? node;
       const area = target.getBoundingClientRect();
       if (area.width >= 44 && area.height >= 44) continue;
       const name = node.getAttribute('aria-label') ?? node.textContent.trim().slice(0, 24);
-      out.push(`${node.tagName.toLowerCase()} "${name}" ${String(Math.round(area.width))}x${String(Math.round(area.height))}`);
+      const where = node.closest('#panel table') === null ? '' : 'list ';
+      out.push(`${where}${node.tagName.toLowerCase()} "${name}" ${String(Math.round(area.width))}x${String(Math.round(area.height))}`);
     }
     return out;
   });
@@ -52,6 +55,68 @@ test('at 390 no control of the Pods page is under 44px', async ({ page }) => {
   const found = await small(page);
   console.log(`390, Pods: ${String(found.length)} under 44px\n  ${found.join('\n  ')}`);
   expect(found).toEqual([]);
+});
+
+test('at 390 a tapped row draws no control under 44px, its menu included', async ({ page }) => {
+  await show(page, 'console-pods');
+  const row = page.locator('#panel tbody tr[data-rowid]').nth(1);
+  await row.waitFor();
+  await row.locator('td').first().tap({ position: { x: 200, y: 60 } });
+  const menu = row.locator('[data-row-menu]');
+  await expect(menu).toHaveCount(1);
+  const box = await menu.boundingBox();
+  console.log(`390, a tapped row's menu: ${String(box?.width)}x${String(box?.height)}`);
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const found = (await small(page)).filter((each) => each.startsWith('list '));
+  console.log(`390, Pods after a tap: ${String(found.length)} under 44px\n  ${found.join('\n  ')}`);
+  expect(found).toEqual([]);
+});
+
+test('at 390 a row is as tall as the row window counts, and its targets stay in it', async ({ page }) => {
+  await show(page, 'console-pods');
+  await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')].map((row) => {
+      const box = row.getBoundingClientRect();
+      const name = row.querySelector<HTMLElement>('span.break-all');
+      const lines = name === null ? 0 : Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight));
+      const out = [...row.querySelectorAll<HTMLElement>('label, [data-row-menu]')]
+        .map((target) => target.getBoundingClientRect())
+        .filter((area) => area.top < box.top - 0.5 || area.bottom > box.bottom + 0.5).length;
+      return { height: box.height, lines, out };
+    }),
+  );
+  const oneLine = rows.filter((row) => row.lines === 1);
+  console.log(`390, rows: ${rows.map((row) => `${String(row.height)}/${String(row.lines)}`).join(' ')}`);
+  expect(oneLine.length).toBeGreaterThan(3);
+  for (const row of oneLine) expect(row.height).toBe(81);
+  expect(rows.filter((row) => row.out > 0), 'a target reaches into the next row').toEqual([]);
+});
+
+test.describe('a table under a finger', () => {
+  test.use({ viewport: { width: 1280, height: 844 } });
+  test('at 1280 a row is 44px and its targets stay in it', async ({ page }) => {
+    await show(page, 'console-pods');
+    await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+    await expect(page.locator('#panel table[data-phone]')).toHaveCount(0);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#panel tbody tr[data-rowid]')].map((row) => {
+        const box = row.getBoundingClientRect();
+        const out = [...row.querySelectorAll<HTMLElement>('label, [data-row-menu]')]
+          .map((target) => target.getBoundingClientRect())
+          .filter((area) => area.top < box.top - 0.5 || area.bottom > box.bottom + 0.5).length;
+        const tick = row.querySelector<HTMLElement>('label')?.getBoundingClientRect();
+        const name = row.querySelector<HTMLElement>('label + span')?.getBoundingClientRect();
+        const covers = tick !== undefined && name !== undefined && tick.right > name.left + 0.5;
+        return { height: box.height, out, covers };
+      }),
+    );
+    console.log(`1280 touch, rows: ${[...new Set(rows.map((row) => row.height))].join(' ')}`);
+    expect([...new Set(rows.map((row) => row.height))]).toEqual([44]);
+    expect(rows.filter((row) => row.out > 0), 'a target reaches into the next row').toEqual([]);
+    expect(rows.filter((row) => row.covers), "a tick's area covers its name").toEqual([]);
+  });
 });
 
 /** A stand-in log stream: long lines, a JSON one among them. */

@@ -27,6 +27,6 @@ export function useLogView(): LogView & {
 }
 
 /** A window narrower than a phone's 640px; never in a test's jsdom. */
-function narrowWindow(): boolean {
+export function narrowWindow(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639.98px)').matches;
 }

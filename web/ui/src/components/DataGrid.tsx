@@ -13,6 +13,7 @@ import { focusableIn } from './focusableIn';
 import { Icon } from './Icon';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from './tableLook';
 import { useRowWindow, WINDOW_AFTER } from './useRowWindow';
+import { useMedia } from './useWindowFacts';
 
 /**
  * The grid every list in this console is drawn with.
@@ -628,15 +629,29 @@ const SQUEEZED = 40;
 
 /**
  * Where a tick takes a press: the box alone under a mouse, 44px around it
- * under a finger. The negative margin keeps the row as tall as before, the
- * area reaching into its padding.
+ * under a finger. The negative margins keep the line as tall as before, the
+ * area reaching into the row's padding: under a finger a row is 44px tall
+ * (`COARSE_ROW`, a phone row's 12px top), so the area stays in its own row,
+ * and it ends 6px right of the box, inside the 8px gap before the name.
  */
-const TICK_AREA = 'inline-flex shrink-0 items-center justify-center pointer-coarse:-m-3.5 pointer-coarse:size-11';
+const TICK_AREA =
+  'inline-flex shrink-0 items-center justify-center pointer-coarse:-my-3.5 pointer-coarse:-ml-3.5 pointer-coarse:-mr-1.5 pointer-coarse:size-11';
 
 /** A list's panel narrower than this is drawn as a phone list (`DataGrid`). */
 export const PHONE_ROOM = 640;
-/** A phone row's height, for the row window: the name and two lines of values. */
-const PHONE_ROW = 76;
+/**
+ * A phone row's height, for the row window: the name's line under a 12px top
+ * (room for its 44px targets), then two lines of values, the row's border
+ * and a pixel to spare for a font's half pixel, so the cell's height decides. Every row whose name
+ * fits one line is this tall; a longer name stays whole and its row grows,
+ * which the row window absorbs: its spacers count this height, and the rows it
+ * draws are laid out after them.
+ */
+export const PHONE_ROW = 81;
+/** A phone row's cell: `PHONE_ROW` tall, its 12px top included. */
+const PHONE_CELL = 'wrap h-[81px] pt-3 align-top'; // style-allow: PHONE_ROW, the row window's count
+/** A row's height in a table under a finger: as tall as its 44px targets. */
+const COARSE_ROW = 44;
 
 /**
  * A phone row's values: every column but the carrier, its label then its
@@ -919,7 +934,8 @@ export function DataGrid<T>({
     one letter long. A list only (`stickyHead`): a fact table sizes to itself.
   */
   const phone = room !== null && room < PHONE_ROOM;
-  const rowHeight = phone ? PHONE_ROW : compact ? 28 : 36;
+  const coarse = useMedia('(pointer: coarse)');
+  const rowHeight = phone ? PHONE_ROW : coarse ? COARSE_ROW : compact ? 28 : 36;
   const holding = [heldId, rowMenuOpen].filter((id): id is string => typeof id === 'string');
   const pinned =
     rows.length > WINDOW_AFTER && holding.length > 0
@@ -1251,7 +1267,7 @@ export function DataGrid<T>({
                         key={column.key}
                         className={`${cellClass(column, compact)}${
                           column === held ? pinCell(picked, open !== undefined) : ''
-                        }${phone ? ' wrap align-top' : ''}`}
+                        }${phone ? ` ${PHONE_CELL}` : ' pointer-coarse:h-11'}`}
                         {...(title === undefined || title === ''
                           ? { onPointerEnter: offerWhole(() => column.measure?.(row) ?? '') }
                           : { title })}
@@ -1306,9 +1322,12 @@ export function DataGrid<T>({
                                   stays in the tab order, which a hidden element
                                   leaves.
                                   A 24px box, its -4px margins keeping a compact
-                                  row as tall as it was.
+                                  row as tall as it was; 44px under a finger,
+                                  its -14px margins keeping the name's line, the
+                                  row as tall as its 44px (or a phone row's 12px
+                                  top) holding it whole.
                                 */
-                                className={`-my-1 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:text-fg ${
+                                className={`-my-1 flex size-6 shrink-0 pointer-coarse:-my-3.5 pointer-coarse:size-11 items-center justify-center rounded-sm text-muted hover:text-fg ${
                                   rowMenuOpen === id
                                     ? 'opacity-100'
                                     : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'

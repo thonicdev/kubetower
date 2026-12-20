@@ -18,6 +18,7 @@ import { LogPane } from './LogPane';
 import { TerminalPane } from './TerminalPane';
 import { FINE, STEP } from '../shell/drawerWidth';
 import { DEFAULT_HEIGHT, MIN_HEIGHT, clampHeight, useDock } from './DockContext';
+import { useWindowHeight } from '../components/useWindowFacts';
 import {
   endIsConfirmed,
   endWarning,
@@ -473,8 +474,10 @@ function FoldButton({ folded, onFold }: { folded: boolean; onFold: (folded: bool
  * default is a third of the window and a log line needs the rest. The grip's
  * End and Home, as one button a finger can reach.
  */
-function TallButton({ height, onResize }: { height: number; onResize: (px: number) => void }): ReactNode {
-  const tall = height >= clampHeight(Number.POSITIVE_INFINITY, window.innerHeight);
+export function TallButton({ height, onResize }: { height: number; onResize: (px: number) => void }): ReactNode {
+  // The window's height followed, not read once: a rotation changes what
+  // the tallest is.
+  const tall = height >= clampHeight(Number.POSITIVE_INFINITY, useWindowHeight());
   return (
     <button
       type="button"
