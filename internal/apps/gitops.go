@@ -397,7 +397,11 @@ func ReadManager(ctx context.Context, gate *access.Gate, client *cluster.Client,
 	}
 	// A candidate the instance label alone names (Listed) is a guess: most
 	// kustomize- and operator-made objects carry that label with no Argo CD
-	// behind them. A person refused the list is not refused the act for it.
+	// behind them. ErrDenied comes back only when the label's namespace_name
+	// form names a namespace the person may not list Applications in: they
+	// are not refused the act for it. A person with no right on Applications
+	// at all comes back as a read narrowed to nothing instead, which the
+	// narrowed-read check below lets through for a Listed candidate.
 	if err != nil && m.Listed && errors.Is(err, access.ErrDenied) {
 		return "", nil
 	}

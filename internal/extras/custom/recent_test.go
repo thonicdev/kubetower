@@ -2,6 +2,7 @@ package custom
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -123,5 +124,45 @@ func TestAnOpeningIsAShortID(t *testing.T) {
 		if got := extras.OpeningOf(extras.WithOpening(context.Background(), opening)) != ""; got != kept {
 			t.Errorf("%q kept %v, want %v", opening, got, kept)
 		}
+	}
+}
+
+// A person sending a new opening with every read writes no more than
+// maxOpenings records of one read within RecordEvery: past the cap, a new
+// opening is folded as if it had none. Another person keeps their own
+// openings apart, and once the window has passed the first person's are
+// kept apart again.
+func TestOpeningsPastTheCapAreFolded(t *testing.T) {
+	m := NewRecent()
+	r := audit.Record{Who: "anna", Cluster: "prod", Extension: "latency", Name: "p99", Decision: "allowed"}
+	recorded := 0
+	for i := range 4 * maxOpenings {
+		if ok, _ := m.due(r, fmt.Sprintf("o%03d", i), drawNow.Add(time.Duration(i)*time.Millisecond)); ok {
+			recorded++
+		}
+	}
+	if recorded != maxOpenings {
+		t.Errorf("%d openings of one read by one person wrote %d records, want %d", 4*maxOpenings, recorded, maxOpenings)
+	}
+	if len(m.openings["anna"]) != maxOpenings-1 {
+		t.Errorf("anna holds %d openings apart, want %d", len(m.openings["anna"]), maxOpenings-1)
+	}
+
+	bob := r
+	bob.Who = "bob"
+	for i := range 3 {
+		if ok, _ := m.due(bob, fmt.Sprintf("b%d", i), drawNow.Add(time.Second)); !ok {
+			t.Errorf("bob's opening %d was folded by anna's", i)
+		}
+	}
+
+	later := drawNow.Add(RecordEvery + time.Second)
+	for _, opening := range []string{"fresh", "fresher"} {
+		if ok, _ := m.due(r, opening, later); !ok {
+			t.Errorf("past the window, anna's new opening %s was folded", opening)
+		}
+	}
+	if ok, _ := m.due(r, "o000", later); !ok {
+		t.Error("past the window, anna's old opening was not recorded again")
 	}
 }

@@ -66,6 +66,10 @@ dialog draws it first, as a New extra line.
   the MCP card names the proposals it may write, and the browser console no
   longer logs a failed request for custom extras on a shared console or for
   Flux CD where it is not installed (#711).
+- **A custom extra opened again and again no longer pushes your older reads
+  out of the audit trail.** Within ten minutes each person keeps at most 32
+  openings of a view apart; the reads of more openings are recorded as one
+  (#727).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
