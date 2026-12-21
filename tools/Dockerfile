@@ -8,7 +8,7 @@
 #
 #   docker buildx build --platform linux/amd64,linux/arm64 --memory=1g tools/
 
-ARG BUSYBOX=docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+ARG BUSYBOX=docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
 
 # busybox for the target platform: copied, never run, so no emulation.
 FROM ${BUSYBOX} AS busybox
