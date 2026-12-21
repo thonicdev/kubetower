@@ -20,10 +20,13 @@ import (
 // The page's one line names the step whose sentence equals the state's
 // (stoppedBy, InstallCollector.tsx). Every path that stops on a check sends
 // the two equal, and the equality is held here, where it can be broken (#594).
-// Two stops are composed rather than a check's, by design, and the page then
-// shows the state's own sentence: a Service the environment names that is
-// missing, with none found by its label either; and a collector that answers
-// with a status, a version or a count of clusters this build cannot use.
+// Two stops are composed rather than a check's, by design. A Service the
+// environment names that is missing, with none found by its label either, is an
+// absent collector: the line reads "Collector: not found" and the Service's
+// name, and the state's sentence is only its tooltip and its screen-reader
+// text. A collector that answers with a status, a version or a count of
+// clusters this build cannot use is an unusable one: the line reads
+// "Collector: not read" and the state's own sentence.
 
 // stoppedHere is the check whose sentence is the state's, as the page looks
 // for it: not ok, not skipped, the same detail.

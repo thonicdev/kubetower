@@ -152,3 +152,27 @@ func TestAMissingServiceNamedByTheEnvironmentOnANarrowedListSaysWhatThePersonMay
 		t.Errorf("check %+v, want %q", c, checkUnlisted)
 	}
 }
+
+// One labeled Service on a list narrowed to the namespaces the person may
+// list is the one among those: another may be labeled where they may not. A
+// list that was not narrowed keeps "the one labeled" alone.
+func TestTheOneLabeledServiceOfANarrowedListIsSaidAsSuch(t *testing.T) {
+	k := testExtra()
+	k.collector = collectorConfig{}
+	whole := "the collector's Service kubecron/kubecron, the one labeled " + collectorLabel
+	for _, c := range []struct {
+		name   string
+		hidden map[string]bool
+		want   string
+	}{
+		{"whole", nil, whole},
+		{"narrowed", map[string]bool{"secret-team": true}, whole + " among those you may list"},
+	} {
+		h, _ := hostWithCollector(t)
+		h.hiddenNamespaces = c.hidden
+		got := statusOf(t, k, h)
+		if got.State != "ok" || len(got.Checks) == 0 || got.Checks[0].Step != stepCollector || got.Checks[0].Detail != c.want {
+			t.Errorf("%s: state %q, checks %+v; want the first to say %q", c.name, got.State, got.Checks, c.want)
+		}
+	}
+}
