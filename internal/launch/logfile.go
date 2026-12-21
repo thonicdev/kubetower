@@ -183,8 +183,8 @@ var setAside = os.Rename
 // few tens of milliseconds. A strict file whose rotation gives up refuses the
 // write that needed it. A later write that reaches the file opens it again: it
 // is appended if it fits under the cap, and tries the rotation again if it does
-// not. The records of `kubetower mcp` do not come back to it: their audit.Log
-// stops for good at the first write refused.
+// not. Once one of its own records is refused, `kubetower mcp` does not come
+// back to it: its audit.Log stops for good at the first write refused.
 const (
 	setAsideTries = 5
 	setAsideWait  = 20 * time.Millisecond
