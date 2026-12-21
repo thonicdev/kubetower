@@ -333,7 +333,7 @@ describe('the table in a page of its own', () => {
       await waitFor(() => expect(document.querySelector('[data-table-page]')?.getAttribute('data-table-page')).toBe(`${there.schema}.${there.table}`));
       const box = await openSql();
       expect(box.value).not.toBe(typed);
-      expect(box.value).toContain(`${there.schema === 'public' ? 'public' : there.schema}.${there.table}`);
+      expect(box.value).toContain(`${there.schema}.${there.table}`);
     });
   }
 });
