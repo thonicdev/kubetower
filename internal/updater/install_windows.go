@@ -16,10 +16,10 @@ func init() {
 	installers[WindowsZip] = installZip
 	// The zip's new exe written beside the running one, left when its swap
 	// never ran (#154).
-	sweepers[WindowsZip] = func(path string) { sweepBeside(path, ".kubetower-update-*.exe"); sweepAside(path) }
+	sweepers[WindowsZip] = func(path string) { sweepBeside(path, ".kubetower-update-*.exe"); SweepAside(path) }
 	// The executable an update set aside because something still ran it
 	// (#465): removed once nothing holds it.
-	sweepers[WindowsSetup] = func(path string) { sweepAside(path); sweepLeftFolderMarks() }
+	sweepers[WindowsSetup] = func(path string) { SweepAside(path); sweepLeftFolderMarks() }
 	abandonHelper = stopHelper
 	installsAfterExit = true
 }

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/thonicdev/kubetower/internal/updater/updatertest"
 )
 
 // The folder an upgrade moved away from: once nothing runs what it set aside
@@ -12,9 +14,14 @@ import (
 // person's own file keeps the folder, and a file still set aside keeps the
 // mark; an empty folder named like a set-aside file is the person's.
 func TestTheFolderAnUpgradeLeftIsSweptAndNothingElse(t *testing.T) {
+	kubetower := updatertest.KubeTower(t, "windows")
 	put := func(path string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		content := kubetower
+		if !strings.HasSuffix(path, ".old") {
+			content = []byte("x")
+		}
+		if err := os.WriteFile(path, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,6 +52,24 @@ func TestTheFolderAnUpgradeLeftIsSweptAndNothingElse(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(kept, "kubetower.exe.old")); !os.IsNotExist(err) {
 		t.Errorf("the set-aside file is still there: %v", err)
+	}
+
+	// A person's own file at a set-aside name stays, with its folder, and is
+	// not waited for: the mark goes.
+	named := t.TempDir()
+	notes := filepath.Join(named, "kubetower.exe.old")
+	if err := os.WriteFile(notes, []byte("my notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put(filepath.Join(named, "kubetower.exe.1.old"))
+	if !sweepLeftFolder(named) {
+		t.Error("a person's file keeps the mark")
+	}
+	if got, err := os.ReadFile(notes); err != nil || string(got) != "my notes" {
+		t.Errorf("the person's file: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(named, "kubetower.exe.1.old")); !os.IsNotExist(err) {
+		t.Errorf("the executable set aside beside it is still there: %v", err)
 	}
 
 	// A set-aside file that cannot be removed yet (held, on Windows; a
@@ -81,6 +106,40 @@ func TestAFolderOnADriveNotThereKeepsItsMark(t *testing.T) {
 	volumeReachable = up
 	if !sweepLeftFolder(gone) {
 		t.Error("a folder that is gone keeps its mark")
+	}
+}
+
+// A mark whose path is now a file, or lies under one, names no folder any
+// more: the mark goes, on every platform, and the file stays.
+func TestAMarkOnAPathThatIsNowAFileGoes(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "KubeTower")
+	if err := os.WriteFile(file, []byte("a person's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{file, filepath.Join(file, "under")} {
+		if !sweepLeftFolder(dir) {
+			t.Errorf("the mark on %s is kept", dir)
+		}
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "a person's" {
+		t.Errorf("the file: %q, %v", got, err)
+	}
+}
+
+// A set-aside file that cannot be read may be KubeTower's: the mark stays for
+// a later start.
+func TestASetAsideFileThatCannotBeReadKeepsTheMark(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kubetower.exe.old")
+	if err := os.WriteFile(path, []byte("x"), 0o200); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.Open(path); err == nil {
+		_ = f.Close()
+		t.Skip("this user reads a file with no read permission (Windows, or root): UNCHECKED here")
+	}
+	if sweepLeftFolder(dir) {
+		t.Error("a file nobody could read lost its mark")
 	}
 }
 

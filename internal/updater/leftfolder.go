@@ -15,12 +15,13 @@ const uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\KubeTo
 const leftFoldersKey = "AsideIn"
 
 // sweepLeftFolder removes from dir the executables an upgrade set aside there
-// (asideNames), once nothing runs them, then dir itself if that leaves it
-// empty: never anything else of the person's. It reports whether nothing set
-// aside is known to be left in dir, so the mark naming it may go. A dir that
-// is not an absolute path names nothing, and its mark may go too; a dir on a
-// drive that cannot be reached now (unplugged, a network share down), or a
-// file that cannot be read, keeps its mark for a later start.
+// (AsideNames), once nothing runs them, then dir itself if that leaves it
+// empty: never anything else of the person's, a file at dir included. It
+// reports whether nothing set aside is known to be left in dir, so the mark
+// naming it may go. A dir that is not an absolute path names nothing, and its
+// mark may go too; a dir on a drive that cannot be reached now (unplugged, a
+// network share down), or a file that cannot be read, keeps its mark for a
+// later start.
 func sweepLeftFolder(dir string) bool {
 	if !filepath.IsAbs(dir) {
 		return true
@@ -28,19 +29,23 @@ func sweepLeftFolder(dir string) bool {
 	if !volumeReachable(dir) {
 		return false
 	}
-	if _, err := os.Lstat(dir); err != nil {
-		return os.IsNotExist(err)
+	at, err := os.Lstat(dir)
+	if err != nil {
+		return NotThere(err)
 	}
 	exe := filepath.Join(dir, "kubetower.exe")
-	sweepAside(exe)
-	for _, name := range asideNames(exe) {
-		info, err := os.Lstat(name)
-		if err == nil && info.Mode().IsRegular() || err != nil && !os.IsNotExist(err) {
+	SweepAside(exe)
+	for _, name := range AsideNames(exe) {
+		// Still there and KubeTower's, so held; or not read, so not known.
+		if ours, err := isKubeTower(name); ours || err != nil && !NotThere(err) {
 			return false
 		}
 	}
-	// Only an empty folder: os.Remove refuses any other.
-	_ = os.Remove(dir)
+	// Only an empty folder: os.Remove refuses one that holds anything, but
+	// takes a file, or a link to a folder.
+	if at.IsDir() {
+		_ = os.Remove(dir)
+	}
 	return true
 }
 

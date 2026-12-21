@@ -5,7 +5,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/thonicdev/kubetower/internal/updater"
 )
 
 // `--install`: the binary puts itself where this machine keeps applications,
@@ -82,48 +83,50 @@ func sameFile(a, b string) bool {
 // process keeps the old code, so the report says to close and reopen.
 //
 // The displaced file usually cannot be deleted yet; it is swept by the next
-// install, and failing to tidy never fails an install. displaced reports
+// install, and failing to tidy never fails an install. It takes the first of
+// the updater's aside names that is free: one already taken may be a person's
+// own file, so it is neither removed nor written over. displaced reports
 // whether the fallback was needed.
 func replaceExecutable(source, target string) (displaced bool, err error) {
-	sweepAside(filepath.Dir(target))
+	updater.SweepAside(target)
 
-	err = copyFile(source, target)
+	err = copyExecutable(source, target)
 	if err == nil {
 		return false, nil
 	}
 
-	aside := target + asideSuffix
-	_ = os.Remove(aside)
+	aside := freeAside(target)
+	if aside == "" {
+		return false, fmt.Errorf("writing %s: %w; every name to set it aside under is taken (%s.old and on)", target, err, target)
+	}
 	if renameErr := os.Rename(target, aside); renameErr != nil {
 		// Report the original failure, which names the cause.
 		return false, fmt.Errorf("writing %s: %w", target, err)
 	}
-	if err := copyFile(source, target); err != nil {
+	if err := copyExecutable(source, target); err != nil {
 		// Put it back: a failed install must leave a working application.
 		_ = os.Rename(aside, target)
 		return false, fmt.Errorf("writing %s: %w", target, err)
 	}
-	// Expected to fail while the old one runs; sweepAside clears it later.
-	_ = os.Remove(aside)
+	// Expected to fail while the old one runs; a later sweep clears it.
+	updater.RemoveAside(aside)
 	return true, nil
 }
 
-// asideSuffix marks a displaced executable, chosen to read as obvious junk.
-const asideSuffix = ".old"
-
-// sweepAside deletes executables displaced by an earlier install, now that
-// whatever held them has probably exited.
-func sweepAside(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), asideSuffix) {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+// freeAside is the first name target may be set aside under with nothing
+// there, or "" when all are taken or cannot be read.
+func freeAside(target string) string {
+	for _, name := range updater.AsideNames(target) {
+		if _, err := os.Lstat(name); updater.NotThere(err) {
+			return name
 		}
 	}
+	return ""
 }
+
+// copyExecutable is copyFile, replaced by a test that needs a running target
+// the first copy cannot write over.
+var copyExecutable = copyFile
 
 // copyFile writes source to target, executable.
 // Through a temporary name in the same directory and a rename, so an

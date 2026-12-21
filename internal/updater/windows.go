@@ -119,21 +119,21 @@ const moveAttempts = 10
 //
 // A file a running process holds cannot be replaced, but it can be renamed:
 // when the move over it fails, the old executable is renamed aside to the
-// first of asideNames that is free (`kubetower.exe.old`, the name `--install`
+// first of AsideNames that is free (`kubetower.exe.old`, the name `--install`
 // and the setup use, then `kubetower.exe.1.old` and on, as the setup does;
 // swept by the next start) and the new one takes its name, so a `kubetower
 // mcp` an assistant keeps running, or a second instance, no longer stops the
 // update (#465). A name already taken is skipped, never removed: it may be a
 // person's own file or folder. An executable set aside earlier goes at the next
-// start's sweep, once nothing runs it - and so does any other regular file of
-// that name; a folder stays. A second move that fails puts the old file back;
-// when even that fails, the loop ends at once, so that the log's last word is
-// where the old executable is.
+// start's sweep, once nothing runs it; anything else of that name stays. A
+// second move that fails puts the old file back; when even that fails, the
+// loop ends at once: no further try follows the line that names where the old
+// executable is. The start still follows, and logs its own lines.
 func swapScript(pid int, next, exe string, args []string, log string, restart bool) string {
 	// The move is tried moveAttempts times, half a second apart: just after
 	// KubeTower exits, an antivirus or the indexer may still hold the old
 	// executable (#178).
-	names := asideNames(exe)
+	names := AsideNames(exe)
 	quoted := make([]string, len(names))
 	for i, name := range names {
 		quoted[i] = psQuote(name)
@@ -183,20 +183,4 @@ func handOver(plan Plan, script string, stopping, quitting func(string) error) e
 		return quitting(script)
 	}
 	return stopping(script)
-}
-
-// asideSlots is how many names an update or the setup may rename a running
-// executable to; packaging/windows/kubetower.nsi's ASIDE_SLOTS is the same.
-const asideSlots = 10
-
-// asideNames are those names, beside exe: `kubetower.exe.old`, then
-// `kubetower.exe.1.old` to `kubetower.exe.9.old` where the first is still
-// held. Exact names, never a pattern: a user's file that merely looks alike is
-// not KubeTower's to remove.
-func asideNames(exe string) []string {
-	names := []string{exe + ".old"}
-	for i := 1; i < asideSlots; i++ {
-		names = append(names, fmt.Sprintf("%s.%d.old", exe, i))
-	}
-	return names
 }
