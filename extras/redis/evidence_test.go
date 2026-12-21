@@ -308,6 +308,14 @@ func TestRedisImage(t *testing.T) {
 		"redislabs/redisgears:1.2":                      "redisgears",
 		"redislabs/redisai:1.2":                         "redisai",
 		"redislabs/redisml:0.9":                         "redisml",
+		"redislabs/redisedge-bionic:0.1":                "redisedge-bionic",
+		"redislabs/redisedgevision-bionic:0.1.1":        "redisedgevision-bionic",
+		"redislabs/ng-redis-raft:74b43ad":               "ng-redis-raft",
+		"redislabs/redis-connect:0.10.8.1":              "",
+		"redislabs/redis-sre-agent:v0.7.0":              "",
+		"redislabs/redis:7.4":                           "redis",
+		"registry.example.com/infra/connect-redis:7":    "connect-redis",
+		"registry.example.com/infra/my-redisearch:1.2":  "my-redisearch",
 	} {
 		got, ok := redisImage(image)
 		if ok != (want != "") || got != want {

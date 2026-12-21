@@ -29,9 +29,11 @@ var engines = []string{"redis", "valkey"}
 
 // tools are the words of an image or a label beside the server rather than
 // the server itself: an exporter, a web or command-line client, a Sentinel,
-// an operator, a backup or a migration. Found anywhere in a word.
+// an operator, a backup or a migration. Found anywhere in a word. Redis's own
+// Connect and SRE Agent are named with the engine before them: `connect-redis`
+// is the Redis of an application called connect.
 var tools = []string{"exporter", "commander", "insight", "sentinel", "operator", "metrics", "admin", "browser",
-	"proxy", "backup", "dump", "shake", "tools", "dashboard", "redisson"}
+	"proxy", "backup", "dump", "shake", "tools", "dashboard", "redisson", "redis-connect", "redis-sre-agent"}
 
 // toolTokens are the short ones, taken only as a whole token between `-`,
 // `_` or `.` (`ui` is inside `build`, `cli` inside `client`), or glued to an
@@ -129,13 +131,19 @@ func redisImage(image string) (string, bool) {
 }
 
 // moduleImages are Redis's module images, each a redis-server with a module
-// loaded, whose tag is the module's version and not Redis's. Discovery takes
+// loaded, whose tag is the module's version and not Redis's; and Redis Edge
+// and Redis Raft, tagged by their own version or a commit. Discovery takes
 // every name here for a server (redisImage), names that would not otherwise
 // read as one included (`rejson`, `rebloom`): a name added here makes its
-// image a Redis, so only a module image that runs redis-server belongs.
+// image a Redis, so only an image that runs redis-server belongs.
+//
+// The match is on the image's exact name. A renamed copy (`my-redisearch:1.2`)
+// is out of reach: it is found as a Redis and its tag read as Redis's version,
+// until the server's INFO corrects it. A looser match would drop the version
+// of a server whose name only holds a module's, or take a tool for a server.
 var moduleImages = map[string]bool{"rejson": true, "rebloom": true, "redisgraph": true, "redistimeseries": true,
 	"redisbloom": true, "redisjson": true, "redismod": true, "redisearch": true, "redisgears": true, "redisai": true,
-	"redisml": true}
+	"redisml": true, "redisedge-bionic": true, "redisedgevision-bionic": true, "ng-redis-raft": true}
 
 // roles are the image names that say which part of a Redis an image is, under
 // a parent segment that names the engine (`team/redis/server`).

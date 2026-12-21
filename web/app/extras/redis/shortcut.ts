@@ -50,7 +50,7 @@ function notChecked(title: string, error: unknown, to: string): ExtensionShortcu
  */
 const ENGINES = ['redis', 'valkey'];
 const TOOLS = ['exporter', 'commander', 'insight', 'sentinel', 'operator', 'metrics', 'admin', 'browser', 'proxy', 'backup',
-  'dump', 'shake', 'tools', 'dashboard', 'redisson'];
+  'dump', 'shake', 'tools', 'dashboard', 'redisson', 'redis-connect', 'redis-sre-agent'];
 const TOOL_TOKENS = new Set(['ui', 'cli', 'client', 'tool', 'gui', 'web', 'stat', 'stats', 'webui', 'webapp']);
 const GLUED = new Set(['master', 'main', 'primary', 'replica', 'cache']);
 
