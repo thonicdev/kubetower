@@ -181,8 +181,8 @@ var setAside = os.Rename
 // rename that fails: a reader that holds the file (Settings › Audit reading
 // the generations back, an antivirus or an indexer) lets go of it within a
 // few tens of milliseconds. A strict file whose rotation gives up refuses the
-// write that needed it; the next write opens the file again and tries the
-// rotation again.
+// write that needed it. A later write opens the file again: it is appended if
+// it fits under the cap, and tries the rotation again if it does not.
 const (
 	setAsideTries = 5
 	setAsideWait  = 20 * time.Millisecond
@@ -194,9 +194,10 @@ const (
 // setAsideTries times in all.
 //
 // A failed rename restarts the process log from empty, to keep its bound. A
-// strict file is never emptied - its records are the audit - so it stays
-// closed instead: the write that asked for the rotation is refused, and so is
-// every later one until a rename succeeds.
+// strict file is never emptied - its records are the audit - so it is left
+// closed instead, and the write that asked for the rotation is refused. The
+// next write opens it again, and is refused in turn only if it, too, would
+// take the file past its cap and the rename still fails.
 func (l *logFile) rotateLocked() {
 	_ = l.file.Close()
 	l.file = nil
