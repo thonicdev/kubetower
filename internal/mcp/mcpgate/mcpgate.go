@@ -217,7 +217,9 @@ const (
 
 // Decisions on a record.
 const (
-	// Allowed is a read let through.
+	// Allowed is a read let through by the gate, recorded before it is made:
+	// not that it was answered. The path check behind the gate may still
+	// refuse it 400, or the cluster.
 	Allowed = "allowed"
 )
 
@@ -278,6 +280,7 @@ func (g *Gate) Wrap(next http.Handler) http.Handler {
 			// switch went off.
 			if !g.switchedOn() {
 				release()
+				record.Target = ""
 				refuse(api.ProblemMCPOff, mcpOffDetail)
 				return
 			}
@@ -329,15 +332,15 @@ func (g *Gate) say(r *http.Request, format string, args ...any) {
 	}
 }
 
-// refusal is why an MCP session's request is refused, or "" when it is a read
-// it may make. A log read or a preview it lets through has taken one of the
-// person's of the minute; release gives it back, for a read that is then not made.
 // mcpOffDetail is the refusal's words while the switch is off.
 const mcpOffDetail = "the MCP server is off in Settings"
 
 // switchedOn is whether the switch is on; a gate with none is off.
 func (g *Gate) switchedOn() bool { return g.on != nil && g.on() }
 
+// refusal is why an MCP session's request is refused, or "" when it is a read
+// it may make. A log read or a preview it lets through has taken one of the
+// person's of the minute; release gives it back, for a read that is then not made.
 func (g *Gate) refusal(r *http.Request) (code api.ProblemCode, detail string, release func()) {
 	release = func() {}
 	if !g.switchedOn() {

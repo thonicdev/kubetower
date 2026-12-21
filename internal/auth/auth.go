@@ -276,13 +276,9 @@ type Auth struct {
 	launcherAddr string
 	challenges   handoffChallenges
 
-	// mcpOn is the Settings switch of `kubetower mcp`, read at every MCP code
-	// minted and spent (AllowMCP). Nil is off: no MCP code is ever minted.
-	mcpOn func() bool
-	// mcpOff is when the switch was last turned off (RevokeMCPSessions): an
-	// MCP session issued then or before is no session at all. Nil revokes
-	// nothing.
-	mcpOff func() time.Time
+	// mcp is the Settings switch of `kubetower mcp` (UseMCPSwitch). Nil is
+	// off: no MCP code is ever minted.
+	mcp MCPSwitch
 
 	// refusals coalesces the refusal lines of the launch and handoff routes,
 	// which anything on loopback can provoke, and of refused sign-ins and
@@ -518,7 +514,13 @@ func (a *Auth) mint(issued, now time.Time, sid string, opened openedBy) (string,
 	if sid != "" {
 		opened = byPassword
 	}
-	c := claims{issued: issued, expires: a.expiryFor(issued, now, sid), sid: sid, opened: opened}
+	// An MCP session may be stamped later than it is opened (MCPSwitch.Issue):
+	// its cap counts from the clock, never from a stamp still to come.
+	from := issued
+	if opened == byMCP && from.After(now) {
+		from = now
+	}
+	c := claims{issued: issued, expires: a.expiryFor(from, now, sid), sid: sid, opened: opened}
 	payload := tokenVersion + ":" +
 		strconv.FormatInt(c.issued.Unix(), 10) + ":" +
 		strconv.FormatInt(c.expires.Unix(), 10)
@@ -687,10 +689,11 @@ func (a *Auth) session(r *http.Request) (session, bool, error) {
 		return session{}, false, nil
 	}
 	c, ok := a.parseToken(cookie.Value)
-	if !ok || a.mcpRevoked(c) {
+	now := a.now()
+	if !ok || a.mcpRevoked(c) || a.mcpAhead(c, now) {
 		return session{}, false, nil
 	}
-	rec, ok, err := a.live(r.Context(), c, a.now())
+	rec, ok, err := a.live(r.Context(), c, now)
 	if err != nil || !ok {
 		return session{}, false, err
 	}
@@ -719,7 +722,13 @@ func (a *Auth) sessionValid(r *http.Request) bool {
 // The step is capped at half the idle window, so a short `KT_SESSION_TTL=10m`
 // is still refreshed in time rather than ending at ten minutes regardless of
 // use.
+//
+// Never for an MCP session stamped later than it was opened (mcpFixed): it
+// ends at the deadline it was opened with.
 func (a *Auth) refreshDue(c claims, now time.Time) bool {
+	if a.mcpFixed(c) {
+		return false
+	}
 	step := refreshEvery
 	if half := a.cfg.SessionIdle / 2; half < step {
 		step = half
