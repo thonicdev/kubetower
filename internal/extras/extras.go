@@ -632,8 +632,8 @@ const BeforeGlobalName = "extras.per-cluster.json"
 const datedLayout = "20060102T150405.000000000Z"
 
 // maxListed bounds how much of the state directory is listed when looking for
-// a dated copy already written.
-const maxListed = 10000
+// a dated copy already written. A variable so that a test can lower it.
+var maxListed = 10000
 
 // writeCopy writes a copy of a per-cluster file. A variable so that a test can
 // refuse one: a file that reads but cannot be replaced (a mounted one) cannot
@@ -928,6 +928,10 @@ func (s *Store) keepPerCluster(original []byte) (string, error) {
 // keepDated writes content under a dated name and returns that name. A dated
 // copy that already holds it is returned instead, and nothing is written: a
 // conversion that fails after this is made again at every switch and start.
+//
+// One more is written, and nothing lost, when the one that holds it is not
+// found: the directory cannot be listed, that copy cannot be read, or it is
+// past the first maxListed entries.
 func (s *Store) keepDated(content []byte) (name string, written bool, err error) {
 	dir := filepath.Dir(s.path)
 	if name := datedCopy(dir, content); name != "" {
@@ -947,7 +951,7 @@ func datedCopy(dir string, content []byte) string {
 		return ""
 	}
 	defer folder.Close()
-	// An error leaves the entries read before it, and at worst one more copy.
+	// An error leaves the entries read before it.
 	entries, _ := folder.ReadDir(maxListed)
 	for _, entry := range entries {
 		name := entry.Name()
@@ -1399,9 +1403,11 @@ func (s *Store) persistLocked() error {
 	if err == nil && s.perCluster != nil {
 		// The per-cluster file the start-up converted, before the converted
 		// one replaces it.
-		_, err = s.keepPerCluster(s.perCluster)
+		var keptAs string
+		keptAs, err = s.keepPerCluster(s.perCluster)
 		if err == nil {
 			s.perCluster = nil
+			s.say.Log("the per-cluster file %s was converted from is kept as %s", s.path, keptAs)
 		}
 	}
 	var raw []byte

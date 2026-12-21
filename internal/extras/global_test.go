@@ -354,7 +354,8 @@ func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
 	dir := stateDir(t, original)
 	refuseCopies(t, func(string) bool { return true })
-	s := New(dir, threeClusters(), nil)
+	var said []string
+	s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
 	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != original {
 		t.Fatalf("the file was rewritten without its copy: %q", now)
 	}
@@ -374,6 +375,10 @@ func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] || !doc.Extensions[Alfa] {
 		t.Errorf("rewritten as %+v", doc)
 	}
+	keptLine := "is kept as " + BeforeGlobalName
+	if n := strings.Count(strings.Join(said, "\n"), keptLine); n != 1 {
+		t.Errorf("the log names the copy %d times after the retry, want once: %q", n, said)
+	}
 	// Kept once: a later switch does not write the copy again, over whatever
 	// was put there since.
 	later := `{"format":2,"on":{"alpha":{"charlie":true}}}`
@@ -388,6 +393,77 @@ func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	}
 	if dated := datedCopies(t, dir); len(dated) != 0 {
 		t.Errorf("a switch after the copy was made dated one: %v", dated)
+	}
+}
+
+// What stands at the copy's name cannot be read, and the dated name cannot be
+// written either: the save is refused and the file is left as it was, until a
+// copy can be made.
+func TestNoConversionReplacesTheFileWhenTheDatedCopyFailsToo(t *testing.T) {
+	dir := stateDir(t, convertFile)
+	if err := os.Mkdir(filepath.Join(dir, BeforeGlobalName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refuseCopies(t, func(string) bool { return true })
+	var said []string
+	s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != convertFile {
+		t.Fatalf("the file was rewritten without a copy: %q", now)
+	}
+	if err := s.Set(Bravo, true); !errors.Is(err, statefile.ErrNotSaved) {
+		t.Errorf("the switch answered %v, want ErrNotSaved", err)
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != convertFile {
+		t.Fatalf("a switch rewrote the file without a copy: %q", now)
+	}
+	writeCopy = statefile.Write
+	if err := s.Set(Bravo, true); err != nil {
+		t.Fatal(err)
+	}
+	paths, _ := filepath.Glob(filepath.Join(dir, "extras.per-cluster.*.json"))
+	if len(paths) != 1 {
+		t.Fatalf("dated copies %v, want one", paths)
+	}
+	if kept, _ := os.ReadFile(paths[0]); string(kept) != convertFile {
+		t.Errorf("the dated copy holds %q, want the file converted", kept)
+	}
+	if !strings.Contains(strings.Join(said, "\n"), "is kept as "+filepath.Base(paths[0])) {
+		t.Errorf("the log does not name the dated copy after the retry: %q", said)
+	}
+}
+
+// The search for a dated copy lists maxListed entries and no more. The order
+// of a listing is the file system's, so each file is looked for in turn: as
+// many are found as the bound allows.
+func TestTheSearchForADatedCopyIsBounded(t *testing.T) {
+	const files = 8
+	dir := t.TempDir()
+	content := func(i int) []byte { return fmt.Appendf(nil, "copy %d", i) }
+	for i := range files {
+		name := fmt.Sprintf("%s2026010%dT000000.000000000Z.json", datedPrefix, i+1)
+		if err := os.WriteFile(filepath.Join(dir, name), content(i), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found := func() int {
+		n := 0
+		for i := range files {
+			if datedCopy(dir, content(i)) != "" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := found(); n != files {
+		t.Errorf("%d of %d found under the ordinary bound", n, files)
+	}
+	ordinary := maxListed
+	t.Cleanup(func() { maxListed = ordinary })
+	for _, bound := range []int{1, 5} {
+		maxListed = bound
+		if n := found(); n != bound {
+			t.Errorf("%d found with a bound of %d", n, bound)
+		}
 	}
 }
 
@@ -519,7 +595,7 @@ func TestARetryWritesNoSecondDatedCopy(t *testing.T) {
 	// Neither counts as the dated copy: a link to the same content, and a file
 	// of the same size that holds something else.
 	if err := os.Symlink(copyPath, filepath.Join(dir, "extras.per-cluster.20260101T000000.000000000Z.json")); err != nil {
-		t.Skipf("no links here: %v", err)
+		t.Logf("no links here, so that one is not tried: %v", err)
 	}
 	other := strings.Repeat("x", len(earlierFile))
 	if err := os.WriteFile(filepath.Join(dir, "extras.per-cluster.20260102T000000.000000000Z.json"),
