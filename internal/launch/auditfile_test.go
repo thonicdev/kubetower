@@ -274,10 +274,10 @@ func TestAReadBegunDuringARotationIsBegunAgain(t *testing.T) {
 // A rotation the audit file's own writer makes while a read is opening the two
 // generations: the read is begun again, and answers every record kept, once.
 //
-// The first rotation is the one Windows lets land between the opens, as there
-// is no previous generation yet for the read to hold. A later one lands there
-// only once the read has let go of what it opened. The rotations are made from
-// openGenerations, so where each one lands is fixed rather than timed.
+// Windows lets the first rotation land there, as there is no previous
+// generation yet for the read to hold. It refuses a later one while the read
+// holds the previous generation, the file that rotation replaces. The rotations
+// are made from openGenerations, so where each one lands is fixed, not timed.
 func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
 	line := func(id string) []byte {
 		return []byte(`{"time":"2026-12-09T10:00:00Z","id":"` + strings.Repeat(id, 32) + `","phase":"once","act":"mcp","cluster":"prod","decision":"allowed"}` + "\n")
@@ -291,13 +291,16 @@ func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
 	}{
 		{"the first rotation, between the two opens",
 			[]struct{ before, between, after string }{{between: "b"}, {}}, "ab"},
+		// Record a alone would be a whole answer, only an older one: what this
+		// holds is that the read is begun again.
 		{"the first rotation, after both opens",
 			[]struct{ before, between, after string }{{after: "b"}, {}}, "ab"},
-		// The second rotation replaces the file the first try had open, so it
-		// lands on Windows only if that try closed it. Record a is then past
-		// the one generation kept.
+		// The first try opened record a's file, which the first rotation makes
+		// the previous generation and the second one replaces: left open, it
+		// would stop that rotation on Windows. Record a is then past the one
+		// generation kept.
 		{"the first rotation, then another before the read opens them again",
-			[]struct{ before, between, after string }{{between: "b"}, {before: "c"}}, "bc"},
+			[]struct{ before, between, after string }{{after: "b"}, {before: "c"}}, "bc"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), auditFileName)
@@ -322,12 +325,24 @@ func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
 			}
 
 			opens := 0
+			var current []*os.File // the last try's audit.log
+			var opened os.FileInfo // which file that was
 			openGenerations = func(names []string) ([]*os.File, error) {
 				if opens >= len(tc.tries) {
 					t.Fatalf("the read opened the generations more than %d times", len(tc.tries))
 				}
 				try := tc.tries[opens]
 				opens++
+				if try.before != "" {
+					// The rotation about to be made replaces the file the last
+					// try opened, and that try closed it.
+					if replaced, err := os.Stat(path + ".1"); err != nil || !os.SameFile(replaced, opened) {
+						t.Fatalf("the rotation does not replace the file the last try opened (%v)", err)
+					}
+					if _, err := current[0].Stat(); !errors.Is(err, os.ErrClosed) {
+						t.Errorf("the last try left open the file this rotation replaces (%v)", err)
+					}
+				}
 				write(try.before)
 				// openAll opens the names in turn: the same, with a pause.
 				previous, err := openAll(names[:1])
@@ -335,10 +350,13 @@ func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
 					return nil, err
 				}
 				write(try.between)
-				current, err := openAll(names[1:])
+				current, err = openAll(names[1:])
 				if err != nil {
 					closeAll(previous)
 					return nil, err
+				}
+				if opened, err = current[0].Stat(); err != nil {
+					t.Fatal(err)
 				}
 				write(try.after)
 				return append(previous, current...), nil
