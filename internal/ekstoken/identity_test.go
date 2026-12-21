@@ -56,11 +56,13 @@ func answering(status int) roundTripperFunc {
 func provider(t *testing.T, ids *stubIdentities, source string) *Provider {
 	t.Helper()
 	p := &Provider{
-		spec:       Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
-		identities: ids,
-		credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{Source: source}, nil
-		}),
+		spec: Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
+		signer: signer{
+			identities: ids,
+			credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+				return aws.Credentials{Source: source}, nil
+			}),
+		},
 		// Pre-minted so RoundTrip does not reach a presign client. The token is
 		// deliberately a real-looking one: the test below greps the report for
 		// it.

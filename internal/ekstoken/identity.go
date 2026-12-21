@@ -80,7 +80,7 @@ func (i Identity) Sentence() string {
 // tell" would outlive.
 func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	p.mu.Lock()
-	held := p.identity
+	held, with := p.identity, p.signer
 	p.mu.Unlock()
 	if held.ARN != "" {
 		return held, nil
@@ -88,8 +88,8 @@ func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 
 	// Outside the lock: Token takes the same mutex on every request, and an
 	// STS round trip under it would stall every request to this cluster.
-	source, under := credentialSource(ctx, p.credentials), credentialSource(ctx, p.base)
-	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	source, under := credentialSource(ctx, with.credentials), credentialSource(ctx, with.base)
+	out, err := with.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
 		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
 	}

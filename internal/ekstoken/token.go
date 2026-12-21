@@ -73,6 +73,23 @@ const (
 type Provider struct {
 	spec Spec
 
+	mu sync.Mutex
+	// signer is replaced whole after a failed attempt (Token), so it is read
+	// under the mutex.
+	signer
+	// failed says the last attempt to sign got no credentials.
+	failed bool
+	token  string
+	minted time.Time
+	// identity, report and reported are the refusal diagnosis, under the token's
+	// mutex because a goroutine the RoundTripper starts writes them.
+	identity Identity
+	report   func(string)
+	reported bool
+}
+
+// signer is what the SDK resolved from the AWS configuration for one Spec.
+type signer struct {
 	// credentials and identities are the two halves of "as whom", held
 	// because neither can be got back out of the presign client (identity.go).
 	// identities is an interface so tests can drive the refusal path without
@@ -83,16 +100,7 @@ type Provider struct {
 	// source and hides what it authenticated with.
 	base       aws.CredentialsProvider
 	identities callerIdentityAPI
-
-	mu      sync.Mutex
-	presign *sts.PresignClient
-	token   string
-	minted  time.Time
-	// identity, report and reported are the refusal diagnosis, under the token's
-	// mutex because a goroutine the RoundTripper starts writes them.
-	identity Identity
-	report   func(string)
-	reported bool
+	presign    *sts.PresignClient
 }
 
 // callerIdentityAPI is the one STS call this package makes for real, as
@@ -110,20 +118,30 @@ type callerIdentityAPI interface {
 // classifies it; failing at construction would drop the cluster from the
 // rail instead.
 func New(ctx context.Context, spec Spec) (*Provider, error) {
+	resolved, err := resolve(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	return &Provider{spec: spec, signer: resolved}, nil
+}
+
+// resolve reads the AWS configuration for spec. It reaches nothing but local
+// files.
+func resolve(ctx context.Context, spec Spec) (signer, error) {
 	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region)}
 	if spec.Profile != "" {
 		options = append(options, config.WithSharedConfigProfile(spec.Profile))
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, options...)
 	if err != nil {
-		return nil, fmt.Errorf("reading the AWS configuration for %q: %w", spec.Cluster, err)
+		return signer{}, fmt.Errorf("reading the AWS configuration for %q: %w", spec.Cluster, err)
 	}
 
 	// After the load, so a malformed `~/.aws/config` is reported as such. A
 	// profile carrying both an SSO session and static credentials would sign
 	// as another IAM identity here than in the CLI (shadow.go).
 	if shadow, ok := shadowedProfile(ctx, spec.Profile); ok {
-		return nil, fmt.Errorf("%w: %s", ErrProfileShadowed, shadow.Sentence())
+		return signer{}, fmt.Errorf("%w: %s", ErrProfileShadowed, shadow.Sentence())
 	}
 
 	// Held before the swap below, the only moment it exists:
@@ -140,8 +158,7 @@ func New(ctx context.Context, spec Spec) (*Provider, error) {
 	}
 
 	client := sts.NewFromConfig(cfg)
-	return &Provider{
-		spec: spec,
+	return signer{
 		// After the block above: with a role assumed, the replaced field is the
 		// one that signs, and the source profile's identity would be the wrong
 		// answer.
@@ -159,6 +176,18 @@ func (p *Provider) Token(ctx context.Context) (string, error) {
 
 	if p.token != "" && time.Since(p.minted) < mintInterval {
 		return p.token, nil
+	}
+
+	// The SDK's credential caches keep a lapsed SSO session's error for a few
+	// seconds, and `aws sso login` then Refresh fits inside them. One of those
+	// caches is out of reach (the one a profile's `source_profile` gets inside the
+	// SDK), so what failed is resolved again rather than invalidated.
+	if p.failed {
+		resolved, err := resolve(ctx, p.spec)
+		if err != nil {
+			return "", err
+		}
+		p.signer, p.failed = resolved, false
 	}
 
 	signed, err := p.presign.PresignGetCallerIdentity(ctx, &sts.GetCallerIdentityInput{},
@@ -180,6 +209,9 @@ func (p *Provider) Token(ctx context.Context) (string, error) {
 			})
 		})
 	if err != nil {
+		// Not on a canceled request: the SDK goes on fetching the credentials for
+		// the next one, which must find them.
+		p.failed = ctx.Err() == nil
 		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
 	}
 
