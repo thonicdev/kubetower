@@ -485,7 +485,7 @@ type Store struct {
 	aside []byte
 
 	// perCluster is a per-cluster file converted at start-up whose copy
-	// (BeforeGlobalName) could not be written: the first write keeps it
+	// (keepPerCluster) could not be written: the first write keeps it
 	// before it replaces the file, or refuses. Nil once kept.
 	perCluster []byte
 
@@ -620,7 +620,25 @@ const UnreadableName = "extras.unreadable.json"
 // same directory, when it is converted: a build that predates the conversion
 // reads the converted file as nothing turned on, and this copy is what to put
 // back after going back to one.
+//
+// A dated copy, `extras.per-cluster.<time>.json` (UTC, datedLayout), is written
+// beside it in two cases: a copy already there with other content is kept
+// under that name before it is replaced, and when what is there cannot be read
+// it is left alone and the file being converted takes the dated name instead.
+// The log names each one written.
 const BeforeGlobalName = "extras.per-cluster.json"
+
+// datedLayout is the time in a dated copy's name.
+const datedLayout = "20060102T150405.000000000Z"
+
+// maxListed bounds how much of the state directory is listed when looking for
+// a dated copy already written.
+const maxListed = 10000
+
+// writeCopy writes a copy of a per-cluster file. A variable so that a test can
+// refuse one: a file that reads but cannot be replaced (a mounted one) cannot
+// be made in a plain directory.
+var writeCopy = statefile.Write
 
 // adopt takes the choices from a file in the current format.
 func (s *Store) adopt(doc stored) {
@@ -822,9 +840,9 @@ func (s *Store) migrate(doc stored, original []byte) {
 	// failed rewrite leaves the original in place, and a converted file is in
 	// the current format, which is never converted again.
 	var err error
-	kept := worthKeeping(doc)
+	kept, keptAs := worthKeeping(original), ""
 	if kept {
-		if err = s.keepPerCluster(original); err != nil {
+		if keptAs, err = s.keepPerCluster(original); err != nil {
 			s.perCluster = original
 		}
 	}
@@ -850,36 +868,115 @@ func (s *Store) migrate(doc stored, original []byte) {
 	}
 	s.say.Log("%s was in a per-cluster format: converted to one switch per extension, for every cluster "+
 		"(%d on), and rewritten, the original kept as %s. A setting kept for every cluster took the first "+
-		"cluster's value, in the kubeconfig's order", s.path, on, BeforeGlobalName)
+		"cluster's value, in the kubeconfig's order", s.path, on, keptAs)
 }
 
-// worthKeeping says a file to convert holds a choice to keep a copy of: a
-// format number, or any field of the document, the current format's included
-// (a hand-written `{"extensions":…}` with no format is converted too). A
-// hand-written `{}` or `null` holds none, and never replaces a copy that does.
-func worthKeeping(doc stored) bool {
-	return doc.Format > 0 || len(doc.Extensions) > 0 || len(doc.Shared) > 0 || len(doc.SharedTexts) > 0 ||
-		len(doc.Settings) > 0 || len(doc.Texts) > 0 || len(doc.Pages) > 0 ||
-		len(doc.On) > 0 || len(doc.Enabled) > 0 || len(doc.Off) > 0
-}
-
-// keepPerCluster writes original as BeforeGlobalName. A copy already there
-// with other content is kept first under a dated name: one written by an
-// earlier conversion, and put back by hand or not, may be the only record of
-// the choices it held (a build that predates the conversion, gone back to,
-// rewrites the file with whatever was switched since).
-func (s *Store) keepPerCluster(original []byte) error {
-	dir := filepath.Dir(s.path)
-	copyPath := filepath.Join(dir, BeforeGlobalName)
-	if info, err := os.Lstat(copyPath); err == nil && info.Mode().IsRegular() {
-		if old, err := os.ReadFile(copyPath); err == nil && !bytes.Equal(old, original) {
-			dated := strings.TrimSuffix(BeforeGlobalName, ".json") + "." + time.Now().UTC().Format("20060102T150405.000000000Z") + ".json"
-			if err := statefile.Write(filepath.Join(dir, dated), old); err != nil {
-				return err
-			}
+// worthKeeping says a file to convert holds something to keep a copy of: any
+// field but `format`, one this build does not know included (a newer name, or
+// a typo in a hand-written file), since the rewrite drops it. `{}`, `null` and
+// a format number alone hold nothing, and never replace a copy that does.
+func worthKeeping(original []byte) bool {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(original, &fields); err != nil {
+		return true
+	}
+	for name := range fields {
+		if name != "format" {
+			return true
 		}
 	}
-	return statefile.Write(copyPath, original)
+	return false
+}
+
+// keepPerCluster keeps original beside the file, and returns the name it is
+// kept under: BeforeGlobalName, unless what is there cannot be read. A copy
+// already there with other content is kept first under a dated name: one
+// written by an earlier conversion, and put back by hand or not, may be the
+// only record of the choices it held (a build that predates the conversion,
+// gone back to, rewrites the file with whatever was switched since). One that
+// cannot be read may be that record too, so it is never replaced. Callers
+// hold mu.
+func (s *Store) keepPerCluster(original []byte) (string, error) {
+	copyPath := filepath.Join(filepath.Dir(s.path), BeforeGlobalName)
+	old, err := readRegular(copyPath)
+	switch {
+	case os.IsNotExist(err):
+	case err != nil:
+		dated, written, keepErr := s.keepDated(original)
+		if keepErr != nil {
+			return "", keepErr
+		}
+		if written {
+			s.say.Log("%s cannot be read and is left as it is; the file being converted is kept as %s "+
+				"instead: %v", copyPath, dated, err)
+		}
+		return dated, nil
+	case bytes.Equal(old, original):
+		return BeforeGlobalName, nil
+	default:
+		dated, written, err := s.keepDated(old)
+		if err != nil {
+			return "", err
+		}
+		if written {
+			s.say.Log("%s held an earlier per-cluster file, now kept as %s", copyPath, dated)
+		}
+	}
+	return BeforeGlobalName, writeCopy(copyPath, original)
+}
+
+// keepDated writes content under a dated name and returns that name. A dated
+// copy that already holds it is returned instead, and nothing is written: a
+// conversion that fails after this is made again at every switch and start.
+func (s *Store) keepDated(content []byte) (name string, written bool, err error) {
+	dir := filepath.Dir(s.path)
+	if name := datedCopy(dir, content); name != "" {
+		return name, false, nil
+	}
+	name = datedPrefix + time.Now().UTC().Format(datedLayout+".json")
+	return name, true, writeCopy(filepath.Join(dir, name), content)
+}
+
+const datedPrefix = "extras.per-cluster."
+
+// datedCopy is the name of a dated copy in dir that holds content, or empty.
+// Only files of content's size are read.
+func datedCopy(dir string, content []byte) string {
+	folder, err := os.Open(dir)
+	if err != nil {
+		return ""
+	}
+	defer folder.Close()
+	// An error leaves the entries read before it, and at worst one more copy.
+	entries, _ := folder.ReadDir(maxListed)
+	for _, entry := range entries {
+		name := entry.Name()
+		if at, ok := strings.CutPrefix(name, datedPrefix); !ok {
+			continue
+		} else if _, err := time.Parse(datedLayout+".json", at); err != nil {
+			continue
+		}
+		if info, err := entry.Info(); err != nil || info.Size() != int64(len(content)) {
+			continue
+		}
+		if held, err := readRegular(filepath.Join(dir, name)); err == nil && bytes.Equal(held, content) {
+			return name
+		}
+	}
+	return ""
+}
+
+// readRegular reads a regular file, and refuses anything else, a link
+// included.
+func readRegular(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.ReadFile(path)
 }
 
 // offEverywhere is the oldest format's per-cluster `off` turning key off on
@@ -1302,7 +1399,7 @@ func (s *Store) persistLocked() error {
 	if err == nil && s.perCluster != nil {
 		// The per-cluster file the start-up converted, before the converted
 		// one replaces it.
-		err = s.keepPerCluster(s.perCluster)
+		_, err = s.keepPerCluster(s.perCluster)
 		if err == nil {
 			s.perCluster = nil
 		}
