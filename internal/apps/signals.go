@@ -89,10 +89,10 @@ type rolled struct {
 
 // templateReasons are the Progressing reasons the Deployment controller
 // writes as it brings a ReplicaSet to the template, each naming it in its
-// message: a rollout's (rolloutReasons) and its completion. Once a rollout
-// is complete it leaves the condition alone, but an unfinished one is
-// rewritten by a Stop, a scale or a resume: so the condition dates only a
-// ReplicaSet a rollback reused (signals.apply).
+// message: a rollout's (rolloutReasons) and its completion. A scale leaves a
+// complete rollout's condition alone and rewrites an unfinished one's; a
+// pause then a resume rewrites both. So the condition dates only a ReplicaSet
+// a rollback reused (signals.apply).
 var templateReasons = map[string]bool{
 	"NewReplicaSetCreated": true, "FoundNewReplicaSet": true,
 	"ReplicaSetUpdated": true, "NewReplicaSetAvailable": true,
@@ -171,11 +171,21 @@ func signalsOf(objects []*object) ([]*object, signals) {
 // apply dates each workload by its newest rollout, and judges each Job that
 // stands for its pods by the Job itself. A scale makes no ReplicaSet and no
 // ControllerRevision, so stopping and starting moves no date. The only
-// exception is a Deployment rolled back to an old ReplicaSet. It is dated
+// exception is a Deployment rolled back to an old ReplicaSet: it is dated
 // when the controller brought that ReplicaSet back (its Progressing
-// condition), not when it was made. A Stop, a scale or a resume during that
-// rollback's unfinished rollout rewrites the condition, and moves the date
-// with it.
+// condition), not when it was made, and its date moves with the condition:
+//
+//   - a Stop, a Start or a scale moves it while the rollback has not
+//     finished, never once it has;
+//   - a pause then a resume moves it to the resume, finished or not: the
+//     controller writes the condition anew, and nothing else on the cluster
+//     keeps the time of the rollback.
+//
+// Limit: where the condition does not name that ReplicaSet, the date falls
+// back to the ReplicaSet's creation, which can be weeks before the rollback.
+// That is a rollback past its progress deadline, a Deployment paused, and a
+// rollback made while stopped (the condition still names the ReplicaSet
+// before it).
 func (s signals) apply(objects []*object) {
 	for _, o := range objects {
 		switch o.kind {
@@ -184,8 +194,7 @@ func (s signals) apply(objects []*object) {
 				o.run.deployed = r.created
 				// A rollback to an old ReplicaSet: brought back to the
 				// template after it was made. Only then: for any other, the
-				// condition moves on a Stop or a scale of a rollout that has
-				// not finished.
+				// condition moves with no rollout.
 				if r.reused && o.rolled.replicaSet == r.name && o.rolled.at.After(r.created) {
 					o.run.deployed = o.rolled.at
 				}
@@ -199,13 +208,13 @@ func (s signals) apply(objects []*object) {
 }
 
 // jobRun is a Job by its own status: done once it is Complete (or has met
-// its success criteria, or its completions), failed once it is Failed or
-// any of its pods failed (its active pods still counted), and otherwise
-// wanting its active pods ready. A pod
-// that failed and was retried is not held against a Job that then
-// succeeded. pods is the reading off its
-// pods, kept for the pods, for the ready count a Job may not report, and,
-// while it runs, for what its pods say: crashing, starting, leaving.
+// its success criteria, or its completions), failed once it is Failed or any
+// of its pods failed, and otherwise wanting its active pods ready. A failed
+// Job still counts its active pods, or, between two attempts, the pods the
+// next one wants (nextAttempt). A pod that failed and was retried is not held
+// against a Job that then succeeded. pods is the reading off its pods, kept
+// for the pods, for the ready count a Job may not report, and, while it runs,
+// for what its pods say: crashing, starting, leaving.
 func jobRun(j *batchv1.Job, pods run) run {
 	r := run{counted: true, pods: pods.pods}
 	completions := int32(1)
@@ -231,6 +240,9 @@ func jobRun(j *batchv1.Job, pods run) run {
 	// completes, and its active pods are still counted as they are.
 	r.failed = j.Status.Failed > 0
 	r.desired = int(j.Status.Active)
+	if r.failed && r.desired == 0 {
+		r.desired = nextAttempt(j)
+	}
 	r.ready = pods.ready
 	r.carry(pods)
 	if j.Status.Ready != nil {
@@ -240,4 +252,19 @@ func jobRun(j *batchv1.Job, pods run) run {
 		r.ready = r.desired
 	}
 	return r
+}
+
+// nextAttempt is how many pods a Job with none active wants, counted as the
+// Job controller does: the completions missing, at most parallelism at once,
+// or parallelism where the Job names no completions. A suspended Job wants
+// none.
+func nextAttempt(j *batchv1.Job) int {
+	if j.Spec.Suspend != nil && *j.Spec.Suspend {
+		return 0
+	}
+	wanted := replicas(j.Spec.Parallelism)
+	if j.Spec.Completions != nil {
+		wanted = min(wanted, int(*j.Spec.Completions-j.Status.Succeeded))
+	}
+	return wanted
 }

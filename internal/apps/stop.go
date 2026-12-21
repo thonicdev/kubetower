@@ -178,8 +178,8 @@ func plan(sw Switch, s Scalable) Step {
 	if s.Has {
 		if _, ok := parseKept(field, s.Kept); !ok {
 			step.Refused, step.After = true, WordUnreadable
-			step.Why = fmt.Sprintf("%s holds %q, which %s cannot hold: set %s in the manifest editor",
-				StoppedAnnotation, cut(s.Kept), field, field)
+			step.Why = fmt.Sprintf("annotation %s holds %q, which is not a value of %s: correct or remove it in the manifest editor",
+				StoppedAnnotation, cut(s.Kept), field)
 			return step
 		}
 	}

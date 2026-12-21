@@ -103,10 +103,10 @@ type Status struct {
 	EntryUnread bool `json:"entryUnread,omitempty"`
 	// Deployed is the most recent of its workloads' last rollouts: a
 	// Deployment's newest ReplicaSet (or, rolled back to an old one, when the
-	// controller brought it back), a StatefulSet's or DaemonSet's newest
-	// ControllerRevision, a bare pod's creation. Never moved by a scale,
-	// except during an unfinished rollback, and zero where none was read. DeployedBy is the workload it was read from,
-	// "<Kind>/<name>".
+	// controller brought it back, with the exceptions and the limit of
+	// signals.apply), a StatefulSet's or DaemonSet's newest
+	// ControllerRevision, a bare pod's creation. Zero where none was read.
+	// DeployedBy is the workload it was read from, "<Kind>/<name>".
 	Deployed   time.Time `json:"deployed,omitzero"`
 	DeployedBy string    `json:"deployedBy,omitempty"`
 	// Pods is the pods its workloads run, "<namespace>/<name>": what its CPU

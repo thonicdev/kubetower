@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -254,26 +255,53 @@ func TestACopiedTrackingAnnotationDoesNotHideTheInstanceLabel(t *testing.T) {
 
 // A kept count is put back as it is, past the scale's typo guard too: the
 // guard is for a typed count, and Stop keeps whatever ran (a manifest's
-// 1500, a count kept by 0.8.0). One spec.replicas cannot hold is unreadable.
+// 1500, a count kept by 0.8.0), up to the last spec.replicas can hold. One it
+// cannot hold, or not written as a count is, is unreadable.
 func TestStartPutsBackAKeptCountPastTheTypedCeiling(t *testing.T) {
 	steps := Plan(Start, []Scalable{
 		scalable(KindDeployment, "huge", "0", "200000"),
 		scalable(KindDeployment, "ceiling", "0", "1000"),
 		scalable(KindDeployment, "web", "0", "3"),
+		scalable(KindDeployment, "last", "0", "2147483647"),
 		scalable(KindDeployment, "past", "0", "3000000000"),
+		scalable(KindDeployment, "first past", "0", "2147483648"),
+		scalable(KindDeployment, "signed", "0", "+5"),
+		scalable(KindDeployment, "padded", "0", "05"),
+		scalable(KindDeployment, "spaced", "0", " 5"),
 	}, nil)
-	for name, want := range map[string]int64{"huge": 200000, "ceiling": 1000, "web": 3} {
+	for name, want := range map[string]int64{"last": math.MaxInt32, "huge": 200000, "ceiling": 1000, "web": 3} {
 		if s := stepNamed(t, steps, name); !s.Act || s.Refused || s.Replicas != want {
 			t.Errorf("%s is %+v, want started at %d", name, s, want)
 		}
 	}
-	if s := stepNamed(t, steps, "past"); !s.Refused || s.Act || s.After != WordUnreadable ||
-		!strings.Contains(s.Why, "manifest editor") {
-		t.Errorf("a kept count past int32 is %+v, want refused as unreadable, naming the manifest editor", s)
+	for _, name := range []string{"past", "first past", "signed", "padded", "spaced"} {
+		if s := stepNamed(t, steps, name); !s.Refused || s.Act || s.After != WordUnreadable {
+			t.Errorf("%s is %+v, want refused as unreadable", name, s)
+		}
 	}
 	// Stop keeps a running 1500 as it is, and Start then puts it back.
 	stop := stepNamed(t, Plan(Stop, []Scalable{scalable(KindDeployment, "big", "1500")}, nil), "big")
 	if !stop.Act || stop.Keep != "1500" {
 		t.Errorf("Stop of 1500 is %+v, want it kept", stop)
+	}
+}
+
+// The reason for an unreadable kept value names what is wrong, the
+// annotation, and its repair: not the field, which may be right already.
+func TestAnUnreadableKeptValueNamesTheAnnotation(t *testing.T) {
+	for _, c := range []struct {
+		s    Scalable
+		want string
+	}{
+		{scalable(KindDeployment, "web", "5", "3000000000"), `annotation kubetower.dev/stopped-replicas holds "3000000000", ` +
+			"which is not a value of spec.replicas: correct or remove it in the manifest editor"},
+		{scalable(KindCronJob, "nightly", "true", "maybe"), `annotation kubetower.dev/stopped-replicas holds "maybe", ` +
+			"which is not a value of spec.suspend: correct or remove it in the manifest editor"},
+	} {
+		for _, sw := range []Switch{Stop, Start} {
+			if s := stepNamed(t, Plan(sw, []Scalable{c.s}, nil), c.s.Name); !s.Refused || s.Why != c.want {
+				t.Errorf("%s of %s kept %q: refused %v, %q, want %q", sw, c.s.Name, c.s.Kept, s.Refused, s.Why, c.want)
+			}
+		}
 	}
 }
