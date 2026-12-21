@@ -375,7 +375,7 @@ func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] || !doc.Extensions[Alfa] {
 		t.Errorf("rewritten as %+v", doc)
 	}
-	keptLine := "is kept as " + BeforeGlobalName
+	keptLine := "converted from is kept as " + BeforeGlobalName
 	if n := strings.Count(strings.Join(said, "\n"), keptLine); n != 1 {
 		t.Errorf("the log names the copy %d times after the retry, want once: %q", n, said)
 	}
@@ -427,7 +427,7 @@ func TestNoConversionReplacesTheFileWhenTheDatedCopyFailsToo(t *testing.T) {
 	if kept, _ := os.ReadFile(paths[0]); string(kept) != convertFile {
 		t.Errorf("the dated copy holds %q, want the file converted", kept)
 	}
-	if !strings.Contains(strings.Join(said, "\n"), "is kept as "+filepath.Base(paths[0])) {
+	if !strings.Contains(strings.Join(said, "\n"), "converted from is kept as "+filepath.Base(paths[0])) {
 		t.Errorf("the log does not name the dated copy after the retry: %q", said)
 	}
 }
