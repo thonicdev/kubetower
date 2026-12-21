@@ -112,14 +112,14 @@ export function readNotes(flows: Flows): string[] {
   const notes: string[] = [];
   const down = flows.unavailable ?? [];
   if (flows.cut === true) notes.push('partial: a node did not answer in time');
-  // A node Relay could not read, that the person is not told the name of.
-  else if (flows.partial === true && down.length === 0) notes.push('partial: a node could not be read');
   if (down.length > 0) {
     // A handful by name, the rest as a count: a read can name thousands.
     const { shown, rest } = firstN(down, NODES_NAMED);
     const named = rest.length === 0 ? shown.join(', ') : `${shown.join(', ')} +${String(rest.length)}`;
     notes.push(`partial: ${String(down.length)} ${down.length === 1 ? 'node' : 'nodes'} unavailable (${named})`);
   }
+  // A node Relay could not read, that the person is not told the name of.
+  if (flows.unnamed === true) notes.push(`partial: ${down.length > 0 ? 'another' : 'a'} node could not be read`);
   for (const s of flows.short ?? []) notes.push(`covered from ${formatClock(s.from, { seconds: false })} on ${s.node}`);
   return notes;
 }

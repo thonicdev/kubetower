@@ -114,17 +114,24 @@ type Flows struct {
 	// they may not read is.
 	Read     int  `json:"read"`
 	Narrowed bool `json:"narrowed"`
-	// Truncated says flowCap was reached: there may be more. Live, it says
-	// more than flowCap came and the oldest were left out.
+	// Truncated says there may be more than is shown. Over a period: more than
+	// flowCap flows came, or a node at its limit may hold older ones in it.
+	// Live: more than flowCap came and the oldest were left out, or a node at
+	// its limit answered some flows the person may not see, which took the
+	// place of older ones they may, whatever the number shown. In both, also
+	// more rows than maxFlowRows.
 	Truncated bool `json:"truncated"`
 	// Partial says a node's flows may be missing from what is shown: the
 	// deadline cut the read (Cut), or Relay said a node could not be read
-	// (Unavailable, or no name where the person sees no flow of that node).
+	// (Unavailable, or Unnamed where the person sees no flow of that node).
 	Partial bool `json:"partial,omitempty"`
 	Cut     bool `json:"cut,omitempty"`
 	// Unavailable names the nodes Relay reported unavailable or in error that
 	// the person may know of, sorted.
 	Unavailable []string `json:"unavailable,omitempty"`
+	// Unnamed says a node Unavailable does not name could not be read either:
+	// neither which, nor how many.
+	Unnamed bool `json:"unnamed,omitempty"`
 	// Short names the nodes whose answer to a period read did not reach back
 	// to its start, each with the time from which it covers the period: its
 	// oldest flow the person may see. Oldest is then no earlier than the
@@ -290,6 +297,8 @@ type flowRead struct {
 	down bool
 	// unavailable names those nodes, sorted: the ones the person may know of.
 	unavailable []string
+	// unnamed says one of those nodes is not in unavailable.
+	unnamed bool
 	// short holds the nodes of a period read whose answer stopped well inside
 	// the period: their buffer did not reach back to its start.
 	short map[string]bool
@@ -439,7 +448,7 @@ func (rd *read) observe(r *http.Request, h extension.Host, cluster, namespace st
 	// A node not named still makes the read partial: an empty answer would
 	// otherwise read as a quiet cluster.
 	if fr.down {
-		out.Partial, out.Unavailable = true, fr.unavailable
+		out.Partial, out.Unavailable, out.Unnamed = true, fr.unavailable, fr.unnamed
 	}
 	rd.aggregate(&out, flows, allowed, namespace, fr.short)
 	if len(out.Rows) == 0 {
@@ -768,6 +777,8 @@ func getFlows(ctx context.Context, addr string, limit int, since time.Time, name
 		// theirs only, every node named may hold some.
 		if len(namespaces) > 0 || nodes[name] != nil && nodes[name].seen {
 			read.unavailable = append(read.unavailable, name)
+		} else {
+			read.unnamed = true
 		}
 	}
 	sort.Strings(read.unavailable)

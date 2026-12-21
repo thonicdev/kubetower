@@ -1124,12 +1124,45 @@ func TestAnUnavailableNodeIsNamedOnlyWhenThePersonSeesItsFlows(t *testing.T) {
 	fr.nodes = [][]testFlow{periodNode("web", 3, time.Second), hidden}
 	fr.statuses = []testStatus{{state: 2, nodes: []string{"node-web", "node-vault", "node-silent"}}}
 	_, rd, err := getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, nil, seesShop)
-	if err != nil || strings.Join(rd.unavailable, ",") != "node-web" {
-		t.Errorf("every namespace asked: unavailable %v, err %v; want node-web only", rd.unavailable, err)
+	if err != nil || strings.Join(rd.unavailable, ",") != "node-web" || !rd.unnamed {
+		t.Errorf("every namespace asked: unavailable %v, unnamed %v, err %v; want node-web only, and another unnamed", rd.unavailable, rd.unnamed, err)
 	}
 	_, rd, err = getFlows(context.Background(), fr.addr(), flowCap, time.Time{}, []string{"shop"}, seesShop)
-	if err != nil || strings.Join(rd.unavailable, ",") != "node-silent,node-vault,node-web" {
-		t.Errorf("shop asked: unavailable %v, err %v; want all three", rd.unavailable, err)
+	if err != nil || strings.Join(rd.unavailable, ",") != "node-silent,node-vault,node-web" || rd.unnamed {
+		t.Errorf("shop asked: unavailable %v, unnamed %v, err %v; want all three, none unnamed", rd.unavailable, rd.unnamed, err)
+	}
+}
+
+// The answer says that a node it does not name could not be read, beside one
+// it names and on a read the deadline cut, and nothing else of it: neither its
+// name nor how many there are.
+func TestTheAnswerSaysAnUnnamedNodeCouldNotBeRead(t *testing.T) {
+	was := flowDeadline
+	flowDeadline = 500 * time.Millisecond
+	t.Cleanup(func() { flowDeadline = was })
+	ask := func(hang bool, down ...string) (Flows, string) {
+		fr := startRelay(t)
+		fr.nodes, fr.hang = [][]testFlow{inNS("team-000", periodNode("web", 3, time.Second))}, hang
+		fr.statuses = []testStatus{{state: nodeUnavailable, nodes: down}}
+		w := serve(t, manyTeams(t, fr), "/x/kind/netinspect/flows?window=live")
+		if w.Code != http.StatusOK {
+			t.Fatalf("answered %d: %s", w.Code, w.Body.String())
+		}
+		body := w.Body.String()
+		return decode[Flows](t, w), body
+	}
+	got, one := ask(false, "node-web", "node-vault")
+	if !got.Partial || got.Cut || strings.Join(got.Unavailable, ",") != "node-web" || !got.Unnamed {
+		t.Errorf("one named, one not: partial %v, cut %v, unavailable %v, unnamed %v", got.Partial, got.Cut, got.Unavailable, got.Unnamed)
+	}
+	if strings.Contains(one, "node-vault") {
+		t.Errorf("the hidden node is named: %s", one)
+	}
+	if got, _ := ask(false, "node-web"); !got.Partial || got.Unnamed {
+		t.Errorf("one named only: partial %v, unnamed %v", got.Partial, got.Unnamed)
+	}
+	if got, _ := ask(true, "node-vault"); !got.Partial || !got.Cut || got.Unavailable != nil || !got.Unnamed {
+		t.Errorf("a cut read, one unnamed: partial %v, cut %v, unavailable %v, unnamed %v", got.Partial, got.Cut, got.Unavailable, got.Unnamed)
 	}
 }
 
@@ -1203,6 +1236,9 @@ func TestALiveReadIsCutWhereHiddenFlowsFilledANodesAnswer(t *testing.T) {
 		inNS("secret", all[visible:])
 		return all
 	}
+	// At the limit, one hidden flow in the middle and a visible one last.
+	middle := periodNode("web", limit, time.Second)
+	inNS("secret", middle[4:5])
 	for _, c := range []struct {
 		name  string
 		nodes [][]testFlow
@@ -1211,6 +1247,7 @@ func TestALiveReadIsCutWhereHiddenFlowsFilledANodesAnswer(t *testing.T) {
 	}{
 		{"hidden flows fill the answer", [][]testFlow{mixed(5, limit)}, 0, true},
 		{"hidden flows take some of it", [][]testFlow{mixed(8, 4)}, 6, true},
+		{"a hidden flow before the last visible one", [][]testFlow{middle}, limit - 1, true},
 		{"nothing hidden, at the limit", [][]testFlow{mixed(limit+5, 0)}, limit, false},
 		{"hidden, under the limit", [][]testFlow{mixed(5, 4)}, 5, false},
 	} {
