@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -224,7 +225,8 @@ func TestAFileSetAsideDuringAReadIsReadAgain(t *testing.T) {
 func TestAReadBegunDuringARotationIsBegunAgain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows refuses a rotation while a read holds the previous generation " +
-			"(TestAReadHoldingThePreviousGenerationHoldsTheRotation)")
+			"(TestAReadHoldingThePreviousGenerationHoldsTheRotation); the rotations it lets land are " +
+			"TestARotationLandingDuringAReadLosesNoRecord's")
 	}
 	path := filepath.Join(t.TempDir(), auditFileName)
 	write := func(name, id string) {
@@ -266,6 +268,95 @@ func TestAReadBegunDuringARotationIsBegunAgain(t *testing.T) {
 	opens, rotations = 0, readTries
 	if records, _, err := readGenerations(path); err == nil || len(records) != 0 || opens != readTries {
 		t.Errorf("a file set aside on every try answered %d records, %v in %d opens, want an error after %d", len(records), err, opens, readTries)
+	}
+}
+
+// A rotation the audit file's own writer makes while a read is opening the two
+// generations: the read is begun again, and answers every record kept, once.
+//
+// The first rotation is the one Windows lets land between the opens, as there
+// is no previous generation yet for the read to hold. A later one lands there
+// only once the read has let go of what it opened. The rotations are made from
+// openGenerations, so where each one lands is fixed rather than timed.
+func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
+	line := func(id string) []byte {
+		return []byte(`{"time":"2026-12-09T10:00:00Z","id":"` + strings.Repeat(id, 32) + `","phase":"once","act":"mcp","cluster":"prod","decision":"allowed"}` + "\n")
+	}
+	for _, tc := range []struct {
+		name string
+		// What is written before, between and after the opens of each try. The
+		// file holds one record, so each write past the first is a rotation.
+		tries []struct{ before, between, after string }
+		want  string
+	}{
+		{"the first rotation, between the two opens",
+			[]struct{ before, between, after string }{{between: "b"}, {}}, "ab"},
+		{"the first rotation, after both opens",
+			[]struct{ before, between, after string }{{after: "b"}, {}}, "ab"},
+		// The second rotation replaces the file the first try had open, so it
+		// lands on Windows only if that try closed it. Record a is then past
+		// the one generation kept.
+		{"the first rotation, then another before the read opens them again",
+			[]struct{ before, between, after string }{{between: "b"}, {before: "c"}}, "bc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), auditFileName)
+			file, err := openLogFile(path, int64(len(line("a"))))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file.strict = true // as openAuditFile opens it
+			t.Cleanup(func() { _ = file.Close() })
+			write := func(id string) {
+				t.Helper()
+				if id == "" {
+					return
+				}
+				if _, err := file.Write(line(id)); err != nil {
+					t.Fatalf("record %s was refused during the read: %v", id, err)
+				}
+			}
+			write("a")
+			if _, err := os.Stat(path + ".1"); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("a previous generation is there before the first rotation (%v)", err)
+			}
+
+			opens := 0
+			openGenerations = func(names []string) ([]*os.File, error) {
+				if opens >= len(tc.tries) {
+					t.Fatalf("the read opened the generations more than %d times", len(tc.tries))
+				}
+				try := tc.tries[opens]
+				opens++
+				write(try.before)
+				// openAll opens the names in turn: the same, with a pause.
+				previous, err := openAll(names[:1])
+				if err != nil {
+					return nil, err
+				}
+				write(try.between)
+				current, err := openAll(names[1:])
+				if err != nil {
+					closeAll(previous)
+					return nil, err
+				}
+				write(try.after)
+				return append(previous, current...), nil
+			}
+			t.Cleanup(func() { openGenerations = openAll })
+
+			records, cut, err := readGenerations(path)
+			if err != nil || cut {
+				t.Fatalf("the read answered cut %v, %v", cut, err)
+			}
+			got := ""
+			for _, r := range records {
+				got += r.ID[:1]
+			}
+			if got != tc.want || opens != len(tc.tries) {
+				t.Errorf("the read found records %q in %d opens, want %q, each once, in %d", got, opens, tc.want, len(tc.tries))
+			}
+		})
 	}
 }
 
