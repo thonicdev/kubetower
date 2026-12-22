@@ -254,16 +254,9 @@ func (h awsHome) getenv(name string) string {
 	return os.Getenv(name)
 }
 
-// configFile is the AWS config the plugin will read: the exec block's own
-// AWS_CONFIG_FILE, then the one this home points it at, then the process's.
+// configFile is the AWS config the plugin will read (ExecConfigFile).
 func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
-	if v, _ := execenv.Lookup(env, "AWS_CONFIG_FILE"); v != "" {
-		return v
-	}
-	if h.ConfigFile != "" {
-		return h.ConfigFile
-	}
-	return h.getenv("AWS_CONFIG_FILE")
+	return ExecConfigFile(env, h.ConfigFile, h.getenv)
 }
 
 // hasEnv reports whether an exec block already names a variable (EnvNamed).

@@ -14,6 +14,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // The AWS CLI's own words for a lapsed SSO session, as `aws eks get-token`
@@ -116,6 +117,32 @@ func TestTheSSOCommandIsOnlyForAWSContexts(t *testing.T) {
 		{"static token", &cluster.Client{}, nil, ""},
 	} {
 		if got := ssoCommand(tc.client, tc.provider); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The profile offered is the one the plugin runs with: the last of two
+// AWS_PROFILE entries, and on Windows the variable in any case.
+func TestTheSSOCommandNamesTheProfileThePluginRunsWith(t *testing.T) {
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	mixed := []clientcmdapi.ExecEnvVar{{Name: "Aws_Profile", Value: "shop"}}
+	twice := []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "a"}, {Name: "AWS_PROFILE", Value: "b"}}
+	for _, tc := range []struct {
+		name    string
+		windows bool
+		env     []clientcmdapi.ExecEnvVar
+		want    string
+	}{
+		{"Aws_Profile on Windows", true, mixed, "aws sso login --profile shop"},
+		{"Aws_Profile elsewhere", false, mixed, "aws sso login"},
+		{"two entries on Windows", true, twice, "aws sso login --profile b"},
+		{"two entries elsewhere", false, twice, "aws sso login --profile b"},
+	} {
+		execenv.Windows = tc.windows
+		provider := &clientcmdapi.ExecConfig{Command: "aws", Args: []string{"eks", "get-token", "--cluster-name", "shop"}, Env: tc.env}
+		if got := ssoCommand(nil, provider); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}

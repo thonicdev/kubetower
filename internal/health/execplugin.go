@@ -14,6 +14,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/cluster/execenv"
 )
 
 // client-go sends an exec plugin's stderr to this process's own, so a failed
@@ -122,7 +123,8 @@ func ssoWorded(text string) bool {
 }
 
 // awsProfile is the AWS profile an exec block names: `--profile` in its
-// arguments, else `AWS_PROFILE` in its own env. Empty when it names none.
+// arguments, else `AWS_PROFILE` in its own env, read as the plugin reads it
+// (execenv). Empty when it names none.
 func awsProfile(provider *clientcmdapi.ExecConfig) string {
 	if provider == nil {
 		return ""
@@ -135,12 +137,8 @@ func awsProfile(provider *clientcmdapi.ExecConfig) string {
 			return provider.Args[i+1]
 		}
 	}
-	for _, env := range provider.Env {
-		if env.Name == "AWS_PROFILE" {
-			return env.Value
-		}
-	}
-	return ""
+	profile, _ := execenv.Lookup(provider.Env, "AWS_PROFILE")
+	return profile
 }
 
 // usesAWS is whether this context's credentials come from AWS at all: signed

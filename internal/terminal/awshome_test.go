@@ -928,3 +928,71 @@ func TestTheSessionReadsABlocksConfigInAnyCaseOnWindows(t *testing.T) {
 		t.Errorf("elsewhere the config read is %q, want the shared one", got)
 	}
 }
+
+// The credentials file as the config file: inherited under a USERPROFILE the
+// block sets, no expanded copy is added. The config file is still given.
+func TestTheSessionLeavesACredentialsPathUnderTheBlocksOwnHomeToTheCLI(t *testing.T) {
+	requireSymlinks(t)
+	fakeOperatorHome(t)
+	home := newSessionAWSHome(t.TempDir())
+	home.Getenv = func(name string) string {
+		if name == "AWS_SHARED_CREDENTIALS_FILE" {
+			return "$USERPROFILE/.aws/credentials"
+		}
+		return ""
+	}
+	cfg := eksConfig(clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"})
+	if _, err := home.separate(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if v, set := execEnvOf(t, cfg, "AWS_SHARED_CREDENTIALS_FILE"); set {
+		t.Errorf("AWS_SHARED_CREDENTIALS_FILE given as %q; want it inherited as written", v)
+	}
+	if v, _ := execEnvOf(t, cfg, "AWS_CONFIG_FILE"); v != home.ConfigFile {
+		t.Errorf("AWS_CONFIG_FILE is %q, want %q", v, home.ConfigFile)
+	}
+}
+
+// Where the SSO token cache cannot be linked, an SSO profile defined only in
+// the config of the home the block sets keeps the real home, whether the block
+// or the session's environment writes the path.
+func TestTheSessionReadsAnSSOProfileInTheBlocksOwnHome(t *testing.T) {
+	const path = "$USERPROFILE/.aws/config"
+	for _, inherited := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inherited %v", inherited), func(t *testing.T) {
+			fakeOperatorHome(t)
+			custom := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(custom, ".aws"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(custom, ".aws", "config"), []byte("[profile theirs]\nsso_session = corp\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			workdir := t.TempDir()
+			// A real directory where the link belongs: the link fails on every platform.
+			if err := os.MkdirAll(filepath.Join(workdir, sessionAWSHomeDir, ".aws", "sso"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			home := newSessionAWSHome(workdir)
+			home.Getenv = func(name string) string {
+				if inherited && name == "AWS_CONFIG_FILE" {
+					return path
+				}
+				return ""
+			}
+			cfg := eksConfig()
+			env := []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "theirs"}, {Name: "USERPROFILE", Value: custom}}
+			if !inherited {
+				env = append(env, clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: path})
+			}
+			cfg.AuthInfos["eks"].Exec.Env = env
+			changed, err := home.separate(cfg)
+			if err == nil || changed {
+				t.Errorf("changed=%v err=%v: an SSO profile lost its session", changed, err)
+			}
+			if got, set := execEnvOf(t, cfg, "HOME"); set {
+				t.Errorf("HOME=%q written for a block whose profile uses SSO", got)
+			}
+		})
+	}
+}

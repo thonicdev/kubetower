@@ -747,3 +747,129 @@ func TestABlocksAWSFileInAnyCaseIsReadOnWindows(t *testing.T) {
 		t.Errorf("elsewhere the config read is %q, want the shared one", got)
 	}
 }
+
+// The names and the paths are read as the platform's: each reader of an exec
+// block, through the setting the console runs with, on both.
+func TestTheReadersOfAnExecBlockFollowThePlatform(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	block := []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}}
+	const written = `%USERPROFILE%\.aws\config`
+	inherited := func(string) string { return written }
+
+	for _, windows := range []bool{true, false} {
+		execenv.Windows = windows
+		if got := EnvNamed(block, "USERPROFILE"); got != windows {
+			t.Errorf("windows %v: `UserProfile` names USERPROFILE: %v", windows, got)
+		}
+		if !EnvNamed(block, "UserProfile") {
+			t.Errorf("windows %v: the exact name is not read", windows)
+		}
+		// Left to the block's own home on Windows; no reference to it elsewhere.
+		want := "/given"
+		if windows {
+			want = ""
+		}
+		if got := ExecAWSFile(block, "AWS_CONFIG_FILE", "/given", inherited); got != want {
+			t.Errorf("windows %v: an inherited %s is given as %q, want %q", windows, written, got, want)
+		}
+		want = written
+		if windows {
+			want = home + `\.aws\config`
+		}
+		if got, ok := ExpandHome(written); !ok || got != want {
+			t.Errorf("windows %v: ExpandHome(%s) = %q, %v; want %q", windows, written, got, ok, want)
+		}
+	}
+}
+
+// The config read for the SSO decision is the one the CLI will read: a
+// reference to a home variable the block sets is the block's, on the platform
+// the plugin runs on, and any other path is as it was.
+func TestTheConfigReadIsTheOneTheBlocksHomeNames(t *testing.T) {
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
+	const shared = "/shared/config"
+	profile := clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"}
+	named := func(path string) clientcmdapi.ExecEnvVar {
+		return clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: path}
+	}
+	for _, c := range []struct {
+		name      string
+		windows   bool
+		env       []clientcmdapi.ExecEnvVar
+		inherited string
+		want      string
+	}{
+		{"written in the block", false, []clientcmdapi.ExecEnvVar{profile, named("$USERPROFILE/.aws/config")}, "", "/custom/.aws/config"},
+		{"in braces", false, []clientcmdapi.ExecEnvVar{profile, named("${USERPROFILE}/.aws/config")}, "", "/custom/.aws/config"},
+		{"inherited", false, []clientcmdapi.ExecEnvVar{profile}, "$USERPROFILE/.aws/config", "/custom/.aws/config"},
+		{"the last of two values", false, []clientcmdapi.ExecEnvVar{{Name: "USERPROFILE", Value: "/first"}, profile, named("$USERPROFILE/c")}, "", "/custom/c"},
+		{"the block's file over the inherited one", false, []clientcmdapi.ExecEnvVar{profile, named("/srv/config")}, "$USERPROFILE/c", "/srv/config"},
+		{"a home the block does not set", false, []clientcmdapi.ExecEnvVar{profile, named("$HOME/c")}, "", "$HOME/c"},
+		{"a tilde follows HOME", false, []clientcmdapi.ExecEnvVar{profile, named("~/c")}, "", "~/c"},
+		{"another case is another variable", false, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: "/custom"}, named("$USERPROFILE/c")}, "", "$USERPROFILE/c"},
+		{"nothing of the block's", false, nil, "$USERPROFILE/c", shared},
+		{"a percent form on Windows", true, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}, named(`%USERPROFILE%\c`)}, "", `C:\custom\c`},
+		{"a tilde follows USERPROFILE on Windows", true, []clientcmdapi.ExecEnvVar{profile, named("~/c")}, "", "/custom/c"},
+		{"inherited on Windows", true, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}}, `%userprofile%\c`, `C:\custom\c`},
+		// HOMEDRIVE and HOMEPATH are no reference to the home by themselves.
+		{"HOMEPATH on Windows", true, []clientcmdapi.ExecEnvVar{profile, {Name: "HOMEPATH", Value: `\h`}, named(`$HOMEPATH\c`)}, "", `$HOMEPATH\c`},
+	} {
+		execenv.Windows = c.windows
+		inherited := func(string) string { return c.inherited }
+		if got := ExecConfigFile(c.env, shared, inherited); got != c.want {
+			t.Errorf("%s: the config read is %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Where the SSO token cache cannot be linked, an SSO profile defined only in
+// the config of the home the block sets keeps the shared cache: the console's
+// own config, which does not define it, is not the one the CLI reads.
+func TestAnSSOProfileInTheBlocksOwnHomeKeepsTheSharedCache(t *testing.T) {
+	custom := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(custom, ".aws"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(custom, ".aws", "config"),
+		[]byte("[profile theirs]\nsso_session = corp\n\n[profile keys]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const path = "$USERPROFILE/.aws/config"
+	for _, c := range []struct {
+		name, profile string
+		inherited     bool
+		redirected    bool
+	}{
+		{"written in the block", "theirs", false, false},
+		{"inherited", "theirs", true, false},
+		{"a profile without SSO", "keys", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home, _ := awsHomeForTest(t)
+			t.Setenv("HOME", filepath.Dir(filepath.Dir(home.ConfigFile)))
+			t.Setenv("USERPROFILE", filepath.Dir(filepath.Dir(home.ConfigFile)))
+			home.NoLink = errors.New("no symlinks")
+			env := []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: c.profile}, {Name: "USERPROFILE", Value: custom}}
+			if c.inherited {
+				home.Getenv = func(name string) string {
+					if name == "AWS_CONFIG_FILE" {
+						return path
+					}
+					return ""
+				}
+			} else {
+				env = append(env, clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: path})
+			}
+			cfg := &rest.Config{ExecProvider: execConfig(env...)}
+			_, changed, err := home.separate(cfg, "SHOP-EKS-1")
+			if changed != c.redirected || (err == nil) != c.redirected || (envOf(cfg)["HOME"] != "") != c.redirected {
+				t.Errorf("changed=%v err=%v HOME=%q, want redirected %v", changed, err, envOf(cfg)["HOME"], c.redirected)
+			}
+		})
+	}
+}
