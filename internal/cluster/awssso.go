@@ -7,11 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -517,25 +515,6 @@ func unmarkLive(base string, self int) error {
 		return err
 	}
 	return nil
-}
-
-// processAlive is whether pid names a running process. In doubt, yes: a
-// marker kept for a process that is gone only skips one sweep.
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		// Windows opens the process here, and fails for one that is gone.
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		_ = p.Release()
-		return true
-	}
-	err = p.Signal(syscall.Signal(0))
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // newestIn is the latest modification time anywhere under path, links

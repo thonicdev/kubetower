@@ -192,6 +192,10 @@ dialog draws it first, as a New extra line.
   Events column goes on to the namespaces left when checks time out.
   CloudNativePG names `PGSERVICE` when it is set and the temporary folder cannot
   be used (#787).
+- **On Windows, the clean-up of old AWS folders at start knows which consoles
+  run.** One that was killed or crashed no longer holds it back while another
+  program still has its process open, and one KubeTower may not open, run as
+  administrator, counts as running (#805).
 - **The dependencies are updated.** The node shell's default image and the tools
   image too (#780).
 

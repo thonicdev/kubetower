@@ -359,25 +359,79 @@ func TestAPodDeletedWhileItsFollowWaitsEndsTheWait(t *testing.T) {
 // A container that stays in `ContainerCreating` is bounded by the stream's own
 // deadline, and reaching it while waiting says that the container never
 // started rather than that the log was cut.
+//
+// The deadline comes when the wait has been said, not after a time a slow
+// first look at the pod could use up: the context is ended by the test, as its
+// timer would end it.
 func TestAWaitThatOutlivesTheDeadlineSaysTheContainerNeverStarted(t *testing.T) {
 	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
 	s := streamerOn(t, p)
-	s.deadline = 80 * time.Millisecond
+	s.deadline = time.Minute
 
-	got, err := follow(t, s, nil)
+	ctx := newLateTimer()
+	ctx.deadline = time.Now().Add(time.Hour)
+	t.Cleanup(ctx.fire)
+	var got []Event
+	err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(e Event) error {
+			got = append(got, e)
+			if e.Kind == EventWaiting {
+				ctx.fire()
+			}
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("the follow answered an error: %v", err)
 	}
 	if want := "waiting end"; kinds(got) != want {
 		t.Fatalf("events %q, want %q: %+v", kinds(got), want, got)
 	}
-	if text := got[1].Text; !strings.Contains(text, "never started") || !strings.Contains(text, "80ms") {
+	if text := got[1].Text; !strings.Contains(text, "never started") || !strings.Contains(text, "1m0s") {
 		t.Errorf("the wait ended on %q, want the deadline and that the container never started", text)
 	}
 	if n := s.live.open(); n != 0 {
 		t.Errorf("%d follow(s) still open, want 0", n)
 	}
 }
+
+// The deadline of a follow is its own: the first request it makes carries it,
+// though its reader sets none. No time passes here; what the follow says once
+// the deadline has come is the test above's.
+func TestAFollowCarriesItsOwnDeadline(t *testing.T) {
+	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var deadlines []time.Time
+	clients := newFakeClients(t, p.server.URL, 5*time.Second)
+	clients.config.WrapTransport = func(http.RoundTripper) http.RoundTripper {
+		return roundTrip(func(r *http.Request) (*http.Response, error) {
+			deadline, _ := r.Context().Deadline()
+			deadlines = append(deadlines, deadline)
+			cancel() // the reader leaves: nothing more to see
+			return nil, context.Canceled
+		})
+	}
+	s := New(clients, accesstest.Allow(), nil, nil)
+	s.deadline = time.Hour
+
+	before := time.Now()
+	err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(Event) error { return nil })
+	after := time.Now()
+	if len(deadlines) == 0 {
+		t.Fatalf("the follow made no request, and answered %v", err)
+	}
+	if d := deadlines[0]; d.Before(before.Add(time.Hour)) || d.After(after.Add(time.Hour)) {
+		t.Errorf("the log read's deadline is %v, want an hour after the follow began, %v", d, before)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A fixed read does not wait: "not yet" is its answer, given at once, exactly as
 // before - one log read, no look at the pod, nothing emitted, the refusal

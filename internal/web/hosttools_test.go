@@ -390,20 +390,22 @@ func TestAToolContainerNearItsEndIsNotReused(t *testing.T) {
 }
 
 // A query that needs more of the container's life than MinToolReuse - a
-// 60 s record - gets a new container where one with 61 s left would do for
-// anything shorter.
+// 60 s record - gets a new container where one with 75 s left would do for
+// anything shorter. 15 s from both limits, as the pod keeps no fraction of a
+// second and the call reads the clock; the limits themselves are
+// TestAToolContainerIsReusedUpToTheLifeAQueryNeeds's.
 func TestAToolContainerWithLessLifeThanTheQueryNeedsIsNotReused(t *testing.T) {
-	api := &toolsAPI{pod: podWithTools(239*time.Second, nil)}
+	api := &toolsAPI{pod: podWithTools(225*time.Second, nil)}
 	s := toolsServer(t, api, toolsSetup{}, io.Discard)
 	q := toolsQuery(extension.ToolsProc)
 	q.Plan = true
 	if got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err != nil || !got.Reused {
-		t.Fatalf("61 s left for no length answered %+v, %v", got, err)
+		t.Fatalf("75 s left for no length answered %+v, %v", got, err)
 	}
 	q.Plan, q.Left = false, 90*time.Second
 	got, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q)
 	if err != nil || got.Reused || got.Name == "kt-tools-proc-old00" || len(api.patched()) != 1 {
-		t.Errorf("61 s left for a 60 s record answered %+v, %v", got, err)
+		t.Errorf("75 s left for a 60 s record answered %+v, %v", got, err)
 	}
 	q.Left = extension.MaxToolLife + time.Second
 	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil {
@@ -412,6 +414,32 @@ func TestAToolContainerWithLessLifeThanTheQueryNeedsIsNotReused(t *testing.T) {
 	q.Left, q.Life = 3*time.Minute, 2*time.Minute
 	if _, err := s.hostFor(toolsExt).Tools(asGrace(), "prod", q); err == nil {
 		t.Error("a Left past the container's own life was taken")
+	}
+}
+
+// The limits, on a clock the test sets: at least MinToolReuse left, and at
+// least what the query needs.
+func TestAToolContainerIsReusedUpToTheLifeAQueryNeeds(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, c := range []struct {
+		left, needs time.Duration
+		reused      bool
+	}{
+		{extension.MinToolReuse, 0, true},
+		{extension.MinToolReuse - time.Nanosecond, 0, false},
+		{90 * time.Second, 90 * time.Second, true},
+		{90*time.Second - time.Nanosecond, 90 * time.Second, false},
+	} {
+		pod := podWithTools(0, nil)
+		stops := now.Add(c.left)
+		pod.Status.EphemeralContainerStatuses[0].State.Running.StartedAt = metav1.NewTime(stops.Add(-300 * time.Second))
+		q := toolsQuery(extension.ToolsProc)
+		q.Left = c.needs
+		name, until := reusableTools(&pod, q, terminal.ToolsSecurity(1000, 3000, nil), now)
+		if (name != "") != c.reused || c.reused && !until.Equal(stops) {
+			t.Errorf("%s left where %s is needed: answered %q until %s, want reused %v",
+				c.left, c.needs, name, until, c.reused)
+		}
 	}
 }
 

@@ -2,11 +2,14 @@ package cluster
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -510,7 +513,11 @@ func TestTheConsoleRemovesItsMarkerAtShutdown(t *testing.T) {
 }
 
 // processAlive itself, which the sweep tests replace: this process is alive,
-// a child that has exited and been waited for is not.
+// a child is while it runs, and is not once it has exited and been waited for,
+// even while a handle on it is still open. On Windows such a handle, an
+// antivirus's say, keeps the pid of an exited process one that can be opened;
+// os.FindProcess holds one there until it is released. The Windows job of CI
+// runs this test by its name.
 func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 	if !processAlive(os.Getpid()) {
 		t.Error("this process reads as gone")
@@ -518,13 +525,60 @@ func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 	if processAlive(0) || processAlive(-1) {
 		t.Error("a pid that names no process reads as alive")
 	}
-	child := exec.Command(os.Args[0], "-test.run=^$")
-	if err := child.Run(); err != nil {
-		t.Fatalf("running a child: %v", err)
+	// The System process, always there, which an account that is not an
+	// administrator may not open: alive either way.
+	if runtime.GOOS == "windows" && !processAlive(4) {
+		t.Error("the System process reads as gone")
 	}
-	if pid := child.Process.Pid; processAlive(pid) {
-		t.Errorf("child %d, exited and reaped, reads as alive", pid)
+
+	// What opening a process answers on Windows, by its number: 87, no process
+	// has the pid; 5, access refused.
+	if !saysNoProcess(os.NewSyscallError("OpenProcess", syscall.Errno(87))) {
+		t.Error("a pid no process has does not read as gone")
 	}
+	if saysNoProcess(syscall.Errno(5)) {
+		t.Error("a process that may not be opened reads as gone")
+	}
+
+	// The child runs until its input is closed.
+	child := exec.Command(os.Args[0], "-test.run=^TestAChildThatWaitsForItsInput$")
+	child.Env = append(os.Environ(), childWaitsEnv+"=1")
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatalf("starting a child: %v", err)
+	}
+	pid := child.Process.Pid
+	held, err := os.FindProcess(pid)
+	if err != nil {
+		t.Errorf("holding the child: %v", err)
+	} else {
+		defer func() { _ = held.Release() }()
+	}
+	if !processAlive(pid) {
+		t.Errorf("child %d, running, reads as gone", pid)
+	}
+	if err := input.Close(); err != nil {
+		t.Errorf("closing the child's input: %v", err)
+	}
+	if err := child.Wait(); err != nil {
+		t.Fatalf("the child: %v", err)
+	}
+	if processAlive(pid) {
+		t.Errorf("child %d, exited and reaped, reads as alive while a handle on it is open", pid)
+	}
+}
+
+// childWaitsEnv makes TestAChildThatWaitsForItsInput the child of the test above.
+const childWaitsEnv = "KT_TEST_CHILD_WAITS"
+
+func TestAChildThatWaitsForItsInput(t *testing.T) {
+	if os.Getenv(childWaitsEnv) == "" {
+		t.Skip("only as the child of TestProcessAliveTellsARunningProcessFromAReapedOne")
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
 // ExpandHome expands only the operator's own `~`: alone, or followed by a
