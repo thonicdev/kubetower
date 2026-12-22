@@ -396,6 +396,14 @@ const scalar = Decoration.mark({ class: 'cm-yaml-scalar' });
 const dash = Decoration.mark({ class: 'cm-yaml-dash' });
 const key = Decoration.mark({ class: 'cm-yaml-key' });
 
+/** Whether a scalar is a key, `&a 8080:` and `!!str 8080:` included: the anchor
+ *  and the tag sit between the scalar and its `Key`. */
+function isKey(node: ReturnType<typeof syntaxTree>['topNode']): boolean {
+  let up = node.parent;
+  while (up?.name === 'Anchored' || up?.name === 'Tagged') up = up.parent;
+  return up?.name === 'Key';
+}
+
 function scalarMarks(view: EditorView): DecorationSet {
   const marks: Range<Decoration>[] = [];
   const tree = syntaxTree(view.state);
@@ -409,7 +417,7 @@ function scalarMarks(view: EditorView): DecorationSet {
           return;
         }
         if (!PLAIN_SCALARS.has(node.name)) return;
-        if (node.node.parent?.name === 'Key') {
+        if (isKey(node.node)) {
           marks.push(key.range(node.from, node.to));
           return;
         }

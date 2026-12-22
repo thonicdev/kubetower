@@ -2,10 +2,11 @@ import { createContext, useContext, useEffect, useId, useRef, type ReactNode, ty
 import { createPortal } from 'react-dom';
 
 import { KeyLayer } from '../keyboard/layers';
+import { lastControl, oweFocusTo, spendKeysDown } from '../keyboard/lastPress';
 import { useEscape } from '../keyboard/useKeyLayer';
 import { CloseButton } from './CloseButton';
 import { focusableIn } from './focusableIn';
-import { keepTabInside, useTabStaysInside } from './keepTabInside';
+import { keepTabInside, tabStops, topBox, useTabStaysInside } from './keepTabInside';
 
 /**
  * A modal dialog, and the three gestures no attribute can express.
@@ -34,12 +35,13 @@ import { keepTabInside, useTabStaysInside } from './keepTabInside';
  * one - `data-dialog-focus` names it - otherwise the first field, otherwise the
  * dialog. And back to whatever had the keyboard when it opened, *"so dismissing
  * a confirmation returns the operator to the icon they clicked rather than to
- * the top of the document"*. Only if that element is still in the document: the
- * row it sat in may have been refreshed away underneath. Where it is gone - a
- * row deleted by the dialog's own act, a selection bar that closed with its
- * selection - the keyboard goes to the row now at that place in the same list,
- * else to the first row of the page's list (`returnTarget`), rather than to
- * `<body>`.
+ * the top of the document"* - although a verb's button lost the keyboard while its
+ * preview was read. Where that control is gone - a row deleted by the dialog's
+ * own act, a selection bar that closed with its selection - the keyboard goes
+ * into the dialog or the drawer still open, else to the row now at that place
+ * in the list, else to the list's first row, rather than to `<body>`
+ * (`giveBack`). The Enter or Space that closed the dialog does nothing more:
+ * what takes the focus next hears neither its repeats nor its release.
  *
  * **Tab stays inside** (`keepTabInside`), as `aria-modal` tells assistive
  * technology it does: the page behind the veil takes no click, so a Tab that
@@ -244,34 +246,50 @@ const TONE: Readonly<Record<NonNullable<DialogProps['tone']>, string>> = {
  * to choose.
  */
 function useFocusHandover(box: RefObject<HTMLDivElement | null>): void {
-  const openerRef = useRef<Element | null>(null);
-
   useEffect(() => {
-    openerRef.current = document.activeElement;
-
-    const root = box.current;
-    if (root !== null) {
-      const first =
-        root.querySelector<HTMLElement>('[data-dialog-focus]') ??
-        root.querySelector<HTMLElement>(
-          'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
-        ) ??
-        root.querySelector<HTMLElement>('button[type="submit"]:not([disabled])') ??
-        root.querySelector<HTMLElement>('button:not([disabled])');
-      // `preventScroll`, because focusing the first field of a tall dialog
-      // otherwise scrolls its own heading off the top of itself.
-      first?.focus({ preventScroll: true });
-    }
-
-    const opener = openerRef.current;
+    const mine = box.current;
+    const opener = openerNow();
     const place = rowPlaceOf(opener);
+    // `preventScroll`, because focusing the first field of a tall dialog
+    // otherwise scrolls its own heading off the top of itself.
+    if (mine !== null) firstControl(mine)?.focus({ preventScroll: true });
+
     return () => {
-      // Still in the document: the control that opened this may have been
-      // refreshed away while the dialog was up, and focusing a detached node
-      // silently moves the keyboard to <body>.
-      giveBack(opener, place);
+      // The key that closed this one may still be down.
+      spendKeysDown();
+      const here = document.activeElement;
+      // Something else has taken the keyboard already.
+      if (here !== null && here !== document.body && mine?.contains(here) !== true) return;
+      giveBack(mine, opener, place);
     };
   }, [box]);
+}
+
+function firstControl(root: HTMLElement): HTMLElement | null {
+  return (
+    root.querySelector<HTMLElement>('[data-dialog-focus]') ??
+    root.querySelector<HTMLElement>(
+      'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
+    ) ??
+    root.querySelector<HTMLElement>('button[type="submit"]:not([disabled])') ??
+    root.querySelector<HTMLElement>('button:not([disabled])')
+  );
+}
+
+/** The control standing in for an opener that could not take the focus back
+ *  yet: a dialog opened next is still that opener's (`giveBack`). */
+let standIn: Element | null = null;
+
+/**
+ * The control a dialog opening now was opened from: the one that has the
+ * keyboard, or the last one the person acted on where nothing has it - a
+ * verb's button goes disabled while its preview is read, and the browser then
+ * drops the focus to `<body>`.
+ */
+function openerNow(): HTMLElement | null {
+  const here = document.activeElement;
+  if (here instanceof HTMLElement && here !== document.body && here !== standIn) return here;
+  return lastControl();
 }
 
 /** The list row an opener sat in: its body and its index there. */
@@ -287,34 +305,42 @@ function rowPlaceOf(opener: Element | null): RowPlace | undefined {
   return { body, index: Array.prototype.indexOf.call(body.children, row) };
 }
 
+/** Focus it, and say whether it took: a control still in the document can be
+ *  disabled or in a hidden panel, where focusing it silently does nothing. */
+function takes(target: HTMLElement | null | undefined): boolean {
+  target?.focus({ preventScroll: true });
+  return target !== null && target !== undefined && document.activeElement === target;
+}
+
 /**
- * Where the keyboard goes when a dialog closes, the first of these that takes
- * it: the control that opened it, while it is still in the document; the row
- * now at the opener's place in the same list, or the list's last row where the
- * list got shorter; the first row of the list on the page. "Takes it" is read
- * back from `document.activeElement`: a control still in the document can sit
- * in a hidden panel, where focusing it silently leaves the keyboard on
- * `<body>`. `<body>` itself opened nothing: it is what a verb's button leaves
- * when it goes disabled while its preview is read.
+ * Where the keyboard goes when a dialog closes: the control that opened it.
+ * Where that one is gone, or cannot take it, into what is still open on top -
+ * another dialog, else the drawer - and never behind it. With nothing open, the
+ * row now at the opener's place in its list, or the list's last where it got
+ * shorter, else the first row of the list on the page. A dialog nothing opened
+ * leaves the keyboard on `<body>`, where it found it.
+ *
+ * One confirmation can follow another in one commit, the outcome after the
+ * plan, while the verb's button is still disabled: the button is still owed the
+ * focus when the second one closes.
  */
-function giveBack(opener: Element | null, place: RowPlace | undefined): void {
-  const candidates: (() => HTMLElement | null)[] = [
-    () => (opener instanceof HTMLElement && opener !== document.body && document.contains(opener) ? opener : null),
-    () => {
-      if (place === undefined || !document.contains(place.body)) return null;
-      const rows = place.body.children;
-      const row = rows[Math.min(place.index, rows.length - 1)];
-      return row === undefined ? null : focusableIn(row);
-    },
-    () => {
-      const first = document.querySelector('#page tbody > tr');
-      return first === null ? null : focusableIn(first);
-    },
-  ];
-  for (const candidate of candidates) {
-    const target = candidate();
-    if (target === null) continue;
-    target.focus({ preventScroll: true });
-    if (document.activeElement === target) return;
+function giveBack(closing: HTMLElement | null, opener: HTMLElement | null, place: RowPlace | undefined): void {
+  const over = topBox(closing);
+  if (opener !== null && opener.isConnected && over?.contains(opener) !== false && takes(opener)) return;
+
+  const layer = over ?? document.querySelector<HTMLElement>('#drawer:not([hidden])');
+  if (layer !== null) {
+    if (!takes(firstControl(layer))) takes(tabStops(layer)[0]);
+  } else if (opener !== null) {
+    const rows = place !== undefined && place.body.isConnected ? place.body.children : undefined;
+    const row = rows?.[Math.min(place?.index ?? 0, rows.length - 1)];
+    // `data-rowid`: a long list scrolled down starts with a spacer row.
+    const first = document.querySelector('#page tbody > tr[data-rowid]');
+    if (row === undefined || !takes(focusableIn(row))) takes(first === null ? null : focusableIn(first));
+  }
+
+  if (opener !== null && opener.isConnected) {
+    standIn = document.activeElement;
+    oweFocusTo(opener);
   }
 }

@@ -481,6 +481,9 @@ describe('the editor', () => {
     ['- 80: x', '80'],
     ['{80: x}', '80'],
     ['name: x', 'name'],
+    ['&a 8080: x', '8080'],
+    ['!!str 8080: x', '8080'],
+    ['&a !!str 8080: x', '8080'],
   ])('colors the key of `%s` as a key, whatever its scalar type', async (document, key) => {
     recorder({});
     await mount();

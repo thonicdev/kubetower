@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KeyboardStack } from '../keyboard/KeyboardStack';
@@ -172,29 +173,6 @@ describe('the keyboard is handed in and given back', () => {
     opener.remove();
   });
 
-  it('goes to the list, not back to the body, when nothing had the keyboard as it opened', () => {
-    render(
-      <div id="page">
-        <table>
-          <tbody>
-            <tr tabIndex={0} aria-label="first row" />
-          </tbody>
-        </table>
-      </div>,
-    );
-    expect(document.activeElement).toBe(document.body);
-
-    const { unmount } = render(
-      <Dialog title="Delete it?" onClose={vi.fn()}>
-        <button type="button">Close it</button>
-      </Dialog>,
-    );
-    expect(box().contains(document.activeElement)).toBe(true);
-
-    unmount();
-    expect(document.activeElement).toBe(document.querySelector('#page tbody > tr'));
-  });
-
   it('does not chase an opener that has left the document', () => {
     const opener = document.createElement('button');
     document.body.appendChild(opener);
@@ -284,5 +262,221 @@ describe('where it is drawn', () => {
     );
     expect(outer?.parentElement?.parentElement).toBe(document.body);
     expect(inner !== undefined && outer?.contains(inner)).toBe(true);
+  });
+});
+
+/** A list, a verb that goes disabled while its preview is read, and the
+ *  confirmation it opens - the way every verb of the console works. */
+describe('a verb whose button lost the keyboard before its confirmation opened', () => {
+  const LIST = (
+    <div id="page">
+      <table>
+        <tbody>
+          <tr aria-hidden="true" />
+          <tr tabIndex={0} data-rowid="a" aria-label="first row" />
+        </tbody>
+      </table>
+    </div>
+  );
+
+  function Verb({ open, reading, gone = false, outcome = false }: { open: boolean; reading: boolean; gone?: boolean; outcome?: boolean }): ReactNode {
+    return (
+      <>
+        {gone ? null : (
+          <button type="button" disabled={reading}>
+            Delete
+          </button>
+        )}
+        {open ? (
+          <Dialog title="Delete it?" onClose={() => undefined} layer={KeyLayer.Confirm}>
+            <button type="button">Cancel</button>
+          </Dialog>
+        ) : null}
+        {outcome ? (
+          <Dialog key="outcome" title="Deleted" onClose={() => undefined} layer={KeyLayer.Confirm}>
+            nothing
+          </Dialog>
+        ) : null}
+      </>
+    );
+  }
+
+  const named = (text: string): HTMLButtonElement => {
+    const found = [...document.querySelectorAll('button')].find((one) => one.textContent === text);
+    if (found === undefined) throw new Error(`no button ${text}`);
+    return found;
+  };
+  const row = (): Element | null => document.querySelector('[data-rowid]');
+
+  /** Press the verb, let the browser drop its focus as it goes disabled, and
+   *  open the confirmation. jsdom keeps the focus on a disabled button. */
+  function open(draw: (verb: ReactNode) => ReactNode): (verb: ReactNode) => void {
+    const { rerender } = render(draw(<Verb open={false} reading={false} />));
+    named('Delete').focus();
+    fireEvent.click(named('Delete'));
+    named('Delete').blur();
+    rerender(draw(<Verb open={false} reading />));
+    expect(document.activeElement).toBe(document.body);
+    rerender(draw(<Verb open reading={false} />));
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+    return (verb) => rerender(draw(verb));
+  }
+
+  const onPage = (verb: ReactNode): ReactNode => (
+    <KeyboardStack>
+      {LIST}
+      {verb}
+    </KeyboardStack>
+  );
+  const inEditor = (verb: ReactNode): ReactNode => (
+    <KeyboardStack>
+      {LIST}
+      <Dialog title="Edit the manifest" onClose={() => undefined}>
+        {verb}
+        <button type="button">Reset</button>
+      </Dialog>
+    </KeyboardStack>
+  );
+  const inDrawer = (verb: ReactNode): ReactNode => (
+    <KeyboardStack>
+      {LIST}
+      <aside id="drawer">
+        <button type="button">Copy name</button>
+        {verb}
+      </aside>
+    </KeyboardStack>
+  );
+
+  it.each([
+    ['on the page', onPage],
+    ['in another dialog', inEditor],
+    ['in the drawer', inDrawer],
+  ])('gets it back once it is enabled again, %s', (_, draw) => {
+    const show = open(draw);
+    show(<Verb open={false} reading={false} />);
+    expect(document.activeElement).toBe(named('Delete'));
+  });
+
+  it.each([
+    ['on the page', onPage],
+    ['in another dialog', inEditor],
+    ['in the drawer', inDrawer],
+  ])('gets it back after the outcome that followed the plan, disabled until then, %s', (_, draw) => {
+    const show = open(draw);
+    show(<Verb open reading />);
+    // The plan closes and the outcome opens in one commit, the verb still busy.
+    show(<Verb open={false} reading outcome />);
+    expect(document.activeElement?.closest('[role="dialog"]')?.querySelector('h2')?.textContent).toBe('Deleted');
+    show(<Verb open={false} reading={false} />);
+    expect(document.activeElement).toBe(named('Delete'));
+  });
+
+  it.each([
+    ['in another dialog', inEditor, '[role="dialog"]'],
+    ['in the drawer', inDrawer, '#drawer'],
+  ])('is gone %s: the keyboard stays in there, not in the list behind', (_, draw, layer) => {
+    const show = open(draw);
+    show(<Verb open={false} reading={false} gone />);
+    expect(document.activeElement?.closest(layer)).not.toBeNull();
+    expect(document.activeElement?.closest('#page')).toBeNull();
+  });
+
+  it('is gone with nothing else open: the first row of the list, past a spacer', () => {
+    const show = open(onPage);
+    show(<Verb open={false} reading={false} gone />);
+    expect(document.activeElement).toBe(row());
+  });
+
+  it('is behind a dialog still open: the keyboard stays in that dialog', () => {
+    const two = (inner: boolean, outer: boolean): ReactNode => (
+      <KeyboardStack>
+        {LIST}
+        <button type="button">Delete</button>
+        {outer ? (
+          <Dialog title="Under" onClose={() => undefined}>
+            <button type="button">Stay</button>
+          </Dialog>
+        ) : null}
+        {inner ? (
+          <Dialog title="Over" onClose={() => undefined} layer={KeyLayer.Overlay}>
+            nothing
+          </Dialog>
+        ) : null}
+      </KeyboardStack>
+    );
+    const { rerender } = render(two(false, false));
+    rerender(two(false, true));
+    named('Delete').focus();
+    rerender(two(true, true));
+    rerender(two(false, true));
+    expect(document.activeElement?.closest('[role="dialog"]')?.querySelector('h2')?.textContent).toBe('Under');
+  });
+
+  it('leaves the keyboard where it was when nothing opened the dialog', () => {
+    const { rerender } = render(onPage(null));
+    rerender(
+      onPage(
+        <Dialog title="New here" onClose={() => undefined}>
+          nothing
+        </Dialog>,
+      ),
+    );
+    rerender(onPage(null));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('forgets the last control once the person clicks beside every control', () => {
+    const page = (dialog: ReactNode): ReactNode => (
+      <>
+        <button type="button">Refresh</button>
+        {dialog}
+      </>
+    );
+    const { rerender } = render(onPage(page(null)));
+    named('Refresh').focus();
+    named('Refresh').blur();
+    fireEvent.click(document.body);
+    rerender(
+      onPage(
+        page(
+          <Dialog title="New here" onClose={() => undefined}>
+            nothing
+          </Dialog>,
+        ),
+      ),
+    );
+    rerender(onPage(page(null)));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each(['Enter', ' '])('the key that closed it (%j) does nothing where the keyboard goes next, until it is up', (key) => {
+    const show = open(onPage);
+    const heard = vi.fn();
+    const hear = (event: Event): void => {
+      heard(event.type);
+    };
+    fireEvent.keyDown(named('Cancel'), { key });
+    show(<Verb open={false} reading={false} />);
+    const back = named('Delete');
+    for (const type of ['keydown', 'keypress', 'keyup']) back.addEventListener(type, hear);
+
+    // Held: its repeats, then its release. A prevented press clicks nothing.
+    expect(fireEvent.keyDown(back, { key, repeat: true })).toBe(false);
+    expect(fireEvent.keyPress(back, { key, charCode: 13 })).toBe(false);
+    expect(fireEvent.keyUp(back, { key })).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+
+    // The next press is the person's own.
+    expect(fireEvent.keyDown(back, { key })).toBe(true);
+    expect(fireEvent.keyUp(back, { key })).toBe(true);
+    expect(heard.mock.calls.flat()).toEqual(['keydown', 'keyup']);
+  });
+
+  it('a key released in another window does not take the next press with it', () => {
+    const show = open(onPage);
+    fireEvent.keyDown(named('Cancel'), { key: 'Enter' });
+    fireEvent.blur(window);
+    show(<Verb open={false} reading={false} />);
+    expect(fireEvent.keyUp(named('Delete'), { key: 'Enter' })).toBe(true);
   });
 });

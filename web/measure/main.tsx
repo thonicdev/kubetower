@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { StrictMode, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, StrictMode, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router';
 
@@ -2076,8 +2076,12 @@ if (extraScene !== undefined) {
   answerExtra(extraScene.answers);
 }
 
+// `strict=off` draws as the app is built: what `StrictMode` does twice in
+// development can hide where the focus goes once.
+const Mode = parameters.get('strict') === 'off' ? Fragment : StrictMode;
+
 createRoot(root).render(
-  <StrictMode>
+  <Mode>
     <QueryClientProvider client={createQueryClient()}>
       <KeyboardStack>
         {consoleScene !== undefined ? (
@@ -2107,5 +2111,5 @@ createRoot(root).render(
         )}
       </KeyboardStack>
     </QueryClientProvider>
-  </StrictMode>,
+  </Mode>,
 );
