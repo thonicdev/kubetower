@@ -35,15 +35,15 @@ dialog draws it first, as a New extra line.
   the page says it is reading, never that the extra is absent (#732). Every
   operation a `kubetower mcp` session can reach declares the 403 the
   assistant's switch answers with (#734).
-- **Applications reads a long namespace selection once.** Past three
-  namespaces, the list reads each kind once across the cluster, as the page
-  of one application does, instead of every kind in every namespace; past
-  ten, where a kind is too large to read across the cluster, it asks for
-  fewer namespaces. What the list, the page and a Stop or a Start read is
-  held 20 s for each person, and the old ReplicaSets, ControllerRevisions and
-  Jobs are kept without their pod templates. An address whose origin the
-  console does not know reads No such application instead of loading for
-  ever (#702).
+- **Applications reads a long namespace selection once.** Past three namespaces,
+  the list reads each kind once across the cluster, as the page of one
+  application does, instead of every kind in every namespace; past ten, where a
+  kind is too large to read across the cluster, it asks for fewer namespaces.
+  What the list and the page read, and whether the page offers Stop or Start, is
+  held 20 s for each person; a Stop or a Start reads again when it is asked for.
+  The old ReplicaSets, ControllerRevisions and Jobs are kept without their pod
+  templates. An address whose origin the console does not know reads No such
+  application instead of loading for ever (#702).
 - **A custom extra left open no longer fills the audit trail.** A view's
   read is recorded once per opening of the view, and again every ten
   minutes it stays open, instead of at every refresh; a draft's query and
@@ -92,11 +92,11 @@ dialog draws it first, as a New extra line.
   extras, from 0.9.0; the extras page describes custom extras; and every
   operation the API refuses to another site declares its 403 (#721).
 - **Lists and logs read on a phone.** A list whose panel is under 640px, on a
-  phone or beside the drawer, draws each row as its name, whole, and the other
-  columns' values below it, instead of every column cut to a letter. Under a
-  finger every control of a list, the rail and the log dock is at least 44px.
-  On a phone the log wraps from the start, and the dock goes to full height
-  and back with one button (#714). <!-- highlight -->
+  phone or beside the drawer, draws each row as its name on a line of its own
+  and the other columns' values below it, instead of every column cut to a
+  letter. Under a finger every control of a list, the rail and the log dock is
+  at least 44px. On a phone the log wraps from the start, and the dock goes to
+  full height and back with one button (#714). <!-- highlight -->
 - **Dialogs keep the keyboard, and a finger reaches what it presses.** Tab
   stays in a dialog when its confirm disables itself while the request runs,
   and skips hidden, inert and disabled controls. A badge in Settings ›
@@ -110,7 +110,7 @@ dialog draws it first, as a New extra line.
   <!-- highlight -->
 - **The console image takes helm and kubectl from their upstream releases.**
   helm 3.22.2 and kubectl 1.37.4, each checked against its published SHA-256,
-  replace the Alpine package's helm 3.19.0, which six helm security
+  replace the Alpine packages. Alpine's helm was 3.19.0, which six helm security
   advisories concern. The release scan now reads the Go modules inside both
   tools (#719).
 - **A release's console image is signed and attested.** Its digest is signed
@@ -122,22 +122,22 @@ dialog draws it first, as a New extra line.
   drawer still open, else to the list, and the key that closed the dialog acts
   on nothing else. A list also keeps the keyboard when several of its rows go
   while the window is in the background (#784).
-- **Events reads whole on a phone.** A cause that follows a change no longer
-  pushes the page sideways, and its summary has a line of its own. Opened, it
-  shows its whole reason, objects and change, and each object takes two lines:
-  its kind, namespace and count above its name. A cut objects word shows its
-  full text on hover (#784).
+- **An opened event reads whole on a phone.** A cause that follows a change no
+  longer pushes the page sideways, and its summary has a line of its own.
+  Opened, it shows its whole reason, objects and change, and each object takes
+  two lines: its kind, namespace and count above its name. A cut objects word
+  shows its full text on hover (#784).
 - **Settings says what it read.** Extra › Custom says "Not refreshed" when its
   list cannot be read again. Audit writes a debug session's container in
   brackets after its pod on a wide screen, `[app]`, and keeps the arrow for the
   database of a `run_sql` statement (#784).
 - **The manifest editor colors every unquoted key as a key.** Numbers, `true`
   and `null` included, with an anchor or a tag too (#784).
-- **KubeTower no longer deletes a file of yours at a name it sets an old
-  executable aside under.** The clean-up at start on Windows, and the one
-  `--install` does, remove a `.old` file only when it is a KubeTower executable.
-  `--install` leaves other programs' `.old` files alone, and sets a running
-  KubeTower aside under the first free name (#781).
+- **The clean-up at start and `--install` remove only KubeTower's own `.old`
+  files.** On Windows at start, and in `--install`, a `.old` file beside
+  KubeTower is removed only when it is a KubeTower executable. `--install` sets
+  a running KubeTower aside under the first free name, never over a file already
+  there (#781).
 - **A session of `kubetower mcp` ends on time whatever the clock did.** After
   the MCP server was turned off while the computer's clock was ahead, later
   sessions could last far past `KT_SESSION_MAX`. They now end at the idle window
@@ -161,33 +161,37 @@ dialog draws it first, as a New extra line.
   `extras.unreadable.json`, or the change is refused with the reason. A second
   unreadable file no longer replaces the copy of the first: it takes a dated
   name, `extras.unreadable.<time>.json`, which the log gives (#796).
-- **An SSO profile is found in the AWS config a kubeconfig's own home names.**
-  With `USERPROFILE` set in an exec block and `AWS_CONFIG_FILE` written with it,
-  the console looked for the profile in your own config instead. The sign-in the
-  health page offers names the profile the plugin uses: the last `AWS_PROFILE`
-  when it is set twice, and in any case on Windows (#788).
+- **An SSO profile is looked for in the AWS config the exec block names.** With
+  `USERPROFILE` set in a kubeconfig's exec block and `AWS_CONFIG_FILE` written
+  with it, the console looked for the profile under your own home instead. The
+  sign-in the health page offers names the profile the plugin uses: the last
+  `AWS_PROFILE` when it is set twice, whatever the letter case of its name on
+  Windows (#788).
 - **Searching `@d` no longer finds nearly every pod.** What follows an `@` is
   compared with the digest a pod runs only when it is one: `sha256:` and its
   start, or at least 12 hexadecimal digits (#788).
 - **A Job waiting for its next attempt counts the pods it wants.** It reads
   `0/1` after a failure, not `0/0`. When Stop or Start cannot read the count or
-  state it kept, the reason names the annotation to correct or remove, not
-  `spec.replicas` (#785).
+  state it kept, the reason names the annotation to correct, not
+  `spec.replicas`; it offers to remove it only where the object is not already
+  stopped (#785).
 - **The Runtime Inspector says when a read ran out of time.** The Go view no
   longer answers "No process to read" or an unknown build for a read cut by the
   tool container's time limit, and the JVM tab says so for jcmd, the heap dump
   and recording downloads, and the performance file. A command stopped by a
   view's own time budget no longer says it ran for 30 s. A JVM under a path with
   a space is recognised, and one whose main thread has ended is no longer taken
-  for a stopped one. On Alpine, a container running only BusyBox programs is no
-  longer said to run only a shell (#786).
-- **Five extras say what they could not read.** The Network Inspector names a
-  node it could not read beside the flows. The Redis viewer no longer shows the
-  Redis Edge and Redis Raft images' own tag as Redis's version, nor takes the
-  Redis Connect and Redis SRE Agent images for a server. KubeCron says its
-  collector check covers the namespaces you may list. The Events column goes on
-  to the namespaces left when checks time out. CloudNativePG names `PGSERVICE`
-  when it is set and the temporary folder cannot be used (#787).
+  for a stopped one, though a tool container still does not find it. On Alpine,
+  a container running only BusyBox programs is no longer said to run only a
+  shell (#786).
+- **Five extras say what they could not read.** The Network Inspector also says
+  when another node, one it does not name, could not be read. The Redis viewer
+  no longer shows the Redis Edge and Redis Raft images' own tag as Redis's
+  version, nor takes the Redis Connect and Redis SRE Agent images for a server.
+  KubeCron says its collector check covers the namespaces you may list. The
+  Events column goes on to the namespaces left when checks time out.
+  CloudNativePG names `PGSERVICE` when it is set and the temporary folder cannot
+  be used (#787).
 - **The dependencies are updated.** The node shell's default image and the tools
   image too (#780).
 
