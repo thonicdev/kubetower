@@ -324,7 +324,12 @@ func (JVM) perfData(h extension.Host) http.Handler {
 			if tools != nil {
 				q.Container, q.Timeout = tools.Name, perfToolsTimeout+5*time.Second
 			}
-			return h.Exec(r, t.cluster, q)
+			started := time.Now()
+			res, err := h.Exec(r, t.cluster, q)
+			if err == nil && toolsTimedOut(tools, q.Command, started, res.ExitCode) {
+				err = extension.ErrExecTimedOut
+			}
+			return res, err
 		}
 		res, err := run("")
 		if err == nil && res.ExitCode == 127 {

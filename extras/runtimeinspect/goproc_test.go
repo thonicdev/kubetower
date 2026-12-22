@@ -554,36 +554,53 @@ func TestABusyBoxAppletIsNotCalledAShell(t *testing.T) {
 	unreadable(t, listing)
 }
 
-// The tool container's own timeout, exit 124, is a timeout at the list, the
-// read and the binary's blocks; the container's own exit 124 is not one.
+// The tool container's own timeout is a timeout at the list, the read and the
+// binary's blocks, whichever code it exits with; a command stopped sooner, or
+// in the container itself, is not said to have run out of time.
 func TestTheToolContainersTimeoutIsATimeoutAtEveryStep(t *testing.T) {
 	tc := extension.ToolContainer{Name: "kt-tools-proc-abcde", Reused: true, Planned: true, UserKnown: true, User: 65532,
 		Group: 65532, Budget: extension.ToolBudgets[extension.ToolsProc]}
 	wrap := func(argv ...string) []string { return tc.Command(goProcToolsTimeout, argv...) }
-	for name, script := range map[string]string{
-		"the list": goProcListScript, "the read": goProcScript(goProcReadScript), "the blocks": goProcBlocksScript,
+	for _, step := range []struct {
+		name, script string
+		// status and says are the answer where it was not a timeout.
+		status int
+		says   string
+	}{
+		{"the list", goProcListScript, http.StatusBadGateway, CodeProcessReadFailed},
+		{"the read", goProcScript(goProcReadScript), http.StatusBadGateway, CodeProcessReadFailed},
+		{"the blocks", goProcBlocksScript, http.StatusOK, `"state":"unknown"`},
 	} {
-		h := newHost(t, goPod(nil, goContainer()))
-		h.tools = tc
-		h.execs = map[string]execAnswer{strings.Join(wrap("sh", "-c", goProcListScript, "sh", "tools"), " "): {
-			res: extension.ExecResult{Stdout: []byte("P 1 /server\ncomm server\n")}}}
-		addGoProcReads(t, h, 1, "go1.25-plain", wrap)
-		cut := 0
-		for argv := range h.execs {
-			if strings.Contains(argv, script) {
-				h.execs[argv] = execAnswer{res: extension.ExecResult{ExitCode: exitToolsTimeout}}
-				cut++
+		for _, c := range toolsEnds(goProcToolsTimeout) {
+			for _, tools := range []bool{true, false} {
+				h, path, mode, argv := newHost(t, goPod(nil, goContainer())), goProcPath, "", plain
+				if tools {
+					h.tools, path, mode, argv = tc, goProcPath+"?via=tools", "tools", wrap
+				}
+				// The list is cut after its first process.
+				listing := extension.ExecResult{Stdout: []byte("P 1 /server\ncomm server\n")}
+				h.execs = map[string]execAnswer{strings.Join(argv("sh", "-c", goProcListScript, "sh", mode), " "): {res: listing}}
+				addGoProcReads(t, h, 1, "go1.25-plain", argv)
+				cut := 0
+				for key, answer := range h.execs {
+					if strings.Contains(key, step.script) {
+						answer.res.ExitCode = c.code
+						h.execs[key] = answer
+						cut++
+					}
+				}
+				execTakes(t, c.took)
+				rec := post(t, h, path, "")
+				status, says := step.status, step.says
+				if tools && c.timeout {
+					status, says = http.StatusGatewayTimeout, `"code":"`+CodeExecTimedOut+`"`
+				}
+				if cut == 0 || rec.Code != status || !strings.Contains(rec.Body.String(), says) {
+					t.Errorf("%s, exit %d after %s, tools %t (%d answers cut): answered %d %s", step.name, c.code, c.took, tools, cut,
+						rec.Code, rec.Body.String())
+				}
 			}
 		}
-		rec := post(t, h, goProcPath+"?via=tools", "")
-		if cut == 0 || rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), `"code":"`+CodeExecTimedOut+`"`) {
-			t.Errorf("%s (%d answers cut) answered %d %s", name, cut, rec.Code, rec.Body.String())
-		}
-	}
-	h := goProcHost(t, "P 7 /app/noprof\ncomm noprof\n")
-	h.execs["sh -c "+goProcScript(goProcReadScript)+" sh 7"] = execAnswer{res: extension.ExecResult{ExitCode: exitToolsTimeout}}
-	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeProcessReadFailed) {
-		t.Errorf("the container's own exit 124 answered %d %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -678,11 +678,12 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 			if tools != nil {
 				q.Container, q.Command, q.Timeout = tools.Name, tools.Command(goProcToolsTimeout, argv...), goProcToolsTimeout+5*time.Second
 			}
+			started := time.Now()
 			res, err := h.Exec(r, t.cluster, q)
 			if err == nil && res.ExitCode == 127 {
 				err = extension.ErrNoSuchCommand
 			}
-			if err == nil && tools != nil && res.ExitCode == exitToolsTimeout {
+			if err == nil && toolsTimedOut(tools, q.Command, started, res.ExitCode) {
 				// The tool container's own timeout fired, before the exec's.
 				err = extension.ErrExecTimedOut
 			}
@@ -704,6 +705,13 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 		}
 		if err != nil {
 			writePythonExecFailure(w, t.cluster, err)
+			return
+		}
+		if res.ExitCode != 0 {
+			// The script ends in exit 0: it was stopped, and what it printed is
+			// not the whole list.
+			writeProblem(w, http.StatusBadGateway, CodeProcessReadFailed, "The container's processes could not be read.",
+				errors.New(firstLine(strings.TrimSpace(string(res.Stderr)))))
 			return
 		}
 		out := goProcAnswer{Cluster: t.cluster, Namespace: t.namespace, Pod: t.name, Container: t.container, Via: via,
