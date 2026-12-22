@@ -234,6 +234,7 @@ for (const width of [360, 390]) {
             countWhole: whole(row?.querySelector<HTMLElement>('[data-cause-count]') ?? null),
             summaryWhole: whole(summary),
             summaryInside: inside(summary),
+            wordTitled: word !== null && word !== undefined && word.getAttribute('title') === word.textContent,
             wordCut: word !== null && word !== undefined && word.scrollWidth > word.clientWidth + 0.5 && wordStyle?.textOverflow === 'ellipsis',
             ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
           };
@@ -251,6 +252,74 @@ for (const width of [360, 390]) {
       expect([longest?.countWhole, longest?.summaryWhole], 'the cut reason took its count or summary with it').toEqual([true, true]);
       // A summary wider than a line stays in the row: its objects word is cut, its age whole.
       expect([custom?.reasonWhole, custom?.summaryInside, custom?.wordCut, custom?.ageWhole], 'the custom kind: reason, summary in the row, word cut, age whole').toEqual([true, true, true, true]);
+      expect(custom?.wordTitled, 'the cut objects word is not whole on hover').toBe(true);
+    });
+  }
+}
+
+/**
+ * The same with a change before them, at 360 and 390px, with the harness's
+ * glyphs and with glyphs widened: the page draws no sideways scroll, and a
+ * long reason with its count is whole, its summary inside the row on a line of
+ * its own. In a summary wider than a line, `since …` gives way first, then the
+ * objects word, each whole on hover; the age stays whole.
+ */
+for (const width of [360, 390]) {
+  for (const widened of [false, true]) {
+    test(`a long reason with a change before it keeps the page in its width, at ${String(width)}px${widened ? ', glyphs widened' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/?scene=extra-events-reasons');
+      await page.waitForSelector('[data-cause="FailedCreatePodSandBox"]');
+      if (widened) await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const reading = await page.evaluate(() => {
+        const doc = document.scrollingElement as HTMLElement;
+        const rows = ['FailedCreatePodSandBox', 'ReconcileStalled'].map((name) => {
+          const row = document.querySelector<HTMLElement>(`[data-cause="${name}"] > button`);
+          const box = row?.getBoundingClientRect();
+          const inside = (el: HTMLElement | null) => {
+            const b = el?.getBoundingClientRect();
+            return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
+          };
+          const whole = (el: HTMLElement | null) => el !== null && el.scrollWidth <= el.clientWidth + 0.5 && inside(el);
+          const find = (part: string) => row?.querySelector<HTMLElement>(`[data-cause-${part}]`) ?? null;
+          const summary = find('summary');
+          const word = find('objects');
+          return {
+            text: summary?.textContent ?? '',
+            count: find('count')?.textContent ?? '',
+            reasonWhole: whole(find('reason')),
+            countWhole: whole(find('count')),
+            summaryWhole: whole(summary),
+            wordWhole: whole(word),
+            wordTitle: word?.getAttribute('title') ?? '',
+            word: word?.textContent ?? '',
+            sinceDrawn: find('since')?.clientWidth ?? 0,
+            sinceWhole: whole(find('since')),
+            sinceTitle: find('since')?.getAttribute('title') ?? '',
+            ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
+          };
+        });
+        return { scroll: doc.scrollWidth, client: doc.clientWidth, rows };
+      });
+      expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+      const [sandbox, stalled] = reading.rows;
+      expect(sandbox?.count).toBe('× 277');
+      expect(sandbox?.text).toMatch(/^9 pods · since rollout checkout-api rev\. 7 · /);
+      expect(
+        [sandbox?.reasonWhole, sandbox?.countWhole, sandbox?.summaryWhole, sandbox?.wordWhole, sandbox?.ageWhole],
+        'reason, count, summary in the row, objects word, age whole',
+      ).toEqual([true, true, true, true, true]);
+      // The change's name is whole where the line holds it, else cut, and whole on hover.
+      if (width === 390 && !widened) expect(sandbox?.sinceWhole, 'the change is cut on a line that holds it').toBe(true);
+      expect(sandbox?.sinceDrawn ?? 0, 'the change is drawn too narrow to read').toBeGreaterThanOrEqual(100);
+      expect(sandbox?.sinceTitle, 'the change is not whole on hover').toBe('since rollout checkout-api rev. 7');
+      expect([stalled?.reasonWhole, stalled?.countWhole, stalled?.summaryWhole, stalled?.ageWhole], 'the custom kind: reason, count, summary in the row, age whole').toEqual([true, true, true, true]);
+      expect(stalled?.wordWhole, 'the custom kind is not cut: its hover is not tested').toBe(false);
+      expect(stalled?.wordTitle, 'the cut objects word is not whole on hover').toBe(stalled?.word);
+      expect(stalled?.sinceDrawn ?? 0, 'the change is gone from the row').toBeGreaterThanOrEqual(60);
     });
   }
 }

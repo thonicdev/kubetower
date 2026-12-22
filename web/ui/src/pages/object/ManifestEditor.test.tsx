@@ -471,6 +471,24 @@ describe('the editor', () => {
     expect(() => token('0x1F')).toThrow();
   });
 
+  it.each([
+    ['8080: web', '8080'],
+    ['true: x', 'true'],
+    ['1.5: x', '1.5'],
+    ['0x1F: x', '0x1F'],
+    ['null: x', 'null'],
+    ['~: x', '~'],
+    ['- 80: x', '80'],
+    ['{80: x}', '80'],
+    ['name: x', 'name'],
+  ])('colors the key of `%s` as a key, whatever its scalar type', async (document, key) => {
+    recorder({});
+    await mount();
+    type(`${document}\n`);
+
+    expect(colourOf(token(key))).toBe('var(--color-accent)');
+  });
+
   it('draws punctuation as the read view does: a key\'s colon in the text color, a dash muted', async () => {
     recorder({});
     await mount();

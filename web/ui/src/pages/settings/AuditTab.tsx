@@ -286,15 +286,16 @@ export const DEFAULT_DATABASE =
   "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app";
 
 /** The object an act was about: resource, and namespace/name where there is
- *  one. A target beside a name - a statement's database - is `into`; the
- *  default's mark reads `default`, the mark itself in `intoTitle`. */
+ *  one. A statement's database (`run_sql`), a target beside a name, is `into`;
+ *  the default's mark reads `default`, the mark itself in `intoTitle`. Another
+ *  act's target beside a name, a debugged container, is not a database. */
 function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string } {
   const kind = [act.group, act.resource].filter((part) => part !== undefined && part !== '').join('.');
   const sub = act.subresource !== undefined && act.subresource !== '' ? `/${act.subresource}` : '';
   const target = act.target ?? '';
   const name = act.name !== '' ? act.name : target;
   const where = [act.namespace, name].filter((part) => part !== '').join('/');
-  const beside = act.name !== '' ? target : '';
+  const beside = act.tool === 'run_sql' && act.name !== '' ? target : '';
   const into = beside === DEFAULT_DATABASE ? 'default' : beside;
   return { kind: `${kind}${sub}`, where, into, intoTitle: beside };
 }

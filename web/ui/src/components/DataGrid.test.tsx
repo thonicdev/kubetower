@@ -454,6 +454,35 @@ describe('the keyboard on a row that leaves the list (#639)', () => {
     expect(document.activeElement).toBe(row('three'));
   });
 
+  it('goes on from row to row while the window is away, with no focus event to say so', () => {
+    const { rerender } = render(grid([...three, { ...(rows[0] as Thing), id: 'four', name: 'four' }]));
+    row('two').focus();
+    // A window that is not in front moves the page's focus and fires nothing.
+    const silent = (event: Event): void => event.stopImmediatePropagation();
+    const events = ['focus', 'focusin', 'blur', 'focusout'];
+    for (const name of events) window.addEventListener(name, silent, true);
+    try {
+      const four = { ...(rows[0] as Thing), id: 'four', name: 'four' };
+      rerender(grid([...without('two'), four]));
+      expect(document.activeElement).toBe(row('three'));
+      rerender(grid([...without('two', 'three'), four]));
+      expect(document.activeElement).toBe(row('four'));
+    } finally {
+      for (const name of events) window.removeEventListener(name, silent, true);
+    }
+  });
+
+  it('is not tried again where the row did not take it, in a hidden panel say', () => {
+    const { rerender } = render(grid(three));
+    row('two').focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(() => undefined);
+    rerender(grid(without('two')));
+    expect(focus).toHaveBeenCalledTimes(1);
+    focus.mockRestore();
+    rerender(grid(without('two', 'three')));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('is not taken back once it left the list for the page', () => {
     const { rerender } = render(grid(three));
     row('two').focus();

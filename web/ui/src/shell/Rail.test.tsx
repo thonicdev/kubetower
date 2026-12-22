@@ -718,6 +718,25 @@ describe('the rail shows one hotbar, and the switcher chooses which', () => {
     expect(posted).toEqual([]);
   });
 
+  it('keeps a bare arrow key from the browser', async () => {
+    stubFetch(onBars([1, 2], 1));
+    settleIcon('c1');
+    settleIcon('c2');
+    recordWrites();
+
+    mountApp('/');
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-label="Next hotbar"]')).not.toBeNull();
+    });
+    for (const label of ['Previous hotbar', 'Next hotbar']) {
+      const arrow = rail().querySelector(`[aria-label="${label}"]`)!;
+      for (const key of ['ArrowLeft', 'ArrowRight']) {
+        // fireEvent answers false when a handler called preventDefault.
+        expect(fireEvent.keyDown(arrow, { key }), `${key} on ${label}`).toBe(false);
+      }
+    }
+  });
+
   it('sends one write for a double press, until the preferences are read back', async () => {
     stubFetch(onBars([1, 2], 1));
     settleIcon('c1');

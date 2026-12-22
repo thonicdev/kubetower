@@ -169,6 +169,30 @@ describe('the keyboard is handed in and given back', () => {
     // "So dismissing a confirmation returns the operator to the icon they
     // clicked rather than to the top of the document."
     expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it('goes to the list, not back to the body, when nothing had the keyboard as it opened', () => {
+    render(
+      <div id="page">
+        <table>
+          <tbody>
+            <tr tabIndex={0} aria-label="first row" />
+          </tbody>
+        </table>
+      </div>,
+    );
+    expect(document.activeElement).toBe(document.body);
+
+    const { unmount } = render(
+      <Dialog title="Delete it?" onClose={vi.fn()}>
+        <button type="button">Close it</button>
+      </Dialog>,
+    );
+    expect(box().contains(document.activeElement)).toBe(true);
+
+    unmount();
+    expect(document.activeElement).toBe(document.querySelector('#page tbody > tr'));
   });
 
   it('does not chase an opener that has left the document', () => {

@@ -755,12 +755,12 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       >
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
-        {/* With no change before it, the summary goes to a line of its own
-            rather than squeezing the reason (#584): the reason is cut only
-            when it is wider than a line alone. With a change, the reason
-            stays whole and `since …` gives way, on one line. */}
-        <span className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${since === undefined ? 'flex-wrap' : ''}`}>
-          <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
+        {/* The summary goes to a line of its own rather than squeezing the
+            reason (#584): the reason is cut only when it is wider than a line
+            alone. In a summary wider than a line, `since …` gives way first,
+            then the objects word. */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="flex min-w-0 font-semibold">
             <span className="min-w-0 truncate" title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
               {cause.reason}
             </span>{' '}
@@ -773,13 +773,15 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
             </span>
           </span>
           <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
-            <span className={since === undefined ? 'min-w-0 truncate' : 'shrink-0 whitespace-pre'}>{objectsWord(cause)}</span>
+            <span className="min-w-0 truncate" title={objectsWord(cause)} data-cause-objects="">
+              {objectsWord(cause)}
+            </span>
             <span className="shrink-0 whitespace-pre">{' · '}</span>
             {since === undefined ? (
               <span className="shrink-0">last {age}</span>
             ) : (
               <>
-                <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
+                <span className="min-w-16 shrink-[999] truncate" title={`since ${sinceWord}`} data-cause-since="">
                   since {sinceWord}
                 </span>
                 <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>

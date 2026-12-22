@@ -163,6 +163,21 @@ describe('the audit tab', () => {
     expect(document.querySelector('[data-audit-act="t0"]')?.textContent).toContain('db/orders-pg');
   });
 
+  it("shows no debug session's container as if it were a database", async () => {
+    const debug = { act: 'exec', verb: 'patch', group: '', resource: 'pods', subresource: 'ephemeralcontainers', namespace: 'payments', name: 'api-0', target: 'app' } as const;
+    serve({ status: 200, body: { state: 'kept', acts: [act('d1', debug)], truncated: false } });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toEqual(['d1']);
+    });
+    const row = document.querySelector('[data-audit-act="d1"]');
+    expect(row?.textContent).toContain('payments/api-0');
+    expect(row?.querySelector('[data-audit-database]')).toBeNull();
+    // Nor on the one line a phone draws, nor in its tooltip.
+    expect(row?.textContent).not.toMatch(/→|\bapp\b/);
+    expect([...(row?.querySelectorAll('[title]') ?? [])].map((one) => one.getAttribute('title')).filter((title) => /\bapp$/.test(title ?? ''))).toEqual([]);
+  });
+
   it('says why an act was refused by a press as well as a hover, on the badge and on the dot', async () => {
     serve({ status: 200, body: { state: 'kept', acts: ACTS, truncated: false } });
     mountApp('/settings/audit');

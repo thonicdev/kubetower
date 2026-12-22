@@ -294,11 +294,12 @@ function rowPlaceOf(opener: Element | null): RowPlace | undefined {
  * list got shorter; the first row of the list on the page. "Takes it" is read
  * back from `document.activeElement`: a control still in the document can sit
  * in a hidden panel, where focusing it silently leaves the keyboard on
- * `<body>`.
+ * `<body>`. `<body>` itself opened nothing: it is what a verb's button leaves
+ * when it goes disabled while its preview is read.
  */
 function giveBack(opener: Element | null, place: RowPlace | undefined): void {
   const candidates: (() => HTMLElement | null)[] = [
-    () => (opener instanceof HTMLElement && document.contains(opener) ? opener : null),
+    () => (opener instanceof HTMLElement && opener !== document.body && document.contains(opener) ? opener : null),
     () => {
       if (place === undefined || !document.contains(place.body)) return null;
       const rows = place.body.children;

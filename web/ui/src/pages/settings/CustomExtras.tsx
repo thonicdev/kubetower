@@ -24,7 +24,7 @@ import {
   type CustomViewDecl,
   type ShownState,
 } from '../custom/data';
-import { ExtraGlyph, failure, WriteFailure } from './extraParts';
+import { ExtraGlyph, failure, NotRefreshed, WriteFailure } from './extraParts';
 
 /**
  * Settings › Extra › Custom: the person's own extras (`pages/custom/data.ts`).
@@ -90,6 +90,11 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
             {active}/{items.length} active
           </Pill>
         </span>
+        {list.isError ? (
+          <span role="status" data-custom-stale="">
+            <NotRefreshed error={list.error} />
+          </span>
+        ) : null}
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
