@@ -257,7 +257,9 @@ func TestEachProtocolHasItsOwnLineLimit(t *testing.T) {
 // entry of its own: a wrapper writes it, then execs the script in the same
 // process, so $$ names it.
 type crafted struct {
-	root   string
+	root string
+	// shell is the executable of the shell that runs the script.
+	shell  string
 	binary []byte
 }
 
@@ -294,7 +296,7 @@ func craftProc(t *testing.T) crafted {
 	link("/app/tool", "12", "exe")
 	link("mnt:[111]", "12", "ns", "mnt")
 	write("tool\n", "12", "comm")
-	c := crafted{root: root, binary: make([]byte, 5*elfBlock)}
+	c := crafted{root: root, shell: "/bin/crafted-sh", binary: make([]byte, 5*elfBlock)}
 	for i := range c.binary {
 		c.binary[i] = byte(i / int(elfBlock))
 	}
@@ -320,10 +322,10 @@ func (c crafted) run(t *testing.T, script string, args ...string) string {
 // exit runs script as run does, and answers its exit code.
 func (c crafted) exit(t *testing.T, script string, args ...string) (string, int) {
 	t.Helper()
-	wrapper := `r=$1 s=$2; shift 2
-mkdir -p "$r/$$/ns" && ln -s /bin/crafted-sh "$r/$$/exe" && ln -s "mnt:[111]" "$r/$$/ns/mnt" || exit 99
+	wrapper := `r=$1 s=$2 x=$3; shift 3
+mkdir -p "$r/$$/ns" && ln -s "$x" "$r/$$/exe" && ln -s "mnt:[111]" "$r/$$/ns/mnt" || exit 99
 exec sh -c "$s" "$@"`
-	argv := append([]string{"-c", wrapper, "sh", c.root, strings.ReplaceAll(script, "/proc", c.root), "sh"}, args...)
+	argv := append([]string{"-c", wrapper, "sh", c.root, strings.ReplaceAll(script, "/proc", c.root), c.shell, "sh"}, args...)
 	out, err := exec.Command("sh", argv...).Output()
 	var exit *exec.ExitError
 	switch {
@@ -523,10 +525,65 @@ func TestABudgetThatRunsOutInTheBinarysReadsIsATimeout(t *testing.T) {
 
 // Processes that run and cannot be read are not gone.
 func TestNoReadableProcessIsNotAGoneOne(t *testing.T) {
-	h := goProcHost(t, "")
-	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), CodeProcessUnreadable) ||
-		!strings.Contains(rec.Body.String(), "rights") || strings.Contains(rec.Body.String(), "another user") {
+	unreadable(t, "")
+}
+
+// unreadable checks the whole answer to a listing that names no process.
+func unreadable(t *testing.T, listing string) {
+	t.Helper()
+	rec := post(t, goProcHost(t, listing), goProcPath, "")
+	var got problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusUnprocessableEntity ||
+		got.Code != CodeProcessUnreadable ||
+		got.Message != "No process to read: the reader lacks the rights to read those here, or they run the same executable as its shell." {
 		t.Errorf("answered %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// On Alpine every BusyBox applet has the shell's executable: a container that
+// runs only sleep lists nothing, and is not said to run a shell.
+func TestABusyBoxAppletIsNotCalledAShell(t *testing.T) {
+	c := craftProc(t)
+	c.root, c.shell = t.TempDir(), "/bin/busybox"
+	links(t, c.root, map[string]string{"1/exe": "/bin/busybox"})
+	tree(t, c.root, map[string]string{"1/comm": "sleep\n"})
+	listing := c.run(t, goProcListScript, "")
+	if listing != "" {
+		t.Errorf("listed %q", listing)
+	}
+	unreadable(t, listing)
+}
+
+// The tool container's own timeout, exit 124, is a timeout at the list, the
+// read and the binary's blocks; the container's own exit 124 is not one.
+func TestTheToolContainersTimeoutIsATimeoutAtEveryStep(t *testing.T) {
+	tc := extension.ToolContainer{Name: "kt-tools-proc-abcde", Reused: true, Planned: true, UserKnown: true, User: 65532,
+		Group: 65532, Budget: extension.ToolBudgets[extension.ToolsProc]}
+	wrap := func(argv ...string) []string { return tc.Command(goProcToolsTimeout, argv...) }
+	for name, script := range map[string]string{
+		"the list": goProcListScript, "the read": goProcScript(goProcReadScript), "the blocks": goProcBlocksScript,
+	} {
+		h := newHost(t, goPod(nil, goContainer()))
+		h.tools = tc
+		h.execs = map[string]execAnswer{strings.Join(wrap("sh", "-c", goProcListScript, "sh", "tools"), " "): {
+			res: extension.ExecResult{Stdout: []byte("P 1 /server\ncomm server\n")}}}
+		addGoProcReads(t, h, 1, "go1.25-plain", wrap)
+		cut := 0
+		for argv := range h.execs {
+			if strings.Contains(argv, script) {
+				h.execs[argv] = execAnswer{res: extension.ExecResult{ExitCode: exitToolsTimeout}}
+				cut++
+			}
+		}
+		rec := post(t, h, goProcPath+"?via=tools", "")
+		if cut == 0 || rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), `"code":"`+CodeExecTimedOut+`"`) {
+			t.Errorf("%s (%d answers cut) answered %d %s", name, cut, rec.Code, rec.Body.String())
+		}
+	}
+	h := goProcHost(t, "P 7 /app/noprof\ncomm noprof\n")
+	h.execs["sh -c "+goProcScript(goProcReadScript)+" sh 7"] = execAnswer{res: extension.ExecResult{ExitCode: exitToolsTimeout}}
+	if rec := post(t, h, goProcPath, ""); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), CodeProcessReadFailed) {
+		t.Errorf("the container's own exit 124 answered %d %s", rec.Code, rec.Body.String())
 	}
 }
 

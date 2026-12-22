@@ -71,10 +71,11 @@ const (
 
 // goProcListScript prints `P <pid> <exe>` and `comm <comm>` for each process
 // but the script's own shell and any process of the same executable (a shell
-// of the image's). Run in a tool container ($1 = tools), it also leaves out
-// every process of the tool container itself - its sleep, the timeout around
-// this script - which share its mount namespace, while busybox's applets,
-// each a link of its own, do not share its executable's path. Every command
+// of the image's, or on Alpine any BusyBox applet: all are /bin/busybox). Run
+// in a tool container ($1 = tools), it also leaves out every process of the
+// tool container itself - its sleep, the timeout around this script - which
+// share its mount namespace, while busybox's applets, each a link of its own,
+// do not share its executable's path. Every command
 // is a shell builtin or readlink.
 const goProcListScript = `nl='
 '
@@ -681,6 +682,10 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 			if err == nil && res.ExitCode == 127 {
 				err = extension.ErrNoSuchCommand
 			}
+			if err == nil && tools != nil && res.ExitCode == exitToolsTimeout {
+				// The tool container's own timeout fired, before the exec's.
+				err = extension.ErrExecTimedOut
+			}
 			return res, err
 		}
 
@@ -717,10 +722,11 @@ func (JVM) goProcess(h extension.Host) http.Handler {
 		case len(out.Processes) == 0:
 			// Every executable unreadable - another user's, or one with more
 			// privileges than the reader, the container's own sh or a tool
-			// container's - or only shells like the reader's, which the list
-			// leaves out. Not gone.
+			// container's - or only processes of the reader's own executable,
+			// which the list leaves out: a shell, or on Alpine any BusyBox
+			// applet. Not gone.
 			writeProblem(w, http.StatusUnprocessableEntity, CodeProcessUnreadable,
-				"No process to read: the reader lacks the rights to read those here, or only a shell runs.", nil)
+				"No process to read: the reader lacks the rights to read those here, or they run the same executable as its shell.", nil)
 			return
 		case len(out.Processes) > 1:
 			out.State = "choose"

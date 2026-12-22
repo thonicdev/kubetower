@@ -346,9 +346,9 @@ func TestAFileLeftIsNamedByWhatIsKnownOfItsProcess(t *testing.T) {
 		"each kind beside a java": {file("5", "6", "7", "8") + "java 4\njvm 5\nnojvm 6\n", "", http.StatusUnprocessableEntity, CodeNoPerfData,
 			"No performance file for this JVM. The file of process 5 is not read: it is not a java." +
 				" The file of process 6 is not read: it is not a JVM." +
-				" The files of processes 7, 8 are not read: their executable could not be read."},
+				" The files of processes 7, 8 are not read: the processes could not be read."},
 		"unread, asked for": {file("7") + "java 4\n", "?pid=7", http.StatusUnprocessableEntity, CodeNoPerfData,
-			"Process 7 has a performance file, not read: its executable could not be read."},
+			"Process 7 has a performance file, not read: the process could not be read."},
 		"beside an OpenJ9 one": {file("5") + "j9 4\njvm 5\n", "", http.StatusUnprocessableEntity, CodeNotHotSpot,
 			"OpenJ9 writes no performance file. The file of process 5 is not read: it is not a java."},
 		"another pid than the one JVM's": {file("9") + "jvm 9\n", "?pid=5", http.StatusNotFound, CodeNoJVM,
