@@ -339,8 +339,11 @@ func TestARotationLandingDuringAReadLosesNoRecord(t *testing.T) {
 					if replaced, err := os.Stat(path + ".1"); err != nil || !os.SameFile(replaced, opened) {
 						t.Fatalf("the rotation does not replace the file the last try opened (%v)", err)
 					}
-					if _, err := current[0].Stat(); !errors.Is(err, os.ErrClosed) {
-						t.Errorf("the last try left open the file this rotation replaces (%v)", err)
+					// Nothing has read it, so left open it still gives its
+					// first byte. Which error a closed file gives depends on
+					// the platform.
+					if n, err := current[0].Read(make([]byte, 1)); err == nil {
+						t.Errorf("the last try left open the file this rotation replaces: it still read %d byte", n)
 					}
 				}
 				write(try.before)
