@@ -276,18 +276,9 @@ func (s *Store) acquire() (release func(), err error) {
 	if err := os.MkdirAll(s.dir, statefile.DirPerm); err != nil {
 		return nil, fmt.Errorf("%w: %s cannot be created (%v)", statefile.ErrNotSaved, s.dir, err)
 	}
-	lock := filepath.Join(s.dir, LockName)
-	f, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, statefile.FilePerm)
+	release, err = statefile.Lock(filepath.Join(s.dir, LockName))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s cannot be opened (%v)", statefile.ErrNotSaved, lock, err)
-	}
-	if err := lockFile(f); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("%w: %s cannot be locked (%v)", statefile.ErrNotSaved, lock, err)
-	}
-	release = func() {
-		_ = unlockFile(f)
-		f.Close()
+		return nil, fmt.Errorf("%w: %v", statefile.ErrNotSaved, err)
 	}
 	raw, err := os.ReadFile(s.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
