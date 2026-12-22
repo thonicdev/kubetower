@@ -8484,9 +8484,10 @@ components:
             dated by its Deployment's `Progressing` condition, which a scale rewrites
             until the rollback is complete, and which a pause then a resume rewrites
             even after (the date is then the resume's). Where that condition cannot
-            date a rollback (its progress deadline passed, the Deployment is paused, or
-            the rollback was made while it was stopped), the date is the creation of the
-            ReplicaSet brought back, which can be weeks earlier.
+            date a rollback, the date is the creation of the ReplicaSet brought back,
+            which can be weeks earlier: for example its progress deadline passed or is
+            disabled, the Deployment is paused, or the rollback was made while it was
+            stopped, or with one replica and `Recreate` or a `maxSurge` of 0.
         deployedAge:
           type: string
           description: '`deployedAt` in the server''s wording, "3d". Absent with it.'

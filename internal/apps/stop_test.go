@@ -295,13 +295,24 @@ func TestAnUnreadableKeptValueNamesTheAnnotation(t *testing.T) {
 	}{
 		{scalable(KindDeployment, "web", "5", "3000000000"), `annotation kubetower.dev/stopped-replicas holds "3000000000", ` +
 			"which is not a value of spec.replicas: correct or remove it in the manifest editor"},
-		{scalable(KindCronJob, "nightly", "true", "maybe"), `annotation kubetower.dev/stopped-replicas holds "maybe", ` +
+		{scalable(KindCronJob, "nightly", "false", "maybe"), `annotation kubetower.dev/stopped-replicas holds "maybe", ` +
 			"which is not a value of spec.suspend: correct or remove it in the manifest editor"},
+		// Already off: removing it would have Start refuse again.
+		{scalable(KindDeployment, "off", "0", "three"), `annotation kubetower.dev/stopped-replicas holds "three", ` +
+			"which is not a value of spec.replicas: correct it in the manifest editor"},
+		{scalable(KindCronJob, "suspended", "true", "maybe"), `annotation kubetower.dev/stopped-replicas holds "maybe", ` +
+			"which is not a value of spec.suspend: correct it in the manifest editor"},
 	} {
 		for _, sw := range []Switch{Stop, Start} {
 			if s := stepNamed(t, Plan(sw, []Scalable{c.s}, nil), c.s.Name); !s.Refused || s.Why != c.want {
 				t.Errorf("%s of %s kept %q: refused %v, %q, want %q", sw, c.s.Name, c.s.Kept, s.Refused, s.Why, c.want)
 			}
+		}
+		// The repair named holds: with the annotation removed, Start refuses
+		// exactly where only correcting it is offered.
+		removed := stepNamed(t, Plan(Start, []Scalable{scalable(c.s.Kind, c.s.Name, c.s.Value)}, nil), c.s.Name)
+		if offered := strings.Contains(c.want, "remove"); removed.Refused == offered {
+			t.Errorf("%s with the annotation removed: refused %v, and removing it is offered %v", c.s.Name, removed.Refused, offered)
 		}
 	}
 }

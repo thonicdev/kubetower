@@ -512,6 +512,20 @@ func TestAJobBetweenTwoAttemptsCountsThePodsItWants(t *testing.T) {
 			batchv1.JobStatus{Failed: 1, Succeeded: 8}, 2},
 		{"completions unset", batchv1.JobSpec{Parallelism: ptr.To(int32(2))}, batchv1.JobStatus{Failed: 1}, 2},
 		{"completions and parallelism unset", batchv1.JobSpec{}, batchv1.JobStatus{Failed: 1}, 1},
+		{"an index failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 2, Succeeded: 1, FailedIndexes: ptr.To("0")}, 1},
+		{"ranges of indexes failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(10)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 6, Succeeded: 2, FailedIndexes: ptr.To("1,3-5")}, 4},
+		{"parallelism under the indexes left", batchv1.JobSpec{Parallelism: ptr.To(int32(2)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 6, Succeeded: 2, FailedIndexes: ptr.To("1,3-5")}, 2},
+		{"no index failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 1, Succeeded: 1, FailedIndexes: ptr.To("")}, 2},
+		{"a part that does not read", batchv1.JobSpec{Parallelism: ptr.To(int32(10)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 3, Succeeded: 0, FailedIndexes: ptr.To("1,x,7-,5-3")}, 9},
+		{"no index left, not Failed yet", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 2, Succeeded: 1, FailedIndexes: ptr.To("0,2")}, 0},
+		{"more failed than completions", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 9, Succeeded: 0, FailedIndexes: ptr.To("0-8")}, 0},
 		{"suspended", batchv1.JobSpec{Suspend: ptr.To(true), Completions: one}, batchv1.JobStatus{Failed: 1}, 0},
 		{"resumed", batchv1.JobSpec{Suspend: ptr.To(false), Completions: one}, batchv1.JobStatus{Failed: 1}, 1},
 		{"parallelism 0", batchv1.JobSpec{Parallelism: ptr.To(int32(0)), Completions: one}, batchv1.JobStatus{Failed: 1}, 0},
@@ -535,6 +549,16 @@ func TestAJobBetweenTwoAttemptsCountsThePodsItWants(t *testing.T) {
 		}
 		if !seen {
 			t.Errorf("%s: no Job among the members %+v", c.name, app[0].Members)
+		}
+	}
+
+	// With no pod failed there is no attempt to count: a Job just made, or
+	// between two pods of its completions, reads 0/0 and healthy.
+	donePod := finished(controlled("batch", "load-b", "Job", "load", batch, corev1.PodSpec{}), corev1.PodSucceeded)
+	for _, done := range []int32{0, 1} {
+		got := statusByName(t, grouped(t, donePod, job("batch", "load", batch, 3, batchv1.JobStatus{Succeeded: done})))["batch"]
+		if got.Health != Healthy || got.Ready != 0 || got.Desired != 0 {
+			t.Errorf("%d of 3 done, none failed: %s %d/%d, want healthy 0/0", done, got.Health, got.Ready, got.Desired)
 		}
 	}
 

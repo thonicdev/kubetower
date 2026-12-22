@@ -181,11 +181,16 @@ func signalsOf(objects []*object) ([]*object, signals) {
 //     controller writes the condition anew, and nothing else on the cluster
 //     keeps the time of the rollback.
 //
-// Limit: where the condition does not name that ReplicaSet, the date falls
+// Limit: where the condition does not date that ReplicaSet, the date falls
 // back to the ReplicaSet's creation, which can be weeks before the rollback.
-// That is a rollback past its progress deadline, a Deployment paused, and a
-// rollback made while stopped (the condition still names the ReplicaSet
-// before it).
+// For example:
+//
+//   - a rollback past its progress deadline, or a Deployment with none;
+//   - a Deployment paused;
+//   - a rollback that never has an old and a new pod at once: made while
+//     stopped, or of one replica with Recreate or a maxSurge of 0. The
+//     controller takes it as complete from the start, and its condition goes
+//     on naming the ReplicaSet before it.
 func (s signals) apply(objects []*object) {
 	for _, o := range objects {
 		switch o.kind {
@@ -255,16 +260,44 @@ func jobRun(j *batchv1.Job, pods run) run {
 }
 
 // nextAttempt is how many pods a Job with none active wants, counted as the
-// Job controller does: the completions missing, at most parallelism at once,
-// or parallelism where the Job names no completions. A suspended Job wants
-// none.
+// Job controller does: the completions missing, less the indexes that failed
+// for good, at most parallelism at once, or parallelism where the Job names no
+// completions. A suspended Job wants none. When each pod is due (its back-off)
+// is not read.
 func nextAttempt(j *batchv1.Job) int {
 	if j.Spec.Suspend != nil && *j.Spec.Suspend {
 		return 0
 	}
 	wanted := replicas(j.Spec.Parallelism)
 	if j.Spec.Completions != nil {
-		wanted = min(wanted, int(*j.Spec.Completions-j.Status.Succeeded))
+		missing := int(*j.Spec.Completions-j.Status.Succeeded) - failedForGood(j)
+		wanted = max(0, min(wanted, missing))
 	}
 	return wanted
+}
+
+// failedForGood is how many indexes of a Job with a backoffLimitPerIndex are
+// past it, read off status.failedIndexes ("1,3-5"): no pod is made for them
+// again. A part that does not read counts none, as in the Job controller.
+func failedForGood(j *batchv1.Job) int {
+	if j.Status.FailedIndexes == nil {
+		return 0
+	}
+	n := 0
+	for _, part := range strings.Split(*j.Status.FailedIndexes, ",") {
+		first, last, ranged := strings.Cut(part, "-")
+		if !ranged {
+			last = first
+		}
+		from, err := strconv.ParseInt(first, 10, 32)
+		if err != nil {
+			continue
+		}
+		to, err := strconv.ParseInt(last, 10, 32)
+		if err != nil || to < from {
+			continue
+		}
+		n += int(to-from) + 1
+	}
+	return n
 }
