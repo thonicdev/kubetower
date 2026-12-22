@@ -2,7 +2,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,6 +135,88 @@ func TestAnExtrasFileThatCannotBeReadIsARefusal(t *testing.T) {
 	}
 	if server.extras.Enabled(fixtureKey) {
 		t.Error("the refused change is in effect")
+	}
+}
+
+// A file that can be read again gives its choices back with the next change:
+// the listing and the menu read after that one press show every extra the file
+// names, and Applications, not only the one pressed.
+func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
+	t.Setenv(extras.EnvExtras, "")
+	server, h, _ := railServerOn(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, extras.FileName)
+	// Not readable at the start, whoever runs this: a directory in its place.
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	server.extras = extras.New(dir, server.clusters.Contexts(), nil)
+
+	get := func(at string, into any) {
+		t.Helper()
+		rec := getApps(h, "/api/c/mi-k3s/"+at)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s answered %d: %s", at, rec.Code, rec.Body)
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// shown is what the listing says is on, and the menu's addresses.
+	shown := func() (on map[string]bool, menu string) {
+		t.Helper()
+		var list struct{ Items []api.Extension }
+		get("extensions", &list)
+		on = map[string]bool{}
+		for _, row := range list.Items {
+			if row.Enabled {
+				on[row.Key] = true
+			}
+		}
+		var nav struct{ Data api.NavMenu }
+		get("nav", &nav)
+		for _, group := range nav.Data.Groups {
+			for _, item := range group.Items {
+				menu += item.Href + "\n"
+			}
+		}
+		return on, menu
+	}
+	if on, menu := shown(); len(on) != 0 || strings.Contains(menu, "/x/") {
+		t.Fatalf("before the file is read, %v is on and the menu is\n%s", on, menu)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	named := `{"format":3,"extensions":{"` + fixtureOtherKey + `":true,"` + fixturePerClusterKey + `":true},` +
+		`"pages":{"mi-k3s":{"applications":true}}}`
+	if err := os.WriteFile(path, []byte(named), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := httptest.NewRequest(http.MethodPut, "/api/c/mi-k3s/extensions/"+fixtureKey, strings.NewReader(`{"enabled":true}`))
+	put.Header.Set("Content-Type", "application/json")
+	put.Header.Set("X-KubeTower-Request", "1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, put)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("the press answered %d: %s", rec.Code, rec.Body)
+	}
+
+	on, menu := shown()
+	for _, key := range []string{fixtureKey, fixtureOtherKey, fixturePerClusterKey} {
+		if !on[key] {
+			t.Errorf("the listing shows %s off", key)
+		}
+		if !strings.Contains(menu, extraPageURL("mi-k3s", key)+"\n") {
+			t.Errorf("the menu has no %s:\n%s", key, menu)
+		}
+	}
+	if len(on) != 3 {
+		t.Errorf("on in the listing: %v, want the three", on)
+	}
+	if !strings.Contains(menu, appsNavGroup("mi-k3s").Items[0].Href+"\n") {
+		t.Errorf("the menu has no Applications:\n%s", menu)
 	}
 }
 
