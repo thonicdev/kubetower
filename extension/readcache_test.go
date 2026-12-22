@@ -333,6 +333,27 @@ func TestTheBriefTimeCountsFromTheAnswer(t *testing.T) {
 	}
 }
 
+// A whole answer's age is its read's, from the start: a read of 30 s is served
+// for 30 s more and no longer, which is how long a revoked grant can still be
+// served from here.
+func TestAWholeAnswersAgeCountsFromTheStartOfItsRead(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := NewReadCache[string](8, time.Minute, func() time.Time { return now })
+	var reads counter
+	slow := func() (string, error) { now = now.Add(30 * time.Second); return reads.read("whole")() }
+	c.Read(as("alice"), "kind", "", slow)
+	now = now.Add(29 * time.Second)
+	c.Read(as("alice"), "kind", "", slow)
+	if n := reads.n.Load(); n != 1 {
+		t.Fatalf("59 s after the read began: %d reads, want the one held", n)
+	}
+	now = now.Add(time.Second)
+	c.Read(as("alice"), "kind", "", slow)
+	if n := reads.n.Load(); n != 2 {
+		t.Errorf("a minute after the read began: %d reads, want a fresh one", n)
+	}
+}
+
 // The brief time is at most the time to live.
 func TestTheBriefTimeIsAtMostTheTimeToLive(t *testing.T) {
 	c := NewReadCache[string](1, time.Minute, nil).Keeping(func(string) bool { return false }, time.Hour)
