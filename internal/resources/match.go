@@ -406,25 +406,31 @@ func (m Matcher) runs(with carried) bool {
 }
 
 // digestOf reads the box as a digest, and the reference typed before it: after
-// an `@` (`nginx:1.27@sha256:…`), from `sha256:` on, or a box of at least 12
+// an `@`, `sha256:` and a hexadecimal digit or more (`nginx:1.27@sha256:…`), or
+// at least 12 of them; with no `@`, from `sha256:` on, or a box of at least 12
 // hexadecimal digits and nothing else (a digest's start, as `crictl` and
 // `docker images` shorten it). Anything else is no digest, so a pod's running
-// digests are not searched: `db` or `docker` must not find every pod through
-// 64 characters no row draws.
+// digests are not searched: `db`, `docker` or `@d` must not find every pod
+// through 64 characters no row draws.
 func digestOf(needle string) (ref, digest string) {
 	if before, after, found := strings.Cut(needle, "@"); found {
-		if after == "" {
-			return "", ""
+		if start, prefixed := strings.CutPrefix(after, "sha256:"); hexadecimal(start) && (prefixed || len(start) >= 12) {
+			return before, after
 		}
-		return before, after
+		return "", ""
 	}
 	if i := strings.Index(needle, "sha256:"); i >= 0 && len(needle) > i+len("sha256:") {
 		return "", needle[i:]
 	}
-	if len(needle) >= 12 && strings.Trim(needle, "0123456789abcdef") == "" {
+	if len(needle) >= 12 && hexadecimal(needle) {
 		return "", needle
 	}
 	return "", ""
+}
+
+// hexadecimal reports whether s is lower-case hexadecimal digits, one at least.
+func hexadecimal(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // addressed reports whether one of addresses is inside the range typed. An
