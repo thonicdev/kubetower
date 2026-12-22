@@ -36,7 +36,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, uint16(port), user, user, database, insecure, nil
+		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.Database, cfg.TLSConfig, cfg.Fallbacks = host, uint16(port), user, livePassword(user), database, insecure, nil
 		conn, err := pgconn.ConnectConfig(ctx, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 	}
 	for _, role := range []string{"kt_owner", "kt_other", "kt_priv", "kt_su", "kt_member"} {
 		exec(admin, "DROP ROLE IF EXISTS "+role)
-		exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+role+"'")
+		exec(admin, "CREATE ROLE "+role+" LOGIN PASSWORD '"+livePassword(role)+"'")
 	}
 	// A member of a server role that neither inherits it nor may SET it is
 	// still refused; and a superuser, or another member of the owner, whose
@@ -200,7 +200,7 @@ func TestLiveOnlyTheOwnerReads(t *testing.T) {
 		t.Helper()
 		x := testExtra()
 		x.dial = func(ctx context.Context, _ string, _ credential, _ *tls.Config) (querier, error) {
-			return dialPostgres(ctx, addr, credential{user: user, password: user, database: database}, insecure)
+			return dialPostgres(ctx, addr, credential{user: user, password: livePassword(user), database: database}, insecure)
 		}
 		if body == "" {
 			rec := serveWith(t, x, sqlHost(), "/x/kind/cnpg/clusters/db/pg"+path)

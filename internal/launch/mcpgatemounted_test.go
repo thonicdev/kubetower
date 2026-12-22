@@ -108,21 +108,15 @@ users:
 		return body.Code
 	}
 
-	// The write that would succeed without the gate: turning the MCP switch
-	// off, a route that answers 200 to this very request when nothing stands
-	// in front of it. Refused, and the switch is still on.
-	if rec := send(http.MethodPut, "/api/settings/mcp", `{"enabled":false}`); rec.Code != http.StatusForbidden || problem(rec) != string(api.ProblemMCPReadOnly) {
-		t.Errorf("PUT /api/settings/mcp from an MCP session answered %d %q; want 403 %s", rec.Code, problem(rec), api.ProblemMCPReadOnly)
-	}
-	if !sw.MCPSettings().Enabled {
-		t.Error("an MCP session turned the MCP switch off")
-	}
-
-	// Writes of other kinds, each refused by the gate before its route.
+	// Writes of other kinds, each refused by the gate before its route: an
+	// action on a cluster's objects and a manifest applied (the console's
+	// edit). Each is a route the console mounts that answers 400 to this
+	// request with the gate taken out, so a 403 here is the gate's. No DELETE:
+	// the console's two answer 403 or 404 here without the gate, which would
+	// prove nothing.
 	for _, w := range []struct{ method, target string }{
 		{http.MethodPost, "/api/c/kind/actions"},
-		{http.MethodPatch, "/api/c/kind/namespaces/default/deployments/web"},
-		{http.MethodDelete, "/api/c/kind/namespaces/default/pods/web"},
+		{http.MethodPost, "/api/c/kind/manifest/apply"},
 	} {
 		rec := send(w.method, w.target, "{}")
 		if rec.Code != http.StatusForbidden || problem(rec) != string(api.ProblemMCPReadOnly) {
@@ -130,8 +124,20 @@ users:
 				w.method, w.target, rec.Code, problem(rec), api.ProblemMCPReadOnly)
 		}
 	}
-	// And a read goes past the gate to its route.
+	// A read goes past the gate to its route.
 	if rec := send(http.MethodGet, "/api/clusters", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"kind"`) {
 		t.Errorf("GET /api/clusters from an MCP session answered %d %q; want 200 naming the cluster, past the gate", rec.Code, problem(rec))
+	}
+
+	// Last, the write that would succeed without the gate: turning the MCP
+	// switch off, a route that answers 200 to this very request when nothing
+	// stands in front of it. Refused, and the switch is still on. Last because,
+	// without the gate, it ends the session and every request after it would
+	// answer 401 rather than reach its route.
+	if rec := send(http.MethodPut, "/api/settings/mcp", `{"enabled":false}`); rec.Code != http.StatusForbidden || problem(rec) != string(api.ProblemMCPReadOnly) {
+		t.Errorf("PUT /api/settings/mcp from an MCP session answered %d %q; want 403 %s", rec.Code, problem(rec), api.ProblemMCPReadOnly)
+	}
+	if !sw.MCPSettings().Enabled {
+		t.Error("an MCP session turned the MCP switch off")
 	}
 }
