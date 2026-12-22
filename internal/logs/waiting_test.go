@@ -395,44 +395,43 @@ func TestAWaitThatOutlivesTheDeadlineSaysTheContainerNeverStarted(t *testing.T) 
 	}
 }
 
-// The deadline of a follow is its own: nothing else ends this one, whose
-// container never starts and whose reader sets no limit. Where it finds the
-// follow depends on the machine, so both ends are its own: in the first log
-// read, still unanswered here in the second case, that read's error; after it,
-// the end said.
-func TestAFollowThatWaitsEndsAtItsOwnDeadline(t *testing.T) {
-	for _, unanswered := range []bool{false, true} {
-		p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
-		if unanswered {
-			serve := p.server.Config.Handler
-			p.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasSuffix(r.URL.Path, "/log") {
-					<-r.Context().Done() // until the follow gives up
-					return
-				}
-				serve.ServeHTTP(w, r)
-			})
-		}
-		s := streamerOn(t, p)
-		s.deadline = 80 * time.Millisecond
+// The deadline of a follow is its own: the first request it makes carries it,
+// though its reader sets none. No time passes here; what the follow says once
+// the deadline has come is the test above's.
+func TestAFollowCarriesItsOwnDeadline(t *testing.T) {
+	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-		ctx, cancel := context.WithCancel(context.Background())
-		giveUp := time.AfterFunc(30*time.Second, cancel)
-		var last Event
-		err := s.Follow(ctx,
-			Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
-			func(e Event) error { last = e; return nil })
-		if ctx.Err() != nil {
-			t.Errorf("log unanswered %v: the follow ran on past its deadline, until its reader left", unanswered)
-		} else if err != nil && !strings.Contains(err.Error(), "context deadline") { // the context's words, or client-go's limiter's
-			t.Errorf("log unanswered %v: the follow answered %v, want its own deadline", unanswered, err)
-		} else if err == nil && (unanswered || last.Kind != EventEnd || !strings.Contains(last.Text, "stopped waiting after 80ms")) {
-			t.Errorf("log unanswered %v: the follow ended on %+v, want its own deadline", unanswered, last)
-		}
-		giveUp.Stop()
-		cancel()
+	var deadlines []time.Time
+	clients := newFakeClients(t, p.server.URL, 5*time.Second)
+	clients.config.WrapTransport = func(http.RoundTripper) http.RoundTripper {
+		return roundTrip(func(r *http.Request) (*http.Response, error) {
+			deadline, _ := r.Context().Deadline()
+			deadlines = append(deadlines, deadline)
+			cancel() // the reader leaves: nothing more to see
+			return nil, context.Canceled
+		})
+	}
+	s := New(clients, accesstest.Allow(), nil, nil)
+	s.deadline = time.Hour
+
+	before := time.Now()
+	err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(Event) error { return nil })
+	after := time.Now()
+	if len(deadlines) == 0 {
+		t.Fatalf("the follow made no request, and answered %v", err)
+	}
+	if d := deadlines[0]; d.Before(before.Add(time.Hour)) || d.After(after.Add(time.Hour)) {
+		t.Errorf("the log read's deadline is %v, want an hour after the follow began, %v", d, before)
 	}
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A fixed read does not wait: "not yet" is its answer, given at once, exactly as
 // before - one log read, no look at the pod, nothing emitted, the refusal
