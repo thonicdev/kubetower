@@ -1068,7 +1068,7 @@ jobs:
           curl -fsSL --retry 3 -o "$d/released.zip" \
             "https://github.com/thonicdev/kubetower/releases/download/$RELEASED/kubetower-$RELEASED-win-x64.zip"
           (cd "$d" && echo "$RELEASED_SHA256  released.zip" | sha256sum --check --strict)
-          unzip -q -j "$d/released.zip" kubetower.exe -d "$d"
+          7z e -y -bso0 -o"$d" "$d/released.zip" kubetower.exe  # the runner has no unzip
           mv "$d/kubetower.exe" "$d/kubetower.exe.old"
           printf 'my notes' > "$d/kubetower.exe.1.old"
           cp "$d/kubetower.exe.old" "$d/kubetower.exe.2.old"

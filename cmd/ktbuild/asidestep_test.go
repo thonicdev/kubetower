@@ -79,7 +79,7 @@ func cleanUpProblems(t *testing.T, job map[string]any) []string {
 echo "$url" > "$FAKES/url"
 [ "$DOWNLOAD" = fails ] && exit 22
 cat "$FAKES/$DOWNLOAD" > "$out"`,
-		"unzip": `while [ $# -gt 0 ]; do [ "$1" = -d ] && d=$2; shift; done
+		"7z": `for a; do case "$a" in -o*) d=${a#-o} ;; esac; done
 printf 'a released KubeTower' > "$d/kubetower.exe"`,
 		// The kubetower.exe it builds does CLEANS a moment after its start,
 		// says it is done, then goes on running.
