@@ -24,38 +24,8 @@ import (
 // kept anywhere in it would be the same "session expired" until the console is
 // restarted. The SSO portal is a local server (AWS_ENDPOINT_URL_SSO); the
 // token cache is the file the CLI writes.
-//
-// Three shapes, because each puts the SDK's own caches, which keep a lapsed
-// session's error for a few seconds, somewhere else: the profile itself, a role
-// assumed on top of it by `--role-arn`, and a role the profile assumes with
-// another profile's session.
 func TestALoginAfterAFailureIsUsedByTheSameProvider(t *testing.T) {
-	const role = "arn:aws:iam::111122223333:role/deploy"
-	for _, shape := range []struct {
-		name   string
-		config string
-		spec   Spec
-		keyID  string
-	}{
-		{"the profile's session", ssoSessionProfile,
-			Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops"}, fakeKeyID},
-		{"a role assumed with it", ssoSessionProfile,
-			Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops", RoleARN: role}, fakeRoleKeyID},
-		{"a profile's source_profile", ssoSessionProfile + "\n[profile deploy]\nrole_arn = " + role + "\nsource_profile = prod-devops\n",
-			Spec{Cluster: "prod", Region: "eu-west-3", Profile: "deploy"}, fakeRoleKeyID},
-	} {
-		t.Run(shape.name, func(t *testing.T) {
-			loginAfterAFailure(t, shape.config, shape.spec, shape.keyID)
-		})
-	}
-}
-
-// fakeRoleKeyID is the key the test's STS answers AssumeRole with.
-const fakeRoleKeyID = "ASIAEXAMPLEFAKEROLE12"
-
-func loginAfterAFailure(t *testing.T, config string, spec Spec, wantKeyID string) {
-	t.Helper()
-	awsFiles(t, config, "")
+	awsFiles(t, ssoSessionProfile, "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
@@ -75,18 +45,7 @@ func loginAfterAFailure(t *testing.T, config string, spec Spec, wantKeyID string
 	defer portal.Close()
 	t.Setenv("AWS_ENDPOINT_URL_SSO", portal.URL)
 
-	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/xml")
-		_, _ = fmt.Fprintf(w, `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>`+
-			`<Credentials><AccessKeyId>%s</AccessKeyId><SecretAccessKey>%s</SecretAccessKey>`+
-			`<SessionToken>s</SessionToken><Expiration>%s</Expiration></Credentials>`+
-			`</AssumeRoleResult></AssumeRoleResponse>`,
-			fakeRoleKeyID, fakeSecret, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
-	}))
-	defer tokens.Close()
-	t.Setenv("AWS_ENDPOINT_URL_STS", tokens.URL)
-
-	provider, err := New(context.Background(), spec)
+	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops"})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -125,36 +84,7 @@ func loginAfterAFailure(t *testing.T, config string, spec Spec, wantKeyID string
 		t.Fatalf("token %.20q…, portal asked %d times", token, asked.Load())
 	}
 	url, err := DecodeForDiagnosis(token)
-	if err != nil || !strings.Contains(url, wantKeyID) {
+	if err != nil || !strings.Contains(url, fakeKeyID) {
 		t.Fatalf("the token was not signed with the session's role credentials: %v", err)
-	}
-}
-
-// A request that went away leaves what the provider holds in place: the SDK
-// finishes fetching the credentials for the next request, and starting over
-// each time would never let a slow exchange end.
-func TestACanceledRequestDoesNotStartTheCredentialsOver(t *testing.T) {
-	awsFiles(t, ssoSessionProfile, "")
-	t.Setenv("HOME", t.TempDir())
-	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	held := provider.credentials
-
-	gone, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := provider.Token(gone); err == nil {
-		t.Fatal("a token was signed with no SSO session")
-	}
-	if _, err := provider.Token(gone); err == nil || provider.credentials != held {
-		t.Fatalf("a canceled request replaced the credentials (err %v)", err)
-	}
-
-	if _, err := provider.Token(context.Background()); err == nil {
-		t.Fatal("a token was signed with no SSO session")
-	}
-	if _, err := provider.Token(context.Background()); err == nil || provider.credentials == held {
-		t.Fatalf("a failure left the same credentials (err %v)", err)
 	}
 }

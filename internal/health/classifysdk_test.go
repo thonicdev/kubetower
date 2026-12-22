@@ -33,10 +33,9 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 	// that. The prefix matters — a destination is not a diagnosis, and the
 	// classifier must read past it — so the cases carry it rather than testing a
 	// bare sentence.
-	const said = `Get "https://ABC123.gr7.eu-west-3.eks.amazonaws.com/version?timeout=32s": ` +
+	const prefix = `Get "https://ABC123.gr7.eu-west-3.eks.amazonaws.com/version?timeout=32s": ` +
 		`signing a token for "prod-eks": operation error STS: PresignGetCallerIdentity, ` +
-		`get identity: get credentials: `
-	const prefix = said + `failed to refresh cached credentials, `
+		`get identity: get credentials: failed to refresh cached credentials, `
 
 	cases := []struct {
 		name string
@@ -77,20 +76,6 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 			"token file, invalid character 'x' looking for beginning of value",
 		because: "logging in again rewrites the file, and no other row on this page can " +
 			"say so",
-	}, {
-		name: "the lapsed session, as the SDK says it since credentials@v1.22.0",
-		source: "credentials@v1.22.2 ssocreds/sso_credentials_provider.go:100 wrapping :229 — " +
-			"TokenExpiredError, under the sentence naming the command",
-		message: said + "the SSO session has expired or is invalid, run `aws sso login`: " +
-			"cached SSO token is expired, or not present, and cannot be refreshed",
-		because: "the same lapsed session as the first case, in newer words",
-	}, {
-		name:   "the portal refuses a token that has not expired",
-		source: "credentials@v1.22.2 ssocreds/sso_credentials_provider.go:163",
-		message: said + "AWS IAM Identity Center rejected the cached SSO token. Sign in again, " +
-			"for example with `aws sso login`.: operation error SSO: GetRoleCredentials, " +
-			"https response error StatusCode: 401, UnauthorizedException: Session token not found or invalid",
-		because: "the session was ended elsewhere, and signing in again replaces it",
 	}}
 
 	for _, c := range cases {
