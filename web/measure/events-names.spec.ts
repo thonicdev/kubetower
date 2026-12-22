@@ -390,7 +390,10 @@ for (const [name, style] of FONTS) {
  * The objects of an open cause row on a phone: a short kind stays on one line,
  * a kind longer than its floor wraps, and beside either the namespace and the
  * count are drawn, the name whole on its own line, with no sideways scroll.
- * A pod's row is also read with its kind written as each of the usual ones.
+ * The three share a baseline, a wrapped kind by its first line, and a kind only
+ * wraps once no room is left beside it. A pod's row is also read with its kind
+ * written as each of the usual ones, and between a namespace too long to
+ * draw and a wide count.
  */
 const SHORT_KINDS = ['Pod', 'Node', 'Job', 'Service', 'DaemonSet', 'Deployment'];
 for (const width of [320, 360, 390]) {
@@ -407,12 +410,25 @@ for (const width of [320, 360, 390]) {
         });
         await button.click();
         await page.locator(`[data-cause="${cause}"] [data-group]`).first().waitFor();
-        const read = (as?: string) =>
+        const read = (as?: string, namespace?: string) =>
           page.evaluate(
-            ([of, written]) => {
+            ([of, written, within]) => {
               const doc = document.scrollingElement as HTMLElement;
               const kinds = [...document.querySelectorAll<HTMLElement>(`[data-cause="${of}"] [data-group-kind]`)];
               if (written !== undefined) for (const kind of kinds) kind.textContent = written;
+              /** Where an element's first line stands. */
+              const baseline = (el: HTMLElement | null): number => {
+                const mark = document.createElement('span');
+                mark.style.display = 'inline-block';
+                el?.prepend(mark);
+                const at = mark.getBoundingClientRect().bottom;
+                mark.remove();
+                return at;
+              };
+              if (within !== undefined) {
+                for (const one of document.querySelectorAll(`[data-cause="${of}"] [data-group-namespace]`)) one.textContent = within;
+                for (const one of document.querySelectorAll(`[data-cause="${of}"] [data-group-count]`)) one.textContent = '× 12345 · 14 min';
+              }
               const rows = kinds.map((kind) => {
                 const row = kind.closest<HTMLElement>('[data-group]');
                 const find = (part: string) => row?.querySelector<HTMLElement>(part) ?? null;
@@ -422,25 +438,37 @@ for (const width of [320, 360, 390]) {
                 const box = kind.getBoundingClientRect();
                 const count = find('[data-group-count]')?.getBoundingClientRect();
                 const cutName = find('[data-cut-name]');
+                const space = find('[data-group-namespace]');
+                const counted = document.createRange();
+                counted.selectNodeContents(find('[data-group-count]') ?? kind);
+                const stands = [kind, space, find('[data-group-count]')].map(baseline);
                 return {
                   kind: kind.textContent ?? '',
                   lines: new Set(lines.map((line) => Math.round(line.top))).size,
                   kindInside: lines.every((line) => line.right <= box.right + 0.5),
-                  namespace: find('[data-group-namespace]')?.clientWidth ?? 0,
+                  namespace: space?.clientWidth ?? 0,
+                  namespaceWhole: space !== null && space.scrollWidth <= space.clientWidth,
+                  apart: Math.max(...stands) - Math.min(...stands),
+                  unused: counted.getBoundingClientRect().left - (space?.getBoundingClientRect().right ?? 0),
                   countInside: count !== undefined && count.width > 0 && count.right <= Math.min(row?.getBoundingClientRect().right ?? 0, window.innerWidth) + 0.5,
                   nameUnder: (cutName?.getBoundingClientRect().top ?? 0) >= box.bottom - 0.5,
                 };
               });
               return { sideways: doc.scrollWidth - doc.clientWidth, rows };
             },
-            [cause, as] as const,
+            [cause, as, namespace] as const,
           );
-        const check = (reading: Awaited<ReturnType<typeof read>>, short: boolean): void => {
+        const check = (reading: Awaited<ReturnType<typeof read>>, short: boolean, whole = true): void => {
           expect(reading.rows.length).toBeGreaterThan(0);
           expect(reading.sideways, `${cause}: the page scrolls sideways`).toBeLessThanOrEqual(0);
           for (const row of reading.rows) {
             if (short) expect(row.lines, `${row.kind} is on several lines`).toBe(1);
-            else expect(row.lines, `${row.kind} does not wrap`).toBeGreaterThan(1);
+            else {
+              expect(row.lines, `${row.kind} does not wrap`).toBeGreaterThan(1);
+              expect(row.unused, `${row.kind} wraps with room left before the count`).toBeLessThanOrEqual(9);
+            }
+            expect(row.apart, `${row.kind}: kind, namespace and count are not on one baseline`).toBeLessThanOrEqual(0.5);
+            if (whole) expect(row.namespaceWhole, `${row.kind}: its namespace is cut`).toBe(true);
             expect([row.kindInside, row.countInside, row.nameUnder], `${row.kind}: kind in its column, count in the row, name under them`).toEqual([true, true, true]);
             expect(row.namespace, `${row.kind}: its namespace has no room`).toBeGreaterThanOrEqual(24);
           }
@@ -448,6 +476,7 @@ for (const width of [320, 360, 390]) {
         if (cause === 'BackOff') {
           check(await read(), true);
           for (const kind of SHORT_KINDS) check(await read(kind), true);
+          check(await read('Deployment', 'a-namespace-longer-than-a-phone-has-room-for'), true, false);
         } else {
           check(await read(), false);
         }

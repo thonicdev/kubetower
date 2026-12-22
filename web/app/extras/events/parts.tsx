@@ -728,6 +728,10 @@ function objectHref(cluster: string, kind: string, namespace: string, name: stri
   return plural === undefined ? undefined : objectPath({ cluster, kind: plural, namespace, name });
 }
 
+/** The longest kind a phone writes on one line whatever is beside it, in characters:
+ *  `StatefulSet` and `Deployment` are under it. */
+const USUAL_KIND = 12;
+
 /** An object's name in an open cause row: a line of its own on a phone. */
 const NAME_LINE = 'max-sm:order-last max-sm:col-span-full';
 
@@ -796,11 +800,12 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       </button>
       {/* On a phone an object takes two lines, its name on the second: on the
           name's line a kind can be left with room for one letter, and a
-          namespace with none. A kind too long for its share there wraps. */}
+          namespace with none. There the kind and the namespace take what the
+          count leaves; a long kind wraps, a usual one never does. */}
       {open ? (
         <ul
           data-groups=""
-          className="mb-2 ml-3 grid grid-cols-[auto_minmax(0,1fr)_minmax(min-content,2fr)_auto] max-sm:grid-cols-[auto_minmax(0,1fr)_auto] divide-y divide-line rounded-md border border-line sm:ml-8"
+          className="mb-2 ml-3 grid grid-cols-[auto_minmax(0,1fr)_minmax(min-content,2fr)_auto] max-sm:grid-cols-[auto_minmax(0,auto)_1fr] divide-y divide-line rounded-md border border-line sm:ml-8"
         >
           {shown.map((g) => {
             const href = objectHref(cluster, g.kind, g.namespace, g.name);
@@ -809,10 +814,10 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
               <li
                 key={`${g.kind}/${g.namespace}/${g.name}`}
                 data-group={`${g.namespace}/${g.name}`}
-                className="col-span-full grid grid-cols-subgrid items-center gap-x-2 px-2 py-1 text-xs"
+                className="col-span-full grid grid-cols-subgrid items-center gap-x-2 max-sm:items-baseline px-2 py-1 text-xs"
                 title={`${where}\n${g.message}`}
               >
-                <span data-group-kind="" className="text-2xs text-muted wrap-anywhere max-sm:max-w-24">
+                <span data-group-kind="" className={`wrap-anywhere text-2xs text-muted ${g.kind.length <= USUAL_KIND ? 'max-sm:whitespace-nowrap' : ''}`}>
                   {g.kind}
                 </span>
                 <span data-group-namespace="" className="min-w-0 truncate text-muted" title={g.namespace}>
