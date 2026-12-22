@@ -179,7 +179,7 @@ jobs:
             echo "| Front end (\`web/package.json\`) | $(ran $web 'no web/package.json') |"
             gowin="$(ran $full 'fast tier; run `gh workflow run ci -f full=true`')"
             [ $full = yes ] && gowin="runs once \`go\` passed; its job lists each test"
-            echo "| The windows cases of \`cluster\` and \`launch\`, on Windows (\`go-windows\`) | $gowin |"
+            echo "| The windows cases of \`cluster\`, \`launch\` and \`updater\`, on Windows (\`go-windows\`) | $gowin |"
             echo "| Every other Windows-only test | **did not run** - run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
@@ -976,9 +976,10 @@ jobs:
   # `go test` runs on Linux everywhere else, where a process that is gone
   # cannot be opened by pid the way Windows opens it, and an open file never
   # stops a rename. These tests hold what Windows decides: processAlive's
-  # reading of a reaped child (#558), and the audit file's rotation with a
-  # generation held open (#564). Each test named must pass by name: a name
-  # that matches nothing would otherwise pass as a run of no test. Off the
+  # reading of a reaped child (#558), the audit file's rotation with a
+  # generation held open (#564), and what is set aside as `.old` or swept
+  # (#781). Each test named must pass by name: a name that matches nothing
+  # would otherwise pass as a run of no test. Off the
   # pool, as windows-update is, and on the full tier only.
   go-windows:
     name: go test, the windows cases, on windows
@@ -1018,12 +1019,16 @@ jobs:
             TestAFileSetAsideDuringAReadIsReadAgain
             TestARotationLandingDuringAReadLosesNoRecord
             TestAnMCPReadWhoseRecordIsLostIsRefused
+            TestSettingAsideGoesAroundAPersonsFile
+            TestTheSweepTakesDisplacedBinariesAndNothingElse
+          UPDATER_TESTS: >-
+            TestTheSweepKeepsAPersonsFile
         run: |
           set -euo pipefail
           failed=0
           { echo "### The windows cases, on Windows"; echo; echo "| Test | on Windows |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
-          for pkg in cluster launch; do
-            case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; esac
+          for pkg in cluster launch updater; do
+            case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; updater) names=$UPDATER_TESTS ;; esac
             re="^($(echo $names | tr ' ' '|'))\$"
             out="$RUNNER_TEMP/go-test-$pkg.txt"
             rc=0
