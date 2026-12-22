@@ -311,7 +311,7 @@ function Row({ act }: { act: AuditAct }): ReactNode {
   return (
     <tr data-audit-act={act.id} data-source={act.source} className={ROW}>
       <td className={`${bodyCell()} tabular-nums`} title={act.ended === undefined ? act.time : `${act.time} → ${act.ended}`}>
-        {at.day === '' ? null : <span className="mr-1.5 text-muted">{at.day}</span>}
+        {at.day === '' ? null : <span data-audit-day="" className="block text-muted sm:mr-1.5 sm:inline">{at.day}</span>}
         {at.time}
         <span className="block sm:hidden">
           <How act={act} />

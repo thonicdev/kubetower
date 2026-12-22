@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **On a phone, an act of another day shows its outcome in Settings, Audit.**
+  Its date is drawn over its time, so the row fits the screen and nothing
+  scrolls sideways (#808).
+
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
 ### Changed
