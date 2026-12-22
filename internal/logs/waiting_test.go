@@ -359,23 +359,61 @@ func TestAPodDeletedWhileItsFollowWaitsEndsTheWait(t *testing.T) {
 // A container that stays in `ContainerCreating` is bounded by the stream's own
 // deadline, and reaching it while waiting says that the container never
 // started rather than that the log was cut.
+//
+// The deadline comes when the wait has been said, not after a time a slow
+// first look at the pod could use up: the context is ended by the test, as its
+// timer would end it.
 func TestAWaitThatOutlivesTheDeadlineSaysTheContainerNeverStarted(t *testing.T) {
 	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
 	s := streamerOn(t, p)
-	s.deadline = 80 * time.Millisecond
+	s.deadline = time.Minute
 
-	got, err := follow(t, s, nil)
+	ctx := newLateTimer()
+	ctx.deadline = time.Now().Add(time.Hour)
+	t.Cleanup(ctx.fire)
+	var got []Event
+	err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(e Event) error {
+			got = append(got, e)
+			if e.Kind == EventWaiting {
+				ctx.fire()
+			}
+			return nil
+		})
 	if err != nil {
 		t.Fatalf("the follow answered an error: %v", err)
 	}
 	if want := "waiting end"; kinds(got) != want {
 		t.Fatalf("events %q, want %q: %+v", kinds(got), want, got)
 	}
-	if text := got[1].Text; !strings.Contains(text, "never started") || !strings.Contains(text, "80ms") {
+	if text := got[1].Text; !strings.Contains(text, "never started") || !strings.Contains(text, "1m0s") {
 		t.Errorf("the wait ended on %q, want the deadline and that the container never started", text)
 	}
 	if n := s.live.open(); n != 0 {
 		t.Errorf("%d follow(s) still open, want 0", n)
+	}
+}
+
+// The deadline of a follow is its own: nothing else ends this one, whose
+// container never starts and whose reader sets no limit. Whether the wait was
+// said before it came depends on the machine, so only the end is asked about.
+func TestAFollowThatWaitsEndsAtItsOwnDeadline(t *testing.T) {
+	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
+	s := streamerOn(t, p)
+	s.deadline = 80 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer time.AfterFunc(30*time.Second, cancel).Stop()
+	var last Event
+	if err := s.Follow(ctx,
+		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+		func(e Event) error { last = e; return nil }); err != nil {
+		t.Fatalf("the follow answered an error: %v", err)
+	}
+	if last.Kind != EventEnd || !strings.Contains(last.Text, "stopped waiting after 80ms") {
+		t.Errorf("the follow ended on %+v, want its own deadline", last)
 	}
 }
 
