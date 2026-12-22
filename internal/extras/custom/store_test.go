@@ -460,6 +460,21 @@ func TestAnUpdateOlderThanTheHeldOneIsRefused(t *testing.T) {
 	}
 }
 
+// A state directory that cannot be made refuses the install, and the error
+// names it as it was given, its trailing separator included.
+func TestAnInstallNamesTheStateDirectoryItCannotMake(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state")
+	dir := path + string(os.PathSeparator)
+	s := Open(dir, t.Logf)
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.Install([]byte(validManifest))
+	if !errors.Is(err, statefile.ErrNotSaved) || !strings.Contains(err.Error(), dir+" cannot be created") {
+		t.Errorf("Install: %v, want ErrNotSaved naming %s", err, dir)
+	}
+}
+
 // Installing the same bytes again puts back a file lost or changed since.
 func TestReinstallingTheSameBytesRepairsTheFile(t *testing.T) {
 	for name, damage := range map[string]func(path string) error{
