@@ -8,9 +8,9 @@
 // when (OffAt), and internal/auth refuses every MCP session issued until then,
 // so a credential handed out before does not come back when the switch is
 // turned on again. The latest second a session was stamped (Issue) is kept too,
-// in a file of its own: a switch-off is never earlier than it, so the clock
-// going back, a restart in between or another console on the same state
-// directory leaves no session behind.
+// in a file of its own: a switch-off is never earlier than it, so it revokes
+// every session stamped before it, the clock set back or the console restarted
+// in between. This holds for one console.
 package mcpswitch
 
 import (
@@ -28,8 +28,8 @@ import (
 const FileName = "mcp.json"
 
 // IssuedFileName is the file of the latest second an MCP session was stamped.
-// Apart from the switch's: it is written at each sign-in, and a console that
-// loaded the switch earlier must not write that switch back.
+// Apart from the switch's: it is written at each sign-in, which never writes
+// the switch.
 const IssuedFileName = "mcp-issued.json"
 
 // Store is the switch. Safe from any goroutine; a nil Store is off and keeps
@@ -37,7 +37,9 @@ const IssuedFileName = "mcp-issued.json"
 type Store struct {
 	path       string
 	issuedPath string
-	say        *statefile.Complainer
+	// say speaks of the switch's file, sayIssued of the stamps': one failing
+	// does not silence the other.
+	say, sayIssued *statefile.Complainer
 
 	// Now is the clock a switch-off reads: time.Now, but in a test.
 	Now func() time.Time
@@ -45,8 +47,8 @@ type Store struct {
 	mu    sync.RWMutex
 	on    bool
 	offAt time.Time
-	// lastIssued is the latest second a session was stamped, by this process
-	// or, as of the last read of its file, by any on this state directory.
+	// lastIssued is the latest second a session was stamped, before a restart
+	// included once its file is read (readIssued).
 	lastIssued time.Time
 }
 
@@ -66,7 +68,7 @@ type persistedIssued struct {
 // that cannot be read, or does not hold a switch, reads as off: the safe state
 // needs nothing to have been written.
 func New(dir string, logf func(string, ...any)) *Store {
-	s := &Store{say: statefile.NewComplainer(logf), Now: time.Now}
+	s := &Store{say: statefile.NewComplainer(logf), sayIssued: statefile.NewComplainer(logf), Now: time.Now}
 	if dir = strings.TrimSpace(dir); dir != "" {
 		s.path = filepath.Join(dir, FileName)
 		s.issuedPath = filepath.Join(dir, IssuedFileName)
@@ -146,15 +148,17 @@ func (s *Store) Issue(now time.Time) (time.Time, bool) {
 		if s.issuedPath != "" {
 			raw, _ := json.Marshal(persistedIssued{IssuedAt: stamp.Unix()})
 			if err := statefile.Write(s.issuedPath, raw); err != nil {
-				s.say.Once("mcp: %v", err)
+				s.sayIssued.Once("mcp: %v", err)
+			} else {
+				s.sayIssued.Clear()
 			}
 		}
 	}
 	return stamp, true
 }
 
-// readIssued brings lastIssued up to what the state directory holds, which
-// another console may have written. Called with the lock held.
+// readIssued brings lastIssued up to what the state directory holds. Called
+// with the lock held.
 func (s *Store) readIssued() {
 	if s.issuedPath == "" {
 		return
@@ -168,7 +172,7 @@ func (s *Store) readIssued() {
 		err = json.Unmarshal(raw, &file)
 	}
 	if err != nil {
-		s.say.Once("mcp: %s could not be read: %v", s.issuedPath, err)
+		s.sayIssued.Once("mcp: %s could not be read: %v", s.issuedPath, err)
 		return
 	}
 	if at := time.Unix(file.IssuedAt, 0); file.IssuedAt > 0 && at.After(s.lastIssued) {

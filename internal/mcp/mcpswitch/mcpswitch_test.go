@@ -1,8 +1,11 @@
 package mcpswitch
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,39 +113,47 @@ func TestEachSwitchOffIsASecondPastThePrevious(t *testing.T) {
 	}
 }
 
-// Two consoles on one state directory, and a clock set back: a switch-off in
-// one is at the latest second a session was stamped in either, and a sign-in
-// writes nothing over the switch the other one saved.
-func TestASwitchOffIsNoEarlierThanASessionStampedByAnotherConsole(t *testing.T) {
+// The latest stamp outlives a restart and a clock set back: a sign-in then saves
+// no earlier one over it, and a switch-off is no earlier than it. A sign-in
+// never writes the switch's file, and none is stamped while the switch is off.
+func TestTheLatestStampOutlivesARestartAndAClockSetBack(t *testing.T) {
 	dir := t.TempDir()
-	one := New(dir, nil)
-	if err := one.Set(true); err != nil {
+	s := New(dir, nil)
+	if err := s.Set(true); err != nil {
 		t.Fatal(err)
 	}
-	two := New(dir, nil)
+	saved := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(dir, FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	before := saved()
 	at := time.Unix(1_800_000_000, 0)
-	one.Now = func() time.Time { return at.Add(-time.Hour) }
-
-	stamp, ok := two.Issue(at)
-	if !ok || !stamp.Equal(at) {
-		t.Fatalf("stamped %v (%v), want %v", stamp, ok, at)
+	latest, ok := s.Issue(at.Add(time.Hour))
+	if !ok || !latest.Equal(at.Add(time.Hour)) {
+		t.Fatalf("stamped %v (%v), want %v", latest, ok, at.Add(time.Hour))
 	}
-	if err := one.Set(false); err != nil {
+	s = New(dir, nil)
+	if stamp, ok := s.Issue(at); !ok || !stamp.Equal(at) {
+		t.Fatalf("after a restart, with the clock set back, stamped %v (%v), want %v", stamp, ok, at)
+	}
+	if after := saved(); after != before {
+		t.Fatalf("a sign-in wrote the switch: %s, was %s", after, before)
+	}
+	s = New(dir, nil)
+	s.Now = func() time.Time { return at.Add(time.Minute) }
+	if err := s.Set(false); err != nil {
 		t.Fatal(err)
 	}
-	if got := one.OffAt(); got.Before(stamp) {
-		t.Fatalf("the switch went off at %v, before a session stamped %v", got, stamp)
+	if s.OffAt().Before(latest) {
+		t.Fatalf("the switch went off at %v, before a session stamped %v", s.OffAt(), latest)
 	}
-	if _, ok := two.Issue(at.Add(time.Minute)); !ok {
-		t.Fatal("the other console reads its own switch as off")
-	}
-	if s := New(dir, nil); s.Enabled() || !s.OffAt().Equal(one.OffAt()) {
-		t.Fatalf("a sign-in wrote the switch back: on %v, off at %v", s.Enabled(), s.OffAt())
-	}
-	// Turned off, or absent, no session is stamped.
 	var none *Store
-	for _, s := range []*Store{one, none} {
-		if stamp, ok := s.Issue(at); ok || !stamp.IsZero() {
+	for _, off := range []*Store{s, none} {
+		if stamp, ok := off.Issue(at); ok || !stamp.IsZero() {
 			t.Fatalf("a switch that is off stamped %v", stamp)
 		}
 	}
@@ -169,5 +180,98 @@ func TestADamagedFileOfStampsIsReplaced(t *testing.T) {
 	}
 	if !next.OffAt().Equal(at) {
 		t.Fatalf("after a restart the switch went off at %v, want %v", next.OffAt(), at)
+	}
+}
+
+// Sign-ins and switch-offs at once: under -race, each is one step, and the last
+// switch-off is no earlier than any stamp.
+func TestSignInsAndSwitchOffsAtOnce(t *testing.T) {
+	s := New("", nil)
+	at := time.Unix(1_800_000_000, 0)
+	s.Now = func() time.Time { return at }
+	if err := s.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	const each = 200
+	stamps := make([][]time.Time, 4)
+	var wg sync.WaitGroup
+	for i := range stamps {
+		wg.Go(func() {
+			for n := range each {
+				if stamp, ok := s.Issue(at.Add(time.Duration(n) * time.Second)); ok {
+					stamps[i] = append(stamps[i], stamp)
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for range each {
+			_, _ = s.Set(false), s.Set(true)
+		}
+	})
+	wg.Wait()
+	if err := s.Set(false); err != nil {
+		t.Fatal(err)
+	}
+	for _, some := range stamps {
+		for _, stamp := range some {
+			if s.OffAt().Before(stamp) {
+				t.Fatalf("the switch went off at %v, before a session stamped %v", s.OffAt(), stamp)
+			}
+		}
+	}
+}
+
+// The stamps' file failing is said once, and does not silence the switch's own
+// failure; one that works again arms its own complaint again.
+func TestEachFileHasItsOwnComplaint(t *testing.T) {
+	dir := t.TempDir()
+	var said []string
+	s := New(dir, func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) })
+	if err := s.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	// A directory in a file's place can be neither read nor written over.
+	block := func(name string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, name, "full"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Unix(1_800_000_000, 0)
+	issue := func() {
+		t.Helper()
+		at = at.Add(time.Minute)
+		if _, ok := s.Issue(at); !ok {
+			t.Fatal("no session stamped")
+		}
+	}
+
+	block(IssuedFileName)
+	issue()
+	issue()
+	if len(said) != 1 || !strings.Contains(said[0], IssuedFileName) {
+		t.Fatalf("two sign-ins whose stamp was not saved said %q, want one line on it", said)
+	}
+	block(FileName)
+	for range 2 {
+		if err := s.Set(true); err == nil {
+			t.Fatal("the switch was saved over a directory")
+		}
+	}
+	if len(said) != 2 {
+		t.Fatalf("two failed writes of the switch after that said %q, want one line more", said)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, IssuedFileName)); err != nil {
+		t.Fatal(err)
+	}
+	issue()
+	block(IssuedFileName)
+	issue()
+	if len(said) != 3 || !strings.Contains(said[2], IssuedFileName) {
+		t.Fatalf("a stamp not saved again after one that was said %q, want one line more on it", said)
 	}
 }

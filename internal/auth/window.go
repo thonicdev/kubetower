@@ -148,8 +148,10 @@ func (a *Auth) mcpWindow() time.Duration {
 }
 
 // mcpAhead is whether c is an MCP session whose deadline no clock reading now
-// could have given: it was written while the clock was ahead of now, and
-// would last that much longer than a session may.
+// could have given: it was written while the clock was ahead of now. It is
+// refused until the time it was written at comes; from then on nothing in it
+// tells it from a session opened then, and it is one, up to the cap, unless
+// the switch was turned off in between.
 func (a *Auth) mcpAhead(c claims, now time.Time) bool {
 	return c.opened == byMCP && c.expires.After(now.Add(a.mcpWindow()+mcpClockSlack))
 }
@@ -159,7 +161,9 @@ func (a *Auth) mcpAhead(c claims, now time.Time) bool {
 // from that stamp, so its deadline, counted from the clock when it was opened
 // (mint), never moves: `kubetower mcp` then asks for another session. The two
 // stamps tell: a deadline is a whole window past the opening, so one less than
-// a window past the stamp was given before the stamp's time came.
+// a window past the stamp was given before the stamp's time came. The window is
+// the one configured now: shortened since, it may hide such a session, which
+// then lasts past the cap by at most the time its stamp was ahead.
 func (a *Auth) mcpFixed(c claims) bool {
 	return c.opened == byMCP && c.expires.Sub(c.issued) < a.mcpWindow()-mcpClockSlack
 }

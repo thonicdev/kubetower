@@ -423,6 +423,36 @@ func TestASessionOpenedByAClockAheadIsRefusedOnceItIsSetBack(t *testing.T) {
 	}
 }
 
+// The rules on a clock that was ahead are the MCP sessions' alone: a password's
+// and a window's outlive the clock set back, and still slide once the idle
+// window was lengthened.
+func TestTheClockRulesLeaveEveryOtherSessionAlone(t *testing.T) {
+	for name, opened := range map[string]openedBy{"password": byPassword, "browser": byLaunch, "window": byWindow} {
+		t.Run(name, func(t *testing.T) {
+			c := onAClock(t, "")
+			now := c.at
+			session := func() *http.Cookie {
+				token, claims := c.a.mint(c.at, c.at, "", opened)
+				return c.a.sessionCookie(token, claims, c.at)
+			}
+
+			c.at = now.Add(time.Hour)
+			cookie := session()
+			c.at = now
+			if _, ok := whoBehind(t, c.a, cookie); !ok {
+				t.Error("refused once the clock was set back an hour")
+			}
+
+			cookie = session()
+			c.a.cfg.SessionIdle *= 3
+			c.at = now.Add(30 * time.Minute)
+			if refreshOf(c.a, cookie) == nil {
+				t.Error("no longer refreshed once the idle window was lengthened")
+			}
+		})
+	}
+}
+
 // A cookie 0.9.0 wrote, stamped a year ahead after a switch-off made then: it
 // keeps the deadline it has, never moved again, and a switch-off revokes it.
 func TestAnMCPSessionStampedAheadByAnEarlierVersion(t *testing.T) {
