@@ -29,17 +29,25 @@ var engines = []string{"redis", "valkey"}
 
 // tools are the words of an image or a label beside the server rather than
 // the server itself: an exporter, a web or command-line client, a Sentinel,
-// an operator, a backup or a migration. Found anywhere in a word. Redis's own
-// Connect and SRE Agent are named with the engine before them: `connect-redis`
-// is the Redis of an application called connect.
+// an operator, a backup or a migration. Found anywhere in a word.
 var tools = []string{"exporter", "commander", "insight", "sentinel", "operator", "metrics", "admin", "browser",
-	"proxy", "backup", "dump", "shake", "tools", "dashboard", "redisson", "redis-connect", "redis-sre-agent"}
+	"proxy", "backup", "dump", "shake", "tools", "dashboard", "redisson"}
 
 // toolTokens are the short ones, taken only as a whole token between `-`,
 // `_` or `.` (`ui` is inside `build`, `cli` inside `client`), or glued to an
 // engine word (`redisui`, `redisclient`).
 var toolTokens = map[string]bool{"ui": true, "cli": true, "client": true, "tool": true, "gui": true, "web": true,
 	"stat": true, "stats": true, "webui": true, "webapp": true}
+
+// toolNames are Redis's own Connect, with its published connectors, and SRE
+// Agent: taken only as the whole name, an image's last segment or a label's
+// value. `redis-connection`, `redis-connect-cache` and `connect-redis` are
+// servers, and hiding one is worse than listing a tool. For the same reason
+// they say nothing of a Service's name or of a host (external.go), which
+// anybody picks freely.
+var toolNames = map[string]bool{"redis-connect": true, "redis-connect-postgres": true, "redis-connect-db2": true,
+	"redis-connect-sqlserver": true, "redis-connect-mysql": true, "redis-connect-oracle": true,
+	"redis-connect-gemfire": true, "redis-connect-cassandra": true, "redis-sre-agent": true}
 
 // isTool reports whether a word names a tool beside the server.
 func isTool(word string) bool {
@@ -103,6 +111,8 @@ func redisImage(image string) (string, bool) {
 	}
 	if last := segments[len(segments)-1]; moduleImages[last] {
 		return last, true
+	} else if toolNames[last] {
+		return "", false
 	}
 	at := -1
 	if hasAny(segments[len(segments)-1], engines) {
@@ -239,7 +249,7 @@ func evidence(services []corev1.Service, taken map[string]bool, pods []*corev1.P
 // testdata/label-rule.json is the table both are tested on.
 func labelSays(value string) bool {
 	value = strings.ToLower(value)
-	return engineToken(value) != "" && !isTool(value)
+	return engineToken(value) != "" && !isTool(value) && !toolNames[value]
 }
 
 // byLabel is the label saying a Service fronts a Redis, on the Service or in
