@@ -178,8 +178,14 @@ func plan(sw Switch, s Scalable) Step {
 	if s.Has {
 		if _, ok := parseKept(field, s.Kept); !ok {
 			step.Refused, step.After = true, WordUnreadable
-			step.Why = fmt.Sprintf("%s holds %q, which %s cannot hold: set %s in the manifest editor",
-				StoppedAnnotation, cut(s.Kept), field, field)
+			// Removed from an object already off, Start would refuse it
+			// still, for want of a value: there, only correcting it helps.
+			repair := "correct or remove it"
+			if s.Value == offValue(field) {
+				repair = "correct it"
+			}
+			step.Why = fmt.Sprintf("annotation %s holds %q, which is not a value of %s: %s in the manifest editor",
+				StoppedAnnotation, cut(s.Kept), field, repair)
 			return step
 		}
 	}

@@ -4541,7 +4541,7 @@ export interface components {
             pods?: number;
             /**
              * Format: date-time
-             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it.
+             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it, except during a rollback that has not finished: a rollback is dated by its Deployment's `Progressing` condition, which a scale rewrites until the rollback is complete, and which a pause then a resume rewrites even after (the date is then the resume's). Where that condition cannot date a rollback, the date is the creation of the ReplicaSet brought back, which can be weeks earlier: for example its progress deadline passed or is disabled, the Deployment is paused, or the rollback was made while it was stopped, or with one replica and `Recreate` or a `maxSurge` of 0.
              */
             deployedAt?: string;
             /** @description `deployedAt` in the server's wording, "3d". Absent with it. */

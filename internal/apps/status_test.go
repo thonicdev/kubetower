@@ -307,6 +307,49 @@ func TestARollbackIsDatedAtTheRollback(t *testing.T) {
 	}
 }
 
+// Where the Progressing condition cannot date a rollback, the date falls back
+// to the creation of the ReplicaSet brought back; a pause then a resume moves
+// the date of a rollback, complete or not, to the resume.
+func TestARollbackTheConditionCannotDate(t *testing.T) {
+	shop := kv(LabelPartOf + "=shop")
+	reused := replicaSet("shop", "web", "a", 3, t0.Add(12*time.Hour))
+	reused.Annotations[revisionHistoryAnnotation] = "1"
+	newer := replicaSet("shop", "web", "b", 2, t0.Add(72*time.Hour))
+	// The conditions as the Deployment controller writes them.
+	with := func(replicas int32, paused bool, status corev1.ConditionStatus, reason, message string, h time.Duration) *appsv1.Deployment {
+		d := scaled("shop", "web", shop, replicas, replicas)
+		d.Spec.Paused = paused
+		d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing,
+			Status: status, Reason: reason, Message: message, LastUpdateTime: metav1.NewTime(t0.Add(h))}}
+		return d
+	}
+	const creation = 12 * time.Hour
+	for _, c := range []struct {
+		name string
+		d    *appsv1.Deployment
+		want time.Duration
+	}{
+		{"past its progress deadline", with(2, false, corev1.ConditionFalse, "ProgressDeadlineExceeded",
+			`ReplicaSet "web-a" has timed out progressing.`, 480*time.Hour), creation},
+		{"made while stopped", with(0, false, corev1.ConditionTrue, "NewReplicaSetAvailable",
+			`ReplicaSet "web-b" has successfully progressed.`, 73*time.Hour), creation},
+		{"made while stopped, then started", with(2, false, corev1.ConditionTrue, "NewReplicaSetAvailable",
+			`ReplicaSet "web-b" has successfully progressed.`, 73*time.Hour), creation},
+		// One rollback, completed at 480h, paused at 900h, resumed at 950h.
+		{"completed", with(2, false, corev1.ConditionTrue, "NewReplicaSetAvailable",
+			`ReplicaSet "web-a" has successfully progressed.`, 480*time.Hour), 480 * time.Hour},
+		{"completed, then paused", with(2, true, corev1.ConditionUnknown, "DeploymentPaused",
+			"Deployment is paused", 900*time.Hour), creation},
+		{"completed, paused, then resumed", with(2, false, corev1.ConditionTrue, "NewReplicaSetAvailable",
+			`ReplicaSet "web-a" has successfully progressed.`, 950*time.Hour), 950 * time.Hour},
+	} {
+		got := statusByName(t, grouped(t, reused, newer, c.d))["shop"]
+		if !got.Deployed.Equal(t0.Add(c.want)) {
+			t.Errorf("%s: deployed = %v, want %v", c.name, got.Deployed, t0.Add(c.want))
+		}
+	}
+}
+
 // The Progressing condition moves without any rollout while a rollout is
 // unfinished: a Stop (0 of 0 counts as complete), a resume, a scale. So it
 // dates only a ReplicaSet a rollback reused; any other Deployment keeps its
@@ -442,6 +485,88 @@ func TestAJobIsJudgedByItsOwnStatus(t *testing.T) {
 	got = statusByName(t, grouped(t, failedPod, donePod))["batch"]
 	if got.Health != Degraded {
 		t.Errorf("Job not read: %+v, want its failed pod to count", got)
+	}
+}
+
+// A Job between two attempts (a pod failed, none active) is degraded and
+// counts the pods its next attempt wants, not 0/0: the completions missing, at
+// most parallelism at once. One that wants no pod counts none.
+func TestAJobBetweenTwoAttemptsCountsThePodsItWants(t *testing.T) {
+	batch := kv(LabelPartOf + "=batch")
+	failedPod := finished(controlled("batch", "load-a", "Job", "load", batch, corev1.PodSpec{}), corev1.PodFailed)
+	one := ptr.To(int32(1))
+	for _, c := range []struct {
+		name    string
+		spec    batchv1.JobSpec
+		status  batchv1.JobStatus
+		desired int
+	}{
+		{"one completion", batchv1.JobSpec{Completions: one}, batchv1.JobStatus{Failed: 1}, 1},
+		{"past its backoff limit, not Failed yet", batchv1.JobSpec{BackoffLimit: ptr.To(int32(0)), Completions: one},
+			batchv1.JobStatus{Failed: 1}, 1},
+		{"Failed", batchv1.JobSpec{Completions: one}, batchv1.JobStatus{Failed: 1,
+			Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}}, 1},
+		{"parallelism under the completions missing", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 1, Succeeded: 4}, 3},
+		{"parallelism over the completions missing", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 1, Succeeded: 8}, 2},
+		{"completions unset", batchv1.JobSpec{Parallelism: ptr.To(int32(2))}, batchv1.JobStatus{Failed: 1}, 2},
+		{"completions and parallelism unset", batchv1.JobSpec{}, batchv1.JobStatus{Failed: 1}, 1},
+		{"an index failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 2, Succeeded: 1, FailedIndexes: ptr.To("0")}, 1},
+		{"ranges of indexes failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(10)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 6, Succeeded: 2, FailedIndexes: ptr.To("1,3-5")}, 4},
+		{"parallelism under the indexes left", batchv1.JobSpec{Parallelism: ptr.To(int32(2)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 6, Succeeded: 2, FailedIndexes: ptr.To("1,3-5")}, 2},
+		{"no index failed for good", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 1, Succeeded: 1, FailedIndexes: ptr.To("")}, 2},
+		{"a part that does not read", batchv1.JobSpec{Parallelism: ptr.To(int32(10)), Completions: ptr.To(int32(10))},
+			batchv1.JobStatus{Failed: 3, Succeeded: 0, FailedIndexes: ptr.To("1,x,7-,5-3")}, 9},
+		{"no index left, not Failed yet", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 2, Succeeded: 1, FailedIndexes: ptr.To("0,2")}, 0},
+		{"more failed than completions", batchv1.JobSpec{Parallelism: ptr.To(int32(3)), Completions: ptr.To(int32(3))},
+			batchv1.JobStatus{Failed: 9, Succeeded: 0, FailedIndexes: ptr.To("0-8")}, 0},
+		{"suspended", batchv1.JobSpec{Suspend: ptr.To(true), Completions: one}, batchv1.JobStatus{Failed: 1}, 0},
+		{"resumed", batchv1.JobSpec{Suspend: ptr.To(false), Completions: one}, batchv1.JobStatus{Failed: 1}, 1},
+		{"parallelism 0", batchv1.JobSpec{Parallelism: ptr.To(int32(0)), Completions: one}, batchv1.JobStatus{Failed: 1}, 0},
+	} {
+		j := &batchv1.Job{ObjectMeta: om("batch", "load", batch, nil), Spec: c.spec, Status: c.status}
+		app := grouped(t, failedPod, j)
+		got := statusByName(t, app)["batch"]
+		if got.Health != Degraded || got.Ready != 0 || got.Desired != c.desired {
+			t.Errorf("%s: %s %d/%d, want degraded 0/%d", c.name, got.Health, got.Ready, got.Desired, c.desired)
+		}
+		// The page's member reads the same.
+		var seen bool
+		for _, m := range app[0].Members {
+			if m.Kind != KindJob {
+				continue
+			}
+			seen = true
+			if m.Facts.Pods != CheckFailing || m.Facts.Ready != 0 || m.Facts.Desired != c.desired {
+				t.Errorf("%s: the member reads %+v, want failing 0/%d", c.name, m.Facts, c.desired)
+			}
+		}
+		if !seen {
+			t.Errorf("%s: no Job among the members %+v", c.name, app[0].Members)
+		}
+	}
+
+	// With no pod failed there is no attempt to count: a Job just made, or
+	// between two pods of its completions, reads 0/0 and healthy.
+	donePod := finished(controlled("batch", "load-b", "Job", "load", batch, corev1.PodSpec{}), corev1.PodSucceeded)
+	for _, done := range []int32{0, 1} {
+		got := statusByName(t, grouped(t, donePod, job("batch", "load", batch, 3, batchv1.JobStatus{Succeeded: done})))["batch"]
+		if got.Health != Healthy || got.Ready != 0 || got.Desired != 0 {
+			t.Errorf("%d of 3 done, none failed: %s %d/%d, want healthy 0/0", done, got.Health, got.Ready, got.Desired)
+		}
+	}
+
+	// Beside a healthy Deployment: degraded, and the counts of both.
+	got := statusByName(t, grouped(t, scaled("batch", "web", batch, 2, 2), failedPod,
+		job("batch", "load", batch, 1, batchv1.JobStatus{Failed: 1})))["batch"]
+	if got.Health != Degraded || got.Workloads != 2 || got.Ready != 2 || got.Desired != 3 {
+		t.Errorf("beside a healthy Deployment: %+v, want degraded 2/3 over two workloads", got)
 	}
 }
 
