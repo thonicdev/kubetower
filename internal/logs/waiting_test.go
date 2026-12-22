@@ -396,24 +396,41 @@ func TestAWaitThatOutlivesTheDeadlineSaysTheContainerNeverStarted(t *testing.T) 
 }
 
 // The deadline of a follow is its own: nothing else ends this one, whose
-// container never starts and whose reader sets no limit. Whether the wait was
-// said before it came depends on the machine, so only the end is asked about.
+// container never starts and whose reader sets no limit. Where it finds the
+// follow depends on the machine, so both ends are its own: in the first log
+// read, still unanswered here in the second case, that read's error; after it,
+// the end said.
 func TestAFollowThatWaitsEndsAtItsOwnDeadline(t *testing.T) {
-	p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
-	s := streamerOn(t, p)
-	s.deadline = 80 * time.Millisecond
+	for _, unanswered := range []bool{false, true} {
+		p := newStartingPod(t, nil, waitingFor("ContainerCreating", ""))
+		if unanswered {
+			serve := p.server.Config.Handler
+			p.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/log") {
+					<-r.Context().Done() // until the follow gives up
+					return
+				}
+				serve.ServeHTTP(w, r)
+			})
+		}
+		s := streamerOn(t, p)
+		s.deadline = 80 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	defer time.AfterFunc(30*time.Second, cancel).Stop()
-	var last Event
-	if err := s.Follow(ctx,
-		Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
-		func(e Event) error { last = e; return nil }); err != nil {
-		t.Fatalf("the follow answered an error: %v", err)
-	}
-	if last.Kind != EventEnd || !strings.Contains(last.Text, "stopped waiting after 80ms") {
-		t.Errorf("the follow ended on %+v, want its own deadline", last)
+		ctx, cancel := context.WithCancel(context.Background())
+		giveUp := time.AfterFunc(30*time.Second, cancel)
+		var last Event
+		err := s.Follow(ctx,
+			Request{Cluster: "docker-desktop", Namespace: "n", Pod: "p", Container: "app", Follow: true},
+			func(e Event) error { last = e; return nil })
+		if ctx.Err() != nil {
+			t.Errorf("log unanswered %v: the follow ran on past its deadline, until its reader left", unanswered)
+		} else if err != nil && !strings.Contains(err.Error(), "context deadline") { // the context's words, or client-go's limiter's
+			t.Errorf("log unanswered %v: the follow answered %v, want its own deadline", unanswered, err)
+		} else if err == nil && (unanswered || last.Kind != EventEnd || !strings.Contains(last.Text, "stopped waiting after 80ms")) {
+			t.Errorf("log unanswered %v: the follow ended on %+v, want its own deadline", unanswered, last)
+		}
+		giveUp.Stop()
+		cancel()
 	}
 }
 
