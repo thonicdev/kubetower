@@ -1008,3 +1008,27 @@ func TestABlocksUserProfileInAnyCaseIsNotReplaced(t *testing.T) {
 		t.Errorf("%d USERPROFILE names in %v, want the block's alone", profiles, cfg.ExecProvider.Env)
 	}
 }
+
+// The credentials file as the config file: inherited under a USERPROFILE the
+// block sets, it is left as written, and no expanded copy is added. The config
+// file, inherited plain, is still given.
+func TestAnInheritedCredentialsPathUnderTheBlocksOwnHomeIsNotRewritten(t *testing.T) {
+	h, _ := awsHomeForTest(t)
+	h.Getenv = func(name string) string {
+		if name == "AWS_SHARED_CREDENTIALS_FILE" {
+			return "$USERPROFILE/.aws/credentials"
+		}
+		return ""
+	}
+	cfg := &rest.Config{ExecProvider: execConfig(
+		clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "plain"},
+		clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"},
+	)}
+	if _, changed, err := h.separate(cfg, "SHOP-EKS-1"); err != nil || !changed {
+		t.Fatalf("separate: changed=%v err=%v", changed, err)
+	}
+	got := envOf(cfg)
+	if v, set := got["AWS_SHARED_CREDENTIALS_FILE"]; set || got["USERPROFILE"] != "/custom" || got["AWS_CONFIG_FILE"] != h.ConfigFile {
+		t.Errorf("credentials given as %q; the plugin's environment: %v", v, got)
+	}
+}

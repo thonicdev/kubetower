@@ -247,9 +247,18 @@ func ExecAWSFile(env []clientcmdapi.ExecEnvVar, name, given string, getenv func(
 // `%NAME%` on Windows, any case) for that name, or `~`, which the CLI expands
 // from HOME, and on Windows from USERPROFILE.
 func BlockSetsHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) bool {
-	name, _, ok := homeReference(path, windows)
+	_, ok := expandBlockHome(env, path, windows)
+	return ok
+}
+
+// expandBlockHome is path with its leading reference to a home variable the
+// exec block env sets (BlockSetsHome) replaced by the block's value, as the
+// CLI the plugin runs expands it. ok is false, and path returned as it is,
+// when it starts with no such reference.
+func expandBlockHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) (string, bool) {
+	name, rest, ok := homeReference(path, windows)
 	if !ok {
-		return false
+		return path, false
 	}
 	if name == "" {
 		name = "HOME"
@@ -257,7 +266,41 @@ func BlockSetsHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) boo
 			name = "USERPROFILE"
 		}
 	}
-	return envNamed(env, name, windows)
+	home, ok := execenv.LookupOn(env, name, windows)
+	if !ok {
+		return path, false
+	}
+	return home + rest, true
+}
+
+// ExecConfigFile is the AWS config the SSO decision reads for a separated exec
+// block env: the block's own AWS_CONFIG_FILE, then given (AWSFileFor's answer
+// for this process), then this process's own value.
+//
+// **A reference to a home variable the block sets is the block's**, whether
+// the block or this process wrote the path: ExpandExecHomes and ExecAWSFile
+// leave it for the CLI, which expands it against the block's value. Read
+// against the console's home, an SSO profile only the block's file defines
+// would be missed. A reference to any other home is left to ProfileUsesSSO.
+//
+// Only a leading reference to the home is followed, so this is not always the
+// file the CLI reads. The CLI also expands any other variable
+// (`$OTHER/config`), reads no config where the block sets AWS_CONFIG_FILE
+// empty, and expands a block's home that is itself a reference (`$HOME/x`)
+// once less than the decision does.
+func ExecConfigFile(env []clientcmdapi.ExecEnvVar, given string, getenv func(string) string) string {
+	path, _ := execenv.Lookup(env, "AWS_CONFIG_FILE")
+	own := path != ""
+	if !own {
+		path = getenv("AWS_CONFIG_FILE")
+	}
+	if expanded, ok := expandBlockHome(env, path, execenv.Windows); ok {
+		return expanded
+	}
+	if !own && given != "" {
+		return given
+	}
+	return path
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`
