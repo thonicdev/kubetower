@@ -9,7 +9,7 @@ busybox 1.38.0 - GPL-2.0-only - /licenses/busybox.txt
       (https://busybox.net/downloads/busybox-1.38.0.tar.bz2)
     Dockerfile.builder and patches/: the build that made the binary, its
       .config included, from https://github.com/docker-library/busybox at
-      commit 5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc (latest/musl).
+      commit 31526674cedf9a2cb98737cb32611bf407070e4c (latest/musl).
 
 jattach 2.2 - Apache-2.0 - /licenses/jattach.txt
   https://github.com/jattach/jattach/releases/tag/v2.2

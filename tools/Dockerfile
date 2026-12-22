@@ -28,8 +28,8 @@ ADD --checksum=sha256:a91503bfd625a8ebb304f02ebfe34dd8a5e9873043e6e39138d310840c
 # busybox's corresponding source, shipped in the image (GPL-2.0 section 3(a)):
 # the release tarball, and the build docker-library ran for this digest - its
 # Dockerfile.builder, which writes the .config, and its two patches - at
-# commit 5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc.
-ARG BB_BUILD=https://raw.githubusercontent.com/docker-library/busybox/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc
+# commit 31526674cedf9a2cb98737cb32611bf407070e4c.
+ARG BB_BUILD=https://raw.githubusercontent.com/docker-library/busybox/31526674cedf9a2cb98737cb32611bf407070e4c
 ADD --checksum=sha256:34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2 \
     https://busybox.net/downloads/busybox-1.38.0.tar.bz2 /src/busybox-1.38.0.tar.bz2
 ADD --checksum=sha256:8ddbc291cbd1edf35a63d6c4a324cd8e85d9959c526315bea393f0a4a4965430 \
@@ -71,7 +71,7 @@ LABEL org.opencontainers.image.licenses="GPL-2.0-only AND Apache-2.0 AND MIT AND
       org.thonicdev.kubetower-tools.busybox.source.sha256="34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2" \
       org.thonicdev.kubetower-tools.inferno.source="/licenses/source/inferno/inferno-0.12.6.crate" \
       org.thonicdev.kubetower-tools.inferno.source.sha256="90807d610575744524d9bdc69f3885d96f0e6c3354565b0828354a7ff2a262b8" \
-      org.thonicdev.kubetower-tools.busybox.build="https://github.com/docker-library/busybox/tree/5741ecc8d7d64c02eb40fecc9f3c3b1bc5cb07fc/latest/musl"
+      org.thonicdev.kubetower-tools.busybox.build="https://github.com/docker-library/busybox/tree/31526674cedf9a2cb98737cb32611bf407070e4c/latest/musl"
 ENV PATH=/bin
 USER 65532:65532
 ENTRYPOINT ["/bin/sh"]
