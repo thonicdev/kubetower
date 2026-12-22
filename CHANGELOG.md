@@ -117,6 +117,79 @@ dialog draws it first, as a New extra line.
   with cosign, keyless, and its build provenance is attested in the registry;
   [`docs/INSTALL.md`](docs/INSTALL.md) gives the command that verifies it
   (#715). <!-- highlight -->
+- **Closing a dialog gives the keyboard back.** It returns to the control that
+  opened the dialog; where that control is gone, it goes into the dialog or
+  drawer still open, else to the list, and the key that closed the dialog acts
+  on nothing else. A list also keeps the keyboard when several of its rows go
+  while the window is in the background (#784).
+- **Events reads whole on a phone.** A cause that follows a change no longer
+  pushes the page sideways, and its summary has a line of its own. Opened, it
+  shows its whole reason, objects and change, and each object takes two lines:
+  its kind, namespace and count above its name. A cut objects word shows its
+  full text on hover (#784).
+- **Settings says what it read.** Extra › Custom says "Not refreshed" when its
+  list cannot be read again. Audit writes a debug session's container in
+  brackets after its pod on a wide screen, `[app]`, and keeps the arrow for the
+  database of a `run_sql` statement (#784).
+- **The manifest editor colors every unquoted key as a key.** Numbers, `true`
+  and `null` included, with an anchor or a tag too (#784).
+- **KubeTower no longer deletes a file of yours at a name it sets an old
+  executable aside under.** The clean-up at start on Windows, and the one
+  `--install` does, remove a `.old` file only when it is a KubeTower executable.
+  `--install` leaves other programs' `.old` files alone, and sets a running
+  KubeTower aside under the first free name (#781).
+- **A session of `kubetower mcp` ends on time whatever the clock did.** After
+  the MCP server was turned off while the computer's clock was ahead, later
+  sessions could last far past `KT_SESSION_MAX`. They now end at the idle window
+  or that cap, whichever is shorter, and turning the switch off ends every
+  session this version opened before, even if the clock was set back in between.
+  A refused SQL statement's audit record no longer names its database when the
+  server is turned off while the statement is coming in, and the MCP guide says
+  what `allowed` means there: the call was let through, not that it was answered
+  (#782).
+- **Consoles that share a state directory share one MCP server switch.** The
+  switch set in one is the switch of all of them (#803).
+- **The copy kept when an old extras file is converted is never lost.** An
+  `extras.per-cluster.json` that cannot be read is left alone, and the converted
+  file's original is kept as `extras.per-cluster.<time>.json`. A file holding
+  only names this version does not know is kept before it is rewritten. A retry
+  no longer piles up identical dated copies, and the log names each one written
+  (#783).
+- **An `extras.json` that cannot be read is no longer replaced.** The next
+  change to an extra reads the file again and, if it can, the choices the file
+  names come back with it; otherwise the file is set aside whole as
+  `extras.unreadable.json`, or the change is refused with the reason. A second
+  unreadable file no longer replaces the copy of the first: it takes a dated
+  name, `extras.unreadable.<time>.json`, which the log gives (#796).
+- **An SSO profile is found in the AWS config a kubeconfig's own home names.**
+  With `USERPROFILE` set in an exec block and `AWS_CONFIG_FILE` written with it,
+  the console looked for the profile in your own config instead. The sign-in the
+  health page offers names the profile the plugin uses: the last `AWS_PROFILE`
+  when it is set twice, and in any case on Windows (#788).
+- **Searching `@d` no longer finds nearly every pod.** What follows an `@` is
+  compared with the digest a pod runs only when it is one: `sha256:` and its
+  start, or at least 12 hexadecimal digits (#788).
+- **A Job waiting for its next attempt counts the pods it wants.** It reads
+  `0/1` after a failure, not `0/0`. When Stop or Start cannot read the count or
+  state it kept, the reason names the annotation to correct or remove, not
+  `spec.replicas` (#785).
+- **The Runtime Inspector says when a read ran out of time.** The Go view no
+  longer answers "No process to read" or an unknown build for a read cut by the
+  tool container's time limit, and the JVM tab says so for jcmd, the heap dump
+  and recording downloads, and the performance file. A command stopped by a
+  view's own time budget no longer says it ran for 30 s. A JVM under a path with
+  a space is recognised, and one whose main thread has ended is no longer taken
+  for a stopped one. On Alpine, a container running only BusyBox programs is no
+  longer said to run only a shell (#786).
+- **Five extras say what they could not read.** The Network Inspector names a
+  node it could not read beside the flows. The Redis viewer no longer shows the
+  Redis Edge and Redis Raft images' own tag as Redis's version, nor takes the
+  Redis Connect and Redis SRE Agent images for a server. KubeCron says its
+  collector check covers the namespaces you may list. The Events column goes on
+  to the namespaces left when checks time out. CloudNativePG names `PGSERVICE`
+  when it is set and the temporary folder cannot be used (#787).
+- **The dependencies are updated.** The node shell's default image and the tools
+  image too (#780).
 
 ## 0.9.0 — Custom extras from your assistant, and updates that follow the install
 
