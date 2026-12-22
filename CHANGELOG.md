@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **The Windows setup leaves alone a `kubetower.exe.old` that is not
+  KubeTower's.** It removes an executable an update set aside, and no longer a
+  person's own file under one of those names (#811).
+
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
 ### Changed
