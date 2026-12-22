@@ -404,7 +404,7 @@ func TestWhatFollowsAnAtIsADigestOnlyWhenItReadsAsOne(t *testing.T) {
 	pinned := &corev1.Pod{ObjectMeta: inShop("pinned"), Spec: runs("nginx@sha256:1d" + strings.Repeat("0", 62))}
 	running := bare.DeepCopy()
 	running.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "c", ImageID: imageID}}
-	for _, query := range []string{"@d", "@1", "nginx@1", "nginx@d", "x@ab", "nginx@", "@s", "@sha256", "nginx@sha256:", "nginx@" + start[:11], "nginx@latest"} {
+	for _, query := range []string{"@d", "@1", "nginx@1", "nginx@d", "x@ab", "nginx@", "@s", "@sha256", "nginx@sha256:", "nginx@" + start[:11], "nginx@latest", "@docker.io/library"} {
 		want := searchedRows(t, "pods", query, bare, pinned)
 		if got := searchedRows(t, "pods", query, running, pinned); !slices.Equal(got, want) {
 			t.Errorf("%q found %v with the pod's status, %v without it", query, got, want)

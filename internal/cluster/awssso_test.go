@@ -694,9 +694,12 @@ func TestAnyProfileUsesSSOWithNoProfile(t *testing.T) {
 // replaced behind a path left for it. Exact elsewhere.
 func TestABlocksHomeIsNamedInAnyCaseOnWindows(t *testing.T) {
 	block := []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}, {Name: "AWS_CONFIG_FILE", Value: `~\.aws\config`}}
+	was := execenv.Windows
+	t.Cleanup(func() { execenv.Windows = was })
 	for _, windows := range []bool{true, false} {
+		execenv.Windows = windows
 		leftToBlock := BlockSetsHome(block, `~\.aws\config`, windows)
-		named := envNamed(block, "USERPROFILE", windows)
+		named := EnvNamed(block, "USERPROFILE")
 		if named != windows {
 			t.Errorf("windows %v: USERPROFILE named by `UserProfile`: %v", windows, named)
 		}
@@ -704,8 +707,13 @@ func TestABlocksHomeIsNamedInAnyCaseOnWindows(t *testing.T) {
 			t.Errorf("windows %v: the path is left to the block's home, and USERPROFILE would be added over it", windows)
 		}
 	}
-	if !envNamed(block, "UserProfile", false) || envNamed(block, "HOME", true) {
-		t.Error("an exact name, or another name, read wrong")
+	execenv.Windows = false
+	if !EnvNamed(block, "UserProfile") {
+		t.Error("an exact name is not read")
+	}
+	execenv.Windows = true
+	if EnvNamed(block, "HOME") {
+		t.Error("another name is read as HOME")
 	}
 }
 
@@ -786,9 +794,9 @@ func TestTheReadersOfAnExecBlockFollowThePlatform(t *testing.T) {
 	}
 }
 
-// The config read for the SSO decision is the one the CLI will read: a
-// reference to a home variable the block sets is the block's, on the platform
-// the plugin runs on, and any other path is as it was.
+// In the config read for the SSO decision, a reference to a home variable the
+// block sets is the block's, on the platform the plugin runs on. Any other
+// path is as it was.
 func TestTheConfigReadIsTheOneTheBlocksHomeNames(t *testing.T) {
 	was := execenv.Windows
 	t.Cleanup(func() { execenv.Windows = was })

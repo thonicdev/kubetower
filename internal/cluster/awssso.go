@@ -273,15 +273,21 @@ func expandBlockHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) (
 	return home + rest, true
 }
 
-// ExecConfigFile is the AWS config the CLI of a separated exec block env will
-// read, for the SSO decision: the block's own AWS_CONFIG_FILE, then given
-// (AWSFileFor's answer for this process), then this process's own value.
+// ExecConfigFile is the AWS config the SSO decision reads for a separated exec
+// block env: the block's own AWS_CONFIG_FILE, then given (AWSFileFor's answer
+// for this process), then this process's own value.
 //
 // **A reference to a home variable the block sets is the block's**, whether
 // the block or this process wrote the path: ExpandExecHomes and ExecAWSFile
 // leave it for the CLI, which expands it against the block's value. Read
 // against the console's home, an SSO profile only the block's file defines
 // would be missed. A reference to any other home is left to ProfileUsesSSO.
+//
+// Only a leading reference to the home is followed, so this is not always the
+// file the CLI reads. The CLI also expands any other variable
+// (`$OTHER/config`), reads no config where the block sets AWS_CONFIG_FILE
+// empty, and expands a block's home that is itself a reference (`$HOME/x`)
+// once less than the decision does.
 func ExecConfigFile(env []clientcmdapi.ExecEnvVar, given string, getenv func(string) string) string {
 	path, _ := execenv.Lookup(env, "AWS_CONFIG_FILE")
 	own := path != ""

@@ -254,7 +254,7 @@ func (h awsHome) getenv(name string) string {
 	return os.Getenv(name)
 }
 
-// configFile is the AWS config the plugin will read (ExecConfigFile).
+// configFile is the AWS config the SSO decision reads (ExecConfigFile).
 func (h awsHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return ExecConfigFile(env, h.ConfigFile, h.getenv)
 }
@@ -270,12 +270,6 @@ func hasEnv(env []clientcmdapi.ExecEnvVar, name string) bool {
 // so a USERPROFILE appended after a block's `UserProfile` would replace it.
 func EnvNamed(env []clientcmdapi.ExecEnvVar, name string) bool {
 	return execenv.Named(env, name)
-}
-
-// envNamed is EnvNamed for one platform.
-func envNamed(env []clientcmdapi.ExecEnvVar, name string, windows bool) bool {
-	_, ok := execenv.LookupOn(env, name, windows)
-	return ok
 }
 
 // addEnv appends a variable unless the exec block already names it.

@@ -193,7 +193,7 @@ func (h sessionAWSHome) getenv(name string) string {
 	return os.Getenv(name)
 }
 
-// configFile is the AWS config the plugin will read (cluster.ExecConfigFile).
+// configFile is the AWS config the SSO decision reads (cluster.ExecConfigFile).
 func (h sessionAWSHome) configFile(env []clientcmdapi.ExecEnvVar) string {
 	return cluster.ExecConfigFile(env, h.ConfigFile, h.getenv)
 }
