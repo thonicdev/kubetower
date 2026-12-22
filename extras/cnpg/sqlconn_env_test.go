@@ -148,11 +148,17 @@ func TestATemporaryFolderThatCannotBeUsedNamesPGSERVICE(t *testing.T) {
 		t.Fatalf("without PGSERVICE: %v", err)
 	}
 	t.Setenv("PGSERVICE", "svc")
-	_, err := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "unset PGSERVICE") {
-		t.Fatalf("%v, want a refusal naming PGSERVICE and what to do", err)
-	}
-	if strings.Contains(err.Error(), gone) || strings.ContainsAny(err.Error(), `/\`) {
-		t.Errorf("%v: a path of the console's machine", err)
+	_, made := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil)
+	// A folder that goes away, or fills, between one step and the next.
+	written := writeServiceFile(filepath.Join(gone, "pg_service.conf"), "svc")
+	_, parsed := parseServiceFile(filepath.Join(gone, "pg_service.conf"))
+	for step, err := range map[string]error{"making the folder": made, "writing the file": written, "reading it back": parsed} {
+		if err == nil || !strings.Contains(err.Error(), "unset PGSERVICE") {
+			t.Errorf("%s: %v, want a refusal naming PGSERVICE and what to do", step, err)
+			continue
+		}
+		if strings.Contains(err.Error(), gone) || strings.ContainsAny(err.Error(), `/\`) {
+			t.Errorf("%s: %v: a path of the console's machine", step, err)
+		}
 	}
 }

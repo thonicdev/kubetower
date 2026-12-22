@@ -405,9 +405,22 @@ func parsePinned() (*pgconn.Config, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "pg_service.conf")
-	if err := os.WriteFile(file, []byte("["+service+"]\n"), 0o600); err != nil {
-		return nil, noServiceFile(err)
+	if err := writeServiceFile(file, service); err != nil {
+		return nil, err
 	}
+	return parseServiceFile(file)
+}
+
+// writeServiceFile writes a service file holding service and no setting.
+func writeServiceFile(file, service string) error {
+	if err := os.WriteFile(file, []byte("["+service+"]\n"), 0o600); err != nil {
+		return noServiceFile(err)
+	}
+	return nil
+}
+
+// parseServiceFile parses pinned with file as its service file.
+func parseServiceFile(file string) (*pgconn.Config, error) {
 	quoted := "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(file) + "'"
 	cfg, err := pgconn.ParseConfig(pinned + " servicefile=" + quoted)
 	if err != nil {
