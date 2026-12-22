@@ -286,17 +286,22 @@ export const DEFAULT_DATABASE =
   "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app";
 
 /** The object an act was about: resource, and namespace/name where there is
- *  one. A target beside a name - a statement's database - is `into`; the
- *  default's mark reads `default`, the mark itself in `intoTitle`. */
-function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string } {
+ *  one. A target beside a name is one of two things: a statement's database
+ *  (`run_sql`), `into`, whose default's mark reads `default`, the mark itself
+ *  in `intoTitle`; or the container a debug session joins, `container`, on the
+ *  records that add its own container to the pod and exec into it. The line a
+ *  phone draws has no room for it: there it is in the tooltip only. */
+function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string; container: string } {
   const kind = [act.group, act.resource].filter((part) => part !== undefined && part !== '').join('.');
   const sub = act.subresource !== undefined && act.subresource !== '' ? `/${act.subresource}` : '';
   const target = act.target ?? '';
   const name = act.name !== '' ? act.name : target;
   const where = [act.namespace, name].filter((part) => part !== '').join('/');
-  const beside = act.name !== '' ? target : '';
+  const beside = act.tool === 'run_sql' && act.name !== '' ? target : '';
   const into = beside === DEFAULT_DATABASE ? 'default' : beside;
-  return { kind: `${kind}${sub}`, where, into, intoTitle: beside };
+  const debugs = kind === 'pods' && (sub === '/ephemeralcontainers' || sub === '/exec');
+  const container = debugs && act.name !== '' ? target : '';
+  return { kind: `${kind}${sub}`, where, into, intoTitle: beside, container };
 }
 
 function Row({ act }: { act: AuditAct }): ReactNode {
@@ -326,7 +331,7 @@ function Row({ act }: { act: AuditAct }): ReactNode {
         </span>
         <span
           className="block max-w-36 truncate font-mono text-xs text-muted sm:max-w-64 md:hidden"
-          title={[who, act.cluster, object.kind, object.where, object.intoTitle].filter((part) => part !== '').join(' ')}
+          title={[who, act.cluster, object.kind, object.where, object.intoTitle, object.container === '' ? '' : `[${object.container}]`].filter((part) => part !== '').join(' ')}
         >
           <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
           {act.cluster}
@@ -345,6 +350,11 @@ function Row({ act }: { act: AuditAct }): ReactNode {
             {object.into === '' ? null : (
               <span data-audit-database className="ml-1.5 text-muted" title={object.intoTitle}>
                 → {object.into}
+              </span>
+            )}
+            {object.container === '' ? null : (
+              <span data-audit-container="" className="ml-1.5 text-muted" title={object.container}>
+                [{object.container}]
               </span>
             )}
             {act.key === undefined || act.key === '' ? null : <span className="ml-1.5 text-muted">[{act.key}]</span>}

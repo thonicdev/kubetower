@@ -197,6 +197,16 @@ export function ExtraSwitch({
   );
 }
 
+/** A list still drawn from its last read, where reading it again failed: the
+ *  error is its tooltip. */
+export function NotRefreshed({ error }: { error: unknown }): ReactNode {
+  return (
+    <Pill tone="warn" title={failure(error)}>
+      Not refreshed
+    </Pill>
+  );
+}
+
 /** On or Off, for every cluster, as a badge. */
 export function StateBadge({ on, unusable = false }: { on: boolean; unusable?: boolean }): ReactNode {
   return (

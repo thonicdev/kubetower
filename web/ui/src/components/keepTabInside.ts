@@ -46,6 +46,11 @@ export function keepTabInside(event: KeyboardEvent<HTMLElement>): void {
 /** The boxes that keep Tab, the one drawn last on top. */
 const open: HTMLElement[] = [];
 
+/** The box on top of the ones still open, `closing` left out. */
+export function topBox(closing: HTMLElement | null): HTMLElement | null {
+  return open.filter((each) => each !== closing && each.isConnected).pop() ?? null;
+}
+
 /**
  * Tab when the focus has fallen out of the box: to the page, as a focused
  * button that disables itself while its request runs drops it, or onto a

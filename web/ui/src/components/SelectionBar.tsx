@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -289,25 +288,17 @@ export function SelectionBar({
         </span>
       )}
 
-      {/* On the document's body and never inside this bar. The bar is `z-10`,
-          so a dialog drawn here is held at that level whatever its own `z-40`
-          says, and the dock's scope menu, `z-20`, is drawn over it. The bar is
-          also a `role="status"` region, and a question is not part of what it
-          announces. */}
-      {plan === undefined
-        ? null
-        : createPortal(
-            <PlanDialog
-              title={`${verb} ${String(acting)} ${acting === 1 ? 'object' : 'objects'}?`}
-              plan={plan}
-              pending={commit.isPending}
-              error={failure}
-              outcome={outcome}
-              onCancel={close}
-              onApply={(confirmed) => commit.mutate(confirmed)}
-            />,
-            document.body,
-          )}
+      {plan === undefined ? null : (
+        <PlanDialog
+          title={`${verb} ${String(acting)} ${acting === 1 ? 'object' : 'objects'}?`}
+          plan={plan}
+          pending={commit.isPending}
+          error={failure}
+          outcome={outcome}
+          onCancel={close}
+          onApply={(confirmed) => commit.mutate(confirmed)}
+        />
+      )}
     </div>
   );
 }

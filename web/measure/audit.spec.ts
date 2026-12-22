@@ -14,7 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
  *   output each draw one line, and only the unreadable one in the bad tone.
  */
 
-test.use({ colorScheme: 'dark' });
+test.use({ colorScheme: 'dark', timezoneId: 'UTC' });
 
 const SHOTS = process.env['AUDIT_SHOTS'];
 
@@ -36,7 +36,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit', width, '[data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     const all = await page.locator('[data-audit-act]').count();
-    expect(all).toBe(18);
+    expect(all).toBe(20);
     // Two statements, each with its database beside its object.
     await expect(page.locator('[data-audit-database]')).toHaveCount(2);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit.png`, fullPage: true });
@@ -53,7 +53,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit-broken', width, '[data-audit="kept"] [data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await expect(page.locator('[data-audit-broken] [data-pill="bad"]')).toHaveCount(1);
-    await expect(page.locator('[data-audit-act]')).toHaveCount(18);
+    await expect(page.locator('[data-audit-act]')).toHaveCount(20);
     const badge = await page.locator('[data-audit-broken]').boundingBox();
     expect(badge !== null && badge.x + badge.width <= width).toBe(true);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-broken.png`, fullPage: true });
@@ -82,4 +82,46 @@ for (const width of [1280, 390]) {
       if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-${state}.png`, fullPage: true });
     });
   }
+}
+
+/**
+ * On a phone's one line, a debug session's cluster and pod are drawn whole: its
+ * container does not take their place. Each is read by its own box, against
+ * every box that could cut it, and not by the line's, which starts with the
+ * person. The acts are the day's own: with a date before the time the list is
+ * wider than a phone, and scrolls in its own box.
+ */
+for (const width of [360, 390]) {
+  test(`a debug session's cluster and pod are readable, at ${String(width)}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-09T17:00:00Z'));
+    await open(page, 'settings-audit', width, '[data-audit-act]');
+    const line = page.locator('[title$=" p/a [istio-proxy]"]');
+    await expect(line).toHaveCount(1);
+    const drawn = await line.evaluate((el) => {
+      const whole = (word: string): boolean => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          const at = (node.textContent ?? '').indexOf(word);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          const box = range.getBoundingClientRect();
+          if (box.width === 0) return false;
+          for (let up = node.parentElement; up !== null; up = up.parentElement) {
+            if (getComputedStyle(up).overflowX === 'visible') continue;
+            const cut = up.getBoundingClientRect();
+            if (box.left < cut.left - 0.5 || box.right > cut.right + 0.5) return false;
+            // An ellipsis takes the place of the text before the edge.
+            if (up.scrollWidth > up.clientWidth && getComputedStyle(up).textOverflow === 'ellipsis') return false;
+          }
+          return true;
+        }
+        return false;
+      };
+      return { cluster: whole('kind'), pod: whole('p/a'), text: el.textContent };
+    });
+    expect(drawn).toEqual({ cluster: true, pod: true, text: 'thomas · kind · p/a' });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
 }

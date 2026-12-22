@@ -1,9 +1,12 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
+import { createQueryClient } from '../../query/client';
 import { renderInRouter } from '../../testing/harness';
-import type { CustomExtra, CustomViewDecl } from '../custom/data';
+import { customExtrasKey, type CustomExtra, type CustomViewDecl } from '../custom/data';
 import { CustomExtras } from './CustomExtras';
 
 /**
@@ -122,6 +125,39 @@ describe('the custom extras section', () => {
     expect(document.querySelector('[data-custom-count]')).toBeNull();
     expect(document.querySelector('[data-custom-from-file]')).toBeNull();
     expect(document.querySelector('[data-custom-extra]')).toBeNull();
+  });
+
+  it('keeps its list under a badge when reading it again fails, until a read succeeds', async () => {
+    serve([extra('active')]);
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={createMemoryRouter([{ path: '*', element: <CustomExtras cluster="prod" /> }], { initialEntries: ['/'] })} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-custom-extra="up-board"]')).not.toBeNull());
+    expect(document.querySelector('[data-custom-stale]')).toBeNull();
+
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ status: 500, title: 'Internal Server Error', code: 'unclassified', detail: 'store unreadable' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+    );
+    await client.refetchQueries({ queryKey: customExtrasKey });
+    await waitFor(() => expect(document.querySelector('[data-custom-stale]')).not.toBeNull());
+    const stale = document.querySelector('[data-custom-stale]');
+    expect(stale?.textContent).toBe('Not refreshed');
+    expect(stale?.querySelector('[data-pill="warn"]')?.getAttribute('title')).toBe('store unreadable');
+    expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('active');
+    expect(document.querySelector('[data-extra-failure]')).toBeNull();
+
+    serve([extra('active')]);
+    await client.refetchQueries({ queryKey: customExtrasKey });
+    await waitFor(() => expect(document.querySelector('[data-custom-stale]')).toBeNull());
+    expect(card()).not.toBeNull();
   });
 
   it.each([

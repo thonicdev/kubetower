@@ -892,7 +892,14 @@ function useKeyboardKept<T>(
     const off = (row: Element): number => Math.abs((at.get(row.getAttribute('data-rowid') ?? '') ?? Infinity) - place);
     const drawn = [...(body.current?.querySelectorAll('tr[data-rowid]') ?? [])];
     const nearest = drawn.reduce<Element | undefined>((best, row) => (best === undefined || off(row) < off(best) ? row : best), undefined);
-    if (nearest !== undefined) focusableIn(nearest)?.focus({ preventScroll: true });
+    const target = nearest === undefined ? null : focusableIn(nearest);
+    if (nearest === undefined || target === null) return;
+    // Written here and not left to the focus event: a window that is not in
+    // front fires none, and this row may be gone in its turn by the next read.
+    keyboard.current = nearest.getAttribute('data-rowid');
+    target.focus({ preventScroll: true });
+    // It did not take the keyboard, in a hidden panel say: nothing to keep.
+    if (document.activeElement === document.body) keyboard.current = null;
   });
   return keyboard;
 }

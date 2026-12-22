@@ -411,6 +411,19 @@ describe('Event Intelligence', () => {
     expect(document.querySelector('[data-group="shop/api-1"]')?.textContent).toContain('× 214');
   });
 
+  it('keeps a kind of twelve characters on one line on a phone, and lets one of thirteen wrap', async () => {
+    const kinds = ['ControlPlane', 'NetworkPolicy'];
+    expect(kinds.map((kind) => kind.length)).toEqual([12, 13]);
+    stub(answer([cause('Odd', 'Warning', kinds.map((kind, i) => group(`one-${String(i)}`, { kind })))]));
+    mount();
+    fireEvent.click(await findCause(/Odd/));
+    const drawn = [...document.querySelectorAll('[data-group-kind]')];
+    expect(drawn.map((one) => [one.textContent, one.classList.contains('max-sm:whitespace-nowrap')])).toEqual([
+      ['ControlPlane', true],
+      ['NetworkPolicy', false],
+    ]);
+  });
+
   it('says since when a count repeats that began before the window, and nothing for one that began inside it', async () => {
     const early = group('api-1', { count: 300, firstSeen: at(130), lastSeen: at(2) });
     stub(answer([cause('BackOff', 'Warning', [early, group('api-2', { firstSeen: at(11) })], { firstSeen: at(130) })]));
