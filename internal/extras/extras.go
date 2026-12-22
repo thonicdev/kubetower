@@ -484,6 +484,10 @@ type Store struct {
 	keptSettings    map[string]map[string]map[string]bool
 	keptTexts       map[string]map[string]map[string]string
 
+	// seen is the file as it was last read or written here, nil before either:
+	// a change is made on what the file holds since (rereadLocked).
+	seen []byte
+
 	// aside is a file this build could not read - unparsable, or written by
 	// a newer build - which the first write keeps beside it (keepUnreadable)
 	// before it replaces it. Nil once kept, or when there was none.
@@ -571,14 +575,22 @@ func New(dir string, clusters []string, logf func(string, ...any), opts ...Optio
 	case os.IsNotExist(err):
 		// A stop between setting a file aside and writing the new one, or a
 		// write that failed there, leaves this.
-		if _, err := os.Lstat(filepath.Join(dir, UnreadableName)); err == nil {
-			s.say.Log("%s is not there, no extra is enabled; an earlier one is kept as %s, or under a dated name "+
-				"beside it", s.path, UnreadableName)
-		}
+		s.sayKept("is not there")
 	case err != nil:
 		s.say.Log("cannot read %s, no extra is enabled; it is not replaced unless it is set aside first: %v", s.path, err)
+	case s.aside != nil && len(s.aside) == 0:
+		// A stop while a file set aside was put back leaves this (moveToFree).
+		s.sayKept("is empty")
 	}
 	return s
+}
+
+// sayKept says, where an earlier file is kept beside this one, under which name.
+func (s *Store) sayKept(state string) {
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(s.path), UnreadableName)); err == nil {
+		s.say.Log("%s %s, no extra is enabled; an earlier one is kept as %s, or under a dated name "+
+			"beside it", s.path, state, UnreadableName)
+	}
 }
 
 // forget empties every choice. Callers hold mu, or own s alone.
@@ -637,6 +649,7 @@ func (s *Store) load() error {
 		s.unread = !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR)
 		return err
 	}
+	s.seen = raw
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		s.aside = raw
@@ -672,8 +685,42 @@ const unreadablePrefix = "extras.unreadable."
 // cannot be set aside or replaced. Not statefile.ErrNotSaved: nothing was changed.
 var ErrFileUnread = errors.New(FileName + " cannot be read, so nothing was changed")
 
+// rereadLocked brings the choices up to the file where it is no longer the one
+// last read or written here: a person edited it, or another console on the same
+// state directory wrote it. The change that follows is then made on what it
+// holds, and what was to be kept of the one before is not: that one is gone, by
+// an act that is not this console's. A choice made here and not saved goes with
+// it.
+//
+// A new content this build cannot use is kept aside before it is replaced, and
+// the choices in memory stand. A file that is gone, or cannot be read now, is
+// left to the write. Callers hold mu.
+func (s *Store) rereadLocked() {
+	if s.path == "" {
+		return
+	}
+	raw, err := readState(s.path)
+	if err != nil || s.seen != nil && bytes.Equal(raw, s.seen) {
+		return
+	}
+	s.aside, s.perCluster = nil, nil
+	var doc stored
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Format > formatGlobal {
+		s.seen, s.aside = raw, raw
+		s.say.Log("%s was changed since it was read, to a content this build cannot use; it is kept before it is "+
+			"replaced", s.path)
+		return
+	}
+	s.say.Log("%s was changed since it was read, and the change is made on what it holds", s.path)
+	s.forget()
+	if err := s.load(); err != nil {
+		s.say.Log("cannot read %s: %v", s.path, err)
+	}
+}
+
 // prepareLocked is asked before every change, and so before anything in memory
-// moves: with a file that could not be read, the change waits for what it
+// moves: a file that is no longer the one last seen is read again
+// (rereadLocked); with a file that could not be read, the change waits for what it
 // holds. It is read again first, and its choices taken if it can be; else it is
 // set aside whole, unread; else the change is refused. Callers hold mu, and
 // call persistLocked next, which ends what this began.
@@ -682,6 +729,9 @@ var ErrFileUnread = errors.New(FileName + " cannot be read, so nothing was chang
 // renamed: the change is refused, and the first one after the program lets go
 // reads the file.
 func (s *Store) prepareLocked() error {
+	if !s.unread {
+		s.rereadLocked()
+	}
 	if !s.unread {
 		return nil
 	}
@@ -745,7 +795,8 @@ func (s *Store) setAside() (string, error) {
 
 // moveToFree renames from to to, which must be free. A rename replaces what is
 // at the new name, so the name is taken first with an empty file that only this
-// call can have created.
+// call can have created. A rename reported as failed counts as done where from is
+// gone and to is no longer that file.
 func moveToFree(from, to string) error {
 	held, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, statefile.FilePerm)
 	if err != nil {
@@ -760,8 +811,14 @@ func moveToFree(from, to string) error {
 	// back only where it is surely still the empty file, and from still there.
 	now, toErr := os.Lstat(to)
 	_, fromErr := os.Lstat(from)
-	if heldErr == nil && toErr == nil && fromErr == nil && now.Size() == 0 && os.SameFile(reserved, now) {
+	if heldErr != nil || toErr != nil {
+		return err
+	}
+	switch same := os.SameFile(reserved, now); {
+	case fromErr == nil && same && now.Size() == 0:
 		os.Remove(to)
+	case os.IsNotExist(fromErr) && !same:
+		return nil
 	}
 	return err
 }
@@ -1025,6 +1082,7 @@ func (s *Store) migrate(doc stored, original []byte) {
 			"but could not be rewritten, so the conversion is made again at the next start: %v", s.path, on, err)
 		return
 	}
+	s.seen = raw
 	if !kept {
 		s.say.Log("%s held no choice and was rewritten in the current format (%d on); %s, if any, is left "+
 			"as it was", s.path, on, BeforeGlobalName)
@@ -1594,7 +1652,9 @@ func (s *Store) persistLocked() error {
 		raw, err = s.document()
 	}
 	if err == nil {
-		err = writeState(s.path, raw)
+		if err = writeState(s.path, raw); err == nil {
+			s.seen = raw
+		}
 	}
 	if s.movedTo != "" {
 		err = s.settleMoved(err)
