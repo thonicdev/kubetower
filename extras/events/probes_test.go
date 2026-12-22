@@ -405,7 +405,8 @@ func TestARefusedProbeReadsUnreadable(t *testing.T) {
 
 // Every probe runs to its 30 s deadline, so a build of ProbesPerBuild of them,
 // ProbeWorkers at a time, takes the 5 min a cursor is held: the next build
-// still resumes where it stopped, and four builds ask 199 questions once each.
+// still resumes where it stopped, and four builds ask all 199 questions, the
+// last one going round to the first of them again.
 func TestARotationOutlivesABuildWhoseProbesAllTimeOut(t *testing.T) {
 	h := newHost(t)
 	at := testNow.Add(-5 * time.Minute)

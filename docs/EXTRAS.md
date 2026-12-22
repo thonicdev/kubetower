@@ -719,10 +719,11 @@ list, and says when that is part of the cluster.
   arrived fails, as *unreachable*, rather than showing an empty read. A node
   Relay reports unavailable or in error makes the read partial in the same
   way, the node named; past 100 readable namespaces, only a node you see a flow
-  of is named, and that another could not be read is said without its name. A node whose buffer does
-  not reach back to the period's start (under 2 000 flows, the oldest late in the period) is named
-  on hover with the time it covers the period from, and the read reaches back
-  no further than that. Nothing is kept between reads, and flows are shown
+  of is named. When another could not be read either, the read says so without
+  naming it. A node whose buffer does not reach back to the period's start
+  (under 2 000 flows, the oldest late in the period) is named on hover with the
+  time it covers the period from, and the read reaches back no further than
+  that. Nothing is kept between reads, and flows are shown
   only when both
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from
