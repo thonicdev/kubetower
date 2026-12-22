@@ -448,7 +448,7 @@ func TestTheSearchForADatedCopyIsBounded(t *testing.T) {
 	found := func() int {
 		n := 0
 		for i := range files {
-			if datedCopy(dir, content(i)) != "" {
+			if datedCopy(dir, datedPrefix, content(i)) != "" {
 				n++
 			}
 		}
