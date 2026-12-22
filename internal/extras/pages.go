@@ -49,6 +49,9 @@ func (s *Store) SetPage(cluster, page string, on bool) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.prepareLocked(); err != nil {
+		return err
+	}
 	s.pages[cluster] = putBool(s.pages[cluster], page, on)
 	return s.persistLocked()
 }

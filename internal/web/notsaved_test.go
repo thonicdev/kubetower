@@ -111,6 +111,30 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 	}
 }
 
+// A change refused because the extras file is there and cannot be read took no
+// effect: a refusal with its reason, never "applied, not saved".
+func TestAnExtrasFileThatCannotBeReadIsARefusal(t *testing.T) {
+	t.Setenv(extras.EnvExtras, "")
+	_, server := prefsUnder(t)
+	dir := t.TempDir()
+	// A directory in its place: neither read nor set aside, whoever runs this.
+	if err := os.Mkdir(filepath.Join(dir, extras.FileName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	server.extras = extras.New(dir, server.clusters.Contexts(), nil)
+
+	err := apiClusters{server}.SetExtension(context.Background(), "mi-k3s", fixtureKey, true)
+	if !errors.Is(err, api.ErrInvalid) || errors.Is(err, api.ErrNotSaved) {
+		t.Errorf("returned %v, want an api.ErrInvalid and nothing else", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), extras.FileName+" cannot be read") {
+		t.Errorf("the answer does not give the reason: %v", err)
+	}
+	if server.extras.Enabled(fixtureKey) {
+		t.Error("the refused change is in effect")
+	}
+}
+
 // An extension key this build does not carry is not found, not a malformed
 // request: the key is well formed - the route's pattern already checked that -
 // and names nothing. The contract declares 404 for it.

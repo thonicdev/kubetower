@@ -78,6 +78,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/statefile"
@@ -480,9 +481,14 @@ type Store struct {
 	keptTexts       map[string]map[string]map[string]string
 
 	// aside is a file this build could not read - unparsable, or written by
-	// a newer build - which the first write keeps beside it as UnreadableName
+	// a newer build - which the first write keeps beside it (keepUnreadable)
 	// before it replaces it. Nil once kept, or when there was none.
 	aside []byte
+
+	// unread says the file is there and could not be read at all, so what it
+	// holds is not known: no change is taken until prepareLocked has read it or
+	// set it aside. The choices in memory are those of an empty file.
+	unread bool
 
 	// perCluster is a per-cluster file converted at start-up whose copy
 	// (keepPerCluster) could not be written: the first write keeps it
@@ -558,7 +564,13 @@ func New(dir string, clusters []string, logf func(string, ...any), opts ...Optio
 		return s
 	}
 	s.path = filepath.Join(dir, FileName)
-	s.load()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A file that is not there is the ordinary first run, and the ordinary
+	// first run is nothing chosen: the default answers.
+	if err := s.load(); err != nil && !os.IsNotExist(err) {
+		s.say.Log("cannot read %s, no extra is enabled; it is not replaced unless it is set aside first: %v", s.path, err)
+	}
 	return s
 }
 
@@ -581,40 +593,130 @@ func (s *Store) Allowed(key string) bool {
 	return s.allowed == nil || s.allowed[key]
 }
 
-func (s *Store) load() {
-	raw, err := os.ReadFile(s.path)
+// readState reads the file. A variable so that a test can fail a read that no
+// mode refuses, as an input error does.
+var readState = os.ReadFile
+
+// load takes the choices from the file, and returns the error of a read that
+// failed, its absence included. Callers hold mu.
+func (s *Store) load() error {
+	raw, err := readState(s.path)
+	s.unread = false
 	if err != nil {
-		// A file that is not there is the ordinary first run, and the ordinary
-		// first run is nothing chosen: the default answers.
-		if !os.IsNotExist(err) {
-			s.say.Log("cannot read %s, no extra is enabled: %v", s.path, err)
-		}
-		return
+		// Where a parent is not a directory, there is no file to lose either.
+		s.unread = !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR)
+		return err
 	}
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		s.aside = raw
 		s.say.Log("%s is unreadable, no extra is enabled; it is left as it is until a switch is pressed, "+
-			"and then kept as %s: %v", s.path, UnreadableName, err)
-		return
+			"and then kept as %s, or under a dated name if that one is taken: %v", s.path, UnreadableName, err)
+		return nil
 	}
 	switch {
 	case doc.Format > formatGlobal:
 		s.aside = raw
 		s.say.Log("%s was written by a newer build (format %d), no extra is enabled; it is left as it is "+
-			"until a switch is pressed, and then kept as %s", s.path, doc.Format, UnreadableName)
+			"until a switch is pressed, and then kept as %s, or under a dated name if that one is taken",
+			s.path, doc.Format, UnreadableName)
 	case doc.Format == formatGlobal:
 		// The current format wins outright, and is left alone.
 		s.adopt(doc)
 	default:
 		s.migrate(doc, raw)
 	}
+	return nil
 }
 
 // UnreadableName is where a state file this build could not read is kept,
 // in the same directory, when it is first replaced. Not `extras.json.*`:
-// statefile sweeps those as a crashed write's leftovers.
+// statefile sweeps those as a crashed write's leftovers. Where that name is
+// taken, by the copy of an earlier one, the file is kept as
+// `extras.unreadable.<time>.json` (UTC, datedLayout), and the log names it.
 const UnreadableName = "extras.unreadable.json"
+
+const unreadablePrefix = "extras.unreadable."
+
+// ErrFileUnread refuses a change while the file is there, cannot be read and
+// cannot be set aside. Not statefile.ErrNotSaved: nothing was changed.
+var ErrFileUnread = errors.New(FileName + " cannot be read, so nothing was changed")
+
+// prepareLocked is asked before every change, and so before anything in memory
+// moves: with a file that could not be read, the change waits for what it
+// holds. It is read again first, and its choices taken if it can be; else it is
+// set aside whole, unread; else the change is refused. Callers hold mu.
+//
+// On Windows a file another program holds open can often be neither read nor
+// renamed: the change is refused, and the first one after the program lets go
+// reads the file.
+func (s *Store) prepareLocked() error {
+	if !s.unread {
+		return nil
+	}
+	cause := s.load()
+	if !s.unread {
+		if cause == nil {
+			s.say.Log("%s can be read again, and its choices are taken", s.path)
+		}
+		return nil
+	}
+	name, err := s.setAside()
+	if err != nil {
+		s.say.Once("extras: %s cannot be read (%v) nor set aside (%v), so no change is taken", s.path, cause, err)
+		// The reason alone, without the path the log has.
+		var at *os.PathError
+		if errors.As(cause, &at) {
+			cause = at.Err
+		}
+		return fmt.Errorf("%w: %v", ErrFileUnread, cause)
+	}
+	s.unread = false
+	s.say.Log("%s cannot be read and is kept as it was, as %s: %v", s.path, name, cause)
+	return nil
+}
+
+// setAside renames the file, without reading it, to a name that is free, and
+// returns that name. A rename replaces what is at the new name, so the name is
+// taken first with an empty file that only this call can have created.
+func (s *Store) setAside() (string, error) {
+	dir := filepath.Dir(s.path)
+	var err error
+	for _, name := range []string{UnreadableName, datedName(unreadablePrefix)} {
+		to := filepath.Join(dir, name)
+		var held *os.File
+		held, err = os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, statefile.FilePerm)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		held.Close()
+		if err = os.Rename(s.path, to); err != nil {
+			os.Remove(to)
+			return "", err
+		}
+		return name, nil
+	}
+	return "", err
+}
+
+// keepUnreadable keeps the content of a file this build read and could not
+// use, and returns the name it is kept under: UnreadableName, or a dated one
+// where that holds something else. Callers hold mu.
+func (s *Store) keepUnreadable(content []byte) (string, error) {
+	path := filepath.Join(filepath.Dir(s.path), UnreadableName)
+	old, err := readRegular(path)
+	switch {
+	case os.IsNotExist(err):
+		return UnreadableName, writeCopy(path, content)
+	case err == nil && bytes.Equal(old, content):
+		return UnreadableName, nil
+	}
+	name, _, err := s.keepDated(unreadablePrefix, content)
+	return name, err
+}
 
 // BeforeGlobalName is where a file in a per-cluster format is kept, in the
 // same directory, when it is converted: a build that predates the conversion
@@ -756,7 +858,7 @@ func (s *Store) usableText(key, name, value, where string) (Setting, bool) {
 //
 // The file is then written in the current format and read back, and the
 // conversion said once in the log. The next start finds the current format
-// and leaves it alone.
+// and leaves it alone. Callers hold mu.
 func (s *Store) migrate(doc stored, original []byte) {
 	for _, row := range doc.On {
 		for key, on := range row {
@@ -832,8 +934,6 @@ func (s *Store) migrate(doc stored, original []byte) {
 			on++
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// The file as it was, first, on every conversion: one put back after a
 	// downgrade carries the choices made since, and is what the next one has
 	// to restore. Never a half-converted file: statefile.Write is atomic, so a
@@ -902,7 +1002,7 @@ func (s *Store) keepPerCluster(original []byte) (string, error) {
 	switch {
 	case os.IsNotExist(err):
 	case err != nil:
-		dated, written, keepErr := s.keepDated(original)
+		dated, written, keepErr := s.keepDated(datedPrefix, original)
 		if keepErr != nil {
 			return "", keepErr
 		}
@@ -914,7 +1014,7 @@ func (s *Store) keepPerCluster(original []byte) (string, error) {
 	case bytes.Equal(old, original):
 		return BeforeGlobalName, nil
 	default:
-		dated, written, err := s.keepDated(old)
+		dated, written, err := s.keepDated(datedPrefix, old)
 		if err != nil {
 			return "", err
 		}
@@ -925,27 +1025,34 @@ func (s *Store) keepPerCluster(original []byte) (string, error) {
 	return BeforeGlobalName, writeCopy(copyPath, original)
 }
 
-// keepDated writes content under a dated name and returns that name. A dated
-// copy that already holds it is returned instead, and nothing is written: a
-// conversion that fails after this is made again at every switch and start.
+// keepDated writes content under a dated name that starts with prefix, and
+// returns that name. A dated copy that already holds it is returned instead,
+// and nothing is written: a conversion that fails after this is made again at
+// every switch and start.
 //
 // One more is written, and nothing lost, when the one that holds it is not
 // found: the directory cannot be listed, that copy cannot be read, or it is
 // past the first maxListed entries.
-func (s *Store) keepDated(content []byte) (name string, written bool, err error) {
+func (s *Store) keepDated(prefix string, content []byte) (name string, written bool, err error) {
 	dir := filepath.Dir(s.path)
-	if name := datedCopy(dir, content); name != "" {
+	if name := datedCopy(dir, prefix, content); name != "" {
 		return name, false, nil
 	}
-	name = datedPrefix + time.Now().UTC().Format(datedLayout+".json")
+	name = datedName(prefix)
 	return name, true, writeCopy(filepath.Join(dir, name), content)
 }
 
 const datedPrefix = "extras.per-cluster."
 
-// datedCopy is the name of a dated copy in dir that holds content, or empty.
+// datedName is a name for a copy made now.
+func datedName(prefix string) string {
+	return prefix + time.Now().UTC().Format(datedLayout+".json")
+}
+
+// datedCopy is the name of a dated copy in dir that starts with prefix and
+// holds content, or empty.
 // Only files of content's size are read.
-func datedCopy(dir string, content []byte) string {
+func datedCopy(dir, prefix string, content []byte) string {
 	folder, err := os.Open(dir)
 	if err != nil {
 		return ""
@@ -955,7 +1062,7 @@ func datedCopy(dir string, content []byte) string {
 	entries, _ := folder.ReadDir(maxListed)
 	for _, entry := range entries {
 		name := entry.Name()
-		if at, ok := strings.CutPrefix(name, datedPrefix); !ok {
+		if at, ok := strings.CutPrefix(name, prefix); !ok {
 			continue
 		} else if _, err := time.Parse(datedLayout+".json", at); err != nil {
 			continue
@@ -1114,10 +1221,12 @@ func (s *Store) Set(key string, on bool) error {
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.prepareLocked(); err != nil {
+		return err
+	}
 	s.on[key] = on
-	err := s.persistLocked()
-	s.mu.Unlock()
-	return err
+	return s.persistLocked()
 }
 
 // Setting is one setting's value: what KT_EXTRA_SETTINGS pins, else what was
@@ -1178,14 +1287,16 @@ func (s *Store) SetSetting(cluster, key, name string, value bool) error {
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.prepareLocked(); err != nil {
+		return err
+	}
 	if declared.PerCluster {
 		s.set(cluster, key, name, value)
 	} else {
 		s.shared[key] = putBool(s.shared[key], name, value)
 	}
-	err := s.persistLocked()
-	s.mu.Unlock()
-	return err
+	return s.persistLocked()
 }
 
 // scoped is the refusals a setting's scope adds: a setting kept per cluster
@@ -1317,6 +1428,10 @@ func (s *Store) SetText(cluster, key, name, value string) error {
 	}
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.prepareLocked(); err != nil {
+		return err
+	}
 	switch {
 	case declared.PerCluster:
 		s.setText(cluster, key, name, value)
@@ -1325,9 +1440,7 @@ func (s *Store) SetText(cluster, key, name, value string) error {
 	default:
 		s.sharedTexts[key] = putString(s.sharedTexts[key], name, value)
 	}
-	err := s.persistLocked()
-	s.mu.Unlock()
-	return err
+	return s.persistLocked()
 }
 
 // checkText is the setting's own Check, after the one rule every line of text
@@ -1379,7 +1492,7 @@ func (s *Store) known(key string) error {
 }
 
 // persistLocked writes the file, if there is one, and keeps the log honest.
-// Callers hold mu.
+// Callers hold mu, and asked prepareLocked before the change.
 //
 // **The log calls are inside the critical section.**
 // `Complainer` has no lock of its own and says so: *"The caller holds whatever
@@ -1395,9 +1508,11 @@ func (s *Store) persistLocked() error {
 	var err error
 	if s.aside != nil {
 		// Kept before it is replaced, and the write refused if it cannot be.
-		err = statefile.Write(filepath.Join(filepath.Dir(s.path), UnreadableName), s.aside)
+		var keptAs string
+		keptAs, err = s.keepUnreadable(s.aside)
 		if err == nil {
 			s.aside = nil
+			s.say.Log("the file %s could not use is kept as %s", s.path, keptAs)
 		}
 	}
 	if err == nil && s.perCluster != nil {
