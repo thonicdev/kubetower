@@ -317,3 +317,235 @@ func TestAnUnusableFileIsNotReplacedWithoutItsCopy(t *testing.T) {
 		writeCopy = statefile.Write
 	}
 }
+
+// refuseWrites makes writing the file fail as a full disk does, after before
+// has run, until the test ends or the function returned is called.
+func refuseWrites(t *testing.T, before func()) (allow func()) {
+	t.Helper()
+	writeState = func(path string, _ []byte) error {
+		before()
+		return fmt.Errorf("%w: writing %s (no space left on device)", statefile.ErrNotSaved, path)
+	}
+	allow = func() { writeState = statefile.Write }
+	t.Cleanup(allow)
+	return allow
+}
+
+// The write that follows a file set aside fails: the file is back under its
+// name, the change is refused, and a restart has the choices it held.
+func TestAFailedWritePutsTheFileBack(t *testing.T) {
+	dir := stateDir(t, bravoOn)
+	readable := refuseReads(t)
+	writable := refuseWrites(t, func() {})
+	var said []string
+	s := New(dir, threeClusters(), logTo(&said))
+	atStart := len(said)
+	for name, one := range everyWrite {
+		if err := one.write(s); !errors.Is(err, ErrFileUnread) || errors.Is(err, statefile.ErrNotSaved) {
+			t.Errorf("%s answered %v, want ErrFileUnread alone", name, err)
+		}
+		if one.done(s) {
+			t.Errorf("%s was refused and is in force", name)
+		}
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != bravoOn {
+		t.Errorf("the file is %q", now)
+	}
+	if kept := unreadableCopies(t, dir); len(kept) != 0 {
+		t.Errorf("left beside it: %q", kept)
+	}
+	if n := len(said) - atStart; n != 1 || !strings.Contains(said[len(said)-1], "no space left") {
+		t.Errorf("%d lines for one standing condition, want 1 with its cause: %q", n, said)
+	}
+
+	readable()
+	said = nil
+	if again := New(dir, threeClusters(), logTo(&said)); !again.Enabled(Bravo) || len(said) != 0 {
+		t.Errorf("after a restart, bravo %v, and the log says %q", again.Enabled(Bravo), said)
+	}
+	// The same console takes the file's choices with the next change.
+	writable()
+	if err := s.Set(Alfa, true); err != nil || !s.Enabled(Alfa) || !s.Enabled(Bravo) {
+		t.Errorf("answered %v, alfa %v, bravo %v", err, s.Enabled(Alfa), s.Enabled(Bravo))
+	}
+}
+
+// It cannot be put back either: the log says where the content is, and so does
+// the next start, once, where no file has taken its place.
+func TestAFileThatCannotBePutBackIsNamed(t *testing.T) {
+	for how, appeared := range map[string]bool{"the rename fails": false, "another file is there": true} {
+		t.Run(how, func(t *testing.T) {
+			dir := stateDir(t, bravoOn)
+			path := filepath.Join(dir, FileName)
+			readable := refuseReads(t)
+			refuseWrites(t, func() {
+				if appeared {
+					if err := os.WriteFile(path, []byte(convertFile), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				renameFile = func(string, string) error { return errors.New("no rename") }
+			})
+			t.Cleanup(func() { renameFile = os.Rename })
+			var said []string
+			s := New(dir, threeClusters(), logTo(&said))
+			if err := s.Set(Alfa, true); !errors.Is(err, statefile.ErrNotSaved) || !s.Enabled(Alfa) {
+				t.Errorf("answered %v with alfa %v, want ErrNotSaved and in force", err, s.Enabled(Alfa))
+			}
+			if kept := unreadableCopies(t, dir); len(kept) != 1 || kept[UnreadableName] != bravoOn {
+				t.Errorf("set aside as %q", kept)
+			}
+			log := strings.Join(said, "\n")
+			if !strings.Contains(log, "could not be put back") || !strings.Contains(log, "as "+UnreadableName) {
+				t.Errorf("the log does not say where the content is: %q", said)
+			}
+			if now, err := os.ReadFile(path); appeared && string(now) != convertFile {
+				t.Errorf("the file that appeared became %q", now)
+			} else if !appeared && !os.IsNotExist(err) {
+				t.Errorf("a name taken and not used was left: %q, %v", now, err)
+			}
+
+			readable()
+			writeState, renameFile = statefile.Write, os.Rename
+			said = nil
+			New(dir, threeClusters(), logTo(&said))
+			lines := strings.Count(strings.Join(said, "\n"), "is not there, no extra is enabled; an earlier one is kept as "+UnreadableName)
+			if want := map[bool]int{false: 1, true: 0}[appeared]; lines != want {
+				t.Errorf("the start names the copy %d times, want %d: %q", lines, want, said)
+			}
+		})
+	}
+	// An ordinary first run says nothing.
+	var said []string
+	New(t.TempDir(), threeClusters(), logTo(&said))
+	if len(said) != 0 {
+		t.Errorf("a first run says %q", said)
+	}
+}
+
+// A file that can be read again and is of no use gives no choices, and the log
+// does not say that the change is made on it.
+func TestAFileReadAgainOfNoUseIsNotSaidTaken(t *testing.T) {
+	for name, body := range map[string]string{
+		"cut short": unusable, "empty": "", "newer": `{"format":9,"extensions":{"bravo":true}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t, body)
+			allow := refuseReads(t)
+			var said []string
+			s := New(dir, threeClusters(), logTo(&said))
+			allow()
+			if err := s.Set(Alfa, true); err != nil {
+				t.Fatal(err)
+			}
+			log := strings.Join(said, "\n")
+			if strings.Contains(log, "can be read again") || !strings.Contains(log, "no extra is enabled; it is left as it is") {
+				t.Errorf("the log says %q", said)
+			}
+			if kept := unreadableCopies(t, dir); len(kept) != 1 || kept[UnreadableName] != body {
+				t.Errorf("kept as %q", kept)
+			}
+		})
+	}
+}
+
+// A refusal that was said does not silence a write that fails after it.
+func TestARefusalDoesNotSilenceAFailedWrite(t *testing.T) {
+	dir := stateDir(t, bravoOn)
+	readable := refuseReads(t)
+	renameFile = func(string, string) error { return errors.New("no rename") }
+	t.Cleanup(func() { renameFile = os.Rename })
+	var said []string
+	s := New(dir, threeClusters(), logTo(&said))
+	if err := s.Set(Alfa, true); !errors.Is(err, ErrFileUnread) {
+		t.Fatalf("answered %v, want ErrFileUnread", err)
+	}
+	readable()
+	refuseWrites(t, func() {})
+	for range 2 {
+		if err := s.Set(Alfa, true); !errors.Is(err, statefile.ErrNotSaved) {
+			t.Fatalf("answered %v, want ErrNotSaved", err)
+		}
+	}
+	log := strings.Join(said, "\n")
+	if strings.Count(log, "so no change is taken") != 1 || strings.Count(log, "no space left") != 1 {
+		t.Errorf("want the refusal once and the failed write once: %q", said)
+	}
+}
+
+// A rename reported as failed that happened, or a reserved name something else
+// has written to, is not removed: it may be the only copy.
+func TestAReservedNameIsRemovedOnlyWhileEmpty(t *testing.T) {
+	failed := errors.New("no answer")
+	for how, c := range map[string]struct {
+		rename func(from, to string) error
+		holds  string // what the new name holds after, or nothing there
+		left   bool
+	}{
+		"nothing happened": {func(string, string) error { return failed }, "", false},
+		"it happened": {func(from, to string) error {
+			if err := os.Rename(from, to); err != nil {
+				return err
+			}
+			return failed
+		}, bravoOn, true},
+		"it happened to an empty file": {func(from, to string) error {
+			if err := os.Truncate(from, 0); err != nil {
+				return err
+			}
+			if err := os.Rename(from, to); err != nil {
+				return err
+			}
+			return failed
+		}, "", true},
+		"written to since": {func(_, to string) error {
+			if err := os.WriteFile(to, []byte(unusable), 0o600); err != nil {
+				return err
+			}
+			return failed
+		}, unusable, true},
+		"another empty file took it": {func(_, to string) error {
+			if err := os.WriteFile(to+"-other", nil, 0o600); err != nil {
+				return err
+			}
+			if err := os.Rename(to+"-other", to); err != nil {
+				return err
+			}
+			return failed
+		}, "", true},
+		"the old name is gone": {func(from, _ string) error {
+			if err := os.Remove(from); err != nil {
+				return err
+			}
+			return failed
+		}, "", true},
+	} {
+		t.Run(how, func(t *testing.T) {
+			dir := stateDir(t, bravoOn)
+			to := filepath.Join(dir, UnreadableName)
+			renameFile = c.rename
+			t.Cleanup(func() { renameFile = os.Rename })
+			if err := moveToFree(filepath.Join(dir, FileName), to); !errors.Is(err, failed) {
+				t.Fatalf("answered %v", err)
+			}
+			held, err := os.ReadFile(to)
+			if c.left != (err == nil) || string(held) != c.holds {
+				t.Errorf("the new name holds %q, %v; want it left: %v", held, err, c.left)
+			}
+		})
+	}
+}
+
+// Under a path that is not a directory there is no file to lose: a change is
+// in force and not saved, never refused.
+func TestAStatePathUnderAFileRefusesNothing(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(filepath.Join(blocked, "state"), threeClusters(), nil)
+	if err := s.Set(Alfa, true); !errors.Is(err, statefile.ErrNotSaved) || !s.Enabled(Alfa) {
+		t.Errorf("answered %v with alfa %v, want ErrNotSaved and in force", err, s.Enabled(Alfa))
+	}
+}

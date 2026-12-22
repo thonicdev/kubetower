@@ -440,6 +440,10 @@ type Store struct {
 	path string
 	// say is the log, and the once-only half of it. See statefile.Complainer.
 	say *statefile.Complainer
+	// refusals is the same log, its once-only half kept for a change refused
+	// over an unread file: a write that then fails is still said. Never
+	// cleared: once the file is read or replaced, no such refusal follows.
+	refusals *statefile.Complainer
 
 	// pinned is what KT_EXTRAS said, on the desktop and in a container. Empty
 	// under InCluster. Read-only after New: an environment variable does not
@@ -490,6 +494,11 @@ type Store struct {
 	// set it aside. The choices in memory are those of an empty file.
 	unread bool
 
+	// movedTo is the name prepareLocked set an unread file aside under, until
+	// persistLocked has written the new one or put it back. movedFor is why.
+	movedTo  string
+	movedFor error
+
 	// perCluster is a per-cluster file converted at start-up whose copy
 	// (keepPerCluster) could not be written: the first write keeps it
 	// before it replaces the file, or refuses. Nil once kept.
@@ -520,21 +529,11 @@ func InCluster() Option { return func(s *Store) { s.inCluster = true } }
 // per-cluster format is converted against it (migrate).
 func New(dir string, clusters []string, logf func(string, ...any), opts ...Option) *Store {
 	s := &Store{
-		say:         statefile.NewComplainer(logf),
-		on:          map[string]bool{},
-		shared:      map[string]map[string]bool{},
-		sharedTexts: map[string]map[string]string{},
-		settings:    map[string]map[string]map[string]bool{},
-		texts:       map[string]map[string]map[string]string{},
-		pages:       map[string]map[string]bool{},
-
-		keptOn:          map[string]bool{},
-		keptShared:      map[string]map[string]bool{},
-		keptSharedTexts: map[string]map[string]string{},
-		keptSettings:    map[string]map[string]map[string]bool{},
-		keptTexts:       map[string]map[string]map[string]string{},
-		clusters:        clusters,
+		say:      statefile.NewComplainer(logf),
+		refusals: statefile.NewComplainer(logf),
+		clusters: clusters,
 	}
+	s.forget()
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -568,10 +567,34 @@ func New(dir string, clusters []string, logf func(string, ...any), opts ...Optio
 	defer s.mu.Unlock()
 	// A file that is not there is the ordinary first run, and the ordinary
 	// first run is nothing chosen: the default answers.
-	if err := s.load(); err != nil && !os.IsNotExist(err) {
+	switch err := s.load(); {
+	case os.IsNotExist(err):
+		// A stop between setting a file aside and writing the new one, or a
+		// write that failed there, leaves this.
+		if _, err := os.Lstat(filepath.Join(dir, UnreadableName)); err == nil {
+			s.say.Log("%s is not there, no extra is enabled; an earlier one is kept as %s, or under a dated name "+
+				"beside it", s.path, UnreadableName)
+		}
+	case err != nil:
 		s.say.Log("cannot read %s, no extra is enabled; it is not replaced unless it is set aside first: %v", s.path, err)
 	}
 	return s
+}
+
+// forget empties every choice. Callers hold mu, or own s alone.
+func (s *Store) forget() {
+	s.on = map[string]bool{}
+	s.shared = map[string]map[string]bool{}
+	s.sharedTexts = map[string]map[string]string{}
+	s.settings = map[string]map[string]map[string]bool{}
+	s.texts = map[string]map[string]map[string]string{}
+	s.pages = map[string]map[string]bool{}
+
+	s.keptOn = map[string]bool{}
+	s.keptShared = map[string]map[string]bool{}
+	s.keptSharedTexts = map[string]map[string]string{}
+	s.keptSettings = map[string]map[string]map[string]bool{}
+	s.keptTexts = map[string]map[string]map[string]string{}
 }
 
 // Dir is where the setting is kept: KT_STATE_DIR, or a per-user path when
@@ -596,6 +619,13 @@ func (s *Store) Allowed(key string) bool {
 // readState reads the file. A variable so that a test can fail a read that no
 // mode refuses, as an input error does.
 var readState = os.ReadFile
+
+// writeState writes the file, and renameFile renames one: variables so that a
+// test can fail a write or a rename as a full disk or a network does.
+var (
+	writeState = statefile.Write
+	renameFile = os.Rename
+)
 
 // load takes the choices from the file, and returns the error of a read that
 // failed, its absence included. Callers hold mu.
@@ -639,13 +669,14 @@ const UnreadableName = "extras.unreadable.json"
 const unreadablePrefix = "extras.unreadable."
 
 // ErrFileUnread refuses a change while the file is there, cannot be read and
-// cannot be set aside. Not statefile.ErrNotSaved: nothing was changed.
+// cannot be set aside or replaced. Not statefile.ErrNotSaved: nothing was changed.
 var ErrFileUnread = errors.New(FileName + " cannot be read, so nothing was changed")
 
 // prepareLocked is asked before every change, and so before anything in memory
 // moves: with a file that could not be read, the change waits for what it
 // holds. It is read again first, and its choices taken if it can be; else it is
-// set aside whole, unread; else the change is refused. Callers hold mu.
+// set aside whole, unread; else the change is refused. Callers hold mu, and
+// call persistLocked next, which ends what this began.
 //
 // On Windows a file another program holds open can often be neither read nor
 // renamed: the change is refused, and the first one after the program lets go
@@ -656,14 +687,15 @@ func (s *Store) prepareLocked() error {
 	}
 	cause := s.load()
 	if !s.unread {
-		if cause == nil {
-			s.say.Log("%s can be read again, and its choices are taken", s.path)
+		// With aside set, load has said that the file is of no use.
+		if cause == nil && s.aside == nil {
+			s.say.Log("%s can be read again, and the change is made on what it holds", s.path)
 		}
 		return nil
 	}
 	name, err := s.setAside()
 	if err != nil {
-		s.say.Once("extras: %s cannot be read (%v) nor set aside (%v), so no change is taken", s.path, cause, err)
+		s.refusals.Once("extras: %s cannot be read (%v) nor set aside (%v), so no change is taken", s.path, cause, err)
 		// The reason alone, without the path the log has.
 		var at *os.PathError
 		if errors.As(cause, &at) {
@@ -671,35 +703,67 @@ func (s *Store) prepareLocked() error {
 		}
 		return fmt.Errorf("%w: %v", ErrFileUnread, cause)
 	}
-	s.unread = false
-	s.say.Log("%s cannot be read and is kept as it was, as %s: %v", s.path, name, cause)
+	s.unread, s.movedTo, s.movedFor = false, name, cause
 	return nil
 }
 
+// settleMoved ends a change made over a file set aside, given the error of the
+// write that was to replace it. A write that failed puts the file back, and the
+// change is refused: the choices were none, and are again. Callers hold mu.
+func (s *Store) settleMoved(failed error) error {
+	name, cause := s.movedTo, s.movedFor
+	s.movedTo, s.movedFor = "", nil
+	if failed != nil {
+		back := moveToFree(filepath.Join(filepath.Dir(s.path), name), s.path)
+		if back == nil {
+			s.forget()
+			s.unread = true
+			s.refusals.Once("extras: %s cannot be read (%v) nor replaced (%v), so no change is taken", s.path, cause, failed)
+			return fmt.Errorf("%w: the new file could not be written", ErrFileUnread)
+		}
+		s.say.Log("%s could not be put back: %v", s.path, back)
+	}
+	s.say.Log("%s cannot be read and is kept as it was, as %s: %v", s.path, name, cause)
+	return failed
+}
+
 // setAside renames the file, without reading it, to a name that is free, and
-// returns that name. A rename replaces what is at the new name, so the name is
-// taken first with an empty file that only this call can have created.
+// returns that name.
 func (s *Store) setAside() (string, error) {
-	dir := filepath.Dir(s.path)
 	var err error
 	for _, name := range []string{UnreadableName, datedName(unreadablePrefix)} {
-		to := filepath.Join(dir, name)
-		var held *os.File
-		held, err = os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, statefile.FilePerm)
-		if os.IsExist(err) {
-			continue
+		err = moveToFree(s.path, filepath.Join(filepath.Dir(s.path), name))
+		if err == nil {
+			return name, nil
 		}
-		if err != nil {
-			return "", err
+		if !os.IsExist(err) {
+			break
 		}
-		held.Close()
-		if err = os.Rename(s.path, to); err != nil {
-			os.Remove(to)
-			return "", err
-		}
-		return name, nil
 	}
 	return "", err
+}
+
+// moveToFree renames from to to, which must be free. A rename replaces what is
+// at the new name, so the name is taken first with an empty file that only this
+// call can have created.
+func moveToFree(from, to string) error {
+	held, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, statefile.FilePerm)
+	if err != nil {
+		return err
+	}
+	reserved, heldErr := held.Stat()
+	held.Close()
+	if err = renameFile(from, to); err == nil {
+		return nil
+	}
+	// A network can report as failed a rename that happened. The name is given
+	// back only where it is surely still the empty file, and from still there.
+	now, toErr := os.Lstat(to)
+	_, fromErr := os.Lstat(from)
+	if heldErr == nil && toErr == nil && fromErr == nil && now.Size() == 0 && os.SameFile(reserved, now) {
+		os.Remove(to)
+	}
+	return err
 }
 
 // keepUnreadable keeps the content of a file this build read and could not
@@ -1530,12 +1594,16 @@ func (s *Store) persistLocked() error {
 		raw, err = s.document()
 	}
 	if err == nil {
-		err = statefile.Write(s.path, raw)
+		err = writeState(s.path, raw)
 	}
-	if err != nil {
-		s.say.Once("extras: %v", err)
-	} else {
+	if s.movedTo != "" {
+		err = s.settleMoved(err)
+	}
+	switch {
+	case err == nil:
 		s.say.Clear()
+	case !errors.Is(err, ErrFileUnread):
+		s.say.Once("extras: %v", err)
 	}
 	return err
 }
@@ -1729,8 +1797,7 @@ func HowToTurnOn(clusterSegment, key string, profile Profile) string {
 // ErrUnknown is what Set answers for a key that is not an extra.
 var ErrUnknown = fmt.Errorf("no such extra")
 
-// document is the file this store writes. Called with the lock held, or by
-// migrate before anyone else holds s.
+// document is the file this store writes. Callers hold mu.
 //
 // encoding/json writes a map's keys sorted, so the file does not reshuffle
 // itself on every save - a state file whose diff is noise is one nobody reads.
