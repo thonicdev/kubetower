@@ -151,6 +151,13 @@ func TestTheListingsTellWhatAFilesProcessIs(t *testing.T) {
 		"15": {"", "", ""},             // its executable and its mappings unreadable
 		"16": {"/usr/bin/app", "", ""}, // its mappings alone
 		"17": {"/usr/bin/jsvc", mapped + "/opt/j9/lib/j9vm/libjvm.so\n" + j9, "j9"},
+		"18": {"", mapped + "/lib/libc.so\n" + hotspot, ""}, // its executable alone
+		// A path is the rest of the line, whatever it holds.
+		"21": {"/opt/my jdk/launch", mapped + "/lib/libc.so\n" + mapped + "/opt/my jdk/lib/server/libjvm.so\n", "jvm"},
+		"22": {"/opt/my j9/launch", mapped + "/lib/libc.so\n" + mapped + "/opt/my j9/lib/libj9vm29.so\n", "j9"},
+		"23": {"/usr/bin/jsvc", mapped + "/opt/jdk/lib/server/libjvm.so (deleted)\n", "jvm"},
+		"24": {"/usr/bin/jsvc", mapped + "/opt/a\\040b  c\\012d/libjvm.so\n", "jvm"},
+		"25": {"/usr/bin/app", mapped + "/opt/libjvm.so notes/data\n", "nojvm"},
 	}
 	for name, script := range map[string]string{"the container's": perfListScript, "the tool container's": perfToolsListScript} {
 		root := t.TempDir()
@@ -197,7 +204,8 @@ func TestTheListingsTellWhatAFilesProcessIs(t *testing.T) {
 
 // A JVM killed and not yet reaped is a zombie: its file stays, with the last
 // figures it had, and is not one of a live JVM. The state is read after the
-// command's name, which may hold a parenthesis.
+// command's name, which may hold a parenthesis. It is the first thread's: a
+// JVM whose main thread has ended runs on in the others.
 func TestTheListingSkipsAZombiesFile(t *testing.T) {
 	needSh(t)
 	root := t.TempDir()
@@ -207,14 +215,26 @@ func TestTheListingSkipsAZombiesFile(t *testing.T) {
 		"9":  "9 (a) Z b) S 1 9 9 0 -1 4194304 0\n",
 		"10": "10 (a) S b) Z 1 10 10 0 -1 4227084 0\n",
 		"11": "",
+		"12": "12 (jvm) Z 1 12 12 0 -1 4227084 0\n",
+		"13": "13 (jvm) Z 1 13 13 0 -1 4227084 0\n",
+		"14": "14 (jvm) Z 1 14 14 0 -1 4227084 0\n",
 	} {
 		tree(t, root, map[string]string{"tmp/hsperfdata_app/" + pid: "x", filepath.Join("proc", pid, "comm"): "x"})
 		if stat != "" {
 			tree(t, root, map[string]string{filepath.Join("proc", pid, "stat"): stat})
 		}
 	}
+	tree(t, root, map[string]string{
+		"proc/12/task/12/stat": "12 (jvm) Z 1 12 12 0 -1 4227084 0\n",
+		"proc/12/task/15/stat": "15 (a) Z b) S 1 12 12 0 -1 4194304 0\n",
+		"proc/13/task/13/stat": "13 (jvm) Z 1 13 13 0 -1 4227084 0\n",
+		// A thread that went while it was read is not a live one.
+		"proc/14/task/14/stat": "14 (jvm) Z 1 14 14 0 -1 4227084 0\n",
+		"proc/14/task/16/stat": "",
+	})
 	out, code := runScript(t, underRoot(perfListScript, root))
-	for pid, listed := range map[string]bool{"7": false, "8": true, "9": true, "10": false, "11": true} {
+	for pid, listed := range map[string]bool{"7": false, "8": true, "9": true, "10": false, "11": true,
+		"12": true, "13": false, "14": false} {
 		if got := strings.Contains(out, "perf "+pid+" "); code != 0 || got != listed {
 			t.Errorf("process %s: listed %t, want %t:\n%s", pid, got, listed, out)
 		}

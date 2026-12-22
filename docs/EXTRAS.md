@@ -283,7 +283,7 @@ reaches the container with `kubectl exec`.
 | `pprof_unreachable` | 502 | pprof did not answer on its port. |
 | `pprof_failed` | 502 | The goroutine dump could not be read. |
 | `bad_profile` | 400 | Not a profile or a length the tab downloads. |
-| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or only a shell runs. |
+| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or they run the same executable as its shell. |
 | `process_gone` | 404 | The process chosen is no longer there. |
 | **Node.js** | | |
 | `not_node` | 422 | Nothing in the spec says the container runs Node.js. |

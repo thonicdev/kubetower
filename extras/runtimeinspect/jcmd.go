@@ -281,17 +281,15 @@ func (x *runner) exec(cmd []string, timeout time.Duration) (extension.ExecResult
 		inner, outer := toolsDeadlines(timeout, extension.MaxExecTimeout)
 		q.Container, q.Command, q.Timeout = x.tools.Name, x.tools.Command(inner, cmd...), outer
 	}
+	started := time.Now()
 	res, err := x.h.Exec(x.r, x.cluster, q)
-	if err == nil && x.tools != nil && res.ExitCode == exitToolsTimeout {
+	if err == nil && toolsTimedOut(x.tools, q.Command, started, res.ExitCode) {
 		// The tool container's own timeout fired, 5 seconds before the
 		// exec's: a deadline passed, as the exec's would have said.
 		return res, extension.ErrExecTimedOut
 	}
 	return res, err
 }
-
-// exitToolsTimeout is timeout(1)'s exit, around every tool container command.
-const exitToolsTimeout = 124
 
 // toolsDeadlines are a command's deadline in a tool container, and the exec's
 // around it, 5 seconds longer: both under ceiling, the exec's own.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,6 +216,42 @@ func podSecurityText(err error) string {
 		return "Refused by the namespace's Pod Security level: " + m[1] + "."
 	}
 	return "Refused by the namespace's Pod Security level."
+}
+
+// How the timeout(1) around every tool container command (ToolContainer.Command)
+// exits once its limit is reached.
+const (
+	// exitToolsTimeout is coreutils', and older BusyBox's: a status of its
+	// own. An image set in place of the pinned one may carry such a timeout.
+	exitToolsTimeout = 124
+	// exitToolsTerminated is BusyBox 1.38's, the pinned image's: 128 and
+	// SIGTERM, the status of the command it ended. Any other SIGTERM gives the
+	// same one, so neither code is read as a timeout without the time.
+	exitToolsTerminated = 143
+)
+
+// toolsTimeoutMargin is how short of the limit the time measured here may be
+// and still have reached it. That time holds the review and the connection on
+// top of the command's, so it is never short but for two clocks that do not
+// run at one speed: 500 ms covers 0.08% of the longest limit, ten minutes. A
+// SIGTERM from elsewhere within the margin and the connection's time of the
+// limit still reads as the timeout.
+const toolsTimeoutMargin = 500 * time.Millisecond
+
+// sinceExec is time.Since, a variable so that the tests can set the time a
+// command took.
+var sinceExec = time.Since
+
+// toolsTimedOut is whether argv, sent at started and ended with code, was
+// ended by the timeout Command put around it: it exits as one does, and ran
+// as long as the limit in argv. Without a tool container nothing wraps the
+// command, and its codes are its own.
+func toolsTimedOut(tools *extension.ToolContainer, argv []string, started time.Time, code int) bool {
+	if tools == nil || len(argv) < 2 || (code != exitToolsTimeout && code != exitToolsTerminated) {
+		return false
+	}
+	seconds, err := strconv.ParseInt(argv[1], 10, 64)
+	return err == nil && sinceExec(started) >= time.Duration(seconds)*time.Second-toolsTimeoutMargin
 }
 
 // writeToolsFailure answers a tool container that was not added, one code per

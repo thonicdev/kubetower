@@ -295,13 +295,14 @@ func streamFile(w http.ResponseWriter, r *http.Request, streamer extension.ExecS
 		hd.Set("Content-Length", strconv.FormatInt(size, 10))
 		limit = size
 	}
+	started := time.Now()
 	got, err := streamer.ExecStream(r, t.cluster, q, w, limit)
 	if got.Written == 0 && (err != nil || got.ExitCode != 0) {
 		// Nothing was sent yet: the answer can still be a problem.
 		for _, k := range []string{"Content-Type", "Content-Disposition", "Content-Length"} {
 			hd.Del(k)
 		}
-		if err == nil && t.tools != nil && got.ExitCode == exitToolsTimeout {
+		if err == nil && toolsTimedOut(t.tools, q.Command, started, got.ExitCode) {
 			err = extension.ErrExecTimedOut
 		}
 		if err != nil {
