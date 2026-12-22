@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/thonicdev/kubetower/internal/statefile"
 )
 
 // One switch per extension, for every cluster, and the settings each kept
@@ -283,7 +285,7 @@ func TestEveryConversionKeepsTheFileItConverts(t *testing.T) {
 // nothing on, and never replaces a copy that holds some.
 func TestAFileWithNoChoiceNeverReplacesTheCopy(t *testing.T) {
 	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
-	for _, empty := range []string{`{}`, `null`, `{"format":0}`, `{"format":-1}`} {
+	for _, empty := range []string{`{}`, `null`, `{"format":0}`, `{"format":-1}`, `{"format":2}`} {
 		t.Run(empty, func(t *testing.T) {
 			dir := stateDir(t, original)
 			New(dir, threeClusters(), nil)
@@ -314,7 +316,9 @@ func TestEveryFileWithAChoiceIsKeptAndTheLogSaysOnlyWhatWasDone(t *testing.T) {
 		`{"on":{"alpha":{"alfa":true}}}`,
 		`{"enabled":{"alfa":true}}`,
 		`{"off":{"alpha":{"alfa":true}}}`,
-		`{"format":2}`,
+		// Names this build does not know: a typo, and a field of some other build.
+		`{"extension":{"alfa":true}}`,
+		`{"format":0,"future":{"x":1}}`,
 	} {
 		t.Run(body, func(t *testing.T) {
 			dir := stateDir(t, body)
@@ -328,14 +332,18 @@ func TestEveryFileWithAChoiceIsKeptAndTheLogSaysOnlyWhatWasDone(t *testing.T) {
 			}
 		})
 	}
-	dir := stateDir(t, `{}`)
-	var said []string
-	New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
-	if strings.Contains(strings.Join(said, "\n"), "kept as") {
-		t.Errorf("the log claims a copy of a file with no choice: %q", said)
-	}
-	if _, err := os.Stat(filepath.Join(dir, BeforeGlobalName)); !os.IsNotExist(err) {
-		t.Errorf("a file with no choice was copied: %v", err)
+	for _, body := range []string{`{}`, `null`, `{"format":0}`, `{"format":2}`} {
+		t.Run(body, func(t *testing.T) {
+			dir := stateDir(t, body)
+			var said []string
+			New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+			if strings.Contains(strings.Join(said, "\n"), "kept as") {
+				t.Errorf("the log claims a copy of a file with no choice: %q", said)
+			}
+			if _, err := os.Stat(filepath.Join(dir, BeforeGlobalName)); !os.IsNotExist(err) {
+				t.Errorf("a file with no choice was copied: %v", err)
+			}
+		})
 	}
 }
 
@@ -345,23 +353,19 @@ func TestEveryFileWithAChoiceIsKeptAndTheLogSaysOnlyWhatWasDone(t *testing.T) {
 func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	original := `{"format":2,"on":{"alpha":{"alfa":true}}}`
 	dir := stateDir(t, original)
-	// The copy's path is a directory that is not empty: no file can be put there.
-	if err := os.MkdirAll(filepath.Join(dir, BeforeGlobalName, "x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s := New(dir, threeClusters(), nil)
+	refuseCopies(t, func(string) bool { return true })
+	var said []string
+	s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
 	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != original {
 		t.Fatalf("the file was rewritten without its copy: %q", now)
 	}
-	if err := s.Set(Bravo, true); err == nil {
-		t.Error("a switch was saved over the per-cluster file without its copy")
+	if err := s.Set(Bravo, true); !errors.Is(err, statefile.ErrNotSaved) {
+		t.Errorf("a switch over the per-cluster file without its copy answered %v, want ErrNotSaved", err)
 	}
 	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != original {
 		t.Fatalf("a switch rewrote the file without its copy: %q", now)
 	}
-	if err := os.RemoveAll(filepath.Join(dir, BeforeGlobalName)); err != nil {
-		t.Fatal(err)
-	}
+	writeCopy = statefile.Write
 	if err := s.Set(Bravo, true); err != nil {
 		t.Fatal(err)
 	}
@@ -370,6 +374,299 @@ func TestNoConversionReplacesTheFileWithoutItsCopy(t *testing.T) {
 	}
 	if doc := readDoc(t, dir); doc.Format != formatGlobal || !doc.Extensions[Bravo] || !doc.Extensions[Alfa] {
 		t.Errorf("rewritten as %+v", doc)
+	}
+	keptLine := "converted from is kept as " + BeforeGlobalName
+	if n := strings.Count(strings.Join(said, "\n"), keptLine); n != 1 {
+		t.Errorf("the log names the copy %d times after the retry, want once: %q", n, said)
+	}
+	// Kept once: a later switch does not write the copy again, over whatever
+	// was put there since.
+	later := `{"format":2,"on":{"alpha":{"charlie":true}}}`
+	if err := os.WriteFile(filepath.Join(dir, BeforeGlobalName), []byte(later), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(Charlie, true); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); string(kept) != later {
+		t.Errorf("a switch after the copy was made wrote it again: %q", kept)
+	}
+	if dated := datedCopies(t, dir); len(dated) != 0 {
+		t.Errorf("a switch after the copy was made dated one: %v", dated)
+	}
+}
+
+// What stands at the copy's name cannot be read, and the dated name cannot be
+// written either: the save is refused and the file is left as it was, until a
+// copy can be made.
+func TestNoConversionReplacesTheFileWhenTheDatedCopyFailsToo(t *testing.T) {
+	dir := stateDir(t, convertFile)
+	if err := os.Mkdir(filepath.Join(dir, BeforeGlobalName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refuseCopies(t, func(string) bool { return true })
+	var said []string
+	s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != convertFile {
+		t.Fatalf("the file was rewritten without a copy: %q", now)
+	}
+	if err := s.Set(Bravo, true); !errors.Is(err, statefile.ErrNotSaved) {
+		t.Errorf("the switch answered %v, want ErrNotSaved", err)
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != convertFile {
+		t.Fatalf("a switch rewrote the file without a copy: %q", now)
+	}
+	writeCopy = statefile.Write
+	if err := s.Set(Bravo, true); err != nil {
+		t.Fatal(err)
+	}
+	paths, _ := filepath.Glob(filepath.Join(dir, "extras.per-cluster.*.json"))
+	if len(paths) != 1 {
+		t.Fatalf("dated copies %v, want one", paths)
+	}
+	if kept, _ := os.ReadFile(paths[0]); string(kept) != convertFile {
+		t.Errorf("the dated copy holds %q, want the file converted", kept)
+	}
+	if !strings.Contains(strings.Join(said, "\n"), "converted from is kept as "+filepath.Base(paths[0])) {
+		t.Errorf("the log does not name the dated copy after the retry: %q", said)
+	}
+}
+
+// The search for a dated copy lists maxListed entries and no more. The order
+// of a listing is the file system's, so each file is looked for in turn: as
+// many are found as the bound allows.
+func TestTheSearchForADatedCopyIsBounded(t *testing.T) {
+	const files = 8
+	dir := t.TempDir()
+	content := func(i int) []byte { return fmt.Appendf(nil, "copy %d", i) }
+	for i := range files {
+		name := fmt.Sprintf("%s2026010%dT000000.000000000Z.json", datedPrefix, i+1)
+		if err := os.WriteFile(filepath.Join(dir, name), content(i), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found := func() int {
+		n := 0
+		for i := range files {
+			if datedCopy(dir, content(i)) != "" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := found(); n != files {
+		t.Errorf("%d of %d found under the ordinary bound", n, files)
+	}
+	ordinary := maxListed
+	t.Cleanup(func() { maxListed = ordinary })
+	for _, bound := range []int{1, 5} {
+		maxListed = bound
+		if n := found(); n != bound {
+			t.Errorf("%d found with a bound of %d", n, bound)
+		}
+	}
+}
+
+// refuseCopies makes writing a copy fail for the names refused, until the
+// test ends or puts writeCopy back.
+func refuseCopies(t *testing.T, refused func(name string) bool) {
+	t.Helper()
+	writeCopy = func(path string, data []byte) error {
+		if refused(filepath.Base(path)) {
+			return fmt.Errorf("%w: %s is busy", statefile.ErrNotSaved, path)
+		}
+		return statefile.Write(path, data)
+	}
+	t.Cleanup(func() { writeCopy = statefile.Write })
+}
+
+// datedCopies is the dated copies in dir, name to content.
+func datedCopies(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "extras.per-cluster.*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[filepath.Base(path)] = string(raw)
+	}
+	return out
+}
+
+const (
+	earlierFile = `{"format":2,"on":{"beta":{"bravo":true}}}`
+	convertFile = `{"format":2,"on":{"alpha":{"alfa":true}}}`
+)
+
+// What stands at the copy's name and cannot be read as a file is never
+// replaced: the file being converted is kept under a dated name, the log says
+// which, and the conversion goes on.
+func TestACopyThatCannotBeReadIsLeftAndTheOriginalIsDated(t *testing.T) {
+	for name, c := range map[string]struct {
+		put   func(t *testing.T, copyPath string)
+		still func(t *testing.T, copyPath string)
+	}{
+		"mode 000": {
+			put: func(t *testing.T, copyPath string) {
+				if os.Geteuid() <= 0 {
+					t.Skip("a mode does not stop this user from reading")
+				}
+				if err := os.WriteFile(copyPath, []byte(earlierFile), 0o000); err != nil {
+					t.Fatal(err)
+				}
+			},
+			still: func(t *testing.T, copyPath string) {
+				if err := os.Chmod(copyPath, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if held, _ := os.ReadFile(copyPath); string(held) != earlierFile {
+					t.Errorf("the unreadable copy now holds %q", held)
+				}
+			},
+		},
+		"a directory": {
+			put: func(t *testing.T, copyPath string) {
+				if err := os.Mkdir(copyPath, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			},
+			still: func(t *testing.T, copyPath string) {
+				if info, err := os.Lstat(copyPath); err != nil || !info.IsDir() {
+					t.Errorf("the directory was replaced: %v, %v", info, err)
+				}
+			},
+		},
+		"a link": {
+			put: func(t *testing.T, copyPath string) {
+				target := filepath.Join(t.TempDir(), "elsewhere.json")
+				if err := os.WriteFile(target, []byte(earlierFile), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, copyPath); err != nil {
+					t.Skipf("no links here: %v", err)
+				}
+			},
+			still: func(t *testing.T, copyPath string) {
+				if info, err := os.Lstat(copyPath); err != nil || info.Mode()&os.ModeSymlink == 0 {
+					t.Errorf("the link was replaced: %v, %v", info, err)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t, convertFile)
+			copyPath := filepath.Join(dir, BeforeGlobalName)
+			c.put(t, copyPath)
+			var said []string
+			s := New(dir, threeClusters(), func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) })
+			if !s.Enabled(Alfa) || readDoc(t, dir).Format != formatGlobal {
+				t.Error("the file was not converted")
+			}
+			c.still(t, copyPath)
+			paths, _ := filepath.Glob(filepath.Join(dir, "extras.per-cluster.*.json"))
+			if len(paths) != 1 {
+				t.Fatalf("dated copies %v, want one", paths)
+			}
+			if kept, _ := os.ReadFile(paths[0]); string(kept) != convertFile {
+				t.Errorf("the dated copy holds %q, want the file converted", kept)
+			}
+			log := strings.Join(said, "\n")
+			if !strings.Contains(log, "cannot be read") ||
+				!strings.Contains(log, "the original kept as "+filepath.Base(paths[0])) {
+				t.Errorf("the log does not name the dated copy: %q", said)
+			}
+		})
+	}
+}
+
+// A copy that reads but cannot be replaced is dated once, however many times
+// the conversion is tried again, and the log names the dated file once.
+func TestARetryWritesNoSecondDatedCopy(t *testing.T) {
+	dir := stateDir(t, convertFile)
+	copyPath := filepath.Join(dir, BeforeGlobalName)
+	if err := os.WriteFile(copyPath, []byte(earlierFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Neither counts as the dated copy: a link to the same content, and a file
+	// of the same size that holds something else.
+	if err := os.Symlink(copyPath, filepath.Join(dir, "extras.per-cluster.20260101T000000.000000000Z.json")); err != nil {
+		t.Logf("no links here, so that one is not tried: %v", err)
+	}
+	other := strings.Repeat("x", len(earlierFile))
+	if err := os.WriteFile(filepath.Join(dir, "extras.per-cluster.20260102T000000.000000000Z.json"),
+		[]byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuseCopies(t, func(name string) bool { return name == BeforeGlobalName })
+	var said []string
+	say := func(f string, a ...any) { said = append(said, fmt.Sprintf(f, a...)) }
+	s := New(dir, threeClusters(), say)
+	for i := range 5 {
+		if err := s.Set(Bravo, i%2 == 0); !errors.Is(err, statefile.ErrNotSaved) {
+			t.Fatalf("switch %d answered %v, want ErrNotSaved", i, err)
+		}
+	}
+	New(dir, threeClusters(), say)
+	dated := datedCopies(t, dir)
+	delete(dated, "extras.per-cluster.20260101T000000.000000000Z.json")
+	delete(dated, "extras.per-cluster.20260102T000000.000000000Z.json")
+	if len(dated) != 1 {
+		t.Fatalf("dated copies %v, want one", dated)
+	}
+	for name, held := range dated {
+		if held != earlierFile {
+			t.Errorf("%s holds %q, want the copy that was there", name, held)
+		}
+		if n := strings.Count(strings.Join(said, "\n"), "now kept as "+name); n != 1 {
+			t.Errorf("the log names %s %d times, want once: %q", name, n, said)
+		}
+	}
+	if held, _ := os.ReadFile(copyPath); string(held) != earlierFile {
+		t.Errorf("the copy became %q", held)
+	}
+}
+
+// The copy already there is the file being converted: nothing is written,
+// under either name.
+func TestAnEqualCopyIsNotDated(t *testing.T) {
+	dir := stateDir(t, convertFile)
+	if err := os.WriteFile(filepath.Join(dir, BeforeGlobalName), []byte(convertFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuseCopies(t, func(string) bool { return true })
+	New(dir, threeClusters(), nil)
+	if readDoc(t, dir).Format != formatGlobal {
+		t.Error("the file was not converted")
+	}
+	writeCopy = statefile.Write
+	if dated := datedCopies(t, dir); len(dated) != 0 {
+		t.Errorf("an equal copy was dated: %v", dated)
+	}
+}
+
+// A dated copy that cannot be written stops the conversion: the copy it was
+// to keep is not replaced, nor the file.
+func TestNoCopyIsReplacedWithoutItsDatedOne(t *testing.T) {
+	dir := stateDir(t, convertFile)
+	copyPath := filepath.Join(dir, BeforeGlobalName)
+	if err := os.WriteFile(copyPath, []byte(earlierFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuseCopies(t, func(name string) bool { return name != BeforeGlobalName })
+	s := New(dir, threeClusters(), nil)
+	if err := s.Set(Bravo, true); !errors.Is(err, statefile.ErrNotSaved) {
+		t.Errorf("the switch answered %v, want ErrNotSaved", err)
+	}
+	if held, _ := os.ReadFile(copyPath); string(held) != earlierFile {
+		t.Errorf("the copy was replaced with no dated one: %q", held)
+	}
+	if now, _ := os.ReadFile(filepath.Join(dir, FileName)); string(now) != convertFile {
+		t.Errorf("the file was rewritten: %q", now)
 	}
 }
 
