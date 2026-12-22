@@ -298,6 +298,7 @@ for (const width of [360, 390]) {
             word: word?.textContent ?? '',
             sinceDrawn: find('since')?.clientWidth ?? 0,
             sinceWhole: whole(find('since')),
+            lineFull: summary !== null && (summary.parentElement?.getBoundingClientRect().right ?? Infinity) - summary.getBoundingClientRect().right <= 2,
             sinceTitle: find('since')?.getAttribute('title') ?? '',
             ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
           };
@@ -312,8 +313,8 @@ for (const width of [360, 390]) {
         [sandbox?.reasonWhole, sandbox?.countWhole, sandbox?.summaryWhole, sandbox?.wordWhole, sandbox?.ageWhole],
         'reason, count, summary in the row, objects word, age whole',
       ).toEqual([true, true, true, true, true]);
-      // The change's name is whole where the line holds it, else cut, and whole on hover.
-      if (width === 390 && !widened) expect(sandbox?.sinceWhole, 'the change is cut on a line that holds it').toBe(true);
+      // The change's name is cut only where its line is full, which the font decides, and is whole on hover.
+      expect(sandbox?.sinceWhole === true || sandbox?.lineFull === true, 'the change is cut on a line with room for it').toBe(true);
       expect(sandbox?.sinceDrawn ?? 0, 'the change is drawn too narrow to read').toBeGreaterThanOrEqual(100);
       expect(sandbox?.sinceTitle, 'the change is not whole on hover').toBe('since rollout checkout-api rev. 7');
       expect([stalled?.reasonWhole, stalled?.countWhole, stalled?.summaryWhole, stalled?.ageWhole], 'the custom kind: reason, count, summary in the row, age whole').toEqual([true, true, true, true]);
