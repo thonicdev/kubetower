@@ -98,6 +98,28 @@ func TestTurningTheMCPSwitchOffRevokesItsSessions(t *testing.T) {
 	}
 }
 
+// A switch that was refused is not answered as one in effect and not saved.
+func TestARefusedMCPSwitchIsNotOneInEffect(t *testing.T) {
+	dir := aFirstRun(t, "127.0.0.1:5823", "false")
+	front, _, err := frontDoor(false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front.OfferLaunches()
+	front.AcceptHandoffs(strings.Repeat("ab", 32), "127.0.0.1:5823")
+	// A directory in the file's place can be neither read nor replaced.
+	if err := os.MkdirAll(filepath.Join(dir, mcpswitch.FileName, "full"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sw := wireMCP(front)
+	if got, err := sw.SetMCPEnabled(true); err == nil || errors.Is(err, api.ErrNotSaved) || got.Enabled {
+		t.Errorf("turned on: %+v, %v, want off and refused", got, err)
+	}
+	if got, err := sw.SetMCPEnabled(false); !errors.Is(err, api.ErrNotSaved) || got.Enabled {
+		t.Errorf("turned off: %+v, %v, want off and %v", got, err, api.ErrNotSaved)
+	}
+}
+
 func TestTheServerProfileHasNoMCPSwitch(t *testing.T) {
 	aFirstRun(t, "127.0.0.1:5823", "false")
 	front, _, err := frontDoor(false, nil)

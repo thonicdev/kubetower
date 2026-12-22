@@ -162,11 +162,11 @@ func TestTheLatestStampOutlivesARestartAndAClockSetBack(t *testing.T) {
 // A damaged file of stamps costs neither the switch nor the sign-in.
 func TestADamagedFileOfStampsIsReplaced(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, IssuedFileName), []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	s := New(dir, nil)
 	if err := s.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, IssuedFileName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Unix(1_800_000_000, 0)
@@ -262,16 +262,22 @@ func TestEachFileHasItsOwnComplaint(t *testing.T) {
 			t.Fatal("the switch was saved over a directory")
 		}
 	}
-	if len(said) != 2 {
-		t.Fatalf("two failed writes of the switch after that said %q, want one line more", said)
+	if len(said) != 3 || !strings.Contains(said[2], "neither read nor replaced") {
+		t.Fatalf("two failed writes of the switch after that said %q, want its read and its write, once each", said)
 	}
-	if err := os.RemoveAll(filepath.Join(dir, IssuedFileName)); err != nil {
+	for _, name := range []string{IssuedFileName, FileName} {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Set(true); err != nil {
 		t.Fatal(err)
 	}
+	said = said[:3]
 	issue()
 	block(IssuedFileName)
 	issue()
-	if len(said) != 3 || !strings.Contains(said[2], IssuedFileName) {
+	if len(said) != 4 || !strings.Contains(said[3], IssuedFileName) {
 		t.Fatalf("a stamp not saved again after one that was said %q, want one line more on it", said)
 	}
 }
