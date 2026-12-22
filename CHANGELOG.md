@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **An application rolling out in one of its namespaces reads progressing,
+  whichever is read first.** One progressing only in the second namespace
+  read showed as healthy (#810).
+
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
 ### Changed
