@@ -324,3 +324,63 @@ for (const width of [360, 390]) {
     });
   }
 }
+
+/**
+ * An open cause row says itself whole without a hover, for a finger, at 390px:
+ * its reason and its summary wrap, a word longer than a line included, with
+ * nothing cut and no sideways scroll. Closed again, it has its former height.
+ * With the harness's font, with glyphs widened, and with a wider font.
+ */
+const FONTS = [
+  ['', ''],
+  [', glyphs widened', '* { letter-spacing: 0.05em !important; }'],
+  [', in a wide font', "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; }"],
+] as const;
+for (const [name, style] of FONTS) {
+  test(`an open cause row cuts nothing, at 390px${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto('/?scene=extra-events-reasons');
+    await page.waitForSelector('[data-cause="ReconcileStalled"]');
+    if (style !== '') await page.addStyleTag({ content: style });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    for (const cause of ['ReconcileStalled', 'FailedAttachVolumeBecauseTheMultiAttachLimitWasReached']) {
+      const button = page.locator(`[data-cause="${cause}"] > button`);
+      const read = () =>
+        button.evaluate((row) => {
+          const doc = document.scrollingElement as HTMLElement;
+          const box = row.getBoundingClientRect();
+          const cut: string[] = [];
+          for (const part of ['reason', 'summary']) {
+            const el = row.querySelector<HTMLElement>(`[data-cause-${part}]`);
+            if (el === null) throw new Error(`no ${part}`);
+            // Itself, what it holds and what holds it: any of them may cut.
+            const boxes = [el, ...el.querySelectorAll<HTMLElement>('*')];
+            for (let up = el.parentElement; up !== null && up !== row; up = up.parentElement) boxes.push(up);
+            for (const one of boxes) {
+              if (one.scrollWidth > one.clientWidth && getComputedStyle(one).display !== 'inline') cut.push(`${part}: ${one.textContent ?? ''}`);
+            }
+            // The text as laid out, which an inline box's own widths do not say.
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            for (const line of text.getClientRects()) {
+              if (line.left < box.left - 0.5 || line.right > box.right + 0.5) cut.push(`${part}: past the row`);
+            }
+          }
+          return { cut, height: box.height, sideways: doc.scrollWidth - doc.clientWidth };
+        });
+      const closed = await read();
+      expect(closed.cut.length, `${cause}: nothing is cut closed, so nothing is tested open`).toBeGreaterThan(0);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      const opened = await read();
+      expect(opened.cut, `${cause}: open, a part is still cut`).toEqual([]);
+      expect(opened.sideways, `${cause}: open, the page scrolls sideways`).toBeLessThanOrEqual(0);
+      expect(opened.height, `${cause}: open, it does not wrap`).toBeGreaterThan(closed.height);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect((await read()).height, `${cause}: closed again, its height changed`).toBe(closed.height);
+    }
+  });
+}

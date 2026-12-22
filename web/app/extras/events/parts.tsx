@@ -758,33 +758,34 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
         {/* The summary goes to a line of its own rather than squeezing the
             reason (#584): the reason is cut only when it is wider than a line
             alone. In a summary wider than a line, `since …` gives way first,
-            then the objects word. */}
+            then the objects word. An open row cuts nothing: both run on as
+            text, over as many lines as they need. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="flex min-w-0 font-semibold">
-            <span className="min-w-0 truncate" title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
+          <span className={`min-w-0 font-semibold ${open ? 'wrap-anywhere' : 'flex'}`}>
+            <span className={open ? '' : 'min-w-0 truncate'} title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
               {cause.reason}
             </span>{' '}
             <span
-              className="shrink-0 ps-1 tabular-nums"
+              className={`tabular-nums ${open ? 'whitespace-nowrap' : 'shrink-0 ps-1'}`}
               data-cause-count=""
               title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
             >
               × {cause.count}
             </span>
           </span>
-          <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
-            <span className="min-w-0 truncate" title={objectsWord(cause)} data-cause-objects="">
+          <span className={`min-w-0 text-xs text-muted ${open ? 'wrap-anywhere' : 'flex'}`} data-cause-summary="">
+            <span className={open ? 'break-all' : 'min-w-0 truncate'} title={objectsWord(cause)} data-cause-objects="">
               {objectsWord(cause)}
             </span>
-            <span className="shrink-0 whitespace-pre">{' · '}</span>
+            <span className={open ? '' : 'shrink-0 whitespace-pre'}>{' · '}</span>
             {since === undefined ? (
               <span className="shrink-0">last {age}</span>
             ) : (
               <>
-                <span className="min-w-16 shrink-[999] truncate" title={`since ${sinceWord}`} data-cause-since="">
+                <span className={open ? '' : 'min-w-16 shrink-[999] truncate'} title={`since ${sinceWord}`} data-cause-since="">
                   since {sinceWord}
                 </span>
-                <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
+                <span className={open ? '' : 'shrink-0 whitespace-pre'}>{` · ${age}`}</span>
               </>
             )}
           </span>
@@ -805,7 +806,7 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
                 className="col-span-4 grid grid-cols-subgrid items-center gap-x-2 px-2 py-1 text-xs"
                 title={`${where}\n${g.message}`}
               >
-                <span className="text-2xs text-muted">{g.kind}</span>
+                <span className="wrap-anywhere text-2xs text-muted">{g.kind}</span>
                 <span data-group-namespace="" className="min-w-0 truncate text-muted" title={g.namespace}>
                   {g.namespace}
                 </span>
