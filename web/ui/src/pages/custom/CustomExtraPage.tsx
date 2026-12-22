@@ -5,7 +5,7 @@ import { useCapabilities } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
-import { ExtraGlyph } from '../settings/extraParts';
+import { ExtraGlyph, NotRefreshed } from '../settings/extraParts';
 import { shortHash, useCustomExtras, useCustomView, type CustomSeries, type CustomView, type CustomViewDecl } from './data';
 
 /**
@@ -63,9 +63,7 @@ export function CustomExtraPage(): ReactNode {
             </span>
             {list.isError ? (
               <span role="status" data-custom-page-stale="">
-                <Pill tone="warn" title={list.error.message}>
-                  Not refreshed
-                </Pill>
+                <NotRefreshed error={list.error} />
               </span>
             ) : null}
           </>

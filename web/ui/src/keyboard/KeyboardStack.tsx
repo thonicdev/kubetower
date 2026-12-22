@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 
+import { watchPresses } from './lastPress';
 import { installKeyboardStack } from './stack';
 
 /**
@@ -12,5 +13,8 @@ import { installKeyboardStack } from './stack';
  */
 export function KeyboardStack({ children }: { children: ReactNode }): ReactNode {
   useEffect(() => installKeyboardStack(), []);
+  // After the stack, so a key it claims is still seen here: both listen on the
+  // window.
+  useEffect(() => watchPresses(), []);
   return children;
 }

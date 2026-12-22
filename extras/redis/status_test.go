@@ -207,6 +207,15 @@ func TestAModuleImageSaysRedisAndNoVersion(t *testing.T) {
 		"redislabs/redisgears:1.2.5":        "",
 		"redislabs/redisai:1.2.7":           "",
 		"redislabs/redisml:0.99.1":          "",
+		"redislabs/rebloom:2.2.18":          "",
+		"redislabs/redisgraph:2.12.10":      "",
+		"redislabs/redisbloom:2.6.3":        "",
+		"redislabs/redisjson:2.6.6":         "",
+		"redislabs/redismod:1.0":            "",
+		// Redis Edge and Redis Raft, tagged by their own version or a commit.
+		"redislabs/redisedge-bionic:0.1":         "",
+		"redislabs/redisedgevision-bionic:0.1.1": "",
+		"redislabs/ng-redis-raft:74b43ad":        "",
 		// Not a module image: redis-stack-server's tag is the server's.
 		"redis/redis-stack-server:7.4.0-v1": "7.4",
 	} {

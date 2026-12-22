@@ -31,6 +31,14 @@ import (
 type surfaceServer struct {
 	mu    sync.Mutex
 	paths []string
+	// exec answers the pods' exec subresource; nil leaves it unspoken.
+	exec http.HandlerFunc
+}
+
+func (s *surfaceServer) answerExec(exec http.HandlerFunc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.exec = exec
 }
 
 func (s *surfaceServer) asked() []string {
@@ -48,8 +56,11 @@ func (s *surfaceServer) start(t *testing.T) string {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.paths = append(s.paths, r.Method+" "+r.URL.Path)
+		exec := s.exec
 		s.mu.Unlock()
 		switch path := r.URL.Path; {
+		case exec != nil && strings.HasSuffix(path, "/exec"):
+			exec(w, r)
 		case path == "/api":
 			write(w, map[string]any{"kind": "APIVersions", "versions": []string{"v1"}})
 		case path == "/apis":

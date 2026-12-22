@@ -39,6 +39,16 @@ var tools = []string{"exporter", "commander", "insight", "sentinel", "operator",
 var toolTokens = map[string]bool{"ui": true, "cli": true, "client": true, "tool": true, "gui": true, "web": true,
 	"stat": true, "stats": true, "webui": true, "webapp": true}
 
+// toolNames are Redis's own Connect, with its published connectors, and SRE
+// Agent: taken only as the whole name, an image's last segment or a label's
+// value. `redis-connection`, `redis-connect-cache` and `connect-redis` are
+// servers, and hiding one is worse than listing a tool. For the same reason
+// they say nothing of a Service's name or of a host (external.go), which
+// anybody picks freely.
+var toolNames = map[string]bool{"redis-connect": true, "redis-connect-postgres": true, "redis-connect-db2": true,
+	"redis-connect-sqlserver": true, "redis-connect-mysql": true, "redis-connect-oracle": true,
+	"redis-connect-gemfire": true, "redis-connect-cassandra": true, "redis-sre-agent": true}
+
 // isTool reports whether a word names a tool beside the server.
 func isTool(word string) bool {
 	if hasAny(word, tools) {
@@ -101,6 +111,8 @@ func redisImage(image string) (string, bool) {
 	}
 	if last := segments[len(segments)-1]; moduleImages[last] {
 		return last, true
+	} else if toolNames[last] {
+		return "", false
 	}
 	at := -1
 	if hasAny(segments[len(segments)-1], engines) {
@@ -129,13 +141,19 @@ func redisImage(image string) (string, bool) {
 }
 
 // moduleImages are Redis's module images, each a redis-server with a module
-// loaded, whose tag is the module's version and not Redis's. Discovery takes
+// loaded, whose tag is the module's version and not Redis's; and Redis Edge
+// and Redis Raft, tagged by their own version or a commit. Discovery takes
 // every name here for a server (redisImage), names that would not otherwise
 // read as one included (`rejson`, `rebloom`): a name added here makes its
-// image a Redis, so only a module image that runs redis-server belongs.
+// image a Redis, so only an image that runs redis-server belongs.
+//
+// The match is on the image's exact name. A renamed copy (`my-redisearch:1.2`)
+// is out of reach: it is found as a Redis and its tag read as Redis's version,
+// until the server's INFO corrects it. A looser match would drop the version
+// of a server whose name only holds a module's, or take a tool for a server.
 var moduleImages = map[string]bool{"rejson": true, "rebloom": true, "redisgraph": true, "redistimeseries": true,
 	"redisbloom": true, "redisjson": true, "redismod": true, "redisearch": true, "redisgears": true, "redisai": true,
-	"redisml": true}
+	"redisml": true, "redisedge-bionic": true, "redisedgevision-bionic": true, "ng-redis-raft": true}
 
 // roles are the image names that say which part of a Redis an image is, under
 // a parent segment that names the engine (`team/redis/server`).
@@ -231,7 +249,7 @@ func evidence(services []corev1.Service, taken map[string]bool, pods []*corev1.P
 // testdata/label-rule.json is the table both are tested on.
 func labelSays(value string) bool {
 	value = strings.ToLower(value)
-	return engineToken(value) != "" && !isTool(value)
+	return engineToken(value) != "" && !isTool(value) && !toolNames[value]
 }
 
 // byLabel is the label saying a Service fronts a Redis, on the Service or in

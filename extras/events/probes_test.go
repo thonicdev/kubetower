@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -399,6 +400,68 @@ func TestARefusedProbeReadsUnreadable(t *testing.T) {
 	}
 	if n := e.probes.Len(); n != 1 {
 		t.Errorf("%d answers held, want the refusal", n)
+	}
+}
+
+// Every probe runs to its 30 s deadline, so a build of ProbesPerBuild of them,
+// ProbeWorkers at a time, takes the 5 min a cursor is held: the next build
+// still resumes where it stopped, and four builds ask all 199 questions, the
+// last one going round to the first of them again.
+func TestARotationOutlivesABuildWhoseProbesAllTimeOut(t *testing.T) {
+	h := newHost(t)
+	at := testNow.Add(-5 * time.Minute)
+	var all []string
+	for i := 0; i < 200; i++ {
+		ns := fmt.Sprintf("ns-%03d", i)
+		all = append(all, ns)
+		h.add("pods", podDoc(ns, "p", "", "node-a", nil))
+	}
+	h.add("events", oldEvent("ns-000", "Pod", "p", "Unhealthy", "probe failed", "Warning", 1, at, at))
+	h.allowedTo = map[string]map[string][]string{"alice": {"events": all}}
+	h.probeErr = map[string]error{"events": context.DeadlineExceeded}
+	// The probes run at once, so the clock is moved by each one's share.
+	var passed atomic.Int64
+	h.onProbe = func() { passed.Add(int64(30 * time.Second / ProbeWorkers)) }
+	e := newExt()
+	e.now = func() time.Time { return testNow.Add(time.Duration(passed.Load())) }
+	const questions = 199
+	asked := map[string]int{}
+	for build := 1; build <= (questions+ProbesPerBuild-1)/ProbesPerBuild; build++ {
+		from, before := len(h.queries), passed.Load()
+		serve(t, e, h, "/column?kind=pods", "alice")
+		for k, n := range h.probes(from) {
+			asked[k] += n
+		}
+		if took := time.Duration(passed.Load() - before); build == 1 && took < RefusedTTL {
+			t.Fatalf("the first build took %v, less than the %v a cursor is held", took, RefusedTTL)
+		}
+		passed.Add(int64(CacheTTL))
+	}
+	if len(asked) != questions {
+		t.Errorf("%d different questions asked in four builds, want %d", len(asked), questions)
+	}
+}
+
+// touch renews a cursor where it is: it never moves one another build took
+// further, nor makes one.
+func TestTouchKeepsACursorWhereItIs(t *testing.T) {
+	now := testNow
+	c := newProbeCache(func() time.Time { return now })
+	alice := probeOwner{"kind", "alice"}
+	c.touch(alice)
+	if len(c.cursors) != 0 {
+		t.Error("touch made a cursor")
+	}
+	c.resume(alice, "x")
+	now = now.Add(RefusedTTL - time.Second)
+	c.touch(alice)
+	now = now.Add(RefusedTTL - time.Second)
+	if got := c.cursor(alice); got != "x" {
+		t.Errorf("cursor %q after a touch, want x", got)
+	}
+	now = now.Add(time.Second)
+	if got := c.cursor(alice); got != "" {
+		t.Errorf("cursor %q, held past %v from the last touch", got, RefusedTTL)
 	}
 }
 

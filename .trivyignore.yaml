@@ -2,8 +2,10 @@
 #
 # Read by the trivy step of release.yml (`trivyignores`). Every entry names
 # the binaries it covers and expires: past `expired_at` the finding blocks the
-# release again, so the next upstream patch has to be taken rather than the
-# date moved.
+# release again. An expired entry is removed by taking a fixed upstream
+# release; its date is moved only while no fixed release exists, by a
+# reviewed change, and never more than maxIgnoreDays ahead
+# (cmd/ktbuild/trivyignore_test.go).
 #
 # helm v3.22.2 and kubectl v1.37.4 are upstream's latest patch releases, built
 # by upstream with Go 1.26.11 and golang.org/x/net v0.60 (helm) or v0.62

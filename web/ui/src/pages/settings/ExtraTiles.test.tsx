@@ -3,10 +3,11 @@ import { fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ExtensionInfo } from '../../api';
+import { useExtensions, type ExtensionInfo } from '../../api';
 import type { Extension } from '../../extension';
 import { KeyboardStack } from '../../keyboard/KeyboardStack';
 import { resetKeyboardStack } from '../../keyboard/stack';
+import { createQueryClient } from '../../query/client';
 import { ShellProvider } from '../../shell/ShellContext';
 import { extraColumnShown } from '../resources/extraColumnMemory';
 import { ExtraTab } from './ExtraTab';
@@ -117,6 +118,55 @@ describe('the cards never grow', () => {
       expect(sent).toEqual(['/api/c/prod/extensions/c']);
     });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('one press that turns on more than one extra', () => {
+  it('draws every tile the listing read again says is on, with no reload', async () => {
+    // The console took the choices of a file it can read again: the press on
+    // `c` answers for `a` too.
+    let pressed = false;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url);
+      if (init?.method === 'PUT') {
+        pressed = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      const rows = path.endsWith('/extensions')
+        ? items.map((one) => (pressed && (one.key === 'a' || one.key === 'c') ? { ...one, enabled: true } : one))
+        : [];
+      return Promise.resolve(
+        new Response(JSON.stringify({ state: 'ok', items: rows, truncated: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+    function Listed() {
+      const listing = useExtensions('prod').data;
+      return listing?.state === 'ok' ? <ExtraTab cluster="prod" clusters={[]} items={listing.items} /> : null;
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <KeyboardStack>
+            <Listed />
+          </KeyboardStack>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const on = (): string[] =>
+      [...document.querySelectorAll('[data-extra][data-on="true"]')].map((one) => one.getAttribute('data-extra') ?? '').sort();
+    await waitFor(() => {
+      expect(on()).toEqual(['kubecron']);
+    });
+
+    fireEvent.click(tile('c').querySelector('[role="switch"]') as Element);
+    await waitFor(() => {
+      expect(on()).toEqual(['a', 'c', 'kubecron']);
+    });
+    expect(tile('a').querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(tile('a').querySelector('[data-extra-state]')?.textContent).toBe('On');
   });
 });
 

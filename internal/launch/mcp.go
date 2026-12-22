@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -42,6 +43,9 @@ func (m mcpSettings) SetMCPEnabled(on bool) (api.MCPSettings, error) {
 			api.ErrNotInProfile)
 	}
 	if err := m.store.Set(on); err != nil {
+		if !errors.Is(err, statefile.ErrNotSaved) {
+			return m.MCPSettings(), err // Refused: nothing changed.
+		}
 		return m.MCPSettings(), fmt.Errorf("%w: %v", api.ErrNotSaved, err)
 	}
 	return m.MCPSettings(), nil
@@ -55,8 +59,7 @@ func wireMCP(front *auth.Auth) api.MCPSwitch {
 		return mcpSettings{}
 	}
 	store := mcpswitch.New(statefile.Dir(), logf)
-	front.AllowMCP(store.Enabled)
-	front.RevokeMCPSessions(store.OffAt)
+	front.UseMCPSwitch(store)
 	return mcpSettings{store: store}
 }
 

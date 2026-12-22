@@ -572,6 +572,8 @@ func (a *aggregate) findGaps(r *http.Request, h extension.Host, cluster, ns stri
 			return err
 		}, func(err error) {
 			defer func() { <-slots; wg.Done() }()
+			// However long the probes take, the next build resumes after them.
+			probes.touch(owner)
 			switch {
 			case err == nil:
 				probes.hold(keyOf(j.gvr, j.ns), true)

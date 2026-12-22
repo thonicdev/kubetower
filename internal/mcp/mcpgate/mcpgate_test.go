@@ -817,6 +817,9 @@ func TestAStatementStillComingInWhenTheSwitchGoesOffIsRefused(t *testing.T) {
 	if err := json.Unmarshal(records.Bytes(), &r); err != nil || r.Outcome != audit.Refused || r.Decision != string(api.ProblemMCPOff) {
 		t.Errorf("recorded %s (%v), want one refusal for %s", records.String(), err, api.ProblemMCPOff)
 	}
+	if r.Target != "" {
+		t.Errorf("a refused statement's record names the database %q", r.Target)
+	}
 }
 
 // switchingReader turns the switch off as the body's last byte is read.

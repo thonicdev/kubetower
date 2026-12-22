@@ -161,8 +161,10 @@ type Record struct {
 	// shell exec-ed into it): the image it runs, the container whose processes
 	// it joins (empty when none was named), and the name it was given, once it
 	// has one. Name is the pod's. Target alone is also the Service of a tunnel
-	// to a Service refused before any pod was chosen, whose Name is then empty.
-	// Empty on every other act.
+	// to a Service refused before any pod was chosen, whose Name is then empty;
+	// and, on the record of a statement `kubetower mcp` runs (Tool `run_sql`),
+	// the database it asks for, beside the cluster's Name, or the mark that it
+	// names none. Empty on every other act.
 	Image     string `json:"image,omitempty"`
 	Target    string `json:"target,omitempty"`
 	Container string `json:"container,omitempty"`

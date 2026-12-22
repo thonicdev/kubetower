@@ -327,14 +327,19 @@ func TestAnOpenJ9AttachInfoThatWentIsNotSignalled(t *testing.T) {
 	}
 }
 
-// The tool container's own timeout reads as a deadline, not as jcmd failing.
+// The tool container's own timeout reads as a deadline, not as jcmd failing;
+// a command stopped sooner does not.
 func TestAToolContainerTimeoutIsADeadline(t *testing.T) {
-	h, tc := toolsPerfHost(t, "java 4242\n", nil)
-	attach, _ := jattachArgv([]string{"jcmd", "4242", "Thread.print", "-l"}, 7, wayJ1)
-	h.execs[strings.Join(tc.Command(threadsTimeout, attach...), " ")] = execAnswer{res: extension.ExecResult{ExitCode: exitToolsTimeout}}
-	rec := post(t, h, threadsPath+"?via=tools", "")
-	if rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), CodeExecTimedOut) {
-		t.Errorf("answered %d %s", rec.Code, rec.Body)
+	for _, c := range toolsEnds(threadsTimeout) {
+		h, tc := toolsPerfHost(t, "java 4242\n", nil)
+		attach, _ := jattachArgv([]string{"jcmd", "4242", "Thread.print", "-l"}, 7, wayJ1)
+		h.execs[strings.Join(tc.Command(threadsTimeout, attach...), " ")] = execAnswer{res: extension.ExecResult{ExitCode: c.code}}
+		execTakes(t, c.took)
+		rec := post(t, h, threadsPath+"?via=tools", "")
+		if got := strings.Contains(rec.Body.String(), `"code":"`+CodeExecTimedOut+`"`); got != c.timeout ||
+			got != (rec.Code == http.StatusGatewayTimeout) || rec.Code == http.StatusOK {
+			t.Errorf("exit %d after %s answered %d %s", c.code, c.took, rec.Code, rec.Body)
+		}
 	}
 }
 

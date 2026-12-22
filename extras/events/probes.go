@@ -66,7 +66,9 @@ func (a probeAnswer) fresh(now time.Time) bool {
 type probeCursor struct {
 	// after is the order key (findGaps) of the last question asked.
 	after string
-	at    time.Time
+	// at is when it was set, or when a probe of its builds last returned
+	// (touch): it is dropped RefusedTTL later.
+	at time.Time
 }
 
 // probeCache holds the answers of findGaps' one-object reads, and where each
@@ -163,6 +165,22 @@ func (c *probeCache) resume(o probeOwner, after string) {
 		}
 	}
 	c.cursors[o] = probeCursor{after: after, at: now}
+}
+
+// touch keeps o's cursor from now on, where it is: a build whose probes each
+// run to their deadline can take as long as a cursor is held, and the next
+// build would otherwise ask the same questions again. It never moves the
+// cursor, which another of o's builds may have taken further.
+func (c *probeCache) touch(o probeOwner) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cur, ok := c.cursors[o]; ok {
+		cur.at = c.now()
+		c.cursors[o] = cur
+	}
 }
 
 // Len is how many answers are held.

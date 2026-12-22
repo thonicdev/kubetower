@@ -179,7 +179,9 @@ jobs:
             echo "| Front end (\`web/package.json\`) | $(ran $web 'no web/package.json') |"
             gowin="$(ran $full 'fast tier; run `gh workflow run ci -f full=true`')"
             [ $full = yes ] && gowin="runs once \`go\` passed; its job lists each test"
-            echo "| The windows cases of \`cluster\` and \`launch\`, on Windows (\`go-windows\`) | $gowin |"
+            echo "| The windows cases of \`cluster\`, \`launch\` and \`updater\`, on Windows (\`go-windows\`) | $gowin |"
+            [ $full = yes ] && gowin="runs once \`go\` passed, after those cases"
+            echo "| What a start removes and what it leaves, on Windows (\`go-windows\`) | $gowin |"
             echo "| Every other Windows-only test | **did not run** - run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"
@@ -384,13 +386,26 @@ jobs:
       # removed in an always() step. TLS on with the image's snakeoil
       # certificate (the tests skip its verification), `wal_level=logical` for
       # the replication slot the guard is attacked with, `track_functions=pl`
-      # for whether a function ran. The password is the tests' own, `postgres`,
-      # on a loopback nothing else reaches.
+      # for whether a function ran.
+      #
+      # The superuser's password is drawn per job, as the Valkey's is, and
+      # `--auth-host=scram-sha-256` makes Postgres ask for it: the image's
+      # default trusts every connection from 127.0.0.1, so on a VM several
+      # runners share, another job could otherwise log in as the superuser
+      # with any password. The step checks that `postgres` is refused for its
+      # password. The roles the live suites create take passwords derived from
+      # it too (livePassword in extras/cnpg), never their own names.
+      #
+      # The address is this step's output, given to the named step below only:
+      # in the environment, the main `go test` would run the live suites too.
       - name: start postgres on the host network
+        id: postgres
         env:
           POSTGRES_IMAGE: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         run: |
           name="kt-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(printf '%s' "$RUNNER_NAME" | tr -c 'a-zA-Z0-9_.-' '-')"
+          password=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          echo "::add-mask::$password"
           echo "KT_CI_POSTGRES_NAME=$name" >> "$GITHUB_ENV"
           port=""
           for _ in $(seq 1 20); do
@@ -400,7 +415,9 @@ jobs:
             fi
           done
           [ -n "$port" ] || { echo "FAIL no free port for postgres on this runner"; exit 1; }
-          docker run -d --name "$name" --network host --memory=1g -e POSTGRES_PASSWORD=postgres "$POSTGRES_IMAGE" \
+          # From the environment, never the command line: a process list shows that.
+          POSTGRES_PASSWORD=$password docker run -d --name "$name" --network host --memory=1g \
+            -e POSTGRES_PASSWORD -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 "$POSTGRES_IMAGE" \
             -c listen_addresses=127.0.0.1 -c port="$port" \
             -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
             -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key \
@@ -409,7 +426,24 @@ jobs:
             if docker exec "$name" pg_isready -U postgres -h 127.0.0.1 -p "$port" >/dev/null 2>&1 &&
                timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
               echo "ok   postgres accepts connections at 127.0.0.1:$port, from the runner itself"
-              echo "KT_TEST_POSTGRES=127.0.0.1:$port" >> "$GITHUB_ENV"
+              # Each password reaches psql through docker's environment, never
+              # its command line; and the refusal counts only when it is the
+              # password's, not any failure.
+              if refused=$(PGPASSWORD=postgres docker exec -e PGPASSWORD "$name" \
+                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' 2>&1); then
+                echo "FAIL postgres let the superuser in over 127.0.0.1 with the password postgres"; exit 1
+              fi
+              if ! grep -q 'password authentication failed' <<< "$refused"; then
+                echo "FAIL the password postgres failed for another reason: $refused"; exit 1
+              fi
+              echo "ok   the password postgres is refused over 127.0.0.1"
+              if ! PGPASSWORD=$password docker exec -e PGPASSWORD "$name" \
+                   psql -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc 'SELECT 1' >/dev/null; then
+                echo "FAIL postgres refused the password this job drew"; exit 1
+              fi
+              echo "ok   the password this job drew is accepted"
+              echo "addr=127.0.0.1:$port" >> "$GITHUB_OUTPUT"
+              echo "KT_TEST_POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 1
@@ -444,6 +478,8 @@ jobs:
       # above: a SKIP is a failure here, because under CI it means the Postgres
       # was not reached, and each suite must have passed by name.
       - name: the cnpg live tests ran against postgres
+        env:
+          KT_TEST_POSTGRES: ${{ steps.postgres.outputs.addr }}
         run: |
           out=$(go test -race -count=1 -v -run 'TestLive' ./extras/cnpg/ 2>&1) || { echo "$out"; exit 1; }
           # `|| true`: a filter that matches nothing is no failure; the checks
@@ -937,14 +973,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # ---------------------------------------------------------------------------
-  # The tests whose answer depends on Windows, on Windows.
+  # The tests whose answer depends on Windows, on Windows, and the clean-up a
+  # start makes.
   # ---------------------------------------------------------------------------
   # `go test` runs on Linux everywhere else, where a process that is gone
   # cannot be opened by pid the way Windows opens it, and an open file never
   # stops a rename. These tests hold what Windows decides: processAlive's
-  # reading of a reaped child (#558), and the audit file's rotation with a
-  # generation held open (#564). Each test named must pass by name: a name
-  # that matches nothing would otherwise pass as a run of no test. Off the
+  # reading of a reaped child (#558), the audit file's rotation with a
+  # generation held open (#564), and what is set aside as `.old` or swept
+  # (#781). Each test named must pass by name: a name that matches nothing
+  # would otherwise pass as a run of no test. Off the
   # pool, as windows-update is, and on the full tier only.
   go-windows:
     name: go test, the windows cases, on windows
@@ -966,7 +1004,8 @@ jobs:
       # rename with a read-only directory, which Windows does not refuse, and
       # TestAReadBegunDuringARotationIsBegunAgain sets a generation aside
       # under an open read, which Windows refuses. What both hold there is
-      # TestAReadHoldingThePreviousGenerationHoldsTheRotation's, listed.
+      # TestAReadHoldingThePreviousGenerationHoldsTheRotation's, listed, and
+      # the read begun again is TestARotationLandingDuringAReadLosesNoRecord's.
       - name: The windows cases, each by name
         shell: bash
         env:
@@ -981,13 +1020,18 @@ jobs:
             TestARotationTriesAHeldRenameAgain
             TestAGenerationOpenForReadingCanBeSetAside
             TestAFileSetAsideDuringAReadIsReadAgain
+            TestARotationLandingDuringAReadLosesNoRecord
             TestAnMCPReadWhoseRecordIsLostIsRefused
+            TestSettingAsideGoesAroundAPersonsFile
+            TestTheSweepTakesDisplacedBinariesAndNothingElse
+          UPDATER_TESTS: >-
+            TestTheSweepKeepsAPersonsFile
         run: |
           set -euo pipefail
           failed=0
           { echo "### The windows cases, on Windows"; echo; echo "| Test | on Windows |"; echo "|---|---|"; } >> "$GITHUB_STEP_SUMMARY"
-          for pkg in cluster launch; do
-            case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; esac
+          for pkg in cluster launch updater; do
+            case $pkg in cluster) names=$CLUSTER_TESTS ;; launch) names=$LAUNCH_TESTS ;; updater) names=$UPDATER_TESTS ;; esac
             re="^($(echo $names | tr ' ' '|'))\$"
             out="$RUNNER_TEMP/go-test-$pkg.txt"
             rc=0
@@ -1004,6 +1048,53 @@ jobs:
             done
           done
           exit $failed
+      # The clean-up a start makes (#781), by the program itself: a released
+      # kubetower.exe an update set aside goes, and a person's file under a
+      # name KubeTower also uses stays. The start tries the names in turn, so
+      # a second executable, after the person's file, says that file's turn is
+      # over. The zip is the release's own, held by the digest written here;
+      # a download that fails, or is not that file, fails the job. The
+      # kubeconfig names a cluster nothing answers for: with none to read, the
+      # console stops, maybe before it cleaned up. Nothing it prints is shown:
+      # a first start draws a password.
+      - name: What a start removes, and what it leaves
+        shell: bash
+        env:
+          RELEASED: "0.9.0"
+          RELEASED_SHA256: 957b021cb8b11d5de1c923100b5c6f9ea4a3d64fbde975c745932296c20d9e03
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/aside"
+          rm -rf "$d"
+          mkdir -p "$d/state"
+          curl -fsSL --retry 3 -o "$d/released.zip" \
+            "https://github.com/thonicdev/kubetower/releases/download/$RELEASED/kubetower-$RELEASED-win-x64.zip"
+          (cd "$d" && echo "$RELEASED_SHA256  released.zip" | sha256sum --check --strict)
+          7z e -y -bso0 -o"$d" "$d/released.zip" kubetower.exe  # the runner has no unzip
+          mv "$d/kubetower.exe" "$d/kubetower.exe.old"
+          printf 'my notes' > "$d/kubetower.exe.1.old"
+          cp "$d/kubetower.exe.old" "$d/kubetower.exe.2.old"
+          go build -ldflags "-H windowsgui" -o "$d/kubetower.exe" ./cmd/kubetower
+          printf '%s' '{"apiVersion":"v1","kind":"Config","current-context":"none",' \
+            '"clusters":[{"name":"none","cluster":{"server":"https://127.0.0.1:9"}}],' \
+            '"contexts":[{"name":"none","context":{"cluster":"none","user":"none"}}],' \
+            '"users":[{"name":"none","user":{}}]}' > "$d/kubeconfig"
+          KUBECONFIG="$d/kubeconfig" KT_STATE_DIR="$d/state" "$d/kubetower.exe" > /dev/null 2>&1 &
+          started=$!
+          for _ in $(seq 60); do
+            [ -e "$d/kubetower.exe.old" ] || [ -e "$d/kubetower.exe.2.old" ] || break
+            sleep 1
+          done
+          kill "$started" 2>/dev/null || true
+          failed=0
+          for name in kubetower.exe.old kubetower.exe.2.old; do
+            [ ! -e "$d/$name" ] || { echo "::error::$name, a released KubeTower, is still there after a start"; failed=1; }
+          done
+          if [ "$(cat "$d/kubetower.exe.1.old" 2>/dev/null)" != "my notes" ]; then
+            echo "::error::kubetower.exe.1.old, a person's text file, is gone or changed after a start"; failed=1
+          fi
+          [ "$failed" = 0 ] && echo "both executables set aside are gone, and the text file is as it was"
+          exit "$failed"
 
   # ---------------------------------------------------------------------------
   # The Linux .deb and .rpm, made and installed exactly as a tag makes them.

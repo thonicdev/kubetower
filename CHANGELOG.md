@@ -212,7 +212,8 @@ dialog draws it first, as a New extra line.
   one-week cap (#644). A partial or oddly shaped Prometheus answer is read,
   with a warning (#645). The page stays drawn, marked Not refreshed, when a
   refetch of the list fails (#649). Each conversion of the per-cluster file
-  writes the file it converts (#643). The guide, the skill and the tools name
+  writes the file it converts (#643), and a different copy already there is
+  kept first as `extras.per-cluster.<time>.json`. The guide, the skill and the tools name
   Settings › Extra › Custom, and say when a query's total is absent (#646,
   #687).
 - **Every dialog is drawn over the whole page.** A confirmation opened in a

@@ -76,8 +76,7 @@ func (h host) ExecStream(r *http.Request, name string, q extension.ExecQuery, st
 		return extension.ExecStreamResult{}, fmt.Errorf("%w: %q in container %s of pod %s/%s",
 			extension.ErrNoSuchCommand, q.Command[0], q.Container, q.Namespace, q.Pod)
 	case execTimedOut(ctx, r.Context()):
-		return result, fmt.Errorf("%w (%s, in container %s of pod %s/%s)",
-			extension.ErrExecTimedOut, timeout, q.Container, q.Namespace, q.Pod)
+		return result, execTimeoutError(ctx, r.Context(), timeout, q)
 	}
 	return result, fmt.Errorf("streaming %q from container %s of pod %s/%s on cluster %q: %w",
 		q.Command[0], q.Container, q.Namespace, q.Pod, client.Context, err)

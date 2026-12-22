@@ -104,57 +104,72 @@ func (a *Auth) IssueLaunchCode(native bool) (string, error) {
 // of `kubetower mcp` is off.
 var ErrMCPOff = errors.New("the MCP server is off in Settings")
 
-// AllowMCP installs the Settings switch of `kubetower mcp`, read whenever an
-// MCP code is minted or spent. Called once, before serving, on the desktop.
-func (a *Auth) AllowMCP(on func() bool) { a.mcpOn = on }
+// MCPSwitch is the Settings switch of `kubetower mcp` (mcpswitch.Store).
+type MCPSwitch interface {
+	// Enabled is whether the switch is on: read whenever an MCP code is
+	// minted.
+	Enabled() bool
+	// OffAt is when the switch was last turned off, the zero time for never.
+	// Every MCP session stamped in that second or before is no session at
+	// all, so turning the switch off revokes every credential handed out
+	// before, and turning it on again brings none back.
+	OffAt() time.Time
+	// Issue is the second an MCP session opened at now is stamped issued, and
+	// false while the switch is off. One step with the switch itself: the
+	// stamp is past the last switch-off, and every later switch-off is at
+	// that stamp or past it, whatever the clock did in between. The stamp may
+	// therefore be later than now.
+	Issue(now time.Time) (time.Time, bool)
+}
 
-// RevokeMCPSessions installs when the Settings switch of `kubetower mcp` was
-// last turned off, the zero time for never. Every MCP session issued at or
-// before that second is refused as no session at all, so turning the switch
-// off revokes every credential handed out before, and turning it on again
-// brings none back. off must move a whole second forward at each switch-off,
-// whatever the clock says (mcpswitch.Store.Set): a session stamped past one
-// switch-off is then no later than the next. Called once, before serving, on
-// the desktop.
-func (a *Auth) RevokeMCPSessions(off func() time.Time) { a.mcpOff = off }
+// UseMCPSwitch installs the switch. Called once, before serving, on the
+// desktop; without it no MCP code is ever minted.
+func (a *Auth) UseMCPSwitch(sw MCPSwitch) { a.mcp = sw }
 
-// mcpRevoked is whether c is an MCP session the switch revoked: issued no
-// later than the second it was last turned off. A token's stamps are whole
-// seconds; a session opened in that same second once the switch is on again
-// is stamped the next one (mcpIssued).
+// mcpClockSlack is how far past the clock an MCP session's stamps may be and
+// still be read as the clock's: a stamp is a whole second, and a session
+// opened in a switch-off's own second is stamped the next one.
+const mcpClockSlack = time.Second
+
+// mcpRevoked is whether c is an MCP session the switch revoked: stamped no
+// later than the second it was last turned off.
 func (a *Auth) mcpRevoked(c claims) bool {
-	if c.opened != byMCP || a.mcpOff == nil {
+	if c.opened != byMCP || a.mcp == nil {
 		return false
 	}
-	off := a.mcpOff()
+	off := a.mcp.OffAt()
 	return !off.IsZero() && !c.issued.After(off.Truncate(time.Second))
 }
 
-// mcpIssued is when an MCP session opened at now is stamped issued, off being
-// the last switch-off read before the switch was found on: now, or, when off
-// is in now's own second or later, the second after off. A token's stamps are
-// whole seconds and mcpRevoked refuses every session issued no later than the
-// switch-off's second, so a session opened after the switch is back on is
-// stamped past it, and opens; and as every switch-off is a second past the
-// one before, the next switch-off revokes it.
-func mcpIssued(now, off time.Time) time.Time {
-	if off.IsZero() || now.Truncate(time.Second).After(off.Truncate(time.Second)) {
-		return now
-	}
-	return off.Truncate(time.Second).Add(time.Second)
+// mcpWindow is how long an MCP session has from the moment it is opened or
+// refreshed: the idle window, or the cap where that is shorter.
+func (a *Auth) mcpWindow() time.Duration {
+	return min(a.cfg.SessionIdle, a.cfg.SessionMax)
 }
 
-// mcpOffAt is when the switch was last turned off, the zero time for never
-// or no switch installed.
-func (a *Auth) mcpOffAt() time.Time {
-	if a.mcpOff == nil {
-		return time.Time{}
-	}
-	return a.mcpOff()
+// mcpAhead is whether c is an MCP session whose deadline no clock reading now
+// could have given: it was written while the clock was ahead of now. It is
+// refused until the time it was written at comes; from then on nothing in it
+// tells it from a session opened then, and it is one, up to the cap, unless
+// the switch was turned off in between.
+func (a *Auth) mcpAhead(c claims, now time.Time) bool {
+	return c.opened == byMCP && c.expires.After(now.Add(a.mcpWindow()+mcpClockSlack))
+}
+
+// mcpFixed is whether c is an MCP session stamped later than it was opened,
+// after a switch-off made while the clock was ahead. Its cap cannot be counted
+// from that stamp, so its deadline, counted from the clock when it was opened
+// (mint), never moves: `kubetower mcp` then asks for another session. The two
+// stamps tell: a deadline is a whole window past the opening, so one less than
+// a window past the stamp was given before the stamp's time came. The window is
+// the one configured now: shortened since, it may hide such a session, which
+// then lasts past the cap by at most the time its stamp was ahead.
+func (a *Auth) mcpFixed(c claims) bool {
+	return c.opened == byMCP && c.expires.Sub(c.issued) < a.mcpWindow()-mcpClockSlack
 }
 
 // mcpAllowed is whether the switch is installed and on.
-func (a *Auth) mcpAllowed() bool { return a.mcpOn != nil && a.mcpOn() }
+func (a *Auth) mcpAllowed() bool { return a.mcp != nil && a.mcp.Enabled() }
 
 // IssueMCPCode mints a single-use code, as IssueLaunchCode does, for
 // `kubetower mcp`: the session it opens is the shared account's, marked
@@ -255,16 +270,21 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 			"which is not this machine; it is spent and no session was opened", r.RemoteAddr)
 		ok = false
 	}
-	// The last switch-off, and now, are read before the switch itself. A
-	// switch-off landing after that read is later than both, so the session
-	// stamped from them below is no later than it, and revoked (mcpRevoked).
-	off := a.mcpOffAt()
 	now := a.now()
+	issued := now
 	// An MCP code spent after the switch was turned off opens nothing: the
-	// switch ends every MCP session at once, and one still on its way in.
-	if ok && spent.mcp && !a.mcpAllowed() {
-		a.refusals.say(a.now(), "launch-mcp", "[auth] an MCP sign-in was refused: the MCP server is off in Settings")
-		ok = false
+	// switch ends every MCP session at once, and one still on its way in. A
+	// switch-off landing after this revokes the session opened below, even if
+	// the clock steps back in between (MCPSwitch.Issue).
+	if ok && spent.mcp {
+		if a.mcp != nil {
+			issued, ok = a.mcp.Issue(now)
+		} else {
+			ok = false
+		}
+		if !ok {
+			a.refusals.say(a.now(), "launch-mcp", "[auth] an MCP sign-in was refused: the MCP server is off in Settings")
+		}
 	}
 	if !ok {
 		a.refusals.say(a.now(), "launch", "[auth] a window sign-in was refused (a spent or lapsed code, "+
@@ -279,10 +299,6 @@ func (a *Auth) LaunchSignIn(w http.ResponseWriter, r *http.Request) {
 		opened = byMCP
 	case native:
 		opened = byWindow
-	}
-	issued := now
-	if opened == byMCP {
-		issued = mcpIssued(now, off)
 	}
 	token, c := a.mint(issued, now, "", opened)
 	http.SetCookie(w, a.sessionCookie(token, c, now))

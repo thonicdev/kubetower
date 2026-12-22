@@ -44,7 +44,7 @@ function notChecked(title: string, error: unknown, to: string): ExtensionShortcu
 
 /*
  * The label rule, word for word the server's (`extras/redis/evidence.go`,
- * labelSays, isTool, and engineToken in external.go): the engine as a token of
+ * labelSays, isTool, toolNames, and engineToken in external.go): the engine as a token of
  * its own, and no tool beside the server. `extras/redis/testdata/label-rule.json`
  * is the table both are tested on.
  */
@@ -52,6 +52,18 @@ const ENGINES = ['redis', 'valkey'];
 const TOOLS = ['exporter', 'commander', 'insight', 'sentinel', 'operator', 'metrics', 'admin', 'browser', 'proxy', 'backup',
   'dump', 'shake', 'tools', 'dashboard', 'redisson'];
 const TOOL_TOKENS = new Set(['ui', 'cli', 'client', 'tool', 'gui', 'web', 'stat', 'stats', 'webui', 'webapp']);
+// Taken only as the whole value: `redis-connection` and `redis-connect-cache` are servers.
+const TOOL_NAMES = new Set([
+  'redis-connect',
+  'redis-connect-postgres',
+  'redis-connect-db2',
+  'redis-connect-sqlserver',
+  'redis-connect-mysql',
+  'redis-connect-oracle',
+  'redis-connect-gemfire',
+  'redis-connect-cassandra',
+  'redis-sre-agent',
+]);
 const GLUED = new Set(['master', 'main', 'primary', 'replica', 'cache']);
 
 function engineToken(value: string): boolean {
@@ -76,7 +88,7 @@ function isTool(value: string): boolean {
 /** Whether a label value names a Redis or a Valkey server (the server's labelSays). */
 export function labelSays(value: string): boolean {
   const lower = value.toLowerCase();
-  return engineToken(lower) && !isTool(lower);
+  return engineToken(lower) && !isTool(lower) && !TOOL_NAMES.has(lower);
 }
 
 /** Whether a pod's labels say it is a Redis or a Valkey server. */

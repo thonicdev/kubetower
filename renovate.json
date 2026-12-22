@@ -58,9 +58,39 @@
       "managerFilePatterns": ["/^internal/nodeshell/nodeshell\\.go$/"],
       "matchStrings": ["const DefaultImage = \"(?<depName>alpine):(?<currentValue>[^@\"\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""],
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "helm, taken by the image from its upstream release: the Dockerfile's tools stage pins HELM_VERSION and a SHA-256 per architecture, which no built-in manager reads. Renovate moves the version only; the two checksums are set by hand from upstream's checksum files, and a version moved without them fails the image build.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "helm/helm",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": "kubectl, taken by the image from its upstream release: the Dockerfile's tools stage pins KUBECTL_VERSION and a SHA-256 per architecture. As helm above: the version only, the checksums by hand.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG KUBECTL_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "kubernetes/kubernetes",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "packageRules": [
+    {
+      "description": "helm 3 and kubectl 1.37, the lines the image ships: a helm 4 or a kubectl minor is a decision, moved by hand with its checksums.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["helm/helm"],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": "See helm above: kubectl stays on 1.37 until a person moves it.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["kubernetes/kubernetes"],
+      "allowedVersions": "<1.38"
+    },
     {
       "description": "config:recommended makes runtime dependencies `fix(deps)`. Here a dependency bump is a chore unless it is a security fix (vulnerabilityAlerts above): the release is cut by hand from a tag, and its notes should list what changed in KubeTower, not every patch upstream.",
       "matchPackageNames": ["*"],
@@ -90,11 +120,22 @@
       "matchUpdateTypes": ["minor", "patch"]
     },
     {
-      "description": "Every minor and patch of the Go modules, both go.mod files together, the AWS SDK included. The next rule is what makes boundary/go.mod follow the root.",
+      "description": "Every minor and patch of the Go modules, both go.mod files together, the AWS SDK included but for the three modules of the next rule. The rule after it is what makes boundary/go.mod follow the root.",
       "groupName": "go dependencies",
       "matchManagers": ["gomod"],
       "matchDatasources": ["go"],
       "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "The AWS SDK's config, credentials and sts: modules to move together, with a change of ekstoken. One group, majors included, that waits on the Dependency Dashboard until somebody ticks it; what vulnerabilityAlerts above proposes is neither grouped nor held by it. After the go dependencies rule, which would otherwise take them.",
+      "groupName": "aws credential modules",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "github.com/aws/aws-sdk-go-v2/config",
+        "github.com/aws/aws-sdk-go-v2/credentials",
+        "github.com/aws/aws-sdk-go-v2/service/sts"
+      ],
+      "dependencyDashboardApproval": true
     },
     {
       "description": [

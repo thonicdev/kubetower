@@ -81,8 +81,7 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 		return extension.ExecResult{}, fmt.Errorf("%w: %q in container %s of pod %s/%s",
 			extension.ErrNoSuchCommand, q.Command[0], q.Container, q.Namespace, q.Pod)
 	case execTimedOut(ctx, r.Context()):
-		return extension.ExecResult{}, fmt.Errorf("%w (%s, in container %s of pod %s/%s)",
-			extension.ErrExecTimedOut, timeout, q.Container, q.Namespace, q.Pod)
+		return extension.ExecResult{}, execTimeoutError(ctx, r.Context(), timeout, q)
 	}
 	return extension.ExecResult{}, fmt.Errorf("running %q in container %s of pod %s/%s on cluster %q: %w",
 		q.Command[0], q.Container, q.Namespace, q.Pod, client.Context, err)
@@ -93,6 +92,20 @@ func (h host) Exec(r *http.Request, name string, q extension.ExecQuery) (extensi
 // context - and not because the caller went away.
 func execTimedOut(ctx, caller context.Context) bool {
 	return errors.Is(ctx.Err(), context.DeadlineExceeded) && !errors.Is(caller.Err(), context.Canceled)
+}
+
+// execTimeoutError is the answer to a command execTimedOut names. It gives
+// timeout, the command's own deadline, only where that is what ended it: a
+// caller's budget that ran out first is not this call's to put a figure on.
+func execTimeoutError(ctx, caller context.Context, timeout time.Duration, q extension.ExecQuery) error {
+	bound := timeout.String() + ", "
+	if budget, ok := caller.Deadline(); ok {
+		// ctx carries the sooner of the two deadlines.
+		if ends, _ := ctx.Deadline(); !ends.Before(budget) {
+			bound = ""
+		}
+	}
+	return fmt.Errorf("%w (%sin container %s of pod %s/%s)", extension.ErrExecTimedOut, bound, q.Container, q.Namespace, q.Pod)
 }
 
 // execQueryProblems refuses a query before anything is counted or reviewed,

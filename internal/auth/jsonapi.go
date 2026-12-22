@@ -130,11 +130,15 @@ func (a *Auth) Current(r *http.Request) (api.Session, bool) {
 	if c.opened != byPassword {
 		method = api.SessionMethodLaunch
 	}
+	absolute := c.issued.Add(a.cfg.SessionMax)
+	if a.mcpFixed(c.claims) {
+		absolute = c.expires
+	}
 	return api.Session{
 		Identity:          a.cfg.User,
 		Method:            method,
 		Groups:            []string{},
 		IdleExpiresAt:     c.expires,
-		AbsoluteExpiresAt: c.issued.Add(a.cfg.SessionMax),
+		AbsoluteExpiresAt: absolute,
 	}, true
 }

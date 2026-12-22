@@ -10,6 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/thonicdev/kubetower/internal/updater"
+	"github.com/thonicdev/kubetower/internal/updater/updatertest"
 )
 
 // The parts of `--install` and the Windows setup that can be exercised without
@@ -98,32 +101,124 @@ func TestASuccessfulInstallReplacesTheBytes(t *testing.T) {
 	}
 }
 
-// TestTheSweepTakesDisplacedBinariesAndNothingElse. `sweepAside` runs at the top
-// of every install and deletes by suffix, which is a pattern that removes the
-// wrong file the moment the suffix is loosened. The executable itself and
-// anything the operator put there have to survive it.
+// TestTheSweepTakesDisplacedBinariesAndNothingElse. An install first removes
+// the KubeTower executables an earlier one set aside beside the target, by
+// their exact names and by what they hold. A person's file at one of those
+// names, another program's `.old`, and a KubeTower somebody kept under a name
+// of their own all survive it.
 func TestTheSweepTakesDisplacedBinariesAndNothingElse(t *testing.T) {
+	kubetower := updatertest.KubeTower(t, "windows")
 	dir := t.TempDir()
-	keep := []string{"kubetower.exe", "kubetower.log", "notes.old.txt"}
-	remove := []string{"kubetower.exe.old", "kubetower.old"}
-
-	for _, name := range append(append([]string{}, keep...), remove...) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+	source, target := filepath.Join(dir, "downloaded"), filepath.Join(dir, "kubetower.exe")
+	files := map[string][]byte{
+		"downloaded":            []byte("the new version"),
+		"kubetower.exe":         kubetower,
+		"kubetower.exe.old":     []byte("my notes"),
+		"kubetower.exe.1.old":   kubetower,
+		"kubetower.exe.9.old":   kubetower,
+		"kubetower.log":         []byte("x"),
+		"notes.old.txt":         []byte("x"),
+		"another-tool.old":      []byte("x"),
+		"kubetower-0.8.exe.old": kubetower,
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	sweepAside(dir)
+	if _, err := replaceExecutable(source, target); err != nil {
+		t.Fatal(err)
+	}
 
-	for _, name := range keep {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Errorf("the sweep deleted %s, which it had no business touching", name)
+	files["kubetower.exe"] = files["downloaded"]
+	for name, content := range files {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if name == "kubetower.exe.1.old" || name == "kubetower.exe.9.old" {
+			if !os.IsNotExist(err) {
+				t.Errorf("%s, a KubeTower executable set aside, survived the sweep: %v", name, err)
+			}
+			continue
+		}
+		if err != nil || string(got) != string(content) {
+			t.Errorf("the install changed or deleted %s (%v), which it had no business touching", name, err)
 		}
 	}
-	for _, name := range remove {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			t.Errorf("%s survived the sweep", name)
+}
+
+// TestSettingAsideGoesAroundAPersonsFile. When the target runs and cannot be
+// written over, it is set aside under the first free name: a person's file at
+// `kubetower.exe.old` is neither removed nor renamed over, before the copy or
+// after it, and the install still succeeds. With every name taken, nothing is
+// touched and the install says so.
+func TestSettingAsideGoesAroundAPersonsFile(t *testing.T) {
+	kubetower := updatertest.KubeTower(t, "windows")
+	// The target is held until something is set aside: the first copy fails,
+	// as it does over a running executable on Windows.
+	var asides []string
+	held := func(source, target string) error {
+		if _, err := os.Lstat(target); err == nil {
+			return errors.New("the file is in use")
 		}
+		for _, name := range updater.AsideNames(target) {
+			if got, err := os.ReadFile(name); err == nil && string(got) == string(kubetower) {
+				asides = append(asides, filepath.Base(name))
+			}
+		}
+		return copyFile(source, target)
+	}
+	copyExecutable = held
+	t.Cleanup(func() { copyExecutable = copyFile })
+
+	dir := t.TempDir()
+	source, target := filepath.Join(dir, "downloaded"), filepath.Join(dir, "kubetower.exe")
+	put := func(path string, content []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, content, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holds := func(path, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s: %d bytes, %v; want %d bytes unchanged", filepath.Base(path), len(got), err, len(want))
+		}
+	}
+	put(source, []byte("the new version"))
+	put(target, kubetower)
+	put(target+".old", []byte("my notes"))
+
+	displaced, err := replaceExecutable(source, target)
+	if err != nil || !displaced {
+		t.Fatalf("displaced %v, %v; want the running executable set aside", displaced, err)
+	}
+	holds(target, "the new version")
+	holds(target+".old", "my notes")
+	if len(asides) != 1 || asides[0] != "kubetower.exe.1.old" {
+		t.Errorf("set aside as %q, want the first free name, kubetower.exe.1.old", asides)
+	}
+	if _, err := os.Lstat(target + ".1.old"); !os.IsNotExist(err) {
+		t.Errorf("the old executable, held by nothing now, was left behind: %v", err)
+	}
+
+	// What was at the target is a person's program: set aside, and kept.
+	put(target, []byte("a person's program"))
+	if displaced, err := replaceExecutable(source, target); err != nil || !displaced {
+		t.Fatalf("displaced %v, %v", displaced, err)
+	}
+	holds(target, "the new version")
+	holds(target+".1.old", "a person's program")
+
+	put(target, kubetower)
+	for _, name := range updater.AsideNames(target) {
+		put(name, []byte("my notes"))
+	}
+	if _, err := replaceExecutable(source, target); err == nil || !strings.Contains(err.Error(), "in use") || !strings.Contains(err.Error(), "taken") {
+		t.Errorf("with every name taken: %v", err)
+	}
+	holds(target, string(kubetower))
+	for _, name := range updater.AsideNames(target) {
+		holds(name, "my notes")
 	}
 }
 

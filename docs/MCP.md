@@ -329,6 +329,14 @@ it was refused). An SQL statement let through also records its database
 named: the cluster's own, its bootstrap database, else its Secret's dbname,
 else app`, which Settings › Audit shows as `default`. It never holds what was
 read, a log line or an SQL statement.
+
+`allowed` means the call was let through, not that it was answered: the record
+is written before the read is made, and holds no status. A call let through can
+still read nothing, because KubeTower refuses its address (400, a namespace
+such as `Db` that no namespace can be named), because the cluster refuses you,
+or because the object does not exist. The assistant is given that answer; the
+record stays `allowed`.
+
 Every record made for the assistant's session, these and the reveals of a
 credential above, carries `"mcp":true`; a record made for a window never does.
 

@@ -2,6 +2,7 @@ package launch
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -41,6 +42,29 @@ func TestAnMCPAddressThatNamesNoObjectIsRecordedOnce(t *testing.T) {
 				t.Errorf("switch on %v, %s answered %d with records %q, want one", on, address, rec.Code, records.String())
 			}
 		}
+	}
+}
+
+// `allowed` is the gate's decision, recorded before the read (docs/MCP.md): an
+// address the gate lets through and the path check behind it refuses 400 is
+// recorded allowed, though nothing was read.
+func TestAnMCPReadThePathCheckRefusesIsRecordedAllowed(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /x/{cluster}/cnpg/clusters/{namespace}/{name}", func(http.ResponseWriter, *http.Request) {
+		t.Error("the route ran")
+	})
+	var records bytes.Buffer
+	gate := mcpgate.New(func() bool { return true }, audit.New(&records), nil)
+	req := httptest.NewRequest(http.MethodGet, "/x/prod/cnpg/clusters/Db/pg", nil)
+	req = req.WithContext(identity.With(req.Context(), identity.Who{Name: "operator", Method: identity.Launch, MCP: true}))
+	rec := httptest.NewRecorder()
+	gatedRoutes(gate, mux).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("answered %d, want 400", rec.Code)
+	}
+	var got audit.Record
+	if err := json.Unmarshal(records.Bytes(), &got); err != nil || got.Decision != mcpgate.Allowed {
+		t.Errorf("recorded %q (%v), want one record, %s", records.String(), err, mcpgate.Allowed)
 	}
 }
 

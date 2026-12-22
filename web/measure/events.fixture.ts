@@ -314,7 +314,7 @@ const withApiServices = (page: Answer): Answer => ({
 export const EVENTS_LONG_PAGE: Answer = withApiServices(withBarePod(hashed(lengthen(EVENTS_PAGE))));
 
 /**
- * Causes whose reason is long, with no change before them, read from the
+ * Causes whose reason is long, with and without a change before them, read from the
  * review of #584: metrics-server down under three autoscalers, and three
  * claims a provisioner refuses, each × 277 over 14 minutes. And one reason
  * longer than any line of a phone, which has to be cut, and a custom kind whose
@@ -324,6 +324,7 @@ const objectsOf = (kind: string, names: string[], namespace: string, message: st
   names.map((name, i) => ({ kind, namespace, name, count: [92, 92, 93][i] ?? 1, firstSeen: at(40), lastSeen: at(14), message }));
 const METRIC = 'failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API';
 const PROVISION = 'failed to provision volume with StorageClass "fast": rpc error: code = ResourceExhausted';
+const SANDBOX = 'Failed to create pod sandbox: rpc error: code = Unknown desc = failed to set up sandbox container network';
 export const EVENTS_REASONS_PAGE: Answer = {
   ...EVENTS_PAGE,
   causes: [
@@ -332,7 +333,15 @@ export const EVENTS_REASONS_PAGE: Answer = {
     cause('FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'Warning', 'Multi-Attach error for volume "pvc-1"', objectsOf('Pod', ['ledger-0'], 'payments', 'Multi-Attach error for volume "pvc-1"')),
     // A custom resource's kind can be as long: the summary, not the reason, is then the wide part.
     cause('ReconcileError', 'Warning', 'conflict on apply', objectsOf('ClusterServiceVersionDeploymentRolloutConfiguration', ['a', 'b'], 'ops', 'conflict on apply')),
-    // Only rows with no change before them: a row with one can still push a phone's page sideways.
+    // And two with a change before them, one of them over a custom kind as long.
+    cause(
+      'FailedCreatePodSandBox',
+      'Warning',
+      SANDBOX,
+      Array.from({ length: 9 }, (_, i) => ({ kind: 'Pod', namespace: 'shop', name: `checkout-api-6f9c-s${String(i)}z`, count: i === 0 ? 37 : 30, firstSeen: at(13), lastSeen: at(2), message: SANDBOX })),
+      { since: 'rollout/shop/checkout-api/7' },
+    ),
+    cause('ReconcileStalled', 'Warning', 'conflict on apply', objectsOf('ClusterServiceVersionDeploymentRolloutConfiguration', ['a', 'b'], 'shop', 'conflict on apply'), { since: 'rollout/shop/checkout-api/7' }),
   ],
 };
 export const EVENTS_REASONS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({

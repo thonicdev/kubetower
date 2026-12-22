@@ -105,7 +105,8 @@ for (const width of [1440, 1024, 390]) {
     expect(reading.rows.length).toBeGreaterThan(0);
     expect(reading.lanes.length).toBeGreaterThan(0);
     for (const row of reading.rows) {
-      expect(row.height, 'an object row wraps').toBeLessThan(row.line * 2 + 8);
+      // On a phone the name has a line of its own.
+      expect(row.height, 'an object row wraps').toBeLessThan(row.line * (width < 640 ? 3 : 2) + 8);
       expect(row.countWhole && row.countInside, 'a row cuts its count and age').toBe(true);
       expect(row.text).toBe(row.title);
       expect(row.end, `${row.title}: a pod keeps its ReplicaSet and pod hashes`).toMatch(/^-[0-9a-z]{9}-[0-9a-z]{5}$/);
@@ -234,6 +235,7 @@ for (const width of [360, 390]) {
             countWhole: whole(row?.querySelector<HTMLElement>('[data-cause-count]') ?? null),
             summaryWhole: whole(summary),
             summaryInside: inside(summary),
+            wordTitled: word !== null && word !== undefined && word.getAttribute('title') === word.textContent,
             wordCut: word !== null && word !== undefined && word.scrollWidth > word.clientWidth + 0.5 && wordStyle?.textOverflow === 'ellipsis',
             ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
           };
@@ -251,6 +253,234 @@ for (const width of [360, 390]) {
       expect([longest?.countWhole, longest?.summaryWhole], 'the cut reason took its count or summary with it').toEqual([true, true]);
       // A summary wider than a line stays in the row: its objects word is cut, its age whole.
       expect([custom?.reasonWhole, custom?.summaryInside, custom?.wordCut, custom?.ageWhole], 'the custom kind: reason, summary in the row, word cut, age whole').toEqual([true, true, true, true]);
+      expect(custom?.wordTitled, 'the cut objects word is not whole on hover').toBe(true);
+    });
+  }
+}
+
+/**
+ * The same with a change before them, at 360 and 390px, with the harness's
+ * glyphs and with glyphs widened: the page draws no sideways scroll, and a
+ * long reason with its count is whole, its summary inside the row on a line of
+ * its own. In a summary wider than a line, `since …` gives way first, then the
+ * objects word, each whole on hover; the age stays whole.
+ */
+for (const width of [360, 390]) {
+  for (const widened of [false, true]) {
+    test(`a long reason with a change before it keeps the page in its width, at ${String(width)}px${widened ? ', glyphs widened' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/?scene=extra-events-reasons');
+      await page.waitForSelector('[data-cause="FailedCreatePodSandBox"]');
+      if (widened) await page.addStyleTag({ content: '* { letter-spacing: 0.05em !important; }' });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const reading = await page.evaluate(() => {
+        const doc = document.scrollingElement as HTMLElement;
+        const rows = ['FailedCreatePodSandBox', 'ReconcileStalled'].map((name) => {
+          const row = document.querySelector<HTMLElement>(`[data-cause="${name}"] > button`);
+          const box = row?.getBoundingClientRect();
+          const inside = (el: HTMLElement | null) => {
+            const b = el?.getBoundingClientRect();
+            return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
+          };
+          const whole = (el: HTMLElement | null) => el !== null && el.scrollWidth <= el.clientWidth + 0.5 && inside(el);
+          const find = (part: string) => row?.querySelector<HTMLElement>(`[data-cause-${part}]`) ?? null;
+          const summary = find('summary');
+          const word = find('objects');
+          return {
+            text: summary?.textContent ?? '',
+            count: find('count')?.textContent ?? '',
+            reasonWhole: whole(find('reason')),
+            countWhole: whole(find('count')),
+            summaryWhole: whole(summary),
+            wordWhole: whole(word),
+            wordTitle: word?.getAttribute('title') ?? '',
+            word: word?.textContent ?? '',
+            sinceDrawn: find('since')?.clientWidth ?? 0,
+            sinceWhole: whole(find('since')),
+            lineFull: summary !== null && (summary.parentElement?.getBoundingClientRect().right ?? Infinity) - summary.getBoundingClientRect().right <= 2,
+            sinceTitle: find('since')?.getAttribute('title') ?? '',
+            ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
+          };
+        });
+        return { scroll: doc.scrollWidth, client: doc.clientWidth, rows };
+      });
+      expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+      const [sandbox, stalled] = reading.rows;
+      expect(sandbox?.count).toBe('× 277');
+      expect(sandbox?.text).toMatch(/^9 pods · since rollout checkout-api rev\. 7 · /);
+      expect(
+        [sandbox?.reasonWhole, sandbox?.countWhole, sandbox?.summaryWhole, sandbox?.wordWhole, sandbox?.ageWhole],
+        'reason, count, summary in the row, objects word, age whole',
+      ).toEqual([true, true, true, true, true]);
+      // The change's name is cut only where its line is full, which the font decides, and is whole on hover.
+      expect(sandbox?.sinceWhole === true || sandbox?.lineFull === true, 'the change is cut on a line with room for it').toBe(true);
+      expect(sandbox?.sinceDrawn ?? 0, 'the change is drawn too narrow to read').toBeGreaterThanOrEqual(100);
+      expect(sandbox?.sinceTitle, 'the change is not whole on hover').toBe('since rollout checkout-api rev. 7');
+      expect([stalled?.reasonWhole, stalled?.countWhole, stalled?.summaryWhole, stalled?.ageWhole], 'the custom kind: reason, count, summary in the row, age whole').toEqual([true, true, true, true]);
+      expect(stalled?.wordWhole, 'the custom kind is not cut: its hover is not tested').toBe(false);
+      expect(stalled?.wordTitle, 'the cut objects word is not whole on hover').toBe(stalled?.word);
+      expect(stalled?.sinceDrawn ?? 0, 'the change is gone from the row').toBeGreaterThanOrEqual(60);
+    });
+  }
+}
+
+/**
+ * An open cause row says itself whole without a hover, for a finger, at 390px:
+ * its reason and its summary wrap, a word longer than a line included, with
+ * nothing cut and no sideways scroll. Closed again, it has its former height.
+ * With the harness's font, with glyphs widened, and with a wider font.
+ */
+const FONTS = [
+  ['', ''],
+  [', glyphs widened', '* { letter-spacing: 0.05em !important; }'],
+  [', in a wide font', "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; }"],
+] as const;
+for (const [name, style] of FONTS) {
+  test(`an open cause row cuts nothing, at 390px${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto('/?scene=extra-events-reasons');
+    await page.waitForSelector('[data-cause="ReconcileStalled"]');
+    if (style !== '') await page.addStyleTag({ content: style });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    for (const cause of ['ReconcileStalled', 'FailedAttachVolumeBecauseTheMultiAttachLimitWasReached']) {
+      const button = page.locator(`[data-cause="${cause}"] > button`);
+      const read = () =>
+        button.evaluate((row) => {
+          const doc = document.scrollingElement as HTMLElement;
+          const box = row.getBoundingClientRect();
+          const cut: string[] = [];
+          for (const part of ['reason', 'summary']) {
+            const el = row.querySelector<HTMLElement>(`[data-cause-${part}]`);
+            if (el === null) throw new Error(`no ${part}`);
+            // Itself, what it holds and what holds it: any of them may cut.
+            const boxes = [el, ...el.querySelectorAll<HTMLElement>('*')];
+            for (let up = el.parentElement; up !== null && up !== row; up = up.parentElement) boxes.push(up);
+            for (const one of boxes) {
+              if (one.scrollWidth > one.clientWidth && getComputedStyle(one).display !== 'inline') cut.push(`${part}: ${one.textContent ?? ''}`);
+            }
+            // The text as laid out, which an inline box's own widths do not say.
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            for (const line of text.getClientRects()) {
+              if (line.left < box.left - 0.5 || line.right > box.right + 0.5) cut.push(`${part}: past the row`);
+            }
+          }
+          return { cut, height: box.height, sideways: doc.scrollWidth - doc.clientWidth };
+        });
+      const closed = await read();
+      expect(closed.cut.length, `${cause}: nothing is cut closed, so nothing is tested open`).toBeGreaterThan(0);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      const opened = await read();
+      expect(opened.cut, `${cause}: open, a part is still cut`).toEqual([]);
+      expect(opened.sideways, `${cause}: open, the page scrolls sideways`).toBeLessThanOrEqual(0);
+      expect(opened.height, `${cause}: open, it does not wrap`).toBeGreaterThan(closed.height);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect((await read()).height, `${cause}: closed again, its height changed`).toBe(closed.height);
+    }
+  });
+}
+
+/**
+ * The objects of an open cause row on a phone: a short kind stays on one line,
+ * a kind longer than its floor wraps, and beside either the namespace and the
+ * count are drawn, the name whole on its own line, with no sideways scroll.
+ * The three share a baseline, a wrapped kind by its first line, and a kind only
+ * wraps once no room is left beside it. A pod's row is also read with its kind
+ * written as each of the usual ones, and between a namespace too long to
+ * draw and a wide count.
+ */
+const SHORT_KINDS = ['Pod', 'Node', 'Job', 'Service', 'DaemonSet', 'Deployment'];
+for (const width of [320, 360, 390]) {
+  for (const [name, style] of FONTS) {
+    test(`an open cause row's objects keep a short kind on one line, at ${String(width)}px${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [scene, cause] of [['extra-events', 'BackOff'], ['extra-events-reasons', 'ReconcileStalled']] as const) {
+        await page.goto(`/?scene=${scene}`);
+        const button = page.locator(`[data-cause="${cause}"] > button`);
+        await button.waitFor();
+        if (style !== '') await page.addStyleTag({ content: style });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        await button.click();
+        await page.locator(`[data-cause="${cause}"] [data-group]`).first().waitFor();
+        const read = (as?: string, namespace?: string) =>
+          page.evaluate(
+            ([of, written, within]) => {
+              const doc = document.scrollingElement as HTMLElement;
+              const kinds = [...document.querySelectorAll<HTMLElement>(`[data-cause="${of}"] [data-group-kind]`)];
+              if (written !== undefined) for (const kind of kinds) kind.textContent = written;
+              /** Where an element's first line stands. */
+              const baseline = (el: HTMLElement | null): number => {
+                const mark = document.createElement('span');
+                mark.style.display = 'inline-block';
+                el?.prepend(mark);
+                const at = mark.getBoundingClientRect().bottom;
+                mark.remove();
+                return at;
+              };
+              if (within !== undefined) {
+                for (const one of document.querySelectorAll(`[data-cause="${of}"] [data-group-namespace]`)) one.textContent = within;
+                for (const one of document.querySelectorAll(`[data-cause="${of}"] [data-group-count]`)) one.textContent = '× 12345 · 14 min';
+              }
+              const rows = kinds.map((kind) => {
+                const row = kind.closest<HTMLElement>('[data-group]');
+                const find = (part: string) => row?.querySelector<HTMLElement>(part) ?? null;
+                const text = document.createRange();
+                text.selectNodeContents(kind);
+                const lines = [...text.getClientRects()];
+                const box = kind.getBoundingClientRect();
+                const count = find('[data-group-count]')?.getBoundingClientRect();
+                const cutName = find('[data-cut-name]');
+                const space = find('[data-group-namespace]');
+                const counted = document.createRange();
+                counted.selectNodeContents(find('[data-group-count]') ?? kind);
+                const stands = [kind, space, find('[data-group-count]')].map(baseline);
+                return {
+                  kind: kind.textContent ?? '',
+                  lines: new Set(lines.map((line) => Math.round(line.top))).size,
+                  kindInside: lines.every((line) => line.right <= box.right + 0.5),
+                  namespace: space?.clientWidth ?? 0,
+                  namespaceWhole: space !== null && space.scrollWidth <= space.clientWidth,
+                  apart: Math.max(...stands) - Math.min(...stands),
+                  unused: counted.getBoundingClientRect().left - (space?.getBoundingClientRect().right ?? 0),
+                  countInside: count !== undefined && count.width > 0 && count.right <= Math.min(row?.getBoundingClientRect().right ?? 0, window.innerWidth) + 0.5,
+                  nameUnder: (cutName?.getBoundingClientRect().top ?? 0) >= box.bottom - 0.5,
+                };
+              });
+              return { sideways: doc.scrollWidth - doc.clientWidth, rows };
+            },
+            [cause, as, namespace] as const,
+          );
+        const check = (reading: Awaited<ReturnType<typeof read>>, short: boolean, whole = true): void => {
+          expect(reading.rows.length).toBeGreaterThan(0);
+          expect(reading.sideways, `${cause}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+          for (const row of reading.rows) {
+            if (short) expect(row.lines, `${row.kind} is on several lines`).toBe(1);
+            else {
+              expect(row.lines, `${row.kind} does not wrap`).toBeGreaterThan(1);
+              expect(row.unused, `${row.kind} wraps with room left before the count`).toBeLessThanOrEqual(9);
+            }
+            expect(row.apart, `${row.kind}: kind, namespace and count are not on one baseline`).toBeLessThanOrEqual(0.5);
+            if (whole) expect(row.namespaceWhole, `${row.kind}: its namespace is cut`).toBe(true);
+            expect([row.kindInside, row.countInside, row.nameUnder], `${row.kind}: kind in its column, count in the row, name under them`).toEqual([true, true, true]);
+            expect(row.namespace, `${row.kind}: its namespace has no room`).toBeGreaterThanOrEqual(24);
+          }
+        };
+        if (cause === 'BackOff') {
+          check(await read(), true);
+          for (const kind of SHORT_KINDS) check(await read(kind), true);
+          check(await read('Deployment', 'a-namespace-longer-than-a-phone-has-room-for'), true, false);
+        } else {
+          check(await read(), false);
+        }
+      }
     });
   }
 }

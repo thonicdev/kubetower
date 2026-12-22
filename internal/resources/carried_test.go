@@ -2,6 +2,7 @@ package resources
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -390,6 +391,29 @@ func TestAWordIsNotFoundThroughTheDigestAPodRuns(t *testing.T) {
 	if ref, digest := digestOf("42db0ad5fed"); digest != "" || ref != "" {
 		t.Errorf("an 11-digit hexadecimal word was read as a digest")
 	}
+}
+
+// After an `@`, only what reads as a digest is compared with the one a pod
+// runs: `sha256:` and a hexadecimal digit, or 12 of them. One character is in
+// nearly every digest, so anything shorter finds a pod as it does with no
+// status at all.
+func TestWhatFollowsAnAtIsADigestOnlyWhenItReadsAsOne(t *testing.T) {
+	const start = "42db0ad5fed1"
+	const imageID = "docker.io/library/nginx@sha256:" + start + "abc0d5d6dd3c5d5e7c0b8d0f2c5a1e4b9f6c3a2d1e0f9a8b7c6d"
+	bare := &corev1.Pod{ObjectMeta: inShop("web-1"), Spec: runs("nginx:1.27")}
+	pinned := &corev1.Pod{ObjectMeta: inShop("pinned"), Spec: runs("nginx@sha256:1d" + strings.Repeat("0", 62))}
+	running := bare.DeepCopy()
+	running.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "c", ImageID: imageID}}
+	for _, query := range []string{"@d", "@1", "nginx@1", "nginx@d", "x@ab", "nginx@", "@s", "@sha256", "nginx@sha256:", "nginx@" + start[:11], "nginx@latest", "@docker.io/library"} {
+		want := searchedRows(t, "pods", query, bare, pinned)
+		if got := searchedRows(t, "pods", query, running, pinned); !slices.Equal(got, want) {
+			t.Errorf("%q found %v with the pod's status, %v without it", query, got, want)
+		}
+	}
+	for _, query := range []string{"nginx@sha256:" + start, "nginx@sha256:4", "nginx@" + start, "@" + start, "@sha256:" + start[:3], "NGINX@SHA256:42DB"} {
+		expectRows(t, "pods", query, []string{"web-1"}, running, pinned)
+	}
+	expectRows(t, "pods", "redis@"+start, nil, running, pinned)
 }
 
 func TestImageReferenceIsWrittenOutInFull(t *testing.T) {

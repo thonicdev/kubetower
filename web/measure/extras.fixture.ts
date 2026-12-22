@@ -1562,7 +1562,7 @@ export const EXTRA_SCENES = {
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
   // The same page with names as long as Kubernetes allows (#34).
   'extra-events-long': { key: 'events', answers: EVENTS_LONG_ANSWERS(EXTRA_CLUSTER) },
-  // Long reasons with no change before them, at a phone's width (#584).
+  // Long reasons, with and without a change before them, at a phone's width (#584).
   'extra-events-reasons': { key: 'events', answers: EVENTS_REASONS_ANSWERS(EXTRA_CLUSTER) },
   // 17 nodes added in 20 minutes and about two thousand Events (#86).
   'extra-events-nodes': { key: 'events', answers: EVENTS_NODES_ANSWERS(EXTRA_CLUSTER) },

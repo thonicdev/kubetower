@@ -360,7 +360,8 @@ function extensions(label: string): Extension {
  *
  * The grammar gives the colon and the dash one tag (`separator`), so it is
  * drawn in the text color here, and `scalars` marks the dash `muted` by its
- * node.
+ * node. It names a key only where its scalar is text, so `scalars` marks every
+ * plain key too: `8080:`, `true:`, `null:`.
  */
 const tones = HighlightStyle.define([
   { tag: t.definition(t.propertyName), color: 'var(--color-accent)' },
@@ -393,6 +394,15 @@ const PLAIN_SCALARS = new Set(['Literal', 'BoolLiteral', 'IntLiteral', 'FloatLit
 
 const scalar = Decoration.mark({ class: 'cm-yaml-scalar' });
 const dash = Decoration.mark({ class: 'cm-yaml-dash' });
+const key = Decoration.mark({ class: 'cm-yaml-key' });
+
+/** Whether a scalar is a key, `&a 8080:` and `!!str 8080:` included: the anchor
+ *  and the tag sit between the scalar and its `Key`. */
+function isKey(node: ReturnType<typeof syntaxTree>['topNode']): boolean {
+  let up = node.parent;
+  while (up?.name === 'Anchored' || up?.name === 'Tagged') up = up.parent;
+  return up?.name === 'Key';
+}
 
 function scalarMarks(view: EditorView): DecorationSet {
   const marks: Range<Decoration>[] = [];
@@ -406,7 +416,11 @@ function scalarMarks(view: EditorView): DecorationSet {
           marks.push(dash.range(node.from, node.to));
           return;
         }
-        if (!PLAIN_SCALARS.has(node.name) || node.node.parent?.name === 'Key') return;
+        if (!PLAIN_SCALARS.has(node.name)) return;
+        if (isKey(node.node)) {
+          marks.push(key.range(node.from, node.to));
+          return;
+        }
         if (isScalarWord(view.state.sliceDoc(node.from, node.to))) {
           marks.push(scalar.range(node.from, node.to));
         }
@@ -464,6 +478,7 @@ const theme = EditorView.theme(
     },
     '.cm-lineNumbers .cm-gutterElement': { padding: '0 0 0 calc(var(--spacing) * 3)' },
     '.cm-yaml-scalar': { color: 'var(--color-warn)' },
+    '.cm-yaml-key': { color: 'var(--color-accent)' },
     '.cm-yaml-dash': { color: 'var(--color-muted)' },
   },
   { dark: true },

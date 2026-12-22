@@ -283,7 +283,7 @@ reaches the container with `kubectl exec`.
 | `pprof_unreachable` | 502 | pprof did not answer on its port. |
 | `pprof_failed` | 502 | The goroutine dump could not be read. |
 | `bad_profile` | 400 | Not a profile or a length the tab downloads. |
-| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or only a shell runs. |
+| `process_unreadable` | 422 | The reader lacks the rights to read the processes here, or they run the same executable as its shell. |
 | `process_gone` | 404 | The process chosen is no longer there. |
 | **Node.js** | | |
 | `not_node` | 422 | Nothing in the spec says the container runs Node.js. |
@@ -719,10 +719,11 @@ list, and says when that is part of the cluster.
   arrived fails, as *unreachable*, rather than showing an empty read. A node
   Relay reports unavailable or in error makes the read partial in the same
   way, the node named; past 100 readable namespaces, only a node you see a flow
-  of is named, and the read is partial all the same. A node whose buffer does
-  not reach back to the period's start (under 2 000 flows, the oldest late in the period) is named
-  on hover with the time it covers the period from, and the read reaches back
-  no further than that. Nothing is kept between reads, and flows are shown
+  of is named. When another could not be read either, the read says so without
+  naming it. A node whose buffer does not reach back to the period's start
+  (under 2 000 flows, the oldest late in the period) is named on hover with the
+  time it covers the period from, and the read reaches back no further than
+  that. Nothing is kept between reads, and flows are shown
   only when both
   ends are outside the cluster or in a namespace where you may list pods.
   Relay absent, refused, unreachable, or serving TLS only is said apart from

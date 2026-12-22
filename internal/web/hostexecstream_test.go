@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -91,7 +93,58 @@ func TestACommandItsCallersBudgetEndsHasTimedOut(t *testing.T) {
 		err := run(s, asGrace().WithContext(ctx))
 		cancel()
 		if !errors.Is(err, extension.ErrExecTimedOut) {
-			t.Errorf("%s answered %v, want ErrExecTimedOut", name, err)
+			t.Fatalf("%s answered %v, want ErrExecTimedOut", name, err)
+		}
+		// The command's own deadline did not end it, and is not named.
+		if want := extension.ErrExecTimedOut.Error() + " (in container app of pod shop/api-1)"; err.Error() != want {
+			t.Errorf("%s answered %q, want %q", name, err, want)
+		}
+	}
+}
+
+// A command its own deadline ends names it, under a caller's longer budget or
+// none; and what a stream wrote before then is still counted.
+func TestACommandItsOwnDeadlineEndsNamesItAndCountsWhatItWrote(t *testing.T) {
+	const part = "the first bytes"
+	const says = " (300ms, in container app of pod shop/api-1)"
+	hangs := func(w http.ResponseWriter, r *http.Request) {
+		upgrader := websocket.Upgrader{Subprotocols: []string{"v5.channel.k8s.io"}}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// Channel 1 is the standard output; the command then never ends.
+		if conn.WriteMessage(websocket.BinaryMessage, append([]byte{1}, part...)) != nil {
+			return
+		}
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}
+	q := catQuery()
+	q.Timeout = 300 * time.Millisecond
+	for name, budget := range map[string]time.Duration{"no budget": 0, "a longer budget": time.Minute} {
+		s, fake := hostExecServer(t, func(accesstest.Question) (bool, error) { return true, nil }, &revealSink{})
+		fake.answerExec(hangs)
+		r := asGrace()
+		if budget > 0 {
+			ctx, cancel := context.WithTimeout(r.Context(), budget)
+			defer cancel()
+			r = r.WithContext(ctx)
+		}
+		if _, err := s.hostFor(execExt).Exec(r, "prod", q); !errors.Is(err, extension.ErrExecTimedOut) || !strings.HasSuffix(err.Error(), says) {
+			t.Errorf("%s: Exec answered %v", name, err)
+		}
+		var out bytes.Buffer
+		got, err := streamer(t, s).ExecStream(r, "prod", q, &out, 1<<20)
+		if !errors.Is(err, extension.ErrExecTimedOut) || !strings.HasSuffix(err.Error(), says) {
+			t.Errorf("%s: ExecStream answered %v", name, err)
+		}
+		if out.String() != part || got.Written != int64(len(part)) {
+			t.Errorf("%s: wrote %q and counted %d bytes, want %d", name, out.String(), got.Written, len(part))
 		}
 	}
 }

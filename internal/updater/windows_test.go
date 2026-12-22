@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/thonicdev/kubetower/internal/updater/updatertest"
 )
 
 func TestTheSetupRunsSilentlyAfterExitThenStartsKubeTower(t *testing.T) {
@@ -266,8 +268,8 @@ func TestTheZipSwapRetriesTheMove(t *testing.T) {
 // executable, so it cannot be replaced; it can be renamed. When the move over
 // it fails, the old one is renamed aside to the first free aside name and the
 // new one takes the name; a second move that fails puts the old one back, a
-// put-back that fails ends the loop (the log then ends on where the old one
-// is), and a swap that never happened says so in the log.
+// put-back that fails ends the loop (no further try follows the line that names
+// where the old one is), and a swap that never happened says so in the log.
 func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 	got := swapScript(7, `D:\tools\.kubetower-update-1.exe`, `D:\tools\kubetower.exe`, nil, `D:\s\update-install.log`, true)
 	slots := "foreach ($n in @('D:\\tools\\kubetower.exe.old','D:\\tools\\kubetower.exe.1.old',"
@@ -305,7 +307,7 @@ func TestTheZipSwapSetsAHeldExecutableAside(t *testing.T) {
 // The names set aside are the setup's ten, swept at start, beside the
 // executable only.
 func TestTheAsideNamesAreTheSetupsAndInstalls(t *testing.T) {
-	names := asideNames(`C:\P\kubetower.exe`)
+	names := AsideNames(`C:\P\kubetower.exe`)
 	if len(names) != asideSlots || names[0] != `C:\P\kubetower.exe.old` || names[1] != `C:\P\kubetower.exe.1.old` ||
 		names[asideSlots-1] != `C:\P\kubetower.exe.9.old` {
 		t.Fatalf("got %q", names)
@@ -327,11 +329,12 @@ func TestTheAsideNamesAreTheSetupsAndInstalls(t *testing.T) {
 // The sweep removes the executables set aside, by their exact names, files
 // only: a user's look-alike file or folder stays.
 func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
+	kubetower := updatertest.KubeTower(t, "windows")
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "kubetower.exe")
 	for _, name := range []string{"kubetower.exe", "kubetower.exe.old", "kubetower.exe.3.old", "kubetower.exe.9.old",
 		"kubetower.exe.10.old", "kubetower.exe.backup.old", "notes.old"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), kubetower, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,7 +345,7 @@ func TestTheSweepRemovesWhatWasSetAside(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "kubetower.exe.2.old"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sweepAside(exe)
+	SweepAside(exe)
 	var left []string
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {

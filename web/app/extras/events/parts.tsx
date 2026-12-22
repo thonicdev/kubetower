@@ -728,6 +728,13 @@ function objectHref(cluster: string, kind: string, namespace: string, name: stri
   return plural === undefined ? undefined : objectPath({ cluster, kind: plural, namespace, name });
 }
 
+/** The longest kind a phone writes on one line whatever is beside it, in characters:
+ *  `StatefulSet` and `Deployment` are under it. */
+const USUAL_KIND = 12;
+
+/** An object's name in an open cause row: a line of its own on a phone. */
+const NAME_LINE = 'max-sm:order-last max-sm:col-span-full';
+
 function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: string; answer: Answer; cause: Cause; highlight: Highlight; nodeGroups: ReadonlyMap<string, NodeGroup> }): ReactNode {
   const [open, setOpen] = useState(false);
   const [pages, setPages] = useState(1);
@@ -755,43 +762,50 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
       >
         <span className="w-3 shrink-0 text-xs text-muted">{open ? '▾' : '▸'}</span>
         <span className={`size-2 shrink-0 rounded-full ${cause.type === 'Warning' ? 'bg-warn' : 'bg-muted'}`} />
-        {/* With no change before it, the summary goes to a line of its own
-            rather than squeezing the reason (#584): the reason is cut only
-            when it is wider than a line alone. With a change, the reason
-            stays whole and `since …` gives way, on one line. */}
-        <span className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${since === undefined ? 'flex-wrap' : ''}`}>
-          <span className={`flex min-w-0 font-semibold ${since === undefined ? '' : 'shrink-0'}`}>
-            <span className="min-w-0 truncate" title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
+        {/* The summary goes to a line of its own rather than squeezing the
+            reason (#584): the reason is cut only when it is wider than a line
+            alone. In a summary wider than a line, `since …` gives way first,
+            then the objects word. An open row cuts nothing: both run on as
+            text, over as many lines as they need. */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className={`min-w-0 font-semibold ${open ? 'wrap-anywhere' : 'flex'}`}>
+            <span className={open ? '' : 'min-w-0 truncate'} title={cause.message === '' ? cause.reason : `${cause.reason}\n${cause.message}`} data-cause-reason="">
               {cause.reason}
             </span>{' '}
             <span
-              className="shrink-0 ps-1 tabular-nums"
+              className={`tabular-nums ${open ? 'whitespace-nowrap' : 'shrink-0 ps-1'}`}
               data-cause-count=""
               title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
             >
               × {cause.count}
             </span>
           </span>
-          <span className="flex min-w-0 text-xs text-muted" data-cause-summary="">
-            <span className={since === undefined ? 'min-w-0 truncate' : 'shrink-0 whitespace-pre'}>{objectsWord(cause)}</span>
-            <span className="shrink-0 whitespace-pre">{' · '}</span>
+          <span className={`min-w-0 text-xs text-muted ${open ? 'wrap-anywhere' : 'flex'}`} data-cause-summary="">
+            <span className={open ? 'break-all' : 'min-w-0 truncate'} title={objectsWord(cause)} data-cause-objects="">
+              {objectsWord(cause)}
+            </span>
+            <span className={open ? '' : 'shrink-0 whitespace-pre'}>{' · '}</span>
             {since === undefined ? (
               <span className="shrink-0">last {age}</span>
             ) : (
               <>
-                <span className="min-w-0 truncate" title={`since ${sinceWord}`}>
+                <span className={open ? '' : 'min-w-16 shrink-[999] truncate'} title={`since ${sinceWord}`} data-cause-since="">
                   since {sinceWord}
                 </span>
-                <span className="shrink-0 whitespace-pre">{` · ${age}`}</span>
+                <span className={open ? '' : 'shrink-0 whitespace-pre'}>{` · ${age}`}</span>
               </>
             )}
           </span>
         </span>
       </button>
+      {/* On a phone an object takes two lines, its name on the second: on the
+          name's line a kind can be left with room for one letter, and a
+          namespace with none. There the kind and the namespace take what the
+          count leaves; a long kind wraps, a usual one never does. */}
       {open ? (
         <ul
           data-groups=""
-          className="mb-2 ml-3 grid grid-cols-[auto_minmax(0,1fr)_minmax(min-content,2fr)_auto] divide-y divide-line rounded-md border border-line sm:ml-8"
+          className="mb-2 ml-3 grid grid-cols-[auto_minmax(0,1fr)_minmax(min-content,2fr)_auto] max-sm:grid-cols-[auto_minmax(0,auto)_1fr] divide-y divide-line rounded-md border border-line sm:ml-8"
         >
           {shown.map((g) => {
             const href = objectHref(cluster, g.kind, g.namespace, g.name);
@@ -800,17 +814,19 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
               <li
                 key={`${g.kind}/${g.namespace}/${g.name}`}
                 data-group={`${g.namespace}/${g.name}`}
-                className="col-span-4 grid grid-cols-subgrid items-center gap-x-2 px-2 py-1 text-xs"
+                className="col-span-full grid grid-cols-subgrid items-center gap-x-2 max-sm:items-baseline px-2 py-1 text-xs"
                 title={`${where}\n${g.message}`}
               >
-                <span className="text-2xs text-muted">{g.kind}</span>
+                <span data-group-kind="" className={`wrap-anywhere text-2xs text-muted ${g.kind.length <= USUAL_KIND ? 'max-sm:whitespace-nowrap' : ''}`}>
+                  {g.kind}
+                </span>
                 <span data-group-namespace="" className="min-w-0 truncate text-muted" title={g.namespace}>
                   {g.namespace}
                 </span>
                 {href === undefined ? (
-                  <CutName name={g.name} />
+                  <CutName name={g.name} className={NAME_LINE} />
                 ) : (
-                  <Link to={href} className={`flex text-accent hover:underline ${focusRing}`}>
+                  <Link to={href} className={`flex text-accent hover:underline ${NAME_LINE} ${focusRing}`}>
                     <CutName name={g.name} />
                   </Link>
                 )}
@@ -825,7 +841,7 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
             );
           })}
           {cause.groups.length > shown.length ? (
-            <li className="col-span-4 px-2 py-1">
+            <li className="col-span-full px-2 py-1">
               <button type="button" className={`text-xs text-accent underline ${focusRing}`} onClick={() => setPages((p) => p + 1)}>
                 +{cause.groups.length - shown.length}
               </button>
