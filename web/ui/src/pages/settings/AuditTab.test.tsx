@@ -188,10 +188,9 @@ describe('the audit tab', () => {
       expect(container?.previousElementSibling?.textContent).toBe('payments/api-0');
       expect(row?.querySelector('[data-audit-database]')).toBeNull();
       expect(row?.textContent).not.toContain('→');
-      // The one line a phone draws, and its tooltip.
-      const short = row?.querySelector('[data-audit-container-short]');
-      expect(short?.textContent).toBe('[app]');
-      expect(short?.parentElement?.getAttribute('title')).toMatch(/payments\/api-0 \[app\]$/);
+      // The one line a phone draws leaves it to its tooltip.
+      const line = row?.querySelector('[title$="payments/api-0 [app]"]');
+      expect(line?.textContent).toMatch(/payments\/api-0$/);
     }
   });
 
@@ -215,7 +214,7 @@ describe('the audit tab', () => {
     await waitFor(() => {
       expect(rows()).toEqual(['q1', 'x1', 'w1', 'p1']);
     });
-    expect(document.querySelectorAll('[data-audit-container], [data-audit-container-short]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-audit-container]')).toHaveLength(0);
     expect(document.querySelector('[data-audit-act="q1"] [data-audit-database]')?.textContent).toBe('→ orders');
     expect(document.querySelectorAll('[data-audit-database]')).toHaveLength(1);
     expect(document.querySelector('[data-audit-act="w1"]')?.textContent).not.toContain('elsewhere');

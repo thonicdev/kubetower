@@ -425,6 +425,33 @@ describe('a verb whose button lost the keyboard before its confirmation opened',
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('that opened by itself goes to the list where the control that had the keyboard has gone', () => {
+    const { rerender } = render(onPage(<button type="button">Refresh</button>));
+    named('Refresh').focus();
+    const alone = (
+      <Dialog title="New here" onClose={() => undefined}>
+        nothing
+      </Dialog>
+    );
+    rerender(onPage(<>{alone}</>));
+    // Gone in the commit that opened the dialog, it is nobody's to go back to.
+    rerender(onPage(null));
+    expect(document.activeElement).toBe(document.body);
+
+    const beside = (dialog: ReactNode, refresh: boolean): ReactNode => (
+      <>
+        {refresh ? <button type="button">Refresh</button> : null}
+        {dialog}
+      </>
+    );
+    rerender(onPage(beside(null, true)));
+    named('Refresh').focus();
+    rerender(onPage(beside(alone, true)));
+    rerender(onPage(beside(alone, false)));
+    rerender(onPage(beside(null, false)));
+    expect(document.activeElement).toBe(row());
+  });
+
   it('forgets the last control once the person clicks beside every control', () => {
     const page = (dialog: ReactNode): ReactNode => (
       <>

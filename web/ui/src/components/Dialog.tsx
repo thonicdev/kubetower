@@ -321,8 +321,9 @@ function takes(target: HTMLElement | null | undefined): boolean {
  *
  * A dialog that opened by itself is closed the same way: back to the control
  * that had the keyboard, or to the last one acted on where that one had lost it
- * by going disabled, else into what is still open. With none of these the
- * keyboard stays on `<body>`, and not on a list nobody was in.
+ * by going disabled. Where that control is gone or still disabled, into what is
+ * still open, else to the list as above. The keyboard stays on `<body>` only
+ * where there was no such control as the dialog opened, and nothing is open.
  *
  * One confirmation can follow another in one commit, the outcome after the
  * plan, while the verb's button is still disabled: the button is still owed the

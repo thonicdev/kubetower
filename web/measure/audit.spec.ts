@@ -36,7 +36,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit', width, '[data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     const all = await page.locator('[data-audit-act]').count();
-    expect(all).toBe(19);
+    expect(all).toBe(20);
     // Two statements, each with its database beside its object.
     await expect(page.locator('[data-audit-database]')).toHaveCount(2);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit.png`, fullPage: true });
@@ -53,7 +53,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit-broken', width, '[data-audit="kept"] [data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await expect(page.locator('[data-audit-broken] [data-pill="bad"]')).toHaveCount(1);
-    await expect(page.locator('[data-audit-act]')).toHaveCount(19);
+    await expect(page.locator('[data-audit-act]')).toHaveCount(20);
     const badge = await page.locator('[data-audit-broken]').boundingBox();
     expect(badge !== null && badge.x + badge.width <= width).toBe(true);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-broken.png`, fullPage: true });
@@ -85,40 +85,43 @@ for (const width of [1280, 390]) {
 }
 
 /**
- * A debug session's container beside its pod, on a phone's one line: drawn
- * whole in its brackets, the pod's name cut before it; one longer than the line
- * is cut itself, and still leaves some of the name. The acts are the day's own:
- * a date before the time makes the list wider than a phone, and it scrolls in
- * its own box.
+ * On a phone's one line, a debug session's cluster and pod are drawn whole: its
+ * container does not take their place. Each is read by its own box, against
+ * every box that could cut it, and not by the line's, which starts with the
+ * person. The acts are the day's own: with a date before the time the list is
+ * wider than a phone, and scrolls in its own box.
  */
 for (const width of [360, 390]) {
-  test(`a debug session keeps its container beside a pod's cut name, at ${String(width)}`, async ({ page }) => {
+  test(`a debug session's cluster and pod are readable, at ${String(width)}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-09T17:00:00Z'));
-    await open(page, 'settings-audit', width, '[data-audit-container-short]');
-    const read = (as?: string) =>
-      page.locator('[data-audit-container-short]').evaluate((container, written) => {
-        if (written !== undefined) container.textContent = `[${written}]`;
-        const name = container.previousElementSibling as HTMLElement;
-        const line = container.parentElement as HTMLElement;
-        const list = container.closest('table')?.parentElement as HTMLElement;
-        const box = container.getBoundingClientRect();
-        return {
-          text: container.textContent,
-          whole: container.scrollWidth <= container.clientWidth,
-          inside: box.width > 0 && box.right <= Math.min(line.getBoundingClientRect().right, list.getBoundingClientRect().right) + 0.5,
-          after: box.left >= name.getBoundingClientRect().right - 0.5,
-          nameDrawn: name.clientWidth,
-          nameCut: name.scrollWidth > name.clientWidth,
-          tall: line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight) + 1,
-        };
-      }, as);
-    for (const [as, whole] of [[undefined, true], ['istio-proxy', true], ['a-container-with-a-name-longer-than-the-line', false]] as const) {
-      const cell = await read(as);
-      expect(cell.nameCut, `${cell.text ?? ''}: the name is not cut, so what gives way is not tested`).toBe(true);
-      expect(cell.whole, `${cell.text ?? ''}: drawn whole`).toBe(whole);
-      expect([cell.inside, cell.after, cell.tall], `${cell.text ?? ''}: in the line, after the name, on one line`).toEqual([true, true, true]);
-      expect(cell.nameDrawn, `${cell.text ?? ''}: nothing is left of the name`).toBeGreaterThan(16);
-      expect(await sideways(page)).toBeLessThanOrEqual(0);
-    }
+    await open(page, 'settings-audit', width, '[data-audit-act]');
+    const line = page.locator('[title$=" p/a [istio-proxy]"]');
+    await expect(line).toHaveCount(1);
+    const drawn = await line.evaluate((el) => {
+      const whole = (word: string): boolean => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          const at = (node.textContent ?? '').indexOf(word);
+          if (at < 0) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          const box = range.getBoundingClientRect();
+          if (box.width === 0) return false;
+          for (let up = node.parentElement; up !== null; up = up.parentElement) {
+            if (getComputedStyle(up).overflowX === 'visible') continue;
+            const cut = up.getBoundingClientRect();
+            if (box.left < cut.left - 0.5 || box.right > cut.right + 0.5) return false;
+            // An ellipsis takes the place of the text before the edge.
+            if (up.scrollWidth > up.clientWidth && getComputedStyle(up).textOverflow === 'ellipsis') return false;
+          }
+          return true;
+        }
+        return false;
+      };
+      return { cluster: whole('kind'), pod: whole('p/a'), text: el.textContent };
+    });
+    expect(drawn).toEqual({ cluster: true, pod: true, text: 'thomas · kind · p/a' });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
   });
 }
