@@ -17,10 +17,17 @@ const (
 )
 
 // Build links a small program for goos as command of module, with the flags a
-// release is linked with, and returns its bytes. With KubeTower's own Module
+// release is linked with unless flags are given, and returns its bytes. With KubeTower's own Module
 // and Command it carries the build information of a KubeTower executable, at a
 // fraction of its size.
 func Build(t testing.TB, goos, module, command string, flags ...string) []byte {
+	t.Helper()
+	// Nothing imported, so only the runtime is linked.
+	return BuildSource(t, goos, module, command, "package main\n\nfunc main() {}\n", flags...)
+}
+
+// BuildSource is Build for the main.go given.
+func BuildSource(t testing.TB, goos, module, command, source string, flags ...string) []byte {
 	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, filepath.FromSlash(command))
@@ -29,8 +36,7 @@ func Build(t testing.TB, goos, module, command string, flags ...string) []byte {
 	}
 	for path, body := range map[string]string{
 		filepath.Join(root, "go.mod"): "module " + module + "\n\ngo 1.26.0\n",
-		// Nothing imported, so only the runtime is linked.
-		filepath.Join(dir, "main.go"): "package main\n\nfunc main() {}\n",
+		filepath.Join(dir, "main.go"): source,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
