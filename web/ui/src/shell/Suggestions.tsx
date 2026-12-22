@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { getNav, listExtensionSuggestions, setExtensionEnabled } from '../api/endpoints';
-import { queryKeys, useCapabilities } from '../api/queries';
+import { queryKeys, rereadSwitches, useCapabilities } from '../api/queries';
 import type { ExtensionSuggestion } from '../api/types';
 import { btnPrimary, btnSecondary } from '../components/buttons';
 import { useOpenSettings } from './settingsOrigin';
@@ -120,11 +120,7 @@ function Suggestion({
     onSuccess: (href) => {
       if (href !== undefined) void navigate(href);
     },
-    onSettled: () =>
-      Promise.all([
-        cache.invalidateQueries({ queryKey: queryKeys.extensions(cluster) }),
-        cache.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
-      ]),
+    onSettled: () => rereadSwitches(cache),
   });
   return (
     <div

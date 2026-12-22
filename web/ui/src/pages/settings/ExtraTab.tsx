@@ -283,7 +283,7 @@ function ExtensionCard({
   /** Mark or unmark it; undefined until the choice has been read. */
   onFavourite: (() => void) | undefined;
 }): ReactNode {
-  const reread = useExtraReread(cluster);
+  const reread = useExtraReread();
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => setExtensionEnabled(cluster, item.key, enabled),
     onSettled: reread,

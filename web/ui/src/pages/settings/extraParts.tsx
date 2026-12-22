@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { ApiError, queryKeys, type ExtensionInfo } from '../../api';
+import { ApiError, rereadSwitches, type ExtensionInfo } from '../../api';
 import { Icon, type IconName } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { focusRingTight } from '../../focus';
@@ -45,19 +45,11 @@ export function failure(error: unknown): string {
   return error instanceof Error ? error.message : 'No reason was given.';
 }
 
-/**
- * Read again what a write on an extension changes. The menu's Extra group, the
- * object tabs and the list columns all read what is on from the cluster's
- * menu, and a gated column from the listing: both are read again after any
- * write here, so what is drawn after is what the console kept.
- */
-export function useExtraReread(cluster: string): () => Promise<unknown> {
+/** Read again what a write on an extension changes (`rereadSwitches`), so what
+ *  is drawn after is what the console kept. */
+export function useExtraReread(): () => Promise<unknown> {
   const cache = useQueryClient();
-  return () =>
-    Promise.all([
-      cache.invalidateQueries({ queryKey: queryKeys.extensions(cluster) }),
-      cache.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
-    ]);
+  return () => rereadSwitches(cache);
 }
 
 /**

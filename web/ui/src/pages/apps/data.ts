@@ -5,6 +5,7 @@ import {
   asValue,
   queryKeys,
   request,
+  rereadSwitches,
   type ActOutcome,
   type ConfirmationPlan,
   type ListResult,
@@ -64,7 +65,7 @@ export const appsKey = (cluster: string, namespaces: readonly string[]) =>
  * off until it is turned on. The one place the front end asks whether
  * Applications is on: the page and Settings both read it here.
  */
-export const appsSwitchKey = (cluster: string) => ['apps-switch', cluster] as const;
+export const appsSwitchKey = queryKeys.appsSwitch;
 
 function appsSwitchPath(cluster: string): string {
   return `/api/c/${encodeURIComponent(cluster)}/settings/apps`;
@@ -78,7 +79,7 @@ export function useAppsSwitch(cluster: string | undefined): UseQueryResult<AppsS
   });
 }
 
-/** Turns it on or off; the switch and the cluster's menu are read again. */
+/** Turns it on or off; every switch and menu is read again. */
 export function useSetAppsSwitch(cluster: string): UseMutationResult<AppsSetting, Error, boolean> {
   const cache = useQueryClient();
   return useMutation({
@@ -87,12 +88,7 @@ export function useSetAppsSwitch(cluster: string): UseMutationResult<AppsSetting
     onSuccess: (next) => {
       cache.setQueryData(appsSwitchKey(cluster), next);
     },
-    onSettled: async () => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey: appsSwitchKey(cluster) }),
-        cache.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
-      ]);
-    },
+    onSettled: () => rereadSwitches(cache),
   });
 }
 
