@@ -12,6 +12,8 @@
 // every session stamped before it, the clock set back or the console restarted
 // in between.
 //
+// That file also holds the second of the last switch-off.
+//
 // The state directory may serve several consoles. The switch is one for all of
 // them: its files are read and written under a lock held between processes, and
 // each console follows them (refresh).
@@ -19,6 +21,7 @@ package mcpswitch
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,19 +37,23 @@ import (
 // FileName is the switch's file in the state directory.
 const FileName = "mcp.json"
 
-// IssuedFileName is the file of the latest second an MCP session was stamped.
-// Apart from the switch's: it is written at each sign-in, which never writes
-// the switch.
+// IssuedFileName is the file of the latest second an MCP session was stamped or
+// the switch turned off. Apart from the switch's: it is written at each sign-in,
+// which never writes the switch.
 const IssuedFileName = "mcp-issued.json"
 
 // LockFileName is the file a console holds locked while it reads and writes the
 // two others. It stays, empty.
 const LockFileName = "mcp.lock"
 
-// settledAfter is how old the switch's file is before an unchanged time and
-// size are taken for unchanged content: two writes closer than a file system
-// tells apart may carry the same time.
+// settledAfter is how long the switch's file has been seen with one time and
+// size before they are taken for unchanged content: two writes closer than a
+// file system tells apart may carry the same time. Counted here, not from the
+// file's own time, which another machine's clock may have set.
 const settledAfter = 2 * time.Second
+
+// lastSecond is the end of the year 9999, the latest second either file holds.
+const lastSecond = 253402300799
 
 // Store is the switch. Safe from any goroutine; a nil Store is off and keeps
 // nothing.
@@ -66,17 +73,22 @@ type Store struct {
 	on    bool
 	offAt time.Time
 	// seen is the switch's file as last read or written, nil before either;
-	// seenTime and seenSize are the file's, and settled whether they are enough
-	// to tell that it has not changed since (settledAfter).
-	seen     []byte
-	seenTime time.Time
-	seenSize int64
-	settled  bool
+	// seenTime and seenSize are the file's, seenSince when they were first seen,
+	// and settled whether they are enough to tell that it has not changed since
+	// (settledAfter).
+	seen      []byte
+	seenTime  time.Time
+	seenSize  int64
+	seenSince time.Time
+	settled   bool
 	// unusable is a file that cannot be read, or holds no switch: the switch is
 	// off until it can, or is set.
 	unusable bool
-	// lastIssued is the latest second a session was stamped, before a restart
-	// included once its file is read (readIssued).
+	// offUnsaved is a switch-off made here over an unusable file and not saved:
+	// that file back, the switch stays off (refresh).
+	offUnsaved bool
+	// lastIssued is the latest second a session was stamped or the switch turned
+	// off, before a restart included once its file is read (readIssued).
 	lastIssued time.Time
 }
 
@@ -86,10 +98,13 @@ type persisted struct {
 	// OffAt is when the switch was last turned off, in Unix seconds; 0 for
 	// never.
 	OffAt int64 `json:"offAt,omitempty"`
+	// Write is another text at each write, so that a console tells a switch set
+	// again from the one it has read. Earlier versions write none.
+	Write string `json:"write,omitempty"`
 }
 
 type persistedIssued struct {
-	// IssuedAt is the latest stamp, in Unix seconds.
+	// IssuedAt is the latest stamp or switch-off, in Unix seconds.
 	IssuedAt int64 `json:"issuedAt"`
 }
 
@@ -112,7 +127,9 @@ func New(dir string, logf func(string, ...any)) *Store {
 // changed. Unchanged, it costs one os.Stat. Called with s.mu held; the file is
 // replaced whole, so reading it needs no other lock. The file as it was last
 // seen changes nothing: a switch set here whose write failed stands until the
-// file says something else, or is written again and says off.
+// file says something else, or is written again and says off. So does a
+// switch-off made while the file could not be read, over what the file says once
+// it can, unless that holds a later one.
 //
 // While the file cannot be read, or is missing where there was one, the switch
 // is off and the last switch-off stays as it was: requests are refused until the
@@ -148,15 +165,20 @@ func (s *Store) refresh() {
 	}
 	again := statErr != nil || !info.ModTime().Equal(s.seenTime) || info.Size() != s.seenSize
 	// Taken before the read: a file replaced in between is read again.
+	if again {
+		s.seenSince = readAt
+	}
 	if s.settled = statErr == nil; s.settled {
 		s.seenTime, s.seenSize = info.ModTime(), info.Size()
-		s.settled = readAt.Sub(s.seenTime) > settledAfter
+		s.settled = readAt.Sub(s.seenSince) > settledAfter
 	}
+	stays := s.offUnsaved && file.OffAt <= s.offAt.Unix()
+	s.offUnsaved = false
 	if !changed {
 		s.on = s.on && (*file.Enabled || !again)
 		return
 	}
-	s.seen, s.on = raw, *file.Enabled
+	s.seen, s.on = raw, *file.Enabled && !stays
 	if at := time.Unix(file.OffAt, 0); file.OffAt > 0 && at.After(s.offAt) {
 		s.offAt = at
 	}
@@ -172,7 +194,7 @@ func (s *Store) read() {
 // valid is whether the file says where the switch stands, with a date that is
 // one: 0 to the end of the year 9999.
 func (p persisted) valid() bool {
-	return p.Enabled != nil && p.OffAt >= 0 && p.OffAt < 253402300800
+	return p.Enabled != nil && p.OffAt >= 0 && p.OffAt <= lastSecond
 }
 
 // neverWritten is whether the file is missing because none was written yet.
@@ -255,19 +277,27 @@ func (s *Store) Issue(now time.Time) (time.Time, bool) {
 		stamp = floor
 	}
 	s.readIssued()
-	if stamp.After(s.lastIssued) {
-		s.lastIssued = stamp
-		if s.issuedPath != "" {
-			raw, _ := json.Marshal(persistedIssued{IssuedAt: stamp.Unix()})
-			if err := statefile.Write(s.issuedPath, raw); err != nil {
-				s.sayIssued.Once("mcp: %v", err)
-			} else {
-				s.sayIssued.Clear()
-				s.written(unlocked)
-			}
-		}
-	}
+	s.keepIssued(stamp, unlocked)
 	return stamp, true
+}
+
+// keepIssued makes at the latest second kept, unless a later one is. Called with
+// the lock and s.mu held, after readIssued.
+func (s *Store) keepIssued(at time.Time, unlocked error) {
+	if !at.After(s.lastIssued) {
+		return
+	}
+	s.lastIssued = at
+	if s.issuedPath == "" {
+		return
+	}
+	raw, _ := json.Marshal(persistedIssued{IssuedAt: at.Unix()})
+	if err := statefile.Write(s.issuedPath, raw); err != nil {
+		s.sayIssued.Once("mcp: %v", err)
+		return
+	}
+	s.sayIssued.Clear()
+	s.written(unlocked)
 }
 
 // readIssued brings lastIssued up to what the state directory holds. Called
@@ -282,7 +312,9 @@ func (s *Store) readIssued() {
 	}
 	var file persistedIssued
 	if err == nil {
-		err = json.Unmarshal(raw, &file)
+		if err = json.Unmarshal(raw, &file); err == nil && (file.IssuedAt < 0 || file.IssuedAt > lastSecond) {
+			err = errors.New("it holds no date")
+		}
 	}
 	if err != nil {
 		s.sayIssued.Once("mcp: %s could not be read: %v", s.issuedPath, err)
@@ -306,6 +338,7 @@ func (s *Store) Set(on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.read()
+	s.readIssued()
 	wasOn, wasOffAt := s.on, s.offAt
 	if !on || s.unusable {
 		// No earlier than the latest session stamped, and a second past the
@@ -313,7 +346,6 @@ func (s *Store) Set(on bool) error {
 		// clock set back: this switch-off must revoke every session opened
 		// before it (Issue).
 		at := s.Now()
-		s.readIssued()
 		if at.Before(s.lastIssued) {
 			at = s.lastIssued
 		}
@@ -322,15 +354,19 @@ func (s *Store) Set(on bool) error {
 				at = floor
 			}
 		}
+		if last := time.Unix(lastSecond, 0); at.After(last) {
+			at = last
+		}
 		s.offAt = at
 	}
 	s.on = on
 	if s.path == "" {
 		return nil
 	}
-	file := persisted{Enabled: &on}
+	file := persisted{Enabled: &on, Write: rand.Text()}
 	if !s.offAt.IsZero() {
 		file.OffAt = s.offAt.Unix()
+		s.keepIssued(time.Unix(file.OffAt, 0), unlocked)
 	}
 	raw, _ := json.Marshal(file)
 	if err := statefile.Write(s.path, raw); err != nil {
@@ -339,13 +375,16 @@ func (s *Store) Set(on bool) error {
 			err = fmt.Errorf("%s can be neither read nor replaced, the MCP server stays off: %s",
 				s.path, strings.TrimPrefix(err.Error(), statefile.ErrNotSaved.Error()+": "))
 		}
+		if !on {
+			s.offUnsaved = s.unusable
+		}
 		s.say.Once("mcp: %v", err)
 		return err
 	}
 	if on && s.unusable {
 		s.say.Log("mcp: %s was replaced; the switch starts anew", s.path)
 	}
-	s.seen, s.unusable = raw, false
+	s.seen, s.unusable, s.offUnsaved = raw, false, false
 	s.say.Clear()
 	s.sayRead.Clear()
 	s.written(unlocked)

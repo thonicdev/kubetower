@@ -13,6 +13,15 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **The assistant's switch keeps its position when its files are damaged or
+  put back.** Turned off while `mcp.json` can be neither read nor replaced, it
+  stays off once the file is back, until it is set again. The second it was
+  last turned off is also kept in `mcp-issued.json`, whose dates past the year
+  9999 are refused, and each console reads a switch set again whatever the
+  time and size of its file (#812).
+
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
 ### Changed
