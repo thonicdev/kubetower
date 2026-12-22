@@ -1000,7 +1000,8 @@ jobs:
       # rename with a read-only directory, which Windows does not refuse, and
       # TestAReadBegunDuringARotationIsBegunAgain sets a generation aside
       # under an open read, which Windows refuses. What both hold there is
-      # TestAReadHoldingThePreviousGenerationHoldsTheRotation's, listed.
+      # TestAReadHoldingThePreviousGenerationHoldsTheRotation's, listed, and
+      # the read begun again is TestARotationLandingDuringAReadLosesNoRecord's.
       - name: The windows cases, each by name
         shell: bash
         env:
@@ -1015,6 +1016,7 @@ jobs:
             TestARotationTriesAHeldRenameAgain
             TestAGenerationOpenForReadingCanBeSetAside
             TestAFileSetAsideDuringAReadIsReadAgain
+            TestARotationLandingDuringAReadLosesNoRecord
             TestAnMCPReadWhoseRecordIsLostIsRefused
         run: |
           set -euo pipefail
