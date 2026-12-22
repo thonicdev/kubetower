@@ -127,7 +127,7 @@
       "matchUpdateTypes": ["minor", "patch"]
     },
     {
-      "description": "The AWS SDK's config, credentials and sts: modules to move together, with a change of ekstoken. One group, whatever the update, that waits on the Dependency Dashboard until somebody ticks it. After the go dependencies rule, which would otherwise take them.",
+      "description": "The AWS SDK's config, credentials and sts: modules to move together, with a change of ekstoken. One group, majors included, that waits on the Dependency Dashboard until somebody ticks it; what vulnerabilityAlerts above proposes is neither grouped nor held by it. After the go dependencies rule, which would otherwise take them.",
       "groupName": "aws credential modules",
       "matchManagers": ["gomod"],
       "matchPackageNames": [

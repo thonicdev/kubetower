@@ -180,6 +180,8 @@ jobs:
             gowin="$(ran $full 'fast tier; run `gh workflow run ci -f full=true`')"
             [ $full = yes ] && gowin="runs once \`go\` passed; its job lists each test"
             echo "| The windows cases of \`cluster\`, \`launch\` and \`updater\`, on Windows (\`go-windows\`) | $gowin |"
+            [ $full = yes ] && gowin="runs once \`go\` passed, after those cases"
+            echo "| What a start removes and what it leaves, on Windows (\`go-windows\`) | $gowin |"
             echo "| Every other Windows-only test | **did not run** - run \`task test\` on Windows |"
             echo "| The Windows update, on Windows (\`test-update.ps1\`) | $(ran $full 'fast tier; run `gh workflow run ci -f full=true`') |"
             echo "| Image (\`docker build\`) | $(ran $image "$why") |"

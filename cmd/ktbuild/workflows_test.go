@@ -3915,7 +3915,7 @@ func windowsUpdateProblems(workflowPerms any, job map[string]any) []string {
 // failure fails it, and every test it names is a test of its package: a name
 // that matches no function would pass as a run of no test. The step itself
 // fails on any named test that did not print its PASS line, which is held by
-// running its script (goWindowsScriptProblems).
+// running its script (goWindowsStub).
 func TestTheGoWindowsJobHoldsNothingAndRunsRealTests(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -3931,12 +3931,14 @@ func TestTheGoWindowsJobHoldsNothingAndRunsRealTests(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range goWindowsProblems(t, doc.Jobs["go-windows"], testFuncsIn) {
-		t.Error(problem)
-	}
 	// What the workflow sets for every job reaches this one too.
 	if raw, _ := json.Marshal(doc.Env); tokenContext.Match(raw) {
 		t.Errorf("ci.yml's own env hands every job a token or a secret: %s", raw)
+	}
+	stub := newGoWindowsStub(t)
+	t.Parallel()
+	for _, problem := range goWindowsProblems(t, doc.Jobs["go-windows"], testFuncsIn, stub) {
+		t.Error(problem)
 	}
 }
 
@@ -3974,7 +3976,7 @@ func testFuncsIn(pkg string) (map[string]bool, error) {
 
 // goWindowsProblems is what is wrong with the go-windows job;
 // TestTheGoWindowsRuleRefusesEachBreak holds it.
-func goWindowsProblems(t *testing.T, job map[string]any, funcs func(pkg string) (map[string]bool, error)) []string {
+func goWindowsProblems(t *testing.T, job map[string]any, funcs func(pkg string) (map[string]bool, error), stub goWindowsStub) []string {
 	if job == nil {
 		return []string{"ci.yml has no go-windows job"}
 	}
@@ -4042,7 +4044,7 @@ func goWindowsProblems(t *testing.T, job map[string]any, funcs func(pkg string) 
 		if len(problems) > 0 {
 			continue // Refused already, and the script takes a while to run.
 		}
-		for _, p := range goWindowsScriptProblems(t, run, env) {
+		for _, p := range stub.problems(t, run, env) {
 			problems = append(problems, where+" "+p)
 		}
 	}
@@ -4052,11 +4054,13 @@ func goWindowsProblems(t *testing.T, job map[string]any, funcs func(pkg string) 
 	return problems
 }
 
-// goWindowsScriptProblems runs script, the go-windows step's own, against a
-// `go` that answers with a canned output, and says where its exit code is not
-// the one that output calls for. Read as text, `if true || grep …` or a
-// `failed=1` dropped still holds every string a search looks for.
-func goWindowsScriptProblems(t *testing.T, script string, env map[string]any) []string {
+// goWindowsStub is what the go-windows step's script is run with: bash, and
+// the folder of a `go` that answers with a canned output.
+type goWindowsStub struct{ bash, dir string }
+
+// newGoWindowsStub is called before t.Parallel: a program written while
+// another test starts one can be refused as busy.
+func newGoWindowsStub(t *testing.T) goWindowsStub {
 	t.Helper()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -4070,6 +4074,15 @@ func goWindowsScriptProblems(t *testing.T, script string, env map[string]any) []
 		"cat \"$ANSWERS/$pkg.out\"\nexit \"$(cat \"$ANSWERS/$pkg.code\")\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return goWindowsStub{bash, stub}
+}
+
+// problems runs script, the go-windows step's own, against each output a `go`
+// can answer with, and says where its exit code is not the one that output
+// calls for. Read as text, `if true || grep …` or a `failed=1` dropped still
+// holds every string a search looks for.
+func (s goWindowsStub) problems(t *testing.T, script string, env map[string]any) []string {
+	t.Helper()
 	tests := map[string][]string{}
 	for name, pkg := range goWindowsTestPackages {
 		tests[pkg] = strings.Fields(fmt.Sprint(env[name]))
@@ -4099,8 +4112,8 @@ func goWindowsScriptProblems(t *testing.T, script string, env map[string]any) []
 			}
 		}
 		// As GitHub runs `shell: bash`.
-		cmd := exec.Command(bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
-		cmd.Env = append(os.Environ(), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"),
+		cmd := exec.Command(s.bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+s.dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"ANSWERS="+dir, "RUNNER_TEMP="+dir, "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"))
 		for name, value := range env {
 			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%v", name, value))
@@ -4167,9 +4180,23 @@ func TestTheGoWindowsRuleRefusesEachBreak(t *testing.T) {
 	if base == nil {
 		t.Fatal("ci.yml has no go-windows job")
 	}
-	if p := goWindowsProblems(t, base, testFuncsIn); len(p) != 0 {
-		t.Fatalf("the job as ci.yml has it is refused: %v", p)
+	// Each package's tests, read once for every break.
+	have := map[string]map[string]bool{}
+	for _, pkg := range goWindowsTestPackages {
+		var err error
+		if have[pkg], err = testFuncsIn(pkg); err != nil {
+			t.Fatal(err)
+		}
 	}
+	funcs := func(pkg string) (map[string]bool, error) { return have[pkg], nil }
+	stub := newGoWindowsStub(t)
+	t.Parallel()
+	t.Run("as ci.yml has it", func(t *testing.T) {
+		t.Parallel()
+		if p := goWindowsProblems(t, base, funcs, stub); len(p) != 0 {
+			t.Errorf("the job as ci.yml has it is refused: %v", p)
+		}
+	})
 	step := func(j map[string]any) map[string]any {
 		for _, s := range j["steps"].([]any) {
 			m := s.(map[string]any)
@@ -4195,6 +4222,7 @@ func TestTheGoWindowsRuleRefusesEachBreak(t *testing.T) {
 		"a secret":                 func(j map[string]any) { env(j)["T"] = "${{ secrets.X }}" },
 		"the run's token":          func(j map[string]any) { env(j)["GH_TOKEN"] = "${{ github.token }}" },
 		"the token by index":       func(j map[string]any) { env(j)["T"] = "${{ github['token'] }}" },
+		"the token among the rest": func(j map[string]any) { env(j)["T"] = "${{ toJSON(github.*) }}" },
 		"the token for the job":    func(j map[string]any) { j["env"] = map[string]any{"T": "${{ toJSON(github) }}"} },
 		"continue-on-error":        func(j map[string]any) { j["continue-on-error"] = true },
 		"no timeout":               func(j map[string]any) { delete(j, "timeout-minutes") },
@@ -4224,45 +4252,70 @@ func TestTheGoWindowsRuleRefusesEachBreak(t *testing.T) {
 			t.Fatal(err)
 		}
 		breakIt(j)
-		if len(goWindowsProblems(t, j, testFuncsIn)) == 0 {
-			t.Errorf("%s: the job is accepted", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if len(goWindowsProblems(t, j, funcs, stub)) == 0 {
+				t.Error("the job is accepted")
+			}
+		})
 	}
-	if len(goWindowsProblems(t, nil, testFuncsIn)) == 0 {
+	if len(goWindowsProblems(t, nil, funcs, stub)) == 0 {
 		t.Error("no go-windows job is accepted")
 	}
 }
 
 // TestEveryActionIsPinnedToACommit. A tag or a branch of an action can be
 // moved to other code; a full commit sha cannot. Every `uses:` of every
-// workflow, and of every local action a workflow calls, names one, the
-// repository's own `./` files excepted.
+// workflow, and of every local action wherever it is in the tree, names one,
+// the repository's own `./` files excepted.
 func TestEveryActionIsPinnedToACommit(t *testing.T) {
-	root := filepath.Join("..", "..", ".github")
-	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+	root := filepath.Join("..", "..")
+	if _, err := os.Stat(filepath.Join(root, ".github")); errors.Is(err, fs.ErrNotExist) {
 		t.Skipf(".github is not in this tree, so its actions are UNCHECKED here: %v", err)
 	}
-	seen := 0
-	err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
-		if ext := filepath.Ext(file); err != nil || d.IsDir() || ext != ".yml" && ext != ".yaml" {
-			return err
-		}
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		refs, problems := unpinnedActions(raw)
-		seen += refs
-		for _, p := range problems {
-			t.Errorf("%s: %s", filepath.ToSlash(file), p)
-		}
-		return nil
-	})
+	seen, problems, err := unpinnedActionsIn(root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, p := range problems {
+		t.Error(p)
+	}
 	if seen == 0 {
-		t.Error("no `uses:` found under .github: this test reads nothing")
+		t.Error("no `uses:` found in the tree: this test reads nothing")
+	}
+
+	// Which files are read.
+	dir := t.TempDir()
+	for file, read := range map[string]bool{
+		".github/workflows/a.yml":        true,
+		".github/workflows/b.yaml":       true,
+		".github/actions/x/action.yml":   true,
+		"tools/x/action.yml":             true,
+		"tools/deep/er/action.yaml":      true,
+		"action.yml":                     true,
+		"web/node_modules/x/action.yml":  false,
+		"charts/values.yaml":             false,
+		".git/action.yml":                false,
+		"tools/x/not-an-action.yml":      false,
+		"tools/actions/action.yml/a.txt": false,
+	} {
+		full := filepath.Join(dir, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("runs:\n  steps:\n    - uses: a/b@v1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, problems, err := unpinnedActionsIn(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(problems) > 0 != read {
+			t.Errorf("%s: read %v, want %v (%v)", file, len(problems) > 0, read, problems)
+		}
+		if err := os.RemoveAll(filepath.Join(dir, strings.Split(file, "/")[0])); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	const sha = "3d3c42e5aac5ba805825da76410c181273ba90b1"
@@ -4291,6 +4344,39 @@ func TestEveryActionIsPinnedToACommit(t *testing.T) {
 			}
 		}
 	}
+}
+
+// unpinnedActionsIn is unpinnedActions over the tree at root: every YAML file
+// of .github, and every action.yml or action.yaml elsewhere, but for what git
+// and the package managers keep there.
+func unpinnedActionsIn(root string) (seen int, problems []string, err error) {
+	github := filepath.Join(root, ".github") + string(os.PathSeparator)
+	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); name == ".git" || name == "node_modules" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		ext := filepath.Ext(file)
+		if ext != ".yml" && ext != ".yaml" || d.Name() != "action"+ext && !strings.HasPrefix(file, github) {
+			return nil
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		refs, found := unpinnedActions(raw)
+		seen += refs
+		for _, p := range found {
+			problems = append(problems, filepath.ToSlash(file)+": "+p)
+		}
+		return nil
+	})
+	return seen, problems, err
 }
 
 // pinnedAction is an action or a reusable workflow at a full commit sha.
@@ -4340,9 +4426,49 @@ func unpinnedActions(raw []byte) (seen int, problems []string) {
 // secrets.NAME, secrets['NAME'], toJSON(secrets), in any case.
 var secretsContext = regexp.MustCompile(`(?i)\bsecrets\b`)
 
-// tokenContext is secretsContext, or the run's token: github.token,
-// github['token'], the whole github context, or a variable named for it.
-var tokenContext = regexp.MustCompile(`(?i)\bsecrets\b|\bgithub\s*(\.\s*token\b|\[|\))|\b(gh|github)_token\b`)
+// tokenContext is secretsContext, or the run's token: github.token, a
+// variable named for it, or github used in any way but `github.` and another
+// name - github['token'], toJSON(github), github.*, `github || x` - since the
+// whole context holds the token. github/ and github- start a path or a longer
+// name, never an expression.
+var tokenContext = regexp.MustCompile(`(?i)\bsecrets\b|\b(gh|github)_token\b|` +
+	`\bgithub\b(\s*\.\s*(token\b|[^\s\w]|$)|\s*([^\s./-]|$))`)
+
+func TestTokenContextReadsEveryWayToTheToken(t *testing.T) {
+	for text, holds := range map[string]bool{
+		"${{ github.token }}":                       true,
+		"${{ GitHub . Token }}":                     true,
+		"${{ github['token'] }}":                    true,
+		"${{ github [ 'token' ] }}":                 true,
+		"${{ toJSON(github) }}":                     true,
+		"${{ toJSON( github ) }}":                   true,
+		"${{ toJSON(github.*) }}":                   true,
+		"${{ toJSON(github . *) }}":                 true,
+		"${{ join(github.*, ' ') }}":                true,
+		"${{ github }}":                             true,
+		"${{ github || '' }}":                       true,
+		"${{ format('{0}', github, 'x') }}":         true,
+		"${{ secrets.X }}":                          true,
+		"${{ toJSON(secrets) }}":                    true,
+		"GH_TOKEN":                                  true,
+		"GITHUB_TOKEN":                              true,
+		"${{ github.repository }}":                  false,
+		"${{ github.event.pull_request.head.sha }}": false,
+		"${{ toJSON(github.event) }}":               false,
+		"https://github.com/thonicdev/kubetower":    false,
+		"./.github/actions/setup-web":               false,
+		"github-actions":                            false,
+	} {
+		// The rules match it in a job written out as JSON.
+		raw, err := json.Marshal(map[string]string{"T": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := tokenContext.Match(raw); got != holds {
+			t.Errorf("%s: holds the token %v, want %v", raw, got, holds)
+		}
+	}
+}
 
 // shellCommands is a bash script's commands, one per entry: a line ending in
 // a backslash is joined to the next.

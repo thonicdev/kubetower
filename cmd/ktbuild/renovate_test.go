@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +49,14 @@ func TestTheAWSCredentialModulesWaitForAPerson(t *testing.T) {
 		{"every AWS module held", weekly + "," + strings.Replace(rule, `"github.com/aws/aws-sdk-go-v2/config"`, `"github.com/aws/**"`, 1), true},
 		{"the weekly group's name", weekly + "," + strings.Replace(rule, "aws credential modules", "go dependencies", 1), true},
 		{"disabled", weekly + "," + rule + `,{"matchPackageNames": ["/aws-sdk-go-v2/config$/"], "enabled": false}`, true},
+		{"released by every name but others", weekly + "," + rule + `,{"matchPackageNames": ["!k8s.io/**"], "dependencyDashboardApproval": false}`, true},
+		{"released by a glob inside a name", weekly + "," + rule + `,{"matchPackageNames": ["github.com/aws/*/config"], "dependencyDashboardApproval": false}`, true},
+		{"released by an expression in any case", weekly + "," + rule + `,{"matchPackageNames": ["/AWS-SDK/i"], "dependencyDashboardApproval": false}`, true},
+		{"released by the name in capitals", weekly + "," + rule + `,{"matchPackageNames": ["GitHub.com/AWS/**"], "dependencyDashboardApproval": false}`, true},
+		{"an unknown pattern after one that matches", weekly + "," + rule + `,{"matchPackageNames": ["k8s.io/client-go", "!k8s.io/**"]}`, true},
+		{"an unknown pattern in a rule for another manager", weekly + "," + rule + `,{"matchManagers": ["npm"], "matchPackageNames": ["{a,b}"]}`, true},
+		{"an expression that does not compile", weekly + "," + rule + `,{"matchPackageNames": ["/(/"]}`, true},
+		{"a rule that excludes", weekly + "," + rule + `,{"excludePackageNames": ["k8s.io/client-go"], "enabled": false}`, true},
 		{"a matcher this test does not know", weekly + "," + rule + `,{"matchCurrentVersion": "1.0.0", "enabled": false}`, true},
 	} {
 		got := awsModuleProblems([]byte(`{"packageRules": [`+tc.rules+`]}`), gomod)
@@ -106,14 +113,15 @@ func awsModuleProblems(config, gomod []byte) []string {
 }
 
 // renovated is what rules leave set for one update: each rule whose every
-// matcher holds, in order, a later one over an earlier. A matcher it does not
-// know is an error, so that a rule is never read as one it is not.
+// matcher holds, in order, a later one over an earlier. A matcher or a pattern
+// it does not know is an error, in a rule that applies or not, so that a rule
+// is never read as one it is not.
 func renovated(rules []map[string]any, update map[string]string) (map[string]any, error) {
 	out := map[string]any{}
 	for _, rule := range rules {
 		applies := true
 		for key, value := range rule {
-			if !strings.HasPrefix(key, "match") {
+			if !strings.HasPrefix(key, "match") && !strings.HasPrefix(key, "exclude") {
 				continue
 			}
 			of, known := update[key]
@@ -121,9 +129,15 @@ func renovated(rules []map[string]any, update map[string]string) (map[string]any
 			if !known || !list {
 				return nil, fmt.Errorf("a package rule matches by %s: %v, which this test does not read", key, value)
 			}
-			if !slices.ContainsFunc(patterns, func(p any) bool { return renovateMatches(fmt.Sprint(p), of) }) {
-				applies = false
+			one := false
+			for _, p := range patterns {
+				matches, err := renovateMatches(fmt.Sprint(p), of)
+				if err != nil {
+					return nil, fmt.Errorf("a package rule's %s: %w", key, err)
+				}
+				one = one || matches
 			}
+			applies = applies && one
 		}
 		if !applies {
 			continue
@@ -137,17 +151,24 @@ func renovated(rules []map[string]any, update map[string]string) (map[string]any
 	return out, nil
 }
 
-// renovateMatches is one pattern of a rule: `/a regular expression/`, a glob
-// ending in `**`, `*`, or the name itself.
-func renovateMatches(pattern, name string) bool {
-	switch {
-	case len(pattern) > 1 && strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/"):
+// renovateMatches is whether name matches one pattern of a rule: `/a regular
+// expression/`, `*`, a glob ending in `/**`, or the name itself, the last two
+// in any case, as Renovate reads them. Any other form is an error.
+func renovateMatches(pattern, name string) (bool, error) {
+	if len(pattern) > 1 && strings.HasPrefix(pattern, "/") && strings.HasSuffix(pattern, "/") {
 		re, err := regexp.Compile(pattern[1 : len(pattern)-1])
-		return err == nil && re.MatchString(name)
-	case pattern == "*":
-		return true
-	case strings.HasSuffix(pattern, "**"):
-		return strings.HasPrefix(name, strings.TrimSuffix(pattern, "**"))
+		return err == nil && re.MatchString(name), err
 	}
-	return pattern == name
+	if pattern == "*" {
+		return true, nil
+	}
+	literal, glob := strings.CutSuffix(pattern, "/**")
+	if literal == "" || strings.HasPrefix(literal, "/") || strings.ContainsAny(literal, "!*?[]{}()|\\") {
+		return false, fmt.Errorf("the pattern %q is of a form this test does not read", pattern)
+	}
+	literal, name = strings.ToLower(literal), strings.ToLower(name)
+	if glob {
+		return strings.HasPrefix(name, literal+"/"), nil
+	}
+	return literal == name, nil
 }
