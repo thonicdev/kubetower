@@ -120,11 +120,22 @@
       "matchUpdateTypes": ["minor", "patch"]
     },
     {
-      "description": "Every minor and patch of the Go modules, both go.mod files together, the AWS SDK included. The next rule is what makes boundary/go.mod follow the root.",
+      "description": "Every minor and patch of the Go modules, both go.mod files together, the AWS SDK included but for the three modules of the next rule. The rule after it is what makes boundary/go.mod follow the root.",
       "groupName": "go dependencies",
       "matchManagers": ["gomod"],
       "matchDatasources": ["go"],
       "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
+      "description": "The AWS SDK's config, credentials and sts: modules to move together, with a change of ekstoken. One group, majors included, that waits on the Dependency Dashboard until somebody ticks it; what vulnerabilityAlerts above proposes is neither grouped nor held by it. After the go dependencies rule, which would otherwise take them.",
+      "groupName": "aws credential modules",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": [
+        "github.com/aws/aws-sdk-go-v2/config",
+        "github.com/aws/aws-sdk-go-v2/credentials",
+        "github.com/aws/aws-sdk-go-v2/service/sts"
+      ],
+      "dependencyDashboardApproval": true
     },
     {
       "description": [
