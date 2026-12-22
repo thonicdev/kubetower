@@ -163,19 +163,63 @@ describe('the audit tab', () => {
     expect(document.querySelector('[data-audit-act="t0"]')?.textContent).toContain('db/orders-pg');
   });
 
-  it("shows no debug session's container as if it were a database", async () => {
-    const debug = { act: 'exec', verb: 'patch', group: '', resource: 'pods', subresource: 'ephemeralcontainers', namespace: 'payments', name: 'api-0', target: 'app' } as const;
-    serve({ status: 200, body: { state: 'kept', acts: [act('d1', debug)], truncated: false } });
+  it("writes a debug session's container in brackets, on both of its records, and never as a database", async () => {
+    const debug = { group: '', resource: 'pods', namespace: 'payments', name: 'api-0', target: 'app' } as const;
+    serve({
+      status: 200,
+      body: {
+        state: 'kept',
+        acts: [
+          act('d2', { ...debug, act: 'exec', verb: 'create', subresource: 'exec' }),
+          act('d1', { ...debug, act: 'write', verb: 'patch', subresource: 'ephemeralcontainers' }),
+        ],
+        truncated: false,
+      },
+    });
     mountApp('/settings/audit');
     await waitFor(() => {
-      expect(rows()).toEqual(['d1']);
+      expect(rows()).toEqual(['d2', 'd1']);
     });
-    const row = document.querySelector('[data-audit-act="d1"]');
-    expect(row?.textContent).toContain('payments/api-0');
-    expect(row?.querySelector('[data-audit-database]')).toBeNull();
-    // Nor on the one line a phone draws, nor in its tooltip.
-    expect(row?.textContent).not.toMatch(/→|\bapp\b/);
-    expect([...(row?.querySelectorAll('[title]') ?? [])].map((one) => one.getAttribute('title')).filter((title) => /\bapp$/.test(title ?? ''))).toEqual([]);
+    for (const id of ['d2', 'd1']) {
+      const row = document.querySelector(`[data-audit-act="${id}"]`);
+      const container = row?.querySelector('[data-audit-container]');
+      expect(container?.textContent).toBe('[app]');
+      expect(container?.getAttribute('title')).toBe('app');
+      expect(container?.previousElementSibling?.textContent).toBe('payments/api-0');
+      expect(row?.querySelector('[data-audit-database]')).toBeNull();
+      expect(row?.textContent).not.toContain('→');
+      // The one line a phone draws, and its tooltip.
+      const short = row?.querySelector('[data-audit-container-short]');
+      expect(short?.textContent).toBe('[app]');
+      expect(short?.parentElement?.getAttribute('title')).toMatch(/payments\/api-0 \[app\]$/);
+    }
+  });
+
+  it('writes no container beside a statement, a plain shell or a target that is no container', async () => {
+    const pod = { act: 'exec', verb: 'create', group: '', resource: 'pods', namespace: 'payments', name: 'api-0' } as const;
+    serve({
+      status: 200,
+      body: {
+        state: 'kept',
+        acts: [
+          act('q1', { source: 'mcp', act: 'mcp', tool: 'run_sql', group: 'postgresql.cnpg.io', resource: 'clusters', namespace: 'db', name: 'orders-pg', target: 'orders' }),
+          act('x1', { ...pod, subresource: 'exec' }),
+          act('w1', { ...pod, act: 'write', verb: 'patch', target: 'elsewhere' }),
+          // Refused before a pod was chosen: its Service stands for the name.
+          act('p1', { ...pod, act: 'portforward', subresource: 'portforward', name: '', target: 'web' }),
+        ],
+        truncated: false,
+      },
+    });
+    mountApp('/settings/audit');
+    await waitFor(() => {
+      expect(rows()).toEqual(['q1', 'x1', 'w1', 'p1']);
+    });
+    expect(document.querySelectorAll('[data-audit-container], [data-audit-container-short]')).toHaveLength(0);
+    expect(document.querySelector('[data-audit-act="q1"] [data-audit-database]')?.textContent).toBe('→ orders');
+    expect(document.querySelectorAll('[data-audit-database]')).toHaveLength(1);
+    expect(document.querySelector('[data-audit-act="w1"]')?.textContent).not.toContain('elsewhere');
+    expect(document.querySelector('[data-audit-act="p1"]')?.textContent).toContain('payments/web');
   });
 
   it('says why an act was refused by a press as well as a hover, on the badge and on the dot', async () => {

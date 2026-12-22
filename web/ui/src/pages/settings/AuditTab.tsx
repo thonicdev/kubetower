@@ -286,10 +286,11 @@ export const DEFAULT_DATABASE =
   "none named: the cluster's own, its bootstrap database, else its Secret's dbname, else app";
 
 /** The object an act was about: resource, and namespace/name where there is
- *  one. A statement's database (`run_sql`), a target beside a name, is `into`;
- *  the default's mark reads `default`, the mark itself in `intoTitle`. Another
- *  act's target beside a name, a debugged container, is not a database. */
-function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string } {
+ *  one. A target beside a name is one of two things: a statement's database
+ *  (`run_sql`), `into`, whose default's mark reads `default`, the mark itself
+ *  in `intoTitle`; or the container a debug session joins, `container`, on the
+ *  records that add its own container to the pod and exec into it. */
+function objectOf(act: AuditAct): { kind: string; where: string; into: string; intoTitle: string; container: string } {
   const kind = [act.group, act.resource].filter((part) => part !== undefined && part !== '').join('.');
   const sub = act.subresource !== undefined && act.subresource !== '' ? `/${act.subresource}` : '';
   const target = act.target ?? '';
@@ -297,7 +298,9 @@ function objectOf(act: AuditAct): { kind: string; where: string; into: string; i
   const where = [act.namespace, name].filter((part) => part !== '').join('/');
   const beside = act.tool === 'run_sql' && act.name !== '' ? target : '';
   const into = beside === DEFAULT_DATABASE ? 'default' : beside;
-  return { kind: `${kind}${sub}`, where, into, intoTitle: beside };
+  const debugs = kind === 'pods' && (sub === '/ephemeralcontainers' || sub === '/exec');
+  const container = debugs && act.name !== '' ? target : '';
+  return { kind: `${kind}${sub}`, where, into, intoTitle: beside, container };
 }
 
 function Row({ act }: { act: AuditAct }): ReactNode {
@@ -326,13 +329,21 @@ function Row({ act }: { act: AuditAct }): ReactNode {
           <ActName act={act} />
         </span>
         <span
-          className="block max-w-36 truncate font-mono text-xs text-muted sm:max-w-64 md:hidden"
-          title={[who, act.cluster, object.kind, object.where, object.intoTitle].filter((part) => part !== '').join(' ')}
+          className="flex max-w-36 font-mono text-xs text-muted sm:max-w-64 md:hidden"
+          title={[who, act.cluster, object.kind, object.where, object.intoTitle, object.container === '' ? '' : `[${object.container}]`].filter((part) => part !== '').join(' ')}
         >
-          <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
-          {act.cluster}
-          {object.where === '' ? '' : ` · ${object.where}`}
-          {object.into === '' ? '' : ` · ${object.into}`}
+          <span className="min-w-0 truncate">
+            <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
+            {act.cluster}
+            {object.where === '' ? '' : ` · ${object.where}`}
+            {object.into === '' ? '' : ` · ${object.into}`}
+          </span>
+          {/* The name gives way first; a container's own name only past most of the line. */}
+          {object.container === '' ? null : (
+            <span data-audit-container-short="" className="ml-1.5 max-w-[calc(100%-var(--spacing)*8)] shrink-0 truncate">
+              [{object.container}]
+            </span>
+          )}
         </span>
       </td>
       <td className={`${bodyCell()} hidden font-mono md:table-cell`}>{act.cluster === '' ? '—' : act.cluster}</td>
@@ -346,6 +357,11 @@ function Row({ act }: { act: AuditAct }): ReactNode {
             {object.into === '' ? null : (
               <span data-audit-database className="ml-1.5 text-muted" title={object.intoTitle}>
                 → {object.into}
+              </span>
+            )}
+            {object.container === '' ? null : (
+              <span data-audit-container="" className="ml-1.5 text-muted" title={object.container}>
+                [{object.container}]
               </span>
             )}
             {act.key === undefined || act.key === '' ? null : <span className="ml-1.5 text-muted">[{act.key}]</span>}

@@ -14,7 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
  *   output each draw one line, and only the unreadable one in the bad tone.
  */
 
-test.use({ colorScheme: 'dark' });
+test.use({ colorScheme: 'dark', timezoneId: 'UTC' });
 
 const SHOTS = process.env['AUDIT_SHOTS'];
 
@@ -36,7 +36,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit', width, '[data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     const all = await page.locator('[data-audit-act]').count();
-    expect(all).toBe(18);
+    expect(all).toBe(19);
     // Two statements, each with its database beside its object.
     await expect(page.locator('[data-audit-database]')).toHaveCount(2);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit.png`, fullPage: true });
@@ -53,7 +53,7 @@ for (const width of [1280, 390]) {
     await open(page, 'settings-audit-broken', width, '[data-audit="kept"] [data-audit-act]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await expect(page.locator('[data-audit-broken] [data-pill="bad"]')).toHaveCount(1);
-    await expect(page.locator('[data-audit-act]')).toHaveCount(18);
+    await expect(page.locator('[data-audit-act]')).toHaveCount(19);
     const badge = await page.locator('[data-audit-broken]').boundingBox();
     expect(badge !== null && badge.x + badge.width <= width).toBe(true);
     if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-broken.png`, fullPage: true });
@@ -82,4 +82,43 @@ for (const width of [1280, 390]) {
       if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-${state}.png`, fullPage: true });
     });
   }
+}
+
+/**
+ * A debug session's container beside its pod, on a phone's one line: drawn
+ * whole in its brackets, the pod's name cut before it; one longer than the line
+ * is cut itself, and still leaves some of the name. The acts are the day's own:
+ * a date before the time makes the list wider than a phone, and it scrolls in
+ * its own box.
+ */
+for (const width of [360, 390]) {
+  test(`a debug session keeps its container beside a pod's cut name, at ${String(width)}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-09T17:00:00Z'));
+    await open(page, 'settings-audit', width, '[data-audit-container-short]');
+    const read = (as?: string) =>
+      page.locator('[data-audit-container-short]').evaluate((container, written) => {
+        if (written !== undefined) container.textContent = `[${written}]`;
+        const name = container.previousElementSibling as HTMLElement;
+        const line = container.parentElement as HTMLElement;
+        const list = container.closest('table')?.parentElement as HTMLElement;
+        const box = container.getBoundingClientRect();
+        return {
+          text: container.textContent,
+          whole: container.scrollWidth <= container.clientWidth,
+          inside: box.width > 0 && box.right <= Math.min(line.getBoundingClientRect().right, list.getBoundingClientRect().right) + 0.5,
+          after: box.left >= name.getBoundingClientRect().right - 0.5,
+          nameDrawn: name.clientWidth,
+          nameCut: name.scrollWidth > name.clientWidth,
+          tall: line.getBoundingClientRect().height <= parseFloat(getComputedStyle(line).lineHeight) + 1,
+        };
+      }, as);
+    for (const [as, whole] of [[undefined, true], ['istio-proxy', true], ['a-container-with-a-name-longer-than-the-line', false]] as const) {
+      const cell = await read(as);
+      expect(cell.nameCut, `${cell.text ?? ''}: the name is not cut, so what gives way is not tested`).toBe(true);
+      expect(cell.whole, `${cell.text ?? ''}: drawn whole`).toBe(whole);
+      expect([cell.inside, cell.after, cell.tall], `${cell.text ?? ''}: in the line, after the name, on one line`).toEqual([true, true, true]);
+      expect(cell.nameDrawn, `${cell.text ?? ''}: nothing is left of the name`).toBeGreaterThan(16);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
+  });
 }
