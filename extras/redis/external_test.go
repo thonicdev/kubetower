@@ -49,6 +49,12 @@ func TestExternalRedis(t *testing.T) {
 		{"redis-ha", "x.example.com", []corev1.ServicePort{{Name: "api", Port: 443}}, 0, "its name says redis"},
 		{"redis-ha", "x.example.com", []corev1.ServicePort{{Name: "tcp", Port: 6390}}, 6390, "its name says redis"},
 		{"redis_main", "x.example.com", nil, 0, "its name says redis"},
+		// Redis's own tools are told by an image or a label, never by a name
+		// or a host anybody picks.
+		{"redis-connection", "db.example.com", []corev1.ServicePort{{Name: "redis", Port: 6379}}, 6379, "the port is named redis"},
+		{"sessions", "redis-connection.example.com", nil, 0, "it points at redis-connection.example.com"},
+		{"redis-connect", "db.example.com", []corev1.ServicePort{{Name: "tcp", Port: 6379}}, 6379, "it is on 6379"},
+		{"sessions", "redis-sre-agent.example.com", nil, 0, "it points at redis-sre-agent.example.com"},
 		// Managed hosts that name neither engine (the review of #75).
 		{"sessions", "demo.redisenterprise.cache.azure.net", []corev1.ServicePort{{Name: "tls", Port: 10000}}, 10000,
 			"it points at demo.redisenterprise.cache.azure.net"},

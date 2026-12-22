@@ -633,8 +633,12 @@ func byLabel(ctx context.Context, rd reads, f found, advice string) (*corev1.Ser
 		svc := &items[0]
 		where := svc.Namespace + "/" + svc.Name
 		f.Source = fmt.Sprintf("the collector at %s, found by its label %s", where, collectorLabel)
-		f.add(check{Step: stepCollector, State: checkOK, Value: where, Source: fromDefault,
-			Detail: "the collector's Service " + where + ", the one labeled " + collectorLabel})
+		detail := "the collector's Service " + where + ", the one labeled " + collectorLabel
+		if narrowed != "" {
+			// Another may be labeled where the person may not list.
+			detail += " among those you may list"
+		}
+		f.add(check{Step: stepCollector, State: checkOK, Value: where, Source: fromDefault, Detail: detail})
 		return svc, f
 	}
 	names := make([]string, 0, len(items))

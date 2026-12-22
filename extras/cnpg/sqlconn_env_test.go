@@ -134,3 +134,31 @@ func TestThePGServiceFileIsRemoved(t *testing.T) {
 		t.Errorf("a service name with a line break: %v, want a refusal naming PGSERVICE", err)
 	}
 }
+
+// A temporary folder that cannot be used is said as PGSERVICE's, with what to
+// do and without the folder's path. Without PGSERVICE no file is written, and
+// the folder does not matter.
+func TestATemporaryFolderThatCannotBeUsedNamesPGSERVICE(t *testing.T) {
+	cleanPGEnv(t)
+	gone := filepath.Join(t.TempDir(), "gone")
+	t.Setenv("TMPDIR", gone)
+	t.Setenv("TMP", gone)
+	t.Setenv("TEMP", gone)
+	if _, err := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil); err != nil {
+		t.Fatalf("without PGSERVICE: %v", err)
+	}
+	t.Setenv("PGSERVICE", "svc")
+	_, made := pgConfig("10.0.0.7", 5432, credential{user: "app"}, nil)
+	// A folder that goes away, or fills, between one step and the next.
+	written := writeServiceFile(filepath.Join(gone, "pg_service.conf"), "svc")
+	_, parsed := parseServiceFile(filepath.Join(gone, "pg_service.conf"))
+	for step, err := range map[string]error{"making the folder": made, "writing the file": written, "reading it back": parsed} {
+		if err == nil || !strings.Contains(err.Error(), "unset PGSERVICE") {
+			t.Errorf("%s: %v, want a refusal naming PGSERVICE and what to do", step, err)
+			continue
+		}
+		if strings.Contains(err.Error(), gone) || strings.ContainsAny(err.Error(), `/\`) {
+			t.Errorf("%s: %v: a path of the console's machine", step, err)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -387,7 +388,9 @@ func pgConfig(host string, port uint16, c credential, tlsConfig *tls.Config) (*p
 // missing, or takes host, port, TLS or Kerberos settings from it. So with
 // PGSERVICE set, the string names a service file written here, holding that
 // service and no setting, and removed once parsed: no service file of the
-// person's (PGSERVICEFILE, ~/.pg_service.conf) is read.
+// person's (PGSERVICEFILE, ~/.pg_service.conf) is read. An error names
+// PGSERVICE and no path: the page shows it, and the path is the console's
+// machine's.
 func parsePinned() (*pgconn.Config, error) {
 	service := os.Getenv("PGSERVICE")
 	if service == "" {
@@ -398,15 +401,43 @@ func parsePinned() (*pgconn.Config, error) {
 	}
 	dir, err := os.MkdirTemp("", "kubetower-pg-")
 	if err != nil {
-		return nil, err
+		return nil, noServiceFile(err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "pg_service.conf")
-	if err := os.WriteFile(file, []byte("["+service+"]\n"), 0o600); err != nil {
+	if err := writeServiceFile(file, service); err != nil {
 		return nil, err
 	}
+	return parseServiceFile(file)
+}
+
+// writeServiceFile writes a service file holding service and no setting.
+func writeServiceFile(file, service string) error {
+	if err := os.WriteFile(file, []byte("["+service+"]\n"), 0o600); err != nil {
+		return noServiceFile(err)
+	}
+	return nil
+}
+
+// parseServiceFile parses pinned with file as its service file.
+func parseServiceFile(file string) (*pgconn.Config, error) {
 	quoted := "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(file) + "'"
-	return pgconn.ParseConfig(pinned + " servicefile=" + quoted)
+	cfg, err := pgconn.ParseConfig(pinned + " servicefile=" + quoted)
+	if err != nil {
+		return nil, noServiceFile(err)
+	}
+	return cfg, nil
+}
+
+// noServiceFile is why parsePinned's service file could not be written or read
+// back: the system's reason where it gives one, without its path.
+func noServiceFile(err error) error {
+	why := ""
+	var at *fs.PathError
+	if errors.As(err, &at) {
+		why = " (" + at.Err.Error() + ")"
+	}
+	return fmt.Errorf("PGSERVICE is set, and the console's temporary folder cannot be used%s: unset PGSERVICE for the console, or give it a temporary folder it can write to", why)
 }
 
 type pgQuerier struct{ conn *pgconn.PgConn }

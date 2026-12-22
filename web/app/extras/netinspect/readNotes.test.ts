@@ -29,8 +29,19 @@ describe('readNotes', () => {
   });
 
   it('says a node could not be read where none is named, and the deadline apart', () => {
-    expect(readNotes(read({ state: 'empty', partial: true }))).toEqual(['partial: a node could not be read']);
+    expect(readNotes(read({ state: 'empty', partial: true, unnamed: true }))).toEqual(['partial: a node could not be read']);
     expect(readNotes(read({ partial: true, cut: true }))).toEqual(['partial: a node did not answer in time']);
     expect(readNotes(read({}))).toEqual([]);
+  });
+
+  it('adds a node it is not told the name of to the named ones and to the cut', () => {
+    expect(readNotes(read({ partial: true, unavailable: ['node-web'], unnamed: true }))).toEqual([
+      'partial: 1 node unavailable (node-web)',
+      'partial: another node could not be read',
+    ]);
+    expect(readNotes(read({ partial: true, cut: true, unnamed: true }))).toEqual([
+      'partial: a node did not answer in time',
+      'partial: a node could not be read',
+    ]);
   });
 });

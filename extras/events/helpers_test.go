@@ -59,6 +59,9 @@ type fakeHost struct {
 	// probeErr fails a one-object read of a resource in one namespace, as a
 	// probe that timed out or that the API server answered 500 would.
 	probeErr map[string]error
+	// onProbe runs at each one-object namespaced read, before its answer: a
+	// test moves its clock there.
+	onProbe func()
 }
 
 func newHost(t *testing.T) *fakeHost {
@@ -129,6 +132,9 @@ func (h *fakeHost) List(r *http.Request, _ string, q extension.ListQuery) (exten
 		h.mu.Lock()
 		h.inFlight--
 		h.mu.Unlock()
+	}
+	if h.onProbe != nil && q.Limit == 1 && q.Namespace != "" {
+		h.onProbe()
 	}
 	if h.denied[q.GVR.Resource] {
 		return extension.Page{}, fmt.Errorf("%w: you may not list %s", extension.ErrDenied, q.GVR.Resource)
