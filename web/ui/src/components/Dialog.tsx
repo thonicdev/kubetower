@@ -317,8 +317,12 @@ function takes(target: HTMLElement | null | undefined): boolean {
  * Where that one is gone, or cannot take it, into what is still open on top -
  * another dialog, else the drawer - and never behind it. With nothing open, the
  * row now at the opener's place in its list, or the list's last where it got
- * shorter, else the first row of the list on the page. A dialog nothing opened
- * leaves the keyboard on `<body>`, where it found it.
+ * shorter, else the first row of the list on the page.
+ *
+ * A dialog that opened by itself is closed the same way: back to the control
+ * that had the keyboard, or to the last one acted on where that one had lost it
+ * by going disabled, else into what is still open. With none of these the
+ * keyboard stays on `<body>`, and not on a list nobody was in.
  *
  * One confirmation can follow another in one commit, the outcome after the
  * plan, while the verb's button is still disabled: the button is still owed the

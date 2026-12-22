@@ -479,4 +479,26 @@ describe('a verb whose button lost the keyboard before its confirmation opened',
     show(<Verb open={false} reading={false} />);
     expect(fireEvent.keyUp(named('Delete'), { key: 'Enter' })).toBe(true);
   });
+
+  it.each(['Enter', ' '])('a press of its own is heard after a release (%j) that never was', (key) => {
+    const show = open(onPage);
+    fireEvent.keyDown(named('Cancel'), { key });
+    show(<Verb open={false} reading={false} />);
+    // No keyup: the system took it. The next press is not a repeat.
+    expect(fireEvent.keyDown(named('Delete'), { key })).toBe(true);
+    expect(fireEvent.keyUp(named('Delete'), { key })).toBe(true);
+  });
+
+  it('leaves the keyboard with what took it while the dialog closed', () => {
+    const show = open(onPage);
+    /** Takes the keyboard as it is drawn, in the commit that closes the dialog. */
+    const Field = (): ReactNode => <input autoFocus aria-label="Rename" />;
+    show(
+      <>
+        <button type="button">Delete</button>
+        <Field />
+      </>,
+    );
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Rename');
+  });
 });

@@ -105,7 +105,8 @@ for (const width of [1440, 1024, 390]) {
     expect(reading.rows.length).toBeGreaterThan(0);
     expect(reading.lanes.length).toBeGreaterThan(0);
     for (const row of reading.rows) {
-      expect(row.height, 'an object row wraps').toBeLessThan(row.line * 2 + 8);
+      // On a phone the name has a line of its own.
+      expect(row.height, 'an object row wraps').toBeLessThan(row.line * (width < 640 ? 3 : 2) + 8);
       expect(row.countWhole && row.countInside, 'a row cuts its count and age').toBe(true);
       expect(row.text).toBe(row.title);
       expect(row.end, `${row.title}: a pod keeps its ReplicaSet and pod hashes`).toMatch(/^-[0-9a-z]{9}-[0-9a-z]{5}$/);
@@ -383,4 +384,74 @@ for (const [name, style] of FONTS) {
       expect((await read()).height, `${cause}: closed again, its height changed`).toBe(closed.height);
     }
   });
+}
+
+/**
+ * The objects of an open cause row on a phone: a short kind stays on one line,
+ * a kind longer than its floor wraps, and beside either the namespace and the
+ * count are drawn, the name whole on its own line, with no sideways scroll.
+ * A pod's row is also read with its kind written as each of the usual ones.
+ */
+const SHORT_KINDS = ['Pod', 'Node', 'Job', 'Service', 'DaemonSet', 'Deployment'];
+for (const width of [320, 360, 390]) {
+  for (const [name, style] of FONTS) {
+    test(`an open cause row's objects keep a short kind on one line, at ${String(width)}px${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [scene, cause] of [['extra-events', 'BackOff'], ['extra-events-reasons', 'ReconcileStalled']] as const) {
+        await page.goto(`/?scene=${scene}`);
+        const button = page.locator(`[data-cause="${cause}"] > button`);
+        await button.waitFor();
+        if (style !== '') await page.addStyleTag({ content: style });
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+        });
+        await button.click();
+        await page.locator(`[data-cause="${cause}"] [data-group]`).first().waitFor();
+        const read = (as?: string) =>
+          page.evaluate(
+            ([of, written]) => {
+              const doc = document.scrollingElement as HTMLElement;
+              const kinds = [...document.querySelectorAll<HTMLElement>(`[data-cause="${of}"] [data-group-kind]`)];
+              if (written !== undefined) for (const kind of kinds) kind.textContent = written;
+              const rows = kinds.map((kind) => {
+                const row = kind.closest<HTMLElement>('[data-group]');
+                const find = (part: string) => row?.querySelector<HTMLElement>(part) ?? null;
+                const text = document.createRange();
+                text.selectNodeContents(kind);
+                const lines = [...text.getClientRects()];
+                const box = kind.getBoundingClientRect();
+                const count = find('[data-group-count]')?.getBoundingClientRect();
+                const cutName = find('[data-cut-name]');
+                return {
+                  kind: kind.textContent ?? '',
+                  lines: new Set(lines.map((line) => Math.round(line.top))).size,
+                  kindInside: lines.every((line) => line.right <= box.right + 0.5),
+                  namespace: find('[data-group-namespace]')?.clientWidth ?? 0,
+                  countInside: count !== undefined && count.width > 0 && count.right <= Math.min(row?.getBoundingClientRect().right ?? 0, window.innerWidth) + 0.5,
+                  nameUnder: (cutName?.getBoundingClientRect().top ?? 0) >= box.bottom - 0.5,
+                };
+              });
+              return { sideways: doc.scrollWidth - doc.clientWidth, rows };
+            },
+            [cause, as] as const,
+          );
+        const check = (reading: Awaited<ReturnType<typeof read>>, short: boolean): void => {
+          expect(reading.rows.length).toBeGreaterThan(0);
+          expect(reading.sideways, `${cause}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+          for (const row of reading.rows) {
+            if (short) expect(row.lines, `${row.kind} is on several lines`).toBe(1);
+            else expect(row.lines, `${row.kind} does not wrap`).toBeGreaterThan(1);
+            expect([row.kindInside, row.countInside, row.nameUnder], `${row.kind}: kind in its column, count in the row, name under them`).toEqual([true, true, true]);
+            expect(row.namespace, `${row.kind}: its namespace has no room`).toBeGreaterThanOrEqual(24);
+          }
+        };
+        if (cause === 'BackOff') {
+          check(await read(), true);
+          for (const kind of SHORT_KINDS) check(await read(kind), true);
+        } else {
+          check(await read(), false);
+        }
+      }
+    });
+  }
 }
