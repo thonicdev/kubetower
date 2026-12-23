@@ -118,24 +118,17 @@ func TestTheOneTimeFileIsNoMoreExposedThanTheCredentialsBesideIt(t *testing.T) {
 
 // TestTheOneTimeFileCannotBeSweptAway.
 //
-// `internal/statefile` removes every file in the directory beginning with the
-// target's own name and a dot — that is how it clears the temporary files a
-// crash between CreateTemp and Rename leaves behind, and it is what destroys a
-// `credentials.json.old` backup, which `resetPassword`'s own comment records.
-// A note called `credentials.json.password` would therefore be deleted by the
-// very save that keeps its hash, on the first run, before anybody read it.
-//
-// Cheap to assert and impossible to see in review, which is exactly the shape
-// worth a test.
+// `internal/statefile` removes the temporary files a crash between CreateTemp
+// and Rename leaves behind: the target's own name, a dot, then digits. A note
+// so named would be deleted by the very save that keeps its hash, on the first
+// run, before anybody read it.
 func TestTheOneTimeFileCannotBeSweptAway(t *testing.T) {
-	if strings.HasPrefix(passwordOnceFile, credentialsFile+".") {
-		t.Fatalf("%s begins with %q, so writing the credentials file sweeps it away before "+
-			"anyone can read it", passwordOnceFile, credentialsFile+".")
+	if statefile.IsTemporary(credentialsFile, passwordOnceFile) {
+		t.Fatalf("writing %s sweeps %s away before anyone can read it", credentialsFile, passwordOnceFile)
 	}
 	// And the other direction, which nothing writes today and somebody could.
-	if strings.HasPrefix(credentialsFile, passwordOnceFile+".") {
-		t.Fatalf("%s begins with %q, so writing the note would sweep away the credentials",
-			credentialsFile, passwordOnceFile+".")
+	if statefile.IsTemporary(passwordOnceFile, credentialsFile) {
+		t.Fatalf("writing the note would sweep %s away", credentialsFile)
 	}
 }
 

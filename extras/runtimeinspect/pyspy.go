@@ -97,6 +97,7 @@ for p in /proc/[0-9]*; do
   set -- $s
   echo "@@python ${p#/proc/} $2"
 done
+exit 0
 `
 
 // pyspyStacksScript dumps each pid it is given, one section each.
@@ -656,9 +657,18 @@ func pyspyTools(w http.ResponseWriter, r *http.Request, h extension.Host) (pyspy
 	return pyspyRun{h: h, r: r, t: t, tools: tc}, true
 }
 
+// exec runs argv in the tool container. One ended by the tool container's own
+// timeout, which fires before the exec's, is ErrExecTimedOut beside what it
+// printed until then.
 func (p pyspyRun) exec(timeout time.Duration, argv ...string) (extension.ExecResult, error) {
-	return p.h.Exec(p.r, p.t.cluster, extension.ExecQuery{Namespace: p.t.namespace, Pod: p.t.name, Container: p.tools.Name,
-		Command: p.tools.Command(timeout, argv...), Timeout: timeout + 5*time.Second})
+	q := extension.ExecQuery{Namespace: p.t.namespace, Pod: p.t.name, Container: p.tools.Name,
+		Command: p.tools.Command(timeout, argv...), Timeout: timeout + 5*time.Second}
+	started := time.Now()
+	res, err := p.h.Exec(p.r, p.t.cluster, q)
+	if err == nil && toolsTimedOut(&p.tools, q.Command, started, res.ExitCode) {
+		err = extension.ErrExecTimedOut
+	}
+	return res, err
 }
 
 // find lists the Python processes and the scope, or writes a problem.
@@ -666,6 +676,13 @@ func (p pyspyRun) find(w http.ResponseWriter) (pyFound, bool) {
 	res, err := p.exec(pyspyStacksTimeout, "sh", "-c", pyspyFind)
 	if err != nil {
 		writePyspyExecFailure(w, p.t.cluster, err)
+		return pyFound{}, false
+	}
+	if res.ExitCode != 0 || res.Truncated {
+		// The script ends in exit 0: it was stopped, and what it printed is not
+		// the whole list.
+		writeProblem(w, http.StatusBadGateway, CodeProcessReadFailed, "The container's processes could not be read.",
+			errors.New(firstLine(strings.TrimSpace(string(res.Stderr)))))
 		return pyFound{}, false
 	}
 	found := parsePyFound(string(res.Stdout))
@@ -728,15 +745,21 @@ func (JVM) pythonStacks(h extension.Host) http.Handler {
 			argv = append(argv, strconv.Itoa(p))
 		}
 		res, err := run.exec(pyspyStacksTimeout, argv...)
-		if err != nil {
+		sections := parsePyspySections(string(res.Stdout), "@@dump")
+		// Past its deadline, the processes read until then are answered, and
+		// the others said to be left (More); with not one read, it timed out.
+		if none := len(sections) == 0 || sections[0].rc == -1; err != nil && (none || !errors.Is(err, extension.ErrExecTimedOut)) {
 			writePyspyExecFailure(w, run.t.cluster, err)
+			return
+		}
+		if len(sections) == 0 {
+			writePyspyProblem(w, CodeExecFailed, firstLine(strings.TrimSpace(string(res.Stderr))), found.scope)
 			return
 		}
 		parents := map[int]int{}
 		for _, p := range found.processes {
 			parents[p.pid] = p.parent
 		}
-		sections := parsePyspySections(string(res.Stdout), "@@dump")
 		out := readDumps(sections, parents)
 		// A process the output bound or the deadline left unreached is one
 		// more than was read, not one with nothing to say.

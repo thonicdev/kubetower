@@ -327,7 +327,7 @@ reaches the container with `kubectl exec`.
 | `no_such_value` | 404 | The JVM no longer has the value asked: restarted. |
 | `no_perfdata` | 422 | No performance file for this JVM; a file whose process is not a `java` is named, and read only where no `java` runs and the process is not seen to run no JVM. |
 | `not_hotspot` | 422 | OpenJ9 writes no performance file. |
-| `perf_unreadable` | 502 | The performance file could not be read. |
+| `perf_unreadable` | 502 | The performance file, or the list of JVMs, could not be read whole. |
 | `not_confirmed` | 400 | A heap dump is taken only once confirmed. |
 | `no_space` | 507 | No room in `/tmp` for the dump. |
 | `heap_too_large` | 413 | The dump is larger than the console streams. |

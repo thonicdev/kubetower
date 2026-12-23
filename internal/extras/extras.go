@@ -694,7 +694,8 @@ func (s *Store) load() error {
 
 // UnreadableName is where a state file this build could not read is kept,
 // in the same directory, when it is first replaced. Not `extras.json.*`:
-// statefile sweeps those as a crashed write's leftovers. Where that name is
+// statefile sweeps `extras.json.<digits>` as a crashed write's leftovers, and
+// versions up to 0.9.1 every such name. Where that name is
 // taken, by the copy of an earlier one, the file is kept as
 // `extras.unreadable.<time>.json` (UTC, datedLayout), and the log names it.
 const UnreadableName = "extras.unreadable.json"

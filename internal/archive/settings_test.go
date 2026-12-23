@@ -112,6 +112,31 @@ func TestTheSettingsFileRecordsTheFieldAndNotACallersCopy(t *testing.T) {
 	}
 }
 
+// A save clears what an interrupted one left, and nothing a person made.
+func TestASaveOfTheSettingsLeavesACopyAPersonMade(t *testing.T) {
+	root := t.TempDir()
+	a := Open(Options{Root: root, Defaults: Defaults(), Logf: t.Logf})
+	t.Cleanup(func() { _ = a.Close() })
+	left := filepath.Join(root, SettingsFileName+".1234567")
+	kept := []string{SettingsFileName + ".bak", SettingsFileName + ".old"}
+	for _, path := range []string{left, filepath.Join(root, kept[0]), filepath.Join(root, kept[1])} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.SetSettings(Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Errorf("the temporary file is still there: %v", err)
+	}
+	for _, name := range kept {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Errorf("%s was removed: %v", name, err)
+		}
+	}
+}
+
 // A sink the sweep did not reach must stop writing on its own.
 //
 // The interleaving: a log panel evaluates CapturesLogs() as true, the settings
