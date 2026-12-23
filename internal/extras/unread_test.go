@@ -474,22 +474,24 @@ func TestARefusalDoesNotSilenceAFailedWrite(t *testing.T) {
 	}
 }
 
-// A rename reported as failed that happened, or a reserved name something else
-// has written to, is not removed: it may be the only copy.
+// A rename reported as failed that happened counts as done. The reserved name is
+// not removed then, nor where something else has written to it: it may be the
+// only copy.
 func TestAReservedNameIsRemovedOnlyWhileEmpty(t *testing.T) {
 	failed := errors.New("no answer")
 	for how, c := range map[string]struct {
 		rename func(from, to string) error
 		holds  string // what the new name holds after, or nothing there
 		left   bool
+		done   bool // no error is answered
 	}{
-		"nothing happened": {func(string, string) error { return failed }, "", false},
+		"nothing happened": {func(string, string) error { return failed }, "", false, false},
 		"it happened": {func(from, to string) error {
 			if err := os.Rename(from, to); err != nil {
 				return err
 			}
 			return failed
-		}, bravoOn, true},
+		}, bravoOn, true, true},
 		"it happened to an empty file": {func(from, to string) error {
 			if err := os.Truncate(from, 0); err != nil {
 				return err
@@ -498,13 +500,13 @@ func TestAReservedNameIsRemovedOnlyWhileEmpty(t *testing.T) {
 				return err
 			}
 			return failed
-		}, "", true},
+		}, "", true, true},
 		"written to since": {func(_, to string) error {
 			if err := os.WriteFile(to, []byte(unusable), 0o600); err != nil {
 				return err
 			}
 			return failed
-		}, unusable, true},
+		}, unusable, true, false},
 		"another empty file took it": {func(_, to string) error {
 			if err := os.WriteFile(to+"-other", nil, 0o600); err != nil {
 				return err
@@ -513,21 +515,21 @@ func TestAReservedNameIsRemovedOnlyWhileEmpty(t *testing.T) {
 				return err
 			}
 			return failed
-		}, "", true},
+		}, "", true, false},
 		"the old name is gone": {func(from, _ string) error {
 			if err := os.Remove(from); err != nil {
 				return err
 			}
 			return failed
-		}, "", true},
+		}, "", true, false},
 	} {
 		t.Run(how, func(t *testing.T) {
 			dir := stateDir(t, bravoOn)
 			to := filepath.Join(dir, UnreadableName)
 			renameFile = c.rename
 			t.Cleanup(func() { renameFile = os.Rename })
-			if err := moveToFree(filepath.Join(dir, FileName), to); !errors.Is(err, failed) {
-				t.Fatalf("answered %v", err)
+			if err := moveToFree(filepath.Join(dir, FileName), to); c.done != (err == nil) || !c.done && !errors.Is(err, failed) {
+				t.Fatalf("answered %v, want done: %v", err, c.done)
 			}
 			held, err := os.ReadFile(to)
 			if c.left != (err == nil) || string(held) != c.holds {
