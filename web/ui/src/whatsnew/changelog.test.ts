@@ -244,6 +244,12 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.9.2: no Added entry, so the three Fixed entries marked.
+    expect(RELEASES.find((one) => one.version === '0.9.2')?.highlights).toEqual([
+      { title: 'Postgres (CNPG) opens the database an application declares', kind: 'fixed' },
+      { title: 'A change to the extras is made on extras.json as it is now', kind: 'fixed' },
+      { title: 'A press on an extra or on Applications updates every screen', kind: 'fixed' },
+    ]);
     // 0.9.1: no Added entry, so the three Fixed entries marked.
     expect(RELEASES.find((one) => one.version === '0.9.1')?.highlights).toEqual([
       { title: 'Lists and logs read on a phone', kind: 'fixed' },
