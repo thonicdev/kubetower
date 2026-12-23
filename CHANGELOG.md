@@ -24,6 +24,12 @@ dialog draws it first, as a New extra line.
 - **An application rolling out in one of its namespaces reads progressing,
   whichever is read first.** One progressing only in the second namespace
   read showed as healthy (#810).
+- **A change to the extras is made on `extras.json` as it is now.** Where the
+  file was edited, or written by another console on the same state directory,
+  since it was last read, it is read again before the change, so neither
+  loses the other's choices; one that cannot be used is kept beside it before
+  it is replaced. A start that finds the file empty names the copy kept beside
+  it (#807).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
