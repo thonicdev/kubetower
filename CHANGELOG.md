@@ -33,6 +33,9 @@ dialog draws it first, as a New extra line.
 - **An application rolling out in one of its namespaces reads progressing,
   whichever is read first.** One progressing only in the second namespace
   read showed as healthy (#810).
+- **The Windows setup leaves alone a `kubetower.exe.old` that is not
+  KubeTower's.** It removes an executable an update set aside, and no longer a
+  person's own file under one of those names (#811).
 - **A change to the extras is made on `extras.json` as it is now.** Where the
   file was edited, or written by another console on the same state directory,
   since it was last read, it is read again before the change, so neither

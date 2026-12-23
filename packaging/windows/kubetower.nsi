@@ -160,12 +160,80 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 ; The names an executable is set aside to, in $R9, each by its exact name:
 ; `.old`, then `.1.old` to `.9.old` where that one was still held.
 !define ASIDE_SLOTS 10
+
+; isKubeTower takes a path off the stack and puts 1 there when it is a
+; KubeTower executable, 0 for everything else: no such file, a folder, a link,
+; and a file that names itself nothing or cannot be read. It is known by the
+; InternalName of its version resource, which every release since 0.1.0
+; carries (internal/launch/winres) and no setup does; the file is never run.
+; A person's own file under one of the names above is not the setup's to
+; remove, nor a reason to stop (internal/updater, RemoveAside).
+!macro IS_KUBETOWER UN
+  Function ${UN}isKubeTower
+    Exch $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    StrCpy $4 0
+    ; FILE_ATTRIBUTE_REPARSE_POINT; every bit is set when nothing is there.
+    System::Call 'kernel32::GetFileAttributesW(w r0) i .r1'
+    IntOp $1 $1 & 0x400
+    ${If} $1 == 0
+      System::Call '$SYSDIR\version.dll::GetFileVersionInfoSizeW(w r0, p 0) i .r1'
+      ${If} $1 > 0
+        System::Alloc $1
+        Pop $2
+        ${If} $2 != 0
+          System::Call '$SYSDIR\version.dll::GetFileVersionInfoW(w r0, i 0, i r1, p r2) i .r3'
+          ${If} $3 != 0
+            System::Call '$SYSDIR\version.dll::VerQueryValueW(p r2, w "\StringFileInfo\040904B0\InternalName", *p .r3, *i .r1) i .r0'
+            ; The length counts the closing zero, and bounds the copy.
+            ${If} $0 != 0
+            ${AndIf} $1 > 0
+            ${AndIf} $1 < 64
+              System::Call 'kernel32::lstrcpynW(w .r0, p r3, i r1) p'
+              ${If} $0 == "${EXE}"
+                StrCpy $4 1
+              ${EndIf}
+            ${EndIf}
+          ${EndIf}
+          System::Free $2
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    StrCpy $0 $4
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Exch $0
+  FunctionEnd
+!macroend
+!insertmacro IS_KUBETOWER ""
+!insertmacro IS_KUBETOWER "un."
+
+; asideAt puts the name of slot $R5, in $R9, in $R3, and in $R2 whether a KubeTower
+; executable is there.
+!macro ASIDE_AT UN
+  ${If} $R5 == 0
+    StrCpy $R3 "$R9\${EXE}.old"
+  ${Else}
+    StrCpy $R3 "$R9\${EXE}.$R5.old"
+  ${EndIf}
+  Push $R3
+  Call ${UN}isKubeTower
+  Pop $R2
+!macroend
+
 !macro DELETE_ASIDE UN
   Function ${UN}deleteAside
-    Delete "$R9\${EXE}.old"
-    StrCpy $R5 1
+    StrCpy $R5 0
     ${Do}
-      Delete "$R9\${EXE}.$R5.old"
+      !insertmacro ASIDE_AT "${UN}"
+      ${If} $R2 == 1
+        Delete $R3
+      ${EndIf}
       IntOp $R5 $R5 + 1
     ${LoopWhile} $R5 < ${ASIDE_SLOTS}
   FunctionEnd
@@ -200,7 +268,8 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
           Return
         ${EndIf}
       ${EndIf}
-      ; That name is held too (an older aside still running): the next one.
+      ; That name is taken too (an older aside still running, or a person's
+      ; own file): the next one.
       IntOp $R7 $R7 + 1
       ${If} $R7 < ${ASIDE_SLOTS}
         Goto aside
@@ -223,23 +292,24 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 !insertmacro CLOSE_RUNNING ""
 !insertmacro CLOSE_RUNNING "un."
 
-; asideLeft sets $R4 to 1 when anything set aside is still in $R9, by the
-; names deleteAside removes.
-Function asideLeft
-  StrCpy $R4 0
-  ${If} ${FileExists} "$R9\${EXE}.old"
-    StrCpy $R4 1
-    Return
-  ${EndIf}
-  StrCpy $R5 1
-  ${Do}
-    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
-      StrCpy $R4 1
-      Return
-    ${EndIf}
-    IntOp $R5 $R5 + 1
-  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
-FunctionEnd
+; asideLeft sets $R4 to 1 when a KubeTower executable set aside is still in
+; $R9, by the names deleteAside removes.
+!macro ASIDE_LEFT UN
+  Function ${UN}asideLeft
+    StrCpy $R4 0
+    StrCpy $R5 0
+    ${Do}
+      !insertmacro ASIDE_AT "${UN}"
+      ${If} $R2 == 1
+        StrCpy $R4 1
+        Return
+      ${EndIf}
+      IntOp $R5 $R5 + 1
+    ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+  FunctionEnd
+!macroend
+!insertmacro ASIDE_LEFT ""
+!insertmacro ASIDE_LEFT "un."
 
 ; The uninstall, before it changes anything: an executable an update set
 ; aside in $R9 and something still runs (a `kubetower mcp` an assistant
@@ -251,17 +321,7 @@ Function un.closeAside
   StrCpy $R8 0
   retry:
   Call un.deleteAside
-  StrCpy $R4 0
-  ${If} ${FileExists} "$R9\${EXE}.old"
-    StrCpy $R4 1
-  ${EndIf}
-  StrCpy $R5 1
-  ${Do}
-    ${If} ${FileExists} "$R9\${EXE}.$R5.old"
-      StrCpy $R4 1
-    ${EndIf}
-    IntOp $R5 $R5 + 1
-  ${LoopWhile} $R5 < ${ASIDE_SLOTS}
+  Call un.asideLeft
   ${If} $R4 == 0
     Return
   ${EndIf}

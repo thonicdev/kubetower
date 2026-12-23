@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/token"
@@ -567,6 +568,59 @@ func TestTheSetupDeletesOnlyWhatItInstalled(t *testing.T) {
 		if !found {
 			t.Errorf("the setup script has no line %q", want)
 		}
+	}
+}
+
+// The setup removes a file set aside only once it knows it for a KubeTower
+// executable, by the name the binary's version resource carries; test-update.ps1
+// replays it on Windows.
+func TestTheSetupLooksBeforeItRemovesAnAside(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "packaging", "windows", "kubetower.nsi"))
+	if err != nil {
+		t.Fatalf("packaging/windows/kubetower.nsi: %v", err)
+	}
+	code := scriptCode(string(raw))
+	removed := 0
+	for i, line := range code {
+		if !strings.HasPrefix(strings.ToLower(line), "delete ") {
+			continue
+		}
+		if strings.Contains(line, ".old") {
+			t.Errorf("a file set aside is removed without a look at it: %q", line)
+		}
+		if line == "Delete $R3" {
+			removed++
+			if i < 2 || code[i-1] != "${If} $R2 == 1" || code[i-2] != `!insertmacro ASIDE_AT "${UN}"` {
+				t.Errorf("a file set aside is removed after %q, not once it is known for KubeTower's", code[max(i-1, 0)])
+			}
+		}
+	}
+	if removed != 1 {
+		t.Errorf("%d removals of a file set aside; want one, in deleteAside", removed)
+	}
+
+	var res struct {
+		Version map[string]map[string]struct {
+			Info map[string]map[string]string `json:"info"`
+		} `json:"RT_VERSION"`
+	}
+	winres, err := os.ReadFile(filepath.Join("winres", "winres.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(winres, &res); err != nil {
+		t.Fatal(err)
+	}
+	name := res.Version["#1"]["0000"].Info["0409"]["InternalName"]
+	script := string(raw)
+	if name == "" || !strings.Contains(script, `!define EXE "`+name+`"`) {
+		t.Errorf("the binary's InternalName is %q, not the name the setup knows it by", name)
+	}
+	if !strings.Contains(script, `"\StringFileInfo\040904B0\InternalName"`) {
+		t.Error("the setup does not read the binary's InternalName")
+	}
+	if strings.Contains(script, `VIAddVersionKey /LANG=${LANG_ENGLISH} "InternalName"`) {
+		t.Error("the setup carries an InternalName too, so it would take itself for the program")
 	}
 }
 

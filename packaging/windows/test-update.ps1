@@ -11,7 +11,9 @@
 #   1. runs the old release's own setup the same way: the failure #465 saw,
 #      exit code 2 and nothing changed (skipped with -SkipRepro);
 #   2. runs the new setup the same way: exit code 0, the new version in place,
-#      the holder still running on the old file set aside;
+#      the holder still running on the old file set aside; a person's text
+#      file under a name KubeTower also uses is as it was, and an old
+#      executable nothing runs is cleared;
 #   3. runs it again with /D= the folder's short (8.3) name, where Windows
 #      gives one: the same install, accepted (with -RequireShortName, a
 #      volume that gives none is a failure, not a skip);
@@ -32,7 +34,8 @@
 #   7. holds the new install's executable too, then moves again: both old
 #      folders are named; uninstalls silently while only an old folder's
 #      executable runs: refused, exit code 2, nothing removed; then, once
-#      nothing runs, the uninstall removes every folder and the key.
+#      nothing runs, the uninstall removes every folder and the key, but
+#      for the folder that holds the person's file, left with it alone.
 #
 # It installs KubeTower for the current user (HKCU, Start-menu shortcut): run
 # it on a CI runner or in Windows Sandbox, never on a machine whose KubeTower
@@ -140,12 +143,21 @@ try {
     Check ($code -eq 2) "the old setup, file held: exit code $code (2 is #465: nothing changed)"
   }
 
+  # A person's own file under the first name an executable is set aside to,
+  # and an old executable nothing runs under a later one.
+  $notes = Join-Path $dir 'kubetower.exe.old'
+  Set-Content -LiteralPath $notes -Value 'my notes' -NoNewline
+  $unused = Join-Path $dir 'kubetower.exe.5.old'
+  Copy-Item -LiteralPath $exe -Destination $unused
+
   $code = Run-Setup $NewSetup $dir
   Check ($code -eq 0) "the new setup, file held: exit code $code"
+  Check ((Get-Content -LiteralPath $notes -Raw) -eq 'my notes') "a person's text file, kubetower.exe.old, is as it was"
+  Check (-not (Test-Path $unused)) 'an old executable nothing runs, kubetower.exe.5.old, is cleared'
   $now = Version-Of $exe
   Check ($now -match [regex]::Escape($NewVersion)) "kubetower.exe is now the new build: $now"
   Check (-not $holder.HasExited) 'the holder still runs, on the file set aside'
-  $aside = @(Get-ChildItem -LiteralPath $dir -Filter 'kubetower.exe*.old' | ForEach-Object { $_.Name })
+  $aside = @(Get-ChildItem -LiteralPath $dir -Filter 'kubetower.exe*.old' | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'kubetower.exe.old' })
   Check ($aside.Count -ge 1) "the held file was set aside: $($aside -join ', ')"
   $loc = (Get-ItemProperty $key).InstallLocation
   Check ($loc -eq $dir) "the registry names the folder: $loc"
@@ -251,7 +263,9 @@ try {
   # Run with _?=, the uninstaller does not delete itself: it is all that is left.
   $left = @(Get-ChildItem -LiteralPath $moved2 -Force | ForEach-Object { $_.Name })
   Check (($left.Count -eq 1) -and ($left[0] -eq 'uninstall.exe')) "$moved2 holds only the uninstaller: $($left -join ', ')"
-  Check (-not (Test-Path $dir)) "$dir, the folder the first move left, is removed"
+  $left = @(Get-ChildItem -LiteralPath $dir -Force | ForEach-Object { $_.Name })
+  Check (($left.Count -eq 1) -and ($left[0] -eq 'kubetower.exe.old')) "$dir, the folder the first move left, holds only the person's file: $($left -join ', ')"
+  Check ((Get-Content -LiteralPath $notes -Raw) -eq 'my notes') 'and that file is as it was'
   Check (-not (Test-Path $moved)) "$moved, the folder the second move left, is removed"
   Check (-not (Test-Path $key)) 'the Apps & features entry is removed'
 }
