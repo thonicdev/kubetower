@@ -12,7 +12,8 @@
 // every session stamped before it, the clock set back or the console restarted
 // in between.
 //
-// That file also holds the second of the last switch-off.
+// That file also holds the second of the last switch-off, written there first:
+// a switch's file that holds an earlier one reads as off.
 //
 // The state directory may serve several consoles. The switch is one for all of
 // them: its files are read and written under a lock held between processes, and
@@ -93,7 +94,31 @@ type Store struct {
 	// savedIssued is the second that file holds, zero for none: it is written
 	// until it holds lastIssued.
 	savedIssued time.Time
+	// savedOff is the switch-off that file holds, zero for none.
+	savedOff time.Time
+	// dates is that file as last read by refresh.
+	dates sight
 }
+
+// sight is a file's time and size, when they were first seen, and whether that is
+// long enough ago to tell that it has not changed since (settledAfter). A file
+// that is missing has no time and the size -1.
+type sight struct {
+	time    time.Time
+	size    int64
+	since   time.Time
+	settled bool
+}
+
+func look(path string) sight {
+	info, err := os.Stat(path)
+	if err != nil {
+		return sight{size: -1}
+	}
+	return sight{time: info.ModTime(), size: info.Size()}
+}
+
+func (v sight) same(as sight) bool { return v.time.Equal(as.time) && v.size == as.size }
 
 type persisted struct {
 	// Enabled is nil in a file that does not say.
@@ -109,6 +134,9 @@ type persisted struct {
 type persistedIssued struct {
 	// IssuedAt is the latest stamp or switch-off, in Unix seconds.
 	IssuedAt int64 `json:"issuedAt"`
+	// OffAt is the last switch-off alone; 0 for none, or a file of an earlier
+	// version.
+	OffAt int64 `json:"offAt,omitempty"`
 }
 
 // New reads dir's file. An empty dir keeps the switch in memory only. A file
@@ -123,11 +151,34 @@ func New(dir string, logf func(string, ...any)) *Store {
 		s.lockPath = filepath.Join(dir, LockFileName)
 	}
 	s.refresh()
+	s.keepOff()
 	return s
 }
 
-// refresh brings the switch up to its file, read again when its time or size
-// changed. Unchanged, it costs one os.Stat. Called with s.mu held; the file is
+// keepOff writes the last switch-off with the dates where they do not have it:
+// an earlier version's, or a write that failed. The switch stays as it is.
+func (s *Store) keepOff() {
+	s.mu.Lock()
+	missing := !s.unusable && s.offAt.Truncate(time.Second).After(s.savedOff)
+	s.mu.Unlock()
+	if s.path == "" || !missing {
+		return
+	}
+	release, unlocked := s.locked()
+	defer release()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.read()
+	// Dates that cannot be read are left: they may hold a later one.
+	if !s.unusable && s.readIssued() && !s.offAt.IsZero() {
+		s.keepIssued(s.offAt, s.offAt, unlocked)
+	}
+}
+
+// refresh brings the switch up to its file and to the dates, read again when the
+// time or size of either changed. Unchanged, it costs one os.Stat of each. A
+// switch-off the dates hold and the switch's file does not turns the switch off.
+// Called with s.mu held; the file is
 // replaced whole, so reading it needs no other lock. The file as it was last
 // seen changes nothing: a switch set here whose write failed stands until the
 // file says something else, or is written again and says off. So does a
@@ -141,8 +192,9 @@ func (s *Store) refresh() {
 	if s.path == "" {
 		return
 	}
+	dates := look(s.issuedPath)
 	info, statErr := os.Stat(s.path)
-	if statErr == nil && s.settled && info.ModTime().Equal(s.seenTime) && info.Size() == s.seenSize {
+	if statErr == nil && s.settled && s.dates.settled && dates.same(s.dates) && info.ModTime().Equal(s.seenTime) && info.Size() == s.seenSize {
 		return
 	}
 	readAt := time.Now()
@@ -177,10 +229,19 @@ func (s *Store) refresh() {
 	}
 	stays := s.offUnsaved && file.OffAt <= s.offAt.Unix()
 	s.offUnsaved = false
+	if dates.since = s.dates.since; !dates.same(s.dates) {
+		dates.since = readAt
+	}
+	before := s.offAt
+	dates.settled = s.readIssued() && readAt.Sub(dates.since) > settledAfter
+	s.dates = dates
+	earlier := !s.offAt.IsZero() && file.OffAt < s.offAt.Unix()
 	if !changed {
-		s.on = s.on && (*file.Enabled || !again)
+		// One set here and not saved stands, unless the dates have a new one.
+		s.on = s.on && (*file.Enabled || !again) && !(earlier && s.offAt.After(before))
 		return
 	}
+	stays = stays || earlier
 	s.seen, s.on = raw, *file.Enabled && !stays
 	if at := time.Unix(file.OffAt, 0); file.OffAt > 0 && at.After(s.offAt) {
 		s.offAt = at
@@ -275,6 +336,7 @@ func (s *Store) Issue(now time.Time) (time.Time, bool) {
 	if !s.on || s.unusable {
 		return time.Time{}, false
 	}
+	s.readIssued()
 	stamp := now.Truncate(time.Second)
 	if floor := s.offAt.Truncate(time.Second).Add(time.Second); !s.offAt.IsZero() && stamp.Before(floor) {
 		stamp = floor
@@ -283,58 +345,74 @@ func (s *Store) Issue(now time.Time) (time.Time, bool) {
 	if stamp.Unix() > lastSecond {
 		return time.Time{}, false
 	}
-	s.readIssued()
-	s.keepIssued(stamp, unlocked)
+	s.keepIssued(stamp, s.offAt, unlocked)
 	return stamp, true
 }
 
 // keepIssued makes at the latest second kept, unless a later one is, and writes
-// it unless the file has it: a write that failed is made again by the next act.
+// it with off, the last switch-off, unless the file has both: a write that failed
+// is made again by the next act.
 // Called with the lock and s.mu held, after readIssued.
-func (s *Store) keepIssued(at time.Time, unlocked error) {
+func (s *Store) keepIssued(at, off time.Time, unlocked error) {
 	if at.After(s.lastIssued) {
 		s.lastIssued = at
 	}
-	if s.issuedPath == "" || !s.lastIssued.After(s.savedIssued) {
+	if off = off.Truncate(time.Second); off.Before(s.savedOff) {
+		off = s.savedOff
+	}
+	if s.issuedPath == "" || (!s.lastIssued.After(s.savedIssued) && !off.After(s.savedOff)) {
 		return
 	}
-	raw, _ := json.Marshal(persistedIssued{IssuedAt: s.lastIssued.Unix()})
+	file := persistedIssued{IssuedAt: s.lastIssued.Unix()}
+	if !off.IsZero() {
+		file.OffAt = off.Unix()
+	}
+	raw, _ := json.Marshal(file)
 	if err := statefile.Write(s.issuedPath, raw); err != nil {
 		s.sayIssued.Once("mcp: %v", err)
 		return
 	}
-	s.savedIssued = s.lastIssued
+	s.savedIssued, s.savedOff = s.lastIssued, off
 	s.sayIssued.Clear()
 	s.written(unlocked)
 }
 
-// readIssued brings lastIssued up to what the state directory holds. Called
-// with the lock held.
-func (s *Store) readIssued() {
+// readIssued brings lastIssued and offAt up to what the state directory holds. Called
+// with s.mu held, and with the lock before a write; the file is replaced whole,
+// so reading it needs no other. It answers false for a file that is there and
+// could not be read.
+func (s *Store) readIssued() bool {
 	if s.issuedPath == "" {
-		return
+		return true
 	}
-	s.savedIssued = time.Time{}
+	s.savedIssued, s.savedOff = time.Time{}, time.Time{}
 	raw, err := os.ReadFile(s.issuedPath)
 	if os.IsNotExist(err) {
-		return
+		return true
 	}
 	var file persistedIssued
 	if err == nil {
-		if err = json.Unmarshal(raw, &file); err == nil && (file.IssuedAt < 0 || file.IssuedAt > lastSecond) {
+		if err = json.Unmarshal(raw, &file); err == nil && (file.IssuedAt < 0 || file.IssuedAt > lastSecond || file.OffAt < 0 || file.OffAt > lastSecond) {
 			err = errors.New("it holds no date")
 		}
 	}
 	if err != nil {
 		s.sayIssued.Once("mcp: %s could not be read: %v", s.issuedPath, err)
-		return
+		return false
 	}
 	if file.IssuedAt > 0 {
 		s.savedIssued = time.Unix(file.IssuedAt, 0)
 	}
+	if file.OffAt > 0 {
+		s.savedOff = time.Unix(file.OffAt, 0)
+	}
+	if s.savedOff.After(s.offAt) {
+		s.offAt = s.savedOff
+	}
 	if s.savedIssued.After(s.lastIssued) {
 		s.lastIssued = s.savedIssued
 	}
+	return true
 }
 
 // Set turns the switch on or off, in memory first: a failed write
@@ -386,7 +464,11 @@ func (s *Store) Set(on bool) error {
 	file := persisted{Enabled: &on, Write: rand.Text()}
 	if !s.offAt.IsZero() {
 		file.OffAt = s.offAt.Unix()
-		s.keepIssued(time.Unix(file.OffAt, 0), unlocked)
+		off := s.offAt
+		if on {
+			off = wasOffAt // Kept once the switch is: where it is not, nothing changes.
+		}
+		s.keepIssued(time.Unix(file.OffAt, 0), off, unlocked)
 	}
 	raw, _ := json.Marshal(file)
 	if err := statefile.Write(s.path, raw); err != nil {
@@ -404,6 +486,7 @@ func (s *Store) Set(on bool) error {
 	if on && s.unusable {
 		s.say.Log("mcp: %s was replaced; the switch starts anew", s.path)
 	}
+	s.keepIssued(s.lastIssued, s.offAt, unlocked)
 	s.seen, s.unusable, s.offUnsaved = raw, false, false
 	s.say.Clear()
 	s.sayRead.Clear()

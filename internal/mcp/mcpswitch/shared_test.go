@@ -299,7 +299,7 @@ func written(t *testing.T, dir, raw string, at time.Time) {
 
 // settle has s take its file, as it now is, for one it has seen long enough.
 func settle(s *Store) {
-	s.seenSince = s.seenSince.Add(-time.Hour)
+	s.seenSince, s.dates.since = s.seenSince.Add(-time.Hour), s.dates.since.Add(-time.Hour)
 	s.Enabled()
 }
 
@@ -340,8 +340,8 @@ func TestASwitchThatWasNotSavedStandsUntilTheNextOne(t *testing.T) {
 		}
 		if !on {
 			written(t, dir, `{"enabled":true,"offAt":5}`, time.Now())
-			if !s.Enabled() || !s.OffAt().Equal(sharedAt) {
-				t.Errorf("on %v, off at %v, want on, off at %v", s.Enabled(), s.OffAt(), sharedAt)
+			if s.Enabled() || !s.OffAt().Equal(sharedAt) {
+				t.Errorf("on %v, off at %v, want off, off at %v", s.Enabled(), s.OffAt(), sharedAt)
 			}
 		}
 		other := console(dir, sharedAt.Add(time.Minute))
@@ -533,7 +533,7 @@ func TestAFileJustWrittenIsReadAgainOnTheSameTimeAndSize(t *testing.T) {
 	}
 }
 
-// An unchanged file costs a request one os.Stat.
+// Unchanged files cost a request one os.Stat each.
 func BenchmarkOffAtUnchanged(b *testing.B) {
 	dir := b.TempDir()
 	if err := New(dir, nil).Set(true); err != nil {

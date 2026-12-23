@@ -59,6 +59,8 @@ dialog draws it first, as a New extra line.
   are listed beside Connect, a declared one first where the cluster's own is the
   default `app`, for the statistics and the tables. The choice stays where one
   cannot be read, and a refused list of databases or roles is said (#831).
+- **The assistant's switch keeps its last switch-off.** Its time is also kept in
+  `mcp-issued.json`, and each console follows it (#830).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
