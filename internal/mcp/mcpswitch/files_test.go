@@ -3,7 +3,9 @@ package mcpswitch
 // What the switch keeps when one of its files is unreadable, damaged or lost.
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -258,5 +260,218 @@ func TestASwitchSetAgainIsReadOnTheSameTimeAndSize(t *testing.T) {
 	}
 	if !s.Enabled() || string(s.seen) == string(unread) {
 		t.Errorf("on %v, still at %s, want on, read again", s.Enabled(), s.seen)
+	}
+}
+
+// issued is what dir's file of dates holds.
+func issued(t *testing.T, dir string) persistedIssued {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, IssuedFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file persistedIssued
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+// The last switch-off is kept with the latest stamp, and a stamp keeps it.
+func TestTheLastSwitchOffIsKeptWithTheLatestStamp(t *testing.T) {
+	dir := t.TempDir()
+	s := console(dir, sharedAt)
+	set(t, s, true)
+	set(t, s, false)
+	off := s.OffAt().Unix()
+	if got := issued(t, dir); got.OffAt != off || got.IssuedAt != off {
+		t.Errorf("turned off: %+v, want both at %d", got, off)
+	}
+	set(t, s, true)
+	stamp, ok := s.Issue(sharedAt.Add(time.Minute))
+	if got := issued(t, dir); !ok || got.OffAt != off || got.IssuedAt != stamp.Unix() {
+		t.Errorf("stamped %v: %+v, want off at %d, issued at %d", ok, got, off, stamp.Unix())
+	}
+}
+
+// Files that say nothing of it, an earlier version's, are followed as they are.
+func TestDatesWithNoSwitchOffAreFollowed(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		dir := t.TempDir()
+		written(t, dir, fmt.Sprintf(`{"enabled":%t,"offAt":100}`, on), time.Now())
+		if err := os.WriteFile(filepath.Join(dir, IssuedFileName), []byte(`{"issuedAt":5000}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s := console(dir, sharedAt); s.Enabled() != on || s.OffAt().Unix() != 100 {
+			t.Errorf("on %t, off at %v, want on %t, off at 100", s.Enabled(), s.OffAt(), on)
+		}
+	}
+}
+
+// A switch-off whose date cannot be kept there is made and saved all the same,
+// and the next act keeps it.
+func TestASwitchOffIsMadeWhereItsDateCannotBeKept(t *testing.T) {
+	dir := t.TempDir()
+	s := console(dir, sharedAt)
+	set(t, s, true)
+	unblock := blocked(t, dir, IssuedFileName)
+	set(t, s, false)
+	for name, c := range map[string]*Store{"running": s, "new": console(dir, sharedAt)} {
+		if c.Enabled() || !c.OffAt().Equal(sharedAt) {
+			t.Errorf("%s: on %t, off at %v, want off at %v", name, c.Enabled(), c.OffAt(), sharedAt)
+		}
+	}
+	unblock()
+	set(t, s, true)
+	if got := issued(t, dir); got.OffAt != sharedAt.Unix() || !console(dir, sharedAt).Enabled() {
+		t.Errorf("the next act kept %+v, want off at %d, and on", got, sharedAt.Unix())
+	}
+}
+
+// With the clock set back between them, each switch-off is past the previous one
+// and each switch-on is followed.
+func TestTheSwitchIsFollowedWithTheClockSetBack(t *testing.T) {
+	dir := t.TempDir()
+	s := console(dir, sharedAt)
+	set(t, s, true)
+	for n := range 3 {
+		before := s.OffAt()
+		s.Now = func() time.Time { return sharedAt.Add(-time.Duration(n) * time.Hour) }
+		for _, on := range []bool{false, true} {
+			set(t, s, on)
+			for name, c := range map[string]*Store{"running": s, "new": console(dir, sharedAt.Add(-24*time.Hour))} {
+				if c.Enabled() != on || !c.OffAt().After(before) {
+					t.Errorf("%d, %s: on %t, off at %v, want on %t, off past %v", n, name, c.Enabled(), c.OffAt(), on, before)
+				}
+			}
+		}
+	}
+}
+
+// A switch-off the dates hold and the switch's file does not is followed by a
+// running console and by a new one, and so is the next switch-on.
+func TestTheSwitchFollowsTheSwitchOffTheDatesHold(t *testing.T) {
+	for _, settled := range []bool{false, true} {
+		dir := t.TempDir()
+		s := console(dir, sharedAt)
+		set(t, s, true)
+		if s.Enabled(); settled {
+			settle(s)
+		}
+		off := sharedAt.Add(time.Minute)
+		dates := fmt.Sprintf(`{"issuedAt":%d,"offAt":%d}`, off.Unix(), off.Unix())
+		if err := os.WriteFile(filepath.Join(dir, IssuedFileName), []byte(dates), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for name, c := range map[string]*Store{"running": s, "new": console(dir, sharedAt)} {
+			if c.Enabled() || !c.OffAt().Equal(off) {
+				t.Errorf("settled %t, %s: on %t, off at %v, want off at %v", settled, name, c.Enabled(), c.OffAt(), off)
+			}
+		}
+		if _, ok := s.Issue(sharedAt.Add(time.Hour)); ok {
+			t.Errorf("settled %t: a session was stamped", settled)
+		}
+		set(t, s, true)
+		for name, c := range map[string]*Store{"running": s, "new": console(dir, sharedAt)} {
+			if !c.Enabled() || c.OffAt().Before(off) {
+				t.Errorf("settled %t, %s: on %t, off at %v, want on, off at %v", settled, name, c.Enabled(), c.OffAt(), off)
+			}
+		}
+	}
+}
+
+// Dates that cannot be read at the start are left as they are, and followed once
+// they can be, their time and size the same.
+func TestDatesUnreadableAtTheStartAreReadLater(t *testing.T) {
+	if os.Getuid() <= 0 {
+		t.Skip("the mode binds neither root nor Windows")
+	}
+	dir := t.TempDir()
+	written(t, dir, `{"enabled":true,"offAt":100}`, time.Now())
+	path := filepath.Join(dir, IssuedFileName)
+	if err := os.WriteFile(path, []byte(`{"issuedAt":5000,"offAt":5000}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	s := console(dir, sharedAt)
+	settle(s)
+	if !s.Enabled() {
+		t.Fatal("off, want on as the switch's file says")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s.Enabled() || s.OffAt().Unix() != 5000 {
+		t.Errorf("on %t, off at %v, want off at 5000", s.Enabled(), s.OffAt())
+	}
+}
+
+// Damaged dates are left by a start: only an act replaces them.
+func TestAStartLeavesDamagedDates(t *testing.T) {
+	dir := t.TempDir()
+	written(t, dir, `{"enabled":true,"offAt":100}`, time.Now())
+	path := filepath.Join(dir, IssuedFileName)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := console(dir, sharedAt)
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != "{" {
+		t.Errorf("the dates are now %q, %v", raw, err)
+	}
+	set(t, s, true)
+	if got := issued(t, dir); got.OffAt != 100 {
+		t.Errorf("the next act kept %+v, want off at 100", got)
+	}
+}
+
+// Turned off then on where nothing can be written, the switch is on here.
+func TestTheLastOfTwoSwitchesNotSavedStands(t *testing.T) {
+	if os.Getuid() <= 0 {
+		t.Skip("the mode binds neither root nor Windows")
+	}
+	dir := t.TempDir()
+	s := console(dir, sharedAt)
+	set(t, s, true)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	for _, on := range []bool{false, true} {
+		if err := s.Set(on); !errors.Is(err, statefile.ErrNotSaved) || s.Enabled() != on {
+			t.Errorf("set %t: %v, on %t", on, err, s.Enabled())
+		}
+	}
+}
+
+// A start adds to the dates the switch-off they do not have, and leaves the switch
+// as it is; so does a switch started anew.
+func TestAStartKeepsTheLastSwitchOffWithTheDates(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		for _, dates := range []string{"", `{"issuedAt":50}`, `{"issuedAt":5000}`} {
+			dir := t.TempDir()
+			raw := fmt.Sprintf(`{"enabled":%t,"offAt":100}`, on)
+			written(t, dir, raw, time.Now())
+			if dates != "" {
+				if err := os.WriteFile(filepath.Join(dir, IssuedFileName), []byte(dates), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := console(dir, sharedAt)
+			if got := issued(t, dir); s.Enabled() != on || got.OffAt != 100 || got.IssuedAt < 100 {
+				t.Errorf("dates %q: on %t, kept %+v, want on %t, off at 100", dates, s.Enabled(), got, on)
+			}
+			if kept, err := os.ReadFile(filepath.Join(dir, FileName)); err != nil || string(kept) != raw {
+				t.Errorf("the switch's file is now %q, %v", kept, err)
+			}
+		}
+	}
+	dir := t.TempDir()
+	written(t, dir, "{", time.Now())
+	s := console(dir, sharedAt)
+	set(t, s, true)
+	if got := issued(t, dir); got.OffAt != s.OffAt().Unix() {
+		t.Errorf("started anew: kept %+v, want off at %d", got, s.OffAt().Unix())
 	}
 }

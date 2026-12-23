@@ -52,6 +52,8 @@ dialog draws it first, as a New extra line.
 - **An assistant's switch that cannot be turned on says so.** Where its file
   can be neither read nor replaced, Settings reads "The MCP server stays off:
   its file cannot be replaced", and the path is in the log only (#828).
+- **The assistant's switch keeps its last switch-off.** Its time is also kept in
+  `mcp-issued.json`, and each console follows it (#830).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
