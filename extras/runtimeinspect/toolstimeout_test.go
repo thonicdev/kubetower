@@ -94,6 +94,91 @@ func TestThePerformanceFilesToolTimeoutIsATimeout(t *testing.T) {
 	}
 }
 
+// A listing that ended with an error is not the whole list, whatever it printed.
+func TestAPerformanceFileListingStoppedIsNotTheWholeList(t *testing.T) {
+	const path = "/proc/1/root/tmp/hsperfdata_app/1"
+	execTakes(t, time.Second)
+	for _, res := range []extension.ExecResult{{ExitCode: 143}, {ExitCode: 137}, {ExitCode: 1}, {Truncated: true}} {
+		for _, listing := range []string{"", "perf 1 " + path + "\njava 1\n"} {
+			res.Stdout = []byte(listing)
+			tools, tc := toolsPerfHost(t, "", map[string][]byte{path: perfFile(t, "jdk21-g1")})
+			argv, err := perfArgv("", &tc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools.execs[strings.Join(argv, " ")] = execAnswer{res: res}
+			own := perfHost(t, "", nil)
+			own.execs[perfListArgv] = execAnswer{res: res}
+			for query, h := range map[string]*fakeHost{"?via=tools": tools, "": own} {
+				rec := post(t, h, perfPathPath+query, "")
+				if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"code":"`+CodePerfUnreadable+`"`) {
+					t.Errorf("exit %d, cut %t, %q printed%s: answered %d %s", res.ExitCode, res.Truncated, listing, query, rec.Code, rec.Body)
+				}
+			}
+		}
+	}
+}
+
+// The Python view's three commands: the search, the stacks and the record. Each
+// one that stopped is a timeout only once its limit is reached, and never a
+// container with no Python process.
+func TestAPythonCommandStoppedIsNeverAnAnswer(t *testing.T) {
+	stacks := []string{"sh", "-c", pyspyStacksScript, "sh", "1", "14", "15"}
+	for _, c := range []struct {
+		name, path string
+		limit      time.Duration
+		argv       []string
+		early      string // the code of an early stop
+		printed    []string
+	}{
+		{"the search, stacks", pyStacksPath, pyspyStacksTimeout, []string{"sh", "-c", pyspyFind}, CodeProcessReadFailed,
+			[]string{"", "@@scope 1\n", "@@scope 1\n@@python 1 0\n"}},
+		{"the search, record", pyRecordPath + "?seconds=10&confirm=word", pyspyStacksTimeout, []string{"sh", "-c", pyspyFind},
+			CodeProcessReadFailed, []string{"", "@@scope 1\n@@python 1 0\n"}},
+		{"the stacks", pyStacksPath, pyspyStacksTimeout, stacks, CodeExecFailed, []string{"", "@@dump 1\n", "@@dump 1\n[{\"pid\""}},
+		{"the record", pyRecordPath + "?seconds=10&confirm=word", 40 * time.Second,
+			[]string{"sh", "-c", pyspyRecordScript, "sh", "10", "50", "1", "children"}, CodeRecordUnreadable,
+			[]string{"", "@@record 1\n{\"shared\""}},
+	} {
+		for _, end := range toolsEnds(c.limit) {
+			for _, printed := range c.printed {
+				h, key := pyspyHost(t)
+				h.execs[key(c.limit, c.argv...)] = execAnswer{res: extension.ExecResult{ExitCode: end.code, Stdout: []byte(printed)}}
+				execTakes(t, end.took)
+				want, status := c.early, http.StatusBadGateway
+				if end.timeout {
+					want, status = CodeExecTimedOut, http.StatusGatewayTimeout
+				}
+				rec := post(t, h, c.path, "")
+				if rec.Code != status || !strings.Contains(rec.Body.String(), `"code":"`+want+`"`) {
+					t.Errorf("%s, exit %d after %s, %q printed: answered %d %s", c.name, end.code, end.took, printed, rec.Code, rec.Body)
+				}
+			}
+		}
+	}
+	h, key := pyspyHost(t)
+	h.execs[key(pyspyStacksTimeout, "sh", "-c", pyspyFind)] =
+		execAnswer{res: extension.ExecResult{Stdout: []byte("@@scope 1\n@@python 1 0\n"), Truncated: true}}
+	if rec := post(t, h, pyStacksPath, ""); !strings.Contains(rec.Body.String(), `"code":"`+CodeProcessReadFailed+`"`) {
+		t.Errorf("a search cut at the output bound answered %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The stacks read before the limit are kept, and the others said to be left.
+func TestTheStacksReadBeforeTheLimitAreKept(t *testing.T) {
+	h, key := pyspyHost(t)
+	execTakes(t, pyspyStacksTimeout)
+	h.execs[key(pyspyStacksTimeout, "sh", "-c", pyspyStacksScript, "sh", "1", "14", "15")] = execAnswer{res: extension.ExecResult{
+		ExitCode: exitToolsTerminated,
+		Stdout:   []byte("@@dump 1\n[{\"pid\":1,\"frames\":[]}]\n@@rc 0\n@@dump 14\n[{"),
+	}}
+	rec := post(t, h, pyStacksPath, "")
+	got := decode[pyStacksAnswer](t, rec)
+	if rec.Code != http.StatusOK || got.Threads != 1 || len(got.Processes) != 2 || !got.More || got.Processes[1].Problem != CodeExecFailed {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body)
+	}
+}
+
 // endedStream is a streamer whose command ends with a code and writes nothing.
 type endedStream int
 

@@ -42,6 +42,10 @@ dialog draws it first, as a New extra line.
 - **A press on an extra or on Applications updates every screen.** The extras,
   the Applications switch and the menus of every cluster are read again, where
   some kept their old state until a reload (#809).
+- **The runtime view no longer takes a listing that stopped early for the whole
+  one.** Where the search for a container's JVMs or Python processes ends with
+  an error or reaches its time limit, the tab says so instead of "No JVM" or
+  "No Python process" (#825).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
