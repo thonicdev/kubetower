@@ -775,7 +775,10 @@ Backups, ScheduledBackups, Poolers, and Databases, Publications and
 Subscriptions where the operator serves them - and the instance pods, through
 the same reviewed reads as the console's lists, and changes nothing.
 
-**Connect**, on a cluster's page, opens its database for that request only:
+**Connect**, on a cluster's page, opens the database chosen beside it, for that
+request only. The choice holds the bootstrap's database and those a `Database`
+resource declares; where the bootstrap's is the operator's default, `app`, a
+declared one comes first. Each read of its statistics or tables opens:
 
 - a port-forward to the cluster's `<name>-rw` Service, reviewed for the person
   (`create pods/portforward`), and sent a password only once the tunnel names

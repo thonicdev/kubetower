@@ -3,29 +3,25 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
-import { rowsQuery, tablesQuery, type PageKey, type TableRow, type Tables } from './data';
+import { rowsQuery, type PageKey, type TableRow, type Tables } from './data';
 import { bytes } from './parts';
 import { Problem } from './states';
 import { TableWindow } from './TableWindow';
 
 /**
- * A cluster's tables, the Redis Viewer's way: the tables of a database and
+ * A database's tables, the Redis Viewer's way: the tables of one
  * schema on the left, with their estimated rows and size; the picked table's
  * rows on the right, a page at a time, each value drawn for its type; and the
  * value a cell holds in full under them. Read through the cluster's own
  * read-only SQL door (`extras/cnpg/sqlconn.go`), only when asked.
  */
-export function TableBrowser({ cluster, namespace, name, first }: { cluster: string; namespace: string; name: string; first: Tables }): ReactNode {
-  const [database, setDatabase] = useState(first.database);
-  const read = useQuery({ ...tablesQuery(cluster, namespace, name, database === first.database ? '' : database), enabled: database !== first.database });
-  const tables = database === first.database ? first : read.data;
-  const databases = first.databases ?? [first.database];
+export function TableBrowser({ cluster, namespace, name, tables }: { cluster: string; namespace: string; name: string; tables: Tables }): ReactNode {
+  const database = tables.database;
   const [schema, setSchema] = useState('');
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<{ schema: string; table: string } | undefined>(undefined);
 
   const shown = useMemo(() => {
-    if (tables === undefined) return [];
     const needle = search.trim().toLowerCase();
     return tables.tables.filter((t) => (schema === '' || t.schema === schema) && (needle === '' || `${t.schema}.${t.name}`.toLowerCase().includes(needle)));
   }, [tables, schema, search]);
@@ -33,8 +29,7 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
   return (
     <div className="flex flex-col gap-2" data-table-browser="">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Choice label="Database" value={database} options={databases} onChange={(d) => { setDatabase(d); setSchema(''); setPicked(undefined); }} />
-        {tables !== undefined && tables.schemas.length > 1 ? (
+        {tables.schemas.length > 1 ? (
           <Choice label="Schema" value={schema} options={['', ...tables.schemas]} onChange={setSchema} />
         ) : null}
         <input
@@ -45,36 +40,30 @@ export function TableBrowser({ cluster, namespace, name, first }: { cluster: str
           onChange={(e) => setSearch(e.target.value)}
           className={`min-w-0 flex-1 basis-32 rounded-md border border-line bg-panel-2 px-2 py-1 ${focusRing}`}
         />
-        {tables === undefined ? null : (
-          <Pill neutral="muted" title={tables.complete ? undefined : `The first ${String(tables.tables.length)} tables`}>
-            {`${String(shown.length)}${tables.complete ? '' : '+'} tables`}
-          </Pill>
-        )}
-        {tables === undefined || tables.tables.length === 0 || (tables.unreadable ?? 0) === 0 ? null : (
+        <Pill neutral="muted" title={tables.complete ? undefined : `The first ${String(tables.tables.length)} tables`}>
+          {`${String(shown.length)}${tables.complete ? '' : '+'} tables`}
+        </Pill>
+        {tables.tables.length === 0 || (tables.unreadable ?? 0) === 0 ? null : (
           <span data-unreadable="">
             <Pill tone="warn">{unreadableText(tables)}</Pill>
           </span>
         )}
       </div>
-      {tables === undefined ? (
-        read.isError ? <Problem error={read.error} onRetry={() => void read.refetch()} /> : <Pending what={`the tables of ${database}`} />
-      ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-          <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} empty={tables.tables.length === 0 && (tables.unreadable ?? 0) > 0 ? unreadableText(tables) : 'No table'} />
-          {picked === undefined ? null : (
-            <TableView
-              key={`${database}.${picked.schema}.${picked.table}`}
-              cluster={cluster}
-              namespace={namespace}
-              name={name}
-              database={database}
-              table={tables.tables.find((t) => t.schema === picked.schema && t.name === picked.table)}
-              schema={picked.schema}
-              tableName={picked.table}
-            />
-          )}
-        </div>
-      )}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <TableList tables={shown} schemas={tables.schemas} picked={picked} onPick={setPicked} empty={tables.tables.length === 0 && (tables.unreadable ?? 0) > 0 ? unreadableText(tables) : 'No table'} />
+        {picked === undefined ? null : (
+          <TableView
+            key={`${database}.${picked.schema}.${picked.table}`}
+            cluster={cluster}
+            namespace={namespace}
+            name={name}
+            database={database}
+            table={tables.tables.find((t) => t.schema === picked.schema && t.name === picked.table)}
+            schema={picked.schema}
+            tableName={picked.table}
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -84,9 +73,9 @@ function unreadableText(t: Tables): string {
   return `${(t.unreadable ?? 0).toLocaleString('en-US')} not readable${role}`;
 }
 
-function Choice({ label, value, options, onChange }: { label: string; value: string; options: readonly string[]; onChange: (v: string) => void }): ReactNode {
+export function Choice({ label, value, options, onChange }: { label: string; value: string; options: readonly string[]; onChange: (v: string) => void }): ReactNode {
   return (
-    <select aria-label={label} className={`rounded-md border border-line bg-panel px-1 py-1 text-fg ${focusRing}`} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label={label} className={`max-w-full min-w-0 rounded-md border border-line bg-panel px-1 py-1 text-fg ${focusRing}`} value={value} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => (
         <option key={o} value={o}>
           {o === '' ? 'all schemas' : o}

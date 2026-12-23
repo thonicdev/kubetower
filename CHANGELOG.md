@@ -33,6 +33,9 @@ dialog draws it first, as a New extra line.
 - **An application rolling out in one of its namespaces reads progressing,
   whichever is read first.** One progressing only in the second namespace
   read showed as healthy (#810).
+- **The Windows setup leaves alone a `kubetower.exe.old` that is not
+  KubeTower's.** It removes an executable an update set aside, and no longer a
+  person's own file under one of those names (#811).
 - **A change to the extras is made on `extras.json` as it is now.** Where the
   file was edited, or written by another console on the same state directory,
   since it was last read, it is read again before the change, so neither
@@ -52,6 +55,10 @@ dialog draws it first, as a New extra line.
 - **An assistant's switch that cannot be turned on says so.** Where its file
   can be neither read nor replaced, Settings reads "The MCP server stays off:
   its file cannot be replaced", and the path is in the log only (#828).
+- **Postgres (CNPG) opens the database an application declares.** The databases
+  are listed beside Connect, a declared one first where the cluster's own is the
+  default `app`, for the statistics and the tables. The choice stays where one
+  cannot be read, and a refused list of databases or roles is said (#831).
 - **The assistant's switch keeps its last switch-off.** Its time is also kept in
   `mcp-issued.json`, and each console follows it (#830).
 
