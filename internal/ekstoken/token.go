@@ -78,16 +78,21 @@ type Provider struct {
 	// identities is an interface so tests can drive the refusal path without
 	// an AWS account.
 	credentials aws.CredentialsProvider
-	// base is what credentials was before an assume-role wrapped it (the same
-	// value when nothing is assumed): AssumeRoleProvider reports itself as the
-	// source and hides what it authenticated with.
-	base       aws.CredentialsProvider
+	// base is what the profile gives, under a role `--role-arn` assumes (the
+	// same value when nothing is assumed): AssumeRoleProvider reports itself as
+	// the source and hides what it authenticated with.
+	base       *renewed
 	identities callerIdentityAPI
 
+	// mu is never held while anything is asked of AWS.
 	mu      sync.Mutex
 	presign *sts.PresignClient
 	token   string
 	minted  time.Time
+	// signedAt and identifiedAt are base's reading the token and the identity
+	// came from: neither outlives it, so the identity shown is the one that
+	// signs.
+	signedAt, identifiedAt uint64
 	// identity, report and reported are the refusal diagnosis, under the token's
 	// mutex because a goroutine the RoundTripper starts writes them.
 	identity Identity
@@ -110,33 +115,21 @@ type callerIdentityAPI interface {
 // classifies it; failing at construction would drop the cluster from the
 // rail instead.
 func New(ctx context.Context, spec Spec) (*Provider, error) {
-	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region)}
-	if spec.Profile != "" {
-		options = append(options, config.WithSharedConfigProfile(spec.Profile))
-	}
-	cfg, err := config.LoadDefaultConfig(ctx, options...)
+	cfg, err := load(ctx, spec)
 	if err != nil {
-		return nil, fmt.Errorf("reading the AWS configuration for %q: %w", spec.Cluster, err)
+		return nil, err
 	}
-
-	// After the load, so a malformed `~/.aws/config` is reported as such. A
-	// profile carrying both an SSO session and static credentials would sign
-	// as another IAM identity here than in the CLI (shadow.go).
-	if shadow, ok := shadowedProfile(ctx, spec.Profile); ok {
-		return nil, fmt.Errorf("%w: %s", ErrProfileShadowed, shadow.Sentence())
-	}
-
-	// Held before the swap below, the only moment it exists:
-	// AssumeRoleProvider.Retrieve stamps its own name over Source, which would
-	// hide whether the profile was honored on exactly the contexts most
-	// likely to be affected.
-	base := cfg.Credentials
+	base := &renewed{held: cfg.Credentials, reading: 1, read: func(ctx context.Context) (aws.CredentialsProvider, error) {
+		again, err := load(ctx, spec)
+		return again.Credentials, err
+	}}
+	cfg.Credentials = base
 
 	if spec.RoleARN != "" {
 		// Assumed with the profile's own credentials, as `--role-arn` does,
 		// and cached in memory so AssumeRole runs once an hour, not once a token.
 		cfg.Credentials = aws.NewCredentialsCache(
-			stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), spec.RoleARN))
+			plain{stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), spec.RoleARN)})
 	}
 
 	client := sts.NewFromConfig(cfg)
@@ -152,15 +145,57 @@ func New(ctx context.Context, spec Spec) (*Provider, error) {
 	}, nil
 }
 
-// Token returns a token, minting one when the held one is old enough.
-func (p *Provider) Token(ctx context.Context) (string, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.token != "" && time.Since(p.minted) < mintInterval {
-		return p.token, nil
+// load reads the AWS configuration for spec, reaching nothing.
+func load(ctx context.Context, spec Spec) (aws.Config, error) {
+	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region)}
+	if spec.Profile != "" {
+		options = append(options, config.WithSharedConfigProfile(spec.Profile))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, options...)
+	if err != nil {
+		return aws.Config{}, fmt.Errorf("reading the AWS configuration for %q: %w", spec.Cluster, err)
 	}
 
+	// After the load, so a malformed `~/.aws/config` is reported as such. A
+	// profile carrying both an SSO session and static credentials would sign
+	// as another IAM identity here than in the CLI (shadow.go).
+	if shadow, ok := shadowedProfile(ctx, spec.Profile); ok {
+		return aws.Config{}, fmt.Errorf("%w: %s", ErrProfileShadowed, shadow.Sentence())
+	}
+	return cfg, nil
+}
+
+// Token returns a token, minting one when the held one is old enough.
+//
+// Requests that need new credentials at the same time share one exchange, the
+// SDK's, and its answer, a failure included. None waits past its own deadline.
+func (p *Provider) Token(ctx context.Context) (string, error) {
+	if token, held := p.held(); held {
+		return token, nil
+	}
+	var token string
+	at, err := p.base.during(ctx, func() (err error) {
+		token, err = p.sign(ctx)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.token, p.signedAt, p.minted = token, at, time.Now()
+	return token, nil
+}
+
+// held is the last token, while it is recent enough and its reading stands.
+func (p *Provider) held() (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.token, p.token != "" && p.signedAt == p.base.current() && time.Since(p.minted) < mintInterval
+}
+
+// sign presigns the URL and wraps it as a token.
+func (p *Provider) sign(ctx context.Context) (string, error) {
 	signed, err := p.presign.PresignGetCallerIdentity(ctx, &sts.GetCallerIdentityInput{},
 		func(o *sts.PresignOptions) {
 			o.ClientOptions = append(o.ClientOptions, func(so *sts.Options) {
@@ -183,15 +218,9 @@ func (p *Provider) Token(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
 	}
 
-	token, err := composeToken(signed.URL, p.spec.Cluster)
-	if err != nil {
-		// Not held: a token the authenticator will refuse is not one to keep,
-		// and an error here is a sentence internal/health can classify.
-		return "", err
-	}
-	p.token = token
-	p.minted = time.Now()
-	return p.token, nil
+	// A token the authenticator will refuse is not one to keep, and an error
+	// here is a sentence internal/health can classify.
+	return composeToken(signed.URL, p.spec.Cluster)
 }
 
 // RoundTripper puts the token on every request.

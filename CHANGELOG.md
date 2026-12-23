@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The AWS SDK's credentials modules are up to date.** After an
+  `aws sso login`, the next refresh of an EKS cluster uses the new session,
+  and the identity shown is always the one that signs (#817).
+
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
 ### Changed
