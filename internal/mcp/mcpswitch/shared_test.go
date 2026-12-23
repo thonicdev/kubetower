@@ -297,6 +297,12 @@ func written(t *testing.T, dir, raw string, at time.Time) {
 	}
 }
 
+// settle has s take its file, as it now is, for one it has seen long enough.
+func settle(s *Store) {
+	s.seenSince = s.seenSince.Add(-time.Hour)
+	s.Enabled()
+}
+
 // A switch set here and not saved stands here while its file is as it was, and
 // follows the next one written.
 func TestASwitchThatWasNotSavedStandsUntilTheNextOne(t *testing.T) {
@@ -474,6 +480,7 @@ func TestAFileIsReadAgainWhenItsTimeOrItsSizeChanged(t *testing.T) {
 	if os.Getuid() <= 0 {
 		return // The mode binds neither root nor Windows.
 	}
+	settle(s)
 	// Its mode is neither its time nor its size.
 	if err := os.Chmod(filepath.Join(dir, FileName), 0); err != nil {
 		t.Fatal(err)
@@ -532,11 +539,8 @@ func BenchmarkOffAtUnchanged(b *testing.B) {
 	if err := New(dir, nil).Set(true); err != nil {
 		b.Fatal(err)
 	}
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(dir, FileName), old, old); err != nil {
-		b.Fatal(err)
-	}
 	s := New(dir, nil)
+	settle(s)
 	for b.Loop() {
 		s.OffAt()
 	}
