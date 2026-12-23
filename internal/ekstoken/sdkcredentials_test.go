@@ -78,76 +78,144 @@ func TestAuthenticationHeadersStayOnTheirHost(t *testing.T) {
 }
 
 // Expired credentials that cannot be renewed are an error and never sign, and
-// the next request asks again.
+// the next request asks again: for the profile itself, and for a role assumed
+// with it.
 func TestExpiredCredentialsAreNotSignedWith(t *testing.T) {
-	const renewed = "AKIAEXAMPLERENEWEDKEY"
-	var step atomic.Int32
-	signedIn(t, func(w http.ResponseWriter, _ *http.Request) {
-		switch step.Load() {
-		case 0:
-			roleCredentials(w, fakeKeyID, time.Now().Add(-time.Second))
-		case 1:
-			w.WriteHeader(http.StatusServiceUnavailable)
-		default:
-			roleCredentials(w, renewed, time.Now().Add(time.Hour))
-		}
-	})
-	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	sign := func() (string, error) {
-		provider.token = "" // as when mintInterval has passed
-		token, err := provider.Token(context.Background())
-		if err != nil {
-			return "", err
-		}
-		return DecodeForDiagnosis(token)
-	}
+	for _, tc := range []struct{ name, config, profile, role string }{
+		{name: "the profile", config: ssoSessionProfile, profile: "prod-devops"},
+		{name: "a role assumed with it", config: ssoSessionProfile, profile: "prod-devops", role: fakeRole},
+		{name: "a profile's source_profile", config: ssoSessionProfile + sourceProfile, profile: "deploy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var down atomic.Bool
+			var life atomic.Int64 // of what is handed out
+			life.Store(int64(2 * time.Second))
+			var key atomic.Value
+			key.Store(fakeKeyID)
+			expires := func() time.Time { return time.Now().Add(time.Duration(life.Load())) }
+			signedIn(t, func(w http.ResponseWriter, _ *http.Request) {
+				if down.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				roleCredentials(w, key.Load().(string), expires())
+			})
+			awsFiles(t, tc.config, "")
+			assumeRole(t, func(w http.ResponseWriter) {
+				if down.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				assumed(w, key.Load().(string), expires())
+			})
+			provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: tc.profile, RoleARN: tc.role})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
 
-	if url, err := sign(); err != nil || !strings.Contains(url, fakeKeyID) {
-		t.Fatalf("the first credentials did not sign: %v", err)
-	}
-	step.Store(1)
-	if _, err := sign(); err == nil {
-		t.Error("a token was signed with expired credentials")
-	}
-	step.Store(2)
-	if url, err := sign(); err != nil || !strings.Contains(url, renewed) {
-		t.Errorf("the renewed credentials did not sign the next token: %v", err)
+			if url, err := signedNow(provider); err != nil || !strings.Contains(url, fakeKeyID) {
+				t.Fatalf("the first credentials did not sign: %v", err)
+			}
+			down.Store(true)
+			time.Sleep(2100 * time.Millisecond)
+			for range 3 {
+				if _, err := signedNow(provider); err == nil {
+					t.Fatal("a token was signed with expired credentials")
+				}
+			}
+			const renewed = "AKIAEXAMPLERENEWEDKEY"
+			key.Store(renewed)
+			life.Store(int64(time.Hour))
+			down.Store(false)
+			if url, err := signedNow(provider); err != nil || !strings.Contains(url, renewed) {
+				t.Errorf("the renewed credentials did not sign the next token: %v", err)
+			}
+		})
 	}
 }
 
-// A role that is refused costs one SSO exchange, not one a request.
-func TestARefusedRoleKeepsTheSourceCredentials(t *testing.T) {
-	var exchanges, refusals atomic.Int32
-	signedIn(t, func(w http.ResponseWriter, _ *http.Request) {
-		exchanges.Add(1)
-		roleCredentials(w, fakeKeyID, time.Now().Add(time.Hour))
-	})
-	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		refusals.Add(1)
-		w.Header().Set("Content-Type", "text/xml")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code>` +
-			`<Message>not authorized to perform: sts:AssumeRole</Message></Error></ErrorResponse>`))
-	}))
-	defer tokens.Close()
-	t.Setenv("AWS_ENDPOINT_URL_STS", tokens.URL)
-
-	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops",
-		RoleARN: "arn:aws:iam::111122223333:role/deploy"})
+// signedNow is the URL of a token signed now, as when mintInterval has passed.
+func signedNow(p *Provider) (string, error) {
+	p.mu.Lock()
+	p.token = ""
+	p.mu.Unlock()
+	token, err := p.Token(context.Background())
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		return "", err
 	}
+	return DecodeForDiagnosis(token)
+}
+
+const (
+	fakeRole      = "arn:aws:iam::111122223333:role/deploy"
+	sourceProfile = "\n[profile deploy]\nrole_arn = " + fakeRole + "\nsource_profile = prod-devops\n"
+)
+
+// assumeRole has answer stand for AWS's STS.
+func assumeRole(t *testing.T, answer func(http.ResponseWriter)) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/xml")
+		answer(w)
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("AWS_ENDPOINT_URL_STS", server.URL)
+}
+
+func assumed(w http.ResponseWriter, keyID string, expires time.Time) {
+	_, _ = fmt.Fprintf(w, `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>`+
+		`<Credentials><AccessKeyId>%s</AccessKeyId><SecretAccessKey>%s</SecretAccessKey>`+
+		`<SessionToken>s</SessionToken><Expiration>%s</Expiration></Credentials>`+
+		`</AssumeRoleResult></AssumeRoleResponse>`, keyID, fakeSecret, expires.UTC().Format(time.RFC3339Nano))
+}
+
+func denied(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(`<ErrorResponse><Error><Type>Sender</Type><Code>AccessDenied</Code>` +
+		`<Message>not authorized to perform: sts:AssumeRole</Message></Error></ErrorResponse>`))
+}
+
+// A role that is refused costs one SSO exchange or one run of the profile's
+// credential_process, not one a request. A profile's own source_profile is
+// inside the SDK: one exchange a request at most.
+func TestARefusedRoleKeepsTheSourceCredentials(t *testing.T) {
 	const requests = 20
-	for range requests {
-		if _, err := provider.Token(context.Background()); err == nil {
-			t.Fatal("a token was signed with a refused role")
-		}
-	}
-	if exchanges.Load() != 1 || refusals.Load() == 0 {
-		t.Errorf("%d requests made %d SSO exchanges and %d AssumeRole calls, want one exchange and a refusal",
-			requests, exchanges.Load(), refusals.Load())
+	runs := filepath.Join(t.TempDir(), "runs")
+	process := "[profile tool]\nregion = eu-west-3\ncredential_process = sh -c \"echo >> " + runs +
+		`; echo '{\"Version\":1,\"AccessKeyId\":\"` + fakeKeyID + `\",\"SecretAccessKey\":\"` + fakeSecret + `\"}'"` + "\n"
+	for _, tc := range []struct {
+		name, config, profile, role string
+		most                        int32
+	}{
+		{"the profile's session", ssoSessionProfile, "prod-devops", fakeRole, 1},
+		{"a credential_process", process, "tool", fakeRole, 1},
+		{"a profile's source_profile", ssoSessionProfile + sourceProfile, "deploy", "", requests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var exchanges, refusals atomic.Int32
+			signedIn(t, func(w http.ResponseWriter, _ *http.Request) {
+				exchanges.Add(1)
+				roleCredentials(w, fakeKeyID, time.Now().Add(time.Hour))
+			})
+			awsFiles(t, tc.config, "")
+			assumeRole(t, func(w http.ResponseWriter) { refusals.Add(1); denied(w) })
+			provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: tc.profile, RoleARN: tc.role})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			for range requests {
+				if _, err := provider.Token(context.Background()); err == nil {
+					t.Fatal("a token was signed with a refused role")
+				}
+			}
+			asked := exchanges.Load()
+			if raw, err := os.ReadFile(runs); err == nil && tc.profile == "tool" {
+				asked = int32(strings.Count(string(raw), "\n"))
+			}
+			if asked < 1 || asked > tc.most || refusals.Load() == 0 {
+				t.Errorf("%d requests asked for the source credentials %d times and for the role %d times, want at most %d and a refusal",
+					requests, asked, refusals.Load(), tc.most)
+			}
+		})
 	}
 }

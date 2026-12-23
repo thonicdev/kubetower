@@ -80,30 +80,30 @@ func (i Identity) Sentence() string {
 // tell" would outlive.
 func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	p.mu.Lock()
-	held := p.identity
+	held, at := p.identity, p.identifiedAt
 	p.mu.Unlock()
-	if held.ARN != "" {
+	if held.ARN != "" && at == p.base.current() {
 		return held, nil
 	}
 
-	// Outside the lock: Token takes the same mutex on every request, and an
-	// STS round trip under it would stall every request to this cluster.
-	source, under := credentialSource(ctx, p.credentials), credentialSource(ctx, p.base)
-	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	// Outside the lock: Token takes the same mutex on every request, and an STS
+	// round trip under it would stall every request to this cluster.
+	var found Identity
+	at, err := p.base.during(ctx, func() error {
+		found = Identity{Source: credentialSource(ctx, p.credentials), Base: credentialSource(ctx, p.base)}
+		out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+		if err != nil {
+			return fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
+		}
+		found.ARN, found.Account = aws.ToString(out.Arn), aws.ToString(out.Account)
+		return nil
+	})
 	if err != nil {
-		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
-	}
-
-	found := Identity{Source: source, Base: under}
-	if out.Arn != nil {
-		found.ARN = *out.Arn
-	}
-	if out.Account != nil {
-		found.Account = *out.Account
+		return Identity{}, err
 	}
 
 	p.mu.Lock()
-	p.identity = found
+	p.identity, p.identifiedAt = found, at
 	p.mu.Unlock()
 	return found, nil
 }
@@ -131,6 +131,9 @@ func credentialSource(ctx context.Context, provider aws.CredentialsProvider) str
 func (p *Provider) KnownIdentity() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.identifiedAt != p.base.current() {
+		return ""
+	}
 	return p.identity.Sentence()
 }
 

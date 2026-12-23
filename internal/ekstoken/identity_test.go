@@ -55,12 +55,14 @@ func answering(status int) roundTripperFunc {
 // because Token is stubbed out by pre-seeding the held token.
 func provider(t *testing.T, ids *stubIdentities, source string) *Provider {
 	t.Helper()
+	held := &renewed{held: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{Source: source}, nil
+	})}
 	p := &Provider{
-		spec:       Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
-		identities: ids,
-		credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{Source: source}, nil
-		}),
+		spec:        Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
+		identities:  ids,
+		credentials: held,
+		base:        held,
 		// Pre-minted so RoundTrip does not reach a presign client. The token is
 		// deliberately a real-looking one: the test below greps the report for
 		// it.
