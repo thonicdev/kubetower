@@ -613,6 +613,29 @@ func TestMergeJoinsAnApplicationReadInTwoNamespaces(t *testing.T) {
 	}
 }
 
+// An application rolling out in one of its two namespaces is progressing,
+// whichever is read first.
+func TestMergeIsProgressingWhereEitherNamespaceIs(t *testing.T) {
+	release := kv(AnnotationRelease+"=shop", AnnotationReleaseNS+"=shop")
+	web := scaled("shop", "web", nil, 2, 2)
+	web.Annotations = release
+	db := scaled("shop-db", "db", nil, 2, 1)
+	db.Annotations = release
+	db.Status.Conditions = []appsv1.DeploymentCondition{{
+		Type: appsv1.DeploymentProgressing, Status: corev1.ConditionTrue, Reason: "ReplicaSetUpdated"}}
+	healthy := Discovery{Namespace: "shop", Apps: grouped(t, web)}
+	rolling := Discovery{Namespace: "shop-db", Apps: grouped(t, db)}
+	if h, r := healthy.Apps[0].Status.Health, rolling.Apps[0].Status.Health; h != Healthy || r != Progressing {
+		t.Fatalf("read apart: %s and %s, want healthy and progressing", h, r)
+	}
+	for _, order := range [][]Discovery{{healthy, rolling}, {rolling, healthy}} {
+		got := Merge(order)
+		if len(got.Apps) != 1 || got.Apps[0].Status.Health != Progressing {
+			t.Errorf("%s first: %+v, want one application progressing", order[0].Namespace, got.Apps)
+		}
+	}
+}
+
 // https where a TLS entry covers the host: by name, by a wildcard one label
 // deep, or naming no host. A path holding a regular expression is shown and
 // the link opens the host's root.
