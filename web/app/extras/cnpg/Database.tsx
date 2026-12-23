@@ -55,7 +55,7 @@ export function Database({
   return (
     <>
       <section className={SECTION} data-database={on ? 'on' : 'off'}>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
           <h2 className="text-sm font-medium">Database</h2>
           {value === undefined ? null : names.length > 1 ? (
             <Choice label="Database" value={value} options={names} onChange={(d) => setPicked(d === own ? '' : d)} />

@@ -1,9 +1,13 @@
 package cnpg
 
 import (
+	"context"
+	"crypto/tls"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -122,6 +126,17 @@ func TestAnUnreadDeclarationIsSaid(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%s: the page does not say that it was refused", resource)
+		}
+		for _, route := range []string{"/tables", "/stats"} {
+			// The operator lets only a declared database's owner connect to it.
+			shut := testExtra()
+			shut.dial = func(context.Context, string, credential, *tls.Config) (querier, error) {
+				return nil, &pgconn.PgError{Code: "42501", Message: "permission denied for database"}
+			}
+			rec := serveWith(t, shut, h, pgPath+route+"?db=crm")
+			if got := decode[problem](t, rec); got.Code != CodeDatabaseDenied || !strings.HasSuffix(got.Message, " crm. "+note) {
+				t.Errorf("%s%s: answered %d %+v", resource, route, rec.Code, got)
+			}
 		}
 		rec := serveWith(t, notOwner(), h, pgPath+"/tables?db=crm")
 		if got := decode[problem](t, rec); rec.Code != http.StatusForbidden || got.Code != CodeNotOwner || !strings.HasSuffix(got.Message, ": not read. "+note) {

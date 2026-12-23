@@ -233,7 +233,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		case errors.As(err, &pgErr) && pgErr.Code == "3D000":
 			writeProblem(w, http.StatusNotFound, CodeNoSuchDatabase, "There is no database "+cred.database+" in "+namespace+"/"+name+".", err)
 		case errors.As(err, &pgErr) && pgErr.Code == "42501":
-			writeProblem(w, http.StatusForbidden, CodeDatabaseDenied, "The cluster's user may not open the database "+cred.database+".", err)
+			writeProblem(w, http.StatusForbidden, CodeDatabaseDenied, withReasons("The cluster's user may not open the database "+cred.database+".", s.unread), err)
 		default:
 			writeProblem(w, http.StatusBadGateway, CodeUnreachable, "Postgres in "+namespace+"/"+name+" did not answer.", err)
 		}

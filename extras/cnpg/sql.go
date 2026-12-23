@@ -315,7 +315,7 @@ func (x CNPG) contentRoute(h extension.Host, read func(context.Context, *sqlSess
 		case privileged:
 			return nil, &sqlProblem{http.StatusForbidden, CodeSuperuser, s.role + " is or belongs to a superuser or a server role: not read as it."}
 		case !owner:
-			return nil, &sqlProblem{http.StatusForbidden, CodeNotOwner, strings.Join(append([]string{s.role + " does not own " + s.database + ownedBy(dba) + ": not read."}, s.unread...), " ")}
+			return nil, &sqlProblem{http.StatusForbidden, CodeNotOwner, withReasons(s.role+" does not own "+s.database+ownedBy(dba)+": not read.", s.unread)}
 		}
 		return read(ctx, s, ask)
 	})
@@ -330,6 +330,11 @@ func trust(ctx context.Context, s *sqlSession) (owner bool, dba string, privileg
 		return errEnough
 	})
 	return owner, dba, privileged, err
+}
+
+// withReasons is a refusal followed by why the owner's Secret may not be known.
+func withReasons(message string, unread []string) string {
+	return strings.Join(append([]string{message}, unread...), " ")
 }
 
 func ownedBy(dba string) string {
