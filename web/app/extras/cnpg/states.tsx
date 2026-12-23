@@ -18,7 +18,7 @@ metadata:
   name: cnpg-reader
 rules:
   - apiGroups: [postgresql.cnpg.io]
-    resources: [clusters, backups, scheduledbackups, poolers, databases, publications, subscriptions]
+    resources: [clusters, backups, scheduledbackups, poolers, databases, databaseroles, publications, subscriptions]
     verbs: [get, list]`;
 
 export function Problem({ error, onRetry }: { error: unknown; onRetry?: () => void }): ReactNode {
@@ -57,6 +57,7 @@ const KIND_WORD: Readonly<Record<string, string>> = {
   'scheduledbackups.postgresql.cnpg.io': 'Scheduled backups',
   'poolers.postgresql.cnpg.io': 'Poolers',
   'databases.postgresql.cnpg.io': 'Databases',
+  'databaseroles.postgresql.cnpg.io': 'Database roles',
   'publications.postgresql.cnpg.io': 'Publications',
   'subscriptions.postgresql.cnpg.io': 'Subscriptions',
   pods: 'Pods',

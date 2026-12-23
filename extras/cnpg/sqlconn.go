@@ -99,6 +99,9 @@ type sqlSession struct {
 	verified bool
 	// declared are the databases the cluster's Database resources name.
 	declared []string
+	// unread is why some of the cluster's Database or DatabaseRole resources
+	// were not read, so the owner's Secret may not be known.
+	unread []string
 }
 
 func (s *sqlSession) close() {
@@ -171,7 +174,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		writeProblem(w, http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+namespace+"/"+name+"-rw could be opened.", err)
 		return nil, false
 	}
-	s := &sqlSession{tunnel: tunnel, declared: decl.databases}
+	s := &sqlSession{tunnel: tunnel, declared: decl.databases, unread: decl.unread}
 	// The password goes only to a pod this cluster's own.
 	if !tunnel.PodKnown || !isInstance(r, h, cluster, namespace, name, tunnel.Pod) {
 		s.close()
@@ -189,7 +192,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 	case bootDatabase != "":
 		cred.database = bootDatabase
 	case cred.database == "":
-		cred.database = "app"
+		cred.database = defaultDatabase
 	}
 	if target == "" {
 		if owned := decl.secretFor(cred.database); owned != "" && owned != secret {
@@ -230,7 +233,7 @@ func (x CNPG) openSQL(w http.ResponseWriter, r *http.Request, h extension.Host, 
 		case errors.As(err, &pgErr) && pgErr.Code == "3D000":
 			writeProblem(w, http.StatusNotFound, CodeNoSuchDatabase, "There is no database "+cred.database+" in "+namespace+"/"+name+".", err)
 		case errors.As(err, &pgErr) && pgErr.Code == "42501":
-			writeProblem(w, http.StatusForbidden, CodeDatabaseDenied, "The cluster's user may not open the database "+cred.database+".", err)
+			writeProblem(w, http.StatusForbidden, CodeDatabaseDenied, withReasons("The cluster's user may not open the database "+cred.database+".", s.unread), err)
 		default:
 			writeProblem(w, http.StatusBadGateway, CodeUnreachable, "Postgres in "+namespace+"/"+name+" did not answer.", err)
 		}

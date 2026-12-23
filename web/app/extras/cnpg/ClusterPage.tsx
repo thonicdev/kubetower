@@ -131,7 +131,7 @@ export function ClusterView({
         <Members members={d.members} note={d.diskNote} compact={compact} />
       </section>
 
-      {compact ? null : <Database cluster={cluster} namespace={s.namespace} name={s.name} />}
+      {compact ? null : <Database cluster={cluster} namespace={s.namespace} name={s.name} databases={d.databases} sources={d.sources} />}
 
       <div className={compact ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-2'}>
         <section className={SECTION} aria-label="Backups">
