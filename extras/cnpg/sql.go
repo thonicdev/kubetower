@@ -315,7 +315,7 @@ func (x CNPG) contentRoute(h extension.Host, read func(context.Context, *sqlSess
 		case privileged:
 			return nil, &sqlProblem{http.StatusForbidden, CodeSuperuser, s.role + " is or belongs to a superuser or a server role: not read as it."}
 		case !owner:
-			return nil, &sqlProblem{http.StatusForbidden, CodeNotOwner, s.role + " does not own " + s.database + ownedBy(dba) + ": not read."}
+			return nil, &sqlProblem{http.StatusForbidden, CodeNotOwner, strings.Join(append([]string{s.role + " does not own " + s.database + ownedBy(dba) + ": not read."}, s.unread...), " ")}
 		}
 		return read(ctx, s, ask)
 	})

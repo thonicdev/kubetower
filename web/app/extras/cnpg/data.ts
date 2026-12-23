@@ -184,6 +184,14 @@ export interface Declared {
   message?: string;
 }
 
+/** A database Connect may open: the bootstrap's own, asked without a name, or
+ *  one a Database resource declares. */
+export interface Openable {
+  name: string;
+  owner?: string;
+  bootstrap?: boolean;
+}
+
 /** One `kubectl` line to copy. The console runs none of them. */
 export interface Command {
   act: 'backup' | 'promote' | 'restart' | 'reload';
@@ -201,6 +209,8 @@ export interface Detail {
   scheduled: Scheduled[];
   poolers: Pooler[];
   declared: Declared[];
+  /** What Connect may open, the one to open first at the head. */
+  databases?: Openable[];
   writeService?: string;
   readService?: string;
   diskNote?: string;
@@ -447,8 +457,8 @@ export interface PageAsk {
 
 const sqlBase = (cluster: string, namespace: string, name: string) => `${clusterPath(cluster, namespace, name)}`;
 
-export function getStats(cluster: string, namespace: string, name: string, signal?: AbortSignal): Promise<Stats> {
-  return read<Stats>(`${sqlBase(cluster, namespace, name)}/stats`, signal, (b) => Array.isArray(b.databases), 'its statistics');
+export function getStats(cluster: string, namespace: string, name: string, database: string, signal?: AbortSignal): Promise<Stats> {
+  return read<Stats>(`${sqlBase(cluster, namespace, name)}/stats${database === '' ? '' : `?db=${encodeURIComponent(database)}`}`, signal, (b) => Array.isArray(b.databases), 'its statistics');
 }
 
 export function getTables(cluster: string, namespace: string, name: string, database: string, signal?: AbortSignal): Promise<Tables> {
@@ -542,8 +552,12 @@ export function getLag(cluster: string, namespace: string, name: string, signal?
  *  interval, and never again on focus. */
 const ONCE = { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
 
-export function statsQuery(cluster: string, namespace: string, name: string) {
-  return queryOptions({ queryKey: [KEY, 'stats', cluster, namespace, name] as const, queryFn: ({ signal }) => getStats(cluster, namespace, name, signal), ...ONCE });
+export function statsQuery(cluster: string, namespace: string, name: string, database = '') {
+  return queryOptions({
+    queryKey: [KEY, 'stats', cluster, namespace, name, database] as const,
+    queryFn: ({ signal }) => getStats(cluster, namespace, name, database, signal),
+    ...ONCE,
+  });
 }
 
 export function tablesQuery(cluster: string, namespace: string, name: string, database = '') {

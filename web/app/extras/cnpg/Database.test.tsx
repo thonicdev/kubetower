@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Database } from './Database';
-import type { Rows, Stats, Tables } from './data';
+import type { Openable, Rows, Source, Stats, Tables } from './data';
+import { GRANT } from './states';
 
 afterEach(() => {
   cleanup();
@@ -34,10 +35,10 @@ function stub(replies: Replies): string[] {
   return asked;
 }
 
-function mount(): void {
+function mount(databases?: readonly Openable[], sources?: readonly Source[]): void {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Database cluster="kind" namespace="db" name="pg" />
+      <Database cluster="kind" namespace="db" name="pg" databases={databases} sources={sources} />
     </QueryClientProvider>,
   );
 }
@@ -312,5 +313,77 @@ describe("a CNPG cluster's database", () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() => expect(document.querySelectorAll('[data-state="refused"][data-code="secret_denied"]')).toHaveLength(2));
+  });
+
+  describe('on a cluster several applications share', () => {
+    const SHARED: readonly Openable[] = [{ name: 'crm', owner: 'crm' }, { name: 'web_shop', owner: 'web_shop' }, { name: 'app', bootstrap: true }];
+    const pick = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Database' });
+    const options = () => [...pick().options].map((o) => o.value);
+    const reads = () => sent.map((r) => r.url.replace(BASE, ''));
+    const denied = { status: 403, body: { code: 'not_owner', message: 'app does not own crm (crm does): not read.' } };
+
+    it('lists the databases before Connect, a declared one first, and opens it for both reads', async () => {
+      stub({ [`${BASE}/stats?db=crm`]: { body: { ...STATS, database: 'crm' } }, [`${BASE}/tables?db=crm`]: { body: { ...TABLES, database: 'crm' } } });
+      mount(SHARED);
+      expect(options()).toEqual(['crm', 'web_shop', 'app']);
+      expect(pick().value).toBe('crm');
+      expect(sent).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(reads()).toEqual(['/stats?db=crm', '/tables?db=crm']);
+    });
+
+    it('opens the one picked before Connect, and the bootstrap one without a name', async () => {
+      stub({ [`${BASE}/stats`]: { body: { ...STATS, database: 'app' } }, [`${BASE}/tables`]: { body: { ...TABLES, database: 'app' } } });
+      mount(SHARED);
+      fireEvent.change(pick(), { target: { value: 'app' } });
+      expect(sent).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(reads()).toEqual(['/stats', '/tables']);
+      expect(pick().value).toBe('app');
+    });
+
+    it('keeps the choice where a database cannot be read, and opens the next', async () => {
+      stub({
+        [`${BASE}/stats?db=crm`]: denied, [`${BASE}/tables?db=crm`]: denied,
+        [`${BASE}/stats?db=web_shop`]: { body: { ...STATS, database: 'web_shop' } }, [`${BASE}/tables?db=web_shop`]: { body: { ...TABLES, database: 'web_shop' } },
+      });
+      mount(SHARED);
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() => expect(document.querySelectorAll('[data-code="not_owner"]')).toHaveLength(2));
+      expect(options()).toEqual(['crm', 'web_shop', 'app']);
+      fireEvent.change(pick(), { target: { value: 'web_shop' } });
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(document.querySelector('[data-figure="Connections"]')).not.toBeNull();
+      expect(document.querySelector('[data-code="not_owner"]')).toBeNull();
+    });
+
+    it('keeps the databases one read listed when the next one fails', async () => {
+      stub({
+        [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, databases: ['shop', 'reporting'] } },
+        [`${BASE}/stats?db=reporting`]: denied, [`${BASE}/tables?db=reporting`]: denied,
+      });
+      mount([{ name: 'shop', bootstrap: true }]);
+      expect(screen.queryByRole('combobox', { name: 'Database' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      fireEvent.change(await screen.findByRole('combobox', { name: 'Database' }), { target: { value: 'reporting' } });
+      await waitFor(() => expect(document.querySelectorAll('[data-code="not_owner"]')).toHaveLength(2));
+      expect(options()).toEqual(['shop', 'reporting']);
+      fireEvent.change(pick(), { target: { value: 'shop' } });
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(reads().filter((u) => u === '/tables')).toHaveLength(1);
+    });
+
+    it('says a refused list of the declarations, and nothing of the kinds not served', () => {
+      const kind = (k: string) => `${k}.postgresql.cnpg.io`;
+      mount(SHARED, [
+        { kind: kind('databaseroles'), state: 'refused', note: 'You may not list databaseroles.', complete: false },
+        { kind: kind('databases'), state: 'absent', complete: false },
+        { kind: kind('poolers'), state: 'refused', note: 'You may not list poolers.', complete: false },
+      ]);
+      expect([...document.querySelectorAll('[data-notes] li')].map((li) => li.textContent)).toEqual(['Database roles: You may not list databaseroles.']);
+      expect(GRANT).toContain('databases, databaseroles,');
+    });
   });
 });

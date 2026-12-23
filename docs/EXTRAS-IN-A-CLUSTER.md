@@ -123,7 +123,7 @@ Nothing is read with the console's rights.
 
 | What | Whose rights | How the person is narrowed |
 |---|---|---|
-| Clusters, Backups, ScheduledBackups, Poolers, Databases, Publications, Subscriptions, their pods and Events | for the person | to the namespaces where they may `list` them |
+| Clusters, Backups, ScheduledBackups, Poolers, Databases, DatabaseRoles, Publications, Subscriptions, their pods and Events | for the person | to the namespaces where they may `list` them |
 | Disk usage of an instance's volumes (kubelet summary) | for the person | `list nodes`, then the pods on each node narrowed to the namespaces where they may `list pods` |
 | Statistics and tables, on **Connect** | for the person | a port-forward to `<cluster>-rw` (`create pods/portforward`), the user, password and database of the database owner's Secret (`get` on that Secret by name, recorded in the audit log): the application Secret, or, for a database a `Database` resource declares, the Secret its owner's role names (`list` on `databases` and `databaseroles` to find it); and the cluster's CA when they may read it; then fixed read-only statements: the statistics, from the server's own views, as that Secret's role, whichever it is; the tables and their rows as the database's owner only, never a superuser |
 | One statement the person writes, on **SQL** | for the person | the same port-forward and Secret as Connect; one `SELECT`, `TABLE` or `VALUES` statement as the database's owner, in a read-only transaction, its functions held to an allow-list, stopped after 5 seconds, at most 1,000 rows and 4 MiB |

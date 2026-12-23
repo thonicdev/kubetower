@@ -2,72 +2,118 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Pending, Pill, btnSecondary, focusRing } from '@kubetower/ui';
 
-import { statsQuery, tablesQuery, type Stats } from './data';
+import { statsQuery, tablesQuery, type Openable, type Source, type Stats } from './data';
 import { bytes } from './parts';
-import { Problem } from './states';
-import { TableBrowser } from './TableBrowser';
+import { Problem, Sources } from './states';
+import { Choice, TableBrowser } from './TableBrowser';
+
+const SECTION = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-3';
+
+/** The reads that say which databases there are and whose Secret opens them. */
+const DECLARING = new Set(['databases.postgresql.cnpg.io', 'databaseroles.postgresql.cnpg.io']);
 
 /**
  * What is inside the cluster: its statistics and its tables, read with the
- * cluster's own password through a tunnel (`extras/cnpg/sqlconn.go`) - so
- * only once asked, by Connect, and once each: no interval.
+ * password of the database's owner through a tunnel (`extras/cnpg/sqlconn.go`)
+ * - so only once asked, by Connect, and once each: no interval. The database is
+ * chosen here, before Connect and after, whether or not one could be read.
  */
-export function Database({ cluster, namespace, name }: { cluster: string; namespace: string; name: string }): ReactNode {
+export function Database({
+  cluster,
+  namespace,
+  name,
+  databases = [],
+  sources = [],
+}: {
+  cluster: string;
+  namespace: string;
+  name: string;
+  databases?: readonly Openable[] | undefined;
+  sources?: readonly Source[] | undefined;
+}): ReactNode {
   const [on, setOn] = useState(false);
-  const SECTION = 'flex flex-col gap-2 rounded-lg border border-line bg-panel p-3';
-  if (!on) {
-    return (
-      <section className={SECTION} aria-label="Database" data-database="off">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-medium">Database</h2>
-          <button
-            type="button"
-            className={btnSecondary}
-            onClick={() => setOn(true)}
-            data-connect=""
-            title={`Port-forward to ${namespace}/${name}-rw and read the password of its application Secret, for you; statements are read-only.`}
-          >
-            Connect
-          </button>
-          <span className="text-xs text-muted">statistics · tables</span>
-        </div>
-      </section>
-    );
-  }
-  return <Connected cluster={cluster} namespace={namespace} name={name} section={SECTION} />;
-}
+  // The database asked for, '' for the cluster's own; undefined until one is
+  // picked or Connect settles it.
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const head = databases[0];
+  const asked = picked ?? (head === undefined || head.bootstrap === true ? '' : head.name);
+  const stats = useQuery({ ...statsQuery(cluster, namespace, name, asked), enabled: on });
+  const tables = useQuery({ ...tablesQuery(cluster, namespace, name, asked), enabled: on });
 
-function Connected({ cluster, namespace, name, section }: { cluster: string; namespace: string; name: string; section: string }): ReactNode {
-  const stats = useQuery(statsQuery(cluster, namespace, name));
-  const tables = useQuery(tablesQuery(cluster, namespace, name));
+  // The cluster's own database, by the name Postgres answered where one did.
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
+  const said = asked === '' ? (tables.data?.database ?? stats.data?.database) : undefined;
+  if (said !== undefined && said !== answered) setAnswered(said);
+  const own = answered ?? databases.find((d) => d.bootstrap === true)?.name;
+  // The names a read listed stay, whatever the next one answers.
+  const [listed, setListed] = useState<readonly string[]>([]);
+  const fresh = (tables.data?.databases ?? []).filter((d) => !listed.includes(d));
+  if (fresh.length > 0) setListed([...listed, ...fresh]);
+
+  const names = [...new Set([...databases.map((d) => (d.bootstrap === true ? (own ?? d.name) : d.name)), ...(own === undefined ? [] : [own]), ...listed])];
+  const value = asked === '' ? own : asked;
   return (
     <>
-      <section className={section} aria-label="Statistics" data-stats="">
-        <h2 className="flex items-center gap-2 text-sm font-medium">
-          Statistics
-          {stats.data !== undefined ? <Verified verified={stats.data.verified} /> : null}
-          <button type="button" className={`ml-auto text-xs text-accent hover:underline ${focusRing}`} onClick={() => void stats.refetch()} disabled={stats.isFetching}>
-            {stats.isFetching ? 'Reading…' : 'Read again'}
-          </button>
-        </h2>
-        {stats.data !== undefined ? (
-          <StatsView stats={stats.data} />
-        ) : stats.isError ? (
-          <Problem error={stats.error} onRetry={() => void stats.refetch()} />
-        ) : (
-          <Pending what="the statistics" />
-        )}
+      <section className={SECTION} data-database={on ? 'on' : 'off'}>
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-medium">Database</h2>
+          {value === undefined ? null : names.length > 1 ? (
+            <Choice label="Database" value={value} options={names} onChange={(d) => setPicked(d === own ? '' : d)} />
+          ) : (
+            <span className="min-w-0 truncate font-mono text-xs" title={value}>
+              {value}
+            </span>
+          )}
+          {on ? null : (
+            <>
+              <button
+                type="button"
+                className={btnSecondary}
+                onClick={() => {
+                  setPicked(asked);
+                  setOn(true);
+                }}
+                data-connect=""
+                title={`Port-forward to ${namespace}/${name}-rw and read the password of the database's Secret, for you; statements are read-only.`}
+              >
+                Connect
+              </button>
+              <span className="text-xs text-muted">statistics · tables</span>
+            </>
+          )}
+        </div>
+        <Sources overview={{ complete: true, sources: sources.filter((s) => DECLARING.has(s.kind)) }} />
       </section>
-      <section className={section} aria-label="Tables" data-tables="">
-        <h2 className="text-sm font-medium">Tables{tables.data !== undefined ? <span className="ml-2 text-xs font-normal text-muted">{tables.data.database}</span> : null}</h2>
-        {tables.data !== undefined ? (
-          <TableBrowser cluster={cluster} namespace={namespace} name={name} first={tables.data} />
-        ) : tables.isError ? (
-          <Problem error={tables.error} onRetry={() => void tables.refetch()} />
-        ) : (
-          <Pending what="the tables" />
-        )}
-      </section>
+      {on ? (
+        <>
+          <section className={SECTION} aria-label="Statistics" data-stats="">
+            <h2 className="flex items-center gap-2 text-sm font-medium">
+              Statistics
+              {stats.data !== undefined ? <Verified verified={stats.data.verified} /> : null}
+              <button type="button" className={`ml-auto text-xs text-accent hover:underline ${focusRing}`} onClick={() => void stats.refetch()} disabled={stats.isFetching}>
+                {stats.isFetching ? 'Reading…' : 'Read again'}
+              </button>
+            </h2>
+            {stats.data !== undefined ? (
+              <StatsView stats={stats.data} />
+            ) : stats.isError ? (
+              <Problem error={stats.error} onRetry={() => void stats.refetch()} />
+            ) : (
+              <Pending what="the statistics" />
+            )}
+          </section>
+          <section className={SECTION} aria-label="Tables" data-tables="">
+            <h2 className="text-sm font-medium">Tables{tables.data !== undefined ? <span className="ml-2 text-xs font-normal text-muted">{tables.data.database}</span> : null}</h2>
+            {tables.data !== undefined ? (
+              <TableBrowser key={asked} cluster={cluster} namespace={namespace} name={name} tables={tables.data} />
+            ) : tables.isError ? (
+              <Problem error={tables.error} onRetry={() => void tables.refetch()} />
+            ) : (
+              <Pending what="the tables" />
+            )}
+          </section>
+        </>
+      ) : null}
     </>
   );
 }

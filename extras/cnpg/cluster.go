@@ -86,17 +86,19 @@ type Declared struct {
 
 // Detail is GET /clusters/{namespace}/{name}.
 type Detail struct {
-	Now          time.Time    `json:"now"`
-	Summary      Summary      `json:"summary"`
-	Members      []Member     `json:"members"`
-	Conditions   []Condition  `json:"conditions"`
-	Events       []Event      `json:"events"`
-	Backups      []BackupMark `json:"backups"`
-	Scheduled    []Scheduled  `json:"scheduled"`
-	Poolers      []Pooler     `json:"poolers"`
-	Declared     []Declared   `json:"declared"`
-	WriteService string       `json:"writeService,omitempty"`
-	ReadService  string       `json:"readService,omitempty"`
+	Now        time.Time    `json:"now"`
+	Summary    Summary      `json:"summary"`
+	Members    []Member     `json:"members"`
+	Conditions []Condition  `json:"conditions"`
+	Events     []Event      `json:"events"`
+	Backups    []BackupMark `json:"backups"`
+	Scheduled  []Scheduled  `json:"scheduled"`
+	Poolers    []Pooler     `json:"poolers"`
+	Declared   []Declared   `json:"declared"`
+	// Databases are what Connect may open, the one to open first at the head.
+	Databases    []Openable `json:"databases"`
+	WriteService string     `json:"writeService,omitempty"`
+	ReadService  string     `json:"readService,omitempty"`
 	// DiskNote is why the volumes are not measured, when they are not.
 	DiskNote string   `json:"diskNote,omitempty"`
 	Sources  []Source `json:"sources"`
@@ -144,7 +146,7 @@ func (x CNPG) detail(r *http.Request, h extension.Host, cluster string, k kinds,
 	now := x.clock().UTC()
 	all, backupSource := readBackups(r, h, cluster, namespace, k, name)
 	backups := all[clusterKey(namespace, name)]
-	scheduled, poolers, declared, sources := x.objects(r, h, cluster, k, namespace, name)
+	scheduled, poolers, declared, owners, sources := x.objects(r, h, cluster, k, namespace, name)
 	active := 0
 	for _, s := range scheduled {
 		if !s.Suspended {
@@ -157,6 +159,7 @@ func (x CNPG) detail(r *http.Request, h extension.Host, cluster string, k kinds,
 		Sources:      append([]Source{backupSource}, sources...),
 		WriteService: str(c.Object, "status", "writeService"), ReadService: str(c.Object, "status", "readService"),
 		Events: []Event{}, Scheduled: scheduled, Poolers: poolers, Declared: declared,
+		Databases: openables(c, owners),
 	}
 	if len(backups) > ClusterBackups {
 		backups = backups[:ClusterBackups]
@@ -184,9 +187,11 @@ func (x CNPG) detail(r *http.Request, h extension.Host, cluster string, k kinds,
 }
 
 // objects reads the ScheduledBackups, Poolers and declarative objects that
-// name the Cluster, in its namespace.
-func (x CNPG) objects(r *http.Request, h extension.Host, cluster string, k kinds, namespace, name string) ([]Scheduled, []Pooler, []Declared, []Source) {
-	scheduled, poolers, declared := []Scheduled{}, []Pooler{}, []Declared{}
+// name the Cluster, in its namespace, and the owner of each declared database.
+// The DatabaseRoles are only asked: their Secrets are looked up on Connect
+// (readDeclared), and the page says beforehand that they cannot be.
+func (x CNPG) objects(r *http.Request, h extension.Host, cluster string, k kinds, namespace, name string) ([]Scheduled, []Pooler, []Declared, map[string]string, []Source) {
+	scheduled, poolers, declared, owners := []Scheduled{}, []Pooler{}, []Declared{}, map[string]string{}
 	var sources []Source
 	each := func(kind string, limit int64, keep func(item *unstructured.Unstructured)) {
 		sources = append(sources, readOwned(r, h, cluster, namespace, k, name, kind, limit, func(_ string, item *unstructured.Unstructured) { keep(item) }))
@@ -213,8 +218,15 @@ func (x CNPG) objects(r *http.Request, h extension.Host, cluster string, k kinds
 				dd.Applied = &applied
 			}
 			declared = append(declared, dd)
+			if kind != DatabaseKind {
+				return
+			}
+			if db, owner := declaredDatabase(o); db != "" {
+				owners[db] = owner
+			}
 		})
 	}
+	each(DatabaseRoleKind, MaxSmall, func(*unstructured.Unstructured) {})
 	sort.Slice(scheduled, func(a, b int) bool { return scheduled[a].Name < scheduled[b].Name })
 	sort.Slice(poolers, func(a, b int) bool { return poolers[a].Name < poolers[b].Name })
 	sort.SliceStable(declared, func(a, b int) bool {
@@ -223,7 +235,7 @@ func (x CNPG) objects(r *http.Request, h extension.Host, cluster string, k kinds
 		}
 		return declared[a].Name < declared[b].Name
 	})
-	return scheduled, poolers, declared, sources
+	return scheduled, poolers, declared, owners, sources
 }
 
 func kindLabel(kind string) string {
