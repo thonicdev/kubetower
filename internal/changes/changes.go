@@ -281,11 +281,12 @@ func changesFrom(object *unstructured.Unstructured, source string) []Change {
 // It returns the trimmed paths and the total, so the caller can say "and 34
 // more" rather than show a fraction as if it were all.
 func flattenFieldsV1(raw *metav1.FieldsV1) ([]string, int) {
-	if raw == nil || len(raw.Raw) == 0 {
+	fields := raw.GetRawBytes()
+	if len(fields) == 0 {
 		return nil, 0
 	}
 	var tree map[string]any
-	if err := json.Unmarshal(raw.Raw, &tree); err != nil {
+	if err := json.Unmarshal(fields, &tree); err != nil {
 		return nil, 0
 	}
 

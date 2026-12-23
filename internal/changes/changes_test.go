@@ -16,7 +16,7 @@ func fields(t *testing.T, raw string) *metav1.FieldsV1 {
 	if !json.Valid([]byte(raw)) {
 		t.Fatalf("the test's own fixture is not JSON: %s", raw)
 	}
-	return &metav1.FieldsV1{Raw: []byte(raw)}
+	return metav1.NewFieldsV1(raw)
 }
 
 // The whole point of the package. The raw form is unreadable and is the only
@@ -136,9 +136,9 @@ func TestMalformedOrAbsentFieldsAreNotACrash(t *testing.T) {
 	for _, raw := range []*metav1.FieldsV1{
 		nil,
 		{},
-		{Raw: []byte("")},
-		{Raw: []byte("not json at all")},
-		{Raw: []byte("[]")},
+		metav1.NewFieldsV1(""),
+		metav1.NewFieldsV1("not json at all"),
+		metav1.NewFieldsV1("[]"),
 	} {
 		got, total := flattenFieldsV1(raw)
 		if len(got) != 0 || total != 0 {

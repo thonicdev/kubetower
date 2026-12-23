@@ -1143,11 +1143,11 @@ func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
 		set.ManagedFields = []metav1.ManagedFieldsEntry{
 			{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply, Subresource: subresource,
 				Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
-				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+				FieldsV1: metav1.NewFieldsV1(`{"f:spec":{"f:template":{}}}`)},
 			// The controller's status, written a moment ago: not the spec.
 			{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
 				Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
-				FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{"f:spec":{}}}`)}},
+				FieldsV1: metav1.NewFieldsV1(`{"f:status":{"f:spec":{}}}`)},
 		}
 		return set
 	}
@@ -1185,6 +1185,24 @@ func TestASpecNotObservedPastTheBoundIsDegraded(t *testing.T) {
 	}
 }
 
+// The spec's last write is that of the managers who own a field of it; one whose
+// fields are absent or empty dates nothing.
+func TestSpecWrittenReadsTheFieldsOfEachManager(t *testing.T) {
+	at := func(ago time.Duration, fields *metav1.FieldsV1) metav1.ManagedFieldsEntry {
+		return metav1.ManagedFieldsEntry{Time: ptr.To(metav1.NewTime(now.Add(-ago))), FieldsV1: fields}
+	}
+	spec := metav1.NewFieldsV1(`{"f:spec":{"f:replicas":{}}}`)
+	none := []metav1.ManagedFieldsEntry{at(time.Second, nil), at(time.Second, &metav1.FieldsV1{}),
+		at(time.Second, metav1.NewFieldsV1("")), at(time.Second, metav1.NewFieldsV1(`{"f:metadata":{}}`))}
+	if got := specWritten(&metav1.ObjectMeta{ManagedFields: none}); !got.IsZero() {
+		t.Errorf("no manager owns the spec, dated %v", got)
+	}
+	both := append([]metav1.ManagedFieldsEntry{at(time.Hour, spec), at(time.Minute, spec)}, none...)
+	if got := specWritten(&metav1.ObjectMeta{ManagedFields: both}); !got.Equal(now.Add(-time.Minute)) {
+		t.Errorf("dated %v, want a minute before %v", got, now)
+	}
+}
+
 func scaledStsUnobserved(labels map[string]string) *appsv1.StatefulSet {
 	set := scaledSts("shop", "db", labels, 3, 3)
 	set.Generation, set.Status.ObservedGeneration = 2, 1
@@ -1198,10 +1216,10 @@ func specWrittenAgo(m *metav1.ObjectMeta, ago time.Duration) {
 	m.ManagedFields = []metav1.ManagedFieldsEntry{
 		{Manager: "kubectl", Operation: metav1.ManagedFieldsOperationApply,
 			Time:     ptr.To(metav1.NewTime(now.Add(-ago))),
-			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:template":{}}}`)}},
+			FieldsV1: metav1.NewFieldsV1(`{"f:spec":{"f:template":{}}}`)},
 		{Manager: "kube-controller-manager", Operation: metav1.ManagedFieldsOperationUpdate, Subresource: "status",
 			Time:     ptr.To(metav1.NewTime(now.Add(-time.Second))),
-			FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:status":{}}`)}},
+			FieldsV1: metav1.NewFieldsV1(`{"f:status":{}}`)},
 	}
 }
 
