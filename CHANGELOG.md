@@ -42,6 +42,9 @@ dialog draws it first, as a New extra line.
 - **A press on an extra or on Applications updates every screen.** The extras,
   the Applications switch and the menus of every cluster are read again, where
   some kept their old state until a reload (#809).
+- **An assistant's switch that cannot be turned on says so.** Where its file
+  can be neither read nor replaced, Settings reads "The MCP server stays off:
+  its file cannot be replaced", and the path is in the log only (#828).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 

@@ -44,7 +44,7 @@ func (m mcpSettings) SetMCPEnabled(on bool) (api.MCPSettings, error) {
 	}
 	if err := m.store.Set(on); err != nil {
 		if !errors.Is(err, statefile.ErrNotSaved) {
-			return m.MCPSettings(), err // Refused: nothing changed.
+			return m.MCPSettings(), api.ErrMCPStaysOff // The store logged why, with the path.
 		}
 		return m.MCPSettings(), fmt.Errorf("%w: %v", api.ErrNotSaved, err)
 	}

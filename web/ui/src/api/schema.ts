@@ -6944,7 +6944,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
-            500: components["responses"]["NotSaved"];
+            /** @description `not_saved`: the switch is as asked **now** and could not be written to the state directory, so that is lost at the next start. Or `internal`, titled "Not changed": it could not be turned on, its file being neither readable nor replaceable, and it stays off. The console's log names the file. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getCustomExtraSchema: {

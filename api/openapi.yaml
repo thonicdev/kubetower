@@ -1153,7 +1153,16 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
-        '500': { $ref: '#/components/responses/NotSaved' }
+        '500':
+          description: >-
+            `not_saved`: the switch is as asked **now** and could not be written
+            to the state directory, so that is lost at the next start. Or
+            `internal`, titled "Not changed": it could not be turned on, its
+            file being neither readable nor replaceable, and it stays off. The
+            console's log names the file.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /api/extras/custom/schema:
     get:
