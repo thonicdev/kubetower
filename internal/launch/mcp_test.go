@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,11 +113,47 @@ func TestARefusedMCPSwitchIsNotOneInEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	sw := wireMCP(front)
-	if got, err := sw.SetMCPEnabled(true); err == nil || errors.Is(err, api.ErrNotSaved) || got.Enabled {
+	if got, err := sw.SetMCPEnabled(true); !errors.Is(err, api.ErrMCPStaysOff) || got.Enabled {
 		t.Errorf("turned on: %+v, %v, want off and refused", got, err)
 	}
 	if got, err := sw.SetMCPEnabled(false); !errors.Is(err, api.ErrNotSaved) || got.Enabled {
 		t.Errorf("turned off: %+v, %v, want off and %v", got, err, api.ErrNotSaved)
+	}
+}
+
+// What the Settings page draws of that refusal is one sentence: the file's path
+// is in the log only.
+func TestTheRefusedMCPSwitchAnswersNoPath(t *testing.T) {
+	dir := aFirstRun(t, "127.0.0.1:5823", "false")
+	front, _, err := frontDoor(false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front.OfferLaunches()
+	front.AcceptHandoffs(strings.Repeat("ab", 32), "127.0.0.1:5823")
+	if err := os.MkdirAll(filepath.Join(dir, mcpswitch.FileName, "full"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	mux := http.NewServeMux()
+	api.New(api.Deps{MCP: wireMCP(front)}).Mount(mux)
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/mcp", strings.NewReader(`{"enabled":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(api.RequestMarker, "1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var got api.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("%d %s: %v", rec.Code, rec.Body, err)
+	}
+	if rec.Code != http.StatusInternalServerError || got.Code != api.ProblemInternal || got.Title != "Not changed" ||
+		got.Detail != "The MCP server stays off: its file cannot be replaced" {
+		t.Errorf("answered %d %s", rec.Code, rec.Body)
+	}
+	if path := filepath.Join(dir, mcpswitch.FileName); strings.Contains(rec.Body.String(), dir) || !strings.Contains(logged.String(), path) {
+		t.Errorf("%s: answered %s, logged %q", path, rec.Body, logged.String())
 	}
 }
 

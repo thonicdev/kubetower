@@ -90,6 +90,10 @@ var (
 	// that reads "nothing happened" stops half-way through a gesture the
 	// console has already half-applied.
 	ErrNotSaved = errors.New("not saved")
+	// ErrMCPStaysOff — the MCP switch could not be turned on: its file can be
+	// neither read nor replaced. Nothing changed, which `not_saved` would not
+	// say. The file is named in the log only.
+	ErrMCPStaysOff = errors.New("the MCP server stays off")
 )
 
 // Deps is everything the router is given. Every field may be nil, and a nil

@@ -1,6 +1,9 @@
 package api
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+)
 
 // MCPSettings is the Settings switch of `kubetower mcp`, the read-only MCP
 // server a person's own assistant starts against this console.
@@ -22,7 +25,8 @@ type MCPSettingsWrite struct {
 type MCPSwitch interface {
 	MCPSettings() MCPSettings
 	// SetMCPEnabled turns it on or off. ErrNotInProfile where it is not
-	// available; ErrNotSaved for a change in effect that could not be kept.
+	// available; ErrNotSaved for a change in effect that could not be kept;
+	// ErrMCPStaysOff where it could not be turned on.
 	SetMCPEnabled(on bool) (MCPSettings, error)
 }
 
@@ -36,6 +40,11 @@ func (a *API) setMCPSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := a.deps.MCP.SetMCPEnabled(*body.Enabled)
+	if errors.Is(err, ErrMCPStaysOff) {
+		WriteProblem(w, http.StatusInternalServerError, ProblemInternal, "Not changed",
+			"The MCP server stays off: its file cannot be replaced")
+		return
+	}
 	if err != nil {
 		fail(w, err)
 		return
