@@ -348,6 +348,13 @@ func (JVM) perfData(h extension.Host) http.Handler {
 			writePythonExecFailure(w, t.cluster, err)
 			return
 		}
+		if res.ExitCode != 0 || res.Truncated {
+			// The script ends in exit 0: it was stopped, and what it printed is
+			// not the whole list.
+			writeProblem(w, http.StatusBadGateway, CodePerfUnreadable, "The container's JVMs could not be listed.",
+				errors.New(firstLine(strings.TrimSpace(string(res.Stderr)))))
+			return
+		}
 		listed := parsePerfListing(string(res.Stdout), tools != nil)
 		out := perfAnswer{Cluster: t.cluster, Namespace: t.namespace, Pod: t.name, Container: t.container,
 			State: "read", Source: "hsperfdata", Via: via}

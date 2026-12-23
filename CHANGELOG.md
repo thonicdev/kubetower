@@ -45,6 +45,10 @@ dialog draws it first, as a New extra line.
 - **Saving a setting leaves alone a copy you made beside its file.** Only the
   temporary files of an interrupted save are removed, no longer every name that
   starts as the file does, such as `extras.json.bak` (#824).
+- **The runtime view no longer takes a listing that stopped early for the whole
+  one.** Where the search for a container's JVMs or Python processes ends with
+  an error or reaches its time limit, the tab says so instead of "No JVM" or
+  "No Python process" (#825).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
