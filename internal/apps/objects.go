@@ -1,8 +1,8 @@
 package apps
 
 import (
-	"bytes"
 	"strconv"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -59,7 +59,7 @@ func specWritten(m *metav1.ObjectMeta) time.Time {
 		if f.Subresource == "status" || f.Time == nil || f.FieldsV1 == nil {
 			continue
 		}
-		if bytes.Contains(f.FieldsV1.Raw, []byte(`"f:spec"`)) {
+		if strings.Contains(f.FieldsV1.GetRawString(), `"f:spec"`) {
 			at = later(at, f.Time.Time)
 		}
 	}

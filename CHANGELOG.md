@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The Kubernetes modules are at 0.38.0**, and react-query at 5.108.9. The
+  source now asks for Go 1.27. On Windows and macOS the console still trusts
+  the system's certificates, whatever `SSL_CERT_FILE` says (#814).
+
 ### Fixed
 
 - **The assistant's switch stays off when its file is unreadable, damaged or
