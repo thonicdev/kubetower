@@ -15,9 +15,24 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **The assistant's switch stays off when its file is unreadable, damaged or
+  lost.** Turned off while `mcp.json` can be neither read nor replaced, it is
+  still off once that file can be read. The second it was last turned off is
+  also kept in `mcp-issued.json`, whose dates past the year 9999 are refused,
+  and each console reads a switch set again whatever the time and size of its
+  file (#812).
 - **On a phone, an act of another day shows its outcome in Settings, Audit.**
   Its date is drawn over its time, so the row fits the screen and nothing
   scrolls sideways (#808).
+- **An application rolling out in one of its namespaces reads progressing,
+  whichever is read first.** One progressing only in the second namespace
+  read showed as healthy (#810).
+- **A change to the extras is made on `extras.json` as it is now.** Where the
+  file was edited, or written by another console on the same state directory,
+  since it was last read, it is read again before the change, so neither
+  loses the other's choices; one that cannot be used is kept beside it before
+  it is replaced. A start that finds the file empty names the copy kept beside
+  it (#807).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
