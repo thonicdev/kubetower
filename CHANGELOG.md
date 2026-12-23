@@ -42,6 +42,9 @@ dialog draws it first, as a New extra line.
 - **A press on an extra or on Applications updates every screen.** The extras,
   the Applications switch and the menus of every cluster are read again, where
   some kept their old state until a reload (#809).
+- **Saving a setting leaves alone a copy you made beside its file.** Only the
+  temporary files of an interrupted save are removed, no longer every name that
+  starts as the file does, such as `extras.json.bak` (#824).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 

@@ -41,9 +41,8 @@ const (
 	// directory. Upper case to stand out in a listing; it says nothing of a
 	// first run because `--reset-password` writes it too.
 	//
-	// It must never begin with `credentials.json.`: statefile's sweep removes
-	// files named after the target plus a dot, and would delete the note in the
-	// very save that keeps its hash. A test holds that.
+	// It must never be `credentials.json.` and digits: statefile's sweep would
+	// delete the note in the very save that keeps its hash. A test holds that.
 	passwordOnceFile = "PASSWORD-ONCE.txt"
 )
 

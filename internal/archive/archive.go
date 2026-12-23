@@ -52,6 +52,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/statefile"
 )
 
 // EnvDir names the state directory, shared with the other state files. The
@@ -567,11 +569,15 @@ func (a *Archive) sweepTempSettings() {
 	if a.root == "" {
 		return
 	}
-	matches, err := filepath.Glob(filepath.Join(a.root, SettingsFileName+".*"))
+	entries, err := os.ReadDir(a.root)
 	if err != nil {
 		return
 	}
-	for _, path := range matches {
+	for _, entry := range entries {
+		if entry.IsDir() || !statefile.IsTemporary(SettingsFileName, entry.Name()) {
+			continue
+		}
+		path := filepath.Join(a.root, entry.Name())
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			a.logf("archive: %s is left over from an interrupted save and could not be removed: %v", path, err)
 		}
