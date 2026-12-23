@@ -365,7 +365,7 @@ describe("a CNPG cluster's database", () => {
 
     it('keeps the databases one read listed when the next one fails', async () => {
       stub({
-        [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, databases: ['shop', 'reporting'] } },
+        [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, databases: ['shop', 'reporting', 'stock'] } },
         [`${BASE}/stats?db=reporting`]: denied, [`${BASE}/tables?db=reporting`]: denied,
       });
       mount([{ name: 'shop', bootstrap: true }]);
@@ -373,7 +373,7 @@ describe("a CNPG cluster's database", () => {
       fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
       fireEvent.change(await screen.findByRole('combobox', { name: 'Database' }), { target: { value: 'reporting' } });
       await waitFor(() => expect(document.querySelectorAll('[data-code="not_owner"]')).toHaveLength(2));
-      expect(options()).toEqual(['shop', 'reporting']);
+      expect(options()).toEqual(['shop', 'reporting', 'stock']);
       fireEvent.change(pick(), { target: { value: 'shop' } });
       await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
       expect(reads().filter((u) => u === '/tables')).toHaveLength(1);
