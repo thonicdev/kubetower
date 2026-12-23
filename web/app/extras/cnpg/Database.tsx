@@ -50,8 +50,10 @@ export function Database({
   const fresh = (tables.data?.databases ?? []).filter((d) => !listed.includes(d));
   if (fresh.length > 0) setListed([...listed, ...fresh]);
 
-  const names = [...new Set([...databases.map((d) => (d.bootstrap === true ? (own ?? d.name) : d.name)), ...(own === undefined ? [] : [own]), ...listed])];
   const value = asked === '' ? own : asked;
+  // The one asked for stays in the menu when the page, read again, no longer
+  // lists it: the menu names the database the reads open.
+  const names = [...new Set([...databases.map((d) => (d.bootstrap === true ? (own ?? d.name) : d.name)), ...[own, value].filter((n) => n !== undefined), ...listed])];
   return (
     <>
       <section className={SECTION} data-database={on ? 'on' : 'off'}>

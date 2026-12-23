@@ -35,12 +35,16 @@ function stub(replies: Replies): string[] {
   return asked;
 }
 
-function mount(databases?: readonly Openable[], sources?: readonly Source[]): void {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Database cluster="kind" namespace="db" name="pg" databases={databases} sources={sources} />
-    </QueryClientProvider>,
+/** Draws the section, and returns how the page draws it again with another list. */
+function mount(databases?: readonly Openable[], sources?: readonly Source[]): (next: readonly Openable[]) => void {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const at = (list?: readonly Openable[]) => (
+    <QueryClientProvider client={client}>
+      <Database cluster="kind" namespace="db" name="pg" databases={list} sources={sources} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(at(databases));
+  return (next) => rerender(at(next));
 }
 
 const BASE = '/x/kind/cnpg/clusters/db/pg';
@@ -373,6 +377,32 @@ describe("a CNPG cluster's database", () => {
       fireEvent.change(pick(), { target: { value: 'shop' } });
       await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
       expect(reads().filter((u) => u === '/tables')).toHaveLength(1);
+    });
+
+    it('keeps naming the database picked when the page no longer lists it, before Connect', async () => {
+      stub({ [`${BASE}/stats?db=web_shop`]: { body: { ...STATS, database: 'web_shop' } }, [`${BASE}/tables?db=web_shop`]: { body: { ...TABLES, database: 'web_shop' } } });
+      const again = mount(SHARED);
+      fireEvent.change(pick(), { target: { value: 'web_shop' } });
+      again(SHARED.filter((d) => d.name !== 'web_shop'));
+      expect(pick().value).toBe('web_shop');
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(reads()).toEqual(['/stats?db=web_shop', '/tables?db=web_shop']);
+    });
+
+    it('keeps naming a refused database the page no longer lists, and still offers the one left', async () => {
+      stub({
+        [`${BASE}/stats?db=crm`]: denied, [`${BASE}/tables?db=crm`]: denied,
+        [`${BASE}/stats`]: { body: { ...STATS, database: 'app' } }, [`${BASE}/tables`]: { body: { ...TABLES, database: 'app' } },
+      });
+      const again = mount(SHARED);
+      fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await waitFor(() => expect(document.querySelectorAll('[data-code="not_owner"]')).toHaveLength(2));
+      again([{ name: 'app', bootstrap: true }]);
+      expect(pick().value).toBe('crm');
+      fireEvent.change(pick(), { target: { value: 'app' } });
+      await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
+      expect(pick().value).toBe('app');
     });
 
     it('says a refused list of the declarations, and nothing of the kinds not served', () => {
