@@ -1,6 +1,6 @@
 package mcpswitch
 
-// What the switch keeps when one of its files is damaged, lost or put back.
+// What the switch keeps when one of its files is unreadable, damaged or lost.
 
 import (
 	"errors"
@@ -62,6 +62,79 @@ func TestALaterSwitchIsFollowedOverOneNotSaved(t *testing.T) {
 	written(t, dir, `{"enabled":true,"offAt":1800000060}`, time.Now())
 	if want := sharedAt.Add(time.Minute); !s.Enabled() || !s.OffAt().Equal(want) {
 		t.Errorf("on %v, off at %v, want on, off at %v", s.Enabled(), s.OffAt(), want)
+	}
+}
+
+// Turned on by another console over a file still damaged, the switch is followed
+// in the second of a switch-off made here and not saved, and with that console's
+// clock behind.
+func TestASwitchTurnedOnElsewhereIsFollowedWhateverItsClock(t *testing.T) {
+	for _, step := range []time.Duration{0, 500 * time.Millisecond, time.Second, -time.Hour, time.Hour} {
+		dir := t.TempDir()
+		unblock := blocked(t, dir, FileName)
+		s := console(dir, sharedAt)
+		if err := s.Set(false); !errors.Is(err, statefile.ErrNotSaved) {
+			t.Fatalf("turned off: %v, want %v", err, statefile.ErrNotSaved)
+		}
+		unblock()
+		written(t, dir, `{"enabled":`, time.Now())
+		if s.Enabled() {
+			t.Fatal("on over a damaged file")
+		}
+		set(t, console(dir, sharedAt.Add(step)), true)
+		if !s.Enabled() {
+			t.Errorf("a clock %v apart: off, want on as the other console set it", step)
+		}
+	}
+}
+
+// The latest second, when it could not be written, is written by the next act,
+// whatever the act.
+func TestASecondThatWasNotKeptIsKeptByTheNextAct(t *testing.T) {
+	for name, act := range map[string]func(*Store) error{
+		"on":      func(s *Store) error { return s.Set(true) },
+		"off":     func(s *Store) error { return s.Set(false) },
+		"session": func(s *Store) error { s.Issue(sharedAt.Add(-time.Hour)); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := console(dir, sharedAt)
+			set(t, s, false)
+			set(t, s, true)
+			unblock := blocked(t, dir, IssuedFileName)
+			if name == "session" {
+				s.Issue(sharedAt.Add(time.Minute))
+			} else {
+				set(t, s, false)
+			}
+			unblock()
+			want := s.lastIssued
+			if err := act(s); err != nil {
+				t.Fatal(err)
+			}
+			next := console(dir, sharedAt)
+			next.readIssued()
+			if next.lastIssued.Before(want) {
+				t.Errorf("the directory holds %v, want %v or later", next.lastIssued, want)
+			}
+		})
+	}
+}
+
+// No session is stamped past the last second a switch-off can have.
+func TestNoSessionIsStampedPastTheLastSecond(t *testing.T) {
+	for off, opens := range map[string]bool{"253402300799": false, "253402300798": true} {
+		dir := t.TempDir()
+		written(t, dir, `{"enabled":true,"offAt":`+off+`}`, time.Now())
+		s := console(dir, sharedAt)
+		stamp, ok := s.Issue(sharedAt)
+		if ok != opens {
+			t.Errorf("off at %s: stamped %v, want %v", off, ok, opens)
+		}
+		set(t, s, false)
+		if ok && s.OffAt().Before(stamp) {
+			t.Errorf("off at %v, before the session stamped %v", s.OffAt(), stamp)
+		}
 	}
 }
 

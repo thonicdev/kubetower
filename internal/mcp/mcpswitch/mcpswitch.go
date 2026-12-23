@@ -90,6 +90,9 @@ type Store struct {
 	// lastIssued is the latest second a session was stamped or the switch turned
 	// off, before a restart included once its file is read (readIssued).
 	lastIssued time.Time
+	// savedIssued is the second that file holds, zero for none: it is written
+	// until it holds lastIssued.
+	savedIssued time.Time
 }
 
 type persisted struct {
@@ -251,7 +254,7 @@ func (s *Store) Enabled() bool {
 }
 
 // Issue is the second an MCP session opened at now is stamped issued, and
-// false while the switch is off. The stamp is past the last switch-off's
+// false while the switch is off, or once no second is left. The stamp is past the last switch-off's
 // second, so the session opens, and is kept under the same lock, so whichever
 // switch-off comes next is at that second or later and revokes it (Set),
 // whatever the clock does. After a switch-off made while the clock was ahead
@@ -276,26 +279,31 @@ func (s *Store) Issue(now time.Time) (time.Time, bool) {
 	if floor := s.offAt.Truncate(time.Second).Add(time.Second); !s.offAt.IsZero() && stamp.Before(floor) {
 		stamp = floor
 	}
+	// A switch-off past the last second there is could not revoke it.
+	if stamp.Unix() > lastSecond {
+		return time.Time{}, false
+	}
 	s.readIssued()
 	s.keepIssued(stamp, unlocked)
 	return stamp, true
 }
 
-// keepIssued makes at the latest second kept, unless a later one is. Called with
-// the lock and s.mu held, after readIssued.
+// keepIssued makes at the latest second kept, unless a later one is, and writes
+// it unless the file has it: a write that failed is made again by the next act.
+// Called with the lock and s.mu held, after readIssued.
 func (s *Store) keepIssued(at time.Time, unlocked error) {
-	if !at.After(s.lastIssued) {
+	if at.After(s.lastIssued) {
+		s.lastIssued = at
+	}
+	if s.issuedPath == "" || !s.lastIssued.After(s.savedIssued) {
 		return
 	}
-	s.lastIssued = at
-	if s.issuedPath == "" {
-		return
-	}
-	raw, _ := json.Marshal(persistedIssued{IssuedAt: at.Unix()})
+	raw, _ := json.Marshal(persistedIssued{IssuedAt: s.lastIssued.Unix()})
 	if err := statefile.Write(s.issuedPath, raw); err != nil {
 		s.sayIssued.Once("mcp: %v", err)
 		return
 	}
+	s.savedIssued = s.lastIssued
 	s.sayIssued.Clear()
 	s.written(unlocked)
 }
@@ -306,6 +314,7 @@ func (s *Store) readIssued() {
 	if s.issuedPath == "" {
 		return
 	}
+	s.savedIssued = time.Time{}
 	raw, err := os.ReadFile(s.issuedPath)
 	if os.IsNotExist(err) {
 		return
@@ -320,8 +329,11 @@ func (s *Store) readIssued() {
 		s.sayIssued.Once("mcp: %s could not be read: %v", s.issuedPath, err)
 		return
 	}
-	if at := time.Unix(file.IssuedAt, 0); file.IssuedAt > 0 && at.After(s.lastIssued) {
-		s.lastIssued = at
+	if file.IssuedAt > 0 {
+		s.savedIssued = time.Unix(file.IssuedAt, 0)
+	}
+	if s.savedIssued.After(s.lastIssued) {
+		s.lastIssued = s.savedIssued
 	}
 }
 
@@ -351,6 +363,14 @@ func (s *Store) Set(on bool) error {
 		}
 		if !s.offAt.IsZero() {
 			if floor := s.offAt.Truncate(time.Second).Add(time.Second); at.Before(floor) {
+				at = floor
+			}
+		}
+		// Nor in the latest second kept, over a file that cannot be read: what
+		// another console sets after a switch-off made here holds a later one,
+		// and is followed (refresh).
+		if s.unusable && !s.lastIssued.IsZero() {
+			if floor := s.lastIssued.Truncate(time.Second).Add(time.Second); at.Before(floor) {
 				at = floor
 			}
 		}

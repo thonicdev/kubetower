@@ -15,12 +15,12 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
-- **The assistant's switch keeps its position when its files are damaged or
-  put back.** Turned off while `mcp.json` can be neither read nor replaced, it
-  stays off once the file is back, until it is set again. The second it was
-  last turned off is also kept in `mcp-issued.json`, whose dates past the year
-  9999 are refused, and each console reads a switch set again whatever the
-  time and size of its file (#812).
+- **The assistant's switch stays off when its file is unreadable, damaged or
+  lost.** Turned off while `mcp.json` can be neither read nor replaced, it is
+  still off once that file can be read. The second it was last turned off is
+  also kept in `mcp-issued.json`, whose dates past the year 9999 are refused,
+  and each console reads a switch set again whatever the time and size of its
+  file (#812).
 - **An application rolling out in one of its namespaces reads progressing,
   whichever is read first.** One progressing only in the second namespace
   read showed as healthy (#810).
