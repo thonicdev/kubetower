@@ -586,6 +586,7 @@ func merged(a, b Status) Status {
 	s.scalable += b.scalable
 	s.scaledToZero += b.scaledToZero
 	s.degraded = s.degraded || b.degraded
+	s.rolling = s.rolling || b.rolling
 	s.stopUnknown = s.stopUnknown || b.stopUnknown
 	s.Pods = append(append([]string(nil), a.Pods...), b.Pods...)
 	sort.Strings(s.Pods)
