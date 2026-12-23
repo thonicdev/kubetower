@@ -325,12 +325,12 @@ function Row({ act }: { act: AuditAct }): ReactNode {
           <How act={act} />
         </span>
       </td>
-      <td className={bodyCell()}>
-        <span className="flex max-w-36 items-center gap-1.5 truncate sm:max-w-none">
+      <td className={`${bodyCell()} w-full max-w-0 sm:w-auto sm:max-w-none`}>
+        <span className="flex items-center gap-1.5 truncate">
           <ActName act={act} />
         </span>
         <span
-          className="block max-w-36 truncate font-mono text-xs text-muted sm:max-w-64 md:hidden"
+          className="line-clamp-2 whitespace-normal wrap-anywhere font-mono text-xs text-muted sm:block sm:max-w-64 sm:truncate md:hidden"
           title={[who, act.cluster, object.kind, object.where, object.intoTitle, object.container === '' ? '' : `[${object.container}]`].filter((part) => part !== '').join(' ')}
         >
           <span className="font-sans sm:hidden">{who === '' ? '' : `${who} · `}</span>
