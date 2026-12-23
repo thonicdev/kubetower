@@ -129,13 +129,17 @@ func sweep(dir, base string) {
 	if err != nil {
 		return
 	}
-	// The prefix includes the dot, so the file just renamed into place cannot
-	// match.
-	prefix := base + "."
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) {
-			continue
+		if !entry.IsDir() && IsTemporary(base, entry.Name()) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
-		_ = os.Remove(filepath.Join(dir, entry.Name()))
 	}
+}
+
+// IsTemporary is whether name is one os.CreateTemp gives for the pattern
+// `<base>.*`: base, a dot, then digits only. Any other name beside base,
+// `<base>.bak` included, is a person's.
+func IsTemporary(base, name string) bool {
+	random, ok := strings.CutPrefix(name, base+".")
+	return ok && random != "" && strings.Trim(random, "0123456789") == ""
 }

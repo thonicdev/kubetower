@@ -27,8 +27,8 @@ const (
 	DirName      = "extras"
 	ManifestName = "manifest.json"
 	FileName     = "custom-extras.json"
-	// LockName is not FileName plus a suffix: statefile.Write sweeps every
-	// `custom-extras.json.*` as a stranded temporary file.
+	// LockName is not FileName plus a suffix: statefile.Write sweeps
+	// `custom-extras.json.<digits>` as a stranded temporary file.
 	LockName = "custom-extras.lock"
 )
 

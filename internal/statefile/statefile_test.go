@@ -116,6 +116,45 @@ func TestAStrandedTemporaryFileIsSweptUp(t *testing.T) {
 	}
 }
 
+// Only a name os.CreateTemp gives is a leftover: a copy a person made beside
+// the file stays.
+func TestTheSweepLeavesACopyAPersonMade(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "thing.json")
+	kept := []string{"thing.json.bak", "thing.json.old", "thing.json.2026-12-23", "thing.json.123.bak", "thing.json.",
+		"thing.per-cluster.json.bak", "thing.json1234567"}
+	for _, name := range append([]string{"thing.json.1234567"}, kept...) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Write(path, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "thing.json.1234567")); !os.IsNotExist(err) {
+		t.Errorf("the temporary file is still there: %v", err)
+	}
+	for _, name := range kept {
+		if raw, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(raw) != name {
+			t.Errorf("%s did not stay as it was: %q, %v", name, raw, err)
+		}
+	}
+}
+
+// What os.CreateTemp names today is what the sweep takes for its own.
+func TestAnotherWritesTemporaryFileIsKnownByItsName(t *testing.T) {
+	for range 100 {
+		f, err := os.CreateTemp(t.TempDir(), "thing.json.*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if name := filepath.Base(f.Name()); !IsTemporary("thing.json", name) {
+			t.Fatalf("%s is not known as a temporary file", name)
+		}
+	}
+}
+
 // The state directory holds what the operator calls their production clusters
 // and which of them they look at. It is nobody else's business on a shared
 // machine, so it is 0700 whichever preference was changed first.
