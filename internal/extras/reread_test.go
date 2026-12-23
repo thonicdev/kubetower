@@ -212,4 +212,117 @@ func TestAStartOnAnEmptyFileNamesTheCopy(t *testing.T) {
 			t.Errorf("after a change the copy holds %q", kept)
 		}
 	}
+	// One that holds something is not called empty.
+	dir := stateDir(t, unusable)
+	if err := os.WriteFile(filepath.Join(dir, UnreadableName), []byte(bravoOn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	New(dir, threeClusters(), logTo(&said))
+	if strings.Contains(strings.Join(said, "\n"), "is empty") {
+		t.Errorf("a damaged file is said to be empty: %q", said)
+	}
+}
+
+// The file can no longer be read when a change is made: it is set aside whole
+// first, with what another console wrote in it, and the choices in memory stand.
+func TestAFileThatCannotBeReadAnymoreIsSetAsideBeforeTheChange(t *testing.T) {
+	for name, one := range everyWrite {
+		t.Run(name, func(t *testing.T) {
+			dir := stateDir(t, bravoOn)
+			var said []string
+			s := New(dir, threeClusters(), logTo(&said))
+			if err := New(dir, threeClusters(), nil).Set(Charlie, true); err != nil {
+				t.Fatal(err)
+			}
+			theirs := content(t, dir)
+			allow := refuseReads(t)
+			if err := one.write(s); err != nil {
+				t.Fatal(err)
+			}
+			allow()
+			if kept := unreadableCopies(t, dir); len(kept) != 1 || kept[UnreadableName] != theirs {
+				t.Errorf("kept %q, want %q", kept, theirs)
+			}
+			again := New(dir, threeClusters(), nil)
+			if !one.done(s) || !one.done(again) || !s.Enabled(Bravo) || !again.Enabled(Bravo) {
+				t.Errorf("the change %v, after a restart %v; bravo %v and %v, want all in force",
+					one.done(s), one.done(again), s.Enabled(Bravo), again.Enabled(Bravo))
+			}
+			if !strings.Contains(strings.Join(said, "\n"), "is kept as it was, as "+UnreadableName) {
+				t.Errorf("the log does not name the copy: %q", said)
+			}
+		})
+	}
+}
+
+// Still the file this console knows, it is replaced with no copy: nothing in it
+// would be lost.
+func TestAKnownFileThatCannotBeReadAnymoreLeavesNoCopy(t *testing.T) {
+	dir := stateDir(t, bravoOn)
+	s := New(dir, threeClusters(), nil)
+	allow := refuseReads(t)
+	for _, on := range []bool{true, false, true} {
+		if err := s.Set(Alfa, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	allow()
+	if kept := unreadableCopies(t, dir); len(kept) != 0 {
+		t.Errorf("kept %q", kept)
+	}
+	if doc := readDoc(t, dir); !doc.Extensions[Alfa] || !doc.Extensions[Bravo] {
+		t.Errorf("the file holds %+v", doc)
+	}
+}
+
+// It can be neither read nor set aside, or the new one cannot be written: the
+// change is refused, the choices are those of before it, and the next change
+// starts from what the file holds once it can be read.
+func TestAChangeRefusedOverAFileNoLongerReadLeavesTheChoices(t *testing.T) {
+	for how, block := range map[string]func(t *testing.T) (allow func()){
+		"not set aside": func(t *testing.T) func() {
+			renameFile = func(string, string) error { return errors.New("no rename") }
+			allow := func() { renameFile = os.Rename }
+			t.Cleanup(allow)
+			return allow
+		},
+		"not written": func(t *testing.T) func() { return refuseWrites(t, func() {}) },
+	} {
+		t.Run(how, func(t *testing.T) {
+			dir := stateDir(t, bravoOn)
+			var said []string
+			s := New(dir, threeClusters(), logTo(&said))
+			for round, theirs := range []bool{true, false} {
+				said = nil
+				if err := New(dir, threeClusters(), nil).Set(Charlie, theirs); err != nil {
+					t.Fatal(err)
+				}
+				held := s.Enabled(Charlie)
+				readable, possible := refuseReads(t), block(t)
+				for name, one := range everyWrite {
+					if err := one.write(s); !errors.Is(err, ErrFileUnread) {
+						t.Errorf("%s answered %v, want ErrFileUnread", name, err)
+					}
+					if one.done(s) != (round > 0 && name == "switch") || !s.Enabled(Bravo) || s.Enabled(Charlie) != held {
+						t.Errorf("%s was refused: in force %v, bravo %v, charlie %v", name, one.done(s), s.Enabled(Bravo), s.Enabled(Charlie))
+					}
+				}
+				if len(said) != 1 {
+					t.Errorf("%d lines for one standing condition, want 1: %q", len(said), said)
+				}
+				readable()
+				possible()
+				if err := s.Set(Alfa, true); err != nil {
+					t.Fatal(err)
+				}
+				if doc := readDoc(t, dir); !doc.Extensions[Alfa] || !doc.Extensions[Bravo] || doc.Extensions[Charlie] != theirs || s.Enabled(Charlie) != theirs {
+					t.Errorf("after the refusals: %+v, charlie %v, want %v", doc, s.Enabled(Charlie), theirs)
+				}
+				if kept := unreadableCopies(t, dir); len(kept) != 0 {
+					t.Errorf("left beside it: %q", kept)
+				}
+			}
+		})
+	}
 }

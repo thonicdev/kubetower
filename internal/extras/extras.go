@@ -441,8 +441,8 @@ type Store struct {
 	// say is the log, and the once-only half of it. See statefile.Complainer.
 	say *statefile.Complainer
 	// refusals is the same log, its once-only half kept for a change refused
-	// over an unread file: a write that then fails is still said. Never
-	// cleared: once the file is read or replaced, no such refusal follows.
+	// over an unread file: a write that then fails is still said. Cleared once
+	// the file is read or replaced.
 	refusals *statefile.Complainer
 
 	// pinned is what KT_EXTRAS said, on the desktop and in a container. Empty
@@ -485,8 +485,10 @@ type Store struct {
 	keptTexts       map[string]map[string]map[string]string
 
 	// seen is the file as it was last read or written here, nil before either:
-	// a change is made on what the file holds since (rereadLocked).
-	seen []byte
+	// a change is made on what the file holds since (rereadLocked). seenAs is
+	// the file it was, which tells it from another where it cannot be read.
+	seen   []byte
+	seenAs os.FileInfo
 
 	// aside is a file this build could not read - unparsable, or written by
 	// a newer build - which the first write keeps beside it (keepUnreadable)
@@ -495,13 +497,16 @@ type Store struct {
 
 	// unread says the file is there and could not be read at all, so what it
 	// holds is not known: no change is taken until prepareLocked has read it or
-	// set it aside. The choices in memory are those of an empty file.
+	// set it aside. The choices in memory are those of an empty file at a start,
+	// and those it last held where it could be read before.
 	unread bool
 
 	// movedTo is the name prepareLocked set an unread file aside under, until
-	// persistLocked has written the new one or put it back. movedFor is why.
-	movedTo  string
-	movedFor error
+	// persistLocked has written the new one or put it back. movedFor is why, and
+	// movedOver the choices there were before the change (document).
+	movedTo   string
+	movedFor  error
+	movedOver []byte
 
 	// perCluster is a per-cluster file converted at start-up whose copy
 	// (keepPerCluster) could not be written: the first write keeps it
@@ -639,17 +644,30 @@ var (
 	renameFile = os.Rename
 )
 
+// unreadFor is whether a read that failed for err leaves a file that is there.
+// Where a parent is not a directory, there is none to lose either.
+func unreadFor(err error) bool {
+	return !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR)
+}
+
+// seenIs is whether as is still the file last read or written here: each write
+// makes a new one.
+func (s *Store) seenIs(as os.FileInfo) bool {
+	return as != nil && s.seenAs != nil && os.SameFile(as, s.seenAs) &&
+		as.Size() == s.seenAs.Size() && as.ModTime().Equal(s.seenAs.ModTime())
+}
+
 // load takes the choices from the file, and returns the error of a read that
 // failed, its absence included. Callers hold mu.
 func (s *Store) load() error {
+	as, _ := os.Stat(s.path) // before the read: a file replaced in between is another
 	raw, err := readState(s.path)
 	s.unread = false
 	if err != nil {
-		// Where a parent is not a directory, there is no file to lose either.
-		s.unread = !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR)
+		s.unread = unreadFor(err)
 		return err
 	}
-	s.seen = raw
+	s.seen, s.seenAs = raw, as
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		s.aside = raw
@@ -665,8 +683,10 @@ func (s *Store) load() error {
 			s.path, doc.Format, UnreadableName)
 	case doc.Format == formatGlobal:
 		// The current format wins outright, and is left alone.
+		s.forget()
 		s.adopt(doc)
 	default:
+		s.forget()
 		s.migrate(doc, raw)
 	}
 	return nil
@@ -693,26 +713,32 @@ var ErrFileUnread = errors.New(FileName + " cannot be read, so nothing was chang
 // it.
 //
 // A new content this build cannot use is kept aside before it is replaced, and
-// the choices in memory stand. A file that is gone, or cannot be read now, is
-// left to the write. Callers hold mu.
+// the choices in memory stand. A file that is gone is left to the write, and one
+// that cannot be read now to prepareLocked, unless it is still the one last read
+// or written here, whose content is known. Callers hold mu.
 func (s *Store) rereadLocked() {
 	if s.path == "" {
 		return
 	}
+	as, _ := os.Stat(s.path)
 	raw, err := readState(s.path)
-	if err != nil || s.seen != nil && bytes.Equal(raw, s.seen) {
+	if err != nil {
+		s.unread = unreadFor(err) && !s.seenIs(as)
+		return
+	}
+	if s.seen != nil && bytes.Equal(raw, s.seen) {
+		s.seenAs = as
 		return
 	}
 	s.aside, s.perCluster = nil, nil
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Format > formatGlobal {
-		s.seen, s.aside = raw, raw
+		s.seen, s.seenAs, s.aside = raw, as, raw
 		s.say.Log("%s was changed since it was read, to a content this build cannot use; it is kept before it is "+
 			"replaced", s.path)
 		return
 	}
 	s.say.Log("%s was changed since it was read, and the change is made on what it holds", s.path)
-	s.forget()
 	if err := s.load(); err != nil {
 		s.say.Log("cannot read %s: %v", s.path, err)
 	}
@@ -737,6 +763,7 @@ func (s *Store) prepareLocked() error {
 	}
 	cause := s.load()
 	if !s.unread {
+		s.refusals.Clear()
 		// With aside set, load has said that the file is of no use.
 		if cause == nil && s.aside == nil {
 			s.say.Log("%s can be read again, and the change is made on what it holds", s.path)
@@ -754,6 +781,7 @@ func (s *Store) prepareLocked() error {
 		return fmt.Errorf("%w: %v", ErrFileUnread, cause)
 	}
 	s.unread, s.movedTo, s.movedFor = false, name, cause
+	s.movedOver, _ = s.document()
 	return nil
 }
 
@@ -761,18 +789,23 @@ func (s *Store) prepareLocked() error {
 // write that was to replace it. A write that failed puts the file back, and the
 // change is refused: the choices were none, and are again. Callers hold mu.
 func (s *Store) settleMoved(failed error) error {
-	name, cause := s.movedTo, s.movedFor
-	s.movedTo, s.movedFor = "", nil
+	name, cause, over := s.movedTo, s.movedFor, s.movedOver
+	s.movedTo, s.movedFor, s.movedOver = "", nil, nil
 	if failed != nil {
 		back := moveToFree(filepath.Join(filepath.Dir(s.path), name), s.path)
 		if back == nil {
+			// The change is not made: the choices are those of before it.
+			var doc stored
+			_ = json.Unmarshal(over, &doc)
 			s.forget()
+			s.adopt(doc)
 			s.unread = true
 			s.refusals.Once("extras: %s cannot be read (%v) nor replaced (%v), so no change is taken", s.path, cause, failed)
 			return fmt.Errorf("%w: the new file could not be written", ErrFileUnread)
 		}
 		s.say.Log("%s could not be put back: %v", s.path, back)
 	}
+	s.refusals.Clear()
 	s.say.Log("%s cannot be read and is kept as it was, as %s: %v", s.path, name, cause)
 	return failed
 }
@@ -1654,6 +1687,7 @@ func (s *Store) persistLocked() error {
 	if err == nil {
 		if err = writeState(s.path, raw); err == nil {
 			s.seen = raw
+			s.seenAs, _ = os.Stat(s.path)
 		}
 	}
 	if s.movedTo != "" {
