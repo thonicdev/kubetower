@@ -69,6 +69,7 @@ on:
       - 'extras/cnpg/**'
       - 'extras/dns/**'
       - 'extras/events/**'
+      - 'extras/kafka/**'
       - 'extras/kubeadjust/**'
       - 'extras/kubecron/**'
       - 'extras/netinspect/**'
