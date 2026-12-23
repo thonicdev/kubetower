@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.9.2 — Screens that follow a press, and files that stay yours
+
 ### Changed
 
 - **The Kubernetes modules are at 0.38.0**, and react-query at 5.108.9. The
@@ -21,6 +23,11 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **Postgres (CNPG) opens the database an application declares.** The databases
+  are listed beside Connect, a declared one first where the cluster's own is the
+  default `app`, for the statistics and the tables. The choice stays where one
+  cannot be read, and a refused list of databases or roles is said (#831).
+  <!-- highlight -->
 - **The assistant's switch stays off when its file is unreadable, damaged or
   lost.** Turned off while `mcp.json` can be neither read nor replaced, it is
   still off once that file can be read. The second it was last turned off is
@@ -38,13 +45,13 @@ dialog draws it first, as a New extra line.
   person's own file under one of those names (#811).
 - **A change to the extras is made on `extras.json` as it is now.** Where the
   file was edited, or written by another console on the same state directory,
-  since it was last read, it is read again before the change, so neither
-  loses the other's choices; one that cannot be used is kept beside it before
-  it is replaced. A start that finds the file empty names the copy kept beside
-  it (#807).
+  since it was last read, it is read again before the change, so a change made
+  here no longer drops one made there before it; one that cannot be used is
+  kept beside it before it is replaced. A start that finds the file empty
+  names the copy kept beside it (#807). <!-- highlight -->
 - **A press on an extra or on Applications updates every screen.** The extras,
   the Applications switch and the menus of every cluster are read again, where
-  some kept their old state until a reload (#809).
+  some kept their old state until a reload (#809). <!-- highlight -->
 - **Saving a setting leaves alone a copy you made beside its file.** Only the
   temporary files of an interrupted save are removed, no longer every name that
   starts as the file does, such as `extras.json.bak` (#824).
@@ -55,10 +62,6 @@ dialog draws it first, as a New extra line.
 - **An assistant's switch that cannot be turned on says so.** Where its file
   can be neither read nor replaced, Settings reads "The MCP server stays off:
   its file cannot be replaced", and the path is in the log only (#828).
-- **Postgres (CNPG) opens the database an application declares.** The databases
-  are listed beside Connect, a declared one first where the cluster's own is the
-  default `app`, for the statistics and the tables. The choice stays where one
-  cannot be read, and a refused list of databases or roles is said (#831).
 - **The assistant's switch keeps its last switch-off.** Its time is also kept in
   `mcp-issued.json`, and each console follows it (#830).
 
