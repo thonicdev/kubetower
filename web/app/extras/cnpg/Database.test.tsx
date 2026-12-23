@@ -402,7 +402,10 @@ describe("a CNPG cluster's database", () => {
       expect(pick().value).toBe('crm');
       fireEvent.change(pick(), { target: { value: 'app' } });
       await waitFor(() => expect(document.querySelector('[data-table="public.orders"]')).not.toBeNull());
-      expect(pick().value).toBe('app');
+      // The only one left: its name, and no menu.
+      expect(screen.queryByRole('combobox', { name: 'Database' })).toBeNull();
+      expect(document.querySelector('[data-database] [title="app"]')).not.toBeNull();
+      expect(reads().slice(2)).toEqual(['/stats', '/tables']);
     });
 
     it('says a refused list of the declarations, and nothing of the kinds not served', () => {
