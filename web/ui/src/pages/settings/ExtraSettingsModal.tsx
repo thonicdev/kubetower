@@ -46,7 +46,7 @@ export function ExtraSettingsModal({
   own: Extension | undefined;
   onClose: () => void;
 }): ReactNode {
-  const reread = useExtraReread(cluster);
+  const reread = useExtraReread();
   const reasonId = useId();
   const writable = item.writable;
   const { shownDisabled, reason } = lockState(item);

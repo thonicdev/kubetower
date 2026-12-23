@@ -39,6 +39,9 @@ dialog draws it first, as a New extra line.
   loses the other's choices; one that cannot be used is kept beside it before
   it is replaced. A start that finds the file empty names the copy kept beside
   it (#807).
+- **A press on an extra or on Applications updates every screen.** The extras,
+  the Applications switch and the menus of every cluster are read again, where
+  some kept their old state until a reload (#809).
 
 ## 0.9.1 — Lists, logs and dialogs a finger can use, and a signed image
 
