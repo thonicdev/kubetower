@@ -15,6 +15,9 @@ dialog draws it first, as a New extra line.
 
 ### Fixed
 
+- **An application rolling out in one of its namespaces reads progressing,
+  whichever is read first.** One progressing only in the second namespace
+  read showed as healthy (#810).
 - **A change to the extras is made on `extras.json` as it is now.** Where the
   file was edited, or written by another console on the same state directory,
   since it was last read, it is read again before the change, so neither
