@@ -213,7 +213,7 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "GNU AGPL-3.0-only"
 !insertmacro IS_KUBETOWER ""
 !insertmacro IS_KUBETOWER "un."
 
-; asideAt puts slot $R5's name, in $R9, in $R3, and in $R2 whether a KubeTower
+; asideAt puts the name of slot $R5, in $R9, in $R3, and in $R2 whether a KubeTower
 ; executable is there.
 !macro ASIDE_AT UN
   ${If} $R5 == 0
