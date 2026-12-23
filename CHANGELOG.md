@@ -27,6 +27,9 @@ dialog draws it first, as a New extra line.
   also kept in `mcp-issued.json`, whose dates past the year 9999 are refused,
   and each console reads a switch set again whatever the time and size of its
   file (#812).
+- **On a phone, an act of another day shows its outcome in Settings, Audit.**
+  Its date is drawn over its time, so the row fits the screen and nothing
+  scrolls sideways (#808).
 - **An application rolling out in one of its namespaces reads progressing,
   whichever is read first.** One progressing only in the second namespace
   read showed as healthy (#810).

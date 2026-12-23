@@ -88,8 +88,7 @@ for (const width of [1280, 390]) {
  * On a phone's one line, a debug session's cluster and pod are drawn whole: its
  * container does not take their place. Each is read by its own box, against
  * every box that could cut it, and not by the line's, which starts with the
- * person. The acts are the day's own: with a date before the time the list is
- * wider than a phone, and scrolls in its own box.
+ * person. The acts are the day's own.
  */
 for (const width of [360, 390]) {
   test(`a debug session's cluster and pod are readable, at ${String(width)}`, async ({ page }) => {
@@ -123,5 +122,29 @@ for (const width of [360, 390]) {
     });
     expect(drawn).toEqual({ cluster: true, pod: true, text: 'thomas · kind · p/a' });
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+}
+
+/**
+ * An act of another day has its date over its time on a phone, so its outcome is
+ * inside the list, as an act of the day's own is.
+ */
+for (const width of [360, 390]) {
+  test(`every outcome of another day is inside the list, at ${String(width)}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-11T17:00:00Z'));
+    await open(page, 'settings-audit', width, '[data-audit-act]');
+    await expect(page.locator('[data-audit-day]')).toHaveCount(20);
+    const drawn = await page.locator('[data-audit-act]').evaluateAll((rows) =>
+      rows.map((row) => {
+        const list = (row.closest('table') as HTMLElement).parentElement as HTMLElement;
+        const box = list.getBoundingClientRect();
+        const outcome = (row.lastElementChild as HTMLElement).getBoundingClientRect();
+        return { scroll: list.scrollWidth - list.clientWidth, inside: outcome.width > 0 && outcome.left >= box.left && outcome.right <= box.right + 0.5 };
+      }),
+    );
+    expect(drawn).toHaveLength(20);
+    expect(drawn.filter((row) => row.scroll > 0 || !row.inside)).toEqual([]);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${String(width)}-audit-other-day.png`, fullPage: true });
   });
 }
