@@ -501,8 +501,7 @@ func randomKey() ([]byte, error) {
 // hash.
 //
 // It saves the operator finding and deleting a JSON file whose path differs
-// per profile, and a renamed backup (`credentials.json.old`) would be destroyed
-// by the next save: statefile sweeps files named after the target plus a dot.
+// per profile.
 //
 // The session secret goes with it: the cookie is stateless, and only its
 // signature can revoke the open sessions.
