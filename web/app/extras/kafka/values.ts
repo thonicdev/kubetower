@@ -30,24 +30,29 @@ function textOf(bytes: Uint8Array, cut: boolean): string | undefined {
   }
 }
 
-/** JSON laid out by moving its spaces alone. It is never parsed and written
- *  back: a number past 2^53 would come out changed. */
+/** How deep JSON is laid out. Deeper, its indents would outweigh it many times. */
+const MAX_DEPTH = 32;
+
+/** JSON laid out by moving its spaces alone, or as it is when it nests too
+ *  deep. It is never parsed and written back: a number past 2^53 would come
+ *  out changed. */
 export function layOut(json: string): string {
-  let out = '';
+  const out: string[] = [];
   let depth = 0;
+  let opened = false;
   const line = () => `\n${'  '.repeat(depth)}`;
   for (const token of json.match(/"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s"{}[\],:]+/g) ?? []) {
-    if (token === '}' || token === ']') {
-      depth -= 1;
-      out = /[{[]\s*$/.test(out) && !out.trimEnd().endsWith('"') ? out.trimEnd() + token : out + line() + token;
-    } else if (token === '{' || token === '[') {
-      depth += 1;
-      out += token + line();
-    } else if (token === ',') out += token + line();
-    else if (token === ':') out += ': ';
-    else out += token;
+    const closes = token === '}' || token === ']';
+    if (closes) depth -= 1;
+    // An empty object or list stays on its line.
+    if (opened !== closes) out.push(line());
+    opened = token === '{' || token === '[';
+    if (opened) depth += 1;
+    if (depth > MAX_DEPTH) return json;
+    out.push(token === ':' ? ': ' : token);
+    if (token === ',') out.push(line());
   }
-  return out;
+  return out.join('');
 }
 
 function jsonOf(text: string | undefined): string | undefined {

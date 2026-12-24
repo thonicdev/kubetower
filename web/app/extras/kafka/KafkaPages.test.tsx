@@ -362,6 +362,42 @@ describe('the messages of a topic', () => {
     expect(notes()).toEqual(['Partition 3: A batch of this partition does not read.']);
   });
 
+  it('stop saying that a leader was moving once its partition was asked again', async () => {
+    const moving = { 3: { code: 'kafka_refused', message: 'This partition has no leader.' } };
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], next: [{ partition: 3, at: 12 }], partitions: moving } };
+    draw(page, answers);
+    await drawn('[data-more]');
+    expect(document.querySelector('[data-more]')?.textContent).toBe('Retry');
+    expect(notes()).toEqual(['Partition 3: This partition has no leader.']);
+    answers[ROUTE] = { ...some(), next: [] };
+    fireEvent.click(document.querySelector('[data-more]') as Element);
+    await drawn('[data-message]');
+    expect(notes()).toEqual([]);
+  });
+
+  it('draw a time no date holds, and the messages beside it', async () => {
+    const [one, two] = some().messages as [Page['messages'][0], Page['messages'][0]];
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [{ ...one, timestamp: 1.7e18 }, { ...two, timestamp: -1 }] } });
+    await drawn('[data-message]');
+    expect(all('[data-message]').map((e) => e.querySelector('span')?.textContent)).toEqual(['Not a date', '—']);
+  });
+
+  it('keep the form and what was asked after a failure', async () => {
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo') };
+    const asked = draw(page, answers);
+    await drawn('[data-message]');
+    answers[ROUTE] = json({ code: 'unreachable', message: 'No broker answered.' }, 502);
+    fireEvent.change(screen.getByLabelText('Search in keys and values'), { target: { value: 'INV' } });
+    fireEvent.click(document.querySelector('[data-read]') as Element);
+    await waitFor(() => expect(document.body.textContent).toContain('No broker answered.'));
+    expect(screen.getByLabelText<HTMLInputElement>('Search in keys and values').value).toBe('INV');
+    answers[ROUTE] = some();
+    fireEvent.change(screen.getByLabelText('Search in keys and values'), { target: { value: '' } });
+    fireEvent.click(document.querySelector('[data-read]') as Element);
+    await drawn('[data-message]');
+    expect(asks(asked).map((a) => a.search)).toEqual([undefined, 'INV', undefined]);
+  });
+
   it('offer to retry when only silent brokers are left', async () => {
     draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], unread: { 1: { code: 'unreachable', message: 'events-main-1 did not answer on port 9092.' } } } });
     await drawn('[data-more]');
@@ -394,6 +430,20 @@ describe('the bytes of a message', () => {
     ['hex', btoa('a'), 'hex', '61', false],
   ] as const)('as %s: %s is drawn as %s', (format, value, as, text, fallback) => {
     expect(readAs(value, format, atob(value).length)).toEqual({ as, text, fallback });
+  });
+
+  it.each([
+    ['{"a":{},"b":[],"c":[{"d":"[ "},1]}', '{\n  "a": {},\n  "b": [],\n  "c": [\n    {\n      "d": "[ "\n    },\n    1\n  ]\n}'],
+    ['[ ]', '[]'],
+  ])('lay out %s', (json, text) => {
+    expect(readAs(btoa(json), 'json', json.length).text).toBe(text);
+  });
+
+  it('that nest thousands of times are drawn as they are, at once', () => {
+    const deep = '['.repeat(16_000) + ']'.repeat(16_000);
+    const from = performance.now();
+    expect(readAs(btoa(deep), 'json', deep.length)).toEqual({ as: 'json', text: deep, fallback: false });
+    expect(performance.now() - from).toBeLessThan(1000);
   });
 
   it('cut in the middle of a letter are still text, and never an integer', () => {

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { CopyButton, Pending, Pill, btnSecondary, focusRing, formatInstant } from '@kubetower/ui';
 
-import { messagesQuery, type Ask, type Message, type Messages as Page } from './data';
+import { KafkaProblem, messagesQuery, type Ask, type Message, type Messages as Page } from './data';
 import { bytes, count } from './parts';
 import { Notes, Problem, brokerNotes, unreadHint } from './states';
 import { FORMATS, readAs, type Format } from './values';
@@ -19,9 +19,10 @@ export function Messages({ cluster, namespace, name, topic, partitions }: { clus
   const query = useInfiniteQuery(messagesQuery(cluster, namespace, name, ask, run));
   const pages = query.data?.pages ?? [];
   const last = pages[pages.length - 1];
-  // Nothing came of the last page, and a broker is why: the next one asks it again.
-  const again = last !== undefined && last.messages.length === 0 && Object.keys(last.unread).length > 0;
-  if (query.isError && pages.length === 0) return <Problem error={query.error} onRetry={() => void query.refetch()} />;
+  // Nothing came of the last page, and a broker or a leader that moves is why: the next one asks again.
+  const again = last !== undefined && last.messages.length === 0 && Object.keys({ ...last.unread, ...last.partitions }).length > 0;
+  // Nothing can be asked while the setting is off. After any other failure the form stays, with what was asked.
+  if (query.error instanceof KafkaProblem && query.error.code === 'messages_off') return <Problem error={query.error} />;
   return (
     <div className="flex flex-col gap-3" data-messages="" aria-busy={query.isFetching}>
       <Asking
@@ -32,8 +33,8 @@ export function Messages({ cluster, namespace, name, topic, partitions }: { clus
         onFormat={setFormat}
         onAsk={(next) => setAsked({ ask: next, run: run + 1 })}
       />
-      {pages.length === 0 ? <Pending what="these messages" /> : <Found pages={pages} format={format} />}
-      {query.isError ? <Problem error={query.error} onRetry={() => void query.fetchNextPage()} /> : null}
+      {pages.length > 0 ? <Found pages={pages} format={format} /> : query.isError ? null : <Pending what="these messages" />}
+      {query.isError ? <Problem error={query.error} onRetry={() => void (pages.length === 0 ? query.refetch() : query.fetchNextPage())} /> : null}
       {query.hasNextPage ? (
         <button type="button" className={`${btnSecondary} self-center`} disabled={query.isFetching} onClick={() => void query.fetchNextPage()} data-more="">
           {again ? 'Retry' : ask.from === 'newest' ? 'Older' : 'Newer'}
@@ -103,8 +104,8 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
   const list = pages.flatMap((p) => p.messages);
   const looked = pages.reduce((n, p) => n + p.looked, 0);
   const unread = Object.entries(last?.unread ?? {}).map(([id, why]) => ({ id, why }));
-  // A partition that cannot be read further is on no page after the one that says so.
-  const stuck = pages.flatMap((p) => Object.entries(p.partitions));
+  // A partition that cannot be read further is on no page after the one that says so. One still to go on from was asked again since.
+  const stuck = pages.flatMap((p) => Object.entries(p.partitions).filter(([id]) => p === last || !p.next.some((n) => String(n.partition) === id)));
   const skipped = pages.flatMap((p) => p.skipped);
   return (
     <>
@@ -141,8 +142,11 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
 /** Three of these lines, and how many more there are. */
 const few = (lines: readonly string[], what: string) => (lines.length > 3 ? [...lines.slice(0, 3), `+${count(lines.length - 3)} ${what}`] : lines);
 
+/** The last instant a Date holds. A producer writes any number it likes. */
+const LAST_INSTANT = 8.64e15;
+
 function Row({ id, m, format, open, onToggle }: { id: string; m: Message; format: Format; open: boolean; onToggle: () => void }): ReactNode {
-  const at = new Date(m.timestamp);
+  const at = m.timestamp < 0 || m.timestamp > LAST_INSTANT ? undefined : new Date(m.timestamp);
   return (
     <li className="border-b border-line text-sm last:border-b-0" data-message={id}>
       <button
@@ -151,8 +155,8 @@ function Row({ id, m, format, open, onToggle }: { id: string; m: Message; format
         onClick={onToggle}
         className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 text-left hover:bg-white/5 md:grid-cols-[8.5rem_7rem_12rem_minmax(0,1fr)_auto] ${focusRing}`} // style-allow: columns that line up from one row to the next
       >
-        <span className="text-xs tabular-nums" title={m.timestamp < 0 ? undefined : at.toISOString()}>
-          {m.timestamp < 0 ? '—' : formatInstant(at, { seconds: true })}
+        <span className="text-xs tabular-nums" title={at?.toISOString() ?? (m.timestamp < 0 ? undefined : String(m.timestamp))}>
+          {at === undefined ? (m.timestamp < 0 ? '—' : 'Not a date') : formatInstant(at, { seconds: true })}
         </span>
         <span className="text-right text-xs text-muted tabular-nums md:text-left" title={`Partition ${String(m.partition)}, offset ${String(m.offset)}`}>
           {m.partition} · {m.offset}
