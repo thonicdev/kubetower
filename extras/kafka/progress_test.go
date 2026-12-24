@@ -231,6 +231,30 @@ func TestThePartitionsTakeTurns(t *testing.T) {
 	}
 }
 
+// More silent brokers than one page has time for: they go last on the next one,
+// which reaches the broker that answers.
+func TestManySilentBrokersDoNotComeFirstTwice(t *testing.T) {
+	hasten(t)
+	g := openRig(t, 8)
+	g.host.setting = "on"
+	g.produce(t, "orders", kgo.NoCompression(), numbered(3, 7))
+	for p := range 7 {
+		g.produce(t, "orders", kgo.NoCompression(), numbered(1, p))
+	}
+	g.silence(t, fetchKey, 0, 1, 2, 3, 4, 5, 6)
+	for _, from := range []string{"newest", "offset"} {
+		ask := messagesAsk{Topic: "orders", From: from}
+		first := askMessages(t, g.host, ask)
+		if len(first.Messages) != 0 || first.Stopped != stoppedTime {
+			t.Fatalf("%s: the first page had time for all: %d messages", from, len(first.Messages))
+		}
+		ask.At = first.Next
+		if second := askMessages(t, g.host, ask); len(second.Messages) != 3 {
+			t.Errorf("%s: %d messages, after %v", from, len(second.Messages), first.Next)
+		}
+	}
+}
+
 // The same with the ceiling on the messages looked at.
 func TestEveryPageMovesOnPastTheMessagesCeiling(t *testing.T) {
 	g := openMessages(t)
