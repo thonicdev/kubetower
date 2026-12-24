@@ -881,11 +881,12 @@ the brokers themselves: an application may create its topics without a
   and marked *TLS unverified*.
 - **A listener that asks for credentials** is read as one `KafkaUser` of that
   cluster, with SCRAM-SHA-512 or a client certificate. Every one that fits a
-  listener is offered; the only one there is is taken. Whether you may read its
-  Secret is known when it is asked for, and a refusal names it. That Secret is read for you
-  through the same reviewed and recorded door as a revealed value, `password` or
-  `user.crt` and `user.key` alone, once a request, and only when a port-forward
-  is open to a broker pod of that cluster. It is not kept, and is in no answer,
+  listener is offered; where every listener asks for credentials and only one
+  fits, it is taken. Whether you may read its Secret is known when it is asked
+  for, and a refusal names it. That Secret is read for you through the same
+  reviewed and recorded door as a revealed value, `password` or `user.crt` and
+  `user.key` alone, once a request, and only when a port-forward is open to a
+  broker pod of that cluster. It is not kept, and is in no answer,
   log line or error. What Kafka lets that user see is what the page shows.
 - **Credentials that are not sent**: to a listener without TLS, or whose status
   publishes no certificate to check the brokers with, and to one that asks for

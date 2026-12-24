@@ -18,8 +18,7 @@ dialog draws it first, as a New extra line.
 - **Kafka Explorer shows the Kafka clusters Strimzi runs.** Brokers with their
   disk, the partitions they lead and the active controller; topics with their
   under-replicated partitions, size, offsets and settings. Off until it is turned on in
-  Settings, Extra. It never writes. For now it reads
-  through a listener that asks for no credentials (#836).
+  Settings, Extra. It never writes (#836).
 - **Kafka Explorer reads the messages of a topic.** The newest ones, from an
   offset or from a date, with a search in keys and values, shown as JSON, text,
   hexadecimal, base64 or an integer. Behind a setting of its own, Messages, off
@@ -30,6 +29,12 @@ dialog draws it first, as a New extra line.
   a topic, the groups that read it. Both group protocols are read. A lag nobody
   can know is a dash, and groups an ACL may hide are said. Members and committed
   offsets are left as they are (#838).
+- **Kafka Explorer signs in as a KafkaUser, and lists the ACLs.** Listeners that
+  ask for SCRAM-SHA-512 or a client certificate are read as the KafkaUser you
+  pick, with its Secret, which you must be allowed to read; each read is
+  recorded. A password is never sent without TLS, nor to a broker whose
+  certificate was not checked. The ACLs are listed by principal, with the
+  KafkaUser that declares each, and the super users apart (#839).
 
 ### Fixed
 
