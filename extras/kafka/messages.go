@@ -98,6 +98,7 @@ type Messages struct {
 // messagesAsk is the request's body.
 type messagesAsk struct {
 	Topic string `json:"topic"`
+	askedAs
 	// Partition is one partition, nil for all of them.
 	Partition *int `json:"partition"`
 	// From is newest (backwards from the end), offset or time (forwards).
@@ -114,7 +115,7 @@ type messagesAsk struct {
 const notStarted = -1
 
 func (a messagesAsk) valid() bool {
-	return topicName.MatchString(a.Topic) && slices.Contains([]string{"newest", "offset", "time"}, a.From) &&
+	return a.askedAs.valid() && topicName.MatchString(a.Topic) && slices.Contains([]string{"newest", "offset", "time"}, a.From) &&
 		len(a.At) <= maxPartition && a.Offset >= 0 && a.Time >= 0 && utf8.RuneCountInString(a.Search) <= maxSearch && (a.Partition == nil || *a.Partition >= 0)
 }
 
@@ -137,11 +138,7 @@ func (Kafka) messages(h extension.Host) http.Handler {
 }
 
 func readMessages(r *http.Request, h extension.Host, ask messagesAsk) (Messages, *problem) {
-	t, p := readTarget(r, h)
-	if p != nil {
-		return Messages{}, p
-	}
-	l, p := newLink(r, h, t)
+	t, l, p := reach(r, h, ask.User)
 	if p != nil {
 		return Messages{}, p
 	}

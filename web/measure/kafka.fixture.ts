@@ -1,4 +1,4 @@
-import type { Broker, Config, Detail, Group, GroupDetail, GroupPartition, Groups, Member, Message, Messages, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
+import type { Broker, Config, Detail, Group, GroupDetail, GroupPartition, Groups, Member, Message, Messages, Overview, Partition, Principal, Rule, Rules, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
 import type { ExtensionInfo } from '../ui/src/api';
 
 /** The Kafka Explorer's answers: four invented Kafka clusters, one of them read
@@ -238,6 +238,41 @@ const GROUP: GroupDetail = {
   unread: {},
 };
 
+const rule = (resource: string, name: string, operations: string[], over: Partial<Rule> = {}): Rule => ({ resource, name, pattern: 'literal', host: '*', operations, allow: true, declared: true, ...over });
+
+const ACLS: Rules = {
+  via: STATE.via,
+  configured: true,
+  authorization: 'simple',
+  superUsers: ['User:CN=platform-admin', 'User:CN=mirror-maker'],
+  principals: [
+    {
+      name: 'User:CN=billing-service',
+      user: 'billing-service',
+      rules: [
+        rule('group', 'billing-service', ['Read']),
+        rule('topic', 'invoice.', ['Create', 'Describe', 'Write'], { pattern: 'prefix' }),
+        rule('topic', 'order.confirmed', ['Describe', 'Read']),
+        rule('transactionalId', 'billing-', ['Describe', 'Write'], { pattern: 'prefix' }),
+      ],
+    },
+    {
+      name: 'User:CN=nightly-export',
+      user: 'nightly-export',
+      rules: [
+        rule('group', 'nightly-export', ['Read']),
+        rule('topic', 'payment.authorized', ['All'], { allow: false }),
+        rule('topic', '*', ['Describe', 'DescribeConfigs', 'Read']),
+      ],
+    },
+    { name: 'User:CN=platform-admin', super: true, user: 'platform-admin', rules: [rule('cluster', 'kafka-cluster', ['Alter', 'AlterConfigs', 'Describe', 'DescribeConfigs'])] },
+    { name: 'User:old-importer', rules: [rule('topic', 'stock.level', ['Write'], { declared: false, host: '10.0.3.41' })] },
+  ],
+  total: 18,
+  past: 0,
+  users: { state: 'read', complete: true },
+};
+
 /** Broker 2 silent, and the console's rights unknown: the list is not all. */
 export const kafkaGroupsUnreadAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
   const why = { code: 'unreachable', message: 'events-main-2 did not answer in time.' };
@@ -287,8 +322,38 @@ export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>>
     [`${base}clusters/shop/events/messages`]: MESSAGES,
     [`${base}clusters/shop/events/groups`]: GROUPS,
     [`${base}clusters/shop/events/group`]: GROUP,
+    [`${base}clusters/shop/events/acls`]: ACLS,
   };
 };
+
+/** Three answers with no rule in them, none the same as another. */
+export const kafkaNoAclAnswers = (cluster: string, configured: boolean): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/acls`]: {
+    ...ACLS,
+    configured,
+    principals: [],
+    total: 0,
+    superUsers: configured ? ACLS.superUsers : [],
+  } satisfies Rules,
+});
+
+export const kafkaAclsRefusedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/acls`]: refusal(403, { code: 'acls_forbidden', message: 'The listener plain may not read the ACLs: Kafka asks for Describe on the cluster.' }),
+});
+
+/** Past the ceiling, and the KafkaUsers refused: what declares a rule is unknown. */
+export const kafkaAclsCutAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/acls`]: {
+    ...ACLS,
+    principals: ACLS.principals.map((p): Principal => ({ name: p.name, ...(p.super === true ? { super: true } : {}), rules: p.rules.map((r) => ({ ...r, declared: false })) })),
+    total: 6_320,
+    past: 1_310,
+    users: { state: 'refused', note: 'You may not list kafkausers.kafka.strimzi.io.', complete: false },
+  } satisfies Rules,
+});
 
 /** Broker 2 behind a refused tunnel: named, and what it holds is unknown. */
 export const kafkaUnreadAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({

@@ -18,7 +18,8 @@ import (
 // answers, refused on its first four bytes, and is asked for in a version that
 // decodes to a few times its size.
 
-// answerLimit is the largest answer taken to each request of readOnly.
+// answerLimit is the largest answer taken to each request of readOnly and
+// toSignIn.
 var answerLimit = map[int16]int64{
 	1:  4 << 20,   // Fetch: half of it is asked for
 	2:  1 << 20,   // ListOffsets: one topic, maxPartition partitions
@@ -26,8 +27,11 @@ var answerLimit = map[int16]int64{
 	9:  1 << 20,   // OffsetFetch: one group, about 45,000 partitions
 	15: 2 << 20,   // DescribeGroups: a few groups, their members' own bytes included
 	16: 512 << 10, // ListGroups: about 15,000 groups on one broker
+	17: 4 << 10,   // SaslHandshake
 	18: 64 << 10,  // ApiVersions
+	29: 2 << 20,   // DescribeAcls: about 50,000 rules
 	32: 256 << 10, // DescribeConfigs: one topic, a few kilobytes
+	36: 4 << 10,   // SaslAuthenticate
 	35: 4 << 20,   // DescribeLogDirs: about 150,000 replicas on one broker
 	55: 64 << 10,  // DescribeQuorum
 	69: 1 << 20,   // ConsumerGroupDescribe: one group, about 5,000 members
@@ -48,7 +52,9 @@ func versions() *kversion.Versions {
 	v.SetMaxKeyVersion(9, 5)
 	v.SetMaxKeyVersion(15, 4)
 	v.SetMaxKeyVersion(16, 2)
+	v.SetMaxKeyVersion(29, 1)
 	v.SetMaxKeyVersion(32, 3)
+	v.SetMaxKeyVersion(36, 1)
 	return v
 }
 
@@ -89,6 +95,8 @@ func (r *refusal) get() error {
 type guarded struct {
 	net.Conn
 	no *refusal
+	// signsIn is whether it has a password to prove (toSignIn).
+	signsIn bool
 
 	mu sync.Mutex
 	// fetch is the version Fetch was last asked in.
@@ -102,7 +110,7 @@ type guarded struct {
 }
 
 func (g *guarded) Write(p []byte) (int, error) {
-	if err := allowed(p); err != nil {
+	if err := allowed(p, g.signsIn); err != nil {
 		return 0, err
 	}
 	g.mu.Lock()
@@ -125,14 +133,28 @@ func (g *guarded) Read(p []byte) (int, error) {
 	}
 	n, err := g.Conn.Read(p[:min(int64(len(p)), g.left)])
 	g.left -= int64(n)
-	return n, err
+	return n, g.turnedAway(err)
+}
+
+// turnedAway keeps a TLS alert the broker sent: how it refuses a client's
+// certificate, once the handshake is over on this side.
+func (g *guarded) turnedAway(err error) error {
+	if isAlert(err) {
+		return g.no.set(err)
+	}
+	return err
+}
+
+func isAlert(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "remote error"
 }
 
 func (g *guarded) readHead(p []byte) (int, error) {
 	n, err := g.Conn.Read(p[:min(len(p), 4-len(g.head))])
 	g.head = append(g.head, p[:n]...)
 	if len(g.head) < 4 {
-		return n, err
+		return n, g.turnedAway(err)
 	}
 	size := int64(binary.BigEndian.Uint32(g.head))
 	g.head = nil

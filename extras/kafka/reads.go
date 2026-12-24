@@ -33,8 +33,26 @@ const (
 	CodeNoTunnel        = "no_tunnel"
 	CodeTunnelForbidden = "tunnel_forbidden"
 	CodeTunnelFailed    = "tunnel_failed"
-	// CodeNoOpenListener: every listener asks for credentials.
+	// CodeNoOpenListener: no listener this console can use.
 	CodeNoOpenListener = "no_open_listener"
+	// CodeUserNeeded: a listener opens with a KafkaUser, and none was named.
+	CodeUserNeeded = "user_needed"
+	// CodeNoSuchUser: no KafkaUser of that name is this cluster's. CodeUserUnread:
+	// the person may not read them.
+	CodeNoSuchUser = "no_such_user"
+	CodeUserUnread = "users_forbidden"
+	// CodeUserRefused: a broker did not take the user, or did not prove it
+	// knows it.
+	CodeUserRefused = "user_refused"
+	// What keeps the Secret of a KafkaUser from being read: the person may not,
+	// the console could not ask, the read failed, or it holds nothing usable.
+	CodeSecretDenied = "secret_denied"
+	CodeSecretUnsure = "secret_unreviewed"
+	CodeSecretFailed = "secret_failed"
+	CodeSecretBad    = "secret_unusable"
+	// CodeACLsForbidden: Kafka does not let that user, or that listener, read
+	// the ACLs.
+	CodeACLsForbidden = "acls_forbidden"
 	// CodeNoBroker: no broker pod is running, or none may be read.
 	CodeNoBroker = "no_broker"
 	// CodeUnreachable: a tunnel opened and no broker answered through it.

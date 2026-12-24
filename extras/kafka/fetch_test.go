@@ -128,7 +128,7 @@ func TestAFetchIsAConsumers(t *testing.T) {
 				req.SetVersion(version)
 				req.ReplicaID = replica
 				raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
-				if err := allowed(raw); (err == nil) != (replica == -1 && version >= 4 && version <= 11) {
+				if err := allowed(raw, false); (err == nil) != (replica == -1 && version >= 4 && version <= 11) {
 					t.Errorf("version %d, replica %d: %v", version, replica, err)
 				}
 			}

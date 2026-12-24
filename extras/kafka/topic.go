@@ -68,22 +68,19 @@ func (Kafka) topic(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ask struct {
 			Topic string `json:"topic"`
+			askedAs
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, maxAsk+1))
-		if err != nil || len(raw) > maxAsk || json.Unmarshal(raw, &ask) != nil || !topicName.MatchString(ask.Topic) {
+		if err != nil || len(raw) > maxAsk || json.Unmarshal(raw, &ask) != nil || !ask.valid() || !topicName.MatchString(ask.Topic) {
 			answer(w, TopicDetail{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request does not name a topic.", nil))
 			return
 		}
-		inPlace(w, r, reading, func(r *http.Request) (TopicDetail, *problem) { return readTopic(r, h, ask.Topic) })
+		inPlace(w, r, reading, func(r *http.Request) (TopicDetail, *problem) { return readTopic(r, h, ask.Topic, ask.User) })
 	})
 }
 
-func readTopic(r *http.Request, h extension.Host, name string) (TopicDetail, *problem) {
-	t, p := readTarget(r, h)
-	if p != nil {
-		return TopicDetail{}, p
-	}
-	l, p := newLink(r, h, t)
+func readTopic(r *http.Request, h extension.Host, name, as string) (TopicDetail, *problem) {
+	t, l, p := reach(r, h, as)
 	if p != nil {
 		return TopicDetail{}, p
 	}

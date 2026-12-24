@@ -27,8 +27,8 @@ type Cluster struct {
 	Nodes    []Pod   `json:"nodes"`
 	NodeRead Source  `json:"nodeRead"`
 	Pools    Source  `json:"pools"`
-	// Listener is the one the brokers would be asked through; nil when every
-	// listener asks for credentials.
+	// Listener is the one the brokers are asked through without a user; nil when
+	// there is none.
 	Listener *Listener `json:"listener"`
 }
 
@@ -110,6 +110,10 @@ func readPools(r *http.Request, h extension.Host, cluster string, registry exten
 type target struct {
 	Cluster
 	registry extension.CRDRegistry
+	// What the resource says of who may do what (authorizationOf).
+	authorization string
+	superUsers    []string
+	supersCut     bool
 }
 
 func readTarget(r *http.Request, h extension.Host) (target, *problem) {
@@ -135,6 +139,7 @@ func readTarget(r *http.Request, h extension.Host) (target, *problem) {
 	t := target{registry: registry}
 	t.Pools = source
 	t.Cluster.Cluster = summarise(found, pools[key(namespace, name)], known(source))
+	t.authorization, t.superUsers, t.supersCut = authorizationOf(found.Object)
 	t.Listener = openListener(t.Cluster.Cluster.Listeners)
 
 	pods, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: namespace, LabelSelector: labelCluster + "=" + name, Limit: maxPods})
@@ -164,7 +169,7 @@ func openListener(list []Listener) *Listener {
 	}
 	var best *Listener
 	for i, l := range list {
-		if l.Auth == "" && l.Port > 0 && (best == nil || rank(l) < rank(*best)) {
+		if l.Auth == "" && l.Port > 0 && l.Refused == "" && (best == nil || rank(l) < rank(*best)) {
 			best = &list[i]
 		}
 	}

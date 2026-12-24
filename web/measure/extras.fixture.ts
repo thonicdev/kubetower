@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -1851,6 +1851,11 @@ export const EXTRA_SCENES = {
   'extra-kafka-group': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/group?id=billing-service' },
   'extra-kafka-group-unseen': { key: 'kafka', answers: kafkaGroupsUnreadAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/group?id=billing-service' },
   'extra-kafka-group-members': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/group?id=billing-service&tab=members' },
+  'extra-kafka-acls': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=acls' },
+  'extra-kafka-acls-cut': { key: 'kafka', answers: kafkaAclsCutAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=acls' },
+  'extra-kafka-acls-none': { key: 'kafka', answers: kafkaNoAclAnswers(EXTRA_CLUSTER, true), at: 'x/kafka/clusters/shop/events?tab=acls' },
+  'extra-kafka-acls-off': { key: 'kafka', answers: kafkaNoAclAnswers(EXTRA_CLUSTER, false), at: 'x/kafka/clusters/shop/events?tab=acls' },
+  'extra-kafka-acls-refused': { key: 'kafka', answers: kafkaAclsRefusedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events?tab=acls' },
   'extra-kafka-config': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=config' },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },

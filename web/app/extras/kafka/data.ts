@@ -4,7 +4,7 @@ import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
 /**
  * What the routes of `extras/kafka` answer, and what the pages make of it.
  * Every shape here is the Go side's (`model.go`, `overview.go`, `brokers.go`,
- * `topic.go`, `messages.go`, `groups.go`); a field renamed there is renamed here. A `null` is what a
+ * `topic.go`, `messages.go`, `groups.go`, `acls.go`); a field renamed there is renamed here. A `null` is what a
  * broker did not say: drawn as a dash, never as zero.
  */
 
@@ -21,6 +21,8 @@ export interface Listener {
   type: string;
   tls: boolean;
   auth?: string;
+  /** Why no credentials are sent to it. */
+  refused?: 'unencrypted' | 'unverified' | 'unsupported' | 'reserved';
 }
 
 export interface Pool {
@@ -81,6 +83,8 @@ export interface Via {
   listener: string;
   tls: boolean;
   verified: boolean;
+  /** The KafkaUser it was read as. */
+  user?: string;
 }
 
 export interface Unread {
@@ -277,12 +281,45 @@ export interface GroupDetail {
   unread: Record<string, Unread>;
 }
 
+/** What one principal may or may not do on one resource, from one host. */
+export interface Rule {
+  resource: string;
+  name: string;
+  pattern: string;
+  host: string;
+  operations: string[];
+  allow: boolean;
+  /** A KafkaUser declares it; false says so only where `users` was all read. */
+  declared: boolean;
+}
+
+export interface Principal {
+  name: string;
+  user?: string;
+  super?: boolean;
+  rules: Rule[];
+}
+
+export interface Rules {
+  via: Via;
+  /** The brokers check something: false is no authorization at all, not no rule. */
+  configured: boolean;
+  authorization?: string;
+  superUsers: string[];
+  supersCut?: boolean;
+  principals: Principal[];
+  /** The brokers' rules, one an operation, and those of them left out. */
+  total: number;
+  past: number;
+  users: Source;
+}
+
 /** How a problem is drawn: it is not there, the person may not read it, or
  *  the read failed. */
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
-const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'no_such_group', 'messages_off', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic']);
+const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'no_such_group', 'no_such_user', 'messages_off', 'gate']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic', 'user_needed', 'users_forbidden', 'user_refused', 'secret_denied', 'secret_unreviewed', 'acls_forbidden']);
 
 export class KafkaProblem extends Error {
   readonly status: number;
@@ -391,6 +428,15 @@ export function groupQuery(cluster: string, namespace: string, name: string, gro
     queryKey: [KEY, 'group', cluster, namespace, name, group] as const,
     queryFn: ({ signal }) =>
       read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', { group }),
+    ...ONCE,
+  });
+}
+
+export function aclsQuery(cluster: string, namespace: string, name: string, user?: string) {
+  return queryOptions({
+    queryKey: [KEY, 'acls', cluster, namespace, name, user ?? ''] as const,
+    queryFn: ({ signal }) =>
+      read<Rules>(`${at(cluster, namespace, name)}/acls`, signal, (b) => Array.isArray(b.principals) && typeof b.configured === 'boolean', 'its ACLs', user === undefined ? {} : { user }),
     ...ONCE,
   });
 }

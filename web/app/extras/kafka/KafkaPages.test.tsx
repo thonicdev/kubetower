@@ -3,13 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { GroupPage } from './GroupPage';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
-import { groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type State } from './data';
+import { groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type Rules, type State } from './data';
 import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
@@ -634,6 +634,75 @@ describe('one consumer group', () => {
     draw('/clusters/shop/events/group?id=gone', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: json({ code: 'no_such_group', message: 'There is no group gone.' }, 404) });
     await drawn('[data-state]');
     expect(document.body.textContent).toContain('There is no group gone.');
+  });
+});
+
+describe('the ACLs', () => {
+  const acls = `${EVENTS}/acls`;
+  const rules = () => all('[data-principal]').map((p) => [p.getAttribute('data-principal'), [...p.querySelectorAll('[data-rule]')].map((r) => r.getAttribute('data-rule'))]);
+
+  it('are not asked for until their tab is opened, then drawn by principal', async () => {
+    const asked = draw('/clusters/shop/events');
+    await drawn('[data-topic]');
+    expect(asked.some((a) => a.path === acls)).toBe(false);
+    fireEvent.click(document.querySelector('[data-tab="acls"]') as Element);
+    await drawn('[data-principal]');
+    expect(asked.filter((a) => a.path === acls)).toHaveLength(1);
+    expect(rules()).toHaveLength(4);
+    expect(document.querySelector('[data-supers]')?.textContent).toContain('User:CN=mirror-maker');
+    expect(document.querySelector('[data-principal="User:CN=platform-admin"]')?.textContent).toContain('Super user');
+    expect(document.querySelector('[data-rule="invoice."]')?.textContent).toContain('prefix');
+    expect(document.querySelector('[data-rule="stock.level"]')?.textContent).toContain('from 10.0.3.41');
+  });
+
+  it('are filtered by what they do, and by a principal or a resource', async () => {
+    draw('/clusters/shop/events?tab=acls');
+    await drawn('[data-principal]');
+    fireEvent.click(document.querySelector('[data-filter="denied"] button') as Element);
+    await waitFor(() => expect(rules()).toEqual([['User:CN=nightly-export', ['payment.authorized']]]));
+    expect(document.querySelector('[data-rule]')?.textContent).toContain('Denied');
+    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    await waitFor(() => expect(rules()).toEqual([['User:old-importer', ['stock.level']]]));
+    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'ORDER.' } });
+    await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['order.confirmed']]]));
+    fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'billing-service' } });
+    await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['billing-service', 'invoice.', 'order.confirmed', 'billing-']]]));
+  });
+
+  it('say nothing of what declares them where the KafkaUsers were not read, and what was left out', async () => {
+    draw('/clusters/shop/events?tab=acls', kafkaAclsCutAnswers('demo'));
+    await drawn('[data-principal]');
+    expect(document.body.textContent).not.toContain('Not declared');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('KafkaUsers: You may not list');
+    expect(document.body.textContent).toContain('Limit reached: 5,010 of 6,320 rules listed');
+    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 9');
+  });
+
+  it('without a rule, without authorization and refused are three answers', async () => {
+    draw('/clusters/shop/events?tab=acls', kafkaNoAclAnswers('demo', true));
+    await drawn('[data-empty="no-rule"]');
+    expect(document.querySelector('[data-supers]')).not.toBeNull();
+    cleanup();
+    draw('/clusters/shop/events?tab=acls', kafkaNoAclAnswers('demo', false));
+    await drawn('[data-empty="no-authorization"]');
+    expect(document.querySelector('[data-supers]')).toBeNull();
+    cleanup();
+    draw('/clusters/shop/events?tab=acls', kafkaAclsRefusedAnswers('demo', (status, body) => json(body, status)));
+    await drawn('[data-code="acls_forbidden"]');
+    expect(document.querySelector('[data-state="refused"]')).not.toBeNull();
+    expect(document.querySelector('[data-empty]')).toBeNull();
+  });
+
+  it('of a principal with many are drawn in part, the rest when asked', async () => {
+    const many = kafkaAnswers('demo')[acls] as Rules;
+    const p = { name: 'User:many', rules: Array.from({ length: 120 }, (_, i) => ({ resource: 'topic', name: `t${String(i)}`, pattern: 'literal', host: '*', operations: ['Read'], allow: true, declared: false })) };
+    draw('/clusters/shop/events?tab=acls', { ...kafkaAnswers('demo'), [acls]: { ...many, principals: [p], total: 120 } });
+    await drawn('[data-rule]');
+    expect(all('[data-rule]')).toHaveLength(50);
+    expect(document.querySelector('[data-more]')?.textContent).toBe('70 more');
+    fireEvent.click(document.querySelector('[data-more]') as Element);
+    await waitFor(() => expect(all('[data-rule]')).toHaveLength(120));
   });
 });
 
