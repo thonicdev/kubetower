@@ -232,6 +232,7 @@ func TestNoGroupIsSaidOnlyWhenItIsKnown(t *testing.T) {
 		"none":                 {1 << kmsg.ACLOperationDescribe, 0, true, false, false, 0},
 		"no place yet":         {1 << kmsg.ACLOperationDescribe, 0, true, false, false, kerr.UnknownTopicOrPartition.Code},
 		"a place an ACL hides": {1 << kmsg.ACLOperationDescribe, 0, false, false, false, kerr.TopicAuthorizationFailed.Code},
+		"a place made since":   {1 << kmsg.ACLOperationDescribe, 0, false, false, false, kerr.NotLeaderForPartition.Code},
 		"a place refused":      {1 << kmsg.ACLOperationDescribe, 0, false, false, false, 0},
 		"an ACL":               {0, 0, false, true, false, 0},
 		"other rights":         {1 << kmsg.ACLOperationAlter, 0, false, true, false, 0},
@@ -251,7 +252,7 @@ func TestNoGroupIsSaidOnlyWhenItIsKnown(t *testing.T) {
 			h = unplaced(t, c.named)
 		}
 		out := allGroups(t, h, "")
-		if out.Unplaced != (c.named == kerr.TopicAuthorizationFailed.Code || name == "a place refused") {
+		if out.Unplaced != (c.named == kerr.TopicAuthorizationFailed.Code || c.named == kerr.NotLeaderForPartition.Code || name == "a place refused") {
 			t.Errorf("%s: unplaced is %v", name, out.Unplaced)
 		}
 		if out.Complete != c.complete || out.Hidden != c.hidden || (out.Offline > 0) != c.offline || out.Groups == nil || len(out.Groups) != 0 {
@@ -261,24 +262,15 @@ func TestNoGroupIsSaidOnlyWhenItIsKnown(t *testing.T) {
 }
 
 // unplaced is a cluster whose brokers leave the topic groups are kept in out of
-// all, and answer this where it is named.
+// all, and answer this where the end of its first partition is asked for.
 func unplaced(t *testing.T, code int16) *fakeHost {
-	g := openRig(t, 1)
-	g.fake.ControlKey(metadataKey, func(r kmsg.Request) (kmsg.Response, error, bool) {
-		g.fake.KeepControl()
-		req := r.(*kmsg.MetadataRequest)
-		resp := req.ResponseKind().(*kmsg.MetadataResponse)
-		all := described(1, 0)
-		resp.Brokers, resp.Topics, resp.AuthorizedOperations = all.Brokers, all.Topics, 1<<kmsg.ACLOperationDescribe
-		if len(req.Topics) > 0 {
-			if req.AllowAutoTopicCreation {
-				t.Error("the topic may be created")
-			}
-			resp.Topics[0].Topic, resp.Topics[0].Partitions, resp.Topics[0].ErrorCode = req.Topics[0].Topic, nil, code
-		}
-		return resp, nil, true
-	})
-	return g.host
+	m := described(1, 0)
+	m.AuthorizedOperations = 1 << kmsg.ACLOperationDescribe
+	ends, topic := kmsg.NewPtrListOffsetsResponse(), kmsg.NewListOffsetsResponseTopic()
+	topic.Topic, topic.Partitions = offsetsTopic, make([]kmsg.ListOffsetsResponseTopicPartition, 1)
+	topic.Partitions[0].ErrorCode = code
+	ends.Topics = append(ends.Topics, topic)
+	return strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{2: ends, 3: m, 16: kmsg.NewPtrListGroupsResponse()})})
 }
 
 // Nothing moves: what the groups committed and who is in them is the same

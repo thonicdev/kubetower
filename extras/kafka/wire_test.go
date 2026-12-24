@@ -96,6 +96,54 @@ func TestAWriteNeverReachesABroker(t *testing.T) {
 	}
 }
 
+// Before 2.8 a broker creates the topics Kafka keeps for itself where the
+// metadata names one, whatever the request says of creation. So none is named:
+// where groups were never kept, nor where a page's address names such a topic,
+// or one there is not.
+func TestNoTopicIsNamedToABroker(t *testing.T) {
+	fake, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "orders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fake.Close)
+	g := &rig{fake: fake, brokers: 1, seen: map[int16]int{}, host: strimzi(1, fake.ListenAddrs())}
+	g.host.setting = "on"
+	placed := 0
+	g.fake.Control(func(r kmsg.Request) (kmsg.Response, error, bool) {
+		g.fake.KeepControl()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		switch r := r.(type) {
+		case *kmsg.MetadataRequest:
+			if r.Topics != nil || r.AllowAutoTopicCreation {
+				t.Errorf("metadata names %d topics, creation allowed %v", len(r.Topics), r.AllowAutoTopicCreation)
+			}
+		case *kmsg.ListOffsetsRequest:
+			for _, x := range r.Topics {
+				if x.Topic == offsetsTopic {
+					placed++
+				}
+			}
+		}
+		return nil, nil, false
+	})
+	groups := allGroups(t, g.host, "")
+	if groups.Unplaced || !groups.Complete || placed != 1 {
+		t.Errorf("unplaced %v, complete %v, asked %d times", groups.Unplaced, groups.Complete, placed)
+	}
+	readBrokers(t, g.host)
+	for _, topic := range []string{offsetsTopic, "__transaction_state", "nowhere"} {
+		refusedWith(t, serve(g.host, http.MethodPost, demo+"/topic", `{"topic":"`+topic+`"}`), http.StatusNotFound, CodeNoSuchTopic)
+		refusedWith(t, serve(g.host, http.MethodPost, demo+"/messages", `{"topic":"`+topic+`","from":"newest"}`), http.StatusNotFound, CodeNoSuchTopic)
+		if rec := serve(g.host, http.MethodPost, demo+"/groups", `{"topic":"`+topic+`"}`); rec.Code != http.StatusOK {
+			t.Errorf("groups of %s answered %d %s", topic, rec.Code, rec.Body)
+		}
+	}
+	if got := readBrokers(t, g.host).Totals.Topics; got != 1 {
+		t.Errorf("%d topics now, of 1", got)
+	}
+}
+
 func linkOf(t *testing.T, g *rig) *link {
 	t.Helper()
 	r := newRequest(t)
@@ -152,21 +200,23 @@ func TestTheGuardTakesWholeReadsOnly(t *testing.T) {
 }
 
 // The bytes are the client's own, at every version the guard takes: a request
-// that lets the broker create a topic is refused, the same without the flag is
-// a read.
+// that names a topic is refused, with the flag that lets the broker create it
+// or without, and so is the flag alone. One for every topic is a read.
 func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 	topic := kmsg.NewMetadataRequestTopic()
 	topic.Topic = kmsg.StringPtr("orders")
 	for version := readOnly[metadataKey]; version <= kmsg.NewPtrMetadataRequest().MaxVersion(); version++ {
 		for _, id := range []string{"", "kubetower"} {
 			for _, create := range []bool{false, true} {
-				req := kmsg.NewPtrMetadataRequest()
-				req.SetVersion(version)
-				req.Topics = []kmsg.MetadataRequestTopic{topic}
-				req.AllowAutoTopicCreation = create
-				raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
-				if err := allowed(raw); (err != nil) != create {
-					t.Errorf("version %d, client %q, creation %v: %v", version, id, create, err)
+				for _, named := range [][]kmsg.MetadataRequestTopic{nil, {topic}} {
+					req := kmsg.NewPtrMetadataRequest()
+					req.SetVersion(version)
+					req.Topics = named
+					req.AllowAutoTopicCreation = create
+					raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
+					if err := allowed(raw); (err != nil) != (create || named != nil) {
+						t.Errorf("version %d, client %q, creation %v, %d named: %v", version, id, create, len(named), err)
+					}
 				}
 			}
 		}

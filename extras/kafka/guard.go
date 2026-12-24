@@ -23,7 +23,9 @@ var errNotARead = errors.New("is not a read this console may send")
 // the groups it keeps instead (groups.go).
 //
 // Metadata starts at 4: below it the request has no flag to keep a broker
-// from creating the topics it names. The flag itself is read too (`creates`).
+// from creating the topics it names. The flag itself is read too, and no topic
+// may be named at all: before 2.8 a broker does not look at the flag for the
+// topics Kafka keeps for itself (`creates`).
 var readOnly = map[int16]int16{
 	1:  4, // Fetch
 	2:  0, // ListOffsets
@@ -71,9 +73,9 @@ func copies(p []byte, version int16) bool {
 	return len(p) < 4 || int32(binary.BigEndian.Uint32(p)) != -1
 }
 
-// creates says whether a Metadata request, from its correlation id on, lets
-// the broker create the topics it names. One that cannot be read counts as one
-// that does.
+// creates says whether a Metadata request, from its correlation id on, may make
+// the broker create a topic: it names one, or says that it may. One that cannot
+// be read counts as one that does.
 func creates(p []byte, version int16) bool {
 	req := kmsg.NewPtrMetadataRequest()
 	if version > req.MaxVersion() || len(p) < 6 {
@@ -91,5 +93,5 @@ func creates(p []byte, version int16) bool {
 		}
 		p = p[1:]
 	}
-	return req.ReadFrom(p) != nil || req.AllowAutoTopicCreation
+	return req.ReadFrom(p) != nil || req.AllowAutoTopicCreation || len(req.Topics) > 0
 }
