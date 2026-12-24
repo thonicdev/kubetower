@@ -1,18 +1,14 @@
 package kafka
 
 import (
-	"bytes"
+	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"sort"
-	"sync"
-	"time"
-
-	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -24,27 +20,17 @@ const (
 	maxKey    = 4 << 10
 	maxValue  = 32 << 10
 	maxHeader = 1 << 10
-	// maxPartitionFetch is what one partition may send in one answer.
-	maxPartitionFetch = 1 << 20
-	// readFor is how long one broker's partitions are read before the answer
-	// says where it stopped, readAll how long all of them are. Both end before
-	// the tunnel's own budget does, which would lose what was read.
-	readFor = 5 * time.Second
-	readAll = 14 * time.Second
-	// firstWindow is how far back the newest messages are first looked for;
-	// each window after it is four times larger, up to maxWindow.
-	firstWindow = 4
-	maxWindow   = 4096
 	// maxMessagesAsk bounds the body: it can hold an offset for each partition.
-	maxMessagesAsk = 256 << 10
+	maxMessagesAsk = 512 << 10
 	maxSearch      = 200
 )
 
 // Header is one header of a message.
 type Header struct {
-	Key   []byte `json:"key"`
-	Value []byte `json:"value"`
-	// Size is the value's whole size.
+	Key     []byte `json:"key"`
+	KeySize int    `json:"keySize"`
+	Value   []byte `json:"value"`
+	// Size is the value's whole size, KeySize the key's.
 	Size int `json:"size"`
 }
 
@@ -68,7 +54,23 @@ const (
 	stoppedBytes    = "bytes"
 	stoppedMessages = "messages"
 	stoppedTime     = "time"
+	// stoppedSize is an answer that holds all it may, short of a page.
+	stoppedSize = "size"
 )
+
+// Skipped is a batch too large to open: its first and last offsets.
+type Skipped struct {
+	Partition int   `json:"partition"`
+	First     int64 `json:"first"`
+	Last      int64 `json:"last"`
+}
+
+// Place is where to go on in one partition. At is notStarted for one that was
+// not reached.
+type Place struct {
+	Partition int   `json:"partition"`
+	At        int64 `json:"at"`
+}
 
 // Messages is POST /clusters/{namespace}/{name}/messages.
 type Messages struct {
@@ -79,9 +81,11 @@ type Messages struct {
 	Looked int64 `json:"looked"`
 	// Stopped is the ceiling that ended the read, empty when none did.
 	Stopped string `json:"stopped"`
-	// Next is where to go on, by partition: the body of the next request
+	// Next is where to go on, and in which order: the body of the next request
 	// carries it as `at`. Empty when there is nothing more.
-	Next map[int]int64 `json:"next"`
+	Next []Place `json:"next"`
+	// Skipped are the batches the read went past.
+	Skipped []Skipped `json:"skipped"`
 	// Unread is why a broker gave nothing, by its id, and Partitions why one
 	// partition was not read further.
 	Unread     map[int]*problem `json:"unread"`
@@ -100,16 +104,15 @@ type messagesAsk struct {
 	Time int64 `json:"time"`
 	// Search is text looked for in keys and values, whatever its case.
 	Search string `json:"search"`
-	// At is an answer's Next, to go on from it; notStarted is a partition the
-	// answer did not reach.
-	At map[int]int64 `json:"at"`
+	// At is an answer's Next, to go on from it.
+	At []Place `json:"at"`
 }
 
 const notStarted = -1
 
 func (a messagesAsk) valid() bool {
 	return topicName.MatchString(a.Topic) && slices.Contains([]string{"newest", "offset", "time"}, a.From) &&
-		a.Offset >= 0 && a.Time >= 0 && len(a.Search) <= maxSearch && (a.Partition == nil || *a.Partition >= 0)
+		len(a.At) <= maxPartition && a.Offset >= 0 && a.Time >= 0 && len(a.Search) <= maxSearch && (a.Partition == nil || *a.Partition >= 0)
 }
 
 func (Kafka) messages(h extension.Host) http.Handler {
@@ -126,8 +129,7 @@ func (Kafka) messages(h extension.Host) http.Handler {
 			answer(w, Messages{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request does not say which messages to read.", nil))
 			return
 		}
-		out, p := readMessages(r, h, ask)
-		answer(w, out, p)
+		inPlace(w, r, reading, func(r *http.Request) (Messages, *problem) { return readMessages(r, h, ask) })
 	})
 }
 
@@ -140,24 +142,32 @@ func readMessages(r *http.Request, h extension.Host, ask messagesAsk) (Messages,
 	if p != nil {
 		return Messages{}, p
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestBudget)
-	defer cancel()
-
-	out := Messages{Via: l.via(), Topic: ask.Topic, Messages: []Message{}, Next: map[int]int64{},
+	ctx := r.Context()
+	out := Messages{Via: l.via(), Topic: ask.Topic, Messages: []Message{}, Next: []Place{}, Skipped: []Skipped{},
 		Unread: map[int]*problem{}, Partitions: map[int]*problem{}}
 	var q *query
-	asked := -1
+	near, started := -1, false
 	m, p := l.first(ctx, t, func(ctx context.Context, node Pod, b broker, m metadata) error {
 		i := slices.IndexFunc(m.topics, func(t topicMeta) bool { return t.name == ask.Topic })
 		if i < 0 {
 			return problemf(http.StatusNotFound, CodeNoSuchTopic, "There is no topic "+ask.Topic+", or you may not see it.", nil)
 		}
-		if m.topics[i].internal {
+		found := m.topics[i]
+		if found.internal {
 			return problemf(http.StatusForbidden, CodeInternalTopic, ask.Topic+" is a topic Kafka keeps for itself.", nil)
 		}
-		q, asked = newQuery(ask, m.topics[i]), node.ID
-		if err := q.read(ctx, node.ID, b); err != nil {
-			out.Unread[node.ID] = l.said(node.Name, err)
+		if found.refused != nil {
+			return found.refused
+		}
+		q, near = newQuery(ask, found), node.ID
+		if end, ok := r.Context().Deadline(); ok && end.Add(-toAnswer).Before(q.until) {
+			q.until = end.Add(-toAnswer)
+		}
+		if started = q.starts(near); !started {
+			return nil
+		}
+		if err := q.read(ctx, near, b); err != nil {
+			out.Unread[near] = l.said(node.Name, err)
 		}
 		return nil
 	})
@@ -165,9 +175,27 @@ func readMessages(r *http.Request, h extension.Host, ask messagesAsk) (Messages,
 		return Messages{}, p
 	}
 
+	read := func(node Pod) error {
+		return l.with(ctx, node.Name, func(ctx context.Context, b broker) error { return q.read(ctx, node.ID, b) })
+	}
+	// more reads a broker again while it is a large batch that ended its tunnel.
+	more := func(node Pod) {
+		for out.Unread[node.ID] != nil && q.again(node.ID) {
+			q.setCut(node.ID, false)
+			delete(out.Unread, node.ID)
+			if err := read(node); err != nil {
+				out.Unread[node.ID] = l.said(node.Name, err)
+			}
+		}
+	}
+	if started {
+		if node, why := podFor(t, near, m.hosts[near]); why == nil {
+			more(node)
+		}
+	}
 	nodes := []Pod{}
 	for id := range q.led {
-		if id == asked {
+		if id < 0 || (id == near && started) {
 			continue
 		}
 		if node, why := podFor(t, id, m.hosts[id]); why != nil {
@@ -176,335 +204,15 @@ func readMessages(r *http.Request, h extension.Host, ask messagesAsk) (Messages,
 			nodes = append(nodes, node)
 		}
 	}
-	sort.Slice(nodes, func(a, b int) bool { return nodes[a].ID < nodes[b].ID })
+	slices.SortFunc(nodes, func(a, b Pod) int { return cmp.Or(cmp.Compare(q.turn(a.ID), q.turn(b.ID)), cmp.Compare(a.ID, b.ID)) })
 	for id, why := range l.each(ctx, nodes, func(ctx context.Context, node Pod, b broker) error { return q.read(ctx, node.ID, b) }) {
 		out.Unread[id] = why
 	}
+	for _, node := range nodes {
+		more(node)
+	}
 	q.gather(&out)
 	return out, nil
-}
-
-// query is one request for messages, across the brokers that lead its
-// partitions.
-type query struct {
-	ask    messagesAsk
-	search []byte
-	topic  topicMeta
-	led    map[int][]*reader
-	budget *budget
-	until  time.Time
-
-	mu      sync.Mutex
-	stopped string
-}
-
-func newQuery(ask messagesAsk, t topicMeta) *query {
-	q := &query{ask: ask, search: lower([]byte(ask.Search)), topic: t, led: map[int][]*reader{}, budget: newBudget(),
-		until: time.Now().Add(readAll)}
-	for _, x := range t.partitions[:min(len(t.partitions), maxPartition)] {
-		at, going := ask.At[x.id]
-		if (ask.Partition != nil && *ask.Partition != x.id) || (len(ask.At) > 0 && !going) {
-			continue
-		}
-		if !going {
-			at = notStarted
-		}
-		q.led[x.leader] = append(q.led[x.leader], &reader{id: x.id, at: at, window: firstWindow})
-	}
-	return q
-}
-
-func (q *query) stop(why string) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.stopped == "" {
-		q.stopped = why
-	}
-}
-
-// reader is one partition being read. Only the worker of its leader touches
-// it, until every worker is done.
-type reader struct {
-	id int
-	// at is where it is: everything before it was read going forwards,
-	// everything from it on going backwards.
-	at         int64
-	begin, end int64
-	// known is whether its leader said begin and end, late that its turn never
-	// came.
-	known, late bool
-	// kept is what it found, in the order it was asked for: newest first going
-	// backwards, oldest first otherwise.
-	kept []Message
-	why  *problem
-
-	// The window being read backwards: from, up to at, and how far it got.
-	window, from, reached int64
-	found                 []Message
-}
-
-func (q *query) backwards() bool { return q.ask.From == "newest" }
-
-func (r *reader) done(backwards bool) bool {
-	if r.why != nil || len(r.kept) >= pageMessages {
-		return true
-	}
-	return r.ended(backwards)
-}
-
-func (r *reader) ended(backwards bool) bool {
-	if backwards {
-		return r.at <= r.begin
-	}
-	return r.at >= r.end
-}
-
-// read looks for messages in the partitions one broker leads, until each has a
-// page of them, has no more, or a ceiling is reached.
-func (q *query) read(ctx context.Context, id int, b broker) error {
-	mine := q.led[id]
-	if len(mine) == 0 {
-		return nil
-	}
-	if time.Now().After(q.until) {
-		for _, r := range mine {
-			r.late = true
-		}
-		q.stop(stoppedTime)
-		return nil
-	}
-	until := time.Now().Add(readFor)
-	if q.until.Before(until) {
-		until = q.until
-	}
-	if err := q.place(ctx, b, mine); err != nil {
-		return err
-	}
-	for {
-		open := []*reader{}
-		for _, r := range mine {
-			if !r.done(q.backwards()) {
-				open = append(open, r)
-			}
-		}
-		if len(open) == 0 {
-			return nil
-		}
-		if time.Now().After(until) {
-			q.stop(stoppedTime)
-			return nil
-		}
-		moved, err := q.fetch(ctx, b, open, until)
-		switch {
-		case errors.Is(err, errBytes):
-			q.stop(stoppedBytes)
-			return nil
-		case errors.Is(err, errMessages):
-			q.stop(stoppedMessages)
-			return nil
-		case err != nil:
-			return err
-		}
-		// The first partition named is the one a broker always sends a whole
-		// batch of, so those that got nothing go first.
-		slices.SortStableFunc(mine, func(a, b *reader) int {
-			if moved[a] == moved[b] {
-				return 0
-			}
-			if moved[a] {
-				return 1
-			}
-			return -1
-		})
-	}
-}
-
-// place reads where each partition begins and ends, and puts it where the
-// request starts.
-func (q *query) place(ctx context.Context, b broker, mine []*reader) error {
-	led := topicMeta{name: q.topic.name}
-	for _, r := range mine {
-		led.partitions = append(led.partitions, partition{id: r.id})
-	}
-	begins, err := readOffsets(ctx, b, led, firstOffset, true)
-	if err != nil {
-		return err
-	}
-	ends, err := readOffsets(ctx, b, led, nextOffset, true)
-	if err != nil {
-		return err
-	}
-	var starts map[int]int64
-	if q.ask.From == "time" {
-		if starts, err = readOffsets(ctx, b, led, q.ask.Time, true); err != nil {
-			return err
-		}
-	}
-	for _, r := range mine {
-		begin, one := begins[r.id]
-		end, two := ends[r.id]
-		if !one || !two {
-			r.why = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker did not say where this partition begins and ends.", nil)
-			continue
-		}
-		r.begin, r.end, r.known = begin, end, true
-		switch {
-		case r.at != notStarted:
-		case q.ask.From == "offset":
-			r.at = q.ask.Offset
-		case q.ask.From == "time":
-			// No message is that recent: there is nothing to read.
-			r.at = end
-			if start, ok := starts[r.id]; ok {
-				r.at = start
-			}
-		default:
-			r.at = end
-		}
-		r.at = min(max(r.at, begin), end)
-	}
-	return nil
-}
-
-// fetch asks once for what comes next in each partition, and says which got
-// further.
-func (q *query) fetch(ctx context.Context, b broker, open []*reader, until time.Time) (map[*reader]bool, error) {
-	req := kmsg.NewPtrFetchRequest()
-	req.MaxWaitMillis = 250
-	req.MinBytes = 1
-	req.MaxBytes = maxAnswer / 2
-	// Committed messages only, and no session kept by the broker.
-	req.IsolationLevel = 1
-	req.SessionEpoch = -1
-	t := kmsg.NewFetchRequestTopic()
-	t.Topic, t.TopicID = q.topic.name, q.topic.id
-	byID := map[int32]*reader{}
-	for _, r := range open {
-		if q.backwards() && r.from >= r.reached {
-			r.from = max(r.begin, r.at-r.window)
-			r.reached, r.found = r.from, nil
-		}
-		p := kmsg.NewFetchRequestTopicPartition()
-		p.Partition, p.PartitionMaxBytes = int32(r.id), maxPartitionFetch
-		p.FetchOffset = r.at
-		if q.backwards() {
-			p.FetchOffset = r.reached
-		}
-		t.Partitions = append(t.Partitions, p)
-		byID[p.Partition] = r
-	}
-	req.Topics = append(req.Topics, t)
-	raw, err := b.ask(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	resp := raw.(*kmsg.FetchResponse)
-	if err := refusedKafka(resp.ErrorCode); err != nil {
-		return nil, err
-	}
-	moved := map[*reader]bool{}
-	size := 0
-	for _, t := range resp.Topics {
-		for i := range t.Partitions {
-			p := &t.Partitions[i]
-			size += len(p.RecordBatches)
-			r := byID[p.Partition]
-			if r == nil {
-				continue
-			}
-			if err := refusedKafka(p.ErrorCode); err != nil {
-				r.why = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker refused this partition.", err)
-				continue
-			}
-			if time.Now().After(until) {
-				continue
-			}
-			went, err := q.take(b, r, p)
-			moved[r] = went
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if !q.budget.fetch(size) {
-		return nil, errBytes
-	}
-	return moved, nil
-}
-
-// take reads what a broker sent of one partition. An error is a ceiling of the
-// whole request; what is wrong with one partition is its own (reader.why).
-func (q *query) take(b broker, r *reader, p *kmsg.FetchResponseTopicPartition) (bool, error) {
-	from, to := r.at, r.end
-	if q.backwards() {
-		from, to = r.reached, r.at
-	}
-	s := scan{budget: q.budget, inflate: b.inflate(), aborted: p.AbortedTransactions, take: func(rec record) bool {
-		if !q.matches(rec) {
-			return true
-		}
-		m := keep(r.id, rec)
-		q.budget.spend(m.weight())
-		if q.backwards() {
-			r.found = append(r.found, m)
-			return true
-		}
-		r.kept = append(r.kept, m)
-		return len(r.kept) < pageMessages
-	}}
-	reached, err := s.read(p.RecordBatches, from, to)
-	if q.backwards() {
-		r.reached = reached
-		// A window counts once it is whole: half of one would leave a hole.
-		if err == nil && r.reached >= r.at {
-			r.turn()
-		}
-	} else {
-		r.at = reached
-	}
-	switch {
-	case errors.Is(err, errBatchSize):
-		r.why = problemf(http.StatusBadGateway, CodeBatchTooLarge, "A batch of this partition is too large to open.", nil)
-	case errors.Is(err, errOldFormat):
-		r.why = problemf(http.StatusBadGateway, CodeBatchOld, "This partition holds messages in the format of Kafka before 0.11.", nil)
-	case errors.Is(err, errCorrupt):
-		r.why = problemf(http.StatusBadGateway, CodeBatchCorrupt, "A batch of this partition does not read.", nil)
-	case err != nil:
-		return false, err
-	}
-	return reached > from, nil
-}
-
-// turn ends a window read backwards: what it holds is kept, newest first, and
-// the next window is the one before it.
-func (r *reader) turn() {
-	slices.Reverse(r.found)
-	r.at = r.from
-	if room := pageMessages - len(r.kept); len(r.found) > room {
-		r.found = r.found[:room]
-		r.at = r.found[room-1].Offset
-	}
-	r.kept = append(r.kept, r.found...)
-	r.found, r.from, r.reached = nil, 0, 0
-	r.window = min(r.window*4, maxWindow)
-}
-
-// matches says whether a message holds the text looked for.
-func (q *query) matches(rec record) bool {
-	return len(q.search) == 0 || bytes.Contains(lower(rec.key), q.search) || bytes.Contains(lower(rec.value), q.search)
-}
-
-// lower folds ASCII letters and leaves every other byte alone, so bytes that
-// are no text keep their length and their meaning.
-func lower(in []byte) []byte {
-	out := make([]byte, len(in))
-	for i, c := range in {
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		out[i] = c
-	}
-	return out
 }
 
 // keep copies what is sent of a message: the batch it came from is let go.
@@ -512,7 +220,7 @@ func keep(partition int, rec record) Message {
 	m := Message{Partition: partition, Offset: rec.offset, Timestamp: rec.timestamp, Headers: []Header{}, MoreHeaders: rec.more,
 		Key: head(rec.key, maxKey), KeySize: len(rec.key), Value: head(rec.value, maxValue), ValueSize: len(rec.value)}
 	for _, h := range rec.headers {
-		m.Headers = append(m.Headers, Header{Key: head(h.key, maxHeader), Value: head(h.value, maxHeader), Size: len(h.value)})
+		m.Headers = append(m.Headers, Header{Key: head(h.key, maxHeader), KeySize: len(h.key), Value: head(h.value, maxHeader), Size: len(h.value)})
 	}
 	return m
 }
@@ -535,6 +243,15 @@ func (m Message) weight() int64 {
 	return int64(n)
 }
 
+// sent is no less than a message takes in an answer, its bytes as base64.
+func (m Message) sent() int {
+	n := 256 + base64.StdEncoding.EncodedLen(len(m.Key)) + base64.StdEncoding.EncodedLen(len(m.Value))
+	for _, h := range m.Headers {
+		n += 96 + base64.StdEncoding.EncodedLen(len(h.Key)) + base64.StdEncoding.EncodedLen(len(h.Value))
+	}
+	return n
+}
+
 // gather merges what the partitions gave into one page, by time, and says
 // where each one goes on. Within a partition the order is always its own.
 func (q *query) gather(out *Messages) {
@@ -551,6 +268,13 @@ func (q *query) gather(out *Messages) {
 		}
 	}
 	sort.Slice(readers, func(a, b int) bool { return readers[a].id < readers[b].id })
+	// What is left of an answer beside the messages. An offset to go on from
+	// and its partition are 60 bytes at most, a batch gone past 80.
+	rest, _ := json.Marshal(out)
+	room := maxSent - len(rest) - 1024 - 60*len(readers)
+	for _, r := range readers {
+		room -= 80 * len(r.skipped)
+	}
 	taken := make([]int, len(readers))
 	for len(out.Messages) < pageMessages {
 		best := -1
@@ -570,23 +294,52 @@ func (q *query) gather(out *Messages) {
 		if best < 0 {
 			break
 		}
-		out.Messages = append(out.Messages, readers[best].kept[taken[best]])
+		next := readers[best].kept[taken[best]]
+		if room -= next.sent(); room < 0 {
+			q.stop(stoppedSize)
+			break
+		}
+		out.Messages = append(out.Messages, next)
 		taken[best]++
 	}
+	// The partitions that went further go after those that did not, and those
+	// of a broker that gave nothing go last: on the next page they would take
+	// the time of the others again.
+	const waited, went, unread = 0, 1, 2
+	class := map[int]int{}
 	for i, r := range readers {
-		at, more := r.at, r.late || (r.known && !r.ended(q.backwards()))
+		at, more := r.at, !r.known || !r.ended(q.backwards())
 		if taken[i] < len(r.kept) {
 			// Found and not shown: the next page starts with it.
 			more, at = true, r.kept[taken[i]].Offset
 			if q.backwards() {
 				at++
 			}
+			// What lies past it was not reached by this page.
+			r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (s.First >= at) != q.backwards() })
 		} else if r.why != nil {
 			more = false
 		}
-		if more {
-			out.Next[r.id] = at
+		if more && r.leader >= 0 {
+			out.Next = append(out.Next, Place{r.id, at})
+			switch {
+			case at != r.start:
+				class[r.id] = went
+			case out.Unread[r.leader] != nil:
+				class[r.id] = unread
+			default:
+				class[r.id] = waited
+			}
 		}
+		slices.SortFunc(r.skipped, func(a, b Skipped) int { return cmp.Compare(a.First, b.First) })
+		out.Skipped = append(out.Skipped, r.skipped...)
 	}
+	order := map[int]int{}
+	for _, r := range readers {
+		order[r.id] = r.order
+	}
+	slices.SortStableFunc(out.Next, func(a, b Place) int {
+		return cmp.Or(cmp.Compare(class[a.Partition], class[b.Partition]), cmp.Compare(order[a.Partition], order[b.Partition]))
+	})
 	out.Looked, out.Stopped = q.budget.looked, q.stopped
 }

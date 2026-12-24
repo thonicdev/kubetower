@@ -12,12 +12,16 @@ import (
 var errNotARead = errors.New("is not a read this console may send")
 
 // readOnly is every Kafka request this package may put on a broker's socket,
-// by API key, with the lowest version allowed: those it sends, and no more. One
-// that returns messages is not among them.
+// by API key, with the lowest version allowed: those it sends, and no more.
+//
+// Fetch starts at 4, the first to leave out messages nobody committed, and
+// goes out as a consumer's: as a replica's it would move what the partition's
+// leader takes for copied (`copies`).
 //
 // Metadata starts at 4: below it the request has no flag to keep a broker
 // from creating the topics it names. The flag itself is read too (`creates`).
 var readOnly = map[int16]int16{
+	1:  4, // Fetch
 	2:  0, // ListOffsets
 	3:  4, // Metadata
 	18: 0, // ApiVersions
@@ -37,10 +41,27 @@ func allowed(p []byte) error {
 	if key == metadataKey && creates(p[8:], version) {
 		return fmt.Errorf("a metadata request that may create a topic %w", errNotARead)
 	}
+	if key == fetchKey && copies(p[8:], version) {
+		return fmt.Errorf("a fetch in the name of a replica %w", errNotARead)
+	}
 	return nil
 }
 
-const metadataKey = 3
+const (
+	fetchKey    = 1
+	metadataKey = 3
+)
+
+// copies says whether a Fetch request, from its correlation id on, is not a
+// consumer's, whose replica is -1. Up to version 11, the last one sent
+// (versions), it comes first. One that cannot be read counts as a replica's.
+func copies(p []byte, version int16) bool {
+	if version > 11 || len(p) < 6 {
+		return true
+	}
+	p = p[min(6+max(int(int16(binary.BigEndian.Uint16(p[4:]))), 0), len(p)):]
+	return len(p) < 4 || int32(binary.BigEndian.Uint32(p)) != -1
+}
 
 // creates says whether a Metadata request, from its correlation id on, lets
 // the broker create the topics it names. One that cannot be read counts as one

@@ -33,6 +33,8 @@ func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	state := readBrokers(t, g.host)
 	readOne(t, g.host, "orders")
 	serve(g.host, http.MethodPost, demo+"/topic", `{"topic":"nowhere"}`)
+	g.host.setting = "on"
+	askMessages(t, g.host, messagesAsk{Topic: "orders", From: "newest"})
 
 	if len(state.Brokers) != 7 || len(state.Topics) != 3 {
 		t.Fatalf("read %d brokers and %d topics, want 7 and 3", len(state.Brokers), len(state.Topics))
@@ -128,7 +130,8 @@ func TestTheGuardTakesWholeReadsOnly(t *testing.T) {
 		"a read":                          {request(35, 1, 10), true},
 		"metadata that may create topics": {request(3, 3, 10), false},
 		"a bare SASL handshake":           {request(17, 0, 10), false},
-		"fetch":                           {request(1, 12, 10), false},
+		"a fetch of replica 0":            {request(1, 11, 14), false},
+		"a fetch that cannot be read":     {request(1, 11, 10), false},
 		"produce":                         {request(0, 9, 10), false},
 		"find coordinator":                {request(10, 4, 10), false},
 		"a request cut short":             {request(35, 1, 10)[:9], false},
@@ -168,11 +171,14 @@ func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 // The allowlist is edited by hand: what a request is called says whether it
 // belongs there, and what the routes send says whether it is needed.
 func TestTheAllowlistNamesReadsOnly(t *testing.T) {
-	read := regexp.MustCompile(`^(ApiVersions|Metadata|ListOffsets|Describe[A-Za-z]+)$`)
+	read := regexp.MustCompile(`^(ApiVersions|Fetch|Metadata|ListOffsets|Describe[A-Za-z]+)$`)
 	for key := range readOnly {
 		if name := kmsg.NameForKey(key); !read.MatchString(name) {
 			t.Errorf("%d is %s", key, name)
 		}
+	}
+	if readOnly[fetchKey] < 4 {
+		t.Error("fetch below version 4 returns messages nobody committed")
 	}
 	if readOnly[3] < 4 {
 		t.Error("metadata below version 4 may create the topics it names")

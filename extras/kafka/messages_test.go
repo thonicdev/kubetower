@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -273,7 +272,7 @@ func TestTheBytesReadHaveACeiling(t *testing.T) {
 	}
 }
 
-// A broker that never sends what it announced costs the time given, and no more.
+// A broker that never sends what it announced is not asked for ever.
 func TestAReadThatGoesNowhereEnds(t *testing.T) {
 	g := openRig(t, 1)
 	g.answerWith(map[int32][]byte{0: nil})
@@ -282,39 +281,13 @@ func TestAReadThatGoesNowhereEnds(t *testing.T) {
 	if err := linkOf(t, g).with(t.Context(), "demo-main-0", func(ctx context.Context, b broker) error { return q.read(ctx, 0, b) }); err != nil {
 		t.Fatal(err)
 	}
-	if q.stopped != stoppedTime {
-		t.Errorf("stopped %q", q.stopped)
+	if r := q.led[0][0]; q.stopped != "" || r.why == nil || r.why.Code != CodeUnreachable || !strings.Contains(r.why.Message, "offset 0") {
+		t.Errorf("stopped %q, %+v", q.stopped, r.why)
 	}
 }
 
 var codecs = map[string]kgo.CompressionCodec{"gzip": kgo.GzipCompression(), "snappy": kgo.SnappyCompression(),
 	"lz4": kgo.Lz4Compression(), "zstd": kgo.ZstdCompression()}
-
-// heapDuring is the most the heap grew by while f ran.
-func heapDuring(f func()) uint64 {
-	runtime.GC()
-	var before, now runtime.MemStats
-	runtime.ReadMemStats(&before)
-	peak, stop, done := uint64(0), make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(5 * time.Millisecond):
-				runtime.ReadMemStats(&now)
-				if now.HeapAlloc > before.HeapAlloc {
-					peak = max(peak, now.HeapAlloc-before.HeapAlloc)
-				}
-			}
-		}
-	}()
-	f()
-	close(stop)
-	<-done
-	return peak
-}
 
 // Many small batches, each within its own limit, that expand to far more than
 // a request may hold together.
@@ -328,7 +301,7 @@ func TestTheExpansionCeilingHoldsForTheWholeRequest(t *testing.T) {
 	g.produce(t, "orders", kgo.ZstdCompression(), batches...)
 	for _, from := range []string{"newest", "offset"} {
 		var got Messages
-		grew := heapDuring(func() { got = askMessages(t, g.host, messagesAsk{Topic: "orders", From: from, Search: "absent"}) })
+		grew, _ := heapDuring(func() { got = askMessages(t, g.host, messagesAsk{Topic: "orders", From: from, Search: "absent"}) })
 		if got.Stopped != stoppedBytes || got.Looked > maxExpanded/each || len(got.Next) == 0 {
 			t.Errorf("%s: stopped %q after %d messages, next %v", from, got.Stopped, got.Looked, got.Next)
 		}
@@ -356,7 +329,7 @@ func TestMessagesAreCountedAsTheyAreDecoded(t *testing.T) {
 	}
 	g.answerWith(logs)
 	var got Messages
-	grew := heapDuring(func() { got = askMessages(t, g.host, messagesAsk{Topic: "orders", From: "offset", Search: "absent"}) })
+	grew, _ := heapDuring(func() { got = askMessages(t, g.host, messagesAsk{Topic: "orders", From: "offset", Search: "absent"}) })
 	t.Logf("%d bytes closed, %d messages in each of 14 partitions: %d looked at, the heap grew by %d MiB", len(raw), tiny, got.Looked, grew>>20)
 	if got.Stopped != stoppedMessages || got.Looked != maxLooked || len(got.Next) == 0 {
 		t.Errorf("stopped %q after %d messages, next %v", got.Stopped, got.Looked, got.Next)
@@ -366,7 +339,7 @@ func TestMessagesAreCountedAsTheyAreDecoded(t *testing.T) {
 	}
 }
 
-// One batch that expands past maxBatch is refused by itself, in each format,
+// One batch that expands past maxBatch is gone past and named, in each format,
 // and the partition beside it is still read.
 func TestABatchThatExpandsTooMuchIsRefused(t *testing.T) {
 	for name, codec := range codecs {
@@ -384,8 +357,8 @@ func TestABatchThatExpandsTooMuchIsRefused(t *testing.T) {
 			}
 			g.answerWith(map[int32][]byte{0: raw, 1: batchOf(t, codec, numbered(3, 1))})
 			got := askMessages(t, g.host, messagesAsk{Topic: "orders", From: "offset"})
-			if why := got.Partitions[0]; why == nil || why.Code != CodeBatchTooLarge {
-				t.Errorf("partition 0: %+v", why)
+			if len(got.Partitions) != 0 || !slices.Equal(got.Skipped, []Skipped{{0, 0, 39}}) || len(got.Next) != 0 {
+				t.Errorf("partition 0: %+v, skipped %v, next %v", got.Partitions[0], got.Skipped, got.Next)
 			}
 			if !slices.Equal(values(got.Messages), []string{"m0", "m1", "m2"}) {
 				t.Errorf("beside it: %v", values(got.Messages))
@@ -400,6 +373,9 @@ func batchOf(t *testing.T, codec kgo.CompressionCodec, records []*kgo.Record) []
 	inner := []byte{}
 	for i, r := range records {
 		rec := kmsg.Record{OffsetDelta: int32(i), Key: r.Key, Value: r.Value}
+		for _, h := range r.Headers {
+			rec.Headers = append(rec.Headers, kmsg.Header{Key: h.Key, Value: h.Value})
+		}
 		body := rec.AppendTo(nil)[1:] // its length is 0, one byte
 		rec.Length = int32(len(body))
 		inner = rec.AppendTo(inner)
@@ -422,21 +398,8 @@ func sealed(b kmsg.RecordBatch) []byte {
 	return b.AppendTo(nil)
 }
 
-// answerWith makes the brokers answer logs, by partition, whatever offset is
-// asked: each is said to end at its last message, or at 1000 when it is empty.
-// A partition it does not name is empty.
-func (g *rig) answerWith(logs map[int32][]byte) {
-	end := func(partition int32) int64 {
-		raw, named := logs[partition]
-		var b kmsg.RecordBatch
-		switch {
-		case !named:
-			return 0
-		case b.ReadFrom(raw) != nil:
-			return 1000
-		}
-		return int64(b.LastOffsetDelta) + 1
-	}
+// endsAt makes the brokers say every partition begins at 0, and where it ends.
+func (g *rig) endsAt(end func(partition int32) int64) {
 	g.fake.ControlKey(int16(kmsg.ListOffsets), func(r kmsg.Request) (kmsg.Response, error, bool) {
 		g.fake.KeepControl()
 		req := r.(*kmsg.ListOffsetsRequest)
@@ -457,6 +420,24 @@ func (g *rig) answerWith(logs map[int32][]byte) {
 		}
 		return resp, nil, true
 	})
+}
+
+// answerWith makes the brokers answer logs, by partition, whatever offset is
+// asked: each is said to end at its last message, or at 1000 when it is empty.
+// A partition it does not name is empty.
+func (g *rig) answerWith(logs map[int32][]byte) {
+	end := func(partition int32) int64 {
+		raw, named := logs[partition]
+		var b kmsg.RecordBatch
+		switch {
+		case !named:
+			return 0
+		case b.ReadFrom(raw) != nil:
+			return 1000
+		}
+		return int64(b.LastOffsetDelta) + 1
+	}
+	g.endsAt(end)
 	g.fake.ControlKey(int16(kmsg.Fetch), func(r kmsg.Request) (kmsg.Response, error, bool) {
 		g.fake.KeepControl()
 		req := r.(*kmsg.FetchRequest)
@@ -486,7 +467,7 @@ func TestABatchIsNotTakenAtItsWord(t *testing.T) {
 	defer kc.Close()
 	run := func(raw []byte, from, to int64) ([]string, int64, error) {
 		got := []string{}
-		s := scan{budget: newBudget(), inflate: broker{kc}.inflate(), take: func(r record) bool { got = append(got, string(r.value)); return true }}
+		s := scan{budget: newBudget(), widen: func(_, next int64) int64 { return next }, inflate: broker{kc: kc}.inflate(), take: func(r record) bool { got = append(got, string(r.value)); return true }}
 		reached, err := s.read(raw, from, to)
 		return got, reached, err
 	}
@@ -667,9 +648,9 @@ func TestABrokerReachedTooLateIsNext(t *testing.T) {
 	if err := q.read(t.Context(), 7, broker{}); err != nil {
 		t.Fatal(err)
 	}
-	out := Messages{Next: map[int]int64{}, Partitions: map[int]*problem{}}
+	out := Messages{Partitions: map[int]*problem{}}
 	q.gather(&out)
-	if out.Stopped != stoppedTime || !maps.Equal(out.Next, map[int]int64{0: notStarted, 1: notStarted}) {
+	if out.Stopped != stoppedTime || !slices.Equal(out.Next, []Place{{0, notStarted}, {1, notStarted}}) {
 		t.Errorf("stopped %q, next %v", out.Stopped, out.Next)
 	}
 }

@@ -34,9 +34,8 @@ const (
 )
 
 var (
-	errBytes     = errors.New("the request decompressed all it may")
+	errBytes     = errors.New("the request read or decompressed all it may")
 	errMessages  = errors.New("the request looked at all the messages it may")
-	errBatchSize = errors.New("a batch is too large to open")
 	errCorrupt   = errors.New("a batch does not read as Kafka writes one")
 	errOldFormat = errors.New("a batch is in the format of Kafka before 0.11")
 )
@@ -55,12 +54,23 @@ func newBudget() *budget {
 	return &budget{fetched: maxFetched, bytes: maxExpanded, messages: maxLooked}
 }
 
-// fetch counts what a broker sent, and says whether more may be asked.
-func (b *budget) fetch(n int) bool {
+// ask takes the largest answer there is before a broker is asked for one, so
+// two brokers cannot both spend the last of it.
+func (b *budget) ask() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.fetched -= int64(n)
-	return b.fetched > 0
+	if b.fetched < maxAnswer {
+		return false
+	}
+	b.fetched -= maxAnswer
+	return true
+}
+
+// answered gives back what the answer did not use.
+func (b *budget) answered(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.fetched += int64(maxAnswer - n)
 }
 
 // open takes a whole batch's worth before it is decompressed, so two brokers
@@ -121,24 +131,42 @@ type scan struct {
 	budget *budget
 	// inflate is bounded at maxBatch by the client it comes from.
 	inflate kgo.Decompressor
-	// aborted is each cancelled transaction of the answer, in any order. Its
+	// aborted is each cancelled transaction of the answer, by first offset. Its
 	// messages stay in the log, and no consumer is meant to see them.
-	aborted []kmsg.FetchResponseTopicPartitionAbortedTransaction
+	aborted []cancelled
+	// skip is told of a batch that is too large to open, and gone past.
+	skip func(first, last int64)
+	// widen is given a batch that starts before the offset next, and says from
+	// which one to read it.
+	widen func(first, next int64) int64
 	// take is handed each message, and says whether to go on.
 	take func(record) bool
+	// used is how large the batches read were.
+	used int64
+}
+
+// cancelled is a transaction that was: its messages from first on, up to its
+// marker, are not shown.
+type cancelled struct{ producer, first int64 }
+
+// cancelled are the transactions a broker says were, by first offset.
+func (p fetchedPart) cancelled() []cancelled {
+	out := make([]cancelled, 0, len(p.aborted)/abortedSize)
+	for in := p.aborted; len(in) >= abortedSize; in = in[abortedSize:] {
+		out = append(out, cancelled{int64(binary.BigEndian.Uint64(in)), int64(binary.BigEndian.Uint64(in[8:]))})
+	}
+	slices.SortFunc(out, func(a, b cancelled) int { return cmp.Compare(a.first, b.first) })
+	return out
 }
 
 // read hands take the messages of raw from offset from up to, not including,
 // offset to. It returns the offset up to which everything was read, and what
 // stopped it. A batch cut short at the end is no error: a broker ends an answer
 // where its limit falls.
-func (s scan) read(raw []byte, from, to int64) (int64, error) {
+func (s *scan) read(raw []byte, from, to int64) (int64, error) {
 	next := from
-	aborted := slices.Clone(s.aborted)
-	slices.SortFunc(aborted, func(a, b kmsg.FetchResponseTopicPartitionAbortedTransaction) int {
-		return cmp.Compare(a.FirstOffset, b.FirstOffset)
-	})
-	cancelled := map[int64]bool{}
+	aborted := s.aborted
+	hiding := map[int64]bool{}
 	for len(raw) >= 17 && next < to {
 		size := int64(int32(binary.BigEndian.Uint32(raw[8:]))) + 12
 		if size < 17 {
@@ -159,20 +187,27 @@ func (s scan) read(raw []byte, from, to int64) (int64, error) {
 		}
 		raw = raw[size:]
 		last := batch.FirstOffset + int64(batch.LastOffsetDelta)
-		for len(aborted) > 0 && aborted[0].FirstOffset <= last {
-			cancelled[aborted[0].ProducerID] = true
+		for len(aborted) > 0 && aborted[0].first <= last {
+			hiding[aborted[0].producer] = true
 			aborted = aborted[1:]
 		}
 		control := batch.Attributes&0x20 != 0
 		if control && abortMarker(batch.Records) {
-			delete(cancelled, batch.ProducerID)
+			delete(hiding, batch.ProducerID)
 		}
 		// A control batch marks the end of a transaction: it holds no message.
-		hidden := control || (batch.Attributes&0x10 != 0 && cancelled[batch.ProducerID])
+		hidden := control || (batch.Attributes&0x10 != 0 && hiding[batch.ProducerID])
 		if last < next {
 			continue
 		}
+		if batch.FirstOffset >= to {
+			return to, nil
+		}
+		s.used += size
 		if !hidden {
+			if batch.FirstOffset < next {
+				next = s.widen(batch.FirstOffset, next)
+			}
 			reached, more, err := s.batch(&batch, next, to)
 			if err != nil || !more {
 				return reached, err
@@ -195,7 +230,7 @@ func abortMarker(in []byte) bool {
 	return r.Ok() && len(key) >= 4 && binary.BigEndian.Uint16(key[2:]) == 0
 }
 
-func (s scan) batch(batch *kmsg.RecordBatch, from, to int64) (int64, bool, error) {
+func (s *scan) batch(batch *kmsg.RecordBatch, from, to int64) (int64, bool, error) {
 	if !s.budget.open() {
 		return from, false, errBytes
 	}
@@ -203,7 +238,8 @@ func (s scan) batch(batch *kmsg.RecordBatch, from, to int64) (int64, bool, error
 	defer func() { s.budget.close(used) }()
 	in, err := s.inflate.Decompress(batch.Records, kgo.CompressionCodecType(batch.Attributes&7))
 	if errors.Is(err, kgo.ErrMaxDecompress) || len(in) > maxBatch {
-		return from, false, errBatchSize
+		s.skip(batch.FirstOffset, batch.FirstOffset+int64(batch.LastOffsetDelta))
+		return from, true, nil
 	}
 	if err != nil {
 		return from, false, errCorrupt
