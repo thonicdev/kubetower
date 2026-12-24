@@ -571,6 +571,14 @@ verb and the same held answers:
   places, and an extension is told sign-ins apart, not people. Three of them on
   brokers that never answer can keep the others waiting; those are told the
   console is busy after 3 seconds, and the rest of the console is not affected.
+- **What a topic holds.** Its messages are read only where the Messages setting
+  or `KT_KAFKA_MESSAGES` is on, are sent with `Cache-Control: no-store`, and are
+  neither kept nor logged. Whoever may write to a topic also chooses what its
+  batches expand to: they are opened one at a time, on one budget for the whole
+  request, and their messages are counted while they are decoded
+  (`extras/kafka/decode.go`). These requests take the same six places. **What
+  remains**: three sign-ins searching at once can hold them all, up to 20
+  seconds each.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names

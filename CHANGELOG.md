@@ -18,8 +18,13 @@ dialog draws it first, as a New extra line.
 - **Kafka Explorer shows the Kafka clusters Strimzi runs.** Brokers with their
   disk, the partitions they lead and the active controller; topics with their
   under-replicated partitions, size, offsets and settings. Off until it is turned on in
-  Settings, Extra. It never writes, and it reads no message. For now it reads
+  Settings, Extra. It never writes. For now it reads
   through a listener that asks for no credentials (#836).
+- **Kafka Explorer reads the messages of a topic.** The newest ones, from an
+  offset or from a date, with a search in keys and values, shown as JSON, text,
+  hexadecimal, base64 or an integer. Behind a setting of its own, Messages, off
+  until it is turned on for a cluster in Settings, Extra, or for all of them by
+  `KT_KAFKA_MESSAGES`. No consumer group is used (#837).
 
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 
