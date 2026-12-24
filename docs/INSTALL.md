@@ -20,8 +20,8 @@ desktop listens on, and the one address shape the console can be served at.
 |---|---|
 | `kubetower-<version>-setup.exe` | Windows setup wizard. It installs KubeTower for your user only, with no administrator rights: in a folder you choose (`%LOCALAPPDATA%\Programs\KubeTower` by default), with a Start-menu and a desktop shortcut if you want them, and one *Apps & features* entry that removes it. The uninstaller keeps your settings unless you tick the box that deletes them |
 | `kubetower-<version>-win-x64.zip` | Windows, without installing: unzip it and run `kubetower.exe` |
-| `kubetower-<version>-arm64.dmg`, `kubetower-<version>-x64.dmg` | macOS disk image, Apple silicon and Intel. Open it and drag `KubeTower.app` onto the `Applications` link beside it |
-| `kubetower_<version>_darwin_arm64.tar.gz`, `kubetower_<version>_darwin_amd64.tar.gz` | macOS, Apple silicon and Intel, the binary alone |
+| `kubetower-<version>-arm64.dmg`, `kubetower-<version>-x64.dmg` | macOS disk image, Apple silicon and Intel, for macOS 13 or later. Open it and drag `KubeTower.app` onto the `Applications` link beside it |
+| `kubetower_<version>_darwin_arm64.tar.gz`, `kubetower_<version>_darwin_amd64.tar.gz` | macOS 13 or later, Apple silicon and Intel, the binary alone |
 | `kubetower-<version>-amd64.deb` | Debian and Ubuntu, x86-64 |
 | `kubetower-<version>-x86_64.rpm` | Fedora and RHEL, x86-64 |
 | `kubetower-<version>-x86_64.AppImage` | Any Linux, x86-64, without installing |

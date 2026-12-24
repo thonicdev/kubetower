@@ -31,6 +31,13 @@ dialog draws it first, as a New extra line.
   can know is a dash, and groups an ACL may hide are said. Members and committed
   offsets are left as they are (#838).
 
+### Fixed
+
+- **The macOS application says it needs macOS 13.** Its bundle still named
+  macOS 11, which its binary has not run on since Go 1.27.
+- **A phone list no longer cuts a value in half.** The restarts and the usage
+  under a pod's status are drawn whole, or left to the panel a tap away.
+
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 
 ### Changed

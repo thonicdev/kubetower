@@ -92,9 +92,67 @@ test('at 390 a row is as tall as the row window counts, and its targets stay in 
   const oneLine = rows.filter((row) => row.lines === 1);
   console.log(`390, rows: ${rows.map((row) => `${String(row.height)}/${String(row.lines)}`).join(' ')}`);
   expect(oneLine.length).toBeGreaterThan(3);
-  for (const row of oneLine) expect(row.height).toBe(81);
+  for (const row of oneLine) expect(row.height).toBe(87);
   expect(rows.filter((row) => row.out > 0), 'a target reaches into the next row').toEqual([]);
 });
+
+for (const [width, scene] of [
+  [360, 'console-pods'],
+  [390, 'console-pods'],
+  [390, 'console-pods-statuses'],
+  [430, 'console-pods'],
+] as const) {
+  test(`at ${String(width)} ${scene} draws a value under a name whole or not at all`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await show(page, scene);
+    await page.locator('[data-phone-rest]').first().waitFor();
+    const fields = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-phone-rest]')].flatMap((rest) => {
+        const end = rest.getBoundingClientRect().bottom;
+        return [...rest.querySelectorAll<HTMLElement>('[data-phone-field]')].map((field) => {
+          // The tallest thing in it: a status pill is taller than its line of text.
+          const drawn = [field, ...field.querySelectorAll('*')].map((node) => node.getBoundingClientRect());
+          const top = Math.min(...drawn.map((box) => box.top));
+          const bottom = Math.max(...drawn.map((box) => box.bottom));
+          return { key: field.dataset.phoneField, seen: top < end, cut: top < end && bottom > end + 0.5 };
+        });
+      }),
+    );
+    expect(fields.filter((field) => field.cut).map((field) => field.key), 'a value is cut across').toEqual([]);
+    expect(fields.filter((field) => field.seen && field.key?.startsWith('restarts')).length, 'no restarts drawn').toBeGreaterThan(3);
+  });
+}
+
+for (const width of [320, 390]) {
+  for (const [kind, label] of [
+    ['resourcequotas', 'Used of hard'],
+    ['secrets', 'Key names'],
+    ['clusterrolebindings', 'Bound to'],
+  ] as const) {
+    test(`at ${String(width)} "${label}" stays on the line of its long value`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await show(page, `console-${kind}`);
+      await page.locator('[data-phone-rest]').first().waitFor();
+      const fields = await page.evaluate((wanted) =>
+        [...document.querySelectorAll<HTMLElement>('[data-phone-field]')].map((field) => {
+          const [name, value] = [...field.children] as HTMLElement[];
+          const box = field.getBoundingClientRect();
+          const drawn = [name, value].map((node) => node?.getBoundingClientRect());
+          return {
+            label: name?.textContent,
+            wanted: name?.textContent === wanted,
+            out: drawn.some((one) => one !== undefined && (one.top < box.top - 0.5 || one.bottom > box.bottom + 0.5 || one.right > box.right + 0.5)),
+            cut: (value?.scrollWidth ?? 0) > (value?.clientWidth ?? 0),
+            room: value?.clientWidth ?? 0,
+          };
+        }), label);
+      expect(fields.filter((field) => field.out).map((field) => field.label), 'drawn over the line beside it').toEqual([]);
+      const long = fields.filter((field) => field.wanted);
+      expect(long.some((field) => field.cut), 'no value is too long for its line').toBe(true);
+      for (const field of long) expect(field.room, 'nothing left of the value').toBeGreaterThan(60);
+    });
+  }
+}
 
 test.describe('a table under a finger', () => {
   test.use({ viewport: { width: 1280, height: 844 } });
@@ -307,6 +365,6 @@ test('at 320 a long list holds every row at the counted height, and its end in o
     for (const height of now.heights) heights.add(height);
   }
   console.log(`320, ends: ${ends.join(' ')}, row heights: ${[...heights].join(' ')}`);
-  expect([...heights], 'a row is not the height the window counts').toEqual([81]);
+  expect([...heights], 'a row is not the height the window counts').toEqual([87]);
   expect(new Set(ends).size, `the end moved: ${ends.join(' ')}`).toBe(1);
 });

@@ -57,6 +57,9 @@ import {
   debugPath,
   INGRESS_PATH,
   listsAnswers,
+  WORDY_KINDS,
+  wordyAnswers,
+  wordyPath,
   ingressAnswers,
   PODS_PATH,
   PODS_TALL_DRAWER,
@@ -1705,6 +1708,7 @@ const CONSOLES: Readonly<
   // width at 900px.
   'console-deployments': { at: DEPLOYMENTS_PATH, answers: listsAnswers() },
   'console-clusterroles': { at: CLUSTER_ROLES_PATH, answers: listsAnswers() },
+  ...Object.fromEntries(WORDY_KINDS.map((kind) => [`console-${kind}`, { at: wordyPath(kind), answers: wordyAnswers(kind) }])),
   // The Pods list with Security Center on: its column, read once for the list.
   'console-pods-security': {
     at: `/c/${OVERVIEW_CLUSTER}/pods`,

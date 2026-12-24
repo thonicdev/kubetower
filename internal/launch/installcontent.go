@@ -73,6 +73,10 @@ StartupNotify=true
 // holder is not this file's question, and "Copyright" followed by nobody is not
 // a notice.
 //
+// `LSMinimumSystemVersion` is what the binary itself asks for: Go 1.27 needs
+// macOS 13, and its linker writes 13.0 in every binary. Lower, an older macOS
+// would try to open an application that cannot run there instead of saying so.
+//
 // `NSSupportsAutomaticGraphicsSwitching` lets the web view run on the
 // integrated GPU instead of pinning the discrete one on a dual-GPU Mac; this is
 // Apple's documented behavior, not a measured saving.
@@ -118,7 +122,7 @@ func infoPlist(release string) []byte {
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>LSMinimumSystemVersion</key>
-	<string>11.0</string>
+	<string>13.0</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>NSHumanReadableCopyright</key>
