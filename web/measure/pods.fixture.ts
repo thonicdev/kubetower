@@ -758,6 +758,56 @@ export function listsAnswers(): Readonly<Record<string, unknown>> {
   };
 }
 
+/** The lists whose headings of several words stand beside a long value, with
+ *  `internal/resources/kinds.go`'s columns and values as its rows write them. */
+const WORDY = {
+  resourcequotas: {
+    label: 'Resource quotas',
+    columns: [column('Name', 0), column('Namespace', 1), column('Resources', 2, END), column('Used of hard', 3), column('Highest', 4, END), column('Age', 5, END)],
+    rows: [
+      ['team-quota', 'payments', '9', 'requests.memory 118Gi/128Gi, limits.memory 180Gi/256Gi, persistentvolumeclaims 31/50 +6 more', '92%', '130d'],
+      ['compute', 'shop-prod', '2', 'pods 12/20, requests.cpu 3500m/8', '60%', '12d'],
+    ],
+  },
+  secrets: {
+    label: 'Secrets',
+    columns: [column('Name', 0), column('Namespace', 1), column('Type', 2), column('Keys', 3, END), column('Key names', 4), column('Age', 5, END)],
+    rows: [
+      ['storefront-tls', 'shop-prod', 'kubernetes.io/tls', '3', 'ca.crt, tls.crt, tls.key', '41d'],
+      ['ledger-database', 'payments', 'Opaque', '7', 'connection-string, database-username, database-password +4 more', '130d'],
+    ],
+  },
+  clusterrolebindings: {
+    label: 'Cluster role bindings',
+    columns: [column('Name', 0), column('Role', 1), column('Subjects', 2, END), column('Bound to', 3), column('Age', 4, END)],
+    rows: [
+      ['view-everything', 'ClusterRole/view', '5', 'group:platform-engineers, sa:observability/prometheus-server, user:reader@example.com +2 more', '130d'],
+      ['admins', 'ClusterRole/cluster-admin', '1', 'group:administrators', '130d'],
+    ],
+  },
+} as const;
+export const WORDY_KINDS = ['resourcequotas', 'secrets', 'clusterrolebindings'] as const;
+export const wordyPath = (kind: (typeof WORDY_KINDS)[number]): string => `/c/${CLUSTER}/${kind}`;
+
+export function wordyAnswers(kind: (typeof WORDY_KINDS)[number]): Readonly<Record<string, unknown>> {
+  const { label, rows } = WORDY[kind];
+  const columns: readonly Column[] = WORDY[kind].columns;
+  const namespaced = kind !== 'clusterrolebindings';
+  return {
+    ...listsAnswers(),
+    [`/api/c/${CLUSTER}/r/${kind}`]: {
+      state: 'ok',
+      data: {
+        kind,
+        label,
+        namespaced,
+        columns: columns.map((one): Column => (one.key === 'name-0' || (namespaced && one.key === 'namespace-1') ? one : { ...one, role: 'other' })),
+        rows: rows.map(([name, second, ...rest]) => (namespaced ? plainRow(name, second, columns, rest) : plainRow(name, undefined, columns, [second, ...rest]))),
+      },
+    } satisfies Answer<'/api/c/{cluster}/r/{kind}'>,
+  };
+}
+
 /**
  * A very long Pods list, 5000 rows by default: the grid lists every one and
  * draws only the ones in view.

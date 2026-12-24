@@ -123,6 +123,37 @@ for (const [width, scene] of [
   });
 }
 
+for (const width of [320, 390]) {
+  for (const [kind, label] of [
+    ['resourcequotas', 'Used of hard'],
+    ['secrets', 'Key names'],
+    ['clusterrolebindings', 'Bound to'],
+  ] as const) {
+    test(`at ${String(width)} "${label}" stays on the line of its long value`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await show(page, `console-${kind}`);
+      await page.locator('[data-phone-rest]').first().waitFor();
+      const fields = await page.evaluate((wanted) =>
+        [...document.querySelectorAll<HTMLElement>('[data-phone-field]')].map((field) => {
+          const [name, value] = [...field.children] as HTMLElement[];
+          const box = field.getBoundingClientRect();
+          const drawn = [name, value].map((node) => node?.getBoundingClientRect());
+          return {
+            label: name?.textContent,
+            wanted: name?.textContent === wanted,
+            out: drawn.some((one) => one !== undefined && (one.top < box.top - 0.5 || one.bottom > box.bottom + 0.5 || one.right > box.right + 0.5)),
+            cut: (value?.scrollWidth ?? 0) > (value?.clientWidth ?? 0),
+            room: value?.clientWidth ?? 0,
+          };
+        }), label);
+      expect(fields.filter((field) => field.out).map((field) => field.label), 'drawn over the line beside it').toEqual([]);
+      const long = fields.filter((field) => field.wanted);
+      expect(long.some((field) => field.cut), 'no value is too long for its line').toBe(true);
+      for (const field of long) expect(field.room, 'nothing left of the value').toBeGreaterThan(60);
+    });
+  }
+}
+
 test.describe('a table under a finger', () => {
   test.use({ viewport: { width: 1280, height: 844 } });
   test('at 1280 a row is 44px and its targets stay in it', async ({ page }) => {

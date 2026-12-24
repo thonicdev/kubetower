@@ -677,7 +677,7 @@ function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<
         .filter((column) => column !== carrier)
         .map((column) => (
           <span key={column.key} data-phone-field={column.key} className="inline-flex h-5.5 max-w-full min-w-0 items-center gap-1">
-            <span className="text-muted">{column.label}</span>
+            <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
             {/* Read, not pressed: a control in a value (a namespace's Show
                 only) is too small for a finger here, so a tap goes to the row
                 and opens it; the wide table and the drawer keep the control. */}
