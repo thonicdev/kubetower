@@ -103,6 +103,8 @@ export interface Broker {
 export interface Topic {
   name: string;
   internal: boolean;
+  /** The brokers did not describe it: nothing below is known. */
+  unread?: Unread;
   partitions: number;
   replicas: number;
   under: number;
@@ -118,7 +120,8 @@ export interface State {
   controller: number | null;
   brokers: Broker[];
   topics: Topic[];
-  topicCount: number;
+  /** Every topic; `topics` can be fewer. */
+  totals: { topics: number; internal: number; under: number; offline: number };
   declared: Source;
 }
 
@@ -138,6 +141,7 @@ export interface Config {
   own: boolean;
   source: string;
   sensitive: boolean;
+  cut?: boolean;
 }
 
 export interface TopicDetail {
@@ -147,6 +151,7 @@ export interface TopicDetail {
   partitions: Partition[];
   partitionCount: number;
   config: Config[];
+  configCount: number;
   configUnread?: Unread;
   unread: Record<string, Unread>;
 }

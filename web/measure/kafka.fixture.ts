@@ -92,7 +92,7 @@ const STATE: State = {
   controller: 1,
   brokers: [broker(0, 47, 24), broker(1, 46, 23), broker(2, 44, 81)],
   topics: TOPICS,
-  topicCount: TOPICS.length,
+  totals: { topics: TOPICS.length, internal: 1, under: 1, offline: 0 },
   declared: read,
 };
 
@@ -128,6 +128,7 @@ const TOPIC: TopicDetail = {
     config('message.timestamp.type', 'CreateTime'),
     config('segment.bytes', '1073741824'),
   ],
+  configCount: 8,
   unread: {},
 };
 
@@ -150,5 +151,23 @@ export const kafkaUnreadAnswers = (cluster: string): Readonly<Record<string, unk
       b.id === 2 ? { ...b, disk: null, unread: { code: 'tunnel_forbidden', message: 'You may not port-forward to shop/events-main-2.' } } : b,
     ),
     topics: STATE.topics.map((t) => (t.replicas === 3 ? { ...t, bytes: null, disk: null } : t)),
+  } satisfies State,
+});
+
+/** Broker 1, the controller, is stopped: its pod is gone and no other leads yet. */
+export const kafkaGoneAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: {
+    ...STATE,
+    controller: null,
+    brokers: STATE.brokers.map((b) => {
+      if (b.id !== 1) return b;
+      const gone: Broker = { ...b, ready: false, registered: false, leaders: 0, disk: null, unread: { code: 'not_registered', message: 'Broker 1 is not registered: it is stopped, or starting.' } };
+      delete gone.pod;
+      delete gone.rack;
+      return gone;
+    }),
+    totals: { ...STATE.totals, under: STATE.topics.filter((t) => t.replicas === 3).length },
+    topics: STATE.topics.map((t) => (t.replicas === 3 ? { ...t, under: t.partitions, disk: null } : t)),
   } satisfies State,
 });

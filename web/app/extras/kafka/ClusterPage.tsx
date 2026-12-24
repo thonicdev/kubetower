@@ -18,7 +18,7 @@ import {
 
 import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
 import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
-import { Notes, Problem, noteOf, unreadHint } from './states';
+import { Notes, Problem, Stale, brokerNotes, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
  *  as the brokers say them. */
@@ -29,7 +29,7 @@ export function ClusterPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-cluster="" aria-busy={query.isFetching}>
       {query.data !== undefined ? (
-        <View detail={query.data} cluster={cluster} />
+        <View detail={query.data} cluster={cluster} stale={<Stale query={query} />} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -39,7 +39,7 @@ export function ClusterPage(): ReactNode {
   );
 }
 
-function View({ detail: d, cluster }: { detail: Detail; cluster: string }): ReactNode {
+function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; stale: ReactNode }): ReactNode {
   const s = d.cluster;
   const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name), enabled: d.listener !== null });
   return (
@@ -64,6 +64,8 @@ function View({ detail: d, cluster }: { detail: Detail; cluster: string }): Reac
           Refresh
         </button>
       </header>
+      {stale}
+      <Stale query={state} />
       <Notes notes={[s.reason, ...s.warnings, noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
       {d.listener === null ? (
         <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state="no-listener">
@@ -82,13 +84,14 @@ function View({ detail: d, cluster }: { detail: Detail; cluster: string }): Reac
 
 function Contents({ state, cluster, namespace, name }: { state: State; cluster: string; namespace: string; name: string }): ReactNode {
   const [tab, setTab] = useUrlParameter('tab');
-  const unread = state.brokers.filter((b) => b.unread !== undefined);
+  const unread = state.brokers.flatMap((b) => (b.unread === undefined ? [] : [{ id: b.id, why: b.unread }]));
+  const { totals } = state;
   return (
     <>
       <Tabs
         label="This Kafka cluster"
         tabs={[
-          { key: 'topics', label: 'Topics', count: state.topics.filter((t) => !t.internal).length },
+          { key: 'topics', label: 'Topics', count: totals.topics - totals.internal },
           { key: 'brokers', label: 'Brokers', count: state.brokers.length },
         ]}
         value={tab === 'brokers' ? 'brokers' : 'topics'}
@@ -96,8 +99,8 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
       />
       <Notes
         notes={[
-          unread.length === 0 ? undefined : `Not read: ${unread.map((b) => `broker ${String(b.id)}`).join(', ')}`,
-          state.topicCount > state.topics.length ? `${count(state.topics.length)} of ${count(state.topicCount)} topics` : undefined,
+          ...brokerNotes(unread),
+          totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
           noteOf('KafkaTopics', state.declared),
         ]}
       />
@@ -127,8 +130,10 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
   const [filter, setFilter] = useUrlParameter('topic');
   const [sort, setSort] = useUrlParameter('sort');
   const show: Show = (SHOWS as readonly string[]).includes(raw) ? (raw as Show) : 'all';
+  const { totals } = state;
+  const counts: Readonly<Record<Show, number>> = { all: totals.topics - totals.internal, under: totals.under, offline: totals.offline, internal: totals.internal };
   const tile = (f: Show, label: string, tone: 'warn' | 'bad' | undefined) => {
-    const n = state.topics.filter((t) => shows(t, f)).length;
+    const n = counts[f];
     return (
       <FilterTile key={f} data-filter={f} count={n} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
     );
@@ -172,7 +177,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
 
 function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: number; marked: boolean }): ReactNode {
   const undeclared = marked && t.declared === undefined && !t.internal;
-  const plain = t.offline === 0 && t.under === 0 && t.declared?.ready !== false && !undeclared;
+  const plain = t.unread === undefined && t.offline === 0 && t.under === 0 && t.declared?.ready !== false && !undeclared;
   return (
     <li className="border-b border-line last:border-b-0" data-topic={t.name}>
       <Link
@@ -183,6 +188,11 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
           {t.name}
         </span>
         <span className={`justify-end gap-1 md:flex md:justify-start ${plain ? 'hidden' : 'flex'}`}>
+          {t.unread === undefined ? null : (
+            <Pill tone="warn" title={unreadHint(t.unread)}>
+              Not read
+            </Pill>
+          )}
           {t.offline > 0 ? <Pill tone="bad">{t.offline} offline</Pill> : null}
           {t.under > 0 ? <Pill tone="warn">{t.under} out of sync</Pill> : null}
           {t.declared?.ready === false ? (
@@ -192,10 +202,10 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
           ) : null}
           {undeclared ? <Pill neutral="muted">No KafkaTopic</Pill> : null}
         </span>
-        <span className="text-xs text-muted tabular-nums" title={`${String(t.partitions)} partitions, ${String(t.replicas)} replicas each`}>
-          {t.partitions} × {t.replicas}
+        <span className="text-xs text-muted tabular-nums" title={t.unread === undefined ? `${String(t.partitions)} partitions, ${String(t.replicas)} replicas each` : undefined}>
+          {t.unread === undefined ? `${String(t.partitions)} × ${String(t.replicas)}` : DASH}
         </span>
-        <span className="flex w-36 items-center gap-2 justify-self-end md:w-auto md:justify-self-stretch" title={t.disk === null ? 'A broker that holds it was not read' : `${bytes(t.disk)} with its replicas`}>
+        <span className="flex w-36 items-center gap-2 justify-self-end md:w-auto md:justify-self-stretch" title={t.disk === null ? 'Not given by every broker that holds it' : `${bytes(t.disk)} with its replicas`}>
           <Bar part={t.bytes} whole={largest} />
           <span className="w-16 text-right text-xs tabular-nums">{bytes(t.bytes)}</span>
         </span>

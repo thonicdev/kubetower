@@ -5,7 +5,7 @@ import { FilterBox, Pending, Pill, Windowed, btnSecondary, trail, useDeclarePage
 
 import { clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { Back, Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
-import { Notes, Problem, unreadHint } from './states';
+import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 
 /** One topic: where its partitions live, what they hold, and its settings. */
 export function TopicPage(): ReactNode {
@@ -32,6 +32,7 @@ export function TopicPage(): ReactNode {
           Refresh
         </button>
       </header>
+      <Stale query={query} />
       {d !== undefined ? <View d={d} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
     </div>
   );
@@ -62,7 +63,7 @@ function Partitions({ d }: { d: TopicDetail }): ReactNode {
     <>
       <Notes
         notes={[
-          ...Object.entries(d.unread).map(([id, why]) => `Broker ${id}: ${unreadHint(why)}`),
+          ...brokerNotes(Object.entries(d.unread).map(([id, why]) => ({ id, why }))),
           d.partitionCount > d.partitions.length ? `${count(d.partitions.length)} of ${count(d.partitionCount)} partitions` : undefined,
         ]}
       />
@@ -122,6 +123,7 @@ function Settings({ d }: { d: TopicDetail }): ReactNode {
   const list = d.config.filter((c) => c.name.toLowerCase().includes(wanted));
   return (
     <>
+      <Notes notes={[d.configCount > d.config.length ? `${count(d.config.length)} of ${count(d.configCount)} settings` : undefined]} />
       <div className="flex justify-end">
         <FilterBox name="setting" value={filter} onChange={setFilter} label="Filter the settings by name" placeholder="Setting" />
       </div>
@@ -147,8 +149,16 @@ function Setting({ c }: { c: Config }): ReactNode {
       <dt className={`break-all ${c.own ? 'font-medium' : 'text-muted'}`}>{c.name}</dt>
       <dd className="order-3 col-span-2 font-mono text-xs break-all md:order-none md:col-span-1">
         {c.sensitive ? <Pill neutral="muted">Hidden</Pill> : c.value === null || c.value === '' ? <span className="text-muted">{DASH}</span> : c.value}
+        {c.cut === true ? <Pill tone="warn">Cut</Pill> : null}
       </dd>
-      <dd>{c.own ? <Pill title="Set on this topic">Topic</Pill> : <span className="text-xs text-muted">default</span>}</dd>
+      <dd>{c.own ? <Pill title="Set on this topic">Topic</Pill> : <span className="text-xs text-muted">{originOf(c.source)}</span>}</dd>
     </div>
   );
+}
+
+/** Where a setting the topic does not have comes from: a broker's own
+ *  configuration, or Kafka's default. */
+function originOf(source: string): string {
+  if (source === 'DEFAULT_CONFIG') return 'default';
+  return source.includes('BROKER') ? 'broker' : DASH;
 }

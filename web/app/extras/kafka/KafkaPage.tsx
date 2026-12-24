@@ -5,7 +5,7 @@ import { FilterTile, LIST_PAGE, Pending, Pill, Tile, TileGrid, Windowed, useDecl
 
 import { clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { HEALTH_TONE, HealthPill, count } from './parts';
-import { Notes, Problem, noteOf } from './states';
+import { Notes, Problem, Stale, noteOf } from './states';
 
 /** The Kafka Explorer: one card per Kafka cluster, the ones that need a look first. */
 
@@ -23,6 +23,7 @@ export function KafkaPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-page="" aria-busy={query.isFetching}>
       <h1 className="text-xl font-medium">Kafka Explorer</h1>
+      <Stale query={query} />
       {query.data !== undefined ? (
         <Board overview={query.data} cluster={cluster} />
       ) : query.isError ? (

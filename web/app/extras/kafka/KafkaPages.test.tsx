@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAnswers, kafkaGoneAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { KafkaPage } from './KafkaPage';
@@ -112,7 +112,7 @@ describe('one Kafka cluster', () => {
   it('names the broker that was not read, and leaves what it holds unknown', async () => {
     draw('/clusters/shop/events', kafkaUnreadAnswers('demo'));
     await drawn('[data-topic]');
-    expect(document.querySelector('[data-notes]')?.textContent).toContain('broker 2');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('Broker 2: You may not port-forward');
     expect(document.querySelector('[data-topic="order.confirmed"]')?.textContent).toContain('—');
     fireEvent.click(document.querySelector('[data-tab="brokers"]') as Element);
     await drawn('[data-broker="2"]');
@@ -159,6 +159,62 @@ describe('one Kafka cluster', () => {
   });
 });
 
+describe('a refresh that fails', () => {
+  it.each([
+    ['one Kafka cluster', '/clusters/shop/events?tab=brokers', `${EVENTS}/brokers`, '[data-broker="1"]'],
+    ['one topic', '/clusters/shop/events/topics/invoice.created', `${EVENTS}/topic`, '[data-partition="1"]'],
+  ])('is said on %s, over what was read before', async (_, path, route, row) => {
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo') };
+    draw(path, answers);
+    await drawn(row);
+    expect(document.querySelector('[data-stale]')).toBeNull();
+    const before = answers[route];
+    answers[route] = json({ code: 'unreachable', message: 'events-main-0 did not answer on port 9092.' }, 502);
+    fireEvent.click(document.querySelector('[data-refresh]') as Element);
+    await drawn('[data-stale]');
+    expect(document.querySelector('[data-stale]')?.textContent).toMatch(/Old: read at \d\d:\d\d:\d\d.*events-main-0 did not answer/);
+    expect(document.querySelector(row)).not.toBeNull();
+    answers[route] = before;
+    fireEvent.click(document.querySelector('[data-refresh]') as Element);
+    await waitFor(() => expect(document.querySelector('[data-stale]')).toBeNull());
+  });
+});
+
+describe('what was not read', () => {
+  it('leaves the tiles counting every topic, listed or not', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, totals: { topics: 6000, internal: 4, under: 31, offline: 7 } } });
+    await drawn('[data-topic]');
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/\D/g, ''))).toEqual(['5996', '31', '7', '4']);
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('11 of 6,000 topics');
+  });
+
+  it('a topic the brokers did not describe has no size and no partitions, not zero', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const denied = { name: 'denied', internal: false, partitions: 0, replicas: 0, under: 0, offline: 0, bytes: null, disk: null, unread: { code: 'kafka_refused', message: 'The brokers did not describe this topic.' } };
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied] } });
+    await drawn('[data-topic="denied"]');
+    expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
+  });
+
+  it('names a stopped broker once', async () => {
+    draw('/clusters/shop/events?tab=brokers', kafkaGoneAnswers('demo'));
+    await drawn('[data-broker="1"]');
+    expect(all('[data-notes] li').map((e) => e.textContent)).toEqual(['Broker 1 is not registered: it is stopped, or starting.']);
+  });
+
+  it('names three brokers at most, and counts the others', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const brokers = [0, 1, 2, 3, 4].map((id) => ({ id, ready: true, registered: true, leaders: 1, replicas: 1, disk: null, unread: { code: 'tunnel_failed', message: 'No tunnel.', detail: 'every tunnel you have is in use' } }));
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, brokers } });
+    await drawn('[data-notes]');
+    expect(all('[data-notes] li').map((e) => e.textContent)).toEqual([
+      ...[0, 1, 2].map((id) => `Broker ${String(id)}: No tunnel. every tunnel you have is in use`),
+      '+2 brokers not read',
+    ]);
+  });
+});
+
 describe('one topic', () => {
   it('is named in the body, and draws each copy of each partition', async () => {
     const asked = draw('/clusters/shop/events/topics/invoice.created');
@@ -178,6 +234,18 @@ describe('one topic', () => {
     await drawn('[data-setting]');
     expect(document.querySelector('[data-setting="some.password"]')?.textContent).toContain('Hidden');
     expect(document.querySelector('[data-setting="retention.ms"]')?.textContent).toContain('604800000');
+  });
+
+  it('says where a setting comes from, and when its value was cut', async () => {
+    const path = `${EVENTS}/topic`;
+    const t = kafkaAnswers('demo')[path] as { config: unknown[] };
+    const row = (name: string, source: string, over = {}) => ({ name, value: '1', own: false, source, sensitive: false, ...over });
+    draw('/clusters/shop/events/topics/invoice.created?tab=config', {
+      [path]: { ...t, configCount: 900, config: [row('a', 'STATIC_BROKER_CONFIG'), row('b', 'DEFAULT_CONFIG'), row('c', 'UNKNOWN', { cut: true })] },
+    });
+    await drawn('[data-setting]');
+    expect(all('[data-setting]').map((e) => e.textContent)).toEqual(['a1broker', 'b1default', 'c1Cut—']);
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('3 of 900 settings');
   });
 
   it('that does not exist is absent', async () => {
