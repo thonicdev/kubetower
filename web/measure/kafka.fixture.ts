@@ -1,4 +1,5 @@
 import type { Broker, Config, Detail, Message, Messages, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
+import type { ExtensionInfo } from '../ui/src/api';
 
 /** The Kafka Explorer's answers: four invented Kafka clusters, one of them read
  *  on its three brokers. */
@@ -229,7 +230,22 @@ export const kafkaSearchAnswers = (cluster: string): Readonly<Record<string, unk
 });
 
 /** The Messages setting is off. `refusal` makes the answer the way its reader takes one. */
-export const kafkaClosedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> => ({
+/** `deployed` is a console whose deployment sets it: nobody changes it from a page. */
+export const kafkaClosedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown, deployed = false): Readonly<Record<string, unknown>> => ({
   ...kafkaAnswers(cluster),
+  [`/api/c/${cluster}/extensions`]: {
+    state: 'ok',
+    items: [
+      {
+        key: 'kafka', label: 'Kafka Explorer', enabled: true, pinned: deployed, writable: !deployed, ...(deployed ? { locked: 'pinned' as const } : {}),
+        settings: [
+          {
+            key: 'messages', label: 'Messages', kind: 'choice', perCluster: true, value: false, default: false, placeholder: 'off', env: 'KT_KAFKA_MESSAGES', pinned: deployed,
+            options: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],
+          },
+        ],
+      },
+    ],
+  } satisfies { state: 'ok'; items: readonly ExtensionInfo[] },
   [`/x/${cluster}/kafka/clusters/shop/events/messages`]: refusal(403, { code: 'messages_off', message: 'Messages are off for this cluster.' }),
 });
