@@ -27,6 +27,7 @@ package kafka
 
 import (
 	"net/http"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -77,6 +78,8 @@ const (
 	// partitions of theirs are kept, committed and assigned.
 	maxGroups = 1000
 	maxHeld   = 100_000
+	// toSum is how long their lag may take to add up, once all is read.
+	toSum = 2 * time.Second
 	// maxMembers is how many members of one group are sent, and
 	// maxGroupTopics how many topics of each in the list.
 	maxMembers     = 1000

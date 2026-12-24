@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test';
+
+/* The consumer groups of Kafka Explorer stay in the narrowest phones. */
+for (const width of [320, 390]) {
+  for (const scene of ['groups', 'groups-unread', 'topic-groups', 'group', 'group-members']) {
+    test(`at ${String(width)} ${scene} draws nothing past the edge`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/?scene=extra-kafka-${scene}`);
+      await page.locator('[data-group], [data-spot], [data-member]').first().waitFor();
+      const past = await page.evaluate(() => {
+        const list = document.querySelector('[data-kafka-cluster], [data-kafka-topic], [data-kafka-group]');
+        if (list === null) throw new Error('no page');
+        const edge = list.getBoundingClientRect().right;
+        // A row of tabs scrolls by itself.
+        return [...list.querySelectorAll('*')].filter((e) => e.closest('[role="tablist"]') === null && e.getBoundingClientRect().right > edge + 0.5).map((e) => `${e.tagName} ${e.textContent.slice(0, 20)}`);
+      });
+      expect(past).toEqual([]);
+    });
+  }
+}

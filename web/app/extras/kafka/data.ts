@@ -222,8 +222,10 @@ export interface Group {
   /** Nothing below is known. */
   unread?: Unread;
   state?: string;
-  protocol?: 'classic' | 'consumer';
+  protocol?: 'classic' | 'consumer' | 'streams';
   members: number;
+  /** A `streams` group: its state and members are not read, `members` is no count. */
+  membersUnread?: boolean;
   topics: string[];
   topicCount: number;
   /** Those of its topics the brokers do not name: deleted, or hidden by an ACL. */
@@ -236,10 +238,16 @@ export interface Groups {
   via: Via;
   groups: Group[];
   total: number;
+  /** Those of them past what the console looks at. */
+  past: number;
+  /** The share groups, which are not listed. */
+  share: number;
   /** These are all the groups there are: only then does none mean none. */
   complete: boolean;
   hidden: boolean;
   offline: number;
+  /** The brokers did not say where groups are kept: `offline` is no count. */
+  unplaced: boolean;
   unread: Record<string, Unread>;
 }
 

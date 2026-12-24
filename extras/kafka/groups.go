@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -25,9 +27,13 @@ type Group struct {
 	// Unread is why nothing else is known of it.
 	Unread *problem `json:"unread,omitempty"`
 	State  string   `json:"state,omitempty"`
-	// Protocol is `classic`, or `consumer` for the one Kafka 4 brings.
+	// Protocol is `classic`, `consumer` for the one Kafka 4 brings, or `streams`
+	// for the one Kafka Streams has of its own.
 	Protocol string `json:"protocol,omitempty"`
 	Members  int    `json:"members"`
+	// MembersUnread is a `streams` group, whose state and members this console
+	// does not read: Members is then no count.
+	MembersUnread bool `json:"membersUnread,omitempty"`
 	// Topics are those it committed to or is assigned, at most maxGroupTopics
 	// in the list; TopicCount is all of them.
 	Topics     []string `json:"topics"`
@@ -46,8 +52,13 @@ type Group struct {
 type Groups struct {
 	Via    Via     `json:"via"`
 	Groups []Group `json:"groups"`
-	// Total is how many were named, Groups at most maxGroups of them.
+	// Total is how many were named, and Past how many of them were past
+	// maxGroups, and not looked at.
 	Total int `json:"total"`
+	Past  int `json:"past"`
+	// Share counts the share groups, which have no offset of this kind and are
+	// not among Groups.
+	Share int `json:"share"`
 	// Complete is whether these are all the groups there are. With none, only
 	// then is there no group.
 	Complete bool `json:"complete"`
@@ -56,6 +67,9 @@ type Groups struct {
 	// Offline counts the partitions groups are kept in that have no leader:
 	// no broker names what is in them.
 	Offline int `json:"offline"`
+	// Unplaced is whether the brokers did not say where groups are kept, which
+	// an ACL can hide: Offline is then no count.
+	Unplaced bool `json:"unplaced"`
 	// Unread is why a broker gave nothing, by its id.
 	Unread map[int]*problem `json:"unread"`
 }
@@ -143,7 +157,7 @@ func readGroups(r *http.Request, h extension.Host, topic string) (Groups, *probl
 	if p != nil {
 		return Groups{}, p
 	}
-	out := Groups{Via: l.via(), Groups: []Group{}, Hidden: !m.seesGroups, Total: len(k.groups) + len(k.past), Unread: k.silent}
+	out := Groups{Via: l.via(), Groups: []Group{}, Hidden: !m.seesGroups, Total: len(k.groups) + len(k.past), Past: len(k.past), Share: len(k.share), Unplaced: k.unplaced, Unread: k.silent}
 	for _, x := range m.topics {
 		if x.name == offsetsTopic {
 			for _, p := range x.partitions {
@@ -153,7 +167,7 @@ func readGroups(r *http.Request, h extension.Host, topic string) (Groups, *probl
 			}
 		}
 	}
-	out.Complete = m.seesGroups && out.Offline == 0 && len(k.silent) == 0 && len(k.past) == 0
+	out.Complete = m.seesGroups && !k.unplaced && out.Offline == 0 && len(k.silent) == 0 && len(k.past) == 0
 
 	wanted := map[string]bool{}
 	for id, g := range k.groups {
@@ -168,7 +182,7 @@ func readGroups(r *http.Request, h extension.Host, topic string) (Groups, *probl
 	if topic != "" {
 		wanted = map[string]bool{topic: true}
 	}
-	parts := partsOf(m, wanted)
+	all := layoutOf(m, wanted)
 	ends := map[spot]int64{}
 	if len(k.groups) > 0 {
 		var unread map[int]*problem
@@ -179,18 +193,32 @@ func readGroups(r *http.Request, h extension.Host, topic string) (Groups, *probl
 			}
 		}
 	}
+	var inTime bool
+	if out.Groups, inTime = k.list(time.Now().Add(toSum), topic, all, ends); !inTime {
+		return Groups{}, problemf(http.StatusBadGateway, CodeTooLarge, "There are more groups than this console adds up in time.", nil)
+	}
+	return out, nil
+}
+
+// list is the groups with their lag, on one topic or on all they read, and
+// whether that was done by then.
+func (k *keepers) list(by time.Time, topic string, all layout, ends map[spot]int64) ([]Group, bool) {
+	out := []Group{}
 	for _, id := range slices.Sorted(maps.Keys(k.groups)) {
+		if time.Now().After(by) {
+			return nil, false
+		}
 		g := k.groups[id]
 		read := g.reads()
-		all := slices.Sorted(maps.Keys(read))
-		g.Topics, g.TopicCount, g.Unseen = firstTopics(all), len(all), unseen(all, m)
+		names := slices.Sorted(maps.Keys(read))
+		g.Topics, g.TopicCount, g.Unseen = firstTopics(names), len(names), all.unseen(names)
 		if topic != "" {
 			read = map[string]bool{topic: read[topic]}
 		}
-		g.sum(read, parts, ends)
-		out.Groups = append(out.Groups, g.Group)
+		g.sum(read, all, ends)
+		out = append(out, g.Group)
 	}
-	return out, nil
+	return out, true
 }
 
 func readGroup(r *http.Request, h extension.Host, id string) (GroupDetail, *problem) {
@@ -211,37 +239,39 @@ func readGroup(r *http.Request, h extension.Host, id string) (GroupDetail, *prob
 	case ok && g.Unread != nil:
 		return GroupDetail{}, g.Unread
 	case !ok && len(k.silent) > 0:
-		return GroupDetail{}, problemf(http.StatusBadGateway, CodeGroupUnread, "The broker that keeps this group did not answer.", k.silent[slices.Min(slices.Collect(maps.Keys(k.silent)))])
+		ids := slices.Sorted(maps.Keys(k.silent))
+		for _, id := range ids {
+			if k.silent[id].Code == CodeTooLarge {
+				return GroupDetail{}, k.silent[id] // it did answer
+			}
+		}
+		return GroupDetail{}, problemf(http.StatusBadGateway, CodeGroupUnread, "The broker that keeps this group did not answer.", k.silent[ids[0]])
 	case !ok:
 		return GroupDetail{}, problemf(http.StatusNotFound, CodeNoSuchGroup, "There is no consumer group of this name.", nil)
 	}
 	read := g.reads()
 	g.Topics = slices.Sorted(maps.Keys(read))
-	g.TopicCount, g.Unseen = len(g.Topics), unseen(g.Topics, m)
-	parts := partsOf(m, read)
+	all := layoutOf(m, read)
+	g.TopicCount, g.Unseen = len(g.Topics), all.unseen(g.Topics)
 	out := GroupDetail{Via: l.via(), Members: append([]Member{}, g.members...), Partitions: []GroupPartition{}}
 	var ends map[spot]int64
 	ends, out.Unread = l.ends(r.Context(), t, m, read)
-	g.sum(read, parts, ends)
+	g.sum(read, all, ends)
 	out.Group = g.Group
-	for _, topic := range g.Topics {
-		out.PartitionCount += len(g.spots(topic, parts))
-		for _, at := range g.spots(topic, parts) {
-			if len(out.Partitions) == maxPartition {
-				break
-			}
-			row := GroupPartition{Topic: at.topic, Partition: at.partition, Lag: g.lag(at, ends)}
-			if n, ok := g.committed[at]; ok {
-				row.Committed = &n
-			}
-			if n, ok := ends[at]; ok {
-				row.End = &n
-			}
-			if i, ok := g.assigned[at]; ok && i < len(g.members) {
-				row.Member = g.members[i].ID
-			}
-			out.Partitions = append(out.Partitions, row)
+	spots := g.spots(all)
+	out.PartitionCount = len(spots)
+	for _, at := range spots[:min(len(spots), maxPartition)] {
+		row := GroupPartition{Topic: at.topic, Partition: at.partition, Lag: g.lag(at, ends)}
+		if n, ok := g.committed[at]; ok {
+			row.Committed = &n
 		}
+		if n, ok := ends[at]; ok {
+			row.End = &n
+		}
+		if i, ok := g.assigned[at]; ok && i < len(g.members) {
+			row.Member = g.members[i].ID
+		}
+		out.Partitions = append(out.Partitions, row)
 	}
 	return out, nil
 }
@@ -250,24 +280,35 @@ func firstTopics(names []string) []string {
 	return append([]string{}, names[:min(len(names), maxGroupTopics)]...)
 }
 
-// unseen is which of these topics the brokers did not name.
-func unseen(names []string, m metadata) []string {
-	known := map[string]bool{}
-	for _, x := range m.topics {
-		known[x.name] = true
-	}
-	return firstTopics(slices.DeleteFunc(slices.Clone(names), func(name string) bool { return known[name] }))
+// layout is the partitions the brokers name, for the topics these groups read:
+// built once, so that a group costs what it names and no more.
+type layout struct {
+	known map[string]bool
+	// count is how many partitions a topic has, there each of them.
+	count map[string]int
+	there map[spot]bool
 }
 
-// partsOf is the partitions of each of these topics.
-func partsOf(m metadata, topics map[string]bool) map[string][]partition {
-	out := map[string][]partition{}
+func layoutOf(m metadata, topics map[string]bool) layout {
+	l := layout{known: map[string]bool{}, count: map[string]int{}, there: map[spot]bool{}}
 	for _, x := range m.topics {
-		if topics[x.name] {
-			out[x.name] = x.partitions
+		l.known[x.name] = true
+		if !topics[x.name] {
+			continue
+		}
+		for _, p := range x.partitions {
+			if at := (spot{x.name, p.id}); !l.there[at] {
+				l.there[at] = true
+				l.count[x.name]++
+			}
 		}
 	}
-	return out
+	return l
+}
+
+// unseen is which of these topics the brokers did not name.
+func (l layout) unseen(names []string) []string {
+	return firstTopics(slices.DeleteFunc(slices.Clone(names), func(name string) bool { return l.known[name] }))
 }
 
 // spot is one partition of one topic.
@@ -298,28 +339,19 @@ func (g kept) reads() map[string]bool {
 	return out
 }
 
-// spots is every partition of a topic it reads, in order: those the topic has,
-// and those the group alone still names.
-func (g kept) spots(topic string, parts map[string][]partition) []spot {
-	ids := map[int]bool{}
-	for _, p := range parts[topic] {
-		ids[p.id] = true
-	}
+// spots is every partition of the topics it reads, in order: those the topics
+// have, and those the group alone still names.
+func (g kept) spots(l layout) []spot {
+	all := maps.Clone(l.there)
 	for at := range g.committed {
-		if at.topic == topic {
-			ids[at.partition] = true
-		}
+		all[at] = true
 	}
 	for at := range g.assigned {
-		if at.topic == topic {
-			ids[at.partition] = true
-		}
+		all[at] = true
 	}
-	out := make([]spot, 0, len(ids))
-	for _, id := range slices.Sorted(maps.Keys(ids)) {
-		out = append(out, spot{topic, id})
-	}
-	return out
+	return slices.SortedFunc(maps.Keys(all), func(a, b spot) int {
+		return cmp.Or(strings.Compare(a.topic, b.topic), a.partition-b.partition)
+	})
 }
 
 // lag is how far behind it is on one partition, nil when that is not known:
@@ -335,22 +367,35 @@ func (g kept) lag(at spot, ends map[spot]int64) *int64 {
 	return &n
 }
 
-// sum adds up the lag over these topics.
-func (g *kept) sum(topics map[string]bool, parts map[string][]partition, ends map[spot]int64) {
+// sum adds up the lag over these topics. It looks at what the group names, and
+// only counts the partitions it does not: a topic can have many, and be read by
+// every group.
+func (g *kept) sum(topics map[string]bool, l layout, ends map[spot]int64) {
 	for topic, read := range topics {
-		if !read {
+		if read {
+			g.Unknown += l.count[topic]
+		}
+	}
+	for at := range g.committed {
+		if !topics[at.topic] {
 			continue
 		}
-		for _, at := range g.spots(topic, parts) {
-			n := g.lag(at, ends)
-			if n == nil {
-				g.Unknown++
-				continue
-			}
-			if g.Lag == nil {
-				g.Lag = new(int64)
-			}
-			*g.Lag += *n
+		n := g.lag(at, ends)
+		if !l.there[at] {
+			g.Unknown++
+		}
+		if n == nil {
+			continue
+		}
+		g.Unknown--
+		if g.Lag == nil {
+			g.Lag = new(int64)
+		}
+		*g.Lag += *n
+	}
+	for at := range g.assigned {
+		if _, ok := g.committed[at]; !ok && topics[at.topic] && !l.there[at] {
+			g.Unknown++
 		}
 	}
 }
@@ -365,7 +410,11 @@ type keepers struct {
 	groups map[string]kept
 	// named are the groups to look at, past those that maxGroups left out.
 	named, past map[string]bool
-	held        int
+	// share are the share groups, left out.
+	share map[string]bool
+	held  int
+	// unplaced is whether no broker said where groups are kept.
+	unplaced bool
 	// silent is why a broker named no group, or not all.
 	silent map[int]*problem
 }
@@ -374,8 +423,10 @@ type keepers struct {
 // and says of any other that it does not keep it.
 func (k *keepers) read(ctx context.Context, node Pod, b broker) error {
 	names := []string{k.only}
+	var listed map[string]string
 	if k.only == "" {
-		listed, err := listGroups(ctx, b)
+		var err error
+		listed, err = listGroups(ctx, b)
 		if err != nil && listed == nil {
 			return err
 		}
@@ -396,6 +447,18 @@ func (k *keepers) read(ctx context.Context, node Pod, b broker) error {
 			}
 			if why == nil && g.dead {
 				g, why = describeNew(ctx, b, id)
+			}
+			if isKafka(why, kerr.GroupIDNotFound) || errors.Is(why, errNoSuchKind) {
+				// Neither protocol has it, and the broker may still list it.
+				if k.only != "" {
+					var unlisted error
+					if listed, unlisted = listGroups(ctx, b); listed == nil && unlisted != nil {
+						return unlisted
+					}
+				}
+				if listed[id] == "streams" {
+					g, why = oneGroup{kept: kept{Group: Group{Protocol: "streams", MembersUnread: true}}}, nil
+				}
 			}
 			if isKafka(why, kerr.GroupIDNotFound) || errors.Is(why, errNoSuchKind) || (k.only != "" && isKafka(why, kerr.NotCoordinator)) {
 				continue // deleted since, or another broker's
@@ -420,12 +483,15 @@ func (k *keepers) read(ctx context.Context, node Pod, b broker) error {
 }
 
 // name notes the groups a broker listed, and is those to look at.
-func (k *keepers) name(listed []string) []string {
+func (k *keepers) name(listed map[string]string) []string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	slices.Sort(listed)
 	out := []string{}
-	for _, id := range listed {
+	for _, id := range slices.Sorted(maps.Keys(listed)) {
+		if listed[id] == "share" {
+			k.share[id] = true
+			continue
+		}
 		if !k.named[id] && len(k.named) == maxGroups {
 			k.past[id] = true
 			continue
@@ -459,20 +525,21 @@ func isKafka(err error, one ...*kerr.Error) bool {
 	return slices.ContainsFunc(one, func(e *kerr.Error) bool { return errors.Is(err, e) })
 }
 
-// listGroups is the consumer groups a broker keeps. Share groups are none, and
-// have no offset of this kind. With an error the list is what it has so far,
-// nil for none.
-func listGroups(ctx context.Context, b broker) ([]string, error) {
+// listGroups is the groups a broker keeps, by their id. With an error the list
+// is what it has so far, nil for none. Each has the kind the broker gives:
+// `consumer`, `share`, `streams`, or that of another program (`connect`).
+func listGroups(ctx context.Context, b broker) (map[string]string, error) {
 	raw, err := b.ask(ctx, kmsg.NewPtrListGroupsRequest())
 	if err != nil {
 		return nil, err
 	}
 	resp := raw.(*kmsg.ListGroupsResponse)
-	var out []string
+	if len(resp.Groups) == 0 {
+		return nil, refusedKafka(resp.ErrorCode)
+	}
+	out := map[string]string{}
 	for _, g := range resp.Groups {
-		if g.ProtocolType != "share" {
-			out = append(out, g.Group)
-		}
+		out[g.Group] = g.ProtocolType
 	}
 	return out, refusedKafka(resp.ErrorCode)
 }
@@ -602,10 +669,11 @@ func readCommitted(ctx context.Context, b broker, id string) (map[spot]int64, er
 // gather reads the groups, or only one, from every registered broker.
 func (l *link) gather(ctx context.Context, t target, only string) (*keepers, metadata, *problem) {
 	l.rights = true
-	k := &keepers{l: l, only: only, groups: map[string]kept{}, named: map[string]bool{}, past: map[string]bool{}, silent: map[int]*problem{}}
+	k := &keepers{l: l, only: only, groups: map[string]kept{}, named: map[string]bool{}, past: map[string]bool{}, share: map[string]bool{}, silent: map[int]*problem{}}
 	asked := -1
-	m, p := l.first(ctx, t, func(ctx context.Context, node Pod, b broker, _ metadata) error {
+	m, p := l.first(ctx, t, func(ctx context.Context, node Pod, b broker, m metadata) error {
 		asked = node.ID
+		k.unplaced = only == "" && !placed(ctx, b, m)
 		if err := k.read(ctx, node, b); err != nil {
 			k.silent[node.ID] = l.said(node.Name, err)
 		}
@@ -636,6 +704,29 @@ func (l *link) gather(ctx context.Context, t target, only string) (*keepers, met
 	})
 	maps.Copy(k.silent, silent)
 	return k, m, nil
+}
+
+// placed is whether the broker says where groups are kept, or that there is no
+// such place yet, where nobody ever committed. A topic an ACL hides is missing
+// from the list of all, as one that does not exist is; asked for by its name,
+// it is refused. The request says not to create it, and guard.go refuses one
+// that does not.
+func placed(ctx context.Context, b broker, m metadata) bool {
+	for _, x := range m.topics {
+		if x.name == offsetsTopic {
+			return x.refused == nil
+		}
+	}
+	req, topic := kmsg.NewPtrMetadataRequest(), kmsg.NewMetadataRequestTopic()
+	topic.Topic = kmsg.StringPtr(offsetsTopic)
+	req.Topics, req.AllowAutoTopicCreation = append(req.Topics, topic), false
+	raw, err := b.ask(ctx, req)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(raw.(*kmsg.MetadataResponse).Topics, func(x kmsg.MetadataResponseTopic) bool {
+		return x.Topic != nil && *x.Topic == offsetsTopic && isKafka(refusedKafka(x.ErrorCode), kerr.UnknownTopicOrPartition)
+	})
 }
 
 // askThose runs use on the brokers of ids that are true, and is why each of

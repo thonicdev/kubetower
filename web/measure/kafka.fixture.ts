@@ -199,11 +199,17 @@ const GROUPS: Groups = {
     group('stock-projection', ['stock.level'], 1, null, { unknown: 12 }),
   ],
   total: 5,
+  past: 0,
+  share: 0,
   complete: true,
   hidden: false,
   offline: 0,
+  unplaced: false,
   unread: {},
 };
+
+/** Kafka Streams' own kind: what it committed is read, and not who is in it. */
+const STREAMS: Group = { id: 'price-totals', broker: 0, protocol: 'streams', members: 0, membersUnread: true, topics: ['order.confirmed'], topicCount: 1, unseen: [], lag: 2_310, unknown: 0 };
 
 const MEMBERS: Member[] = [0, 1, 2].map((i) => ({ id: `billing-${String(i)}-5f0c9a7e-41d2-4b8f-9c55-0a6be1d7f3${String(i)}4`, client: `billing-${String(i)}`, host: `10.0.${String(i)}.17`, partitions: 8 }));
 
@@ -242,7 +248,10 @@ export const kafkaGroupsUnreadAnswers = (cluster: string): Readonly<Record<strin
       complete: false,
       hidden: true,
       unread: { 2: why },
-      groups: GROUPS.groups.map((g): Group => (g.id === 'mail-sender' ? { id: g.id, broker: 1, unread: why, members: 0, topics: [], topicCount: 0, unseen: [], lag: null, unknown: 0 } : g.id === 'nightly-export' ? { ...g, unseen: ['payment.authorized'], unknown: 24 } : g)),
+      total: 1_207,
+      past: 207,
+      share: 2,
+      groups: [STREAMS, ...GROUPS.groups].map((g): Group => (g.id === 'mail-sender' ? { id: g.id, broker: 1, unread: why, members: 0, topics: [], topicCount: 0, unseen: [], lag: null, unknown: 0 } : g.id === 'nightly-export' ? { ...g, unseen: ['payment.authorized'], unknown: 24 } : g)),
     } satisfies Groups,
     [`/x/${cluster}/kafka/clusters/shop/events/group`]: {
       ...GROUP,

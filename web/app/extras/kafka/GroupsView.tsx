@@ -15,7 +15,7 @@ export function GroupsView({ cluster, namespace, name, topic }: { cluster: strin
     <>
       <Stale query={query} />
       {query.data !== undefined ? (
-        <List d={query.data} topic={topic} href={(id) => groupHref(cluster, namespace, name, id)} reread={() => void query.refetch()} reading={query.isFetching} />
+        <List d={query.data} href={(id) => groupHref(cluster, namespace, name, id)} reread={() => void query.refetch()} reading={query.isFetching} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -33,7 +33,7 @@ export function showsGroup(g: Group, f: Show): boolean {
     case 'behind':
       return g.lag !== null && g.lag > 0;
     case 'empty':
-      return g.unread === undefined && g.members === 0;
+      return g.unread === undefined && g.membersUnread !== true && g.members === 0;
     case 'unread':
       return g.unread !== undefined;
     default:
@@ -41,7 +41,7 @@ export function showsGroup(g: Group, f: Show): boolean {
   }
 }
 
-function List({ d, topic, href, reread, reading }: { d: Groups; topic: string | undefined; href: (id: string) => string; reread: () => void; reading: boolean }): ReactNode {
+function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => string; reread: () => void; reading: boolean }): ReactNode {
   const [raw, setShow] = useUrlParameter('groups');
   const [filter, setFilter] = useUrlParameter('group');
   const [sort, setSort] = useUrlParameter('groupsort');
@@ -70,9 +70,11 @@ function List({ d, topic, href, reread, reading }: { d: Groups; topic: string | 
       notes={[
         ...brokerNotes(Object.entries(d.unread).map(([id, why]) => ({ id, why }))),
         d.offline > 0 ? `${count(d.offline)} partitions of __consumer_offsets have no leader` : undefined,
+        d.unplaced ? '__consumer_offsets not seen here' : undefined,
         d.hidden ? 'An ACL may hide some groups' : undefined,
         blind > 0 ? `${count(blind)} ${blind === 1 ? 'group reads a topic' : 'groups read topics'} not seen here: deleted, or hidden by an ACL` : undefined,
-        topic === undefined && d.total > d.groups.length ? `${count(d.groups.length)} of ${count(d.total)} groups listed` : undefined,
+        d.past > 0 ? `Limit reached: ${count(d.total - d.past)} of ${count(d.total)} groups read` : undefined,
+        d.share > 0 ? `${count(d.share)} share ${d.share === 1 ? 'group' : 'groups'} not listed` : undefined,
       ]}
     />
   );
@@ -103,7 +105,7 @@ function List({ d, topic, href, reread, reading }: { d: Groups; topic: string | 
         {d.groups.some((g) => g.unread !== undefined) ? tile('unread', 'Not read', 'warn') : null}
       </TileGrid>
       {notes}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 max-[359px]:flex-wrap" /* style-allow: the narrowest phones, where the two buttons leave the filter no room */>
         <span className="flex shrink-0 gap-2">
           <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
             Sort: {sort === 'name' ? 'name' : 'lag'}
@@ -138,6 +140,13 @@ export function StatePill({ g }: { g: Group }): ReactNode {
       </Pill>
     );
   }
+  if (g.membersUnread === true) {
+    return (
+      <Pill neutral="muted" title="State and members not read">
+        Streams
+      </Pill>
+    );
+  }
   if (g.state === 'Stable') return <Pill tone="ok">Stable</Pill>;
   return g.state === 'Empty' ? <Pill neutral="muted">Empty</Pill> : <Pill tone="warn">{g.state ?? DASH}</Pill>;
 }
@@ -158,7 +167,7 @@ export function Lag({ g }: { g: Group }): ReactNode {
 }
 
 function GroupRow({ g, to, largest }: { g: Group; to: string; largest: number }): ReactNode {
-  const known = g.unread === undefined;
+  const known = g.unread === undefined && g.membersUnread !== true;
   return (
     <li className="border-b border-line last:border-b-0" data-group={g.id}>
       <Link

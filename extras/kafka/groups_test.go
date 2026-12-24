@@ -208,7 +208,7 @@ func TestNoOffsetsTopicIsCreated(t *testing.T) {
 	}
 	refusedWith(t, serve(g.host, http.MethodPost, demo+"/group", `{"group":"billing"}`), http.StatusNotFound, CodeNoSuchGroup)
 	seen := g.received()
-	if seen[int16(kmsg.FindCoordinator)] != 0 || seen[int16(kmsg.ListGroups)] != 3 {
+	if seen[int16(kmsg.FindCoordinator)] != 0 || seen[int16(kmsg.ListGroups)] != 4 { // one more by the broker that has not the group
 		t.Errorf("the brokers received %v", seen)
 	}
 	for _, topic := range readBrokers(t, g.host).Topics {
@@ -225,24 +225,60 @@ func TestNoGroupIsSaidOnlyWhenItIsKnown(t *testing.T) {
 		rights                    int32
 		leader                    int32
 		complete, hidden, offline bool
+		// named is what the brokers say of the topic groups are kept in where it
+		// is not among all; 0 where it is.
+		named int16
 	}{
-		"none":                 {1 << kmsg.ACLOperationDescribe, 0, true, false, false},
-		"an ACL":               {0, 0, false, true, false},
-		"other rights":         {1 << kmsg.ACLOperationAlter, 0, false, true, false},
-		"a broker too old":     {-2147483648, 0, false, true, false},
-		"a partition unled":    {1 << kmsg.ACLOperationDescribe, -1, false, false, true},
-		"an ACL and a silence": {0, -1, false, true, true},
+		"none":                 {1 << kmsg.ACLOperationDescribe, 0, true, false, false, 0},
+		"no place yet":         {1 << kmsg.ACLOperationDescribe, 0, true, false, false, kerr.UnknownTopicOrPartition.Code},
+		"a place an ACL hides": {1 << kmsg.ACLOperationDescribe, 0, false, false, false, kerr.TopicAuthorizationFailed.Code},
+		"a place refused":      {1 << kmsg.ACLOperationDescribe, 0, false, false, false, 0},
+		"an ACL":               {0, 0, false, true, false, 0},
+		"other rights":         {1 << kmsg.ACLOperationAlter, 0, false, true, false, 0},
+		"a broker too old":     {-2147483648, 0, false, true, false, 0},
+		"a partition unled":    {1 << kmsg.ACLOperationDescribe, -1, false, false, true, 0},
+		"an ACL and a silence": {0, -1, false, true, true, 0},
 	} {
 		m := described(1, 0)
 		m.AuthorizedOperations = c.rights
 		m.Topics[0].Topic = kmsg.StringPtr(offsetsTopic)
 		m.Topics[0].Partitions[0].Leader = c.leader
+		if name == "a place refused" {
+			m.Topics[0].Partitions, m.Topics[0].ErrorCode = nil, kerr.TopicAuthorizationFailed.Code
+		}
 		h := strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{3: m, 16: kmsg.NewPtrListGroupsResponse()})})
+		if c.named != 0 {
+			h = unplaced(t, c.named)
+		}
 		out := allGroups(t, h, "")
+		if out.Unplaced != (c.named == kerr.TopicAuthorizationFailed.Code || name == "a place refused") {
+			t.Errorf("%s: unplaced is %v", name, out.Unplaced)
+		}
 		if out.Complete != c.complete || out.Hidden != c.hidden || (out.Offline > 0) != c.offline || out.Groups == nil || len(out.Groups) != 0 {
 			t.Errorf("%s: %+v", name, out)
 		}
 	}
+}
+
+// unplaced is a cluster whose brokers leave the topic groups are kept in out of
+// all, and answer this where it is named.
+func unplaced(t *testing.T, code int16) *fakeHost {
+	g := openRig(t, 1)
+	g.fake.ControlKey(metadataKey, func(r kmsg.Request) (kmsg.Response, error, bool) {
+		g.fake.KeepControl()
+		req := r.(*kmsg.MetadataRequest)
+		resp := req.ResponseKind().(*kmsg.MetadataResponse)
+		all := described(1, 0)
+		resp.Brokers, resp.Topics, resp.AuthorizedOperations = all.Brokers, all.Topics, 1<<kmsg.ACLOperationDescribe
+		if len(req.Topics) > 0 {
+			if req.AllowAutoTopicCreation {
+				t.Error("the topic may be created")
+			}
+			resp.Topics[0].Topic, resp.Topics[0].Partitions, resp.Topics[0].ErrorCode = req.Topics[0].Topic, nil, code
+		}
+		return resp, nil, true
+	})
+	return g.host
 }
 
 // Nothing moves: what the groups committed and who is in them is the same
@@ -365,6 +401,73 @@ func TestABrokerWithoutTheNewerProtocol(t *testing.T) {
 	refusedWith(t, serve(g.host, http.MethodPost, demo+"/group", `{"group":"nowhere"}`), http.StatusNotFound, CodeNoSuchGroup)
 }
 
+// A group of a kind neither protocol describes (Kafka Streams' own) is named,
+// with what it committed; a share group, which has no offset, is counted.
+func TestAGroupOfAnotherKindIsNamed(t *testing.T) {
+	for _, kind := range []string{"streams", "consumer"} {
+		answers := groupsOf(1, 0, 1)
+		list := answers[16].(*kmsg.ListGroupsResponse)
+		list.Groups[0].ProtocolType = kind
+		share := kmsg.NewListGroupsResponseGroup()
+		share.Group, share.ProtocolType = "a-share-group", "share"
+		list.Groups = append(list.Groups, share)
+		answers[15].(*kmsg.DescribeGroupsResponse).Groups[0].State = "Dead"
+		gone := kmsg.NewConsumerGroupDescribeResponseGroup()
+		gone.Group, gone.ErrorCode = "g0", kerr.GroupIDNotFound.Code
+		describe := kmsg.NewPtrConsumerGroupDescribeResponse()
+		describe.Groups = append(describe.Groups, gone)
+		answers[69] = describe
+		h := strimzi(1, []string{rawBroker(t, answers)})
+		out := allGroups(t, h, "orders")
+		if kind == "consumer" { // deleted since it was listed
+			if len(out.Groups) != 0 || out.Share != 1 {
+				t.Errorf("read %+v", out)
+			}
+			refusedWith(t, serve(h, http.MethodPost, demo+"/group", `{"group":"g0"}`), http.StatusNotFound, CodeNoSuchGroup)
+			continue
+		}
+		if out.Total != 1 || out.Share != 1 || !out.Complete || !slices.Equal(names(out.Groups), []string{"g0"}) {
+			t.Fatalf("read %+v", out)
+		}
+		for _, g := range []Group{out.Groups[0], readOneGroup(t, h, "g0").Group} {
+			if g.Unread != nil || g.Protocol != "streams" || g.State != "" || !g.MembersUnread || !slices.Equal(g.Topics, []string{"orders"}) {
+				t.Errorf("g0 is %+v", g)
+			}
+		}
+	}
+}
+
+// A topic with many partitions costs a group that names two of them no more
+// than a small one: every group may read it.
+func TestAGroupCostsWhatItNames(t *testing.T) {
+	big := topicMeta{name: "orders"}
+	for i := range 100_000 {
+		big.partitions = append(big.partitions, partition{id: i})
+	}
+	read := map[string]bool{"orders": true}
+	l := layoutOf(metadata{topics: []topicMeta{big}}, read)
+	ends := map[spot]int64{{"orders", 0}: 5, {"orders", 1}: 5, {"another", 0}: 5}
+	started := time.Now()
+	for range 20_000 {
+		g := kept{committed: map[spot]int64{{"orders", 0}: 2, {"orders", 200_000}: 1, {"another", 0}: 1}, assigned: map[spot]int{{"orders", 1}: 0, {"orders", 200_001}: 0, {"another", 1}: 0}}
+		g.sum(read, l, ends)
+		if !is(g.Lag, 3) || g.Unknown != 100_001 {
+			t.Fatalf("lag %v, unknown %d", g.Lag, g.Unknown)
+		}
+	}
+	// Two thousand million looks if each went through them all.
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	k := &keepers{groups: map[string]kept{"g0": {}}}
+	if _, inTime := k.list(time.Now().Add(-time.Second), "", l, ends); inTime {
+		t.Error("the time there is was not looked at")
+	}
+	if n := len((kept{committed: map[spot]int64{{"orders", 200_000}: 1}}).spots(l)); n != 100_001 {
+		t.Errorf("%d partitions", n)
+	}
+}
+
 func TestTheGroupsOfATopic(t *testing.T) {
 	g := openRig(t, 3)
 	g.commit(t, "billing", map[int32]int64{0: 0})
@@ -391,8 +494,14 @@ func TestGroupsHaveACeiling(t *testing.T) {
 	list.Groups = append(list.Groups, share)
 	h := strimzi(1, []string{rawBroker(t, answers)})
 	out := allGroups(t, h, "")
-	if out.Total != maxGroups+7 || len(out.Groups) != maxGroups || out.Complete {
-		t.Errorf("%d of %d, complete %v", len(out.Groups), out.Total, out.Complete)
+	if out.Total != maxGroups+7 || len(out.Groups) != maxGroups || out.Complete || out.Share != 1 {
+		t.Errorf("%d of %d, complete %v, %d share groups", len(out.Groups), out.Total, out.Complete, out.Share)
+	}
+	// On a topic too, where those that do not read it are left out.
+	for _, topic := range []string{"", "nobody-reads-it"} {
+		if out := allGroups(t, h, topic); out.Past != 7 || out.Complete {
+			t.Errorf("on %q: %d past the ceiling, complete %v", topic, out.Past, out.Complete)
+		}
 	}
 	if slices.Contains(names(out.Groups), "a-share-group") {
 		t.Error("a share group is among them")

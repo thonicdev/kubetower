@@ -26,9 +26,11 @@ export function GroupPage(): ReactNode {
             {d === undefined ? null : (
               <>
                 <StatePill g={d.group} />
-                <Pill neutral="muted" title="The protocol its members speak">
-                  {d.group.protocol}
-                </Pill>
+                {d.group.membersUnread === true ? null : (
+                  <Pill neutral="muted" title="The protocol its members speak">
+                    {d.group.protocol}
+                  </Pill>
+                )}
                 <ViaPill via={d.via} />
               </>
             )}
@@ -74,7 +76,7 @@ function View({ d, topic }: { d: GroupDetail; topic: (name: string) => string })
         label="This consumer group"
         tabs={[
           { key: 'lag' as const, label: 'Partitions', count: d.partitionCount },
-          { key: 'members' as const, label: 'Members', count: d.group.members },
+          { key: 'members' as const, label: 'Members', count: d.group.membersUnread === true ? undefined : d.group.members },
         ]}
         value={tab}
         onPick={(t) => setTab(t === 'lag' ? '' : t)}
@@ -160,7 +162,7 @@ function Members({ d }: { d: GroupDetail }): ReactNode {
       <Notes notes={[d.group.members > d.members.length ? `${count(d.members.length)} of ${count(d.group.members)} members` : undefined]} />
       {d.members.length === 0 ? (
         <p className="text-sm text-muted" data-empty="">
-          No member.
+          {d.group.membersUnread === true ? 'Members not read' : 'No member.'}
         </p>
       ) : (
         <Windowed items={d.members}>

@@ -67,7 +67,7 @@ export function Bar({ part, whole, tone = 'bg-accent', label }: { part: number |
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onPick, label }: { tabs: readonly { key: T; label: string; count?: number }[]; value: T; onPick: (t: T) => void; label: string }): ReactNode {
+export function Tabs<T extends string>({ tabs, value, onPick, label }: { tabs: readonly { key: T; label: string; count?: number | undefined }[]; value: T; onPick: (t: T) => void; label: string }): ReactNode {
   return (
     <div role="tablist" aria-label={label} className="flex overflow-x-auto overflow-y-hidden border-b border-line md:gap-1">
       {tabs.map((t) => (

@@ -545,7 +545,7 @@ describe('the consumer groups', () => {
   it('that were not all read say so, and name the one that was not', async () => {
     draw('/clusters/shop/events?tab=groups', kafkaGroupsUnreadAnswers('demo'));
     await drawn('[data-group]');
-    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 5');
+    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 6');
     expect(document.querySelector('[data-group="mail-sender"]')?.textContent).toContain('Not read');
     expect(document.querySelector('[data-group="mail-sender"] [data-lag]')?.textContent).toBe('—');
     expect(document.body.textContent).toContain('An ACL may hide some groups');
@@ -563,10 +563,30 @@ describe('the consumer groups', () => {
     expect(document.body.textContent).not.toContain('No consumer group.');
   });
 
+  it('are named when their members are not read, and share groups counted', async () => {
+    const streams = { ...GROUP.group, id: 'word-count', protocol: 'streams' as const, state: undefined, members: 0, membersUnread: true };
+    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, groups: [streams], total: 1, share: 2 } });
+    await drawn('[data-group="word-count"]');
+    expect(document.querySelector('[data-group]')?.textContent).toContain('Streams—');
+    expect(document.querySelector('[data-group]')?.textContent).not.toContain('0 members');
+    expect(document.querySelector('[data-filter="empty"]')?.textContent).toContain('0');
+    expect(document.body.textContent).toContain('2 share groups not listed');
+    cleanup();
+    draw('/clusters/shop/events/group?id=word-count&tab=members', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: { ...GROUP, group: streams, members: [] } });
+    await drawn('[data-empty]');
+    expect(document.body.textContent).toContain('Members not read');
+    expect(document.body.textContent).not.toContain('No member.');
+  });
+
   it('count what is listed of them all', async () => {
-    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, total: 1200, complete: false, offline: 3 } });
+    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, total: 1200, past: 200, complete: false, offline: 3, unplaced: true } });
     await drawn('[data-group]');
-    expect(document.body.textContent).toContain('5 of 1,200 groups listed');
+    expect(document.body.textContent).toContain('Limit reached: 1,000 of 1,200 groups read');
+    expect(document.body.textContent).toContain('__consumer_offsets not seen here');
+    cleanup();
+    draw('/clusters/shop/events/topics/invoice.created?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, total: 1200, past: 200, complete: false, offline: 3 } });
+    await drawn('[data-group]');
+    expect(document.body.textContent).toContain('Limit reached: 1,000 of 1,200 groups read');
     expect(document.body.textContent).toContain('3 partitions of __consumer_offsets have no leader');
   });
 });
