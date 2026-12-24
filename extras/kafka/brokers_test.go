@@ -15,8 +15,8 @@ func gone() (target, metadata) {
 	return t, metadata{
 		hosts: map[int]string{1: "demo-main-1.demo", 2: "demo-main-2.demo"},
 		topics: []topicMeta{
-			{name: "moved", partitions: []partition{{id: 0, leader: 1, replicas: []int{0, 1}, isr: []int{1}}}},
-			{name: "lost", partitions: []partition{{id: 0, leader: -1, replicas: []int{0}, isr: []int{0}}}},
+			{name: "moved", partitions: []partition{{id: 0, leader: 1, replicas: []int32{0, 1}, isr: []int32{1}}}},
+			{name: "lost", partitions: []partition{{id: 0, leader: -1, replicas: []int32{0}, isr: []int32{0}}}},
 		},
 	}
 }
@@ -56,7 +56,7 @@ func TestABrokerWhosePodIsGoneIsNamed(t *testing.T) {
 func TestAPoolMadeSmallerLeavesNoBrokerBehind(t *testing.T) {
 	c, m := gone()
 	c.Cluster.Cluster.Pools[0].NodeIDs = []int{1, 2}
-	m.topics = []topicMeta{{name: "moved", partitions: []partition{{id: 0, leader: 1, replicas: []int{1, 2}, isr: []int{1, 2}}}}}
+	m.topics = []topicMeta{{name: "moved", partitions: []partition{{id: 0, leader: 1, replicas: []int32{1, 2}, isr: []int32{1, 2}}}}}
 	failed := map[int]*problem{}
 	if list, _ := brokerList(c, m, failed); !slices.Equal(ids(list), []int{1, 2}) {
 		t.Errorf("brokers %v", ids(list))

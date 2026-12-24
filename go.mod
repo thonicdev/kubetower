@@ -85,9 +85,8 @@
 // Apache-2.0 for new contributions and MIT for its older parts, both of which
 // combine into an AGPL-3.0 work. It brings `google/jsonschema-go` (MIT),
 // `yosida95/uritemplate` (BSD-3-Clause), `segmentio/encoding` and `segmentio/asm`
-// (MIT) and `golang.org/x/sync` (BSD-3-Clause; `extras/kafka` counts what it
-// decodes with it too), and is imported from that one package and
-// `internal/launch`, which starts it:
+// (MIT) and `golang.org/x/sync` (BSD-3-Clause), and is imported from that one
+// package and `internal/launch`, which starts it:
 //
 //	go list -deps ./cmd/kubetower | grep -E 'modelcontextprotocol|jsonschema-go|segmentio|uritemplate'
 //
@@ -135,7 +134,6 @@ require (
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	google.golang.org/protobuf v1.36.12
@@ -183,6 +181,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect

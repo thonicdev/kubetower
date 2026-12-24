@@ -14,8 +14,9 @@ import (
 
 // partition is one partition as the brokers' metadata gives it.
 type partition struct {
-	id, leader    int
-	replicas, isr []int
+	id, leader int
+	// replicas and isr are the answer's own lists.
+	replicas, isr []int32
 	// unsaid is whether the broker gave it with an error.
 	unsaid bool
 }
@@ -39,12 +40,13 @@ type metadata struct {
 	topics []topicMeta
 }
 
-func ints(in []int32) []int {
-	out := make([]int, len(in))
-	for i, v := range in {
-		out[i] = int(v)
+// short is a name as it is sent: no longer than Kafka lets a topic's be.
+func short(s string) string {
+	const longest = 249
+	if len(s) <= longest {
+		return s
 	}
-	return out
+	return strings.ToValidUTF8(s[:longest], "")
 }
 
 // replicaNotAvailable is no error of a partition: a replica of it is down.
@@ -67,12 +69,12 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 	}
 	m := metadata{hosts: map[int]string{}, racks: map[int]string{}}
 	if resp.ClusterID != nil {
-		m.clusterID = *resp.ClusterID
+		m.clusterID = short(*resp.ClusterID)
 	}
 	for _, x := range resp.Brokers {
 		m.hosts[int(x.NodeID)] = x.Host
 		if x.Rack != nil {
-			m.racks[int(x.NodeID)] = *x.Rack
+			m.racks[int(x.NodeID)] = short(*x.Rack)
 		}
 	}
 	holders := map[int32]bool{}
@@ -80,9 +82,18 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 		if t.Topic == nil {
 			continue
 		}
+		if !topicName.MatchString(*t.Topic) {
+			return metadata{}, fmt.Errorf("%w: a topic's name of %d bytes", errNotKafka, len(*t.Topic))
+		}
 		topic := topicMeta{name: *t.Topic, internal: t.IsInternal || strings.HasPrefix(*t.Topic, "__"),
-			refused: refusedKafka(t.ErrorCode)}
+			refused: refusedKafka(t.ErrorCode), partitions: make([]partition, 0, len(t.Partitions))}
+		if topic.refused == nil && len(t.Partitions) == 0 {
+			topic.refused = errors.New("the broker gave it no partition")
+		}
 		for _, p := range t.Partitions {
+			if len(p.Replicas) > maxNamedBrokers || len(p.ISR) > maxNamedBrokers {
+				return metadata{}, fmt.Errorf("%w: a partition on more than %d brokers", errTooLarge, maxNamedBrokers)
+			}
 			for _, id := range p.Replicas {
 				holders[id] = true
 			}
@@ -90,7 +101,7 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 				return metadata{}, fmt.Errorf("%w: replicas on more than %d brokers", errTooLarge, maxNamedBrokers)
 			}
 			topic.partitions = append(topic.partitions, partition{id: int(p.Partition), leader: int(p.Leader),
-				replicas: ints(p.Replicas), isr: ints(p.ISR), unsaid: p.ErrorCode != 0 && p.ErrorCode != replicaNotAvailable})
+				replicas: p.Replicas, isr: p.ISR, unsaid: p.ErrorCode != 0 && p.ErrorCode != replicaNotAvailable})
 		}
 		sort.Slice(topic.partitions, func(a, b int) bool { return topic.partitions[a].id < topic.partitions[b].id })
 		m.topics = append(m.topics, topic)
@@ -135,8 +146,9 @@ type Disk struct {
 
 // readLogDirs asks one broker for the size of its replicas: every topic's, or
 // only's. A directory it could not read makes the whole answer unknown: a sum
-// without it would read as a smaller topic.
-func readLogDirs(ctx context.Context, b broker, only *topicMeta, each func(topic string, partition int, bytes int64)) (Disk, error) {
+// without it would read as a smaller topic. So what each was given counts for
+// nothing when this fails.
+func readLogDirs(ctx context.Context, b broker, only *topicMeta, each func(topic []byte, partition int, bytes int64)) (Disk, error) {
 	req := kmsg.NewPtrDescribeLogDirsRequest()
 	req.Topics = nil
 	if only != nil {
@@ -147,40 +159,19 @@ func readLogDirs(ctx context.Context, b broker, only *topicMeta, each func(topic
 		}
 		req.Topics = append(req.Topics, t)
 	}
-	raw, err := b.ask(ctx, req)
+	raw, err := b.ask(ctx, logDirsRequest{req, each})
 	if err != nil {
 		return Disk{}, err
 	}
-	resp := raw.(*kmsg.DescribeLogDirsResponse)
-	if err := refusedKafka(resp.ErrorCode); err != nil {
+	said := raw.(*logDirs)
+	if err := refusedKafka(said.ErrorCode); err != nil {
 		return Disk{}, err
 	}
-	if len(resp.Dirs) == 0 {
+	if said.dirs == 0 {
 		// What an old broker answers instead of an authorization error.
 		return Disk{}, errors.New("the broker named no log directory")
 	}
-	for _, d := range resp.Dirs {
-		if err := refusedKafka(d.ErrorCode); err != nil {
-			return Disk{}, err
-		}
-	}
-	disk, total, usable, sized := Disk{}, int64(0), int64(0), true
-	for _, d := range resp.Dirs {
-		sized = sized && d.TotalBytes >= 0 && d.UsableBytes >= 0
-		total, usable = total+d.TotalBytes, usable+d.UsableBytes
-		for _, t := range d.Topics {
-			for _, p := range t.Partitions {
-				disk.Used += p.Size
-				if !p.IsFuture {
-					each(t.Topic, int(p.Partition), p.Size)
-				}
-			}
-		}
-	}
-	if sized {
-		disk.Total, disk.Usable = &total, &usable
-	}
-	return disk, nil
+	return said.disk, said.refused
 }
 
 // podFor is the node a registered broker runs in: the broker pod that carries
@@ -215,9 +206,6 @@ func (l *link) first(ctx context.Context, t target, then func(context.Context, P
 		err := l.with(ctx, node.Name, func(ctx context.Context, b broker) error {
 			var err error
 			if m, err = readMetadata(ctx, b); err != nil {
-				return err
-			}
-			if err := l.keep(ctx, b.in.weight()); err != nil {
 				return err
 			}
 			read = true

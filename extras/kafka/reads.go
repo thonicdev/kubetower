@@ -41,6 +41,8 @@ const (
 	CodeUnreachable = "unreachable"
 	// CodeTooLarge: an answer past its limit (bounds.go).
 	CodeTooLarge = "too_large"
+	// CodeBusy: every place to read brokers from is taken (places.go).
+	CodeBusy = "busy"
 	// CodeCertificate: a broker's certificate failed the check.
 	CodeCertificate = "certificate"
 	// CodeKafkaRefused: a broker answered with an error of its own.

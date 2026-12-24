@@ -1,14 +1,19 @@
 package kafka
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,17 +21,47 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-// rawBroker answers each request with bytes made by hand, as a pod that only
-// claims to be a broker could. It returns its address.
-func rawBroker(t *testing.T, bodies map[int16][]byte) string {
+// rawBroker answers each request with what answers holds for it, whatever was
+// asked, as a pod that only claims to be a broker could; a request it holds
+// nothing for is never answered. It returns its address.
+func rawBroker(t *testing.T, answers map[int16]kmsg.Response) string {
 	t.Helper()
-	versions := map[int16]int16{2: 6, 3: 9, 32: 4, 35: 4, 55: 0}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	answer := func(c net.Conn) {
+	var mu sync.Mutex
+	encoded := map[[2]int16][]byte{}
+	body := func(key, version int16) []byte {
+		mu.Lock()
+		defer mu.Unlock()
+		at := [2]int16{key, version}
+		if encoded[at] != nil {
+			return encoded[at]
+		}
+		resp := answers[key]
+		if key == 18 {
+			r := kmsg.NewPtrApiVersionsResponse()
+			for k := range readOnly {
+				a := kmsg.NewApiVersionsResponseApiKey()
+				a.ApiKey, a.MaxVersion = k, kmsg.RequestForKey(k).MaxVersion()
+				r.ApiKeys = append(r.ApiKeys, a)
+			}
+			resp = r
+		}
+		if resp == nil {
+			return nil
+		}
+		resp.SetVersion(version)
+		out := []byte{}
+		if resp.IsFlexible() && key != 18 {
+			out = append(out, 0) // no tag in the header
+		}
+		encoded[at] = resp.AppendTo(out)
+		return encoded[at]
+	}
+	serve := func(c net.Conn) {
 		defer func() { _ = c.Close() }()
 		for {
 			var size [4]byte
@@ -37,24 +72,13 @@ func rawBroker(t *testing.T, bodies map[int16][]byte) string {
 			if _, err := io.ReadFull(c, p); err != nil {
 				return
 			}
-			key := int16(binary.BigEndian.Uint16(p))
-			head := []byte{}
-			body := bodies[key]
-			if key == 18 {
-				r := kmsg.NewPtrApiVersionsResponse()
-				r.Version = int16(binary.BigEndian.Uint16(p[2:]))
-				for k, v := range versions {
-					a := kmsg.NewApiVersionsResponseApiKey()
-					a.ApiKey, a.MaxVersion = k, v
-					r.ApiKeys = append(r.ApiKeys, a)
-				}
-				body = r.AppendTo(nil)
-			} else {
-				head = []byte{0} // no tag in the header
+			out := body(int16(binary.BigEndian.Uint16(p)), int16(binary.BigEndian.Uint16(p[2:])))
+			if out == nil {
+				_, _ = io.Copy(io.Discard, c)
+				return
 			}
-			out := binary.BigEndian.AppendUint32(nil, uint32(4+len(head)+len(body)))
-			out = append(append(out, p[4:8]...), head...)
-			if _, err := c.Write(append(out, body...)); err != nil {
+			head := append(binary.BigEndian.AppendUint32(nil, uint32(4+len(out))), p[4:8]...)
+			if _, err := (&net.Buffers{head, out}).WriteTo(c); err != nil {
 				return
 			}
 		}
@@ -65,75 +89,97 @@ func rawBroker(t *testing.T, bodies map[int16][]byte) string {
 			if err != nil {
 				return
 			}
-			go answer(c)
+			go serve(c)
 		}
 	}()
 	return l.Addr().String()
 }
 
-func uvarint(n int) []byte { return binary.AppendUvarint(nil, uint64(n)) }
-
-// The answers that take the most memory for their size, of about size bytes.
-var largest = map[string]struct {
-	key  int16
-	path string
-	make func(size int) []byte
-}{
-	"metadata, topics with nothing in them": {3, "/brokers", func(size int) []byte {
-		// One broker, named x, then as many topics as fit.
-		b := []byte{0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 'x', 0, 0, 0x23, 0x84, 0, 0, 0, 0, 0, 0, 0}
-		n := (size - 40) / 14
-		b = append(b, uvarint(n+1)...)
-		for i := range n {
-			b = binary.BigEndian.AppendUint32(append(b, 0, 0, 5), uint32(i))
-			b = append(b, 0, 1, 0, 0, 0, 0, 0)
-		}
-		return append(b, 0, 0, 0, 0, 0)
-	}},
-	"metadata, tags nobody knows": {3, "/brokers", func(size int) []byte {
-		b := []byte{0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0}
-		n := (size - 40) / 5
-		b = append(b, uvarint(n)...)
-		for i := range n {
-			b = append(append(b, uvarint(1<<21+i)...), 0)
-		}
-		return b
-	}},
-	"log directories": {35, "/brokers", func(size int) []byte {
-		b := []byte{0, 0, 0, 0, 0, 0, 2, 0, 0, 1}
-		n := (size - 40) / 3
-		b = append(b, uvarint(n+1)...)
-		for range n {
-			b = append(b, 1, 1, 0)
-		}
-		return append(b, 0, 0)
-	}},
-	"settings": {32, "/topic", func(size int) []byte {
-		b := []byte{0, 0, 0, 0, 2, 0, 0, 0, 2, 2, 'o'}
-		n := (size - 40) / 13
-		b = append(b, uvarint(n+1)...)
-		for i := range n {
-			b = binary.BigEndian.AppendUint32(append(b, 5), uint32(i)|0x41414141)
-			b = append(b, 0, 0, 5, 0, 1, 2, 0, 0)
-		}
-		return append(b, 0, 0)
-	}},
-}
-
-// oneTopic is the metadata of a broker 0 that holds the topic orders.
-func oneTopic() []byte {
+// described is the metadata of a broker 0, with one topic of n partitions kept
+// on replicas.
+func described(n int, replicas ...int32) *kmsg.MetadataResponse {
 	m := kmsg.NewPtrMetadataResponse()
-	m.Version = 9
 	b := kmsg.NewMetadataResponseBroker()
 	b.Host, b.Port = "x", 9092
 	topic := kmsg.NewMetadataResponseTopic()
 	topic.Topic = kmsg.StringPtr("orders")
+	for i := range n {
+		p := kmsg.NewMetadataResponseTopicPartition()
+		p.Partition, p.Leader, p.Replicas, p.ISR = int32(i), 0, replicas, replicas
+		topic.Partitions = append(topic.Partitions, p)
+	}
 	m.Brokers, m.Topics = append(m.Brokers, b), append(m.Topics, topic)
-	return m.AppendTo(nil)
+	return m
+}
+
+// dirsOf is one log directory that holds n topics, each with replicas of them,
+// and a tag nobody knows on every one.
+func dirsOf(n, replicas int, name string) *kmsg.DescribeLogDirsResponse {
+	var odd kmsg.Tags
+	odd.Set(9, nil)
+	r, d := kmsg.NewPtrDescribeLogDirsResponse(), kmsg.NewDescribeLogDirsResponseDir()
+	d.Topics = make([]kmsg.DescribeLogDirsResponseDirTopic, n)
+	for i := range d.Topics {
+		d.Topics[i].Topic, d.Topics[i].UnknownTags = name, odd
+		d.Topics[i].Partitions = make([]kmsg.DescribeLogDirsResponseDirTopicPartition, replicas)
+		for k := range d.Topics[i].Partitions {
+			d.Topics[i].Partitions[k].Partition, d.Topics[i].Partitions[k].UnknownTags = int32(k), odd
+		}
+	}
+	r.Dirs = append(r.Dirs, d)
+	return r
+}
+
+// The answers that take the most memory for their size, each just under its
+// limit once times is 1, and well past it at 2.
+var largest = map[string]struct {
+	path    string
+	status  int
+	answers func(times int) map[int16]kmsg.Response
+}{
+	"partitions, and as many sizes": {"/brokers", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		return map[int16]kmsg.Response{3: described(times*120_000, 0), 35: dirsOf(1, times*170_000, "orders"), 55: kmsg.NewPtrDescribeQuorumResponse()}
+	}},
+	"topics with one partition": {"/brokers", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		m := described(0)
+		m.Topics = nil
+		for i := range times * maxNamedTopics {
+			topic := described(1, 0).Topics[0]
+			topic.Topic = kmsg.StringPtr(fmt.Sprintf("t%032d", i))
+			m.Topics = append(m.Topics, topic)
+		}
+		return map[int16]kmsg.Response{3: m, 35: dirsOf(times*800_000, 0, ""), 55: kmsg.NewPtrDescribeQuorumResponse()}
+	}},
+	"topics with nothing in them": {"/brokers", http.StatusBadGateway, func(times int) map[int16]kmsg.Response {
+		m := described(0)
+		m.Topics = make([]kmsg.MetadataResponseTopic, times*290_000)
+		for i := range m.Topics {
+			m.Topics[i].Topic = kmsg.StringPtr("t")
+		}
+		return map[int16]kmsg.Response{3: m}
+	}},
+	"one topic, all of it": {"/topic", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		offsets, topic := kmsg.NewPtrListOffsetsResponse(), kmsg.NewListOffsetsResponseTopic()
+		topic.Topic = "orders"
+		topic.Partitions = make([]kmsg.ListOffsetsResponseTopicPartition, times*40_000)
+		for i := range topic.Partitions {
+			topic.Partitions[i].Partition = int32(i)
+		}
+		offsets.Topics = append(offsets.Topics, topic)
+		configs, res := kmsg.NewPtrDescribeConfigsResponse(), kmsg.NewDescribeConfigsResponseResource()
+		res.Configs = make([]kmsg.DescribeConfigsResponseResourceConfig, times*17_000)
+		for i := range res.Configs {
+			res.Configs[i].Name = "\x01"
+		}
+		configs.Resources = append(configs.Resources, res)
+		return map[int16]kmsg.Response{3: described(times*120_000, 0), 2: offsets, 32: configs, 35: dirsOf(1, times*170_000, "orders")}
+	}},
 }
 
 // heapDuring is the most the heap grew by while f ran, and what f allocated.
+// The collector runs often, so the first is what was held and little else.
 func heapDuring(f func()) (peak, allocated uint64) {
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
 	runtime.GC()
 	var before, now runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -160,132 +206,248 @@ func heapDuring(f func()) (peak, allocated uint64) {
 	return peak, now.TotalAlloc - before.TotalAlloc
 }
 
-// Four people at once, each given the largest answer that is taken, of the
-// kind that takes the most memory. What it all takes stays under this: a
-// console is given 1 GiB by default, and it holds much else.
-const roomForAnswers = 384 << 20
+// asked is serve for one sign-in of many.
+func asked(h *fakeHost, person int, path string) *httptest.ResponseRecorder {
+	return serve(h, http.MethodPost, demo+path, `{"topic":"orders"}`, func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "kubetower_session", Value: fmt.Sprint(person)})
+	})
+}
+
+// allPlaces are free, or the test fails.
+func allPlaces(t *testing.T) {
+	t.Helper()
+	reading.mu.Lock()
+	defer reading.mu.Unlock()
+	if reading.taken != 0 || len(reading.by) != 0 {
+		t.Errorf("%d places are still held, %v", reading.taken, reading.by)
+	}
+}
+
+// Every place taken by the worst answers there are, twice over. What it all
+// takes stays under this: a console is given 1 GiB by default, and it holds
+// much else.
+const roomForAnswers = 512 << 20
 
 func TestTheLargestAnswersTogetherStayBounded(t *testing.T) {
+	if maxPlaces > 6 {
+		t.Error("measured with six places, here and in a console of 1 GiB: measure both again")
+	}
 	for name, c := range largest {
 		t.Run(name, func(t *testing.T) {
-			bodies := map[int16][]byte{3: oneTopic(), 35: {0, 0, 0, 0, 0, 0, 1, 0}, 32: {0, 0, 0, 0, 1, 0}}
-			bodies[c.key] = c.make(int(answerLimit[c.key]))
-			at := rawBroker(t, bodies)
+			h := strimzi(1, []string{rawBroker(t, c.answers(1))})
+			// Once before: what the fake broker builds is not the console's.
+			if rec := asked(h, 0, c.path); rec.Code != c.status || strings.Contains(rec.Body.String(), "bytes to request") {
+				t.Fatalf("answered %d %.300s", rec.Code, rec.Body)
+			}
 			peak, _ := heapDuring(func() {
-				done := make(chan int, 4)
-				for range cap(done) {
-					go func() {
-						rec := serve(strimzi(1, []string{at}), http.MethodPost, demo+c.path, `{"topic":"orders"}`)
-						if rec.Body.Len() > 4<<20 {
-							t.Errorf("%d bytes were answered", rec.Body.Len())
+				var wg sync.WaitGroup
+				for i := range 2 * maxPlaces {
+					wg.Go(func() {
+						rec := asked(h, i, c.path)
+						if rec.Code != c.status && rec.Code != http.StatusTooManyRequests {
+							t.Errorf("answered %d %.300s", rec.Code, rec.Body)
 						}
-						done <- rec.Code
-					}()
+						if rec.Body.Len() > maxSent {
+							t.Errorf("%d bytes were sent", rec.Body.Len())
+						}
+					})
 				}
-				for range cap(done) {
-					<-done
-				}
+				wg.Wait()
 			})
 			t.Logf("the heap grew by %d MiB", peak>>20)
 			if peak > roomForAnswers {
 				t.Errorf("the heap grew by %d MiB, past %d", peak>>20, roomForAnswers>>20)
 			}
+			allPlaces(t)
 		})
 	}
-	if !decoding.TryAcquire(maxDecoding) || !kept.TryAcquire(maxKept) {
-		t.Fatal("room was not given back")
-	}
-	decoding.Release(maxDecoding)
-	kept.Release(maxKept)
 }
 
-// An answer past its limit is refused on its first bytes, and says so.
+// An answer of exactly its limit is taken, and one byte more is refused on its
+// first four, before room is made for it, and said as what it is.
 func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
-	for name, c := range largest {
-		t.Run(name, func(t *testing.T) {
-			bodies := map[int16][]byte{3: oneTopic(), 35: {0, 0, 0, 0, 0, 0, 1, 0}, 32: {0, 0, 0, 0, 1, 0}}
-			bodies[c.key] = c.make(int(answerLimit[c.key]) + 100)
-			h := strimzi(1, []string{rawBroker(t, bodies)})
-			_, allocated := heapDuring(func() {
-				rec := serve(h, http.MethodPost, demo+c.path, `{"topic":"orders"}`)
-				if !strings.Contains(rec.Body.String(), `"`+CodeTooLarge+`"`) {
-					t.Errorf("answered %d %.300s", rec.Code, rec.Body)
-				}
-			})
-			if allocated > uint64(answerLimit[c.key]) && allocated > 8<<20 {
-				t.Errorf("%d MiB were allocated for it", allocated>>20)
+	for key, limit := range map[int16]int64{2: 1 << 20, 3: 4 << 20, 18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10} {
+		for over := range int64(2) {
+			near, far := net.Pipe()
+			g := &guarded{Conn: near, no: &refusal{}, asked: []int16{key}}
+			go func() { _, _ = far.Write(binary.BigEndian.AppendUint32(nil, uint32(limit+over))) }()
+			_, err := io.ReadFull(g, make([]byte, 4))
+			if (err != nil) != (over == 1) || errors.Is(g.no.get(), errTooLarge) != (over == 1) {
+				t.Errorf("request %d, %d bytes: %v, %v", key, limit+over, err, g.no.get())
 			}
-		})
-	}
-}
-
-func TestEveryReadHasALimitOfItsOwn(t *testing.T) {
-	for key := range readOnly {
-		if n := answerLimit[key]; n <= 0 || n > maxAnswer {
-			t.Errorf("%s: %d", kmsg.NameForKey(key), n)
+			_, _ = near.Close(), far.Close()
 		}
 	}
 	if len(answerLimit) != len(readOnly) {
 		t.Errorf("%d limits for %d reads", len(answerLimit), len(readOnly))
 	}
+	for name, c := range largest {
+		h := strimzi(1, []string{rawBroker(t, c.answers(2))})
+		_ = asked(h, 0, c.path)
+		_, allocated := heapDuring(func() {
+			if rec := asked(h, 0, c.path); !strings.Contains(rec.Body.String(), `"`+CodeTooLarge+`"`) {
+				t.Errorf("%s: answered %d %.300s", name, rec.Code, rec.Body)
+			}
+		})
+		if allocated > 8<<20 {
+			t.Errorf("%s: %d MiB were allocated for it", name, allocated>>20)
+		}
+	}
 }
 
-// A broker that announces an answer and never sends it holds no room back.
-func TestABrokerThatStallsHoldsNoRoom(t *testing.T) {
+// Read never goes from one answer into the next, and takes none that nothing
+// asked for.
+func TestAnAnswerIsReadByItself(t *testing.T) {
 	near, far := net.Pipe()
 	defer func() { _, _ = near.Close(), far.Close() }()
-	g := &guarded{Conn: near, in: &intake{ctx: t.Context()}, asked: []int16{35}}
-	go func() { _, _ = far.Write(append([]byte{0, 0, 4, 0}, make([]byte, 1000)...)) }()
+	g := &guarded{Conn: near, no: &refusal{}, asked: []int16{35}}
+	go func() { _, _ = far.Write(append([]byte{0, 0, 0, 24}, make([]byte, 24+4)...)) }()
 	body := make([]byte, 2048)
-	if n, err := io.ReadFull(g, body[:1004]); n != 1004 || err != nil {
+	if n, err := io.ReadFull(g, body[:4]); n != 4 || err != nil {
 		t.Fatalf("read %d, %v", n, err)
 	}
-	if !decoding.TryAcquire(maxDecoding) {
-		t.Fatal("room is held for an answer that is not there")
-	}
-	decoding.Release(maxDecoding)
-	go func() { _, _ = far.Write(make([]byte, 24+4)) }()
 	if n, err := g.Read(body); n != 24 || err != nil {
 		t.Fatalf("read %d, %v: past the end of the answer", n, err)
 	}
-	if decoding.TryAcquire(maxDecoding) {
-		t.Fatal("no room is held for an answer that is there")
-	}
-	g.in.release()
-	// What follows answers nothing.
 	if _, err := io.ReadFull(g, body[:4]); err == nil {
 		t.Error("an answer to nothing was read")
 	}
 }
 
-// Metadata that would name more than this console holds is refused whole.
-func TestTooManyNamesAreRefused(t *testing.T) {
-	metadata := func(topics, holders int) []byte {
-		m := kmsg.NewPtrMetadataResponse()
-		m.Version = 9
-		for i := range topics {
-			topic := kmsg.NewMetadataResponseTopic()
-			topic.Topic = kmsg.StringPtr("t")
-			if i == 0 {
-				p := kmsg.NewMetadataResponseTopicPartition()
-				for id := range holders {
-					p.Replicas = append(p.Replicas, int32(id))
-				}
-				topic.Partitions = append(topic.Partitions, p)
-			}
-			m.Topics = append(m.Topics, topic)
+// The client keeps the tags it does not know in a map for each entry, so what
+// it decodes itself has none, or is small.
+func TestWhatTheClientDecodesHasNoTags(t *testing.T) {
+	for key := range readOnly {
+		version, ok := versions().LookupMaxKeyVersion(key)
+		if !ok {
+			t.Fatalf("request %d has no version", key)
 		}
-		return m.AppendTo(nil)
+		r := kmsg.ResponseForKey(key)
+		r.SetVersion(version)
+		if _, own := (logDirsRequest{DescribeLogDirsRequest: kmsg.NewPtrDescribeLogDirsRequest()}).ResponseKind().(*logDirs); key == 35 && own {
+			continue
+		}
+		if r.IsFlexible() && answerLimit[key] > 64<<10 {
+			t.Errorf("%s version %d has tags, in up to %d bytes", kmsg.NameForKey(key), version, answerLimit[key])
+		}
 	}
+}
+
+// logDirs reads what the client's own decoder does, in every version, and an
+// answer cut anywhere is an error.
+func TestLogDirectoriesAreReadAsTheClientDoes(t *testing.T) {
+	for version := range kmsg.NewPtrDescribeLogDirsRequest().MaxVersion() + 1 {
+		want := dirsOf(2, 3, "orders")
+		want.Version = version
+		want.Dirs = append(want.Dirs, dirsOf(1, 2, "other").Dirs...)
+		for i := range want.Dirs {
+			d := &want.Dirs[i]
+			d.Dir, d.TotalBytes, d.UsableBytes = "/data", 1000, int64(100+i)
+			for k := range d.Topics {
+				for j := range d.Topics[k].Partitions {
+					d.Topics[k].Partitions[j].Size = int64(1 + 7*i + 3*k + j)
+				}
+			}
+		}
+		want.Dirs[0].Topics[1].Partitions[2].IsFuture = true
+		raw := want.AppendTo(nil)
+		var got, model bytes.Buffer
+		used := int64(0)
+		for _, d := range want.Dirs {
+			for _, x := range d.Topics {
+				for _, p := range x.Partitions {
+					used += p.Size
+					if !p.IsFuture {
+						_, _ = fmt.Fprintln(&model, x.Topic, p.Partition, p.Size)
+					}
+				}
+			}
+		}
+		read := func(raw []byte) (*logDirs, error) {
+			got.Reset()
+			req := kmsg.NewPtrDescribeLogDirsRequest()
+			req.Version = version
+			l := logDirsRequest{req, func(topic []byte, id int, size int64) { _, _ = fmt.Fprintln(&got, string(topic), id, size) }}.ResponseKind().(*logDirs)
+			return l, l.ReadFrom(raw)
+		}
+		l, err := read(raw)
+		if err != nil || got.String() != model.String() || l.disk.Used != used || l.dirs != 2 || l.refused != nil {
+			t.Errorf("version %d: %v, %+v\n%s", version, err, l, got.String())
+		}
+		if sized := version >= 4; sized != (l.disk.Total != nil) || (sized && (*l.disk.Total != 2000 || *l.disk.Usable != 201)) {
+			t.Errorf("version %d: total %v", version, l.disk.Total)
+		}
+		for n := range raw {
+			if _, err := read(raw[:n]); err == nil {
+				t.Errorf("version %d: %d bytes of %d were taken for all", version, n, len(raw))
+			}
+		}
+	}
+}
+
+// Metadata that would name more than this console holds is refused whole, and
+// so is what no Kafka cluster is.
+func TestTooManyNamesAreRefused(t *testing.T) {
+	ids := func(n int) []int32 {
+		out := make([]int32, n)
+		for i := range out {
+			out[i] = int32(i)
+		}
+		return out
+	}
+	topics := func(n int, name string) *kmsg.MetadataResponse {
+		m := described(1, 0)
+		for range n - 1 {
+			m.Topics = append(m.Topics, m.Topics[0])
+		}
+		m.Topics[0].Topic = &name
+		return m
+	}
+	split := described(2, ids(maxNamedBrokers)...)
+	split.Topics[0].Partitions[1].Replicas = []int32{maxNamedBrokers}
+	brokers := described(1, 0)
+	for range maxNamedBrokers {
+		brokers.Brokers = append(brokers.Brokers, brokers.Brokers[0])
+	}
+	kept := described(1, 0)
+	kept.Topics[0].Partitions[0].Replicas = make([]int32, maxNamedBrokers+1)
+	synced := described(1, 0)
+	synced.Topics[0].Partitions[0].ISR = make([]int32, maxNamedBrokers+1)
 	for name, c := range map[string]struct {
-		topics, holders int
-		taken           bool
-	}{"few": {2, 3, true}, "topics": {maxNamedTopics + 1, 1, false}, "brokers": {1, maxNamedBrokers + 1, false}} {
-		h := strimzi(1, []string{rawBroker(t, map[int16][]byte{3: metadata(c.topics, c.holders), 35: {0, 0, 0, 0, 0, 0, 1, 0}})})
-		rec := serve(h, http.MethodPost, demo+"/brokers", "")
-		if (rec.Code == http.StatusOK) != c.taken || (!c.taken && !strings.Contains(rec.Body.String(), CodeTooLarge)) {
+		answer *kmsg.MetadataResponse
+		code   string
+	}{
+		"few":                    {topics(2, "a.b_c-D9"), ""},
+		"topics":                 {topics(maxNamedTopics+1, "t"), CodeTooLarge},
+		"brokers":                {brokers, CodeTooLarge},
+		"holders":                {split, CodeTooLarge},
+		"one replica many times": {kept, CodeTooLarge},
+		"in sync many times":     {synced, CodeTooLarge},
+		"the longest name":       {topics(1, strings.Repeat("n", 249)), ""},
+		"a longer name":          {topics(1, strings.Repeat("n", 250)), CodeKafkaRefused},
+		"a name of other bytes":  {topics(1, "a\x01"), CodeKafkaRefused},
+	} {
+		h := strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{3: c.answer, 35: dirsOf(1, 0, ""), 55: kmsg.NewPtrDescribeQuorumResponse()})})
+		rec := asked(h, 0, "/brokers")
+		if (rec.Code == http.StatusOK) != (c.code == "") || (c.code != "" && !strings.Contains(rec.Body.String(), `"`+c.code+`"`)) {
 			t.Errorf("%s: %d %.200s", name, rec.Code, rec.Body)
 		}
+	}
+}
+
+// Too large is said of the answer that was, not of the ones that follow.
+func TestARefusedAnswerIsNotSaidOfTheNext(t *testing.T) {
+	l := linkOf(t, openRig(t, 1))
+	if err := l.with(t.Context(), "demo-main-0", func(ctx context.Context, b broker) error {
+		_ = b.no.set(errTooLarge)
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := b.ask(gone, kmsg.NewPtrMetadataRequest()); err == nil || errors.Is(err, errTooLarge) {
+			t.Errorf("the next failure is said as %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -330,5 +492,44 @@ func TestABrokerIsLeftWithItsTunnel(t *testing.T) {
 	}
 	if _, err := kept.ask(t.Context(), kmsg.NewPtrMetadataRequest()); !errors.Is(err, kgo.ErrClientClosed) {
 		t.Errorf("the client answers after its tunnel: %v", err)
+	}
+}
+
+// The page reads lists: one the broker left empty is not null.
+func TestAnEmptyListIsSentAsOne(t *testing.T) {
+	h := strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{3: described(1), 2: kmsg.NewPtrListOffsetsResponse(),
+		32: kmsg.NewPtrDescribeConfigsResponse(), 35: dirsOf(1, 1, "orders")})})
+	if rec := asked(h, 0, "/topic"); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "null,\"inSync") || !strings.Contains(rec.Body.String(), `"replicas":[],"inSync":[]`) {
+		t.Errorf("%d %.300s", rec.Code, rec.Body)
+	}
+}
+
+// What a broker names itself by is cut where Kafka would cut a topic's.
+func TestNamesAreCut(t *testing.T) {
+	long := strings.Repeat("é", 1000)
+	m := described(1, 0)
+	m.ClusterID, m.Brokers[0].Rack = &long, &long
+	configs, res := kmsg.NewPtrDescribeConfigsResponse(), kmsg.NewDescribeConfigsResponseResource()
+	res.Configs = append(res.Configs, kmsg.DescribeConfigsResponseResourceConfig{Name: long})
+	configs.Resources = append(configs.Resources, res)
+	h := strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{3: m, 2: kmsg.NewPtrListOffsetsResponse(), 32: configs,
+		35: dirsOf(1, 1, "orders"), 55: kmsg.NewPtrDescribeQuorumResponse()})})
+	s, d := readBrokers(t, h), readOne(t, h, "orders")
+	want := strings.Repeat("é", 124)
+	if s.ClusterID != want || s.Brokers[0].Rack != want || d.Config[0].Name != want {
+		t.Errorf("%d, %d and %d bytes", len(s.ClusterID), len(s.Brokers[0].Rack), len(d.Config[0].Name))
+	}
+}
+
+// Sizes read before a directory that failed are not a topic's.
+func TestATopicOnADirectoryThatFailed(t *testing.T) {
+	dirs := dirsOf(1, 1, "orders")
+	bad := kmsg.NewDescribeLogDirsResponseDir()
+	bad.ErrorCode = 56
+	dirs.Dirs = append(dirs.Dirs, bad)
+	h := strimzi(1, []string{rawBroker(t, map[int16]kmsg.Response{3: described(1, 0), 2: kmsg.NewPtrListOffsetsResponse(),
+		32: kmsg.NewPtrDescribeConfigsResponse(), 35: dirs})})
+	if d := readOne(t, h, "orders"); d.Partitions[0].Bytes != nil || d.Unread[0] == nil {
+		t.Errorf("%v, unread %v", d.Partitions[0].Bytes, d.Unread)
 	}
 }

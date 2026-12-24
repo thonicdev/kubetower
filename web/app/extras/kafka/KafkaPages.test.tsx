@@ -183,7 +183,7 @@ describe('a refresh that fails', () => {
 describe('what was not read', () => {
   it('leaves the tiles counting every topic, listed or not', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
-    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, totals: { topics: 6000, internal: 4, under: 31, offline: 7 } } });
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, totals: { unread: 0, topics: 6000, internal: 4, under: 31, offline: 7 } } });
     await drawn('[data-topic]');
     expect(all('[data-filter]').map((e) => e.textContent.replace(/\D/g, ''))).toEqual(['5996', '31', '7', '4']);
     expect(document.querySelector('[data-notes]')?.textContent).toContain('11 of 6,000 topics');
@@ -192,8 +192,9 @@ describe('what was not read', () => {
   it('a topic the brokers did not describe has no size and no partitions, not zero', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     const denied = { name: 'denied', internal: false, partitions: 0, replicas: 0, under: 0, offline: 0, bytes: null, disk: null, unread: { code: 'kafka_refused', message: 'The brokers did not describe this topic.' } };
-    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied] } });
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied], totals: { unread: 1, topics: 1, internal: 0, under: 0, offline: 0 } } });
     await drawn('[data-topic="denied"]');
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
   });
 

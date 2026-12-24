@@ -19,10 +19,10 @@ import (
 // Partition is one partition of a topic. Begin, End and Bytes are nil when its
 // leader did not say them.
 type Partition struct {
-	ID       int   `json:"id"`
-	Leader   *int  `json:"leader"`
-	Replicas []int `json:"replicas"`
-	InSync   []int `json:"inSync"`
+	ID       int     `json:"id"`
+	Leader   *int    `json:"leader"`
+	Replicas []int32 `json:"replicas"`
+	InSync   []int32 `json:"inSync"`
 	// Begin is the first offset still kept, End the next one to be written.
 	Begin *int64 `json:"begin"`
 	End   *int64 `json:"end"`
@@ -74,8 +74,7 @@ func (Kafka) topic(h extension.Host) http.Handler {
 			answer(w, TopicDetail{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request does not name a topic.", nil))
 			return
 		}
-		out, p := readTopic(r, h, ask.Topic)
-		answer(w, out, p)
+		inPlace(w, r, func(r *http.Request) (TopicDetail, *problem) { return readTopic(r, h, ask.Topic) })
 	})
 }
 
@@ -88,10 +87,7 @@ func readTopic(r *http.Request, h extension.Host, name string) (TopicDetail, *pr
 	if p != nil {
 		return TopicDetail{}, p
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestBudget)
-	defer cancel()
-	defer l.drop()
-
+	ctx := r.Context()
 	out := TopicDetail{Via: l.via(), Name: name, Config: []Config{}, Unread: map[int]*problem{}}
 	var found topicMeta
 	var parts *partitions
@@ -155,10 +151,18 @@ type partitions struct {
 	at    map[int]int
 }
 
+// listed is never null, as the page reads it.
+func listed(ids []int32) []int32 {
+	if ids == nil {
+		return []int32{}
+	}
+	return ids
+}
+
 func newPartitions(t topicMeta) *partitions {
 	p := &partitions{topic: t, list: make([]Partition, 0, len(t.partitions)), at: map[int]int{}}
 	for i, x := range t.partitions {
-		row := Partition{ID: x.id, Replicas: x.replicas, InSync: x.isr}
+		row := Partition{ID: x.id, Replicas: listed(x.replicas), InSync: listed(x.isr)}
 		if x.leader >= 0 {
 			row.Leader = &x.leader
 		}
@@ -197,14 +201,21 @@ func (p *partitions) read(ctx context.Context, id int, b broker) error {
 		}
 		p.mu.Unlock()
 	}
-	_, err := readLogDirs(ctx, b, &led, func(topic string, partition int, bytes int64) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if i, ok := p.at[partition]; ok && topic == led.name && mine[partition] {
-			p.list[i].Bytes = &bytes
+	sizes := map[int]int64{}
+	_, err := readLogDirs(ctx, b, &led, func(topic []byte, partition int, bytes int64) {
+		if mine[partition] && string(topic) == led.name {
+			sizes[partition] = bytes
 		}
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for partition, bytes := range sizes {
+		p.list[p.at[partition]].Bytes = &bytes
+	}
+	return nil
 }
 
 // readOffsets is the first or the next offset of the partitions a broker
@@ -254,7 +265,7 @@ func readConfig(ctx context.Context, b broker, topic string) ([]Config, error) {
 			return nil, err
 		}
 		for _, c := range r.Configs {
-			row := Config{Name: c.Name, Value: c.Value, Own: c.Source == kmsg.ConfigSourceDynamicTopicConfig,
+			row := Config{Name: short(c.Name), Value: c.Value, Own: c.Source == kmsg.ConfigSourceDynamicTopicConfig,
 				Source: c.Source.String(), Sensitive: c.IsSensitive}
 			switch {
 			case c.IsSensitive:

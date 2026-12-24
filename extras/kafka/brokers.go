@@ -3,6 +3,7 @@ package kafka
 import (
 	"cmp"
 	"context"
+	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -54,6 +55,9 @@ type Topic struct {
 
 // Totals counts every topic, the internal ones included.
 type Totals struct {
+	// Unread is how many the brokers did not describe: Under and Offline are at
+	// least what they say then.
+	Unread   int `json:"unread"`
 	Topics   int `json:"topics"`
 	Internal int `json:"internal"`
 	Under    int `json:"under"`
@@ -75,8 +79,10 @@ type State struct {
 
 func (Kafka) brokers(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		out, p := readState(r, h)
-		answer(w, out, p)
+		// Nothing is asked in the body. Left unread, it would have the server
+		// reset a connection it closes, over an answer still on its way.
+		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxAsk))
+		inPlace(w, r, func(r *http.Request) (State, *problem) { return readState(r, h) })
 	})
 }
 
@@ -114,8 +120,8 @@ func (s *sizes) read(ctx context.Context, id int, b broker) error {
 		bytes   int64
 	}
 	var parts []part
-	disk, err := readLogDirs(ctx, b, nil, func(topic string, partition int, bytes int64) {
-		row, ok := s.at[topic]
+	disk, err := readLogDirs(ctx, b, nil, func(topic []byte, partition int, bytes int64) {
+		row, ok := s.at[string(topic)]
 		if !ok {
 			return
 		}
@@ -139,7 +145,7 @@ func (s *sizes) read(ctx context.Context, id int, b broker) error {
 		if x.leader == id {
 			row.one, row.leaders = row.one+p.bytes, row.leaders+1
 		}
-		if slices.Contains(x.replicas, id) {
+		if slices.Contains(x.replicas, int32(id)) {
 			row.all, row.copies = row.all+p.bytes, row.copies+1
 		}
 	}
@@ -157,10 +163,7 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 	if p != nil {
 		return State{}, p
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestBudget)
-	defer cancel()
-	defer l.drop()
-
+	ctx := r.Context()
 	var s *sizes
 	var controller *int
 	failed := map[int]*problem{}
@@ -244,7 +247,7 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 	for _, topic := range m.topics {
 		for _, p := range topic.partitions {
 			for _, id := range p.replicas {
-				known(id)
+				known(int(id))
 			}
 		}
 	}
@@ -264,7 +267,7 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 				b.Leaders++
 			}
 			for _, id := range p.replicas {
-				if b := byID[id]; b != nil {
+				if b := byID[int(id)]; b != nil {
 					b.Replicas++
 				}
 			}
@@ -313,6 +316,9 @@ func topicRows(m metadata, s *sizes, declared map[string]Declared) ([]Topic, Tot
 		}
 		if d, ok := declared[t.name]; ok {
 			row.Declared = &d
+		}
+		if row.Unread != nil {
+			totals.Unread++
 		}
 		if row.Internal {
 			totals.Internal++

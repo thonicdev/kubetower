@@ -120,8 +120,8 @@ export interface State {
   controller: number | null;
   brokers: Broker[];
   topics: Topic[];
-  /** Every topic; `topics` can be fewer. */
-  totals: { topics: number; internal: number; under: number; offline: number };
+  /** Every topic, where `topics` can be fewer. Those `unread` may be out of sync or offline too. */
+  totals: { unread: number; topics: number; internal: number; under: number; offline: number };
   declared: Source;
 }
 

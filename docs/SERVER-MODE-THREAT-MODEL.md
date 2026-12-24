@@ -556,11 +556,17 @@ verb and the same held answers:
   no Secret.
 - **A pod that only claims to be a broker.** Whoever may create a `Kafka` and a
   labeled pod in a namespace of their own chooses what that pod answers, and an
-  answer takes up to thirty times its size once decoded. Each request has a
-  largest answer of its own, refused on its first four bytes, and the console
-  decodes 4 MiB of answers at a time, all people together
-  (`extras/kafka/bounds.go`). What is kept of an answer has ceilings too:
-  topics, brokers, settings and the length of a value.
+  answer takes more memory decoded than on the wire: up to 78 times in a version
+  of the protocol that lets every entry carry fields nobody knows. The console
+  asks in versions that have none, and reads the one answer it needs in a later
+  version without building it. Each request has a largest answer, refused on its
+  first four bytes, and names, lists and the answer sent to the page have
+  ceilings (`extras/kafka/bounds.go`). A request takes one of six places before
+  it opens a tunnel and holds it until its answer is sent, within 15 seconds, or
+  given up (`extras/kafka/places.go`). **What remains**: a sign-in may hold two
+  places, and an extension is told sign-ins apart, not people. Three of them on
+  brokers that never answer can keep the others waiting; those are told the
+  console is busy after 3 seconds, and the rest of the console is not affected.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names

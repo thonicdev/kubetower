@@ -115,10 +115,10 @@ func TestATopicGivenWithAnError(t *testing.T) {
 		b := kmsg.NewMetadataResponseBroker()
 		b.Host, b.Port = "x", 9092
 		r.Brokers = append(r.Brokers, b)
-		for name, code := range map[string][2]int16{"denied": {29, 0}, "half": {0, 72}, "sound": {0, replicaNotAvailable}} {
+		for name, code := range map[string][2]int16{"denied": {29, 0}, "bare": {0, 0}, "half": {0, 72}, "sound": {0, replicaNotAvailable}} {
 			topic := kmsg.NewMetadataResponseTopic()
 			topic.Topic, topic.ErrorCode = kmsg.StringPtr(name), code[0]
-			if code[0] == 0 {
+			if code[0] == 0 && name != "bare" {
 				p := kmsg.NewMetadataResponseTopicPartition()
 				p.ErrorCode, p.Leader, p.Replicas, p.ISR = code[1], 0, []int32{0}, []int32{0}
 				topic.Partitions = append(topic.Partitions, p)
@@ -132,8 +132,13 @@ func TestATopicGivenWithAnError(t *testing.T) {
 		r.Dirs = append(r.Dirs, d)
 	})
 	s := readBrokers(t, g.host)
-	if x := topicNamed(t, s, "denied"); x.Unread == nil || x.Bytes != nil || x.Disk != nil {
-		t.Errorf("denied: %+v", x)
+	for _, name := range []string{"denied", "bare"} {
+		if x := topicNamed(t, s, name); x.Unread == nil || x.Bytes != nil || x.Disk != nil {
+			t.Errorf("%s: %+v", name, x)
+		}
+	}
+	if s.Totals.Unread != 2 || s.Totals.Topics != 4 {
+		t.Errorf("totals: %+v", s.Totals)
 	}
 	if x := topicNamed(t, s, "half"); x.Bytes != nil || x.Disk != nil {
 		t.Errorf("half: %+v", x)
@@ -248,7 +253,7 @@ func TestPartitionsHaveACeiling(t *testing.T) {
 func TestTotalsCountWhatIsNotListed(t *testing.T) {
 	m := metadata{}
 	for i := range maxTopics + 10 {
-		x := topicMeta{name: fmt.Sprintf("t%05d", i), internal: i == maxTopics+1, partitions: []partition{{leader: 1, replicas: []int{1}, isr: []int{1}}}}
+		x := topicMeta{name: fmt.Sprintf("t%05d", i), internal: i == maxTopics+1, partitions: []partition{{leader: 1, replicas: []int32{1}, isr: []int32{1}}}}
 		switch i {
 		case maxTopics + 7:
 			x.partitions[0].leader = -1

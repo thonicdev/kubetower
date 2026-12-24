@@ -134,8 +134,9 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
   const counts: Readonly<Record<Show, number>> = { all: totals.topics - totals.internal, under: totals.under, offline: totals.offline, internal: totals.internal };
   const tile = (f: Show, label: string, tone: 'warn' | 'bad' | undefined) => {
     const n = counts[f];
+    const floor = totals.unread > 0 && (f === 'under' || f === 'offline') ? '≥ ' : '';
     return (
-      <FilterTile key={f} data-filter={f} count={n} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
+      <FilterTile key={f} data-filter={f} count={`${floor}${String(n)}`} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
     );
   };
   const wanted = filter.trim().toLowerCase();

@@ -92,7 +92,7 @@ const STATE: State = {
   controller: 1,
   brokers: [broker(0, 47, 24), broker(1, 46, 23), broker(2, 44, 81)],
   topics: TOPICS,
-  totals: { topics: TOPICS.length, internal: 1, under: 1, offline: 0 },
+  totals: { unread: 0, topics: TOPICS.length, internal: 1, under: 1, offline: 0 },
   declared: read,
 };
 

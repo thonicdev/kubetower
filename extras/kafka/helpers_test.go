@@ -259,13 +259,17 @@ func strimzi(n int, addrs []string) *fakeHost {
 	return h
 }
 
-func serve(h extension.Host, method, path, body string) *httptest.ResponseRecorder {
+func serve(h extension.Host, method, path, body string, with ...func(*http.Request)) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
 	for _, rt := range New().Routes(h) {
 		mux.Handle(rt.Method+" /x/{cluster}/kafka"+rt.Pattern, rt.Handler)
 	}
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(method, "/x/prod/kafka"+path, strings.NewReader(body)))
+	req := httptest.NewRequest(method, "/x/prod/kafka"+path, strings.NewReader(body))
+	for _, f := range with {
+		f(req)
+	}
+	mux.ServeHTTP(rec, req)
 	return rec
 }
 
