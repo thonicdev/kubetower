@@ -184,12 +184,12 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
     <li className="border-b border-line last:border-b-0" data-topic={t.name}>
       <Link
         to={to}
-        className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 md:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
+        className={`grid grid-cols-[minmax(0,1fr)_fit-content(60%)] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 md:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
       >
         <span className={`truncate font-medium ${plain ? 'col-span-2 md:col-span-1' : ''}`} title={t.name}>
           {t.name}
         </span>
-        <span className={`justify-end gap-1 md:flex md:justify-start ${plain ? 'hidden' : 'flex'}`}>
+        <span className={`flex-wrap justify-end gap-1 md:flex md:justify-start ${plain ? 'hidden' : 'flex'}`}>
           {t.unread === undefined ? null : (
             <Pill tone="warn" title={unreadHint(t.unread)}>
               Not read

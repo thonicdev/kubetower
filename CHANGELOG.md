@@ -17,7 +17,7 @@ dialog draws it first, as a New extra line.
 
 - **Kafka Explorer shows the Kafka clusters Strimzi runs.** Brokers with their
   disk, the partitions they lead and the active controller; topics with their
-  replicas out of sync, size, offsets and settings. Off until it is turned on in
+  under-replicated partitions, size, offsets and settings. Off until it is turned on in
   Settings, Extra. It never writes, and it reads no message. For now it reads
   through a listener that asks for no credentials (#836).
 

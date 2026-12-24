@@ -123,7 +123,7 @@ export interface State {
   /** The node pools declare more brokers than these. */
   brokersCut?: boolean;
   topics: Topic[];
-  /** Every topic, where `topics` can be fewer. Those `unread` may be out of sync or offline too. */
+  /** Every topic, where `topics` can be fewer. Those `unread` may be under-replicated or offline too. */
   totals: { unread: number; topics: number; internal: number; under: number; offline: number };
   declared: Source;
 }

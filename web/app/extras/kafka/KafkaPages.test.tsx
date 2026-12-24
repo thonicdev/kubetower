@@ -100,7 +100,15 @@ describe('one Kafka cluster', () => {
     fireEvent.click(document.querySelector('[data-filter="internal"] button') as Element);
     await waitFor(() => expect(topics()).toEqual(['__consumer_offsets']));
     fireEvent.click(document.querySelector('[data-filter="under"] button') as Element);
-    await waitFor(() => expect(topics()).toEqual(['invoice.created']));
+    await waitFor(() => expect(topics()).toEqual(['invoice.created', 'stock.level']));
+  });
+
+  it('says under-replicated, on the tile and on the topic', async () => {
+    draw('/clusters/shop/events');
+    await drawn('[data-topic]');
+    expect(document.querySelector('[data-filter="under"]')?.textContent).toBe('2 Under-replicated');
+    expect(document.querySelector('[data-topic="stock.level"]')?.textContent).toContain('2 under-replicatedKafkaTopic not ready');
+    expect(document.body.textContent).not.toMatch(/out of sync/i);
   });
 
   it('sorts them by size', async () => {
@@ -185,7 +193,7 @@ describe('what was not read', () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, totals: { unread: 0, topics: 6000, internal: 4, under: 31, offline: 7 } } });
     await drawn('[data-topic]');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/\D/g, ''))).toEqual(['5996', '31', '7', '4']);
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['5996', '31', '7', '4']);
     expect(document.querySelector('[data-notes]')?.textContent).toContain('11 of 6,000 topics');
   });
 
@@ -194,7 +202,7 @@ describe('what was not read', () => {
     const denied = { name: 'denied', internal: false, partitions: 0, replicas: 0, under: 0, offline: 0, bytes: null, disk: null, unread: { code: 'kafka_refused', message: 'The brokers did not describe this topic.' } };
     draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied], totals: { unread: 1, topics: 1, internal: 0, under: 0, offline: 0 } } });
     await drawn('[data-topic="denied"]');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/[a-z -]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
   });
 

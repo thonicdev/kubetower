@@ -42,8 +42,8 @@ type Topic struct {
 	Replicas   int    `json:"replicas"`
 	// Unread is why the brokers did not describe it: nothing else is known then.
 	Unread *problem `json:"unread,omitempty"`
-	// Under counts the partitions with a replica out of sync, Offline those
-	// without a leader.
+	// Under counts the partitions with fewer replicas in sync than they have,
+	// Offline those without a leader.
 	Under   int `json:"under"`
 	Offline int `json:"offline"`
 	// Bytes is one copy of the topic, Disk all of them. nil when a broker that

@@ -79,7 +79,7 @@ const TOPICS: Topic[] = [
   topic('order.confirmed.dead-letter', 1, 0),
   topic('payment.authorized', 24, 6.1 * GIB),
   topic('search.index-requests', 6, 640 * MIB),
-  topic('stock.level', 12, 2.2 * GIB, { declared: { name: 'stock-level', ready: false } }),
+  topic('stock.level', 12, 2.2 * GIB, { under: 2, declared: { name: 'stock-level', ready: false } }),
 ];
 // One a person made by hand, with no KafkaTopic.
 const ADHOC = topic('tmp-replay-orders', 1, 96 * MIB, { replicas: 1 });
@@ -92,7 +92,7 @@ const STATE: State = {
   controller: 1,
   brokers: [broker(0, 47, 24), broker(1, 46, 23), broker(2, 44, 81)],
   topics: TOPICS,
-  totals: { unread: 0, topics: TOPICS.length, internal: 1, under: 1, offline: 0 },
+  totals: { unread: 0, topics: TOPICS.length, internal: 1, under: 2, offline: 0 },
   declared: read,
 };
 
