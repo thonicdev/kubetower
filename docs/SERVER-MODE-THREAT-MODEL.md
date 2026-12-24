@@ -552,8 +552,18 @@ verb and the same held answers:
   made, listed for the person, and reached through `ForwardPod` alone, reviewed
   and recorded for each pod. Its client refuses any other address
   (`extras/kafka/broker.go`), and the connection refuses any request that is not
-  on a list of reads (`extras/kafka/guard.go`). It sends no credential and reads
-  no Secret.
+  on a list of reads (`extras/kafka/guard.go`).
+- **A Kafka user's password or key.** Read only as the `KafkaUser` the request
+  names, where a listener asks for one, through `Host.Reveal`, once the tunnel
+  has named a broker pod of that Kafka cluster. It goes only over TLS checked
+  against the certificate the cluster's status publishes, and of a password
+  SCRAM sends a proof. The Secret must be named after the user, in its own
+  namespace, and never one the operator keeps for itself; what fails is said in
+  the console's words, as the library's quote the exchange
+  (`extras/kafka/credentials.go`). **What remains**: whoever may write the status
+  of a `Kafka` and create pods in its namespace chooses both the certificate and
+  who answers, and is given enough to look for that password offline. A password
+  Strimzi generates is out of reach of that; one chosen by hand may not be.
 - **A pod that only claims to be a broker.** Whoever may create a `Kafka` and a
   labeled pod in a namespace of their own chooses what that pod answers, and an
   answer takes more memory decoded than on the wire: up to 78 times in a version

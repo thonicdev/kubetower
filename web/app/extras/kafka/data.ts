@@ -75,8 +75,27 @@ export interface Detail {
   nodes: Node[];
   nodeRead: Source;
   pools: Source;
-  /** The listener the brokers are asked through; null when each asks for credentials. */
+  /** The listener the brokers are asked through without a user; null for none. */
   listener: Listener | null;
+  /** The KafkaUsers that fit a listener, readable or not. */
+  users: User[];
+  userRead: Source;
+}
+
+export interface User {
+  name: string;
+  auth?: string;
+  ready: boolean;
+  listener?: string;
+}
+
+/** Who the brokers are asked as: the KafkaUser picked, nobody where a listener
+ *  asks for none, or the only one there is. Null while one must be picked. The
+ *  whole choice is made here. */
+export function askedAs(d: Pick<Detail, 'listener' | 'users' | 'userRead'>, picked: string): string | null {
+  if (picked !== '' || d.listener !== null) return picked;
+  const only = d.users[0];
+  return only !== undefined && d.users.length === 1 && d.userRead.state === 'read' && d.userRead.complete ? only.name : null;
 }
 
 export interface Via {
@@ -352,16 +371,20 @@ export function said(error: unknown): unknown {
 const base = (cluster: string) => `/x/${encodeURIComponent(cluster)}/${KEY}/`;
 const at = (cluster: string, namespace: string, name: string) => `${base(cluster)}clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 
+/** An address that keeps the KafkaUser the brokers are asked as. */
+export const as = (href: string, user: string) => (user === '' ? href : `${href}${href.includes('?') ? '&' : '?'}user=${encodeURIComponent(user)}`);
+const body = (user: string, ask: object = {}) => (user === '' ? ask : { ...ask, user });
+
 /** The console's address of a cluster's page, and of one of its topics. */
 export const listHref = (cluster: string) => `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`;
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `${listHref(cluster)}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
-export const topicHref = (cluster: string, namespace: string, name: string, topic: string) =>
-  `${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`;
+export const topicHref = (cluster: string, namespace: string, name: string, topic: string, user = '') =>
+  as(`${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`, user);
 
 /** In the query: a group's name may be anything, a dot or a slash included. */
-export const groupHref = (cluster: string, namespace: string, name: string, group: string) =>
-  `${clusterHref(cluster, namespace, name)}/group?id=${encodeURIComponent(group)}`;
+export const groupHref = (cluster: string, namespace: string, name: string, group: string, user = '') =>
+  as(`${clusterHref(cluster, namespace, name)}/group?id=${encodeURIComponent(group)}`, user);
 
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
@@ -395,48 +418,48 @@ export function clusterQuery(cluster: string, namespace: string, name: string) {
   });
 }
 
-export function stateQuery(cluster: string, namespace: string, name: string) {
+export function stateQuery(cluster: string, namespace: string, name: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'state', cluster, namespace, name] as const,
+    queryKey: [KEY, 'state', cluster, namespace, name, user] as const,
     queryFn: ({ signal }) =>
-      read<State>(`${at(cluster, namespace, name)}/brokers`, signal, (b) => Array.isArray(b.brokers) && Array.isArray(b.topics), 'its brokers', {}),
+      read<State>(`${at(cluster, namespace, name)}/brokers`, signal, (b) => Array.isArray(b.brokers) && Array.isArray(b.topics), 'its brokers', body(user)),
     ...ONCE,
   });
 }
 
-export function topicQuery(cluster: string, namespace: string, name: string, topic: string) {
+export function topicQuery(cluster: string, namespace: string, name: string, topic: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'topic', cluster, namespace, name, topic] as const,
+    queryKey: [KEY, 'topic', cluster, namespace, name, topic, user] as const,
     queryFn: ({ signal }) =>
-      read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', { topic }),
+      read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', body(user, { topic })),
     ...ONCE,
   });
 }
 
 /** Every group, or those that read one topic. */
-export function groupsQuery(cluster: string, namespace: string, name: string, topic?: string) {
+export function groupsQuery(cluster: string, namespace: string, name: string, topic?: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'groups', cluster, namespace, name, topic ?? ''] as const,
+    queryKey: [KEY, 'groups', cluster, namespace, name, topic ?? '', user] as const,
     queryFn: ({ signal }) =>
-      read<Groups>(`${at(cluster, namespace, name)}/groups`, signal, (b) => Array.isArray(b.groups) && typeof b.complete === 'boolean', 'its groups', topic === undefined ? {} : { topic }),
+      read<Groups>(`${at(cluster, namespace, name)}/groups`, signal, (b) => Array.isArray(b.groups) && typeof b.complete === 'boolean', 'its groups', body(user, topic === undefined ? {} : { topic })),
     ...ONCE,
   });
 }
 
-export function groupQuery(cluster: string, namespace: string, name: string, group: string) {
+export function groupQuery(cluster: string, namespace: string, name: string, group: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'group', cluster, namespace, name, group] as const,
+    queryKey: [KEY, 'group', cluster, namespace, name, group, user] as const,
     queryFn: ({ signal }) =>
-      read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', { group }),
+      read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', body(user, { group })),
     ...ONCE,
   });
 }
 
-export function aclsQuery(cluster: string, namespace: string, name: string, user?: string) {
+export function aclsQuery(cluster: string, namespace: string, name: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'acls', cluster, namespace, name, user ?? ''] as const,
+    queryKey: [KEY, 'acls', cluster, namespace, name, user] as const,
     queryFn: ({ signal }) =>
-      read<Rules>(`${at(cluster, namespace, name)}/acls`, signal, (b) => Array.isArray(b.principals) && typeof b.configured === 'boolean', 'its ACLs', user === undefined ? {} : { user }),
+      read<Rules>(`${at(cluster, namespace, name)}/acls`, signal, (b) => Array.isArray(b.principals) && typeof b.configured === 'boolean', 'its ACLs', body(user)),
     ...ONCE,
   });
 }
@@ -444,14 +467,11 @@ export function aclsQuery(cluster: string, namespace: string, name: string, user
 /** The messages asked for, page after page; `run` counts how often they were,
  *  as asking again starts from the first page. Nothing of them is kept once the
  *  page is left. */
-export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number) {
+export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number, user = '') {
   return infiniteQueryOptions({
-    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run] as const,
+    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run, user] as const,
     queryFn: ({ signal, pageParam }) =>
-      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', {
-        ...ask,
-        at: pageParam,
-      }),
+      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', body(user, { ...ask, at: pageParam })),
     initialPageParam: [] as Place[],
     getNextPageParam: (last) => (last.next.length === 0 ? undefined : last.next),
     ...ONCE,

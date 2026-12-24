@@ -124,7 +124,7 @@ func (Kafka) Label() string { return "Kafka Explorer" }
 // Summary is the catalog entry.
 func (Kafka) Summary() string {
 	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
-		"configuration, consumer groups and their lag, and messages where a setting allows them. Read-only."
+		"configuration, consumer groups and their lag, ACLs, and messages where a setting allows them. Read-only."
 }
 
 // Requires is Strimzi's Kafka kind (extension.Requirer).
@@ -134,7 +134,7 @@ func (Kafka) Requires() []extension.Requirement {
 
 // Needs names the operator and what the person must be able to do.
 func (Kafka) Needs() string {
-	return "the Strimzi operator; the right to list its resources (kafka.strimzi.io) and pods, and to port-forward to the broker pods"
+	return "the Strimzi operator; the right to list its resources (kafka.strimzi.io) and pods, and to port-forward to the broker pods; for a listener that asks for credentials, to read the Secret of one KafkaUser"
 }
 
 // Legacy is empty: the key has never been anything else.

@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
-  for (const scene of ['groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut']) {
+  for (const scene of ['groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut', 'user-one', 'user-refused']) {
     test(`at ${String(width)} ${scene} draws nothing past the edge`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-kafka-${scene}`);
-      await page.locator('[data-group], [data-spot], [data-member], [data-rule]').first().waitFor();
+      await page.locator('[data-group], [data-spot], [data-member], [data-rule], [data-topic], [data-code]').first().waitFor();
       const past = await page.evaluate(() => {
         const list = document.querySelector('[data-kafka-cluster], [data-kafka-topic], [data-kafka-group]');
         if (list === null) throw new Error('no page');

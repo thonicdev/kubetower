@@ -1,4 +1,4 @@
-import type { Broker, Config, Detail, Group, GroupDetail, GroupPartition, Groups, Member, Message, Messages, Overview, Partition, Principal, Rule, Rules, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
+import type { Broker, Config, Detail, Group, GroupDetail, GroupPartition, Groups, Member, Message, Messages, Overview, Partition, Principal, Rule, Rules, State, Summary, Topic, TopicDetail, User } from '../app/extras/kafka/data';
 import type { ExtensionInfo } from '../ui/src/api';
 
 /** The Kafka Explorer's answers: four invented Kafka clusters, one of them read
@@ -44,6 +44,8 @@ const DETAIL: Detail = {
   nodeRead: read,
   pools: read,
   listener: EVENTS.listeners[0] ?? null,
+  users: [],
+  userRead: read,
 };
 
 const topic = (name: string, partitions: number, bytes: number, over: Partial<Topic> = {}): Topic => ({
@@ -325,6 +327,26 @@ export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>>
     [`${base}clusters/shop/events/acls`]: ACLS,
   };
 };
+
+const LOCKED: Summary = { ...EVENTS, listeners: EVENTS.listeners.slice(1) };
+const USERS: User[] = [
+  { name: 'billing-service', auth: 'tls', ready: true, listener: 'tls' },
+  { name: 'nightly-export', auth: 'scram-sha-512', ready: true, listener: 'scram' },
+  { name: 'platform-admin', auth: 'tls', ready: false, listener: 'tls' },
+];
+
+/** Every listener asks for credentials: `users` of its KafkaUsers fit one. */
+export const kafkaLockedAnswers = (cluster: string, users: number): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events`]: { ...DETAIL, cluster: LOCKED, listener: null, users: USERS.slice(0, users) } satisfies Detail,
+  [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, via: { listener: 'tls', tls: true, verified: true, user: 'billing-service' } } satisfies State,
+});
+
+/** The person may not read the Secret of the one they picked. */
+export const kafkaSecretRefusedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> => ({
+  ...kafkaLockedAnswers(cluster, 3),
+  [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: refusal(403, { code: 'secret_denied', message: 'You may not read the Secret shop/nightly-export of the KafkaUser nightly-export.' }),
+});
 
 /** Three answers with no rule in them, none the same as another. */
 export const kafkaNoAclAnswers = (cluster: string, configured: boolean): Readonly<Record<string, unknown>> => ({

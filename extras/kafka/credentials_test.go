@@ -202,6 +202,21 @@ func TestAUserThatCannotBeUsed(t *testing.T) {
 	}
 }
 
+// What one broker refuses, or the cluster, the next would too: it is not asked,
+// and a wrong password is not tried on each of them.
+func TestARefusedUserIsTriedOnce(t *testing.T) {
+	for name, change := range map[string]func(*rig){
+		"denied":         func(g *rig) { g.host.revealErr = extension.ErrRevealDenied },
+		"wrong password": func(g *rig) { g.host.secrets["shop/reader#password"] = "x" },
+	} {
+		g := openScram(t, 3)
+		change(g)
+		if rec := serve(g.host, http.MethodPost, demo+"/brokers", asReader); rec.Code != http.StatusForbidden || len(g.host.opened) != 1 {
+			t.Errorf("%s: answered %d after %d tunnels", name, rec.Code, len(g.host.opened))
+		}
+	}
+}
+
 // A user may be called anything, one of the operator's Secrets included.
 func TestTheOperatorsSecretsAreNeverRead(t *testing.T) {
 	for _, name := range []string{"demo-clients-ca", "demo-clients-ca-cert", "demo-cluster-ca", "demo-cluster-ca-cert", "demo-cluster-operator-certs",
@@ -216,6 +231,34 @@ func TestTheOperatorsSecretsAreNeverRead(t *testing.T) {
 		if got, p := secretOf("shop", User{Name: name, secret: secret}); p != nil || got != secret {
 			t.Errorf("%s is not read: %v", secret, p)
 		}
+	}
+}
+
+// Every user that fits a listener is offered, and no Secret is read to tell
+// which of them the person may use.
+func TestTheUsersThatFitAreOffered(t *testing.T) {
+	g := openScram(t, 1)
+	unready := userDoc("audit", authScram, nil)
+	unready["status"] = map[string]any{}
+	other := userDoc("elsewhere", authScram, nil)
+	other["metadata"].(map[string]any)["labels"] = map[string]any{labelCluster: "other"}
+	g.host.objects["kafkausers"] = append(g.host.objects["kafkausers"], unready, other, userDoc("mirror", authCert, nil), userDoc("nobody", "", nil))
+	g.host.revealErr = extension.ErrRevealDenied
+	read := func() Cluster { return decode[Cluster](t, serve(g.host, http.MethodGet, demo, "")) }
+	got := []string{}
+	for _, u := range read().Users {
+		got = append(got, fmt.Sprintf("%s %s %v", u.Name, u.Listener, u.Ready))
+	}
+	if !slices.Equal(got, []string{"audit scram false", "reader scram true"}) || g.host.revealed != nil {
+		t.Errorf("offered %q, read %v", got, g.host.revealed)
+	}
+	g.host.listErr["kafkausers"] = extension.ErrDenied
+	if d := read(); d.UserRead.State != "refused" || d.Users == nil {
+		t.Errorf("refused: %+v", d)
+	}
+	g.host.objects["kafkas"][0]["spec"] = map[string]any{"kafka": map[string]any{"listeners": []any{listener("plain", 9092, false, "")}}}
+	if d := read(); d.UserRead.State != "absent" || d.Users == nil {
+		t.Errorf("not asked for: %+v", d)
 	}
 }
 

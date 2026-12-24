@@ -3,6 +3,7 @@ package kafka
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -30,6 +31,11 @@ type Cluster struct {
 	// Listener is the one the brokers are asked through without a user; nil when
 	// there is none.
 	Listener *Listener `json:"listener"`
+	// Users are the KafkaUsers that fit a listener, whether or not the person
+	// may read their Secret: nothing tells without reading it. UserRead is
+	// absent where no listener takes one.
+	Users    []User `json:"users"`
+	UserRead Source `json:"userRead"`
 }
 
 var healthOrder = map[Health]int{HealthNotReady: 0, HealthUnknown: 1, HealthPaused: 2, HealthReady: 3}
@@ -180,7 +186,15 @@ func (Kafka) cluster(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inPlace(w, r, listing, func(r *http.Request) (Cluster, *problem) {
 			t, p := readTarget(r, h)
-			return t.Cluster, p
+			if p != nil {
+				return Cluster{}, p
+			}
+			t.Users, t.UserRead = []User{}, Source{State: "absent"}
+			if needsUser(t.Cluster.Cluster.Listeners) {
+				t.Users, t.UserRead = readUsers(r, h, t)
+				t.Users = slices.DeleteFunc(t.Users, func(u User) bool { return u.Listener == "" })
+			}
+			return t.Cluster, nil
 		})
 	})
 }

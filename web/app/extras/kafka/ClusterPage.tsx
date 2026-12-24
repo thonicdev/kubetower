@@ -16,10 +16,10 @@ import {
   useUrlParameter,
 } from '@kubetower/ui';
 
-import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
+import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
 import { GroupsView } from './GroupsView';
-import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
+import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
@@ -43,7 +43,10 @@ export function ClusterPage(): ReactNode {
 
 function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; stale: ReactNode }): ReactNode {
   const s = d.cluster;
-  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name), enabled: d.listener !== null });
+  const [picked, setPicked] = useUrlParameter('user');
+  const user = askedAs(d, picked);
+  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name, user ?? ''), enabled: user !== null });
+  const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
       <header className="flex items-start gap-3">
@@ -58,23 +61,24 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
           </div>
           <div className="flex flex-wrap gap-1.5">
             {s.listeners.map((l) => (
-              <ListenerPill key={l.name} listener={l} used={l.name === d.listener?.name} />
+              <ListenerPill key={l.name} listener={l} used={l.name === used} />
             ))}
           </div>
+          <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={d.listener === null || state.isFetching} data-refresh="">
+        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={user === null || state.isFetching} data-refresh="">
           Refresh
         </button>
       </header>
       {stale}
       <Stale query={state} />
-      <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
-      {d.listener === null ? (
-        <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state="no-listener">
-          Every listener asks for credentials.
+      <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead), noteOf('KafkaUsers', d.userRead)]} />
+      {user === null ? (
+        <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state={d.users.length > 0 ? 'pick-user' : 'no-listener'}>
+          {d.users.length > 0 ? 'Pick a KafkaUser.' : d.userRead.state === 'absent' ? 'No listener can be used.' : d.userRead.state === 'read' ? 'No KafkaUser fits a listener.' : 'The KafkaUsers could not be read.'}
         </section>
       ) : state.data !== undefined ? (
-        <Contents state={state.data} cluster={cluster} namespace={s.namespace} name={s.name} />
+        <Contents state={state.data} cluster={cluster} namespace={s.namespace} name={s.name} user={user} />
       ) : state.isError ? (
         <Problem error={state.error} onRetry={() => void state.refetch()} />
       ) : (
@@ -84,7 +88,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
   );
 }
 
-function Contents({ state, cluster, namespace, name }: { state: State; cluster: string; namespace: string; name: string }): ReactNode {
+function Contents({ state, cluster, namespace, name, user }: { state: State; cluster: string; namespace: string; name: string; user: string }): ReactNode {
   const [tab, setTab] = useUrlParameter('tab');
   const unread = state.brokers.flatMap((b) => (b.unread === undefined ? [] : [{ id: b.id, why: b.unread }]));
   const { totals } = state;
@@ -112,11 +116,11 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
       {tab === 'brokers' ? (
         <Brokers state={state} />
       ) : tab === 'groups' ? (
-        <GroupsView cluster={cluster} namespace={namespace} name={name} />
+        <GroupsView cluster={cluster} namespace={namespace} name={name} user={user} />
       ) : tab === 'acls' ? (
-        <AclsView cluster={cluster} namespace={namespace} name={name} />
+        <AclsView cluster={cluster} namespace={namespace} name={name} user={user} />
       ) : (
-        <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t)} />
+        <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t, user)} />
       )}
     </>
   );

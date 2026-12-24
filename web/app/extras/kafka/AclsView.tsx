@@ -8,8 +8,8 @@ import { Notes, Problem, Stale, noteOf } from './states';
 
 /** Who may do what in a Kafka cluster, as its brokers have it. Asked for when
  *  this is drawn, not before. */
-export function AclsView({ cluster, namespace, name }: { cluster: string; namespace: string; name: string }): ReactNode {
-  const query = useQuery(aclsQuery(cluster, namespace, name));
+export function AclsView({ cluster, namespace, name, user }: { cluster: string; namespace: string; name: string; user: string }): ReactNode {
+  const query = useQuery(aclsQuery(cluster, namespace, name, user));
   return (
     <>
       <Stale query={query} />

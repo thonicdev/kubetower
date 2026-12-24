@@ -45,10 +45,10 @@ func TestTheRulesAreReadByPrincipal(t *testing.T) {
 	g.host.objects["kafkausers"] = append(g.host.objects["kafkausers"], userDoc("billing", authScram, map[string]any{"authorization": map[string]any{
 		"type": "simple", "acls": []any{aclDoc("topic", "orders", "", "Read", "Describe"), deny, host,
 			map[string]any{"resource": map[string]any{"type": "cluster"}, "operation": "Describe"}}}}))
-	g.host.objects["kafkas"][0]["spec"].(map[string]any)["kafka"].(map[string]any)["authorization"] = map[string]any{"type": "simple", "superUsers": []any{"CN=root", "reader"}}
+	g.host.objects["kafkas"][0]["spec"].(map[string]any)["kafka"].(map[string]any)["authorization"] = map[string]any{"type": "simple", "superUsers": []any{"CN=root", "stranger"}}
 
 	got := readACLRoute(t, g.host, asReader)
-	if !got.Configured || got.Authorization != "simple" || !slices.Equal(got.SuperUsers, []string{"User:CN=root", "User:reader"}) || got.Total != 7 || got.Past != 0 || got.Users.State != "read" || !got.Users.Complete {
+	if !got.Configured || got.Authorization != "simple" || !slices.Equal(got.SuperUsers, []string{"User:CN=root", "User:stranger"}) || got.Total != 7 || got.Past != 0 || got.Users.State != "read" || !got.Users.Complete {
 		t.Errorf("read %+v", got)
 	}
 	want := []Principal{
@@ -59,7 +59,7 @@ func TestTheRulesAreReadByPrincipal(t *testing.T) {
 			{"topic", "orders", "literal", "*", []string{"Write"}, true, false},
 			{"topic", "secret-", "prefix", "*", []string{"All"}, false, true},
 		}},
-		{Name: "User:stranger", Rules: []Rule{{"topic", "*", "literal", "*", []string{"Read"}, true, false}}},
+		{Name: "User:stranger", Super: true, Rules: []Rule{{"topic", "*", "literal", "*", []string{"Read"}, true, false}}},
 	}
 	if a, b := fmt.Sprintf("%+v", got.Principals), fmt.Sprintf("%+v", want); a != b {
 		t.Errorf("read\n%s, want\n%s", a, b)

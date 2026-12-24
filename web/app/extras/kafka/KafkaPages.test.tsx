@@ -3,13 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { GroupPage } from './GroupPage';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
-import { groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type Rules, type State } from './data';
+import { askedAs, groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type Rules, type State } from './data';
 import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
@@ -634,6 +634,59 @@ describe('one consumer group', () => {
     draw('/clusters/shop/events/group?id=gone', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: json({ code: 'no_such_group', message: 'There is no group gone.' }, 404) });
     await drawn('[data-state]');
     expect(document.body.textContent).toContain('There is no group gone.');
+  });
+});
+
+describe('a cluster whose listeners ask for credentials', () => {
+  const bodies = (asked: Asked[]) => asked.filter((a) => a.method === 'POST').map((a) => a.body);
+  const pick = () => document.querySelector<HTMLSelectElement>('[data-user]');
+
+  it('is read as its only KafkaUser, and so is what it leads to', async () => {
+    const asked = draw('/clusters/shop/events', kafkaLockedAnswers('demo', 1));
+    await drawn('[data-topic]');
+    expect(bodies(asked)).toEqual(['{"user":"billing-service"}']);
+    expect(pick()?.value).toBe('billing-service');
+    expect(document.querySelector('[data-listener="tls"]')?.hasAttribute('data-used')).toBe(true);
+    fireEvent.click(document.querySelector('[data-topic="invoice.created"] a') as Element);
+    await drawn('[data-partition]');
+    expect(bodies(asked)[1]).toBe('{"topic":"invoice.created","user":"billing-service"}');
+    fireEvent.click(document.querySelector('[data-tab="groups"]') as Element);
+    await drawn('[data-group]');
+    expect(bodies(asked)[2]).toBe('{"topic":"invoice.created","user":"billing-service"}');
+    fireEvent.click(document.querySelector('[data-group="billing-service"] a') as Element);
+    await drawn('[data-spot]');
+    expect(bodies(asked)[3]).toBe('{"group":"billing-service","user":"billing-service"}');
+  });
+
+  it('asks nothing until one of several is picked', async () => {
+    const asked = draw('/clusters/shop/events', kafkaLockedAnswers('demo', 3));
+    await drawn('[data-state="pick-user"]');
+    expect(bodies(asked)).toEqual([]);
+    expect(pick()?.textContent).toContain('platform-admin (tls), not ready');
+    fireEvent.change(pick() as Element, { target: { value: 'nightly-export' } });
+    await drawn('[data-topic]');
+    expect(bodies(asked)).toEqual(['{"user":"nightly-export"}']);
+  });
+
+  it('names the Secret that was refused, and leaves another to be picked', async () => {
+    draw('/clusters/shop/events?user=nightly-export', kafkaSecretRefusedAnswers('demo', (status, body) => json(body, status)));
+    await drawn('[data-code="secret_denied"]');
+    expect(document.querySelector('[data-state="refused"]')?.textContent).toContain('shop/nightly-export');
+    expect(pick()?.disabled).toBe(false);
+  });
+
+  it('says there is none where none fits', async () => {
+    draw('/clusters/shop/events', kafkaLockedAnswers('demo', 0));
+    await drawn('[data-state="no-listener"]');
+    expect(pick()).toBeNull();
+  });
+
+  it('takes the only one for the only one where the list was all read', () => {
+    const d = kafkaLockedAnswers('demo', 1)[EVENTS] as Detail;
+    expect(askedAs(d, '')).toBe('billing-service');
+    expect(askedAs({ ...d, userRead: { state: 'read', complete: false } }, '')).toBeNull();
+    expect(askedAs({ ...d, listener: d.cluster.listeners[0] ?? null }, '')).toBe('');
+    expect(askedAs(d, 'other')).toBe('other');
   });
 });
 
