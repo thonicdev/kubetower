@@ -26,6 +26,11 @@ dialog draws it first, as a New extra line.
   until it is turned on for a cluster in Settings, Extra, or for all of them by
   `KT_KAFKA_MESSAGES`. No consumer group is used (#837).
 
+### Fixed
+
+- **A phone list no longer cuts a value in half.** The restarts and the usage
+  under a pod's status are drawn whole, or left to the panel a tap away.
+
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 
 ### Changed
