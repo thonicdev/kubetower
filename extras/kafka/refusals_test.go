@@ -346,3 +346,110 @@ func TestNoMoreThanTwoTunnelsLookForABroker(t *testing.T) {
 		t.Errorf("%d tunnels at once, %d in all", g.host.peak, len(g.host.opened))
 	}
 }
+
+// A batch that opens to more than maxBatch may be refused for what it repeats
+// from further back, before its size is: it is too large, not broken.
+func TestABatchThatLooksFurtherBackIsTooLarge(t *testing.T) {
+	frame, err := os.ReadFile("testdata/zstd-far-repeat.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	far := sealed(kmsg.RecordBatch{Magic: 2, Attributes: int16(kgo.CodecZstd), NumRecords: 1, ProducerID: -1, ProducerEpoch: -1, FirstSequence: -1, Records: frame})
+	one := batchOf(t, kgo.NoCompression(), numbered(1, 0))
+	g := openMessages(t)
+	g.holds(t, map[int32][][]byte{0: {one, far, one}})
+	for _, from := range []string{"newest", "offset"} {
+		got := askMessages(t, g.host, messagesAsk{Topic: "orders", From: from})
+		if len(got.Messages) != 2 || !slices.Equal(got.Skipped, []Skipped{{0, 1, 1}}) || len(got.Partitions) != 0 {
+			t.Errorf("%s: %d messages, skipped %v, partitions %v", from, len(got.Messages), got.Skipped, got.Partitions)
+		}
+	}
+}
+
+// A partition may begin in the middle of a batch, its first messages deleted.
+func TestASkippedBatchIsNamedAcrossTheBeginning(t *testing.T) {
+	q := newQuery(messagesAsk{Topic: "orders", From: "newest"}, topicMeta{name: "orders", partitions: []partition{{id: 0}}})
+	r := q.led[0][0]
+	r.known, r.begin, r.end, r.at, r.window = true, 10, 21, 21, 1
+	r.inside, r.from, r.reached = true, 20, 20
+	q.goPast(r, &largeBatch{partition: 0, first: 5, last: 20})
+	out := Messages{Partitions: map[int]*problem{}}
+	q.gather(&out)
+	if !slices.Equal(out.Skipped, []Skipped{{0, 5, 20}}) || len(out.Next) != 0 {
+		t.Errorf("skipped %v, next %v", out.Skipped, out.Next)
+	}
+}
+
+// A date the broker refuses to look up is not a date past the last message.
+func TestADateThatIsRefusedIsAskedAgain(t *testing.T) {
+	g := openMessages(t)
+	g.produce(t, "orders", kgo.NoCompression(), numbered(3, 0), numbered(3, 1))
+	refused := atomic.Bool{}
+	g.fake.ControlKey(int16(kmsg.ListOffsets), func(r kmsg.Request) (kmsg.Response, error, bool) {
+		g.fake.KeepControl()
+		req := r.(*kmsg.ListOffsetsRequest)
+		if req.Topics[0].Partitions[0].Timestamp < 0 || refused.Swap(true) {
+			return nil, nil, false
+		}
+		resp := req.ResponseKind().(*kmsg.ListOffsetsResponse)
+		topic := kmsg.NewListOffsetsResponseTopic()
+		topic.Topic = "orders"
+		for _, p := range req.Topics[0].Partitions {
+			row := kmsg.NewListOffsetsResponseTopicPartition()
+			row.Partition, row.ErrorCode, row.Offset = p.Partition, kerr.NotLeaderForPartition.Code, -1
+			topic.Partitions = append(topic.Partitions, row)
+		}
+		resp.Topics = append(resp.Topics, topic)
+		return resp, nil, true
+	})
+	ask, shown := messagesAsk{Topic: "orders", From: "time", Time: 1}, map[string]int{}
+	first := askMessages(t, g.host, ask)
+	if len(first.Partitions) == 0 {
+		t.Error("no partition is named")
+	}
+	for got := first; ; got = askMessages(t, g.host, ask) {
+		for _, m := range got.Messages {
+			shown[fmt.Sprintf("%d/%d", m.Partition, m.Offset)]++
+		}
+		if ask.At = got.Next; len(ask.At) == 0 {
+			break
+		}
+	}
+	book{shown: shown}.once(t, []string{"0/0", "0/1", "0/2", "1/0", "1/1", "1/2"})
+	// Past the last message there is nothing, and nothing to say.
+	late := askMessages(t, g.host, messagesAsk{Topic: "orders", From: "time", Time: 4_000_000_000_000})
+	if len(late.Messages)+len(late.Partitions)+len(late.Next) != 0 {
+		t.Errorf("past the last message: %d messages, partitions %v, next %v", len(late.Messages), late.Partitions, late.Next)
+	}
+}
+
+// What is newer than a batch too large to be sent, and that cannot be gone past,
+// is shown as it is beside a small one.
+func TestWhatIsNewerThanALargeUnreadableBatchIsShown(t *testing.T) {
+	old := batchOf(t, kgo.NoCompression(), slices.Repeat([]*kgo.Record{{Value: make([]byte, 1<<20)}}, 5))
+	old[16] = 1
+	log, want := [][]byte{old}, []string{}
+	for i := range 40 {
+		log = append(log, batchOf(t, kgo.NoCompression(), numbered(1, 0)))
+		want = append(want, fmt.Sprintf("0/%d", i+5))
+	}
+	g := openMessages(t)
+	g.holds(t, map[int32][][]byte{0: log})
+	ask, shown, code := messagesAsk{Topic: "orders", From: "newest"}, map[string]int{}, ""
+	for range 6 {
+		got := askMessages(t, g.host, ask)
+		for _, m := range got.Messages {
+			shown[fmt.Sprintf("0/%d", m.Offset)]++
+		}
+		if p := got.Partitions[0]; p != nil {
+			code = p.Code
+		}
+		if ask.At = got.Next; len(ask.At) == 0 {
+			break
+		}
+	}
+	book{shown: shown}.once(t, want)
+	if code != CodeBatchOld || len(ask.At) != 0 {
+		t.Errorf("ended with %q, next %v", code, ask.At)
+	}
+}

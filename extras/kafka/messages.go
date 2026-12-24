@@ -325,8 +325,9 @@ func (q *query) gather(out *Messages) {
 		} else if r.why != nil && !r.wait {
 			more = false
 		}
-		// A batch past where the partition goes on from is met again there.
-		r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (s.First >= at) != q.backwards() })
+		// A batch past where the partition goes on from is met again there. One
+		// may start before the partition does, its first messages deleted.
+		r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (max(s.First, r.begin) >= at) != q.backwards() })
 		if more {
 			out.Next = append(out.Next, Place{r.id, at})
 			switch {

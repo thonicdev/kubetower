@@ -286,16 +286,21 @@ func (q *query) place(ctx context.Context, b broker, mine []*reader) error {
 			r.why, r.wait = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker did not say where this partition begins and ends.", nil), true
 			continue
 		}
+		start, said := starts[r.id]
+		if q.ask.From == "time" && r.at == notStarted && !said {
+			r.why, r.wait = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker did not say where that date is in this partition.", nil), true
+			continue
+		}
 		r.begin, r.end, r.known = begin, end, true
 		switch {
 		case r.at != notStarted:
 		case q.ask.From == "offset":
 			r.at = q.ask.Offset
 		case q.ask.From == "time":
-			// No message is that recent: there is nothing to read.
-			r.at = end
-			if start, ok := starts[r.id]; ok {
-				r.at = start
+			r.at = start
+			if start < 0 {
+				// No message is that recent: there is nothing to read.
+				r.at = end
 			}
 		default:
 			r.at = end
@@ -420,11 +425,15 @@ func (q *query) where(r *reader) int64 {
 // one that cannot be read further.
 func (q *query) goPast(r *reader, large *largeBatch) bool {
 	at := q.where(r)
+	unnamed := large.why != nil || large.last < at || large.partition != r.id
 	switch {
+	case unnamed && q.backwards() && r.window > 1:
+		q.shrink(r)
+		return true
 	case errors.Is(large.why, errOldFormat):
 		r.why = oldFormat()
 		return false
-	case large.why != nil || large.last < at || large.partition != r.id:
+	case unnamed:
 		r.why = problemf(http.StatusBadGateway, CodeBatchTooLarge,
 			fmt.Sprintf("What this partition holds at offset %d is too large to read.", at), large)
 		return false

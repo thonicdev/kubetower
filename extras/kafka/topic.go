@@ -250,7 +250,7 @@ func readOffsets(ctx context.Context, b broker, led topicMeta, at int64, committ
 	out := map[int]int64{}
 	for _, t := range raw.(*kmsg.ListOffsetsResponse).Topics {
 		for _, p := range t.Partitions {
-			if p.ErrorCode == 0 && p.Offset >= 0 {
+			if p.ErrorCode == 0 && (p.Offset >= 0 || at >= 0) {
 				out[int(p.Partition)] = p.Offset
 			}
 		}
