@@ -284,6 +284,11 @@ func TestAReadThatGoesNowhereEnds(t *testing.T) {
 	if r := q.led[0][0]; q.stopped != "" || r.why == nil || r.why.Code != CodeUnreachable || !strings.Contains(r.why.Message, "offset 0") {
 		t.Errorf("stopped %q, %+v", q.stopped, r.why)
 	}
+	// It may be slow to come back from remote storage: the next page asks again.
+	out := Messages{Partitions: map[int]*problem{}}
+	if q.gather(&out); !slices.Equal(out.Next, []Place{{0, 0}}) {
+		t.Errorf("next %v", out.Next)
+	}
 }
 
 var codecs = map[string]kgo.CompressionCodec{"gzip": kgo.GzipCompression(), "snappy": kgo.SnappyCompression(),

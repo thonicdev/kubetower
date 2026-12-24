@@ -25,8 +25,9 @@ const (
 	// maxWindow is how many offsets are read at once going backwards. The
 	// first window is one offset, and each is up to four times the last.
 	maxWindow = 4096
-	// maxNothing is how many times a broker may send nothing of a partition
-	// that has more. One that holds a client to a quota sends nothing as well,
+	// maxNothing is how many times in a page a broker may send nothing of a
+	// partition that has more, as one does whose older messages are slow to come
+	// back from remote storage. One that holds a client to a quota sends nothing as well,
 	// and says for how long: those are not counted.
 	maxNothing = 3
 )
@@ -162,8 +163,8 @@ type reader struct {
 	// skipped are the batches it went past unopened.
 	skipped []Skipped
 	// why ends the partition's reading, for this page only where wait is set:
-	// its leader is moving, or what it was asked for has just been deleted. The
-	// next page asks the metadata again.
+	// its leader is moving, what it was asked for has just been deleted, or
+	// nothing comes. The next page asks the metadata again.
 	why  *problem
 	wait bool
 	// ask is how many bytes the next request asks for, nothing how many in a
@@ -396,8 +397,8 @@ func (q *query) fetch(ctx context.Context, id int, b broker, open []*reader) (ma
 			}
 		case i == 0 && r.why == nil && ctx.Err() == nil && resp.ThrottleMillis == 0:
 			if r.nothing++; r.nothing == maxNothing {
-				r.why = problemf(http.StatusBadGateway, CodeUnreachable,
-					fmt.Sprintf("The broker sends nothing from offset %d on.", q.where(r)), nil)
+				r.why, r.wait = problemf(http.StatusBadGateway, CodeUnreachable,
+					fmt.Sprintf("The broker sends nothing from offset %d on.", q.where(r)), nil), true
 			}
 			fallthrough
 		default:
