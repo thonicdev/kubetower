@@ -24,7 +24,7 @@ import (
 const arn = "arn:aws:eks:eu-central-1:123456789012:cluster/example-prod-eks-1"
 
 func contexts() []string {
-	return []string{"mi-k3s", "docker-desktop", "SHOP-EKS-1", arn}
+	return []string{"my-k3s", "docker-desktop", "SHOP-EKS-1", arn}
 }
 
 // A nameplate survives a restart, and the file it survives in is the one the
@@ -64,24 +64,24 @@ func TestAnEmptyNameplateClearsTheEntry(t *testing.T) {
 	dir := t.TempDir()
 	store := New(dir, nil)
 
-	if _, err := store.Set("mi-k3s", Nameplate{Name: "Laptop"}, contexts()); err != nil {
+	if _, err := store.Set("my-k3s", Nameplate{Name: "Laptop"}, contexts()); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	if store.Get("mi-k3s").IsZero() {
+	if store.Get("my-k3s").IsZero() {
 		t.Fatal("the nameplate was not stored")
 	}
-	if _, err := store.Set("mi-k3s", Nameplate{}, contexts()); err != nil {
+	if _, err := store.Set("my-k3s", Nameplate{}, contexts()); err != nil {
 		t.Fatalf("clearing: %v", err)
 	}
-	if !store.Get("mi-k3s").IsZero() {
-		t.Errorf("the nameplate was not cleared: %+v", store.Get("mi-k3s"))
+	if !store.Get("my-k3s").IsZero() {
+		t.Errorf("the nameplate was not cleared: %+v", store.Get("my-k3s"))
 	}
 	if raw, err := os.ReadFile(store.Path()); err != nil {
 		t.Fatalf("%v", err)
 	} else if strings.Contains(string(raw), "Laptop") {
 		t.Errorf("the cleared name is still in the file:\n%s", raw)
 	}
-	if !New(dir, nil).Get("mi-k3s").IsZero() {
+	if !New(dir, nil).Get("my-k3s").IsZero() {
 		t.Error("the cleared name came back after a restart")
 	}
 }
@@ -98,17 +98,17 @@ func TestAColourMustBeOnThePalette(t *testing.T) {
 		"expression(alert(1))",
 		"TEAL",
 	} {
-		if _, err := store.Set("mi-k3s", Nameplate{Colour: bad}, contexts()); err == nil {
+		if _, err := store.Set("my-k3s", Nameplate{Colour: bad}, contexts()); err == nil {
 			t.Errorf("%q was accepted as a color", bad)
 		}
-		if !store.Get("mi-k3s").IsZero() {
-			t.Fatalf("%q was stored anyway: %+v", bad, store.Get("mi-k3s"))
+		if !store.Get("my-k3s").IsZero() {
+			t.Fatalf("%q was stored anyway: %+v", bad, store.Get("my-k3s"))
 		}
 	}
 	// And every key the palette offers is accepted, or the picker would draw
 	// swatches that cannot be chosen.
 	for _, colour := range Palette() {
-		if _, err := store.Set("mi-k3s", Nameplate{Colour: colour.Key}, contexts()); err != nil {
+		if _, err := store.Set("my-k3s", Nameplate{Colour: colour.Key}, contexts()); err != nil {
 			t.Errorf("the palette offers %q and the store refuses it: %v", colour.Key, err)
 		}
 		if got, ok := ColourOf(colour.Key); !ok || got.Hue != colour.Hue {
@@ -127,7 +127,7 @@ func TestAColourMustBeOnThePalette(t *testing.T) {
 func TestANameIsOneLineOfPlainText(t *testing.T) {
 	store := New("", nil)
 
-	plate, err := store.Set("mi-k3s", Nameplate{
+	plate, err := store.Set("my-k3s", Nameplate{
 		Name:     "  Prod‮\tEurope\nnorth  ",
 		Initials: " pe ",
 	}, contexts())
@@ -151,7 +151,7 @@ func TestANameIsOneLineOfPlainText(t *testing.T) {
 func TestALongNameIsClampedByRunes(t *testing.T) {
 	store := New("", nil)
 
-	plate, err := store.Set("mi-k3s", Nameplate{
+	plate, err := store.Set("my-k3s", Nameplate{
 		Name:     strings.Repeat("é", MaxName+40),
 		Initials: "ABCDEFG",
 	}, contexts())
@@ -190,7 +190,7 @@ func TestAHandEditedFileIsCleanedOnTheWayIn(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{
   "clusters": {
-    "mi-k3s": {"name": "Home‮Lab", "colour": "teal"},
+    "my-k3s": {"name": "Test‮Lab", "colour": "teal"},
     "SHOP-EKS-1": {"name": "Prod", "colour": "red; background:url(x)"}
   }
 }`), 0o600); err != nil {
@@ -199,8 +199,8 @@ func TestAHandEditedFileIsCleanedOnTheWayIn(t *testing.T) {
 	var said []string
 	store := New(dir, func(format string, args ...any) { said = append(said, format) })
 
-	if got := store.Get("mi-k3s").Name; got != "HomeLab" {
-		t.Errorf("mi-k3s is called %q; the override was not stripped on the way in", got)
+	if got := store.Get("my-k3s").Name; got != "TestLab" {
+		t.Errorf("my-k3s is called %q; the override was not stripped on the way in", got)
 	}
 	if !store.Get("SHOP-EKS-1").IsZero() {
 		t.Errorf("an entry with an off-palette color was kept: %+v", store.Get("SHOP-EKS-1"))
@@ -227,7 +227,7 @@ func TestABrokenStateDirectoryIsOneLineAndAnError(t *testing.T) {
 	store := New(filepath.Join(dir, "state"), func(string, ...any) { lines++ })
 
 	for i := 0; i < 5; i++ {
-		saved, err := store.Set("mi-k3s", Nameplate{Name: strings.Repeat("x", i+1)}, contexts())
+		saved, err := store.Set("my-k3s", Nameplate{Name: strings.Repeat("x", i+1)}, contexts())
 		if err == nil {
 			t.Fatal("the nameplate could not be written and Set said nothing. The operator " +
 				"renames a cluster, watches the rail redraw, and finds the context name back " +
@@ -243,8 +243,8 @@ func TestABrokenStateDirectoryIsOneLineAndAnError(t *testing.T) {
 			t.Errorf("the nameplate returned with the error does not carry the change: %+v", saved)
 		}
 	}
-	if store.Get("mi-k3s").Name != "xxxxx" {
-		t.Errorf("the nameplate did not take effect in memory: %+v", store.Get("mi-k3s"))
+	if store.Get("my-k3s").Name != "xxxxx" {
+		t.Errorf("the nameplate did not take effect in memory: %+v", store.Get("my-k3s"))
 	}
 
 	// The property is "not a line per save", not an exact count — and the
@@ -261,7 +261,7 @@ func TestABrokenStateDirectoryIsOneLineAndAnError(t *testing.T) {
 	// setting the same nameplate twice returns early without writing, and a loop
 	// of twenty identical Sets would prove nothing about the log at all.
 	for i := 0; i < 20; i++ {
-		if _, err := store.Set("mi-k3s", Nameplate{Name: fmt.Sprintf("y%d", i)}, contexts()); err == nil {
+		if _, err := store.Set("my-k3s", Nameplate{Name: fmt.Sprintf("y%d", i)}, contexts()); err == nil {
 			t.Fatalf("a later write to the same broken directory reported success")
 		}
 	}
@@ -310,12 +310,12 @@ func TestADisplayNameIsNeverAKey(t *testing.T) {
 func TestAnIconRecipeIsStoredAndSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	store := New(dir, nil)
-	recipe := `{"v":1,"style":"shapes","seed":"mi-k3s"}`
+	recipe := `{"v":1,"style":"shapes","seed":"my-k3s"}`
 
-	if _, err := store.Set("mi-k3s", Nameplate{Colour: "teal", Icon: recipe}, contexts()); err != nil {
+	if _, err := store.Set("my-k3s", Nameplate{Colour: "teal", Icon: recipe}, contexts()); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	plate := New(dir, nil).Get("mi-k3s")
+	plate := New(dir, nil).Get("my-k3s")
 	if plate.Icon != recipe || plate.Colour != "teal" {
 		t.Errorf("the icon did not survive a restart as written: %+v", plate)
 	}
@@ -343,11 +343,11 @@ func TestAnIconRecipeMustBeOneSmallJSONObject(t *testing.T) {
 		`<svg xmlns="http://www.w3.org/2000/svg"/>`,
 		`{"seed":"` + strings.Repeat("x", MaxIcon) + `"}`,
 	} {
-		if _, err := store.Set("mi-k3s", Nameplate{Icon: bad}, contexts()); err == nil {
+		if _, err := store.Set("my-k3s", Nameplate{Icon: bad}, contexts()); err == nil {
 			t.Errorf("%.40q was accepted as an icon recipe", bad)
 		}
-		if !store.Get("mi-k3s").IsZero() {
-			t.Fatalf("%.40q was stored anyway: %+v", bad, store.Get("mi-k3s"))
+		if !store.Get("my-k3s").IsZero() {
+			t.Fatalf("%.40q was stored anyway: %+v", bad, store.Get("my-k3s"))
 		}
 	}
 }
@@ -359,16 +359,16 @@ func TestAResetIconMarkerSurvivesARestartAndClears(t *testing.T) {
 	store := New(dir, nil)
 	marker := `{"v":1,"reset":true}`
 
-	if _, err := store.Set("mi-k3s", Nameplate{Icon: marker}, contexts()); err != nil {
+	if _, err := store.Set("my-k3s", Nameplate{Icon: marker}, contexts()); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	if got := New(dir, nil).Get("mi-k3s").Icon; got != marker {
+	if got := New(dir, nil).Get("my-k3s").Icon; got != marker {
 		t.Errorf("the marker did not survive a restart: %q", got)
 	}
-	if _, err := store.Set("mi-k3s", Nameplate{Icon: ""}, contexts()); err != nil {
+	if _, err := store.Set("my-k3s", Nameplate{Icon: ""}, contexts()); err != nil {
 		t.Fatalf("clearing: %v", err)
 	}
-	if got := New(dir, nil).Get("mi-k3s").Icon; got != "" {
+	if got := New(dir, nil).Get("my-k3s").Icon; got != "" {
 		t.Errorf("the marker was not cleared: %q", got)
 	}
 }

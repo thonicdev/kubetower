@@ -1195,7 +1195,7 @@ func TestAReplicationControllerWithNoTemplateRendersRatherThanPanicking(t *testi
 	}
 }
 
-// Two default storage classes is a real cluster problem — MI-K3S has exactly
+// Two default storage classes is a real cluster problem — MY-K3S has exactly
 // that — and this column is the only place it is visible. The beta annotation
 // counts because older charts still write it, and reading only the stable
 // spelling reports a working default as none.

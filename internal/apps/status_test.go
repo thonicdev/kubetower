@@ -192,29 +192,29 @@ func TestThePodsOfAWorkloadAreItsOwn(t *testing.T) {
 // An Ingress host comes before a LoadBalancer's address; https where its TLS
 // names the host.
 func TestTheEntryPointIsAnIngressHostBeforeALoadBalancer(t *testing.T) {
-	game := kv(LabelPartOf + "=minecraft")
-	lb := svc("games", "mc", game, kv("app=server"))
+	game := kv(LabelPartOf + "=minigames")
+	lb := svc("games", "mg", game, kv("app=server"))
 	lb.Spec.Type = corev1.ServiceTypeLoadBalancer
 	lb.Spec.Ports = []corev1.ServicePort{{Port: 25565}}
 	lb.Status.LoadBalancer.Ingress = []corev1.LoadBalancerIngress{{IP: "10.0.40.11"}}
-	got := statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), lb))["minecraft"]
+	got := statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), lb))["minigames"]
 	if got.Entry == nil || got.Entry.Text != "10.0.40.11:25565" || got.Entry.Href != "" || got.Entry.Kind != KindService {
 		t.Errorf("entry = %+v, want the LoadBalancer's address and port, no link", got.Entry)
 	}
 
-	in := ingress("games", "map", "mc", "")
+	in := ingress("games", "map", "mg", "")
 	in.Labels = game
 	in.Spec.Rules[0].Host = "map.home.lan"
 	in.Spec.TLS = []networkingv1.IngressTLS{{Hosts: []string{"map.home.lan"}, SecretName: "tls"}}
-	got = statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), lb, in))["minecraft"]
+	got = statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), lb, in))["minigames"]
 	if got.Entry == nil || got.Entry.Text != "map.home.lan" || got.Entry.Href != "https://map.home.lan" {
 		t.Errorf("entry = %+v, want the Ingress host over https", got.Entry)
 	}
 
-	wild := ingress("games", "wild", "mc", "")
+	wild := ingress("games", "wild", "mg", "")
 	wild.Labels = game
 	wild.Spec.Rules[0].Host = "*.home.lan"
-	got = statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), wild))["minecraft"]
+	got = statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), wild))["minigames"]
 	if got.Entry == nil || got.Entry.Href != "" {
 		t.Errorf("entry = %+v, want a wildcard host shown and opening nothing", got.Entry)
 	}
@@ -640,7 +640,7 @@ func TestMergeIsProgressingWhereEitherNamespaceIs(t *testing.T) {
 // deep, or naming no host. A path holding a regular expression is shown and
 // the link opens the host's root.
 func TestTheEntryLinkFollowsTheTLSAndLeavesARegexOut(t *testing.T) {
-	game := kv(LabelPartOf + "=minecraft")
+	game := kv(LabelPartOf + "=minigames")
 	cases := []struct {
 		host, path string
 		tls        []networkingv1.IngressTLS
@@ -656,14 +656,14 @@ func TestTheEntryLinkFollowsTheTLSAndLeavesARegexOut(t *testing.T) {
 		{"map.home.lan", "/v[0-9]+", nil, "http://map.home.lan"},
 	}
 	for _, c := range cases {
-		in := ingress("games", "map", "mc", "")
+		in := ingress("games", "map", "mg", "")
 		in.Labels = game
 		in.Spec.Rules[0].Host = c.host
 		if c.path != "" {
 			in.Spec.Rules[0].HTTP.Paths[0].Path = c.path
 		}
 		in.Spec.TLS = c.tls
-		got := statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), in))["minecraft"]
+		got := statusByName(t, grouped(t, scaled("games", "server", game, 1, 1), in))["minigames"]
 		if got.Entry == nil || got.Entry.Href != c.want || got.Entry.Text != c.host+c.path {
 			t.Errorf("%s%s with TLS %+v: entry = %+v, want href %s", c.host, c.path, c.tls, got.Entry, c.want)
 		}

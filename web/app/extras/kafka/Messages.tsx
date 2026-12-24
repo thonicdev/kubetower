@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { CopyButton, Pending, Pill, btnSecondary, focusRing, formatInstant } from '@kubetower/ui';
+import { CopyButton, ExtraSettingsLink, Pending, Pill, btnSecondary, focusRing, formatInstant } from '@kubetower/ui';
 
 import { KafkaProblem, messagesQuery, type Ask, type Message, type Messages as Page } from './data';
 import { bytes, count } from './parts';
@@ -25,7 +25,7 @@ export function Messages({ cluster, namespace, name, topic, partitions }: { clus
     last.messages.length === 0 &&
     (Object.keys(last.unread).length > 0 || last.next.some((n) => last.partitions[n.partition] !== undefined));
   // Nothing can be asked while the setting is off. After any other failure the form stays, with what was asked.
-  if (query.error instanceof KafkaProblem && query.error.code === 'messages_off') return <Problem error={query.error} />;
+  if (query.error instanceof KafkaProblem && query.error.code === 'messages_off') return <Problem error={query.error} action={<ExtraSettingsLink cluster={cluster} extra="kafka" label="Kafka Explorer" setting="messages" />} />;
   return (
     <div className="flex flex-col gap-3" data-messages="" aria-busy={query.isFetching}>
       <Asking

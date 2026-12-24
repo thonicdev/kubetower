@@ -21,7 +21,7 @@ import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
 import type { Board, CronJob, HeatmapAnswer } from '../app/extras/kubecron/data';
-import type { Page as AdjustPage, Row as AdjustRow } from '../app/extras/kubeadjust/data';
+import type { Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
 import {
   CERTMANAGER_ISSUERS_AFTER,
   CERTMANAGER_ISSUERS_BEFORE,
@@ -414,7 +414,7 @@ const ADJUST_TOP: AdjustRow[] = [
   finding({
     workload: 'storefront',
     pod: 'storefront-5c7d8f9b6-h4tlw',
-    podCount: 4,
+    podCount: 3,
     resource: 'CPU',
     current: '1000m',
     suggested: '300m',
@@ -435,15 +435,15 @@ const ADJUST_PAGE: AdjustPage = {
   ],
   window: 'read',
   ready: true,
-  workloads: 23,
+  workloads: 20,
   counts: [
     { kind: 'danger', label: 'At risk', count: 1 },
     { kind: 'warning', label: 'Worth looking at', count: 3 },
-    { kind: 'overkill', label: 'Over-provisioned', count: 6 },
+    { kind: 'overkill', label: 'Over-provisioned', count: 4 },
   ],
   categories: [
-    { key: 'cpu', label: 'CPU', count: 5 },
-    { key: 'memory', label: 'Memory', count: 4 },
+    { key: 'cpu', label: 'CPU', count: 4 },
+    { key: 'memory', label: 'Memory', count: 3 },
     { key: 'storage', label: 'Storage', count: 1 },
   ],
   groups: [],
@@ -452,25 +452,25 @@ const ADJUST_PAGE: AdjustPage = {
     scope: 'this cluster',
     atRisk: 1,
     worth: 3,
-    over: 6,
+    over: 4,
     reclaimCPU: '2.40 cores',
     reclaimMemory: '5.25 GiB',
-    reclaimWorkloads: 6,
+    reclaimWorkloads: 4,
     usedOfRequestedCPU: 31,
     usedOfRequestedMemory: 54,
   },
   top: ADJUST_TOP,
   totals: {
     namespaces: 4,
-    cpuTotal: '3.85 cores',
-    cpuAvg: '960m',
-    memTotal: '14.2 GiB',
-    memAvg: '3.55 GiB',
+    cpuTotal: '4.10 cores',
+    cpuAvg: '1.03 cores',
+    memTotal: '13.8 GiB',
+    memAvg: '3.44 GiB',
     source: '7 days of usage',
     fromRequests: false,
   },
   namespaceCards: [
-    { name: 'shop', pods: 11, workloads: 7, findings: 5, measured: true, band: 'overcommit', worst: 'warning', cpuRatio: '×3.8', memRatio: '×2.2', cpuRequest: '4.20 cores', cpuUsed: '1.10 cores', memRequest: '9.00 GiB', memUsed: '4.10 GiB', coverage: '', cpuIdle: '3.10 cores', memIdle: '4.90 GiB' },
+    { name: 'shop', pods: 9, workloads: 4, findings: 3, measured: true, band: 'overcommit', worst: 'warning', cpuRatio: '×3.1', memRatio: '×2.5', cpuRequest: '4.20 cores', cpuUsed: '1.35 cores', memRequest: '9.00 GiB', memUsed: '3.66 GiB', coverage: '', cpuIdle: '2.85 cores', memIdle: '5.34 GiB' },
     { name: 'payments', pods: 6, workloads: 4, findings: 3, measured: true, band: 'high', worst: 'danger', cpuRatio: '×1.9', memRatio: '×1.1', cpuRequest: '1.80 cores', cpuUsed: '950m', memRequest: '4.00 GiB', memUsed: '3.60 GiB', coverage: '', cpuIdle: '850m', memIdle: '400 MiB' },
     { name: 'data', pods: 4, workloads: 3, findings: 1, measured: true, band: 'ok', worst: 'overkill', cpuRatio: '×1.4', memRatio: '×1.3', cpuRequest: '1.50 cores', cpuUsed: '1.05 cores', memRequest: '6.00 GiB', memUsed: '4.60 GiB', coverage: '', cpuIdle: '450m', memIdle: '1.40 GiB' },
     { name: 'observability', pods: 9, workloads: 9, findings: 1, measured: true, band: 'ok', worst: 'overkill', cpuRatio: '×1.6', memRatio: '×1.2', cpuRequest: '1.20 cores', cpuUsed: '750m', memRequest: '2.40 GiB', memUsed: '1.90 GiB', coverage: '', cpuIdle: '450m', memIdle: '500 MiB' },
@@ -483,10 +483,135 @@ const ADJUST_PAGE: AdjustPage = {
 
 /** One namespace's answer: its suggestions, and the commands behind them. */
 const ADJUST_SHOP_ROWS = ADJUST_TOP.filter((row) => row.namespace === 'shop');
+
+/** A resource of a container, its marks in percent of its limit. */
+const sized = (label: string, status: AdjustBar['status'], [mean, peak, request, limit]: [string, string, string, string], [usePct, peakPct, reqPct]: [number, number, number], headroom: string): AdjustBar => ({
+  label,
+  measured: true,
+  status,
+  mean,
+  peak,
+  request,
+  limit,
+  usePct,
+  reqPct,
+  peakPct,
+  pct: usePct,
+  scale: 'limit',
+  headroom,
+  unbounded: false,
+  insufficient: false,
+});
+
+const workload = (name: string, kind: string, container: string, pods: readonly [string, string, string][], cpu: AdjustBar, memory: AdjustBar): AdjustWorkload => {
+  const findings = ADJUST_SHOP_ROWS.filter((row) => row.workload === name);
+  return {
+    workload: name,
+    kind,
+    namespace: 'shop',
+    replicas: pods.length,
+    qos: 'Burstable',
+    managed: [],
+    worst: findings[0]?.kind ?? '',
+    containers: [
+      {
+        name: container,
+        restarts: 0,
+        crashLooping: false,
+        oomKilled: false,
+        oomKilledEarlier: false,
+        memoryRaised: null,
+        cpu,
+        memory,
+        ephemeral: { ...sized('Ephemeral', 'none', ['', '', '', ''], [0, 0, 0], ''), measured: false, pct: null },
+        pods: pods.map(([pod, podCPU, podMemory]) => ({ pod, cpu: podCPU, memory: podMemory, measured: true })),
+      },
+    ],
+    findings,
+    volumes: [],
+    storageOK: true,
+  };
+};
+
+const ADJUST_SHOP_CARDS: AdjustWorkload[] = [
+  workload(
+    'search-indexer',
+    'StatefulSet',
+    'app',
+    [['search-indexer-0', '410m', '1.21 GiB']],
+    sized('CPU', 'warning', ['410m', '560m', '250m', '1000m'], [41, 56, 25], '440m'),
+    sized('Memory', 'healthy', ['1.21 GiB', '1.38 GiB', '1.50 GiB', '2.00 GiB'], [60.5, 69, 75], '635 MiB'),
+  ),
+  workload(
+    'checkout-api',
+    'Deployment',
+    'app',
+    [
+      ['checkout-api-6d8f7c9b5-2xkqp', '190m', '540 MiB'],
+      ['checkout-api-6d8f7c9b5-9wd4r', '170m', '515 MiB'],
+      ['checkout-api-6d8f7c9b5-kv7tm', '180m', '530 MiB'],
+    ],
+    sized('CPU', 'healthy', ['180m', '260m', '250m', '600m'], [30, 43.3, 41.7], '340m'),
+    sized('Memory', 'overkill', ['528 MiB', '610 MiB', '2.00 GiB', '3.00 GiB'], [17.2, 19.9, 66.7], '2.40 GiB'),
+  ),
+  workload(
+    'storefront',
+    'Deployment',
+    'web',
+    [
+      ['storefront-5c7d8f9b6-h4tlw', '95m', '212 MiB'],
+      ['storefront-5c7d8f9b6-n2v8c', '88m', '205 MiB'],
+      ['storefront-5c7d8f9b6-q6zjd', '102m', '220 MiB'],
+    ],
+    sized('CPU', 'overkill', ['94m', '210m', '1000m', '2000m'], [4.7, 10.5, 50], '1.79 cores'),
+    sized('Memory', 'healthy', ['211 MiB', '248 MiB', '320 MiB', '512 MiB'], [41.2, 48.4, 62.5], '264 MiB'),
+  ),
+  workload(
+    'cart',
+    'Deployment',
+    'app',
+    [
+      ['cart-84b6d5f7c-7hs2n', '62m', '148 MiB'],
+      ['cart-84b6d5f7c-pl9xg', '58m', '141 MiB'],
+    ],
+    sized('CPU', 'healthy', ['60m', '96m', '100m', '200m'], [30, 48, 50], '104m'),
+    sized('Memory', 'healthy', ['145 MiB', '171 MiB', '192 MiB', '256 MiB'], [56.6, 66.8, 75], '85 MiB'),
+  ),
+];
+
+const shopRows = (kind: AdjustRow['kind']) => ADJUST_SHOP_ROWS.filter((row) => row.kind === kind);
+const shopCount = (resource: string) => ADJUST_SHOP_ROWS.filter((row) => row.resource === resource).length;
+
 const ADJUST_NAMESPACE: AdjustPage = {
   ...ADJUST_PAGE,
   namespace: 'shop',
-  groups: [{ kind: 'warning', label: 'Worth a look', mark: '!', rows: ADJUST_SHOP_ROWS }],
+  workloads: ADJUST_SHOP_CARDS.length,
+  counts: [
+    { kind: 'danger', label: 'At risk', count: 0 },
+    { kind: 'warning', label: 'Worth looking at', count: shopRows('warning').length },
+    { kind: 'overkill', label: 'Over-provisioned', count: shopRows('overkill').length },
+  ],
+  categories: [
+    { key: 'cpu', label: 'CPU', count: shopCount('CPU') },
+    { key: 'memory', label: 'Memory', count: shopCount('Memory') },
+    { key: 'storage', label: 'Storage', count: 0 },
+  ],
+  groups: [
+    { kind: 'warning', label: 'warning', mark: '●', rows: shopRows('warning') },
+    { kind: 'overkill', label: 'over-provisioned', mark: '▼', rows: shopRows('overkill') },
+  ],
+  headline: {
+    scope: 'shop',
+    atRisk: 0,
+    worth: shopRows('warning').length,
+    over: shopRows('overkill').length,
+    reclaimCPU: '2.10 cores',
+    reclaimMemory: '3.75 GiB',
+    reclaimWorkloads: 2,
+    usedOfRequestedCPU: 32,
+    usedOfRequestedMemory: 41,
+  },
+  cards: ADJUST_SHOP_CARDS,
   commands: ADJUST_SHOP_ROWS.map((row) => row.kubectl).filter((command) => command !== ''),
   namespaceCards: null,
 };
@@ -1842,6 +1967,7 @@ export const EXTRA_SCENES = {
   'extra-kafka-messages': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-search': { key: 'kafka', answers: kafkaSearchAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-closed': { key: 'kafka', answers: kafkaClosedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
+  'extra-kafka-closed-deployed': { key: 'kafka', answers: kafkaClosedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body), true), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-config': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=config' },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },

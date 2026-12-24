@@ -302,7 +302,7 @@ func mergeInto(target, patch map[string]any) {
 
 // --- the application --------------------------------------------------------
 
-const stopNS, stopName = "games", "minecraft"
+const stopNS, stopName = "games", "minigames"
 
 func stopMeta(name string, annotations map[string]string) map[string]any {
 	meta := map[string]any{"name": name, "namespace": stopNS, "generation": 3,
@@ -344,10 +344,10 @@ func stopDaemonSet(name string) map[string]any {
 // theApp is two Deployments of 3 and 1, a StatefulSet of 2, an active
 // CronJob and a DaemonSet.
 func theApp(a *stopAPI) {
-	a.put(stopWorkload("Deployment", "mc-server", 3, nil))
-	a.put(stopWorkload("Deployment", "mc-map", 1, nil))
-	a.put(stopWorkload("StatefulSet", "mc-db", 2, nil))
-	a.put(stopCronJob("mc-restart", false, nil))
+	a.put(stopWorkload("Deployment", "mg-server", 3, nil))
+	a.put(stopWorkload("Deployment", "mg-map", 1, nil))
+	a.put(stopWorkload("StatefulSet", "mg-db", 2, nil))
+	a.put(stopCronJob("mg-restart", false, nil))
 	a.put(stopDaemonSet("node-exporter"))
 }
 
@@ -484,8 +484,8 @@ func TestStopThenStartPutsBackExactlyWhatWasThere(t *testing.T) {
 	if facts.Count != 4 || facts.Button != "Stop 4" || !facts.Destructive {
 		t.Errorf("the plan says count %d, button %q, destructive %v; want 4, Stop 4, true", facts.Count, facts.Button, facts.Destructive)
 	}
-	for name, want := range map[string][2]string{"mc-server": {"3", "0"}, "mc-map": {"1", "0"}, "mc-db": {"2", "0"},
-		"mc-restart": {"active", "suspended"}} {
+	for name, want := range map[string][2]string{"mg-server": {"3", "0"}, "mg-map": {"1", "0"}, "mg-db": {"2", "0"},
+		"mg-restart": {"active", "suspended"}} {
 		if got := targetNamed(t, facts.Targets, name); got.Before != want[0] || got.After != want[1] || got.Left {
 			t.Errorf("%s reads %q -> %q (left %v), want %q -> %q", name, got.Before, got.After, got.Left, want[0], want[1])
 		}
@@ -498,16 +498,16 @@ func TestStopThenStartPutsBackExactlyWhatWasThere(t *testing.T) {
 	if out.Succeeded != 4 || out.Failed != 0 {
 		t.Fatalf("stop: %d succeeded, %d failed: %+v", out.Succeeded, out.Failed, out.Results)
 	}
-	for name, want := range map[string]string{"mc-server": "3", "mc-map": "1", "mc-db": "2"} {
+	for name, want := range map[string]string{"mg-server": "3", "mg-map": "1", "mg-db": "2"} {
 		kind := "Deployment"
-		if name == "mc-db" {
+		if name == "mg-db" {
 			kind = "StatefulSet"
 		}
 		if n, kept, _ := replicasOf(t, a, kind, name); n != 0 || kept != want {
 			t.Errorf("after stop %s holds %d replicas, kept %q; want 0, %q", name, n, kept, want)
 		}
 	}
-	if suspended, kept, _ := replicasOf(t, a, "CronJob", "mc-restart"); suspended != 1 || kept != "false" {
+	if suspended, kept, _ := replicasOf(t, a, "CronJob", "mg-restart"); suspended != 1 || kept != "false" {
 		t.Errorf("after stop the CronJob is suspended=%v, kept %q; want suspended, \"false\"", suspended == 1, kept)
 	}
 	for _, p := range a.realPatches() {
@@ -520,16 +520,16 @@ func TestStopThenStartPutsBackExactlyWhatWasThere(t *testing.T) {
 	if out.Succeeded != 4 || out.Failed != 0 {
 		t.Fatalf("start: %d succeeded, %d failed: %+v", out.Succeeded, out.Failed, out.Results)
 	}
-	for name, want := range map[string]int{"mc-server": 3, "mc-map": 1, "mc-db": 2} {
+	for name, want := range map[string]int{"mg-server": 3, "mg-map": 1, "mg-db": 2} {
 		kind := "Deployment"
-		if name == "mc-db" {
+		if name == "mg-db" {
 			kind = "StatefulSet"
 		}
 		if n, _, has := replicasOf(t, a, kind, name); n != want || has {
 			t.Errorf("after start %s holds %d replicas, annotation present %v; want %d, absent", name, n, has, want)
 		}
 	}
-	if suspended, _, has := replicasOf(t, a, "CronJob", "mc-restart"); suspended != 0 || has {
+	if suspended, _, has := replicasOf(t, a, "CronJob", "mg-restart"); suspended != 0 || has {
 		t.Errorf("after start the CronJob is suspended=%v, annotation present %v", suspended == 1, has)
 	}
 }
@@ -582,26 +582,26 @@ func TestStopIsRecordedAsOneActAndOneRecordPerWrite(t *testing.T) {
 // kept: writing 0 over it would lose what Start puts back.
 func TestStopNeverOverwritesAKeptCount(t *testing.T) {
 	a := newStopAPI()
-	a.put(stopWorkload("Deployment", "mc-server", 0, map[string]string{apps.StoppedAnnotation: "3"}))
-	a.put(stopWorkload("Deployment", "mc-map", 1, nil))
+	a.put(stopWorkload("Deployment", "mg-server", 0, map[string]string{apps.StoppedAnnotation: "3"}))
+	a.put(stopWorkload("Deployment", "mg-map", 1, nil))
 	rig := newStopRig(t, a, nil)
 
 	facts, err := rig.preview("stop")
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if got := targetNamed(t, facts.Targets, "mc-server"); !got.Left {
+	if got := targetNamed(t, facts.Targets, "mg-server"); !got.Left {
 		t.Errorf("the stopped Deployment is in the plan as %+v, want left", got)
 	}
 	rig.act(t, "stop")
-	if n, kept, _ := replicasOf(t, a, "Deployment", "mc-server"); n != 0 || kept != "3" {
+	if n, kept, _ := replicasOf(t, a, "Deployment", "mg-server"); n != 0 || kept != "3" {
 		t.Errorf("the stopped Deployment holds %d, kept %q; want 0, \"3\"", n, kept)
 	}
-	if n, kept, _ := replicasOf(t, a, "Deployment", "mc-map"); n != 0 || kept != "1" {
+	if n, kept, _ := replicasOf(t, a, "Deployment", "mg-map"); n != 0 || kept != "1" {
 		t.Errorf("the running Deployment holds %d, kept %q; want 0, \"1\"", n, kept)
 	}
 	for _, p := range a.realPatches() {
-		if strings.Contains(p, "/mc-server ") {
+		if strings.Contains(p, "/mg-server ") {
 			t.Errorf("the stopped Deployment was written again: %s", p)
 		}
 	}
@@ -611,16 +611,16 @@ func TestStopNeverOverwritesAKeptCount(t *testing.T) {
 // so, and starts the others: the outcome is partial.
 func TestStartRefusesAnObjectWithoutAReadableKeptValue(t *testing.T) {
 	a := newStopAPI()
-	a.put(stopWorkload("Deployment", "mc-server", 0, map[string]string{apps.StoppedAnnotation: "3"}))
-	a.put(stopWorkload("Deployment", "mc-map", 0, map[string]string{apps.StoppedAnnotation: "lots"}))
-	a.put(stopWorkload("StatefulSet", "mc-db", 0, nil))
+	a.put(stopWorkload("Deployment", "mg-server", 0, map[string]string{apps.StoppedAnnotation: "3"}))
+	a.put(stopWorkload("Deployment", "mg-map", 0, map[string]string{apps.StoppedAnnotation: "lots"}))
+	a.put(stopWorkload("StatefulSet", "mg-db", 0, nil))
 	rig := newStopRig(t, a, nil)
 
 	facts, err := rig.preview("start")
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	for _, name := range []string{"mc-map", "mc-db"} {
+	for _, name := range []string{"mg-map", "mg-db"} {
 		if got := targetNamed(t, facts.Targets, name); !got.Refused || got.Note == "" {
 			t.Errorf("%s is in the plan as %+v, want refused with its reason", name, got)
 		}
@@ -629,11 +629,11 @@ func TestStartRefusesAnObjectWithoutAReadableKeptValue(t *testing.T) {
 	if out.Succeeded != 1 || out.Failed != 2 || !strings.Contains(out.Summary, "partial") {
 		t.Errorf("start: %d succeeded, %d failed, %q; want 1, 2, partial", out.Succeeded, out.Failed, out.Summary)
 	}
-	if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
-		t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+	if n, _, has := replicasOf(t, a, "Deployment", "mg-server"); n != 3 || has {
+		t.Errorf("mg-server holds %d (annotation %v), want 3 and none", n, has)
 	}
-	if n, kept, _ := replicasOf(t, a, "Deployment", "mc-map"); n != 0 || kept != "lots" {
-		t.Errorf("mc-map holds %d kept %q; want untouched", n, kept)
+	if n, kept, _ := replicasOf(t, a, "Deployment", "mg-map"); n != 0 || kept != "lots" {
+		t.Errorf("mg-map holds %d kept %q; want untouched", n, kept)
 	}
 	var outcome, reason string
 	for _, r := range rig.log.records(t) {
@@ -653,7 +653,7 @@ func TestAnObjectGoneBeforeItsWriteIsItsOwnFailure(t *testing.T) {
 	theApp(a)
 	rig := newStopRig(t, a, nil)
 	a.onPatch = func(a *stopAPI, path string) int {
-		if strings.HasSuffix(path, "/mc-map") {
+		if strings.HasSuffix(path, "/mg-map") {
 			delete(a.objects, path)
 		}
 		return 0
@@ -663,7 +663,7 @@ func TestAnObjectGoneBeforeItsWriteIsItsOwnFailure(t *testing.T) {
 		t.Fatalf("%d succeeded, %d failed, want 3 and 1: %+v", out.Succeeded, out.Failed, out.Results)
 	}
 	for _, r := range out.Results {
-		if r.Target.Name == "mc-map" && (r.OK || r.Reason == nil || r.Reason.Code != api.CodeNoSuchObject) {
+		if r.Target.Name == "mg-map" && (r.OK || r.Reason == nil || r.Reason.Code != api.CodeNoSuchObject) {
 			t.Errorf("the deleted Deployment's result is %+v, want %s", r, api.CodeNoSuchObject)
 		}
 	}
@@ -676,7 +676,7 @@ func TestAnObjectMovedUnderTheWriteIsNotWrittenOver(t *testing.T) {
 	theApp(a)
 	rig := newStopRig(t, a, nil)
 	a.onPatch = func(a *stopAPI, path string) int {
-		if strings.HasSuffix(path, "/mc-server") {
+		if strings.HasSuffix(path, "/mg-server") {
 			a.version++
 			a.objects[path]["metadata"].(map[string]any)["resourceVersion"] = strconv.Itoa(a.version)
 		}
@@ -684,11 +684,11 @@ func TestAnObjectMovedUnderTheWriteIsNotWrittenOver(t *testing.T) {
 	}
 	out := rig.act(t, "stop")
 	for _, r := range out.Results {
-		if r.Target.Name == "mc-server" && (r.OK || r.Reason == nil || r.Reason.Code != api.CodeStaleReading) {
+		if r.Target.Name == "mg-server" && (r.OK || r.Reason == nil || r.Reason.Code != api.CodeStaleReading) {
 			t.Errorf("the moved Deployment's result is %+v, want %s", r, api.CodeStaleReading)
 		}
 	}
-	if n, _, _ := replicasOf(t, a, "Deployment", "mc-server"); n != 3 {
+	if n, _, _ := replicasOf(t, a, "Deployment", "mg-server"); n != 3 {
 		t.Errorf("the moved Deployment holds %d, want its 3 untouched", n)
 	}
 }
@@ -702,7 +702,7 @@ func TestAnActOnAPlanThatMovedWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.put(stopWorkload("Deployment", "mc-map", 4, nil))
+	a.put(stopWorkload("Deployment", "mg-map", 4, nil))
 	_, err = apiActs{rig.s}.RunApp(rig.ctx, "prod", api.AppActRequest{Verb: "stop", Key: stopKey, Precondition: facts.Precondition})
 	if !errors.Is(err, api.ErrConflict) {
 		t.Errorf("acting on a moved plan answered %v, want ErrConflict", err)
@@ -749,18 +749,18 @@ func TestStopIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 				"jsonPointers": []any{"/spec/replicas"}}}
 		}
 		return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
-			"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"}, "spec": spec}
+			"metadata": map[string]any{"name": "minigames", "namespace": "argocd"}, "spec": spec}
 	}
 	kustomization := func(suspend bool) map[string]any {
 		return map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 			"metadata": map[string]any{"name": "games", "namespace": "flux-system"}, "spec": map[string]any{"suspend": suspend}}
 	}
 	argoTracked := func(a *stopAPI) {
-		a.put(stopWorkload("Deployment", "mc-server", 3, map[string]string{
-			"argocd.argoproj.io/tracking-id": "minecraft:apps/Deployment:games/mc-server"}))
+		a.put(stopWorkload("Deployment", "mg-server", 3, map[string]string{
+			"argocd.argoproj.io/tracking-id": "minigames:apps/Deployment:games/mg-server"}))
 	}
 	fluxed := func(a *stopAPI) {
-		d := stopWorkload("Deployment", "mc-server", 3, nil)
+		d := stopWorkload("Deployment", "mg-server", 3, nil)
 		d["metadata"].(map[string]any)["labels"].(map[string]any)["kustomize.toolkit.fluxcd.io/name"] = "games"
 		d["metadata"].(map[string]any)["labels"].(map[string]any)["kustomize.toolkit.fluxcd.io/namespace"] = "flux-system"
 		a.put(d)
@@ -831,17 +831,17 @@ func TestStopIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 func TestADeliveryToolThatLeavesTheFieldAloneDoesNotRefuse(t *testing.T) {
 	for name, seed := range map[string]func(a *stopAPI){
 		"argo ignoreDifferences": func(a *stopAPI) {
-			a.put(stopWorkload("Deployment", "mc-server", 3, map[string]string{
-				"argocd.argoproj.io/tracking-id": "minecraft:apps/Deployment:games/mc-server"}))
+			a.put(stopWorkload("Deployment", "mg-server", 3, map[string]string{
+				"argocd.argoproj.io/tracking-id": "minigames:apps/Deployment:games/mg-server"}))
 			a.put(map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
-				"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
+				"metadata": map[string]any{"name": "minigames", "namespace": "argocd"},
 				"spec": map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true},
 					"syncOptions": []any{"RespectIgnoreDifferences=true"}},
 					"ignoreDifferences": []any{map[string]any{"group": "apps", "kind": "Deployment",
 						"jsonPointers": []any{"/spec/replicas"}}}}})
 		},
 		"flux suspended": func(a *stopAPI) {
-			d := stopWorkload("Deployment", "mc-server", 3, nil)
+			d := stopWorkload("Deployment", "mg-server", 3, nil)
 			d["metadata"].(map[string]any)["labels"].(map[string]any)["kustomize.toolkit.fluxcd.io/name"] = "games"
 			d["metadata"].(map[string]any)["labels"].(map[string]any)["kustomize.toolkit.fluxcd.io/namespace"] = "flux-system"
 			a.put(d)
@@ -901,7 +901,7 @@ func actionOf(actions []api.DetailAction, verb string) *api.DetailAction {
 func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 	labelled := func(labels map[string]any) func(a *stopAPI) {
 		return func(a *stopAPI) {
-			d := stopWorkload("Deployment", "mc-server", 3, nil)
+			d := stopWorkload("Deployment", "mg-server", 3, nil)
 			for k, v := range labels {
 				d["metadata"].(map[string]any)["labels"].(map[string]any)[k] = v
 			}
@@ -914,7 +914,7 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 			spec["syncPolicy"] = map[string]any{"automated": map[string]any{"selfHeal": true}}
 		}
 		return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
-			"metadata": map[string]any{"name": "minecraft", "namespace": namespace}, "spec": spec}
+			"metadata": map[string]any{"name": "minigames", "namespace": namespace}, "spec": spec}
 	}
 	flux := map[string]any{"kustomize.toolkit.fluxcd.io/name": "games", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}
 	cases := []struct {
@@ -932,7 +932,7 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 		}},
 		{name: "the Applications read is narrowed and the namespace is not known",
 			seed: func(a *stopAPI) {
-				labelled(map[string]any{"argocd.argoproj.io/instance": "minecraft"})(a)
+				labelled(map[string]any{"argocd.argoproj.io/instance": "minigames"})(a)
 				a.put(argoApp("argocd", true))
 				a.put(argoApp("games", false))
 			},
@@ -964,28 +964,28 @@ func TestAnUnreadableDeliveryToolRefusesStop(t *testing.T) {
 // is put back as it is. A Deployment at 1500 stopped now starts at 1500.
 func TestStartPutsBackTheKeptCountWhateverHoldsNow(t *testing.T) {
 	a := newStopAPI()
-	a.put(stopWorkload("Deployment", "mc-server", 2, map[string]string{apps.StoppedAnnotation: "3"}))
-	a.put(stopWorkload("Deployment", "mc-map", 0, map[string]string{apps.StoppedAnnotation: "1500"}))
+	a.put(stopWorkload("Deployment", "mg-server", 2, map[string]string{apps.StoppedAnnotation: "3"}))
+	a.put(stopWorkload("Deployment", "mg-map", 0, map[string]string{apps.StoppedAnnotation: "1500"}))
 	rig := newStopRig(t, a, nil)
 	facts, err := rig.preview("start")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := targetNamed(t, facts.Targets, "mc-server"); got.Before != "2" || got.After != "3" {
+	if got := targetNamed(t, facts.Targets, "mg-server"); got.Before != "2" || got.After != "3" {
 		t.Errorf("the plan shows %s -> %s, want 2 -> 3", got.Before, got.After)
 	}
-	if got := targetNamed(t, facts.Targets, "mc-map"); got.After != "1500" {
-		t.Errorf("the plan shows mc-map -> %s, want 1500", got.After)
+	if got := targetNamed(t, facts.Targets, "mg-map"); got.After != "1500" {
+		t.Errorf("the plan shows mg-map -> %s, want 1500", got.After)
 	}
 	out := rig.act(t, "start")
 	if out.Failed != 0 || out.Succeeded != 2 {
 		t.Fatalf("start: %+v", out.Results)
 	}
-	if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
-		t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+	if n, _, has := replicasOf(t, a, "Deployment", "mg-server"); n != 3 || has {
+		t.Errorf("mg-server holds %d (annotation %v), want 3 and none", n, has)
 	}
-	if n, _, has := replicasOf(t, a, "Deployment", "mc-map"); n != 1500 || has {
-		t.Errorf("mc-map holds %d (annotation %v), want its kept 1500 and none", n, has)
+	if n, _, has := replicasOf(t, a, "Deployment", "mg-map"); n != 1500 || has {
+		t.Errorf("mg-map holds %d (annotation %v), want its kept 1500 and none", n, has)
 	}
 
 	// Stopped now at 1500, then started: 1500 again.
@@ -1033,10 +1033,10 @@ func TestARefusedActThroughTheRouteIsRecorded(t *testing.T) {
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &plan)
 
-	a.put(stopWorkload("Deployment", "mc-server", 3, map[string]string{
-		"argocd.argoproj.io/tracking-id": "minecraft:apps/Deployment:games/mc-server"}))
+	a.put(stopWorkload("Deployment", "mg-server", 3, map[string]string{
+		"argocd.argoproj.io/tracking-id": "minigames:apps/Deployment:games/mg-server"}))
 	a.put(map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
-		"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
+		"metadata": map[string]any{"name": "minigames", "namespace": "argocd"},
 		"spec":     map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true}}}})
 
 	rec = post(base+"/act", `{"token":`+strconv.Quote(plan.Token)+`}`)
@@ -1088,11 +1088,11 @@ func TestTwoNamesOfOneClusterShareTheApplicationsLock(t *testing.T) {
 	}
 }
 
-// labelled is mc-server marked only by labels, as Argo CD's label tracking
+// labelled is mg-server marked only by labels, as Argo CD's label tracking
 // and Helm both mark what they render, and annotations beside them.
 func labelled(labels, annotations map[string]string) func(a *stopAPI) {
 	return func(a *stopAPI) {
-		d := stopWorkload("Deployment", "mc-server", 3, annotations)
+		d := stopWorkload("Deployment", "mg-server", 3, annotations)
 		for k, v := range labels {
 			d["metadata"].(map[string]any)["labels"].(map[string]any)[k] = v
 		}
@@ -1100,7 +1100,7 @@ func labelled(labels, annotations map[string]string) func(a *stopAPI) {
 	}
 }
 
-// selfHealing is a self-healing Application named minecraft whose
+// selfHealing is a self-healing Application named minigames whose
 // status.resources lists Deployments of the stop namespace by name.
 func selfHealing(names ...string) map[string]any {
 	listed := []any{}
@@ -1109,7 +1109,7 @@ func selfHealing(names ...string) map[string]any {
 			"namespace": stopNS, "name": n})
 	}
 	return map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
-		"metadata": map[string]any{"name": "minecraft", "namespace": "argocd"},
+		"metadata": map[string]any{"name": "minigames", "namespace": "argocd"},
 		"spec":     map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"selfHeal": true}}},
 		"status":   map[string]any{"resources": listed}}
 }
@@ -1123,12 +1123,12 @@ func scaledObjectFor(target string, annotations map[string]any) map[string]any {
 		"spec": map[string]any{"scaleTargetRef": map[string]any{"name": target}, "minReplicaCount": 1}}
 }
 
-// Argo CD's label tracking marks mc-server with app.kubernetes.io/instance
+// Argo CD's label tracking marks mg-server with app.kubernetes.io/instance
 // alone: Stop is refused once the self-healing Application of that name lists
 // it, and goes ahead for a release no Application lists, or one Helm
 // installed. A KEDA ScaledObject scaling it refuses too, unless paused.
 func TestLabelTrackingAndKedaRefuseStopOnlyWhereTheyHold(t *testing.T) {
-	instance := map[string]string{apps.LabelInstance: "minecraft"}
+	instance := map[string]string{apps.LabelInstance: "minigames"}
 	cases := []struct {
 		name    string
 		seed    func(a *stopAPI)
@@ -1136,30 +1136,30 @@ func TestLabelTrackingAndKedaRefuseStopOnlyWhereTheyHold(t *testing.T) {
 	}{
 		{"listed by a self-healing Application", func(a *stopAPI) {
 			labelled(instance, nil)(a)
-			a.put(selfHealing("mc-server"))
-		}, "Argo CD Application argocd/minecraft has selfHeal"},
+			a.put(selfHealing("mg-server"))
+		}, "Argo CD Application argocd/minigames has selfHeal"},
 		{"a release no Application has", labelled(instance, nil), ""},
 		{"KEDA not installed", func(a *stopAPI) {
 			labelled(nil, nil)(a)
-			a.put(scaledObjectFor("mc-server", nil))
+			a.put(scaledObjectFor("mg-server", nil))
 		}, ""},
 		{"an Application that lists other objects", func(a *stopAPI) {
 			labelled(instance, nil)(a)
-			a.put(selfHealing("mc-map"))
+			a.put(selfHealing("mg-map"))
 		}, ""},
 		{"installed by Helm", func(a *stopAPI) {
-			labelled(instance, map[string]string{apps.AnnotationRelease: "minecraft"})(a)
-			a.put(selfHealing("mc-server"))
+			labelled(instance, map[string]string{apps.AnnotationRelease: "minigames"})(a)
+			a.put(selfHealing("mg-server"))
 		}, ""},
 		{"scaled by KEDA", func(a *stopAPI) {
 			a.keda = true
 			labelled(nil, nil)(a)
-			a.put(scaledObjectFor("mc-server", nil))
-		}, "KEDA ScaledObject " + stopNS + "/mc-server scales Deployment mc-server"},
+			a.put(scaledObjectFor("mg-server", nil))
+		}, "KEDA ScaledObject " + stopNS + "/mg-server scales Deployment mg-server"},
 		{"KEDA paused", func(a *stopAPI) {
 			a.keda = true
 			labelled(nil, nil)(a)
-			a.put(scaledObjectFor("mc-server", map[string]any{apps.AnnotationKedaPaused: "true"}))
+			a.put(scaledObjectFor("mg-server", map[string]any{apps.AnnotationKedaPaused: "true"}))
 		}, ""},
 	}
 	for _, c := range cases {
@@ -1190,7 +1190,7 @@ func TestLabelTrackingAndKedaRefuseStopOnlyWhereTheyHold(t *testing.T) {
 // starts such a Deployment; one an Application they can see lists and heals
 // is still refused.
 func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
-	instance := map[string]string{apps.LabelInstance: "minecraft"}
+	instance := map[string]string{apps.LabelInstance: "minigames"}
 	inGames := func(q accesstest.Question) (bool, error) {
 		if q.Attributes.Resource == "applications" && q.Attributes.Verb == "list" {
 			return q.Attributes.Namespace == stopNS, nil
@@ -1202,7 +1202,7 @@ func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
 	}
 	// A label value written namespace_name names where the Application
 	// would be: a person who may not list there is not refused either.
-	inArgo := map[string]string{apps.LabelInstance: "argocd_minecraft"}
+	inArgo := map[string]string{apps.LabelInstance: "argocd_minigames"}
 	for _, c := range []struct {
 		name   string
 		label  map[string]string
@@ -1228,8 +1228,8 @@ func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
 			if out := rig.act(t, "start"); out.Failed != 0 || out.Succeeded != 1 {
 				t.Fatalf("start: %+v", out.Results)
 			}
-			if n, _, has := replicasOf(t, a, "Deployment", "mc-server"); n != 3 || has {
-				t.Errorf("mc-server holds %d (annotation %v), want 3 and none", n, has)
+			if n, _, has := replicasOf(t, a, "Deployment", "mg-server"); n != 3 || has {
+				t.Errorf("mg-server holds %d (annotation %v), want 3 and none", n, has)
 			}
 		})
 	}
@@ -1237,7 +1237,7 @@ func TestALabelAloneRefusesNoOneWhoseApplicationsReadIsNarrowed(t *testing.T) {
 	t.Run("a self-healing Application in their namespace lists it", func(t *testing.T) {
 		a := newStopAPI()
 		labelled(instance, nil)(a)
-		app := selfHealing("mc-server")
+		app := selfHealing("mg-server")
 		app["metadata"].(map[string]any)["namespace"] = stopNS
 		a.put(app)
 		rig := newStopRig(t, a, inGames)

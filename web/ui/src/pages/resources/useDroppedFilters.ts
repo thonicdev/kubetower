@@ -27,7 +27,7 @@ export function useDroppedFilters(
   /*
     **The address follows the answer, once the answer is to this address.**
     Two rewrites, both `listFilters.ts`'s: an old bookmark's
-    `?search=node:kubeworker1` - now a plain search that finds nothing - is
+    `?search=node:kubeserver1` - now a plain search that finds nothing - is
     translated into the filter it meant (an address only, never what the box
     typed), and a filter the server did not apply
     (a column this kind cannot be filtered by) is dropped, so no chip claims a

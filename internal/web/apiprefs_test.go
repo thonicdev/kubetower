@@ -164,11 +164,11 @@ func TestTheNameplateWriteIsPartial(t *testing.T) {
 
 	label, initials, colour := "Production", "PR", "amber"
 	if err := prefs.SetRailNameplate(api.RailNameplateWrite{
-		Cluster: "mi-k3s", Label: &label, Initials: &initials, Colour: &colour,
+		Cluster: "my-k3s", Label: &label, Initials: &initials, Colour: &colour,
 	}); err != nil {
 		t.Fatalf("the first write: %v", err)
 	}
-	plate := server.plates.Get("mi-k3s")
+	plate := server.plates.Get("my-k3s")
 	if plate.Name != "Production" || plate.Initials != "PR" || plate.Colour != "amber" {
 		t.Fatalf("all three were said and the plate is %+v", plate)
 	}
@@ -176,11 +176,11 @@ func TestTheNameplateWriteIsPartial(t *testing.T) {
 	// Only the color. The other two must survive.
 	teal := "teal"
 	if err := prefs.SetRailNameplate(api.RailNameplateWrite{
-		Cluster: "mi-k3s", Colour: &teal,
+		Cluster: "my-k3s", Colour: &teal,
 	}); err != nil {
 		t.Fatalf("the color alone: %v", err)
 	}
-	plate = server.plates.Get("mi-k3s")
+	plate = server.plates.Get("my-k3s")
 	if plate.Name != "Production" || plate.Initials != "PR" {
 		t.Errorf("naming only the color lost the rest: %+v", plate)
 	}
@@ -192,22 +192,22 @@ func TestTheNameplateWriteIsPartial(t *testing.T) {
 	// answer from not saying it, and the reason every member is a pointer.
 	empty := ""
 	if err := prefs.SetRailNameplate(api.RailNameplateWrite{
-		Cluster: "mi-k3s", Label: &empty,
+		Cluster: "my-k3s", Label: &empty,
 	}); err != nil {
 		t.Fatalf("the empty label: %v", err)
 	}
-	if plate = server.plates.Get("mi-k3s"); plate.Name != "" || plate.Initials != "PR" {
+	if plate = server.plates.Get("my-k3s"); plate.Name != "" || plate.Initials != "PR" {
 		t.Errorf("an empty label should clear the name and nothing else: %+v", plate)
 	}
 
 	// And reset clears the lot in one gesture.
 	yes := true
 	if err := prefs.SetRailNameplate(api.RailNameplateWrite{
-		Cluster: "mi-k3s", Reset: &yes,
+		Cluster: "my-k3s", Reset: &yes,
 	}); err != nil {
 		t.Fatalf("the reset: %v", err)
 	}
-	if plate = server.plates.Get("mi-k3s"); !plate.IsZero() {
+	if plate = server.plates.Get("my-k3s"); !plate.IsZero() {
 		t.Errorf("after a reset the plate is %+v, expected the derived form", plate)
 	}
 }
@@ -218,41 +218,41 @@ func TestTheNameplateWriteIsPartial(t *testing.T) {
 func TestTheIconIsAFourthPartialMember(t *testing.T) {
 	prefs, server := prefsUnder(t)
 
-	colour, icon := "amber", `{"v":1,"style":"rings","seed":"mi-k3s"}`
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Colour: &colour}); err != nil {
+	colour, icon := "amber", `{"v":1,"style":"rings","seed":"my-k3s"}`
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Colour: &colour}); err != nil {
 		t.Fatalf("the color: %v", err)
 	}
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Icon: &icon}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Icon: &icon}); err != nil {
 		t.Fatalf("the icon alone: %v", err)
 	}
-	if plate := server.plates.Get("mi-k3s"); plate.Icon != icon || plate.Colour != "amber" {
+	if plate := server.plates.Get("my-k3s"); plate.Icon != icon || plate.Colour != "amber" {
 		t.Errorf("naming only the icon changed the rest: %+v", plate)
 	}
-	if got := prefs.Preferences().Rail.Nameplates["mi-k3s"].Icon; got != icon {
+	if got := prefs.Preferences().Rail.Nameplates["my-k3s"].Icon; got != icon {
 		t.Errorf("the preferences read back icon %q, want %q", got, icon)
 	}
 
 	empty := ""
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Icon: &empty}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Icon: &empty}); err != nil {
 		t.Fatalf("the empty icon: %v", err)
 	}
-	if plate := server.plates.Get("mi-k3s"); plate.Icon != "" || plate.Colour != "amber" {
+	if plate := server.plates.Get("my-k3s"); plate.Icon != "" || plate.Colour != "amber" {
 		t.Errorf("an empty icon should clear the icon and nothing else: %+v", plate)
 	}
 
 	notJSON := "<svg/>"
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Icon: &notJSON}); !errors.Is(err, api.ErrInvalid) {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Icon: &notJSON}); !errors.Is(err, api.ErrInvalid) {
 		t.Errorf("a recipe that is not JSON answered %v, want an ErrInvalid", err)
 	}
 
 	yes := true
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Icon: &icon}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Icon: &icon}); err != nil {
 		t.Fatalf("the icon again: %v", err)
 	}
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Reset: &yes}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Reset: &yes}); err != nil {
 		t.Fatalf("the reset: %v", err)
 	}
-	if plate := server.plates.Get("mi-k3s"); !plate.IsZero() {
+	if plate := server.plates.Get("my-k3s"); !plate.IsZero() {
 		t.Errorf("after a reset the plate is %+v, expected the derived form", plate)
 	}
 }
@@ -269,7 +269,7 @@ func TestAColourOffThePaletteIsRefused(t *testing.T) {
 
 	rebeccapurple := "rebeccapurple"
 	err := prefs.SetRailNameplate(api.RailNameplateWrite{
-		Cluster: "mi-k3s", Colour: &rebeccapurple,
+		Cluster: "my-k3s", Colour: &rebeccapurple,
 	})
 	if err == nil {
 		t.Fatal("a color that is not on the palette was accepted")
@@ -277,7 +277,7 @@ func TestAColourOffThePaletteIsRefused(t *testing.T) {
 	if !errors.Is(err, api.ErrInvalid) {
 		t.Errorf("%v is not an ErrInvalid, so it would reach the client as a 500", err)
 	}
-	if plate := server.plates.Get("mi-k3s"); !plate.IsZero() {
+	if plate := server.plates.Get("my-k3s"); !plate.IsZero() {
 		t.Errorf("a refused color was written anyway: %+v", plate)
 	}
 }

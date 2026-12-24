@@ -59,7 +59,7 @@ const COLUMNS = [
   column('Node', 10, {
     key: 'node-9',
     filterable: true,
-    filterValues: ['ip-10-0-142-37.eu-west-3.compute.internal', 'kubeworker1', 'kubeworker2'],
+    filterValues: ['ip-10-0-142-37.eu-west-3.compute.internal', 'kubeserver1', 'kubeserver2'],
   }),
   column('QoS', 11, { key: 'qos-10', filterable: true, filterValues: ['BestEffort', 'Burstable', 'Guaranteed'] }),
   column('Age', 12, { ...END, key: 'age-11' }),
@@ -84,11 +84,11 @@ function pod(name: string, namespace: string, texts: readonly string[], cpu: num
 
 // Ready, Status, Restarts, CPU, Memory, Containers, Controlled by, IP, Node, QoS, Age.
 const ROWS = [
-  pod('prometheus-0', 'observability', ['2/2', 'Running', '4', '312m', '1.4 GiB', '2', 'StatefulSet/prometheus', '10.244.1.12, fd00:10:244:1::c', 'kubeworker1', 'Burstable', '12d'], 31, 72),
-  pod('ledger-api-7d9f8b6c4-x2k9p', 'payments', ['1/1', 'Running', '0', '120m', '512 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.31', 'kubeworker1', 'Guaranteed', '3d'], 12, 40),
-  pod('ledger-api-7d9f8b6c4-qw4tz', 'payments', ['1/1', 'Running', '0', '98m', '488 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.37', 'kubeworker1', 'Guaranteed', '3d'], 10, 38),
-  pod('argocd-application-controller-0', 'argocd', ['1/1', 'Running', '1', '640m', '2.1 GiB', '1', 'StatefulSet/argocd-application-controller', '10.244.1.5', 'kubeworker1', 'Burstable', '41d'], 64, 86),
-  pod('storefront-web-6f8d7c9b5-lm2xr', 'shop-prod', ['3/3', 'Running', '0', '205m', '730 MiB', '3', 'ReplicaSet/storefront-web-6f8d7c9b5', '10.244.1.44', 'kubeworker1', 'Burstable', '6h'], 20, 55),
+  pod('prometheus-0', 'observability', ['2/2', 'Running', '4', '312m', '1.4 GiB', '2', 'StatefulSet/prometheus', '10.244.1.12, fd00:10:244:1::c', 'kubeserver1', 'Burstable', '12d'], 31, 72),
+  pod('ledger-api-7d9f8b6c4-x2k9p', 'payments', ['1/1', 'Running', '0', '120m', '512 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.31', 'kubeserver1', 'Guaranteed', '3d'], 12, 40),
+  pod('ledger-api-7d9f8b6c4-qw4tz', 'payments', ['1/1', 'Running', '0', '98m', '488 MiB', '1', 'ReplicaSet/ledger-api-7d9f8b6c4', '10.244.1.37', 'kubeserver1', 'Guaranteed', '3d'], 10, 38),
+  pod('argocd-application-controller-0', 'argocd', ['1/1', 'Running', '1', '640m', '2.1 GiB', '1', 'StatefulSet/argocd-application-controller', '10.244.1.5', 'kubeserver1', 'Burstable', '41d'], 64, 86),
+  pod('storefront-web-6f8d7c9b5-lm2xr', 'shop-prod', ['3/3', 'Running', '0', '205m', '730 MiB', '3', 'ReplicaSet/storefront-web-6f8d7c9b5', '10.244.1.44', 'kubeserver1', 'Burstable', '6h'], 20, 55),
 ];
 
 /**
@@ -130,7 +130,7 @@ function podsPage(arranged: boolean, create = false): Answered<Answer<'/api/c/{c
       // What the scene's address asks for, echoed as the server echoes it: by
       // column key. A chip is drawn only for a filter the server applied.
       filters: [
-        { column: 'node-9', value: 'kubeworker1' },
+        { column: 'node-9', value: 'kubeserver1' },
         { column: 'status-3', value: 'Running' },
       ],
       bulk: {
@@ -227,7 +227,7 @@ export function podsWithCoreDNSAnswers(): Readonly<Record<string, unknown>> {
  * and a pod not scheduled yet, an em dash with why on the hover.
  */
 const IP_ROWS = (() => {
-  const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.0.2.27', 'kubeworker1', 'BestEffort', '41d'], 1, 3);
+  const host = pod('node-exporter-7xk2p', 'observability', ['1/1', 'Running', '0', '8m', '24 MiB', '1', 'DaemonSet/node-exporter', '192.0.2.27', 'kubeserver1', 'BestEffort', '41d'], 1, 3);
   const pending = pod('ledger-migrate-5c8d9-hq7vn', 'payments', ['0/1', 'Pending', '0', '—', '—', '1', 'Job/ledger-migrate', '—', '—', 'Burstable', '12s'], 0, 0);
   return [
     { ...host, cells: { ...host.cells, 'ip-12': { text: '192.0.2.27', copy: '192.0.2.27', badge: 'host', hint: "hostNetwork: the node's IP" } } },
@@ -249,7 +249,7 @@ export function podsIPAnswers(shown: boolean): Readonly<Record<string, unknown>>
 }
 
 /** Where the scene opens: the Pods list with a Node and a Status chosen. */
-export const PODS_PATH = `/c/${CLUSTER}/pods?filter=${encodeURIComponent('Node:kubeworker1')}&filter=${encodeURIComponent('Status:Running')}`;
+export const PODS_PATH = `/c/${CLUSTER}/pods?filter=${encodeURIComponent('Node:kubeserver1')}&filter=${encodeURIComponent('Status:Running')}`;
 
 /**
  * An Ingresses list, for the one thing the Pods list cannot show: a **link

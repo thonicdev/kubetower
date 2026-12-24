@@ -53,22 +53,22 @@ func TestEveryClusterIsSentAPaletteColour(t *testing.T) {
 	// A chosen color wins over the automatic one. Chosen to differ from it, so
 	// the assertion cannot pass by coincidence.
 	chosen := "teal"
-	if nameplates.AutoColour("mi-k3s") == chosen {
+	if nameplates.AutoColour("my-k3s") == chosen {
 		chosen = "pink-pale"
 	}
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Colour: &chosen}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Colour: &chosen}); err != nil {
 		t.Fatalf("storing a color: %v", err)
 	}
-	if got := list()["mi-k3s"].Colour; got != chosen {
-		t.Errorf("mi-k3s was given %q and is sent %q", chosen, got)
+	if got := list()["my-k3s"].Colour; got != chosen {
+		t.Errorf("my-k3s was given %q and is sent %q", chosen, got)
 	}
 
 	// And clearing it is the automatic color again, not an absent member.
 	empty := ""
-	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "mi-k3s", Colour: &empty}); err != nil {
+	if err := prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: "my-k3s", Colour: &empty}); err != nil {
 		t.Fatalf("clearing the color: %v", err)
 	}
-	if got := list()["mi-k3s"].Colour; got != nameplates.AutoColour("mi-k3s") {
-		t.Errorf("after clearing, mi-k3s is sent %q, not its automatic color", got)
+	if got := list()["my-k3s"].Colour; got != nameplates.AutoColour("my-k3s") {
+		t.Errorf("after clearing, my-k3s is sent %q, not its automatic color", got)
 	}
 }

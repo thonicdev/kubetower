@@ -8,7 +8,7 @@ import type { Column, ListPage } from '../../api';
  * repeated.
  *
  * The box is a plain search over every column; a typed grammar such as
- * `node:kubeworker1` would be found by nobody, could not address `Controlled
+ * `node:kubeserver1` would be found by nobody, could not address `Controlled
  * by`, and would make the box do two jobs. Instead a filter is chosen from a
  * control that lists the columns the server marks `filterable`. **Filtering stays server-side**
  * (`internal/resources/match.go`): the parameter is the request, so the address

@@ -54,7 +54,7 @@ func TestTheRefusalNamesTheExtraAndWhereToTurnItOn(t *testing.T) {
 	server := &Server{extras: extras.New("", nil, nil)}
 
 	rec := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/x/mi-k3s/"+fixtureKey+"/", nil)
+	request := httptest.NewRequest(http.MethodGet, "/x/my-k3s/"+fixtureKey+"/", nil)
 	if !server.refuseExtraOff(rec, request, fixtureKey) {
 		t.Fatal("refuseExtraOff let a disabled extra through")
 	}
@@ -140,7 +140,7 @@ func TestARefusalForAPinnedExtraNamesTheVariableAndNotThePage(t *testing.T) {
 	server := &Server{extras: extras.New("", nil, nil)}
 
 	rec := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/x/mi-k3s/"+fixtureKey+"/", nil)
+	request := httptest.NewRequest(http.MethodGet, "/x/my-k3s/"+fixtureKey+"/", nil)
 	if !server.refuseExtraOff(rec, request, fixtureKey) {
 		t.Fatal("refuseExtraOff let a pinned-off extra through")
 	}
@@ -193,7 +193,7 @@ func TestAnUnregisteredKeyIsRefusedByTheKeyItCarried(t *testing.T) {
 	server := &Server{extras: extras.New("", nil, nil)}
 
 	rec := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/x/mi-k3s/nosuchpage/", nil)
+	request := httptest.NewRequest(http.MethodGet, "/x/my-k3s/nosuchpage/", nil)
 	if !server.refuseExtraOff(rec, request, "nosuchpage") {
 		t.Fatal("refuseExtraOff let an unregistered key through")
 	}
@@ -228,7 +228,7 @@ func TestEveryRefusalEndsInTheSharedSentence(t *testing.T) {
 			bare := &Server{extras: extras.New("", nil, nil), replicated: replicated, inCluster: tc.inCluster}
 			bare.setup.StateEphemeral = tc.ephemeral
 			rec := httptest.NewRecorder()
-			if !bare.refuseExtraOff(rec, httptest.NewRequest(http.MethodGet, "/x/mi-k3s/"+fixtureKey+"/", nil), fixtureKey) {
+			if !bare.refuseExtraOff(rec, httptest.NewRequest(http.MethodGet, "/x/my-k3s/"+fixtureKey+"/", nil), fixtureKey) {
 				t.Fatal("refuseExtraOff let a disabled extra through")
 			}
 			if want := extras.HowToTurnOn("<cluster>", fixtureKey, profile); !strings.Contains(rec.Body.String(), want) {
@@ -260,7 +260,7 @@ func TestEveryRefusalEndsInTheSharedSentence(t *testing.T) {
 	t.Setenv(extras.EnvExtras, fixtureKey+"=off")
 	pinned := &Server{extras: extras.New("", nil, nil)}
 	rec := httptest.NewRecorder()
-	if !pinned.refuseExtraOff(rec, httptest.NewRequest(http.MethodGet, "/x/mi-k3s/"+fixtureKey+"/", nil), fixtureKey) {
+	if !pinned.refuseExtraOff(rec, httptest.NewRequest(http.MethodGet, "/x/my-k3s/"+fixtureKey+"/", nil), fixtureKey) {
 		t.Fatal("refuseExtraOff let a pinned-off extra through")
 	}
 	if want := "turned off by " + extras.EnvExtras + " " + extras.WhereSet; !strings.Contains(rec.Body.String(), want) {

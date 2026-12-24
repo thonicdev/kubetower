@@ -105,31 +105,31 @@ func TestAHelmReleaseAndItsInstanceAreOneApplication(t *testing.T) {
 // a pod a controller runs is its controller's; one nothing claims and nothing
 // uses is in no application.
 func TestSupportingObjectsAttachToTheWorkloadsTheyServe(t *testing.T) {
-	bare := &corev1.Pod{ObjectMeta: om("mc", "debug", kv("run=debug"), nil), Spec: corev1.PodSpec{}}
-	owned := &corev1.Pod{ObjectMeta: om("mc", "server-0", kv("app=mc"), nil)}
+	bare := &corev1.Pod{ObjectMeta: om("mg", "debug", kv("run=debug"), nil), Spec: corev1.PodSpec{}}
+	owned := &corev1.Pod{ObjectMeta: om("mg", "server-0", kv("app=mg"), nil)}
 	owned.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "StatefulSet", Name: "server",
 		UID: "u1", Controller: ptr.To(true)}}
 	got := grouped(t,
-		sts("mc", "server", kv(LabelPartOf+"=minecraft"), kv("app=mc"), "world"),
-		svc("mc", "server", nil, kv("app=mc")),
-		svc("mc", "headless", nil, nil),
-		ingress("mc", "map", "server", "map-tls"),
-		pvc("mc", "world-server-0", nil),
-		pvc("mc", "world-server-old", nil),
-		pvc("mc", "backups", nil),
-		secret("mc", "map-tls", nil, nil),
-		secret("mc", "unused", nil, nil),
-		cron("mc", "backup", nil, mounts("world-server-0")),
+		sts("mg", "server", kv(LabelPartOf+"=minigames"), kv("app=mg"), "world"),
+		svc("mg", "server", nil, kv("app=mg")),
+		svc("mg", "headless", nil, nil),
+		ingress("mg", "map", "server", "map-tls"),
+		pvc("mg", "world-server-0", nil),
+		pvc("mg", "world-server-old", nil),
+		pvc("mg", "backups", nil),
+		secret("mg", "map-tls", nil, nil),
+		secret("mg", "unused", nil, nil),
+		cron("mg", "backup", nil, mounts("world-server-0")),
 		owned, bare,
 	)
 	sameLines(t, "attachments", layout(got), []string{
-		"part-of:minecraft@mc StatefulSet mc/server claim",
-		"part-of:minecraft@mc CronJob mc/backup reference",
-		"part-of:minecraft@mc Service mc/server selector",
-		"part-of:minecraft@mc Ingress mc/map selector",
-		"part-of:minecraft@mc PersistentVolumeClaim mc/world-server-0 reference",
-		"part-of:minecraft@mc Secret mc/map-tls reference",
-		"namespace:mc@mc Pod mc/debug namespace",
+		"part-of:minigames@mg StatefulSet mg/server claim",
+		"part-of:minigames@mg CronJob mg/backup reference",
+		"part-of:minigames@mg Service mg/server selector",
+		"part-of:minigames@mg Ingress mg/map selector",
+		"part-of:minigames@mg PersistentVolumeClaim mg/world-server-0 reference",
+		"part-of:minigames@mg Secret mg/map-tls reference",
+		"namespace:mg@mg Pod mg/debug namespace",
 	})
 }
 

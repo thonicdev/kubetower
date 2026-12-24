@@ -160,10 +160,10 @@ func TestTheExecEnvironmentAContextIsGiven(t *testing.T) {
 		},
 		{
 			name:    "an exec block with no environment at all",
-			context: "MI-K3S",
+			context: "MY-K3S",
 			exec:    execConfig(),
 			changed: true,
-			want:    map[string]string{"HOME": homeFor(home.Base, "MI-K3S")},
+			want:    map[string]string{"HOME": homeFor(home.Base, "MY-K3S")},
 		},
 		{
 			name:    "an ARN survives becoming a directory name",

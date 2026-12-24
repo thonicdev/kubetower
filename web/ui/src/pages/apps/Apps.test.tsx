@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 const HEALTHY: AppSummary = {
-  name: 'minecraft', origin: 'part-of', namespace: 'games', namespaces: ['games'],
+  name: 'minigames', origin: 'part-of', namespace: 'games', namespaces: ['games'],
   health: 'healthy', workloads: 2, ready: 2, desired: 2,
   entry: { text: 'map.home.lan', href: 'https://map.home.lan', kind: 'Ingress', name: 'map' },
   cpu: '1.2', memory: '3.1 GiB', deployedAt: '2026-12-09T10:00:00Z', deployedAge: '3d', deployedBy: 'Deployment/server',
@@ -73,7 +73,7 @@ describe('an application card', () => {
     expect(fact(el, 'workloads')).toBe('2 · 2/2');
     expect(fact(el, 'namespaces')).toBe('games');
     expect(el.querySelector('[data-fact="entry"] a')?.getAttribute('href')).toBe('https://map.home.lan');
-    expect(el.querySelector('[data-app-link]')?.getAttribute('href')).toBe('/c/prod/apps/part-of/games/minecraft');
+    expect(el.querySelector('[data-app-link]')?.getAttribute('href')).toBe('/c/prod/apps/part-of/games/minigames');
     expect(fact(el, 'usage')).toBe('1.2 · 3.1 GiB');
     expect(fact(el, 'deployed')).toBe('3d');
     expect(el.querySelector('[data-partial]')).toBeNull();
@@ -210,7 +210,7 @@ describe('the applications list', () => {
     };
     press('running');
     await waitFor(() => {
-      expect(names()).toEqual(['part-of/games/minecraft']);
+      expect(names()).toEqual(['part-of/games/minigames']);
     });
     press('stopped');
     await waitFor(() => {
@@ -228,7 +228,7 @@ describe('the applications list', () => {
     stubFetch(shell({ '/api/c/prod/apps': listed }));
     mountApp('/c/prod/apps?search=games');
     await waitFor(() => {
-      expect(names()).toEqual(['part-of/games/minecraft', 'helm/games/valheim']);
+      expect(names()).toEqual(['part-of/games/minigames', 'helm/games/valheim']);
     });
   });
 

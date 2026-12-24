@@ -44,7 +44,7 @@ func getPath(h http.Handler, target string) *httptest.ResponseRecorder {
 // as the list's repeatable parameter.
 func TestTheApplicationsNameSurvivesItsAddress(t *testing.T) {
 	for encoded, want := range map[string]string{
-		"minecraft":        "minecraft",
+		"minigames":        "minigames",
 		"team%2Fshop":      "team/shop",
 		"my%20app":         "my app",
 		"100%25%20done%3F": "100% done?",
@@ -74,7 +74,7 @@ func TestTheApplicationPageIsRefusedWhereApplicationsIsOff(t *testing.T) {
 		"never turned on": &fakeApps{},
 	} {
 		var asked []AppQuery
-		rec := getPath(appMux(t, apps, &asked), "/api/c/prod/apps/part-of/games/minecraft")
+		rec := getPath(appMux(t, apps, &asked), "/api/c/prod/apps/part-of/games/minigames")
 		var p Problem
 		_ = json.Unmarshal(rec.Body.Bytes(), &p)
 		if rec.Code != http.StatusNotFound || p.Code != ProblemNotEnabled {
@@ -90,10 +90,10 @@ func TestTheApplicationPageIsRefusedWhereApplicationsIsOff(t *testing.T) {
 // before anything is read.
 func TestTheApplicationPageRefusesWhatNamesNoApplication(t *testing.T) {
 	for _, target := range []string{
-		"/api/c/prod/apps/chart/games/minecraft",
-		"/api/c/prod/apps/part-of/Not_A_Label/minecraft",
-		"/api/c/prod/apps/part-of/games/minecraft?namespace=Not_A_Label",
-		"/api/c/prod/apps/part-of/games/minecraft?namespace=",
+		"/api/c/prod/apps/chart/games/minigames",
+		"/api/c/prod/apps/part-of/Not_A_Label/minigames",
+		"/api/c/prod/apps/part-of/games/minigames?namespace=Not_A_Label",
+		"/api/c/prod/apps/part-of/games/minigames?namespace=",
 	} {
 		var asked []AppQuery
 		rec := getPath(appMux(t, appsOnProd(), &asked), target)
@@ -107,7 +107,7 @@ func TestTheApplicationPageRefusesWhatNamesNoApplication(t *testing.T) {
 // and nothing carried that it does not declare.
 func TestTheApplicationPagePayloadCarriesEveryMemberTheContractDeclares(t *testing.T) {
 	var asked []AppQuery
-	rec := getPath(appMux(t, appsOnProd(), &asked), "/api/c/prod/apps/part-of/games/minecraft")
+	rec := getPath(appMux(t, appsOnProd(), &asked), "/api/c/prod/apps/part-of/games/minigames")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("answered %d: %s", rec.Code, rec.Body.String())
 	}

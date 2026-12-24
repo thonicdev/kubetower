@@ -72,7 +72,7 @@ func describe(relations []Relation) string {
 }
 
 // A pod, with one of every volume shape that matters. Modeled on what
-// docker-desktop and MI-K3S actually serve: every pod there carries a
+// docker-desktop and MY-K3S actually serve: every pod there carries a
 // `kube-api-access-*` projected volume nesting a configMap, and that is the
 // case a fixture-only extractor gets wrong.
 const podManifest = `
