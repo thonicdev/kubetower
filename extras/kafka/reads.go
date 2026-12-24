@@ -50,6 +50,15 @@ const (
 	CodeNoSuchTopic  = "no_such_topic"
 	// CodeNotRegistered: a broker the cluster does not have at the moment.
 	CodeNotRegistered = "not_registered"
+	// CodeMessagesOff: the setting that opens the messages is off.
+	CodeMessagesOff = "messages_off"
+	// CodeInternalTopic: a topic Kafka keeps for itself.
+	CodeInternalTopic = "internal_topic"
+	// What keeps one partition from being read further: a batch larger than
+	// this console opens, one that does not read, one of Kafka before 0.11.
+	CodeBatchTooLarge = "batch_too_large"
+	CodeBatchCorrupt  = "batch_corrupt"
+	CodeBatchOld      = "batch_old_format"
 	// CodeReadFailed: the console itself failed on a broker's answer.
 	CodeReadFailed = "read_failed"
 )

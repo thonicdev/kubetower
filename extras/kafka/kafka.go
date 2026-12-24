@@ -99,7 +99,7 @@ func (Kafka) Needs() string {
 // Legacy is empty: the key has never been anything else.
 func (Kafka) Legacy() []string { return nil }
 
-// Routes are reads only. The two that open tunnels are POSTs, so that nothing
+// Routes are reads only. The three that open tunnels are POSTs, so that nothing
 // but the page itself can start one; the topic is named in the body.
 func (x Kafka) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
@@ -107,5 +107,6 @@ func (x Kafka) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}", Handler: x.cluster(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/brokers", Handler: x.brokers(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/topic", Handler: x.topic(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/messages", Handler: x.messages(h)},
 	}
 }

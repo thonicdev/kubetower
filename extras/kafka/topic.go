@@ -184,15 +184,15 @@ func (p *partitions) read(ctx context.Context, id int, b broker) error {
 	if len(led.partitions) == 0 {
 		return nil
 	}
-	for _, end := range []bool{false, true} {
-		offsets, err := readOffsets(ctx, b, led, end)
+	for _, at := range []int64{firstOffset, nextOffset} {
+		offsets, err := readOffsets(ctx, b, led, at, false)
 		if err != nil {
 			return err
 		}
 		p.mu.Lock()
 		for partition, offset := range offsets {
 			if i, ok := p.at[partition]; ok && mine[partition] {
-				if end {
+				if at == nextOffset {
 					p.list[i].End = &offset
 				} else {
 					p.list[i].Begin = &offset
@@ -218,20 +218,28 @@ func (p *partitions) read(ctx context.Context, id int, b broker) error {
 	return nil
 }
 
-// readOffsets is the first or the next offset of the partitions a broker
-// leads. One it refuses is left out: unknown, never zero.
-func readOffsets(ctx context.Context, b broker, led topicMeta, end bool) (map[int]int64, error) {
+// What readOffsets looks for, as Kafka numbers it. A time in milliseconds is
+// the first message written since.
+const (
+	firstOffset = -2
+	nextOffset  = -1
+)
+
+// readOffsets is one offset of each partition a broker leads. One it refuses
+// is left out: unknown, never zero. With committed, an unfinished transaction is
+// the end.
+func readOffsets(ctx context.Context, b broker, led topicMeta, at int64, committed bool) (map[int]int64, error) {
 	req := kmsg.NewPtrListOffsetsRequest()
 	req.ReplicaID = -1
+	if committed {
+		req.IsolationLevel = 1
+	}
 	t := kmsg.NewListOffsetsRequestTopic()
 	t.Topic = led.name
 	for _, x := range led.partitions {
 		p := kmsg.NewListOffsetsRequestTopicPartition()
 		p.Partition = int32(x.id)
-		p.Timestamp = -2
-		if end {
-			p.Timestamp = -1
-		}
+		p.Timestamp = at
 		t.Partitions = append(t.Partitions, p)
 	}
 	req.Topics = append(req.Topics, t)

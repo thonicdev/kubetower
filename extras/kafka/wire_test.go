@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -198,7 +199,7 @@ func TestNothingAsksABrokerRoundTheGuard(t *testing.T) {
 		asked += strings.Count(text, "kc.SeedBrokers()")
 		guards += strings.Count(text, "&guarded{")
 		for _, call := range regexp.MustCompile(`\bkc\.\w+`).FindAllString(text, -1) {
-			if call != "kc.SeedBrokers" && call != "kc.Close" {
+			if !slices.Contains([]string{"kc.SeedBrokers", "kc.Close", "kc.OptValue"}, call) {
 				t.Errorf("%s calls %s", name, call)
 			}
 		}

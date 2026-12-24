@@ -52,6 +52,8 @@ type fakeHost struct {
 	defErr  error
 	objects map[string][]map[string]any
 	listErr map[string]error
+	// setting is the Messages setting.
+	setting string
 
 	addrs map[string]string // pod -> broker address
 	// refuse is the error a tunnel to a pod answers.
@@ -67,6 +69,13 @@ type fakeHost struct {
 
 func (h *fakeHost) Definitions(*http.Request, string) (extension.CRDRegistry, error) {
 	return h.reg, h.defErr
+}
+
+func (h *fakeHost) Setting(_ *http.Request, _, name string) string {
+	if name != SettingMessages {
+		return ""
+	}
+	return h.setting
 }
 
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
