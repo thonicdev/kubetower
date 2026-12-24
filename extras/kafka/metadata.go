@@ -55,9 +55,9 @@ func upTo(longest int, s string) string {
 // replicaNotAvailable is no error of a partition: a replica of it is down.
 const replicaNotAvailable = 9
 
-// readMetadata asks for every topic: naming one is how a broker that creates
-// topics automatically is made to create it, and placed alone does, saying not
-// to. guard.go refuses the versions of the request that cannot say so.
+// readMetadata always asks for every topic: naming one is how a broker that
+// creates topics automatically is made to create it. guard.go refuses a request
+// that names any, and the versions that cannot say not to create.
 func readMetadata(ctx context.Context, b broker) (metadata, error) {
 	req := kmsg.NewPtrMetadataRequest()
 	req.Topics = nil

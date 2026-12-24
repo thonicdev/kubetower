@@ -702,25 +702,27 @@ func (l *link) gather(ctx context.Context, t target, only string) (*keepers, met
 
 // placed is whether the broker says where groups are kept, or that there is no
 // such place yet, where nobody ever committed. A topic an ACL hides is missing
-// from the list of all, as one that does not exist is; asked for by its name,
-// it is refused. The request says not to create it, and guard.go refuses one
-// that does not.
+// from the list of all, as one that does not exist is. Asked for the end of its
+// first partition, a broker refuses the one and does not know the other: the
+// right it looks at is the same. Metadata would tell them apart too, and before
+// 2.8 a broker creates this topic where that names it, whatever the request
+// says of it.
 func placed(ctx context.Context, b broker, m metadata) bool {
 	for _, x := range m.topics {
 		if x.name == offsetsTopic {
 			return x.refused == nil
 		}
 	}
-	req, topic := kmsg.NewPtrMetadataRequest(), kmsg.NewMetadataRequestTopic()
-	topic.Topic = kmsg.StringPtr(offsetsTopic)
-	req.Topics, req.AllowAutoTopicCreation = append(req.Topics, topic), false
-	raw, err := b.ask(ctx, req)
+	raw, err := b.ask(ctx, endsOf([]spot{{offsetsTopic, 0}}))
 	if err != nil {
 		return false
 	}
-	return slices.ContainsFunc(raw.(*kmsg.MetadataResponse).Topics, func(x kmsg.MetadataResponseTopic) bool {
-		return x.Topic != nil && *x.Topic == offsetsTopic && isKafka(refusedKafka(x.ErrorCode), kerr.UnknownTopicOrPartition)
-	})
+	for _, x := range raw.(*kmsg.ListOffsetsResponse).Topics {
+		if x.Topic == offsetsTopic && len(x.Partitions) == 1 {
+			return isKafka(refusedKafka(x.Partitions[0].ErrorCode), kerr.UnknownTopicOrPartition)
+		}
+	}
+	return false
 }
 
 // askThose runs use on the brokers of ids that are true, and is why each of
@@ -787,22 +789,11 @@ func (l *link) ends(ctx context.Context, t target, m metadata, topics map[string
 // readEnds is the next offset of partitions a broker leads, those of one topic
 // together. One it refuses is left out.
 func readEnds(ctx context.Context, b broker, led []spot) (map[spot]int64, error) {
-	req := kmsg.NewPtrListOffsetsRequest()
-	req.ReplicaID = -1
 	wanted := map[spot]bool{}
 	for _, at := range led {
-		if n := len(req.Topics); n == 0 || req.Topics[n-1].Topic != at.topic {
-			t := kmsg.NewListOffsetsRequestTopic()
-			t.Topic = at.topic
-			req.Topics = append(req.Topics, t)
-		}
-		p := kmsg.NewListOffsetsRequestTopicPartition()
-		p.Partition, p.Timestamp = int32(at.partition), nextOffset
-		last := &req.Topics[len(req.Topics)-1]
-		last.Partitions = append(last.Partitions, p)
 		wanted[at] = true
 	}
-	raw, err := b.ask(ctx, req)
+	raw, err := b.ask(ctx, endsOf(led))
 	if err != nil {
 		return nil, err
 	}
@@ -815,4 +806,22 @@ func readEnds(ctx context.Context, b broker, led []spot) (map[spot]int64, error)
 		}
 	}
 	return out, nil
+}
+
+// endsOf asks for the next offset of partitions, those of one topic together.
+func endsOf(led []spot) *kmsg.ListOffsetsRequest {
+	req := kmsg.NewPtrListOffsetsRequest()
+	req.ReplicaID = -1
+	for _, at := range led {
+		if n := len(req.Topics); n == 0 || req.Topics[n-1].Topic != at.topic {
+			t := kmsg.NewListOffsetsRequestTopic()
+			t.Topic = at.topic
+			req.Topics = append(req.Topics, t)
+		}
+		p := kmsg.NewListOffsetsRequestTopicPartition()
+		p.Partition, p.Timestamp = int32(at.partition), nextOffset
+		last := &req.Topics[len(req.Topics)-1]
+		last.Partitions = append(last.Partitions, p)
+	}
+	return req
 }
