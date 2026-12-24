@@ -419,7 +419,8 @@ func TestMessagesReadTogetherStayBounded(t *testing.T) {
 	for range 15 {
 		wide = append(wide, &kgo.Record{Value: make([]byte, 1<<20)})
 	}
-	for name, raw := range map[string][]byte{"many batches": nil, "tiny messages": batchOf(t, kgo.ZstdCompression(), tiny), "wide batches": batchOf(t, kgo.ZstdCompression(), wide)} {
+	for name, raw := range map[string][]byte{"many batches": nil, "tiny messages": batchOf(t, kgo.ZstdCompression(), tiny), "wide batches": batchOf(t, kgo.ZstdCompression(), wide),
+		"wide batches, gzip": batchOf(t, kgo.GzipCompression(), wide), "wide batches, lz4": batchOf(t, kgo.Lz4Compression(), wide), "wide batches, snappy": batchOf(t, kgo.SnappyCompression(), wide)} {
 		t.Run(name, func(t *testing.T) {
 			g := g
 			if raw != nil {

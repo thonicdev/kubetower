@@ -236,6 +236,9 @@ func (s *scan) batch(batch *kmsg.RecordBatch, from, to int64) (int64, bool, erro
 	}
 	used := maxBatch
 	defer func() { s.budget.close(used) }()
+	if batch.Attributes&7 == int16(kgo.CodecZstd) {
+		fitWindow(batch.Records)
+	}
 	in, err := s.inflate.Decompress(batch.Records, kgo.CompressionCodecType(batch.Attributes&7))
 	if errors.Is(err, kgo.ErrMaxDecompress) || len(in) > maxBatch {
 		s.skip(batch.FirstOffset, batch.FirstOffset+int64(batch.LastOffsetDelta))
@@ -271,6 +274,21 @@ func (s *scan) batch(batch *kmsg.RecordBatch, from, to int64) (int64, bool, erro
 		}
 	}
 	return next, true, nil
+}
+
+// fitWindow lowers the window a zstd frame announces to maxBatch. The highest
+// levels announce up to 128 MiB for a batch of a few bytes, and a decoder
+// refuses that before reading it. Nothing is lost: a batch that opens to maxBatch
+// at most never looks further back, and a larger one is refused for its size.
+func fitWindow(frame []byte) {
+	const (
+		magic  = 0xFD2FB528
+		single = 1 << 5  // no window: the frame says its whole size instead
+		fits   = 14 << 3 // 2^(10+14) bytes, which is maxBatch
+	)
+	if len(frame) > 5 && binary.LittleEndian.Uint32(frame) == magic && frame[4]&single == 0 && frame[5] > fits {
+		frame[5] = fits
+	}
 }
 
 func readRecord(in []byte, batch *kmsg.RecordBatch) (record, bool) {

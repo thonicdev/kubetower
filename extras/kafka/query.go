@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
@@ -160,7 +161,11 @@ type reader struct {
 	kept []Message
 	// skipped are the batches it went past unopened.
 	skipped []Skipped
-	why     *problem
+	// why ends the partition's reading, for this page only where wait is set:
+	// its leader is moving, or what it was asked for has just been deleted. The
+	// next page asks the metadata again.
+	why  *problem
+	wait bool
 	// ask is how many bytes the next request asks for, nothing how many in a
 	// row brought none.
 	ask     int64
@@ -171,8 +176,11 @@ type reader struct {
 	// one would leave a hole.
 	inside                bool
 	window, from, reached int64
-	cost                  int64
-	found                 []Message
+	// narrow is set once a batch did not read: what is newer than it is looked
+	// for in ever smaller windows.
+	narrow bool
+	cost   int64
+	found  []Message
 	// dropped is whether found lost its oldest, past what a page shows.
 	dropped bool
 }
@@ -274,7 +282,7 @@ func (q *query) place(ctx context.Context, b broker, mine []*reader) error {
 		begin, one := begins[r.id]
 		end, two := ends[r.id]
 		if !one || !two {
-			r.why = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker did not say where this partition begins and ends.", nil)
+			r.why, r.wait = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker did not say where this partition begins and ends.", nil), true
 			continue
 		}
 		r.begin, r.end, r.known = begin, end, true
@@ -367,7 +375,7 @@ func (q *query) fetch(ctx context.Context, id int, b broker, open []*reader) (ma
 		}
 		delete(byID, p.id)
 		if err := refusedKafka(p.code); err != nil {
-			r.why = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker refused this partition.", err)
+			r.why, r.wait = problemf(http.StatusBadGateway, CodeKafkaRefused, "The broker refused this partition.", err), passing(p.code)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -489,6 +497,10 @@ func (q *query) take(b broker, r *reader, p fetchedPart) (bool, error) {
 			return true
 		}}
 	reached, err := s.read(p.batches, from, to)
+	if (errors.Is(err, errOldFormat) || errors.Is(err, errCorrupt)) && q.backwards() && r.window > 1 {
+		q.shrink(r)
+		return true, nil
+	}
 	if q.backwards() {
 		r.reached, r.cost = reached, r.cost+s.used
 		if err == nil && reached >= to {
@@ -508,11 +520,32 @@ func (q *query) take(b broker, r *reader, p fetchedPart) (bool, error) {
 	return reached > from, nil
 }
 
+// passing says whether a refusal is of the moment: a leader that moves, or
+// messages the topic no longer keeps, for which place finds the new start.
+func passing(code int16) bool {
+	err := kerr.ErrorForCode(code)
+	return kerr.IsRetriable(err) || errors.Is(err, kerr.OffsetOutOfRange)
+}
+
+// shrink begins a window again, smaller, after a batch in it did not read. The
+// messages after that batch are newer, and shown: only a window of that batch
+// alone ends the partition.
+func (q *query) shrink(r *reader) {
+	for _, m := range r.found {
+		q.budget.spend(-m.weight())
+	}
+	r.found, r.inside, r.narrow = nil, false, true
+	// What it went past is met again.
+	r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return s.First < r.at })
+	r.window = max(r.window/4, 1)
+}
+
 // endWindow ends a window read backwards: what it holds is kept, newest first, and
 // the next window is the one before it, as wide as the batches allow.
 func (q *query) endWindow(r *reader) {
 	const wanted = maxPartitionFetch
 	switch {
+	case r.narrow:
 	case r.cost*4 <= wanted:
 		r.window = min(r.window*4, maxWindow)
 	case r.cost > 2*wanted:
@@ -532,18 +565,39 @@ func (q *query) endWindow(r *reader) {
 
 // matches says whether a message holds the text looked for.
 func (q *query) matches(rec record) bool {
-	return len(q.search) == 0 || bytes.Contains(lower(rec.key), q.search) || bytes.Contains(lower(rec.value), q.search)
+	return len(q.search) == 0 || holds(rec.key, q.search) || holds(rec.value, q.search)
+}
+
+// holds looks for text, whatever its case, a piece at a time: a value can be as
+// large as a batch, and a copy of it would be in no budget.
+func holds(in, text []byte) bool {
+	var piece [4096]byte
+	for {
+		n := copy(piece[:], in)
+		fold(piece[:n])
+		if bytes.Contains(piece[:n], text) {
+			return true
+		}
+		if n == len(in) {
+			return false
+		}
+		// What begins at the end of a piece is found in the next.
+		in = in[n-len(text)+1:]
+	}
 }
 
 // lower folds ASCII letters and leaves every other byte alone, so bytes that
 // are no text keep their length and their meaning.
 func lower(in []byte) []byte {
-	out := make([]byte, len(in))
+	out := bytes.Clone(in)
+	fold(out)
+	return out
+}
+
+func fold(in []byte) {
 	for i, c := range in {
 		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
+			in[i] = c + 'a' - 'A'
 		}
-		out[i] = c
 	}
-	return out
 }

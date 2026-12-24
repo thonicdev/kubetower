@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/thonicdev/kubetower/extension"
 )
@@ -22,7 +23,8 @@ const (
 	maxHeader = 1 << 10
 	// maxMessagesAsk bounds the body: it can hold an offset for each partition.
 	maxMessagesAsk = 512 << 10
-	maxSearch      = 200
+	// maxSearch is in characters, as the page's own limit is.
+	maxSearch = 200
 )
 
 // Header is one header of a message.
@@ -87,7 +89,7 @@ type Messages struct {
 	// Skipped are the batches the read went past.
 	Skipped []Skipped `json:"skipped"`
 	// Unread is why a broker gave nothing, by its id, and Partitions why one
-	// partition was not read further.
+	// partition was not read further. One that is still in Next is asked again.
 	Unread     map[int]*problem `json:"unread"`
 	Partitions map[int]*problem `json:"partitions"`
 }
@@ -112,7 +114,7 @@ const notStarted = -1
 
 func (a messagesAsk) valid() bool {
 	return topicName.MatchString(a.Topic) && slices.Contains([]string{"newest", "offset", "time"}, a.From) &&
-		len(a.At) <= maxPartition && a.Offset >= 0 && a.Time >= 0 && len(a.Search) <= maxSearch && (a.Partition == nil || *a.Partition >= 0)
+		len(a.At) <= maxPartition && a.Offset >= 0 && a.Time >= 0 && utf8.RuneCountInString(a.Search) <= maxSearch && (a.Partition == nil || *a.Partition >= 0)
 }
 
 func (Kafka) messages(h extension.Host) http.Handler {
@@ -260,6 +262,7 @@ func (q *query) gather(out *Messages) {
 		for _, r := range mine {
 			switch {
 			case id < 0:
+				r.wait = true
 				out.Partitions[r.id] = problemf(http.StatusBadGateway, CodeKafkaRefused, "This partition has no leader.", nil)
 			case r.why != nil:
 				out.Partitions[r.id] = r.why
@@ -303,7 +306,7 @@ func (q *query) gather(out *Messages) {
 		taken[best]++
 	}
 	// The partitions that went further go after those that did not, and those
-	// of a broker that gave nothing go last: on the next page they would take
+	// that no broker gave anything of go last: on the next page they would take
 	// the time of the others again.
 	const waited, went, unread = 0, 1, 2
 	class := map[int]int{}
@@ -317,15 +320,15 @@ func (q *query) gather(out *Messages) {
 			}
 			// What lies past it was not reached by this page.
 			r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (s.First >= at) != q.backwards() })
-		} else if r.why != nil {
+		} else if r.why != nil && !r.wait {
 			more = false
 		}
-		if more && r.leader >= 0 {
+		if more {
 			out.Next = append(out.Next, Place{r.id, at})
 			switch {
 			case at != r.start:
 				class[r.id] = went
-			case out.Unread[r.leader] != nil:
+			case r.wait || out.Unread[r.leader] != nil:
 				class[r.id] = unread
 			default:
 				class[r.id] = waited
