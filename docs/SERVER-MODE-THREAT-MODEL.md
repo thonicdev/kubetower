@@ -578,7 +578,7 @@ verb and the same held answers:
   request, and their messages are counted while they are decoded
   (`extras/kafka/decode.go`). These requests take the same six places. **What
   remains**: three sign-ins searching at once can hold them all, up to 20
-  seconds each.
+  seconds each, and 15 more where they are slow to take their answer.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names

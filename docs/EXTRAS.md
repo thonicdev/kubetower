@@ -894,6 +894,13 @@ the brokers themselves: an application may create its topics without a
   messages looked at and 14 seconds; 32 KiB of a value, 4 KiB of a key, 100
   headers of 1 KiB. A search that stopped goes on from there. A batch over 4 MiB
   as sent, or 16 MiB once open, is skipped and named by its offsets.
+- **A partition refused for a moment**, its leader moving or having none, is
+  named and asked again on the next page. One the console cannot read on is
+  named and left there; what is newer than the batch it stopped at is shown.
+- **A broker that says nothing** is not waited for alone: another is asked
+  beside it after 2.5 seconds, two at a time, four at most. Where these four are
+  silent, a fifth that would answer is not reached. One that takes more than 5
+  seconds may be given up when others are silent beside it.
 - **Unknown is a dash.** A broker that did not answer is named, with why, and a
   size it holds part of is unknown, never zero. One that is stopped is named
   too, from the node pool that declares it and the partitions it holds.
