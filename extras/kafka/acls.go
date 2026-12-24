@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -79,7 +80,7 @@ func readRules(r *http.Request, h extension.Host, as string) (Rules, *problem) {
 	var said []declaredRule
 	_, p = l.first(r.Context(), t, func(ctx context.Context, node Pod, b broker, _ metadata) error {
 		var err error
-		said, out.Configured, err = readACLs(ctx, b)
+		said, out.Configured, err = readACLs(ctx, b, kmsg.ACLResourceTypeAny)
 		if errors.Is(err, kerr.ClusterAuthorizationFailed) {
 			who := "The listener " + l.listener.Name
 			if l.as != nil {
@@ -157,11 +158,11 @@ func fmtBool(b bool) int {
 	return 0
 }
 
-// readACLs asks for every rule. on is false for a broker that has nothing to
+// readACLs asks for every rule about one kind of resource, or any. on is false for a broker that has nothing to
 // check them with, which is not a cluster without a rule.
-func readACLs(ctx context.Context, b broker) (out []declaredRule, on bool, err error) {
+func readACLs(ctx context.Context, b broker, about kmsg.ACLResourceType) (out []declaredRule, on bool, err error) {
 	req := kmsg.NewPtrDescribeACLsRequest()
-	req.ResourceType, req.ResourcePatternType = kmsg.ACLResourceTypeAny, kmsg.ACLResourcePatternTypeAny
+	req.ResourceType, req.ResourcePatternType = about, kmsg.ACLResourcePatternTypeAny
 	req.Operation, req.PermissionType = kmsg.ACLOperationAny, kmsg.ACLPermissionTypeAny
 	raw, err := b.ask(ctx, req)
 	if err != nil {
@@ -220,4 +221,11 @@ func authorizationOf(o map[string]any) (kind string, supers []string, cut bool) 
 		supers = append(supers, short("User:"+s))
 	}
 	return short(str(o, "spec", "kafka", "authorization", "type")), supers, len(list) > maxSupers
+}
+
+// openByDefault is whether the cluster's resource lets anyone do what no rule
+// is about.
+func openByDefault(o map[string]any) bool {
+	config, _, _ := unstructured.NestedMap(o, "spec", "kafka", "config")
+	return fmt.Sprint(config["allow.everyone.if.no.acl.found"]) == "true"
 }

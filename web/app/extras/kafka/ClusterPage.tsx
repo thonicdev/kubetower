@@ -92,12 +92,13 @@ function Contents({ state, cluster, namespace, name, user }: { state: State; clu
   const [tab, setTab] = useUrlParameter('tab');
   const unread = state.brokers.flatMap((b) => (b.unread === undefined ? [] : [{ id: b.id, why: b.unread }]));
   const { totals } = state;
+  const topics = totals.topics - totals.internal;
   return (
     <>
       <Tabs
         label="This Kafka cluster"
         tabs={[
-          { key: 'topics', label: 'Topics', count: totals.topics - totals.internal },
+          { key: 'topics', label: 'Topics', count: state.hidden ? `≥ ${count(topics)}` : topics },
           { key: 'groups', label: 'Groups' },
           { key: 'brokers', label: 'Brokers', count: state.brokers.length },
           { key: 'acls', label: 'ACLs' },
@@ -110,6 +111,7 @@ function Contents({ state, cluster, namespace, name, user }: { state: State; clu
           ...brokerNotes(unread),
           state.brokersCut === true ? `Only ${count(state.brokers.length)} brokers listed` : undefined,
           totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
+          state.hidden && tab !== 'groups' && tab !== 'acls' ? 'An ACL may hide some topics' : undefined,
           noteOf('KafkaTopics', state.declared),
         ]}
       />
@@ -151,7 +153,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
   const counts: Readonly<Record<Show, number>> = { all: totals.topics - totals.internal, under: totals.under, offline: totals.offline, internal: totals.internal };
   const tile = (f: Show, label: string, tone: 'warn' | 'bad' | undefined) => {
     const n = counts[f];
-    const floor = totals.unread > 0 && (f === 'under' || f === 'offline') ? '≥ ' : '';
+    const floor = state.hidden || (totals.unread > 0 && (f === 'under' || f === 'offline')) ? '≥ ' : '';
     return (
       <FilterTile key={f} data-filter={f} count={`${floor}${String(n)}`} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
     );
@@ -177,7 +179,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
         <FilterBox name="topic" value={filter} onChange={setFilter} label="Filter the topics by name" placeholder="Topic" />
       </div>
       {list.length === 0 ? (
-        <p className="text-sm text-muted">{state.topics.length === 0 ? 'No topic.' : 'No match.'}</p>
+        <p className="text-sm text-muted">{state.topics.length > 0 ? 'No match.' : state.hidden ? 'No topic seen.' : 'No topic.'}</p>
       ) : (
         <Windowed items={list} key={`${show}-${wanted}-${sort}`}>
           {(shown) => (
@@ -242,14 +244,14 @@ function Brokers({ state }: { state: State }): ReactNode {
       )}
       <TileGrid label="Brokers">
         {state.brokers.map((b) => (
-          <BrokerCard key={b.id} b={b} controller={state.controller === b.id} />
+          <BrokerCard key={b.id} b={b} floor={state.hidden || state.totals.unread > 0 ? '≥ ' : ''} controller={state.controller === b.id} />
         ))}
       </TileGrid>
     </>
   );
 }
 
-function BrokerCard({ b, controller }: { b: Broker; controller: boolean }): ReactNode {
+function BrokerCard({ b, floor, controller }: { b: Broker; floor: string; controller: boolean }): ReactNode {
   const disk = b.disk;
   const taken = disk === null || disk.total === null || disk.usable === null ? null : disk.total - disk.usable;
   const share = taken === null || disk?.total === null || disk === null ? 0 : taken / disk.total;
@@ -276,15 +278,15 @@ function BrokerCard({ b, controller }: { b: Broker; controller: boolean }): Reac
         <div className="flex items-center gap-2" title="The disk of its log directories">
           <Bar part={taken} whole={disk?.total ?? null} tone={share > 0.9 ? 'bg-bad' : share > 0.75 ? 'bg-warn' : 'bg-accent'} />
           <span className="tabular-nums">
-            {taken === null ? bytes(disk?.used ?? null) : `${bytes(taken)} / ${bytes(disk?.total ?? null)}`}
+            {taken === null ? `${disk === null ? '' : floor}${bytes(disk?.used ?? null)}` : `${bytes(taken)} / ${bytes(disk?.total ?? null)}`}
           </span>
         </div>
         <div className="flex gap-4">
           <span>
-            <span className="text-sm font-medium text-fg tabular-nums">{count(b.leaders)}</span> leaders
+            <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.leaders)}`}</span> leaders
           </span>
           <span>
-            <span className="text-sm font-medium text-fg tabular-nums">{count(b.replicas)}</span> replicas
+            <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.replicas)}`}</span> replicas
           </span>
         </div>
       </div>

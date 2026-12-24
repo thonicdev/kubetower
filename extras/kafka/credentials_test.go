@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kfake"
 	"github.com/twmb/franz-go/pkg/kmsg"
 
@@ -217,6 +218,56 @@ func TestARefusedUserIsTriedOnce(t *testing.T) {
 	}
 }
 
+// A broker that cannot be signed in to, for a reason that is not the password:
+// the user is not blamed, and nothing of the exchange is sent.
+func TestABrokerThatTakesNoSignIn(t *testing.T) {
+	announces := func(handshake int16) func(*testing.T) *rig {
+		return func(t *testing.T) *rig {
+			g := openScram(t, 1)
+			g.fake.ControlKey(18, func(r kmsg.Request) (kmsg.Response, error, bool) {
+				g.fake.KeepControl()
+				resp := r.ResponseKind().(*kmsg.ApiVersionsResponse)
+				add := func(key, most int16) {
+					a := kmsg.NewApiVersionsResponseApiKey()
+					a.ApiKey, a.MaxVersion = key, most
+					resp.ApiKeys = append(resp.ApiKeys, a)
+				}
+				for key := range readOnly {
+					add(key, 12)
+				}
+				if handshake >= 0 {
+					add(17, handshake)
+				}
+				return resp, nil, true
+			})
+			return g
+		}
+	}
+	for name, c := range map[string]struct {
+		open func(*testing.T) *rig
+		says string
+	}{
+		"no handshake":  {announces(-1), "offers no way to sign in"},
+		"the first one": {announces(0), "offers no way to sign in"},
+		"a certificate wanted": {func(t *testing.T) *rig {
+			ca, cert := authority(t, brokerNames(1)...)
+			g := openScram(t, 1, kfake.TLS(&tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: x509.NewCertPool()}))
+			g.host.objects["kafkas"][0]["status"] = published("scram", ca)
+			return g
+		}, "refused the TLS connection"},
+	} {
+		g := c.open(t)
+		rec := serve(g.host, http.MethodPost, demo+"/brokers", asReader)
+		refusedWith(t, rec, http.StatusBadGateway, CodeKafkaRefused)
+		if !strings.Contains(rec.Body.String(), c.says) || strings.Contains(rec.Body.String(), "reader") {
+			t.Errorf("%s: said %s", name, rec.Body)
+		}
+		if n := g.received()[36]; n != 0 {
+			t.Errorf("%s: %d messages of the exchange were sent", name, n)
+		}
+	}
+}
+
 // A user may be called anything, one of the operator's Secrets included.
 func TestTheOperatorsSecretsAreNeverRead(t *testing.T) {
 	for _, name := range []string{"demo-clients-ca", "demo-clients-ca-cert", "demo-cluster-ca", "demo-cluster-ca-cert", "demo-cluster-operator-certs",
@@ -301,6 +352,24 @@ func TestCredentialsAreSaidNowhere(t *testing.T) {
 			return resp, nil, true
 		})
 	}
+	// refuses makes it repeat what it is sent as why it refuses, the proof of
+	// the password included.
+	refuses := func(code int16) func() *rig {
+		return func() *rig {
+			g := openScram(t, 1)
+			i := 0
+			g.fake.ControlKey(36, func(r kmsg.Request) (kmsg.Response, error, bool) {
+				g.fake.KeepControl()
+				if i++; i%2 == 1 {
+					return nil, nil, false
+				}
+				resp := r.ResponseKind().(*kmsg.SASLAuthenticateResponse)
+				resp.ErrorCode, resp.ErrorMessage = code, kmsg.StringPtr(marker+" "+string(r.(*kmsg.SASLAuthenticateRequest).SASLAuthBytes))
+				return resp, nil, true
+			})
+			return g
+		}
+	}
 	key := func(value string) func() *rig {
 		return func() *rig {
 			g := openCert(t)
@@ -325,6 +394,9 @@ func TestCredentialsAreSaidNowhere(t *testing.T) {
 		"a broker that says rubbish":   func() *rig { g := openScram(t, 1); answers(g, marker); return g },
 		"a broker that is not one":     func() *rig { g := openScram(t, 1); answers(g, "", "v=AAAA"); return g },
 		"a broker that gives a reason": func() *rig { g := openScram(t, 1); answers(g, "", "e="+marker); return g },
+		"refused, with the exchange":   refuses(kerr.SaslAuthenticationFailed.Code),
+		"refused for another reason":   refuses(kerr.IllegalSaslState.Code),
+		"refused with an unknown code": refuses(9999),
 	} {
 		g := open()
 		for _, path := range []string{"/brokers", "/groups", "/acls"} {
@@ -333,7 +405,7 @@ func TestCredentialsAreSaidNowhere(t *testing.T) {
 			if (rec.Code == http.StatusOK) != (name == "taken") {
 				t.Errorf("%s: %s answered %d %s", name, path, rec.Code, body)
 			}
-			for _, not := range []string{marker, "signature", "PEM", "nonce", "BEGIN"} {
+			for _, not := range []string{marker, "signature", "PEM", "nonce", "BEGIN", ",p=", "c=biws"} {
 				if strings.Contains(body, not) && name != "taken" || strings.Contains(body, marker) {
 					t.Errorf("%s: %s said %q: %s", name, path, not, body)
 				}

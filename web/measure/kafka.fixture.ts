@@ -96,6 +96,7 @@ const STATE: State = {
   brokers: [broker(0, 47, 24), broker(1, 46, 23), broker(2, 44, 81)],
   topics: TOPICS,
   totals: { unread: 0, topics: TOPICS.length, internal: 1, under: 2, offline: 0 },
+  hidden: false,
   declared: read,
 };
 
@@ -341,6 +342,14 @@ export const kafkaLockedAnswers = (cluster: string, users: number): Readonly<Rec
   [`/x/${cluster}/kafka/clusters/shop/events`]: { ...DETAIL, cluster: LOCKED, listener: null, users: USERS.slice(0, users) } satisfies Detail,
   [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, via: { listener: 'tls', tls: true, verified: true, user: 'billing-service' } } satisfies State,
 });
+
+/** Read as a KafkaUser that is shown three topics, or none, and not told of the others. */
+export const kafkaTopicsHiddenAnswers = (cluster: string, seen: number): Readonly<Record<string, unknown>> => {
+  const answers = kafkaLockedAnswers(cluster, 1);
+  const at = `/x/${cluster}/kafka/clusters/shop/events/brokers`;
+  const topics = TOPICS.slice(1, 1 + seen);
+  return { ...answers, [at]: { ...(answers[at] as State), topics, hidden: true, totals: { unread: 0, topics: topics.length, internal: 0, under: 0, offline: 0 } } satisfies State };
+};
 
 /** The person may not read the Secret of the one they picked. */
 export const kafkaSecretRefusedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> => ({

@@ -166,6 +166,13 @@ func (b broker) ask(ctx context.Context, req kmsg.Request) (kmsg.Response, error
 		if why := b.no.get(); why != nil {
 			return nil, why
 		}
+		// While signing in, the client puts the broker's own words before the
+		// error, and those can repeat what it was sent, the proof of the
+		// password included. The error alone is kept.
+		var refused *kerr.Error
+		if errors.As(err, &refused) {
+			return nil, refused
+		}
 	}
 	return resp, err
 }
@@ -315,7 +322,14 @@ func (l *link) said(pod string, err error) *problem {
 		return problemf(http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+key(l.namespace, pod)+" could be opened.", err)
 	case errors.Is(err, errUnproved):
 		return problemf(http.StatusBadGateway, CodeUserRefused, pod+" did not prove it knows the KafkaUser "+l.asName()+".", nil)
-	case errors.Is(err, kerr.SaslAuthenticationFailed), l.as != nil && isAlert(err):
+	case errors.Is(err, errNotARead) && l.as != nil && l.as.password != "":
+		// What the client falls back on where a broker announces no SASL, or
+		// its first version alone. The guard sent none of it.
+		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" offers no way to sign in that this console uses.", nil)
+	case isAlert(err) && (l.as == nil || l.as.certificate == nil):
+		// Nothing of the user was sent yet.
+		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" refused the TLS connection.", err)
+	case errors.Is(err, kerr.SaslAuthenticationFailed), isAlert(err):
 		return problemf(http.StatusForbidden, CodeUserRefused, pod+" did not take the credentials of the KafkaUser "+l.asName()+".", nil)
 	case errors.Is(err, errTooLarge):
 		return problemf(http.StatusBadGateway, CodeTooLarge, pod+" answered more than this console reads.", err)

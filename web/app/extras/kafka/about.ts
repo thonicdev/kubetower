@@ -16,7 +16,7 @@ export const about: ExtensionAbout = {
     'From the brokers: their metadata, disk use, the offsets and the settings of a topic',
     'The consumer groups: their members and the offsets they committed. None is changed',
     'The ACLs, by principal',
-    'The Secret of the KafkaUser a listener with authentication is read as. It is sent to the brokers, and nowhere else',
+    'The Secret of the KafkaUser a listener with authentication is read as. Its password and its private key are sent nowhere, the brokers included',
     'The messages of a topic, on a cluster whose Messages setting is on. None is kept, and no consumer group is used',
   ],
   permissions: [

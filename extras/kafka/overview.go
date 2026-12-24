@@ -120,6 +120,7 @@ type target struct {
 	authorization string
 	superUsers    []string
 	supersCut     bool
+	openByDefault bool
 }
 
 func readTarget(r *http.Request, h extension.Host) (target, *problem) {
@@ -146,6 +147,7 @@ func readTarget(r *http.Request, h extension.Host) (target, *problem) {
 	t.Pools = source
 	t.Cluster.Cluster = summarise(found, pools[key(namespace, name)], known(source))
 	t.authorization, t.superUsers, t.supersCut = authorizationOf(found.Object)
+	t.openByDefault = openByDefault(found.Object)
 	t.Listener = openListener(t.Cluster.Cluster.Listeners)
 
 	pods, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: namespace, LabelSelector: labelCluster + "=" + name, Limit: maxPods})

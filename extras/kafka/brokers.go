@@ -74,7 +74,10 @@ type State struct {
 	Topics     []Topic `json:"topics"`
 	// Topics is at most maxTopics of them, those with a partition in trouble
 	// first; Totals counts every one.
-	Totals   Totals `json:"totals"`
+	Totals Totals `json:"totals"`
+	// Hidden is whether an ACL may keep some topics from who asked: every count
+	// is then of those it was shown.
+	Hidden   bool   `json:"hidden"`
 	Declared Source `json:"declared"`
 }
 
@@ -166,9 +169,10 @@ func readState(r *http.Request, h extension.Host, as string) (State, *problem) {
 	var s *sizes
 	var controller *int
 	failed := map[int]*problem{}
-	asked := -1
+	asked, sees := -1, false
 	m, p := l.first(ctx, t, func(ctx context.Context, node Pod, b broker, m metadata) error {
 		s, asked = sizesOf(m), node.ID
+		sees = seesTopics(ctx, b, t, l)
 		if err := s.read(ctx, node.ID, b); err != nil {
 			failed[node.ID] = l.said(node.Name, err)
 			return nil
@@ -193,7 +197,7 @@ func readState(r *http.Request, h extension.Host, as string) (State, *problem) {
 		}
 		list[i].Unread = failed[list[i].ID]
 	}
-	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, BrokersCut: cut}
+	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, BrokersCut: cut, Hidden: !sees}
 	var declared map[string]Declared
 	declared, out.Declared = readDeclared(r, h, t)
 	out.Topics, out.Totals = topicRows(m, s, declared)

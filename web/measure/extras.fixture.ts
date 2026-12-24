@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -1979,6 +1979,9 @@ export const EXTRA_SCENES = {
   'extra-kafka-user-one': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 1), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-user-pick': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 3), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-user-none': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 0), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-topics-hidden': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 2), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-topics-unseen': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 0), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-brokers-hidden': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 2), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-user-refused': { key: 'kafka', answers: kafkaSecretRefusedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events?user=nightly-export' },
   'extra-kafka-acls': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=acls' },
   'extra-kafka-acls-cut': { key: 'kafka', answers: kafkaAclsCutAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=acls' },

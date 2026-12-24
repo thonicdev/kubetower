@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { GroupPage } from './GroupPage';
@@ -207,6 +207,32 @@ describe('what was not read', () => {
     await drawn('[data-topic="denied"]');
     expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
+  });
+
+  it('counts the topics an ACL may hide as a floor, on both pages', async () => {
+    draw('/clusters/shop/events', kafkaTopicsHiddenAnswers('demo', 2));
+    await drawn('[data-topic]');
+    expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');
+    expect(document.querySelector('[data-tab="topics"]')?.textContent).toBe('Topics ≥ 2');
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['≥2', '≥0', '≥0', '≥0']);
+    fireEvent.click(document.querySelector('[data-tab="brokers"]') as Element);
+    await drawn('[data-broker="1"]');
+    expect(document.querySelector('[data-broker="1"]')?.textContent).toMatch(/≥ 46 leaders≥ 137 replicas/);
+    expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');
+    fireEvent.click(document.querySelector('[data-tab="acls"]') as Element);
+    await drawn('[data-rule]');
+    expect(document.body.textContent).not.toContain('may hide some topics');
+  });
+
+  it('does not say there is no topic where one may be hidden', async () => {
+    draw('/clusters/shop/events', kafkaTopicsHiddenAnswers('demo', 0));
+    await drawn('[data-notes]');
+    expect(document.body.textContent).toContain('No topic seen.');
+    expect(document.body.textContent).not.toContain('No topic.');
+    cleanup();
+    draw('/clusters/shop/events', kafkaAnswers('demo'));
+    await drawn('[data-topic]');
+    expect(document.body.textContent).not.toMatch(/≥|may hide/);
   });
 
   it('says which lists are cut', async () => {

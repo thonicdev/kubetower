@@ -888,6 +888,10 @@ the brokers themselves: an application may create its topics without a
   `user.key` alone, once a request, and only when a port-forward is open to a
   broker pod of that cluster. It is not kept, and is in no answer,
   log line or error. What Kafka lets that user see is what the page shows.
+- **Topics an ACL hides** are left out by the brokers without a word. The page
+  says that some may be, and shows its counts as floors, unless it knows
+  better: no authorization, a super user, or rules that let who asks describe
+  every topic, where they may be read.
 - **Credentials that are not sent**: to a listener without TLS, or whose status
   publishes no certificate to check the brokers with, and to one that asks for
   OAuth or a custom authentication. The page names which. The operator's own

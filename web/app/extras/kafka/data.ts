@@ -148,6 +148,8 @@ export interface State {
   topics: Topic[];
   /** Every topic, where `topics` can be fewer. Those `unread` may be under-replicated or offline too. */
   totals: { unread: number; topics: number; internal: number; under: number; offline: number };
+  /** Whether an ACL may keep some topics from who asked. */
+  hidden: boolean;
   declared: Source;
 }
 
