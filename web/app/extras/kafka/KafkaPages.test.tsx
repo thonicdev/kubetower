@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -396,6 +396,61 @@ describe('the messages of a topic', () => {
     fireEvent.click(document.querySelector('[data-read]') as Element);
     await drawn('[data-message]');
     expect(asks(asked).map((a) => a.search)).toEqual([undefined, 'INV', undefined]);
+  });
+
+  it('are never those of another topic, however it was left', async () => {
+    const topic = kafkaAnswers('demo')[`${EVENTS}/topic`] as object;
+    const names: string[] = [];
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+      const asked = JSON.parse(typeof init.body === 'string' ? init.body : '{}') as { topic: string };
+      if (!input.endsWith('/messages')) return Promise.resolve(json({ ...topic, name: asked.topic }));
+      names.push(asked.topic);
+      return Promise.resolve(json({ ...some(), topic: asked.topic }));
+    });
+    const at = (name: string) => `/c/demo/x/kafka/clusters/shop/events/topics/${name}?tab=messages`;
+    const router = createMemoryRouter([{ path: '/c/:cluster/x/kafka/clusters/:namespace/:name/topics/:topic', Component: TopicPage }], { initialEntries: [at('one'), at('two')] });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(names).toEqual(['two']));
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(names).toEqual(['two', 'one']));
+    // The topic itself is known now: nothing but its name tells the page it changed.
+    await act(() => router.navigate(1));
+    await waitFor(() => expect(names).toEqual(['two', 'one', 'two']));
+  });
+
+  it('are not said to be none where a broker gave nothing', async () => {
+    const why = { code: 'unreachable', message: 'events-main-1 did not answer on port 9092.' };
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], next: [], unread: { 1: why } } });
+    await waitFor(() => expect(notes()).toHaveLength(1));
+    expect(document.querySelector('[data-empty]')).toBeNull();
+    cleanup();
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], next: [] } });
+    await drawn('[data-empty]');
+  });
+
+  it('say how much of a cut value is there, and that a key is empty', async () => {
+    const one = some().messages[0] as Page['messages'][0];
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [{ ...one, key: '', keySize: 0, value: btoa('x'.repeat(2048)), valueSize: 1 << 20 }] } });
+    await drawn('[data-message]');
+    expect(document.querySelector('[data-key]')?.textContent).toBe('Empty');
+    fireEvent.click(document.querySelector('[data-message] button') as Element);
+    expect(screen.getByRole('region', { name: 'Value' }).textContent).toContain('2.0 KiB of 1.0 MiB');
+    expect(screen.getByRole('region', { name: 'Key' }).textContent).not.toContain(' of ');
+  });
+
+  it('are not asked for from a date the server refuses', async () => {
+    draw(page);
+    await drawn('[data-message]');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: 'time' } });
+    const date = (value: string) => {
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value } });
+      return document.querySelector<HTMLButtonElement>('[data-read]')?.disabled;
+    };
+    expect([date('1969-06-01T00:00:00'), date('2026-06-01T00:00:00')]).toEqual([true, false]);
   });
 
   it('offer to retry when only silent brokers are left', async () => {

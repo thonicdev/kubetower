@@ -57,7 +57,7 @@ function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string
       {tab === 'config' ? (
         <Settings d={d} />
       ) : tab === 'messages' ? (
-        <Messages cluster={cluster} namespace={namespace} name={name} topic={d.name} partitions={d.partitions.map((p) => p.id)} />
+        <Messages key={`${cluster}/${namespace}/${name}/${d.name}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} partitions={d.partitions.map((p) => p.id)} />
       ) : (
         <Partitions d={d} />
       )}

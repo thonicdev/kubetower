@@ -7,7 +7,7 @@ import { bytes, count } from './parts';
 import { Notes, Problem, brokerNotes, unreadHint } from './states';
 import { FORMATS, readAs, type Format } from './values';
 
-const control = `rounded-md border border-line bg-panel px-2 py-1 text-xs ${focusRing}`;
+const control = `rounded-md border border-line bg-panel px-2 py-1 text-xs pointer-coarse:min-h-11 ${focusRing}`;
 const FORMAT_LABEL: Readonly<Record<Format, string>> = { auto: 'Auto', json: 'JSON', text: 'Text', hex: 'Hex', base64: 'Base64', integer: 'Integer' };
 const STOPPED: Readonly<Record<string, string>> = { bytes: 'size limit', messages: 'message limit', time: 'time limit', size: 'page size limit' };
 
@@ -51,7 +51,7 @@ function Asking({ ask, partitions, format, busy, onFormat, onAsk }: { ask: Ask; 
   const [time, setTime] = useState('');
   const [search, setSearch] = useState('');
   const at = Date.parse(time);
-  const ready = from === 'newest' || (from === 'offset' ? /^\d{1,15}$/.test(offset) : !Number.isNaN(at));
+  const ready = from === 'newest' || (from === 'offset' ? /^\d{1,15}$/.test(offset) : at >= 0);
   return (
     <form
       className="flex flex-wrap items-center gap-2"
@@ -107,6 +107,8 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
   // A partition that cannot be read further is on no page after the one that says so. One still to go on from was asked again since.
   const stuck = pages.flatMap((p) => Object.entries(p.partitions).filter(([id]) => p === last || !p.next.some((n) => String(n.partition) === id)));
   const skipped = pages.flatMap((p) => p.skipped);
+  // Where a broker or a partition gave nothing, there may be messages.
+  const unknown = unread.length > 0 || stuck.length > 0;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
@@ -123,7 +125,7 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
           ...few(stuck.map(([id, why]) => `Partition ${id}: ${unreadHint(why)}`), 'partitions not read'),
           ...few(skipped.map((s) => `Partition ${String(s.partition)}: offsets ${String(s.first)}–${String(s.last)} skipped, batch too large`), 'batches skipped'),
         ]} />
-      {list.length === 0 ? (
+      {list.length === 0 && unknown ? null : list.length === 0 ? (
         <p className="text-sm text-muted" data-empty="">
           No message.
         </p>
@@ -162,7 +164,7 @@ function Row({ id, m, format, open, onToggle }: { id: string; m: Message; format
           {m.partition} · {m.offset}
         </span>
         <span className="col-span-2 truncate font-mono text-xs md:col-span-1" data-key="">
-          {m.key === null ? <span className="text-muted">—</span> : line(m.key, format, m.keySize)}
+          {m.key === null ? <span className="text-muted">—</span> : m.keySize === 0 ? <Pill neutral="muted">Empty</Pill> : line(m.key, format, m.keySize)}
         </span>
         <span className="truncate font-mono text-xs text-muted" data-value="">
           {m.value === null ? <Pill neutral="muted">Deleted</Pill> : m.valueSize === 0 ? <Pill neutral="muted">Empty</Pill> : line(m.value, format, m.valueSize)}
@@ -181,7 +183,7 @@ function Whole({ m, format }: { m: Message; format: Format }): ReactNode {
   return (
     <div className="flex flex-col gap-3 border-t border-line bg-bg px-3 py-3">
       {m.headers.length === 0 ? null : (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs" data-headers="">
+        <dl className="grid max-h-64 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 overflow-y-auto text-xs" data-headers="">
           {m.headers.map((h, i) => (
             <div key={i} className="contents">
               <dt className="max-w-48 text-muted break-all">
@@ -205,7 +207,7 @@ function Bytes({ label, value, size, format }: { label: string; value: string; s
   const read = readAs(value, format, size);
   return (
     <section aria-label={label} className="flex flex-col gap-1">
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <span>{label}</span>
         <Pill tone={read.fallback ? 'warn' : undefined} title={read.fallback ? `Not ${FORMAT_LABEL[format]}` : undefined}>
           {FORMAT_LABEL[read.as]}
