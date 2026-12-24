@@ -227,6 +227,10 @@ func TestTheBundlePlistIsOneDictionaryWithNoKeyTwice(t *testing.T) {
 	if got := dict["CFBundleExecutable"]; got != bundleExecutableName {
 		t.Errorf("CFBundleExecutable is %q; the installer writes %q", got, bundleExecutableName)
 	}
+	// What Go's linker writes in a darwin binary (cmd/link, macho.go).
+	if got := dict["LSMinimumSystemVersion"]; got != "13.0" {
+		t.Errorf("LSMinimumSystemVersion is %q; the binary asks for 13.0", got)
+	}
 }
 
 // TestTheIconContainerCountsItsOwnHeaders. **This is the test the file exists

@@ -50,7 +50,7 @@ Download from the [Releases](https://github.com/thonicdev/kubetower/releases) pa
 | System | File |
 |---|---|
 | Windows | `kubetower-<version>-setup.exe` or `kubetower-<version>-win-x64.zip` |
-| macOS | `kubetower-<version>-arm64.dmg` (Apple silicon) or `-x64.dmg` (Intel) |
+| macOS 13 or later | `kubetower-<version>-arm64.dmg` (Apple silicon) or `-x64.dmg` (Intel) |
 | Linux | `.deb`, `.rpm`, `.AppImage` or `.tar.gz` |
 | Kubernetes | image `ghcr.io/thonicdev/kubetower:<version>` through the [Helm chart](https://github.com/thonicdev/kubetower-helm-charts) |
 

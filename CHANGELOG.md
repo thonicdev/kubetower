@@ -26,6 +26,11 @@ dialog draws it first, as a New extra line.
   until it is turned on for a cluster in Settings, Extra, or for all of them by
   `KT_KAFKA_MESSAGES`. No consumer group is used (#837).
 
+### Fixed
+
+- **The macOS application says it needs macOS 13.** Its bundle still named
+  macOS 11, which its binary has not run on since Go 1.27.
+
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 
 ### Changed
