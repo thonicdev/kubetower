@@ -52,6 +52,7 @@ const EXTRAS = {
   dns: { ready: ['[data-dns] [data-tile]', '[data-bar]'] },
   redis: { ready: ['[data-deployment] [data-ring]'] },
   cnpg: { ready: ['[data-cluster-card]'] },
+  kafka: { ready: ['[data-kafka-card]'] },
   security: { ready: ['[data-workload-row]', '[data-namespaces] [data-ns]'] },
   storage: { ready: ['[data-level-strip]', 'table tbody tr'] },
 };

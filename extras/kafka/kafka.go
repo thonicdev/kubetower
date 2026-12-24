@@ -1,0 +1,111 @@
+// Package kafka is the Kafka Explorer extra: the Kafka clusters the Strimzi
+// operator runs, their brokers and their topics, behind its own per-cluster
+// switch.
+//
+// **Read-only.** The operator's resources and the pods are read through
+// Host.List, reviewed for the person behind the request. The brokers are asked
+// through a tunnel to each pod (extension.PodForwarder), reviewed for that
+// person too, and every request passes the allowlist of guard.go before a byte
+// of it is sent.
+//
+// **An address a broker advertises is never dialed.** A Kafka client normally
+// reconnects to the addresses its first broker hands out, which do not resolve
+// outside the cluster and could name anything. Here each broker has its own
+// client and its own tunnel (broker.go), both chosen from the pods the person
+// may read, and both gone when that broker has answered.
+//
+// Nothing is kept between requests: no cache, no client, no watch.
+package kafka
+
+import (
+	"net/http"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/thonicdev/kubetower/extension"
+)
+
+// Key is `kafka`: the page's URL segment, the KT_EXTRAS name and the key the
+// per-cluster switch is stored under.
+const Key = "kafka"
+
+// The operator's kinds, as the custom-resource catalog resolves them.
+const (
+	group       = "kafka.strimzi.io"
+	ClusterKind = "kafkas." + group
+	PoolKind    = "kafkanodepools." + group
+	TopicKind   = "kafkatopics." + group
+)
+
+// The labels Strimzi writes on what belongs to a Kafka cluster.
+const (
+	labelCluster    = "strimzi.io/cluster"
+	labelPool       = "strimzi.io/pool-name"
+	labelBroker     = "strimzi.io/broker-role"
+	labelController = "strimzi.io/controller-role"
+)
+
+// The ceilings on what one request reads and answers. A list cut short by one
+// is said, never drawn as whole.
+const (
+	maxClusters  = 500
+	maxPools     = 2000
+	maxPods      = 500
+	maxDeclared  = 5000
+	maxTopics    = 5000
+	maxPartition = 10000
+	maxConfigs   = 500
+	// maxConfigValue is how much of one setting's value is sent.
+	maxConfigValue = 4 << 10
+	// What the metadata of one Kafka cluster may name. Past it the cluster is
+	// not read at all.
+	maxNamedTopics  = 50_000
+	maxNamedBrokers = 1000
+	// What is read of one resource, which whoever writes it fills.
+	maxListeners    = 20
+	maxCertificates = 10
+	maxWarnings     = 20
+	// maxMessage is how much of a condition's message is sent.
+	maxMessage = 1000
+)
+
+var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+
+// Kafka is the extension. It holds nothing between requests.
+type Kafka struct{}
+
+// New is the constructor `cmd/kubetower` calls.
+func New() Kafka { return Kafka{} }
+
+func (Kafka) Key() string   { return Key }
+func (Kafka) Label() string { return "Kafka Explorer" }
+
+// Summary is the catalog entry.
+func (Kafka) Summary() string {
+	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
+		"configuration. Read-only."
+}
+
+// Requires is Strimzi's Kafka kind (extension.Requirer).
+func (Kafka) Requires() []extension.Requirement {
+	return []extension.Requirement{{Any: []schema.GroupResource{{Group: group, Resource: "kafkas"}}}}
+}
+
+// Needs names the operator and what the person must be able to do.
+func (Kafka) Needs() string {
+	return "the Strimzi operator; the right to list its resources (kafka.strimzi.io) and pods, and to port-forward to the broker pods"
+}
+
+// Legacy is empty: the key has never been anything else.
+func (Kafka) Legacy() []string { return nil }
+
+// Routes are reads only. The two that open tunnels are POSTs, so that nothing
+// but the page itself can start one; the topic is named in the body.
+func (x Kafka) Routes(h extension.Host) []extension.Route {
+	return []extension.Route{
+		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
+		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}", Handler: x.cluster(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/brokers", Handler: x.brokers(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/topic", Handler: x.topic(h)},
+	}
+}

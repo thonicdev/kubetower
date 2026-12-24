@@ -24,7 +24,9 @@ import (
 //   - pgx's connection package imported from anywhere but the Postgres
 //     (CNPG) extra, whose SQL door it is (`extras/cnpg/sqlconn.go`), and the
 //     rest of pgx imported from anywhere: the door speaks the wire protocol
-//     through pgconn alone.
+//     through pgconn alone;
+//   - franz-go, the Kafka client, imported from anywhere but the Kafka
+//     Explorer, whose guard every one of its connections goes through.
 func TestTheRedisClientIsImportedOnlyWhereItIsUsed(t *testing.T) {
 	const valkey = "github.com/valkey-io/valkey-go"
 	allowedValkey := map[string]bool{
@@ -75,6 +77,12 @@ func TestTheRedisClientIsImportedOnlyWhereItIsUsed(t *testing.T) {
 				}
 				importers[dir] = true
 			}
+			if strings.HasPrefix(imp, "github.com/twmb/franz-go") {
+				if dir != "extras/kafka" {
+					t.Errorf("%s imports %s; the Kafka client belongs to the Kafka Explorer only", path, imp)
+				}
+				importers[dir] = true
+			}
 			for _, other := range never {
 				if imp == other || strings.HasPrefix(imp, other+"/") {
 					t.Errorf("%s imports %s, a driver this module does not link", path, imp)
@@ -88,8 +96,8 @@ func TestTheRedisClientIsImportedOnlyWhereItIsUsed(t *testing.T) {
 	}
 	// The floor: the module has hundreds of Go files. Far fewer means the walk
 	// started somewhere else and would pass every rule above.
-	if files < 300 || !importers["extras/redis"] || !importers["internal/sharedstate/valkeystore"] || !importers["extras/cnpg"] {
-		t.Fatalf("read %d .go files, valkey-go imported from %v: the walk is not seeing the module", files, importers)
+	if files < 300 || !importers["extras/redis"] || !importers["internal/sharedstate/valkeystore"] || !importers["extras/cnpg"] || !importers["extras/kafka"] {
+		t.Fatalf("read %d .go files, drivers imported from %v: the walk is not seeing the module", files, importers)
 	}
-	t.Logf("%d .go files; valkey-go imported from %d directories", files, len(importers))
+	t.Logf("%d .go files; drivers imported from %d directories", files, len(importers))
 }

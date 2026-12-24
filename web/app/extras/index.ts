@@ -5,6 +5,7 @@ import { certmanager } from './certmanager';
 import { cnpg } from './cnpg';
 import { dns } from './dns';
 import { events } from './events';
+import { kafka } from './kafka';
 import { kubeadjust } from './kubeadjust';
 import { kubecron } from './kubecron';
 import { netinspect } from './netinspect';
@@ -25,4 +26,4 @@ import { storage } from './storage';
  * `routes.test.ts` beside it checks this same list, so an extra added here is
  * checked without anyone remembering to add it there.
  */
-export const extras: Extension[] = [certmanager, argocd, events, dns, runtimeInspector, kubeadjust, kubecron, netinspect, pending, cnpg, redis, security, storage];
+export const extras: Extension[] = [certmanager, argocd, events, dns, runtimeInspector, kubeadjust, kubecron, netinspect, pending, cnpg, kafka, redis, security, storage];

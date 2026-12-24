@@ -1,0 +1,66 @@
+package kafka
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+
+	"github.com/twmb/franz-go/pkg/kmsg"
+)
+
+// errNotARead is the guard refusing a request, before a byte of it is sent.
+var errNotARead = errors.New("is not a read this console may send")
+
+// readOnly is every Kafka request this package may put on a broker's socket,
+// by API key, with the lowest version allowed: those it sends, and no more. One
+// that returns messages is not among them.
+//
+// Metadata starts at 4: below it the request has no flag to keep a broker
+// from creating the topics it names. The flag itself is read too (`creates`).
+var readOnly = map[int16]int16{
+	2:  0, // ListOffsets
+	3:  4, // Metadata
+	18: 0, // ApiVersions
+	32: 0, // DescribeConfigs
+	35: 0, // DescribeLogDirs
+	55: 0, // DescribeQuorum
+}
+
+func allowed(p []byte) error {
+	if len(p) < 8 || int64(binary.BigEndian.Uint32(p)) != int64(len(p)-4) {
+		return fmt.Errorf("a write that is not one whole request %w", errNotARead)
+	}
+	key, version := int16(binary.BigEndian.Uint16(p[4:])), int16(binary.BigEndian.Uint16(p[6:]))
+	if lowest, ok := readOnly[key]; !ok || version < lowest {
+		return fmt.Errorf("request %d version %d %w", key, version, errNotARead)
+	}
+	if key == metadataKey && creates(p[8:], version) {
+		return fmt.Errorf("a metadata request that may create a topic %w", errNotARead)
+	}
+	return nil
+}
+
+const metadataKey = 3
+
+// creates says whether a Metadata request, from its correlation id on, lets
+// the broker create the topics it names. One that cannot be read counts as one
+// that does.
+func creates(p []byte, version int16) bool {
+	req := kmsg.NewPtrMetadataRequest()
+	if version > req.MaxVersion() || len(p) < 6 {
+		return true
+	}
+	req.SetVersion(version)
+	if id := int(int16(binary.BigEndian.Uint16(p[4:]))); id > 0 {
+		p = p[min(id, len(p)-6):]
+	}
+	p = p[6:]
+	if req.IsFlexible() {
+		// The header's tagged fields, of which the client sends none.
+		if len(p) == 0 || p[0] != 0 {
+			return true
+		}
+		p = p[1:]
+	}
+	return req.ReadFrom(p) != nil || req.AllowAutoTopicCreation
+}

@@ -546,6 +546,31 @@ verb and the same held answers:
   per person. **The review says the person may exec in the pod, not that the
   command is harmless**: which commands a page runs is the extra's to hold to a
   fixed list, as the Redis viewer holds its own.
+- **An address a broker names.** A Kafka client reconnects to whatever its first
+  broker advertises, so a broker could send the console elsewhere. The Kafka
+  Explorer dials no advertised address: each broker is matched to a pod Strimzi
+  made, listed for the person, and reached through `ForwardPod` alone, reviewed
+  and recorded for each pod. Its client refuses any other address
+  (`extras/kafka/broker.go`), and the connection refuses any request that is not
+  on a list of reads (`extras/kafka/guard.go`). It sends no credential and reads
+  no Secret.
+- **A pod that only claims to be a broker.** Whoever may create a `Kafka` and a
+  labeled pod in a namespace of their own chooses what that pod answers, and an
+  answer takes more memory decoded than on the wire: up to 78 times in a version
+  of the protocol that lets every entry carry fields nobody knows. The console
+  asks in versions that have none, and reads the one answer it needs in a later
+  version without building it. Each request has a largest answer, refused on its
+  first four bytes, and names, lists and the answer sent to the page have
+  ceilings (`extras/kafka/bounds.go`). A request takes one of six places before
+  it opens a tunnel and holds it until its answer is sent, within 15 seconds, or
+  given up (`extras/kafka/places.go`). The lists of Strimzi's own resources are
+  their writer's as well: node ids, listeners, certificates, conditions and
+  messages have ceilings, each cluster has a share of the list of clusters, and
+  what is cut is said. Those requests have six places of their own. **What
+  remains**: a sign-in may hold two
+  places, and an extension is told sign-ins apart, not people. Three of them on
+  brokers that never answer can keep the others waiting; those are told the
+  console is busy after 3 seconds, and the rest of the console is not affected.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names

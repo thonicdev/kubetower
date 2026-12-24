@@ -32,6 +32,7 @@ var notReadByMCP = map[string]map[string]string{
 	},
 	"dns":     {"*": "not a read view of the MCP server yet"},
 	"events":  {"*": "not a read view of the MCP server yet"},
+	"kafka":   {"*": "not a read view of the MCP server yet"},
 	"storage": {"*": "not a read view of the MCP server yet"},
 	"kubeadjust": {
 		"/window": "the page's own Prometheus window state",

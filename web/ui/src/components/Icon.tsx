@@ -109,7 +109,7 @@ export type IconName =
   // One per shipped extra, drawn on its card and in its About window
   // (`Extension.icon`). An extra that names none draws `extra`.
   | 'certificate' | 'delivery' | 'database' | 'globe' | 'pulse' | 'coffee'
-  | 'sliders' | 'clock' | 'topology' | 'hourglass' | 'layers' | 'shield'
+  | 'sliders' | 'clock' | 'topology' | 'hourglass' | 'layers' | 'shield' | 'stream'
   // About an extra: a circled i.
   | 'info'
   // What's new: a release's Added and Fixed entries (#107).
@@ -673,6 +673,10 @@ export function IconSprite(): ReactNode {
         <polyline points="3,16.5 12,21 21,16.5"/>
       </symbol>
 
+      <symbol id="i-stream" viewBox="0 0 24 24">
+        <path d="M3 6h9M16 6h5M3 12h4M11 12h10M3 18h12M19 18h2"/>
+      </symbol>
+
       <symbol id="i-shield" viewBox="0 0 24 24">
         <path d="M12 2.8l7.5 2.7v6c0 4.6-3.2 8.2-7.5 9.7-4.3-1.5-7.5-5.1-7.5-9.7v-6z"/>
         <polyline points="8.8,12 11.2,14.4 15.4,9.8"/>
@@ -798,6 +802,7 @@ const DEFINED: ReadonlySet<string> = new Set([
   'topology',
   'hourglass',
   'layers',
+  'stream',
   'shield',
   'info',
   'plus',

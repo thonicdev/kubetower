@@ -1,0 +1,27 @@
+import type { ExtensionAbout } from '@kubetower/ui';
+
+import screenshot from './assets/preview.png';
+
+/**
+ * What Settings → Extra says about the Kafka Explorer before it is turned on.
+ * The permissions follow the Go half's reads (`extras/kafka`): keep the two in
+ * step when a read is added.
+ */
+export const about: ExtensionAbout = {
+  description:
+    'Shows the Kafka clusters the Strimzi operator runs: their brokers, topics, partitions, replicas in sync, sizes and settings. ' +
+    'The brokers are asked through a tunnel to each of their pods, on a listener that asks for no credentials. It changes nothing.',
+  reads: [
+    "Strimzi's Kafkas, KafkaNodePools and KafkaTopics, and the pods of each Kafka cluster",
+    'From the brokers: their metadata, disk use, the offsets and the settings of a topic. No message',
+  ],
+  permissions: [
+    'list kafkas, kafkanodepools, kafkatopics (kafka.strimzi.io)',
+    'list pods',
+    'list customresourcedefinitions (apiextensions.k8s.io)',
+    'create pods/portforward, on the broker pods',
+  ],
+  requires: ["The Strimzi operator. Kubernetes' view role does not grant its resources: a ClusterRole must."],
+  // Drawn by `pnpm shots:extras` from the measure harness's fake data.
+  screenshot,
+};
