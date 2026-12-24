@@ -70,7 +70,9 @@ type State struct {
 	ClusterID  string   `json:"clusterId,omitempty"`
 	Controller *int     `json:"controller"`
 	Brokers    []Broker `json:"brokers"`
-	Topics     []Topic  `json:"topics"`
+	// BrokersCut is whether the node pools declare more than Brokers holds.
+	BrokersCut bool    `json:"brokersCut,omitempty"`
+	Topics     []Topic `json:"topics"`
 	// Topics is at most maxTopics of them, those with a partition in trouble
 	// first; Totals counts every one.
 	Totals   Totals `json:"totals"`
@@ -82,7 +84,7 @@ func (Kafka) brokers(h extension.Host) http.Handler {
 		// Nothing is asked in the body. Left unread, it would have the server
 		// reset a connection it closes, over an answer still on its way.
 		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxAsk))
-		inPlace(w, r, func(r *http.Request) (State, *problem) { return readState(r, h) })
+		inPlace(w, r, reading, func(r *http.Request) (State, *problem) { return readState(r, h) })
 	})
 }
 
@@ -184,7 +186,7 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 		return State{}, p
 	}
 
-	list, rest := brokerList(t, m, failed)
+	list, rest, cut := brokerList(t, m, failed)
 	for id, why := range l.each(ctx, except(rest, asked), func(ctx context.Context, node Pod, b broker) error { return s.read(ctx, node.ID, b) }) {
 		failed[id] = why
 	}
@@ -194,7 +196,7 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 		}
 		list[i].Unread = failed[list[i].ID]
 	}
-	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list}
+	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, BrokersCut: cut}
 	var declared map[string]Declared
 	declared, out.Declared = readDeclared(r, h, t)
 	out.Topics, out.Totals = topicRows(m, s, declared)
@@ -225,7 +227,7 @@ func except(nodes []Pod, id int) []Pod {
 // pool declares or a partition is kept on, and the nodes to ask. A broker whose
 // pod is gone is in neither of the first two: it is the one a person looks for.
 // Why one cannot be asked goes to failed.
-func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod) {
+func brokerList(t target, m metadata, failed map[int]*problem) (list []Broker, nodes []Pod, cut bool) {
 	byID := map[int]*Broker{}
 	for _, n := range t.Nodes {
 		if n.Broker {
@@ -237,13 +239,6 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 			byID[id] = &Broker{ID: id}
 		}
 	}
-	for _, pool := range t.Cluster.Cluster.Pools {
-		if slices.Contains(pool.Roles, "broker") {
-			for _, id := range pool.NodeIDs {
-				known(id)
-			}
-		}
-	}
 	for _, topic := range m.topics {
 		for _, p := range topic.partitions {
 			for _, id := range p.replicas {
@@ -251,7 +246,7 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 			}
 		}
 	}
-	nodes := []Pod{}
+	nodes = []Pod{}
 	for id, host := range m.hosts {
 		known(id)
 		byID[id].Registered, byID[id].Rack = true, m.racks[id]
@@ -273,16 +268,30 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 			}
 		}
 	}
-	out := make([]Broker, 0, len(byID))
+	// Last, for what room is left: the pools say it, and no broker does.
+	for _, pool := range t.Cluster.Cluster.Pools {
+		if !slices.Contains(pool.Roles, "broker") {
+			continue
+		}
+		cut = cut || pool.cut
+		for _, id := range pool.nodeIDs {
+			if byID[id] == nil && len(byID) >= maxNamedBrokers {
+				cut = true
+				break
+			}
+			known(id)
+		}
+	}
+	list = make([]Broker, 0, len(byID))
 	for _, b := range byID {
 		if !b.Registered {
 			failed[b.ID] = problemf(http.StatusConflict, CodeNotRegistered, "Broker "+strconv.Itoa(b.ID)+" is not registered: it is stopped, or starting.", nil)
 		}
-		out = append(out, *b)
+		list = append(list, *b)
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].ID < out[b].ID })
+	sort.Slice(list, func(a, b int) bool { return list[a].ID < list[b].ID })
 	sort.Slice(nodes, func(a, b int) bool { return nodes[a].ID < nodes[b].ID })
-	return out, nodes
+	return list, nodes, cut
 }
 
 // topicRows is a row for each topic, at most maxTopics, and the count of all.

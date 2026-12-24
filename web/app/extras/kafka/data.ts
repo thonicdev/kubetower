@@ -27,7 +27,6 @@ export interface Pool {
   name: string;
   roles: string[];
   replicas: number;
-  nodeIds: number[];
 }
 
 export interface Summary {
@@ -41,6 +40,8 @@ export interface Summary {
   pools: Pool[];
   brokers: number | null;
   controllers: number | null;
+  /** The lists above that hold only their first entries. */
+  cut?: string[];
 }
 
 /** A secondary read: read, not served here, refused, or failed. */
@@ -119,6 +120,8 @@ export interface State {
   clusterId?: string;
   controller: number | null;
   brokers: Broker[];
+  /** The node pools declare more brokers than these. */
+  brokersCut?: boolean;
   topics: Topic[];
   /** Every topic, where `topics` can be fewer. Those `unread` may be out of sync or offline too. */
   totals: { unread: number; topics: number; internal: number; under: number; offline: number };

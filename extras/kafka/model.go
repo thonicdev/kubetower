@@ -38,7 +38,10 @@ type Pool struct {
 	Name     string   `json:"name"`
 	Roles    []string `json:"roles"`
 	Replicas int      `json:"replicas"`
-	NodeIDs  []int    `json:"nodeIds"`
+	// nodeIDs are its nodes, at most maxNamedBrokers of them; cut is whether
+	// it has more.
+	nodeIDs []int
+	cut     bool
 }
 
 // Summary is one Kafka cluster, from the operator's resources alone.
@@ -57,6 +60,8 @@ type Summary struct {
 	// the node pools could not be read.
 	Brokers     *int `json:"brokers"`
 	Controllers *int `json:"controllers"`
+	// Cut names the lists above that hold only their first entries.
+	Cut []string `json:"cut,omitempty"`
 }
 
 func key(namespace, name string) string { return namespace + "/" + name }
@@ -91,17 +96,18 @@ func objects(o map[string]any, path ...string) []map[string]any {
 
 func summarise(o *unstructured.Unstructured, pools []Pool, poolsRead bool) Summary {
 	s := Summary{Namespace: o.GetNamespace(), Name: o.GetName(), Health: HealthUnknown,
-		Warnings: []string{}, Listeners: listenersOf(o.Object), Pools: pools,
-		Version: str(o.Object, "status", "kafkaVersion")}
+		Warnings: []string{}, Pools: pools, Version: str(o.Object, "status", "kafkaVersion")}
+	s.Listeners, s.Cut = listenersOf(o.Object)
 	if s.Version == "" {
 		s.Version = str(o.Object, "spec", "kafka", "version")
 	}
+	s.Version = short(s.Version)
 	if s.Pools == nil {
 		s.Pools = []Pool{}
 	}
-	paused := false
+	paused, warnings := false, 0
 	for _, c := range objects(o.Object, "status", "conditions") {
-		on, message := str(c, "status") == "True", str(c, "message")
+		on, message := str(c, "status") == "True", upTo(maxMessage, str(c, "message"))
 		switch {
 		case !on:
 		case str(c, "type") == "Ready":
@@ -111,8 +117,13 @@ func summarise(o *unstructured.Unstructured, pools []Pool, poolsRead bool) Summa
 		case str(c, "type") == "ReconciliationPaused":
 			paused = true
 		case str(c, "type") == "Warning" && message != "":
-			s.Warnings = append(s.Warnings, message)
+			if warnings++; warnings <= maxWarnings {
+				s.Warnings = append(s.Warnings, message)
+			}
 		}
+	}
+	if warnings > maxWarnings {
+		s.Cut = append(s.Cut, "warnings")
 	}
 	if paused {
 		s.Health = HealthPaused
@@ -132,34 +143,50 @@ func summarise(o *unstructured.Unstructured, pools []Pool, poolsRead bool) Summa
 	return s
 }
 
-func listenersOf(o map[string]any) []Listener {
+// listenersOf is the listeners of a Kafka, and which lists of them were cut.
+func listenersOf(o map[string]any) (out []Listener, cut []string) {
 	published := map[string][]string{}
-	for _, l := range objects(o, "status", "listeners") {
+	many := false
+	for _, l := range first(maxListeners, objects(o, "status", "listeners")) {
 		certs, _, _ := unstructured.NestedStringSlice(l, "certificates")
-		published[str(l, "name")] = certs
+		published[str(l, "name")] = first(maxCertificates, certs)
+		many = many || len(certs) > maxCertificates
 	}
-	out := []Listener{}
-	for _, l := range objects(o, "spec", "kafka", "listeners") {
+	declared := objects(o, "spec", "kafka", "listeners")
+	if len(declared) > maxListeners {
+		cut = append(cut, "listeners")
+	}
+	if many {
+		cut = append(cut, "certificates")
+	}
+	out = []Listener{}
+	for _, l := range first(maxListeners, declared) {
 		tls, _ := l["tls"].(bool)
 		name := str(l, "name")
-		out = append(out, Listener{Name: name, Port: number(l["port"]), Type: str(l, "type"), TLS: tls,
-			Auth: str(l, "authentication", "type"), authorities: published[name]})
+		out = append(out, Listener{Name: short(name), Port: number(l["port"]), Type: short(str(l, "type")), TLS: tls,
+			Auth: short(str(l, "authentication", "type")), authorities: published[name]})
 	}
-	return out
+	return out, cut
 }
+
+func first[T any](n int, list []T) []T { return list[:min(n, len(list))] }
 
 func poolOf(o *unstructured.Unstructured) Pool {
 	roles, _, _ := unstructured.NestedStringSlice(o.Object, "spec", "roles")
 	raw, _, _ := unstructured.NestedFieldNoCopy(o.Object, "spec", "replicas")
-	p := Pool{Name: o.GetName(), Roles: roles, Replicas: number(raw), NodeIDs: []int{}}
-	if p.Roles == nil {
-		p.Roles = []string{}
+	p := Pool{Name: o.GetName(), Roles: []string{}, Replicas: number(raw)}
+	for _, role := range []string{"controller", "broker"} {
+		if slices.Contains(roles, role) {
+			p.Roles = append(p.Roles, role)
+		}
 	}
-	ids, _, _ := unstructured.NestedSlice(o.Object, "status", "nodeIds")
-	for _, id := range ids {
-		p.NodeIDs = append(p.NodeIDs, number(id))
+	raw, _, _ = unstructured.NestedFieldNoCopy(o.Object, "status", "nodeIds")
+	ids, _ := raw.([]any)
+	p.cut = len(ids) > maxNamedBrokers
+	for _, id := range first(maxNamedBrokers, ids) {
+		p.nodeIDs = append(p.nodeIDs, number(id))
 	}
-	sort.Ints(p.NodeIDs)
+	sort.Ints(p.nodeIDs)
 	return p
 }
 

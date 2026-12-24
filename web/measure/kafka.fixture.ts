@@ -18,7 +18,7 @@ const summary = (namespace: string, name: string, over: Partial<Summary> = {}): 
     { name: 'tls', port: 9093, type: 'internal', tls: true, auth: 'tls' },
     { name: 'scram', port: 9094, type: 'internal', tls: true, auth: 'scram-sha-512' },
   ],
-  pools: [{ name: 'main', roles: ['broker', 'controller'], replicas: 3, nodeIds: [0, 1, 2] }],
+  pools: [{ name: 'main', roles: ['broker', 'controller'], replicas: 3 }],
   brokers: 3,
   controllers: 3,
   ...over,

@@ -563,7 +563,11 @@ verb and the same held answers:
   first four bytes, and names, lists and the answer sent to the page have
   ceilings (`extras/kafka/bounds.go`). A request takes one of six places before
   it opens a tunnel and holds it until its answer is sent, within 15 seconds, or
-  given up (`extras/kafka/places.go`). **What remains**: a sign-in may hold two
+  given up (`extras/kafka/places.go`). The lists of Strimzi's own resources are
+  their writer's as well: node ids, listeners, certificates, conditions and
+  messages have ceilings, each cluster has a share of the list of clusters, and
+  what is cut is said. Those requests have six places of their own. **What
+  remains**: a sign-in may hold two
   places, and an extension is told sign-ins apart, not people. Three of them on
   brokers that never answer can keep the others waiting; those are told the
   console is busy after 3 seconds, and the rest of the console is not affected.

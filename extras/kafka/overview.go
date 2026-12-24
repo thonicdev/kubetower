@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -35,8 +36,7 @@ var healthOrder = map[Health]int{HealthNotReady: 0, HealthUnknown: 1, HealthPaus
 
 func (Kafka) overview(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		out, p := readOverview(r, h, r.PathValue("cluster"))
-		answer(w, out, p)
+		inPlace(w, r, listing, func(r *http.Request) (Overview, *problem) { return readOverview(r, h, r.PathValue("cluster")) })
 	})
 }
 
@@ -53,7 +53,7 @@ func readOverview(r *http.Request, h extension.Host, cluster string) (Overview, 
 	out := Overview{Complete: page.Complete, Note: page.Note, Pools: source, Clusters: make([]Summary, 0, len(page.Items))}
 	for i := range page.Items {
 		o := &page.Items[i]
-		out.Clusters = append(out.Clusters, summarise(o, pools[key(o.GetNamespace(), o.GetName())], known(source)))
+		out.Clusters = append(out.Clusters, light(summarise(o, pools[key(o.GetNamespace(), o.GetName())], known(source))))
 	}
 	sort.SliceStable(out.Clusters, func(a, b int) bool {
 		x, y := out.Clusters[a], out.Clusters[b]
@@ -63,6 +63,19 @@ func readOverview(r *http.Request, h extension.Host, cluster string) (Overview, 
 		return key(x.Namespace, x.Name) < key(y.Namespace, y.Name)
 	})
 	return out, nil
+}
+
+// maxSummary is the share of the list's answer each cluster may take, with some
+// left for what is around them.
+const maxSummary = maxSent / 4 * 3 / maxClusters
+
+// light is a cluster as the list sends it: one with more to say than its share
+// goes without its lists, and says so.
+func light(s Summary) Summary {
+	if raw, err := json.Marshal(s); err != nil || len(raw) > maxSummary {
+		s.Listeners, s.Pools, s.Warnings, s.Cut = []Listener{}, []Pool{}, []string{}, []string{"listeners", "node pools", "warnings"}
+	}
+	return s
 }
 
 // known is whether counts made from this read are the whole truth.
@@ -160,7 +173,9 @@ func openListener(list []Listener) *Listener {
 
 func (Kafka) cluster(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t, p := readTarget(r, h)
-		answer(w, t.Cluster, p)
+		inPlace(w, r, listing, func(r *http.Request) (Cluster, *problem) {
+			t, p := readTarget(r, h)
+			return t.Cluster, p
+		})
 	})
 }

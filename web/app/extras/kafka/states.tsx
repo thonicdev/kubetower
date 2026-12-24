@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { CopyButton, Failure, Pill, formatClock } from '@kubetower/ui';
 
-import { KafkaProblem, type Source, type Unread } from './data';
+import { KafkaProblem, type Source, type Summary, type Unread } from './data';
 
 /** What an administrator grants for a person to read the operator's
  *  resources: Kubernetes' own view role does not. */
@@ -82,5 +82,8 @@ export function noteOf(what: string, s: Source): string | undefined {
   if (s.state === 'absent' || (s.state === 'read' && s.complete)) return undefined;
   return `${what}: ${s.note ?? s.state}`;
 }
+
+/** One line for the lists of a cluster that hold only their first entries. */
+export const cutNote = (s: Summary) => (s.cut === undefined ? undefined : `Not all listed: ${s.cut.join(', ')}`);
 
 export const unreadHint = (u: Unread) => (u.detail === undefined ? u.message : `${u.message} ${u.detail}`);

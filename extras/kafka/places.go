@@ -29,8 +29,8 @@ var (
 	sendBudget = 15 * time.Second
 )
 
-// places bounds the memory of this extra. A request takes one before it opens
-// a tunnel and holds it until its answer is sent or given up, so all it reads,
+// places bounds the memory of this extra. A request takes one before it reads
+// anything and holds it until its answer is sent or given up, so all it reads,
 // keeps and writes is counted, and it waits for nothing else on the way.
 type places struct {
 	mu    sync.Mutex
@@ -42,8 +42,9 @@ type places struct {
 
 func newPlaces() *places { return &places{by: map[string]int{}, freed: make(chan struct{})} }
 
-// reading is the console's one set of places.
-var reading = newPlaces()
+// The console's places: reading for the requests that ask brokers, listing for
+// those that ask Kubernetes alone, which silent brokers must not hold up.
+var reading, listing = newPlaces(), newPlaces()
 
 // take waits for a place for person, until ctx ends. What it returns gives the
 // place back, once.
@@ -80,13 +81,13 @@ func (p *places) give(person string) {
 // inPlace runs read in a place, for requestBudget at most, and sends what it
 // answers from there. What the person sends is read before: the place waits for
 // nobody but the cluster.
-func inPlace[T any](w http.ResponseWriter, r *http.Request, read func(*http.Request) (T, *problem)) {
+func inPlace[T any](w http.ResponseWriter, r *http.Request, in *places, read func(*http.Request) (T, *problem)) {
 	// A sign-in, not a person: an extension is handed no identity. Someone
 	// signed in twice has two shares, of the same total.
 	person, _ := extension.Person(r)
 	waiting, stop := context.WithTimeout(r.Context(), placeWait)
 	defer stop()
-	leave, ok := reading.take(waiting, person)
+	leave, ok := in.take(waiting, person)
 	if !ok {
 		answer(w, struct{}{}, problemf(http.StatusTooManyRequests, CodeBusy, "This console is busy with other Kafka reads.", nil))
 		return
@@ -107,7 +108,7 @@ func send[T any](w http.ResponseWriter, body T, p *problem) {
 	case err != nil:
 		p = problemf(http.StatusInternalServerError, CodeReadFailed, "The answer could not be written.", err)
 	case len(raw) > maxSent:
-		p = problemf(http.StatusBadGateway, CodeTooLarge, "This Kafka cluster has more to show than this console sends.", nil)
+		p = problemf(http.StatusBadGateway, CodeTooLarge, "There is more to show here than this console sends.", nil)
 	}
 	if p != nil {
 		status = p.status

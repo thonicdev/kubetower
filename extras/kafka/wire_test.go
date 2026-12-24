@@ -306,6 +306,13 @@ func TestAPodIsABrokerByItsName(t *testing.T) {
 
 func TestABrokerThatDidNotAnswerIsNamed(t *testing.T) {
 	g := openRig(t, 7)
+	// The fake cluster draws the leaders: each broker is given two, or the
+	// unread ones may lead nothing, and the size is known.
+	for p := range int32(14) {
+		if err := g.fake.MoveTopicPartition("orders", p, p%7); err != nil {
+			t.Fatal(err)
+		}
+	}
 	g.fill(t)
 	g.host.refuse["demo-main-3"] = extension.ErrDenied
 	g.host.addrs["demo-main-5"] = "127.0.0.1:1"
@@ -339,7 +346,7 @@ func TestABrokerThatDidNotAnswerIsNamed(t *testing.T) {
 			}
 		}
 	}
-	if len(detail.Unread) != len(silentLeaders) {
+	if len(detail.Unread) != 2 || len(silentLeaders) != 2 {
 		t.Errorf("brokers unread %v, silent leaders %v", detail.Unread, silentLeaders)
 	}
 }

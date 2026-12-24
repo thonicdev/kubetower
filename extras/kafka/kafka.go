@@ -61,6 +61,12 @@ const (
 	// not read at all.
 	maxNamedTopics  = 50_000
 	maxNamedBrokers = 1000
+	// What is read of one resource, which whoever writes it fills.
+	maxListeners    = 20
+	maxCertificates = 10
+	maxWarnings     = 20
+	// maxMessage is how much of a condition's message is sent.
+	maxMessage = 1000
 )
 
 var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}

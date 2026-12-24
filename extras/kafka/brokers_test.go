@@ -10,7 +10,7 @@ import (
 func gone() (target, metadata) {
 	t := target{}
 	t.Cluster.Cluster.Name = "demo"
-	t.Cluster.Cluster.Pools = []Pool{{Name: "main", Roles: []string{"controller", "broker"}, NodeIDs: []int{0, 1, 2}}, {Name: "quorum", Roles: []string{"controller"}, NodeIDs: []int{8}}}
+	t.Cluster.Cluster.Pools = []Pool{{Name: "main", Roles: []string{"controller", "broker"}, nodeIDs: []int{0, 1, 2}}, {Name: "quorum", Roles: []string{"controller"}, nodeIDs: []int{8}}}
 	t.Nodes = []Pod{{Name: "demo-main-1", ID: 1, Broker: true, Ready: true}, {Name: "demo-main-2", ID: 2, Broker: true, Ready: true}}
 	return t, metadata{
 		hosts: map[int]string{1: "demo-main-1.demo", 2: "demo-main-2.demo"},
@@ -40,7 +40,7 @@ func TestABrokerWhosePodIsGoneIsNamed(t *testing.T) {
 		c, m := gone()
 		forget(&c, &m)
 		failed := map[int]*problem{}
-		list, _ := brokerList(c, m, failed)
+		list, _, _ := brokerList(c, m, failed)
 		if got := ids(list); !slices.Equal(got, []int{0, 1, 2}) {
 			t.Errorf("%s: brokers %v", name, got)
 			continue
@@ -55,10 +55,10 @@ func TestABrokerWhosePodIsGoneIsNamed(t *testing.T) {
 // no longer has is no missing broker.
 func TestAPoolMadeSmallerLeavesNoBrokerBehind(t *testing.T) {
 	c, m := gone()
-	c.Cluster.Cluster.Pools[0].NodeIDs = []int{1, 2}
+	c.Cluster.Cluster.Pools[0].nodeIDs = []int{1, 2}
 	m.topics = []topicMeta{{name: "moved", partitions: []partition{{id: 0, leader: 1, replicas: []int32{1, 2}, isr: []int32{1, 2}}}}}
 	failed := map[int]*problem{}
-	if list, _ := brokerList(c, m, failed); !slices.Equal(ids(list), []int{1, 2}) {
+	if list, _, _ := brokerList(c, m, failed); !slices.Equal(ids(list), []int{1, 2}) {
 		t.Errorf("brokers %v", ids(list))
 	}
 	if failed[0] != nil {

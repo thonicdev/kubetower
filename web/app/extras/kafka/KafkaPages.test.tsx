@@ -198,6 +198,24 @@ describe('what was not read', () => {
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
   });
 
+  it('says which lists are cut', async () => {
+    const answers = kafkaAnswers('demo');
+    const d = answers[EVENTS] as Detail;
+    draw('/clusters/shop/events?tab=brokers', {
+      ...answers,
+      [EVENTS]: { ...d, cluster: { ...d.cluster, cut: ['listeners', 'warnings'] } },
+      [`${EVENTS}/brokers`]: { ...(answers[`${EVENTS}/brokers`] as State), brokersCut: true },
+    });
+    await drawn('[data-broker="1"]');
+    expect(all('[data-notes] li').map((e) => e.textContent)).toEqual(['Not all listed: listeners, warnings', 'Only 3 brokers listed']);
+    cleanup();
+    const o = answers[BASE] as Overview;
+    draw('', { ...answers, [BASE]: { ...o, clusters: o.clusters.map((c) => (c.name === 'events' ? { ...c, cut: ['listeners', 'warnings'], listeners: [] } : c)) } });
+    await drawn('[data-kafka-card="shop/events"]');
+    expect(document.querySelector('[data-kafka-card="shop/events"]')?.textContent).toMatch(/Partial.*listeners?—|Partial.*—\s*listeners?/);
+    expect(document.querySelector('[data-kafka-card="billing/ledger"]')?.textContent).not.toContain('Partial');
+  });
+
   it('names a stopped broker once', async () => {
     draw('/clusters/shop/events?tab=brokers', kafkaGoneAnswers('demo'));
     await drawn('[data-broker="1"]');

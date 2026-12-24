@@ -18,7 +18,7 @@ import {
 
 import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
 import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
-import { Notes, Problem, Stale, brokerNotes, noteOf, unreadHint } from './states';
+import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
  *  as the brokers say them. */
@@ -66,7 +66,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
       </header>
       {stale}
       <Stale query={state} />
-      <Notes notes={[s.reason, ...s.warnings, noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
+      <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
       {d.listener === null ? (
         <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state="no-listener">
           Every listener asks for credentials.
@@ -100,6 +100,7 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
       <Notes
         notes={[
           ...brokerNotes(unread),
+          state.brokersCut === true ? `Only ${count(state.brokers.length)} brokers listed` : undefined,
           totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
           noteOf('KafkaTopics', state.declared),
         ]}

@@ -85,6 +85,19 @@ func TestABusyConsoleSaysSo(t *testing.T) {
 	if len(h.opened) != 0 {
 		t.Errorf("tunnels were opened with no place: %v", h.opened)
 	}
+	// What Kubernetes says has places of its own, and as few.
+	for _, path := range []string{"/", demo} {
+		if rec := serve(h, http.MethodGet, path, ""); rec.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	for range personPlaces {
+		leave, _ := listing.take(t.Context(), "")
+		defer leave()
+	}
+	for _, path := range []string{"/", demo} {
+		refusedWith(t, serve(h, http.MethodGet, path, ""), http.StatusTooManyRequests, CodeBusy)
+	}
 }
 
 // Brokers that go silent keep their readers' places, and the others say busy.
@@ -146,14 +159,14 @@ func TestAnUnfinishedQuestionHoldsNoPlace(t *testing.T) {
 func TestAPanicGivesThePlaceBack(t *testing.T) {
 	func() {
 		defer func() { _ = recover() }()
-		inPlace(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), func(*http.Request) (int, *problem) { panic("a marker value") })
+		inPlace(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), reading, func(*http.Request) (int, *problem) { panic("a marker value") })
 	}()
 	allPlaces(t)
 }
 
 // The whole read has an end, whatever it waits for.
 func TestAPlaceIsHeldForABoundedTime(t *testing.T) {
-	inPlace(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), func(r *http.Request) (int, *problem) {
+	inPlace(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), reading, func(r *http.Request) (int, *problem) {
 		if at, ok := r.Context().Deadline(); !ok || time.Until(at) > 25*time.Second {
 			t.Errorf("until %v", at)
 		}
@@ -183,7 +196,7 @@ func TestAnAnswerNobodyReadsIsGivenUp(t *testing.T) {
 			return
 		}
 		began := time.Now()
-		inPlace(w, r, func(*http.Request) (string, *problem) { return body, nil })
+		inPlace(w, r, reading, func(*http.Request) (string, *problem) { return body, nil })
 		ended <- time.Since(began)
 	}))
 	defer server.Close()
@@ -256,5 +269,16 @@ func TestAnAnswerIsWholeUnderItsLimit(t *testing.T) {
 	send(o, "body", nil)
 	if got := strings.Join(o.did, ", "); got != "limit true, write, flush, limit false" {
 		t.Error(got)
+	}
+}
+
+// The other tests shorten the waits: these are what a person is left with.
+func TestTheWaitsAreShort(t *testing.T) {
+	for name, c := range map[string]struct{ is, most time.Duration }{
+		"for a place": {placeWait, 5 * time.Second}, "for the sending": {sendBudget, 20 * time.Second}, "for the read": {requestBudget, 25 * time.Second},
+	} {
+		if c.is > c.most {
+			t.Errorf("the wait %s is %v, past %v", name, c.is, c.most)
+		}
 	}
 }

@@ -74,7 +74,7 @@ func (Kafka) topic(h extension.Host) http.Handler {
 			answer(w, TopicDetail{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request does not name a topic.", nil))
 			return
 		}
-		inPlace(w, r, func(r *http.Request) (TopicDetail, *problem) { return readTopic(r, h, ask.Topic) })
+		inPlace(w, r, reading, func(r *http.Request) (TopicDetail, *problem) { return readTopic(r, h, ask.Topic) })
 	})
 }
 

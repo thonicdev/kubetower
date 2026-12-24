@@ -5,7 +5,7 @@ import { FilterTile, LIST_PAGE, Pending, Pill, Tile, TileGrid, Windowed, useDecl
 
 import { clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { HEALTH_TONE, HealthPill, count } from './parts';
-import { Notes, Problem, Stale, noteOf } from './states';
+import { Notes, Problem, Stale, cutNote, noteOf } from './states';
 
 /** The Kafka Explorer: one card per Kafka cluster, the ones that need a look first. */
 
@@ -106,6 +106,11 @@ function Card({ s, cluster }: { s: Summary; cluster: string }): ReactNode {
               {s.warnings.length} {s.warnings.length === 1 ? 'warning' : 'warnings'}
             </Pill>
           )}
+          {s.cut === undefined ? null : (
+            <Pill tone="warn" title={cutNote(s)}>
+              Partial
+            </Pill>
+          )}
         </>
       }
       detail={s.namespace}
@@ -113,7 +118,7 @@ function Card({ s, cluster }: { s: Summary; cluster: string }): ReactNode {
       <dl className="flex gap-4 text-xs text-muted">
         <Figure one="broker" n={s.brokers} />
         <Figure one="controller" n={s.controllers} />
-        <Figure one="listener" n={s.listeners.length} />
+        <Figure one="listener" n={s.cut?.includes('listeners') === true ? null : s.listeners.length} />
       </dl>
     </Tile>
   );

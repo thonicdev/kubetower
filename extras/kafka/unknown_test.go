@@ -59,6 +59,10 @@ func TestALogDirectoryThatDoesNotSay(t *testing.T) {
 		bytes                 int64
 	}{
 		"everything named": {func(r *kmsg.DescribeLogDirsResponse) { r.Dirs = append(r.Dirs, full()) }, true, true, true, 70},
+		"the whole answer refused": {func(r *kmsg.DescribeLogDirsResponse) {
+			r.ErrorCode = 31
+			r.Dirs = append(r.Dirs, full())
+		}, false, false, false, 0},
 		"a partition left out": {func(r *kmsg.DescribeLogDirsResponse) {
 			d := full()
 			d.Topics[0] = sized("orders", orders[1:]...)
@@ -268,5 +272,22 @@ func TestTotalsCountWhatIsNotListed(t *testing.T) {
 	}
 	if a, b := rows[maxTopics-2].Name, rows[maxTopics-1].Name; a != "t05007" || b != "t05008" {
 		t.Errorf("last: %s %s", a, b)
+	}
+}
+
+// A disk whose size the broker does not know, -1, has none.
+func TestADiskWithoutASizeHasNone(t *testing.T) {
+	g := openRig(t, 1)
+	total, usable := int64(100), int64(-1)
+	changed(g, 35, func(_ kmsg.Request, r *kmsg.DescribeLogDirsResponse) {
+		d := kmsg.NewDescribeLogDirsResponseDir()
+		d.TotalBytes, d.UsableBytes = total, usable
+		r.Dirs = append(r.Dirs, d)
+	})
+	for range 2 {
+		if d := readBrokers(t, g.host).Brokers[0].Disk; d == nil || d.Total != nil || d.Usable != nil {
+			t.Errorf("total %d, usable %d: %+v", total, usable, d)
+		}
+		total, usable = usable, total
 	}
 }

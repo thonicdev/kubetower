@@ -41,8 +41,9 @@ type metadata struct {
 }
 
 // short is a name as it is sent: no longer than Kafka lets a topic's be.
-func short(s string) string {
-	const longest = 249
+func short(s string) string { return upTo(249, s) }
+
+func upTo(longest int, s string) string {
 	if len(s) <= longest {
 		return s
 	}
