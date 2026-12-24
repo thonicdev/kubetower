@@ -544,7 +544,7 @@ test('a cut heading or cell offers the whole text on hover, and no pill is cut',
   expect(cut, 'no heading is cut, so the hover is not tested').toBeGreaterThan(0);
 
   // A cell its column cuts, and one it does not: the Node column, narrowed
-  // here until `kubeworker1` no longer fits, against the first column's name.
+  // here until `kubeserver1` no longer fits, against the first column's name.
   const node = await page.evaluate(() => {
     const at = [...document.querySelectorAll('#panel thead th')].findIndex((th) =>
       (th.textContent ?? '').trim().startsWith('Node'),
@@ -557,7 +557,7 @@ test('a cut heading or cell offers the whole text on hover, and no pill is cut',
   const cell = row.locator('td').nth(node);
   await cell.scrollIntoViewIfNeeded();
   await cell.hover();
-  expect(await cell.getAttribute('title'), 'a cut Node cell offers no hover').toBe('kubeworker1');
+  expect(await cell.getAttribute('title'), 'a cut Node cell offers no hover').toBe('kubeserver1');
   const whole = row.locator('td').nth(1);
   await whole.scrollIntoViewIfNeeded();
   await whole.hover();

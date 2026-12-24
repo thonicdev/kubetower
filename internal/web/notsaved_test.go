@@ -126,7 +126,7 @@ func TestAnExtrasFileThatCannotBeReadIsARefusal(t *testing.T) {
 	}
 	server.extras = extras.New(dir, server.clusters.Contexts(), nil)
 
-	err := apiClusters{server}.SetExtension(context.Background(), "mi-k3s", fixtureKey, true)
+	err := apiClusters{server}.SetExtension(context.Background(), "my-k3s", fixtureKey, true)
 	if !errors.Is(err, api.ErrInvalid) || errors.Is(err, api.ErrNotSaved) {
 		t.Errorf("returned %v, want an api.ErrInvalid and nothing else", err)
 	}
@@ -154,7 +154,7 @@ func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 
 	get := func(at string, into any) {
 		t.Helper()
-		rec := getApps(h, "/api/c/mi-k3s/"+at)
+		rec := getApps(h, "/api/c/my-k3s/"+at)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s answered %d: %s", at, rec.Code, rec.Body)
 		}
@@ -190,11 +190,11 @@ func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 		t.Fatal(err)
 	}
 	named := `{"format":3,"extensions":{"` + fixtureOtherKey + `":true,"` + fixturePerClusterKey + `":true},` +
-		`"pages":{"mi-k3s":{"applications":true}}}`
+		`"pages":{"my-k3s":{"applications":true}}}`
 	if err := os.WriteFile(path, []byte(named), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	put := httptest.NewRequest(http.MethodPut, "/api/c/mi-k3s/extensions/"+fixtureKey, strings.NewReader(`{"enabled":true}`))
+	put := httptest.NewRequest(http.MethodPut, "/api/c/my-k3s/extensions/"+fixtureKey, strings.NewReader(`{"enabled":true}`))
 	put.Header.Set("Content-Type", "application/json")
 	put.Header.Set("X-KubeTower-Request", "1")
 	rec := httptest.NewRecorder()
@@ -208,14 +208,14 @@ func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 		if !on[key] {
 			t.Errorf("the listing shows %s off", key)
 		}
-		if !strings.Contains(menu, extraPageURL("mi-k3s", key)+"\n") {
+		if !strings.Contains(menu, extraPageURL("my-k3s", key)+"\n") {
 			t.Errorf("the menu has no %s:\n%s", key, menu)
 		}
 	}
 	if len(on) != 3 {
 		t.Errorf("on in the listing: %v, want the three", on)
 	}
-	if !strings.Contains(menu, appsNavGroup("mi-k3s").Items[0].Href+"\n") {
+	if !strings.Contains(menu, appsNavGroup("my-k3s").Items[0].Href+"\n") {
 		t.Errorf("the menu has no Applications:\n%s", menu)
 	}
 }
@@ -228,7 +228,7 @@ func TestAnUnknownExtensionKeyIsNotFound(t *testing.T) {
 	_, server := prefsUnder(t)
 	server.extras = extras.New(t.TempDir(), server.clusters.Contexts(), nil)
 
-	err := apiClusters{server}.SetExtension(context.Background(), "mi-k3s", "no-such-extra", true)
+	err := apiClusters{server}.SetExtension(context.Background(), "my-k3s", "no-such-extra", true)
 	if !errors.Is(err, api.ErrNotFound) {
 		t.Errorf("an unknown extension key returned %v, want an api.ErrNotFound (404)", err)
 	}
@@ -239,9 +239,9 @@ func TestAnUnknownExtensionKeyIsNotFound(t *testing.T) {
 	// The same for a setting: an extension this build does not carry, and a
 	// setting a carried one does not offer, are both not found.
 	for what, err := range map[string]error{
-		"unknown extension": apiClusters{server}.SetExtensionSetting(context.Background(), "mi-k3s", "no-such-extra", fixtureSetting, true),
-		"unknown setting":   apiClusters{server}.SetExtensionSetting(context.Background(), "mi-k3s", fixtureOtherKey, "no-such-setting", true),
-		"no setting at all": apiClusters{server}.SetExtensionSetting(context.Background(), "mi-k3s", fixtureKey, fixtureSetting, true),
+		"unknown extension": apiClusters{server}.SetExtensionSetting(context.Background(), "my-k3s", "no-such-extra", fixtureSetting, true),
+		"unknown setting":   apiClusters{server}.SetExtensionSetting(context.Background(), "my-k3s", fixtureOtherKey, "no-such-setting", true),
+		"no setting at all": apiClusters{server}.SetExtensionSetting(context.Background(), "my-k3s", fixtureKey, fixtureSetting, true),
 	} {
 		if !errors.Is(err, api.ErrNotFound) || errors.Is(err, api.ErrInvalid) {
 			t.Errorf("%s returned %v, want an api.ErrNotFound (404) and nothing else", what, err)

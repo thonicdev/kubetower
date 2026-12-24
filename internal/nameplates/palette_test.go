@@ -18,7 +18,7 @@ import (
 // the contract could only send as "absent".
 func TestAutoColourIsAKeyOnThePalette(t *testing.T) {
 	names := []string{
-		"", "docker-desktop", "kubernetes-admin@kubernetes", "mi-k3s", "SHOP-EKS-1",
+		"", "docker-desktop", "kubernetes-admin@kubernetes", "my-k3s", "SHOP-EKS-1",
 		"SHOP-EKS-1_OWNER",
 		"arn:aws:eks:eu-west-3:123456789012:cluster/a-very-long-production-cluster-name-for-layout",
 		"контекст", "集群-1",

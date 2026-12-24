@@ -312,9 +312,9 @@ func exercises() map[string]exercise {
 				return `{"token":` + strconv.Quote(state["bulk"]) + `,"confirmed":"2"}`
 			}},
 
-		"previewApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minecraft/preview"),
+		"previewApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minigames/preview"),
 			body: sends(`{"verb":"stop","namespaces":["games-data"]}`), keep: keepToken("app")},
-		"runApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minecraft/act"), body: spends("app")},
+		"runApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minigames/act"), body: spends("app")},
 
 		"previewNodeShell": {status: 200, path: at("/api/c/prod/nodeshell/preview"),
 			body: sends(`{"node":"node-1"}`)},

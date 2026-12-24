@@ -49,7 +49,7 @@ func TestVanishedContextsLeaveAndNewOnesAppear(t *testing.T) {
 	}
 
 	// The kubeconfig now has one context fewer and one the file has never seen.
-	live := []string{"STAGING-EKS-1", "SHOP-EKS-1", "mi-k3s"}
+	live := []string{"STAGING-EKS-1", "SHOP-EKS-1", "my-k3s"}
 	layout := s.Arrangement(live)
 
 	var flat []string
@@ -59,8 +59,8 @@ func TestVanishedContextsLeaveAndNewOnesAppear(t *testing.T) {
 	if !sameSet(flat, live) {
 		t.Errorf("the arrangement holds %v, want exactly the live contexts %v", flat, live)
 	}
-	if layout.BarOf("mi-k3s") != 1 {
-		t.Errorf("a context added since is on hotbar %d, want 1", layout.BarOf("mi-k3s"))
+	if layout.BarOf("my-k3s") != 1 {
+		t.Errorf("a context added since is on hotbar %d, want 1", layout.BarOf("my-k3s"))
 	}
 	if layout.BarOf("SHOP-EKS-1") != 2 {
 		t.Error("a context that was assigned lost its hotbar when another one vanished")

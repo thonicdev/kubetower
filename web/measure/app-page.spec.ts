@@ -39,16 +39,16 @@ for (const width of [1280, 390]) {
     await open(page, 'console-app-healthy', width, '[data-component]');
     await expect(page.locator('[data-app-health]')).toHaveAttribute('data-app-health', 'healthy');
     await expect(page.locator('[data-component]')).toHaveCount(10);
-    await expect(page.locator('[data-component="Deployment/games/mc-server"] [data-component-link]')).toHaveAttribute(
+    await expect(page.locator('[data-component="Deployment/games/mg-server"] [data-component-link]')).toHaveAttribute(
       'href',
-      /\/deployments\/games\/mc-server$/,
+      /\/deployments\/games\/mg-server$/,
     );
     for (const part of ['pods', 'rollouts', 'certificates']) {
       await expect(page.locator(`[data-part="${part}"]`)).toHaveAttribute('data-part-state', 'ok');
     }
     await expect(page.locator('[data-part="databases"]')).toHaveAttribute('data-part-state', 'none');
     await expect(page.locator('[data-entry="Ingress"] a')).toHaveAttribute('href', 'https://map.home.lan');
-    await expect(page.locator('[data-chart="minecraft-4.26.1"]')).toBeVisible();
+    await expect(page.locator('[data-chart="minigames-4.26.1"]')).toBeVisible();
     // No sentence in the page's body: labels, values and badges.
     await expect(page.locator('#panel p')).toHaveCount(0);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
@@ -101,7 +101,7 @@ for (const width of [1280, 390]) {
 test('a card opens its application, and the way back is the list', async ({ page }) => {
   await open(page, 'console-apps', 1280, '[data-app]');
   // The scene answers the list alone: what is asserted is where the card leads.
-  await page.locator('[data-app="part-of/games/minecraft"] [data-app-link]').click();
+  await page.locator('[data-app="part-of/games/minigames"] [data-app-link]').click();
   await expect(page.locator('[data-app-page]')).toBeVisible();
   await page.locator('[data-page-back]').click();
   await expect(page.locator('[data-app]').first()).toBeVisible();

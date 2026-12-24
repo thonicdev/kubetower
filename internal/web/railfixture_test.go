@@ -36,13 +36,13 @@ func railServerOn(t *testing.T) (*Server, http.Handler, string) {
 	path := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(path, []byte(`apiVersion: v1
 kind: Config
-current-context: mi-k3s
+current-context: my-k3s
 clusters:
 - name: unreachable
   cluster:
     server: https://127.0.0.1:59999
 contexts:
-- name: mi-k3s
+- name: my-k3s
   context: {cluster: unreachable, user: none}
 - name: docker-desktop
   context: {cluster: unreachable, user: none}

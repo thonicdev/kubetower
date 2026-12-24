@@ -19,7 +19,7 @@ describe('the filter control', () => {
     render(
       <KeyboardStack>
         <FilterMenu
-          columns={[{ label: 'Node', values: ['—', 'kubeworker1'], chosen: [] }]}
+          columns={[{ label: 'Node', values: ['—', 'kubeserver1'], chosen: [] }]}
           onToggle={onToggle}
           onClear={() => undefined}
         />
@@ -71,7 +71,7 @@ describe('the filter control', () => {
         <FilterMenu
           columns={[
             { label: 'Status', values: ['Running', 'Pending'], chosen: [] },
-            { label: 'Node', values: ['kubeworker1'], chosen: [] },
+            { label: 'Node', values: ['kubeserver1'], chosen: [] },
           ]}
           onToggle={() => undefined}
           onClear={() => undefined}
@@ -94,7 +94,7 @@ describe('the filter control', () => {
     expect(status.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: 'Running' })).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Pending' })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'kubeworker1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'kubeserver1' })).toBeNull();
   });
 
   it('keeps the accent border while a filter is active, and the neutral one otherwise', () => {
@@ -206,7 +206,7 @@ describe('the filter control', () => {
         <FilterMenu
           columns={[
             { label: 'Status', values: ['Running', 'Pending'], chosen: ['Running', 'Pending'] },
-            { label: 'Node', values: ['kubeworker1'], chosen: [] },
+            { label: 'Node', values: ['kubeserver1'], chosen: [] },
           ]}
           onToggle={() => undefined}
           onClear={() => undefined}

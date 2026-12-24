@@ -68,7 +68,7 @@ for (const arranged of [true, false]) {
       await page.goto(`/?scene=${arranged ? 'console-pods-arranged' : 'console-pods'}`);
       const funnel = page.getByRole('button', { name: /^Filter by column/ });
       await funnel.waitFor();
-      await page.getByRole('button', { name: 'Remove the filter Node: kubeworker1' }).waitFor();
+      await page.getByRole('button', { name: 'Remove the filter Node: kubeserver1' }).waitFor();
       await page.getByRole('button', { name: 'Remove the filter Status: Running' }).waitFor();
       const more = page.locator('[data-row-menu]');
       await expect(more).toHaveCount(5);

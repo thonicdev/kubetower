@@ -990,7 +990,7 @@ func (fakeReads) Applications(context.Context, string, []string) (AppReading, *F
 	denied := AppPart{Kind: "Pod", State: "denied", Note: `pods is forbidden: cannot list resource "pods"`}
 	return AppReading{
 		Apps: []AppSummary{
-			{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
+			{Name: "minigames", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
 				Health: "healthy", Workloads: 2, Ready: 2, Desired: 2,
 				Entry: &AppEntry{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
 				CPU:   "1.2", Memory: "3.1 GiB", Measured: ptrTo(2), Pods: ptrTo(3),
@@ -1008,23 +1008,23 @@ func (fakeReads) Applications(context.Context, string, []string) (AppReading, *F
 // Every member of `AppDetail`, `AppComponent`, `AppCheck`, `AppCheckItem`
 // and `AppKey` carried at least once, as
 // `TestTheApplicationPagePayloadCarriesEveryMemberTheContractDeclares`
-// asserts: minecraft's page, its database cluster's certificate unread.
+// asserts: minigames's page, its database cluster's certificate unread.
 func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
 	ready, desired := 1, 1
 	deployed := testMoment
 	deniedCerts := AppPart{Kind: "Certificate", State: "denied", Note: `certificates.cert-manager.io is forbidden`}
-	server := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mc-server", State: "ok", Text: "1/1"}
-	rollout := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mc-server", State: "progressing", Text: "0/1 updated"}
+	server := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mg-server", State: "ok", Text: "1/1"}
+	rollout := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mg-server", State: "progressing", Text: "0/1 updated"}
 	return AppDetail{
-		App: AppSummary{Name: "minecraft", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
+		App: AppSummary{Name: "minigames", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
 			Health: "healthy", Workloads: 1, Ready: 1, Desired: 1,
-			Entry: &AppEntry{Text: "mc.home.lan:25565", Kind: "Service", Name: "mc"},
-			CPU:   "1.2", Memory: "3.1 GiB", DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/mc-server"},
+			Entry: &AppEntry{Text: "mg.home.lan:25565", Kind: "Service", Name: "mg"},
+			CPU:   "1.2", Memory: "3.1 GiB", DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/mg-server"},
 		Components: []AppComponent{
-			{Kind: "Deployment", Namespace: "games", Name: "mc-server", Resource: "deployments", Via: "claim",
-				Ready: &ready, Desired: &desired, Pods: "ok", Images: []string{"itzg/minecraft-server:2026.12"},
-				Chart: "minecraft-4.2.0", Check: &rollout},
-			{Kind: "Service", Namespace: "games", Name: "mc", Resource: "services", Via: "selector", State: "LoadBalancer"},
+			{Kind: "Deployment", Namespace: "games", Name: "mg-server", Resource: "deployments", Via: "claim",
+				Ready: &ready, Desired: &desired, Pods: "ok", Images: []string{"example/minigames-server:2026.12"},
+				Chart: "minigames-4.2.0", Check: &rollout},
+			{Kind: "Service", Namespace: "games", Name: "mg", Resource: "services", Via: "selector", State: "LoadBalancer"},
 			{Kind: "Ingress", Namespace: "games", Name: "map", Resource: "ingresses", Via: "selector",
 				Hosts: []string{"map.home.lan"}},
 			{Kind: "NetworkPolicy", Namespace: "games", Name: "default-deny", Resource: "networkpolicies", Via: "selector",
@@ -1038,7 +1038,7 @@ func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
 		},
 		Entries: []AppEntry{
 			{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
-			{Text: "mc.home.lan:25565", Kind: "Service", Name: "mc"},
+			{Text: "mg.home.lan:25565", Kind: "Service", Name: "mg"},
 		},
 		Unread:     []AppPart{deniedCerts},
 		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
@@ -1047,7 +1047,7 @@ func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
 			{Verb: "start", Label: "Start", Permitted: true, Destructive: boolPtr(false), Irreversible: boolPtr(false)},
 			{Verb: "stop", Label: "Stop", Permitted: false, Destructive: boolPtr(true),
 				Reason: &Reason{Code: CodeNotSupportedHere,
-					Message: "Argo CD Application argocd/minecraft has selfHeal: it would put Deployment mc-server back"}},
+					Message: "Argo CD Application argocd/minigames has selfHeal: it would put Deployment mg-server back"}},
 		},
 	}, nil
 }
