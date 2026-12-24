@@ -161,6 +161,7 @@ export interface TopicDetail {
 
 export interface Header {
   key: string | null;
+  keySize: number;
   value: string | null;
   size: number;
 }
@@ -178,14 +179,28 @@ export interface Message {
   moreHeaders: number;
 }
 
+/** Where to go on in one partition; -1 is one that was not reached. */
+export interface Place {
+  partition: number;
+  at: number;
+}
+
+/** A batch too large to open: its first and last offsets. */
+export interface Skipped {
+  partition: number;
+  first: number;
+  last: number;
+}
+
 export interface Messages {
   via: Via;
   topic: string;
   messages: Message[];
   looked: number;
   stopped: string;
-  /** Where to go on, by partition; empty at the end. */
-  next: Record<string, number>;
+  /** Where to go on, sent back as it is; empty at the end. */
+  next: Place[];
+  skipped: Skipped[];
   unread: Record<string, Unread>;
   partitions: Record<string, Unread>;
 }
@@ -294,18 +309,19 @@ export function topicQuery(cluster: string, namespace: string, name: string, top
   });
 }
 
-/** The messages asked for, page after page. Nothing of them is kept once the
+/** The messages asked for, page after page; `run` counts how often they were,
+ *  as asking again starts from the first page. Nothing of them is kept once the
  *  page is left. */
-export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask) {
+export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number) {
   return infiniteQueryOptions({
-    queryKey: [KEY, 'messages', cluster, namespace, name, ask] as const,
+    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run] as const,
     queryFn: ({ signal, pageParam }) =>
-      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && typeof b.next === 'object', 'its messages', {
+      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', {
         ...ask,
         at: pageParam,
       }),
-    initialPageParam: {} as Record<string, number>,
-    getNextPageParam: (last) => (Object.keys(last.next).length === 0 ? undefined : last.next),
+    initialPageParam: [] as Place[],
+    getNextPageParam: (last) => (last.next.length === 0 ? undefined : last.next),
     ...ONCE,
     gcTime: 0,
   });

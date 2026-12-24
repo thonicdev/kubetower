@@ -154,8 +154,8 @@ const MESSAGES: Messages = {
   messages: [
     message(4, 223_691, 0, 'INV-20418', invoice(20418, '128.40'), {
       headers: [
-        { key: b64('trace-id'), value: b64('7d1f4c2a9be04b3c'), size: 16 },
-        { key: b64('source'), value: b64('billing'), size: 7 },
+        { key: b64('trace-id'), keySize: 8, value: b64('7d1f4c2a9be04b3c'), size: 16 },
+        { key: b64('source'), keySize: 6, value: b64('billing'), size: 7 },
       ],
     }),
     message(0, 223_500, 2_100, 'INV-20417', invoice(20417, '42.00')),
@@ -168,7 +168,8 @@ const MESSAGES: Messages = {
   ],
   looked: 8,
   stopped: '',
-  next: { 4: 223_690 },
+  next: [{ partition: 4, at: 223_690 }],
+  skipped: [],
   unread: {},
   partitions: {},
 };
@@ -222,15 +223,13 @@ export const kafkaSearchAnswers = (cluster: string): Readonly<Record<string, unk
     messages: MESSAGES.messages.slice(0, 2),
     looked: 50_000,
     stopped: 'messages',
+    skipped: [{ partition: 7, first: 228_101, last: 228_164 }],
     unread: { 2: { code: 'tunnel_forbidden', message: 'You may not port-forward to shop/events-main-2.' } },
   } satisfies Messages,
 });
 
-/** The Messages setting is off. */
-export const kafkaClosedAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+/** The Messages setting is off. `refusal` makes the answer the way its reader takes one. */
+export const kafkaClosedAnswers = (cluster: string, refusal: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> => ({
   ...kafkaAnswers(cluster),
-  [`/x/${cluster}/kafka/clusters/shop/events/messages`]: new Response(JSON.stringify({ code: 'messages_off', message: 'Messages are off for this cluster.' }), {
-    status: 403,
-    headers: { 'Content-Type': 'application/json' },
-  }),
+  [`/x/${cluster}/kafka/clusters/shop/events/messages`]: refusal(403, { code: 'messages_off', message: 'Messages are off for this cluster.' }),
 });

@@ -4,20 +4,23 @@ import { CopyButton, Pending, Pill, btnSecondary, focusRing, formatInstant } fro
 
 import { messagesQuery, type Ask, type Message, type Messages as Page } from './data';
 import { bytes, count } from './parts';
-import { Notes, Problem, unreadHint } from './states';
+import { Notes, Problem, brokerNotes, unreadHint } from './states';
 import { FORMATS, readAs, type Format } from './values';
 
 const control = `rounded-md border border-line bg-panel px-2 py-1 text-xs ${focusRing}`;
 const FORMAT_LABEL: Readonly<Record<Format, string>> = { auto: 'Auto', json: 'JSON', text: 'Text', hex: 'Hex', base64: 'Base64', integer: 'Integer' };
-const STOPPED: Readonly<Record<string, string>> = { bytes: 'size limit', messages: 'message limit', time: 'time limit' };
+const STOPPED: Readonly<Record<string, string>> = { bytes: 'size limit', messages: 'message limit', time: 'time limit', size: 'page size limit' };
 
 /** The messages of one topic. What was asked stays out of the address: a text
  *  searched for can be somebody's name. */
 export function Messages({ cluster, namespace, name, topic, partitions }: { cluster: string; namespace: string; name: string; topic: string; partitions: readonly number[] }): ReactNode {
-  const [ask, setAsk] = useState<Ask>({ topic, from: 'newest' });
+  const [{ ask, run }, setAsked] = useState<{ ask: Ask; run: number }>({ ask: { topic, from: 'newest' }, run: 0 });
   const [format, setFormat] = useState<Format>('auto');
-  const query = useInfiniteQuery(messagesQuery(cluster, namespace, name, ask));
+  const query = useInfiniteQuery(messagesQuery(cluster, namespace, name, ask, run));
   const pages = query.data?.pages ?? [];
+  const last = pages[pages.length - 1];
+  // Nothing came of the last page, and a broker is why: the next one asks it again.
+  const again = last !== undefined && last.messages.length === 0 && Object.keys(last.unread).length > 0;
   if (query.isError && pages.length === 0) return <Problem error={query.error} onRetry={() => void query.refetch()} />;
   return (
     <div className="flex flex-col gap-3" data-messages="" aria-busy={query.isFetching}>
@@ -27,16 +30,13 @@ export function Messages({ cluster, namespace, name, topic, partitions }: { clus
         format={format}
         busy={query.isFetching}
         onFormat={setFormat}
-        onAsk={(next) => {
-          if (JSON.stringify(next) === JSON.stringify(ask)) void query.refetch();
-          else setAsk(next);
-        }}
+        onAsk={(next) => setAsked({ ask: next, run: run + 1 })}
       />
       {pages.length === 0 ? <Pending what="these messages" /> : <Found pages={pages} format={format} />}
       {query.isError ? <Problem error={query.error} onRetry={() => void query.fetchNextPage()} /> : null}
       {query.hasNextPage ? (
         <button type="button" className={`${btnSecondary} self-center`} disabled={query.isFetching} onClick={() => void query.fetchNextPage()} data-more="">
-          {ask.from === 'newest' ? 'Older' : 'Newer'}
+          {again ? 'Retry' : ask.from === 'newest' ? 'Older' : 'Newer'}
         </button>
       ) : null}
     </div>
@@ -102,8 +102,10 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
   const last = pages[pages.length - 1];
   const list = pages.flatMap((p) => p.messages);
   const looked = pages.reduce((n, p) => n + p.looked, 0);
-  const unread = Object.entries(last?.unread ?? {});
-  const stuck = Object.entries(last?.partitions ?? {});
+  const unread = Object.entries(last?.unread ?? {}).map(([id, why]) => ({ id, why }));
+  // A partition that cannot be read further is on no page after the one that says so.
+  const stuck = pages.flatMap((p) => Object.entries(p.partitions));
+  const skipped = pages.flatMap((p) => p.skipped);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
@@ -115,7 +117,11 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
           </Pill>
         )}
       </div>
-      <Notes notes={[...unread.map(([id, why]) => `Broker ${id}: ${unreadHint(why)}`), ...stuck.map(([id, why]) => `Partition ${id}: ${unreadHint(why)}`)]} />
+      <Notes notes={[
+          ...brokerNotes(unread),
+          ...few(stuck.map(([id, why]) => `Partition ${id}: ${unreadHint(why)}`), 'partitions not read'),
+          ...few(skipped.map((s) => `Partition ${String(s.partition)}: offsets ${String(s.first)}–${String(s.last)} skipped, batch too large`), 'batches skipped'),
+        ]} />
       {list.length === 0 ? (
         <p className="text-sm text-muted" data-empty="">
           No message.
@@ -131,6 +137,9 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
     </>
   );
 }
+
+/** Three of these lines, and how many more there are. */
+const few = (lines: readonly string[], what: string) => (lines.length > 3 ? [...lines.slice(0, 3), `+${count(lines.length - 3)} ${what}`] : lines);
 
 function Row({ id, m, format, open, onToggle }: { id: string; m: Message; format: Format; open: boolean; onToggle: () => void }): ReactNode {
   const at = new Date(m.timestamp);
@@ -171,7 +180,9 @@ function Whole({ m, format }: { m: Message; format: Format }): ReactNode {
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs" data-headers="">
           {m.headers.map((h, i) => (
             <div key={i} className="contents">
-              <dt className="text-muted">{h.key === null ? '—' : readAs(h.key, 'auto', 0).text}</dt>
+              <dt className="max-w-48 text-muted break-all">
+                {h.key === null ? '—' : readAs(h.key, 'auto', h.keySize).text} <Cut shown={h.key} size={h.keySize} />
+              </dt>
               <dd className="font-mono break-all">
                 {h.value === null ? '—' : readAs(h.value, 'auto', h.size).text} <Cut shown={h.value} size={h.size} />
               </dd>

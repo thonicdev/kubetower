@@ -3,12 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAnswers, kafkaGoneAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
-import type { Detail, Overview, State } from './data';
+import type { Detail, Messages as Page, Overview, State } from './data';
+import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
 const EVENTS = `${BASE}clusters/shop/events`;
@@ -283,4 +284,120 @@ describe('one topic', () => {
 
 it('a Kafka resource has a tile to its page', async () => {
   expect((await clusterShortcut({ cluster: 'demo', kind: 'kafkas.kafka.strimzi.io', namespace: 'shop', name: 'events' } as never))?.to).toBe('/c/demo/x/kafka/clusters/shop/events');
+});
+
+describe('the messages of a topic', () => {
+  const ROUTE = `${EVENTS}/messages`;
+  const page = '/clusters/shop/events/topics/invoice.created?tab=messages';
+  const some = () => kafkaAnswers('demo')[ROUTE] as Page;
+  const asks = (asked: Asked[]) => asked.filter((a) => a.path === ROUTE).map((a) => JSON.parse(a.body ?? '') as Record<string, unknown>);
+  const notes = () => all('[data-notes] li').map((e) => e.textContent);
+
+  it('are not asked for until their tab is opened', async () => {
+    const asked = draw('/clusters/shop/events/topics/invoice.created');
+    await drawn('[data-partition]');
+    expect(asks(asked)).toEqual([]);
+    fireEvent.click(document.querySelector('[data-tab="messages"]') as Element);
+    await drawn('[data-message]');
+    expect(asks(asked)).toEqual([{ topic: 'invoice.created', from: 'newest', at: [] }]);
+  });
+
+  it('go on from where the last page says, in the order it gave', async () => {
+    const next = [
+      { partition: 7, at: -1 },
+      { partition: 4, at: 223_690 },
+    ];
+    const asked = draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), next } });
+    await drawn('[data-more]');
+    expect(document.querySelector('[data-more]')?.textContent).toBe('Older');
+    fireEvent.click(document.querySelector('[data-more]') as Element);
+    await waitFor(() => expect(asks(asked)).toHaveLength(2));
+    expect(asks(asked)[1]).toEqual({ topic: 'invoice.created', from: 'newest', at: next });
+  });
+
+  it('asked again start from the first page', async () => {
+    const asked = draw(page);
+    await drawn('[data-message]');
+    fireEvent.change(screen.getByLabelText('Search in keys and values'), { target: { value: 'INV' } });
+    fireEvent.click(document.querySelector('[data-read]') as Element);
+    await waitFor(() => expect(asks(asked)).toHaveLength(2));
+    await drawn('[data-message]');
+    fireEvent.click(document.querySelector('[data-read]') as Element);
+    await waitFor(() => expect(asks(asked)).toHaveLength(3));
+    expect(asks(asked).slice(1)).toEqual([1, 2].map(() => ({ topic: 'invoice.created', from: 'newest', search: 'INV', at: [] })));
+    expect(window.location.href).not.toContain('INV');
+  });
+
+  it('draw a deletion and an empty value as two things', async () => {
+    draw(page);
+    await drawn('[data-message]');
+    const value = (id: string) => document.querySelector(`[data-message="${id}"] [data-value]`)?.textContent;
+    expect(value('9/232031')).toBe('Deleted');
+    expect(value('11/233932')).toBe('Empty');
+  });
+
+  it('say what stopped them, what was skipped, and which broker gave nothing', async () => {
+    draw(page, kafkaSearchAnswers('demo'));
+    await drawn('[data-message]');
+    expect(document.querySelector('[data-messages]')?.textContent).toMatch(/2 shown.*50,000 read.*Stopped: message limit/);
+    expect(notes()).toEqual(['Broker 2: You may not port-forward to shop/events-main-2.', 'Partition 7: offsets 228101–228164 skipped, batch too large']);
+  });
+
+  it('name three skipped batches at most, and count the others', async () => {
+    const skipped = [1, 2, 3, 4, 5].map((n) => ({ partition: 0, first: n * 10, last: n * 10 + 9 }));
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), skipped } });
+    await drawn('[data-message]');
+    expect(notes()).toHaveLength(4);
+    expect(notes()[3]).toBe('+2 batches skipped');
+  });
+
+  it('keep saying which partition stopped on an earlier page', async () => {
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), partitions: { 3: { code: 'batch_corrupt', message: 'A batch of this partition does not read.' } } } };
+    const asked = draw(page, answers);
+    await drawn('[data-more]');
+    answers[ROUTE] = { ...some(), messages: [], next: [] };
+    fireEvent.click(document.querySelector('[data-more]') as Element);
+    await waitFor(() => expect(asks(asked)).toHaveLength(2));
+    await waitFor(() => expect(document.querySelector('[data-more]')).toBeNull());
+    expect(notes()).toEqual(['Partition 3: A batch of this partition does not read.']);
+  });
+
+  it('offer to retry when only silent brokers are left', async () => {
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], unread: { 1: { code: 'unreachable', message: 'events-main-1 did not answer on port 9092.' } } } });
+    await drawn('[data-more]');
+    expect(document.querySelector('[data-more]')?.textContent).toBe('Retry');
+  });
+
+  it('are absent where the setting is off, and have no tab on an internal topic', async () => {
+    draw(page, kafkaClosedAnswers('demo', (status, body) => json(body, status)));
+    await drawn('[data-code="messages_off"]');
+    cleanup();
+    const t = kafkaAnswers('demo')[`${EVENTS}/topic`] as object;
+    draw(page, { ...kafkaAnswers('demo'), [`${EVENTS}/topic`]: { ...t, internal: true } });
+    await drawn('[data-partition]');
+    expect(document.querySelector('[data-tab="messages"]')).toBeNull();
+  });
+});
+
+describe('the bytes of a message', () => {
+  const b64 = (...bytes: number[]) => btoa(String.fromCharCode(...bytes));
+
+  it.each([
+    ['json', btoa('{"n":12345678901234567890}'), 'json', '{\n  "n": 12345678901234567890\n}', false],
+    ['auto', btoa('plain'), 'text', 'plain', false],
+    ['auto', b64(0, 255), 'hex', '00 ff', false],
+    ['text', b64(0, 255), 'hex', '00 ff', true],
+    ['json', btoa('plain'), 'text', 'plain', true],
+    ['integer', b64(255, 255, 255, 254), 'integer', '-2', false],
+    ['integer', b64(1, 2, 3), 'hex', '01 02 03', true],
+    ['base64', b64(1, 2, 3), 'base64', 'AQID', false],
+    ['hex', btoa('a'), 'hex', '61', false],
+  ] as const)('as %s: %s is drawn as %s', (format, value, as, text, fallback) => {
+    expect(readAs(value, format, atob(value).length)).toEqual({ as, text, fallback });
+  });
+
+  it('cut in the middle of a letter are still text, and never an integer', () => {
+    expect(readAs(b64(0x61, 0xc3), 'auto', 40)).toEqual({ as: 'text', text: 'a', fallback: false });
+    expect(readAs(b64(0, 0, 0, 1), 'integer', 40).as).toBe('hex');
+  });
 });
