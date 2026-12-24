@@ -428,6 +428,10 @@ describe('the messages of a topic', () => {
     await waitFor(() => expect(notes()).toHaveLength(1));
     expect(document.querySelector('[data-empty]')).toBeNull();
     cleanup();
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], next: [], skipped: [{ partition: 0, first: 5, last: 20 }] } });
+    await waitFor(() => expect(notes()).toHaveLength(1));
+    expect(document.querySelector('[data-empty]')).toBeNull();
+    cleanup();
     draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], next: [] } });
     await drawn('[data-empty]');
   });
@@ -451,6 +455,13 @@ describe('the messages of a topic', () => {
       return document.querySelector<HTMLButtonElement>('[data-read]')?.disabled;
     };
     expect([date('1969-06-01T00:00:00'), date('2026-06-01T00:00:00')]).toEqual([true, false]);
+  });
+
+  it('go on, and do not retry, beside a partition that is over', async () => {
+    const over = { 0: { code: 'batch_corrupt', message: 'A batch of this partition does not read.' } };
+    draw(page, { ...kafkaAnswers('demo'), [ROUTE]: { ...some(), messages: [], stopped: 'bytes', partitions: over, next: [{ partition: 1, at: 5 }] } });
+    await drawn('[data-more]');
+    expect(document.querySelector('[data-more]')?.textContent).toBe('Older');
   });
 
   it('offer to retry when only silent brokers are left', async () => {

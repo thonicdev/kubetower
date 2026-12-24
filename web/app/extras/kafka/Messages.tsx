@@ -20,7 +20,10 @@ export function Messages({ cluster, namespace, name, topic, partitions }: { clus
   const pages = query.data?.pages ?? [];
   const last = pages[pages.length - 1];
   // Nothing came of the last page, and a broker or a leader that moves is why: the next one asks again.
-  const again = last !== undefined && last.messages.length === 0 && Object.keys({ ...last.unread, ...last.partitions }).length > 0;
+  const again =
+    last !== undefined &&
+    last.messages.length === 0 &&
+    (Object.keys(last.unread).length > 0 || last.next.some((n) => last.partitions[n.partition] !== undefined));
   // Nothing can be asked while the setting is off. After any other failure the form stays, with what was asked.
   if (query.error instanceof KafkaProblem && query.error.code === 'messages_off') return <Problem error={query.error} />;
   return (
@@ -107,8 +110,8 @@ function Found({ pages, format }: { pages: readonly Page[]; format: Format }): R
   // A partition that cannot be read further is on no page after the one that says so. One still to go on from was asked again since.
   const stuck = pages.flatMap((p) => Object.entries(p.partitions).filter(([id]) => p === last || !p.next.some((n) => String(n.partition) === id)));
   const skipped = pages.flatMap((p) => p.skipped);
-  // Where a broker or a partition gave nothing, there may be messages.
-  const unknown = unread.length > 0 || stuck.length > 0;
+  // Where a broker or a partition gave nothing, or a batch was skipped, there may be messages.
+  const unknown = unread.length > 0 || stuck.length > 0 || skipped.length > 0;
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">

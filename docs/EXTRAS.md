@@ -896,7 +896,8 @@ the brokers themselves: an application may create its topics without a
   as sent, or 16 MiB once open, is skipped and named by its offsets.
 - **A partition refused for a moment**, its leader moving or having none, is
   named and asked again on the next page. One the console cannot read on is
-  named and left there; what is newer than the batch it stopped at is shown.
+  named and left there. Read from the newest, what is newer than the batch it
+  stopped at is shown.
 - **A broker that says nothing** is not waited for alone: another is asked
   beside it after 2.5 seconds, two at a time, four at most. Where these four are
   silent, a fifth that would answer is not reached. One that takes more than 5
