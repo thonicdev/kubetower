@@ -323,6 +323,28 @@ func TestAnAnswerWithNoBatchInItsStart(t *testing.T) {
 	}
 }
 
+// A broker that holds the console to a quota answers with nothing and a delay:
+// it is asked again, however often it does.
+func TestAQuotaIsWaitedFor(t *testing.T) {
+	g := openRig(t, 1)
+	g.host.setting = "on"
+	held := 0
+	g.fake.ControlKey(fetchKey, func(r kmsg.Request) (kmsg.Response, error, bool) {
+		if held++; held > 2*maxNothing {
+			return nil, nil, false
+		}
+		g.fake.KeepControl()
+		resp := fetchedOf(r.(*kmsg.FetchRequest).Version, 0, nil)
+		resp.ThrottleMillis = 1
+		return resp, nil, true
+	})
+	g.holds(t, map[int32][][]byte{0: {batchOf(t, kgo.NoCompression(), numbered(2, 0))}})
+	got := askMessages(t, g.host, messagesAsk{Topic: "orders", From: "newest"})
+	if !slices.Equal(values(got.Messages), []string{"m1", "m0"}) || len(got.Partitions) != 0 {
+		t.Errorf("%v, partitions %v", values(got.Messages), got.Partitions[0])
+	}
+}
+
 // The largest messages there are: a page holds as many as an answer may, and
 // the next one starts with the first that did not fit.
 func TestAPageIsNoLargerThanAnAnswer(t *testing.T) {

@@ -14,6 +14,10 @@
 // client and its own tunnel (broker.go), both chosen from the pods the person
 // may read, and both gone when that broker has answered.
 //
+// **Messages are behind a setting**, off at first and read by the server
+// (settings.go). They are read by offset, with no consumer group, under
+// ceilings on what is sent, opened and looked at (query.go, decode.go).
+//
 // Nothing is kept between requests: no cache, no client, no watch.
 package kafka
 
@@ -83,7 +87,7 @@ func (Kafka) Label() string { return "Kafka Explorer" }
 // Summary is the catalog entry.
 func (Kafka) Summary() string {
 	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
-		"configuration. Read-only."
+		"configuration, and messages where a setting allows them. Read-only."
 }
 
 // Requires is Strimzi's Kafka kind (extension.Requirer).

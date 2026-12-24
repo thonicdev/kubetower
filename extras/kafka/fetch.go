@@ -40,7 +40,7 @@ const abortedSize = 16
 // versions).
 func (f *fetched) ReadFrom(src []byte) error {
 	b := kbin.Reader{Src: src}
-	b.Int32() // how long the broker held the answer back
+	f.ThrottleMillis = b.Int32()
 	if f.Version >= 7 {
 		f.ErrorCode = b.Int16()
 		b.Int32() // a session, which is never asked for

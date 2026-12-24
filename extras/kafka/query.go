@@ -25,7 +25,8 @@ const (
 	// first window is one offset, and each is up to four times the last.
 	maxWindow = 4096
 	// maxNothing is how many times a broker may send nothing of a partition
-	// that has more.
+	// that has more. One that holds a client to a quota sends nothing as well,
+	// and says for how long: those are not counted.
 	maxNothing = 3
 )
 
@@ -385,7 +386,7 @@ func (q *query) fetch(ctx context.Context, id int, b broker, open []*reader) (ma
 			if !q.backwards() || r.inside {
 				r.ask = min(r.ask*4, maxPartitionFetch)
 			}
-		case i == 0 && r.why == nil && ctx.Err() == nil:
+		case i == 0 && r.why == nil && ctx.Err() == nil && resp.ThrottleMillis == 0:
 			if r.nothing++; r.nothing == maxNothing {
 				r.why = problemf(http.StatusBadGateway, CodeUnreachable,
 					fmt.Sprintf("The broker sends nothing from offset %d on.", q.where(r)), nil)
