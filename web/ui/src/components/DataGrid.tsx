@@ -647,18 +647,19 @@ const TICK_AREA =
 export const PHONE_ROOM = 640;
 /**
  * A phone row's height, for the row window: the name's line under a 12px top
- * (room for its 44px targets), then two lines of values, the row's border
+ * (room for its 44px targets), then two lines of values, each as tall as a
+ * status pill, the row's border
  * and a pixel to spare for a font's half pixel, so the cell's height decides. Every row whose name
  * fits one line is this tall; a longer name stays whole and its row grows,
  * which the row window absorbs: its spacers count this height, and the rows it
  * draws are laid out after them.
  */
-export const PHONE_ROW = 81;
+export const PHONE_ROW = 87;
 /** A phone row's name: the one line `PHONE_ROW` holds above the values, cut
  *  with an ellipsis where it is longer; the drawer, a tap away, has it whole. */
 const PHONE_NAME = 'line-clamp-1 break-all';
 /** A phone row's cell: `PHONE_ROW` tall, its 12px top included. */
-const PHONE_CELL = 'wrap h-[81px] pt-3 align-top'; // style-allow: PHONE_ROW, the row window's count
+const PHONE_CELL = 'wrap h-[87px] pt-3 align-top'; // style-allow: PHONE_ROW, the row window's count
 /** A row's height in a table under a finger: as tall as its 44px targets. */
 const COARSE_ROW = 44;
 
@@ -671,16 +672,16 @@ const COARSE_ROW = 44;
  */
 function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
   return (
-    <span data-phone-rest="" className="pointer-events-none mt-1 flex h-10 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+    <span data-phone-rest="" className="pointer-events-none mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
       {columns
         .filter((column) => column !== carrier)
         .map((column) => (
-          <span key={column.key} data-phone-field={column.key} className="inline-flex min-w-0 items-baseline gap-1">
-            <span className="text-muted">{column.label}</span>
+          <span key={column.key} data-phone-field={column.key} className="inline-flex h-5.5 max-w-full min-w-0 items-center gap-1">
+            <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
             {/* Read, not pressed: a control in a value (a namespace's Show
                 only) is too small for a finger here, so a tap goes to the row
                 and opens it; the wide table and the drawer keep the control. */}
-            <span inert className="min-w-0 break-all">
+            <span inert className="min-w-0 truncate">
               {column.cell(row)}
             </span>
           </span>
