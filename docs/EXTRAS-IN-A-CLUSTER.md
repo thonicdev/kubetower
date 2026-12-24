@@ -146,6 +146,12 @@ Nothing is read with the console's rights, and no Secret is read. A listener
 that asks for no credentials shows every topic to whoever reaches it: grant
 `create pods/portforward` on the broker pods with that in mind.
 
+A person needs `get` and `list` on `kafkas`, `kafkanodepools` and `kafkatopics`
+(`kafka.strimzi.io`): Kubernetes' own `view` role does not hold them. So does
+the console's own account, which makes the list the person is then shown; the
+chart grants it when `extras` names `kafka`, from its first version that knows
+this extra.
+
 ### Runtime Inspector (`runtime`, formerly `jvm`)
 
 | What | Whose rights | How the person is narrowed |

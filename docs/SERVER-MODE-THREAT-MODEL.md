@@ -554,6 +554,13 @@ verb and the same held answers:
   (`extras/kafka/broker.go`), and the connection refuses any request that is not
   on a list of reads (`extras/kafka/guard.go`). It sends no credential and reads
   no Secret.
+- **A pod that only claims to be a broker.** Whoever may create a `Kafka` and a
+  labeled pod in a namespace of their own chooses what that pod answers, and an
+  answer takes up to thirty times its size once decoded. Each request has a
+  largest answer of its own, refused on its first four bytes, and the console
+  decodes 4 MiB of answers at a time, all people together
+  (`extras/kafka/bounds.go`). What is kept of an answer has ceilings too:
+  topics, brokers, settings and the length of a value.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names
