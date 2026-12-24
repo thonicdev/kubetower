@@ -1842,6 +1842,7 @@ export const EXTRA_SCENES = {
   'extra-kafka-messages': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-search': { key: 'kafka', answers: kafkaSearchAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-closed': { key: 'kafka', answers: kafkaClosedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
+  'extra-kafka-closed-deployed': { key: 'kafka', answers: kafkaClosedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body), true), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-config': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=config' },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },

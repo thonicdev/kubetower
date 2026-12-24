@@ -20,7 +20,7 @@ rules:
 
 /** Not there, not readable, or not answered: three drawings, never one as
  *  another. */
-export function Problem({ error, onRetry }: { error: unknown; onRetry?: () => void }): ReactNode {
+export function Problem({ error, onRetry, action }: { error: unknown; onRetry?: () => void; action?: ReactNode }): ReactNode {
   if (!(error instanceof KafkaProblem) || error.kind === 'failure') return <Failure error={error} onRetry={onRetry} />;
   const refused = error.kind === 'refusal';
   return (
@@ -38,6 +38,7 @@ export function Problem({ error, onRetry }: { error: unknown; onRetry?: () => vo
           <CopyButton value={GRANT} label="Copy the ClusterRole" />
         </div>
       ) : null}
+      {action === undefined ? null : <div className="flex">{action}</div>}
     </section>
   );
 }

@@ -470,9 +470,34 @@ describe('the messages of a topic', () => {
     expect(document.querySelector('[data-more]')?.textContent).toBe('Retry');
   });
 
+  it('are read on the way back from the settings that turned them on', async () => {
+    let answers = kafkaClosedAnswers('demo', (status, body) => json(body, status));
+    vi.stubGlobal('fetch', (input: string) => {
+      const answer = answers[new URL(input, 'http://kubetower.test').pathname];
+      return Promise.resolve(answer instanceof Response ? answer.clone() : json(answer));
+    });
+    const router = createMemoryRouter([{ path: '/c/:cluster/x/kafka/clusters/:namespace/:name/topics/:topic', Component: TopicPage }, { path: '/settings/extra', element: null }], { initialEntries: [`/c/demo/x/kafka${page}`] });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await drawn('[data-extra-settings]');
+    fireEvent.click(document.querySelector('[data-extra-settings]') as Element);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/extra'));
+    answers = kafkaAnswers('demo');
+    await act(() => router.navigate(-1));
+    await drawn('[data-message]');
+  });
+
   it('are absent where the setting is off, and have no tab on an internal topic', async () => {
     draw(page, kafkaClosedAnswers('demo', (status, body) => json(body, status)));
-    await drawn('[data-code="messages_off"]');
+    await drawn('[data-code="messages_off"] [data-extra-settings]');
+    expect(document.querySelector('[data-extra-settings]')?.getAttribute('href')).toBe('/settings/extra?cluster=demo&extra=kafka');
+    cleanup();
+    draw(page, kafkaClosedAnswers('demo', (status, body) => json(body, status), true));
+    await waitFor(() => expect(document.querySelector('[data-code="messages_off"]')?.textContent).toContain('KT_KAFKA_MESSAGES'));
+    expect(document.querySelector('[data-extra-settings]')).toBeNull();
     cleanup();
     const t = kafkaAnswers('demo')[`${EVENTS}/topic`] as object;
     draw(page, { ...kafkaAnswers('demo'), [`${EVENTS}/topic`]: { ...t, internal: true } });
