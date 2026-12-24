@@ -203,7 +203,7 @@ const MORE = {
   // The Activity tab of a crash-looping pod, with the extra on, at a panel's width;
   // then the Pods list's Events column.
   events: [
-    { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 900 } },
+    { scene: 'console-activity-on', file: 'activity.png', ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'], viewport: { width: 720, height: 760 }, element: '[role="tabpanel"]' },
     // The Pods list with the Events column ticked in Settings > Extra.
     { scene: 'console-pods-events', file: 'column.png', ready: ['th:has-text("Events")'], viewport: { width: 1760, height: 420 }, columns: ['events/warnings'], element: 'main' },
   ],
