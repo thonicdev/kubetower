@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -36,6 +37,8 @@ type Config struct {
 	Own       bool   `json:"own"`
 	Source    string `json:"source"`
 	Sensitive bool   `json:"sensitive"`
+	// Cut is whether Value is only the start of it.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // TopicDetail is POST /clusters/{namespace}/{name}/topic.
@@ -47,6 +50,8 @@ type TopicDetail struct {
 	// PartitionCount is every partition, Partitions at most maxPartition.
 	PartitionCount int      `json:"partitionCount"`
 	Config         []Config `json:"config"`
+	// ConfigCount is every setting, Config at most maxConfigs.
+	ConfigCount int `json:"configCount"`
 	// ConfigUnread is why the configuration was not read.
 	ConfigUnread *problem `json:"configUnread,omitempty"`
 	// Unread is why a broker gave nothing, by its id.
@@ -85,6 +90,7 @@ func readTopic(r *http.Request, h extension.Host, name string) (TopicDetail, *pr
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), requestBudget)
 	defer cancel()
+	defer l.drop()
 
 	out := TopicDetail{Via: l.via(), Name: name, Config: []Config{}, Unread: map[int]*problem{}}
 	var found topicMeta
@@ -96,6 +102,9 @@ func readTopic(r *http.Request, h extension.Host, name string) (TopicDetail, *pr
 			return problemf(http.StatusNotFound, CodeNoSuchTopic, "There is no topic "+name+", or you may not see it.", nil)
 		}
 		found = m.topics[i]
+		if found.refused != nil {
+			return found.refused
+		}
 		out.PartitionCount = len(found.partitions)
 		found.partitions = found.partitions[:min(len(found.partitions), maxPartition)]
 		parts, asked = newPartitions(found), node.ID
@@ -103,7 +112,7 @@ func readTopic(r *http.Request, h extension.Host, name string) (TopicDetail, *pr
 		if err != nil {
 			out.ConfigUnread = l.said(node.Name, err)
 		} else {
-			out.Config = config
+			out.Config, out.ConfigCount = config[:min(len(config), maxConfigs)], len(config)
 		}
 		if err := parts.read(ctx, node.ID, b); err != nil {
 			out.Unread[node.ID] = l.said(node.Name, err)
@@ -247,8 +256,12 @@ func readConfig(ctx context.Context, b broker, topic string) ([]Config, error) {
 		for _, c := range r.Configs {
 			row := Config{Name: c.Name, Value: c.Value, Own: c.Source == kmsg.ConfigSourceDynamicTopicConfig,
 				Source: c.Source.String(), Sensitive: c.IsSensitive}
-			if c.IsSensitive {
+			switch {
+			case c.IsSensitive:
 				row.Value = nil
+			case c.Value != nil && len(*c.Value) > maxConfigValue:
+				start := strings.ToValidUTF8((*c.Value)[:maxConfigValue], "")
+				row.Value, row.Cut = &start, true
 			}
 			out = append(out, row)
 		}

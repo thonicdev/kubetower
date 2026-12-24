@@ -56,6 +56,8 @@ type fakeHost struct {
 	addrs map[string]string // pod -> broker address
 	// refuse is the error a tunnel to a pod answers.
 	refuse map[string]error
+	// astray changes what a tunnel says of itself.
+	astray func(*extension.Tunnel)
 
 	mu           sync.Mutex
 	opened       []string
@@ -99,14 +101,18 @@ func (h *fakeHost) ForwardPod(_ *http.Request, _, namespace, pod string, port in
 	h.active++
 	h.peak = max(h.peak, h.active)
 	var once sync.Once
-	return extension.Tunnel{Addr: addr, Pod: pod, PodKnown: true, Stop: func() {
+	out := extension.Tunnel{Addr: addr, Pod: pod, PodKnown: true, Stop: func() {
 		once.Do(func() {
 			stop()
 			h.mu.Lock()
 			h.active--
 			h.mu.Unlock()
 		})
-	}}, nil
+	}}
+	if h.astray != nil {
+		h.astray(&out)
+	}
+	return out, nil
 }
 
 // relay stands for a port-forward: stopping it ends its connections.

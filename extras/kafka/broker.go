@@ -31,8 +31,6 @@ const (
 	brokerBudget  = 8 * time.Second
 	// quorumBudget bounds the wait for the controller's name.
 	quorumBudget = 2 * time.Second
-	// maxAnswer bounds one answer of a broker, in bytes.
-	maxAnswer = 16 << 20
 )
 
 // errElsewhere is the client asking for another address than its broker's.
@@ -45,6 +43,8 @@ type link struct {
 	cluster, namespace, kafkaName string
 	listener                      Listener
 	tls                           *tls.Config
+	// kept is the room its metadata takes (keep, drop).
+	kept int64
 }
 
 // Via is the listener an answer came through, and whether its certificate was
@@ -86,13 +86,25 @@ func (l *link) via() Via {
 }
 
 // broker is a connection to one broker, for as long as its tunnel is open.
-type broker struct{ kc *kgo.Client }
+type broker struct {
+	kc *kgo.Client
+	in *intake
+}
 
 // ask is the one send of this package. The connection under it refuses what is
-// not a read (guard.go). A request is sent once: a failure is said, not
-// retried.
+// not a read (guard.go), and an answer larger than such a read has (bounds.go).
+// What it returns is to be copied from before the next ask. A failure is said,
+// not retried; a request the guard refused is tried on a second connection by
+// the client, and refused there too.
 func (b broker) ask(ctx context.Context, req kmsg.Request) (kmsg.Response, error) {
-	return b.kc.SeedBrokers()[0].Request(ctx, req)
+	b.in.release()
+	resp, err := b.kc.SeedBrokers()[0].Request(ctx, req)
+	if err != nil {
+		if why := b.in.why(); why != nil {
+			return nil, why
+		}
+	}
+	return resp, err
 }
 
 // with opens a tunnel to pod, hands use its broker, and closes both. The
@@ -110,13 +122,15 @@ func (l *link) with(ctx context.Context, pod string, use func(context.Context, b
 		return &tunnelError{errors.New("the tunnel did not reach the pod it was opened for")}
 	}
 	at := net.JoinHostPort(pod, fmt.Sprint(l.listener.Port))
+	in := &intake{ctx: ctx}
+	defer in.release()
 	kc, err := kgo.NewClient(
 		kgo.SeedBrokers(at),
 		kgo.Dialer(func(ctx context.Context, _, addr string) (net.Conn, error) {
 			if addr != at {
 				return nil, errElsewhere
 			}
-			return l.dial(ctx, tunnel.Addr, pod)
+			return l.dial(ctx, tunnel.Addr, pod, in)
 		}),
 		kgo.ClientID("kubetower"),
 		kgo.DisableClientMetrics(),
@@ -128,17 +142,17 @@ func (l *link) with(ctx context.Context, pod string, use func(context.Context, b
 		return err
 	}
 	defer kc.Close()
-	return use(ctx, broker{kc})
+	return use(ctx, broker{kc, in})
 }
 
-func (l *link) dial(ctx context.Context, addr, pod string) (net.Conn, error) {
+func (l *link) dial(ctx context.Context, addr, pod string, in *intake) (net.Conn, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	if l.tls == nil {
-		return guarded{conn}, nil
+		return &guarded{Conn: conn, in: in}, nil
 	}
 	config := l.tls.Clone()
 	// The name every broker's certificate holds, whatever it advertises.
@@ -148,7 +162,7 @@ func (l *link) dial(ctx context.Context, addr, pod string) (net.Conn, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return guarded{secured}, nil
+	return &guarded{Conn: secured, in: in}, nil
 }
 
 // tunnelError is a tunnel that did not open, as against a broker that did not
@@ -194,6 +208,7 @@ func (l *link) said(pod string, err error) *problem {
 	var tunnel *tunnelError
 	var kafka *kerr.Error
 	var panicked *safego.Panic
+	var certificate *tls.CertificateVerificationError
 	switch {
 	case errors.As(err, &panicked):
 		return problemf(http.StatusInternalServerError, CodeReadFailed, "The console failed while reading "+pod+".", nil)
@@ -212,6 +227,10 @@ func (l *link) said(pod string, err error) *problem {
 				"The console could not ask the cluster whether you may port-forward to "+key(l.namespace, pod)+".", err)
 		}
 		return problemf(http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+key(l.namespace, pod)+" could be opened.", err)
+	case errors.Is(err, errTooLarge):
+		return problemf(http.StatusBadGateway, CodeTooLarge, pod+" answered more than this console reads.", err)
+	case errors.As(err, &certificate):
+		return problemf(http.StatusBadGateway, CodeCertificate, "The certificate of "+pod+" is not one this Kafka cluster vouches for.", err)
 	case errors.As(err, &kafka):
 		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" answered "+kafka.Message+".", err)
 	}

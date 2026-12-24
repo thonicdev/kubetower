@@ -54,6 +54,13 @@ const (
 	maxDeclared  = 5000
 	maxTopics    = 5000
 	maxPartition = 10000
+	maxConfigs   = 500
+	// maxConfigValue is how much of one setting's value is sent.
+	maxConfigValue = 4 << 10
+	// What the metadata of one Kafka cluster may name. Past it the cluster is
+	// not read at all.
+	maxNamedTopics  = 50_000
+	maxNamedBrokers = 1000
 )
 
 var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}

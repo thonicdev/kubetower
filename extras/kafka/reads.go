@@ -39,6 +39,10 @@ const (
 	CodeNoBroker = "no_broker"
 	// CodeUnreachable: a tunnel opened and no broker answered through it.
 	CodeUnreachable = "unreachable"
+	// CodeTooLarge: an answer past its limit (bounds.go).
+	CodeTooLarge = "too_large"
+	// CodeCertificate: a broker's certificate failed the check.
+	CodeCertificate = "certificate"
 	// CodeKafkaRefused: a broker answered with an error of its own.
 	CodeKafkaRefused = "kafka_refused"
 	CodeNoSuchTopic  = "no_such_topic"

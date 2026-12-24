@@ -66,13 +66,13 @@ func TestAPoolMadeSmallerLeavesNoBrokerBehind(t *testing.T) {
 	}
 }
 
-// One copy is known when its leader spoke, whatever a follower did; all of
-// them only when every broker that holds one did.
+// One copy is known when its leader named it, whatever a follower did; all of
+// them only when every broker that holds one named it.
 func TestTheTwoSizesAreKnownApart(t *testing.T) {
 	_, m := gone()
 	s := sizesOf(m)
-	s.disks[1], s.one["moved"], s.all["moved"] = Disk{}, 7, 7
-	rows := topicRows(m, s, nil)
+	s.rows[0].one, s.rows[0].leaders, s.rows[0].all, s.rows[0].copies = 7, 1, 7, 1
+	rows, _ := topicRows(m, s, nil)
 	if rows[0].Bytes == nil || *rows[0].Bytes != 7 || rows[0].Disk != nil {
 		t.Errorf("moved: %+v", rows[0])
 	}

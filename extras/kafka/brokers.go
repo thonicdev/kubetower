@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -38,15 +39,25 @@ type Topic struct {
 	Internal   bool   `json:"internal"`
 	Partitions int    `json:"partitions"`
 	Replicas   int    `json:"replicas"`
+	// Unread is why the brokers did not describe it: nothing else is known then.
+	Unread *problem `json:"unread,omitempty"`
 	// Under counts the partitions with a replica out of sync, Offline those
 	// without a leader.
 	Under   int `json:"under"`
 	Offline int `json:"offline"`
 	// Bytes is one copy of the topic, Disk all of them. nil when a broker that
-	// holds part of it did not say.
+	// holds part of it did not name every partition it should.
 	Bytes    *int64    `json:"bytes"`
 	Disk     *int64    `json:"disk"`
 	Declared *Declared `json:"declared,omitempty"`
+}
+
+// Totals counts every topic, the internal ones included.
+type Totals struct {
+	Topics   int `json:"topics"`
+	Internal int `json:"internal"`
+	Under    int `json:"under"`
+	Offline  int `json:"offline"`
 }
 
 // State is POST /clusters/{namespace}/{name}/brokers.
@@ -56,9 +67,10 @@ type State struct {
 	Controller *int     `json:"controller"`
 	Brokers    []Broker `json:"brokers"`
 	Topics     []Topic  `json:"topics"`
-	// TopicCount is every topic, Topics at most maxTopics of them.
-	TopicCount int    `json:"topicCount"`
-	Declared   Source `json:"declared"`
+	// Topics is at most maxTopics of them, those with a partition in trouble
+	// first; Totals counts every one.
+	Totals   Totals `json:"totals"`
+	Declared Source `json:"declared"`
 }
 
 func (Kafka) brokers(h extension.Host) http.Handler {
@@ -68,23 +80,29 @@ func (Kafka) brokers(h extension.Host) http.Handler {
 	})
 }
 
-// sizes adds up what the brokers say their replicas weigh.
+// sizes adds up what the brokers say their replicas weigh. A size is known
+// once every replica it is made of was named by the broker that holds it: a
+// broker that answered and left one out did not say it is empty.
 type sizes struct {
 	mu sync.Mutex
-	// leaders is the leader of each partition, by topic.
-	leaders map[string]map[int]int
-	one     map[string]int64
-	all     map[string]int64
-	disks   map[int]Disk
+	at map[string]int // a topic's place in rows
+	// rows is what was said of each topic.
+	rows  []weighed
+	disks map[int]Disk
+}
+
+type weighed struct {
+	topic topicMeta
+	// one is the weight of the leaders' copies and leaders how many were
+	// named, all and copies the same of every copy.
+	one, all        int64
+	leaders, copies int
 }
 
 func sizesOf(m metadata) *sizes {
-	s := &sizes{leaders: map[string]map[int]int{}, one: map[string]int64{}, all: map[string]int64{}, disks: map[int]Disk{}}
-	for _, t := range m.topics {
-		s.leaders[t.name] = map[int]int{}
-		for _, p := range t.partitions {
-			s.leaders[t.name][p.id] = p.leader
-		}
+	s := &sizes{at: make(map[string]int, len(m.topics)), rows: make([]weighed, len(m.topics)), disks: map[int]Disk{}}
+	for i, t := range m.topics {
+		s.at[t.name], s.rows[i].topic = i, t
 	}
 	return s
 }
@@ -92,28 +110,43 @@ func sizesOf(m metadata) *sizes {
 // read asks one broker, and keeps what it said only once it said it all.
 func (s *sizes) read(ctx context.Context, id int, b broker) error {
 	type part struct {
-		topic string
-		id    int
-		bytes int64
+		row, at int
+		bytes   int64
 	}
 	var parts []part
 	disk, err := readLogDirs(ctx, b, nil, func(topic string, partition int, bytes int64) {
-		parts = append(parts, part{topic, partition, bytes})
+		row, ok := s.at[topic]
+		if !ok {
+			return
+		}
+		at, ok := slices.BinarySearchFunc(s.rows[row].topic.partitions, partition, idOf)
+		if ok {
+			parts = append(parts, part{row, at, bytes})
+		}
 	})
 	if err != nil {
 		return err
 	}
+	// A broker names a replica once.
+	slices.SortFunc(parts, func(a, b part) int { return cmp.Or(a.row-b.row, a.at-b.at) })
+	parts = slices.CompactFunc(parts, func(a, b part) bool { return a.row == b.row && a.at == b.at })
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.disks[id] = disk
 	for _, p := range parts {
-		s.all[p.topic] += p.bytes
-		if leader, ok := s.leaders[p.topic][p.id]; ok && leader == id {
-			s.one[p.topic] += p.bytes
+		row := &s.rows[p.row]
+		x := row.topic.partitions[p.at]
+		if x.leader == id {
+			row.one, row.leaders = row.one+p.bytes, row.leaders+1
+		}
+		if slices.Contains(x.replicas, id) {
+			row.all, row.copies = row.all+p.bytes, row.copies+1
 		}
 	}
 	return nil
 }
+
+func idOf(p partition, id int) int { return p.id - id }
 
 func readState(r *http.Request, h extension.Host) (State, *problem) {
 	t, p := readTarget(r, h)
@@ -126,6 +159,7 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), requestBudget)
 	defer cancel()
+	defer l.drop()
 
 	var s *sizes
 	var controller *int
@@ -157,10 +191,10 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 		}
 		list[i].Unread = failed[list[i].ID]
 	}
-	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, TopicCount: len(m.topics)}
+	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list}
 	var declared map[string]Declared
 	declared, out.Declared = readDeclared(r, h, t)
-	out.Topics = topicRows(m, s, declared)
+	out.Topics, out.Totals = topicRows(m, s, declared)
 	return out, nil
 }
 
@@ -248,43 +282,66 @@ func brokerList(t target, m metadata, failed map[int]*problem) ([]Broker, []Pod)
 	return out, nodes
 }
 
-func topicRows(m metadata, s *sizes, declared map[string]Declared) []Topic {
-	out := make([]Topic, 0, min(len(m.topics), maxTopics))
-	for _, t := range m.topics[:min(len(m.topics), maxTopics)] {
+// topicRows is a row for each topic, at most maxTopics, and the count of all.
+func topicRows(m metadata, s *sizes, declared map[string]Declared) ([]Topic, Totals) {
+	all := make([]Topic, 0, len(m.topics))
+	totals := Totals{Topics: len(m.topics)}
+	for i, t := range m.topics {
 		row := Topic{Name: t.name, Internal: t.internal, Partitions: len(t.partitions)}
-		// One copy is known once every leader spoke, all of them once every
-		// broker that holds one did.
-		led, whole := true, true
+		if t.refused != nil {
+			row.Unread = problemf(http.StatusBadGateway, CodeKafkaRefused, "The brokers did not describe this topic.", t.refused)
+		}
+		copies, unsaid := 0, t.refused != nil
 		for _, p := range t.partitions {
 			row.Replicas = max(row.Replicas, len(p.replicas))
+			copies += len(p.replicas)
+			unsaid = unsaid || p.unsaid
 			if len(p.isr) < len(p.replicas) {
 				row.Under++
 			}
 			if p.leader < 0 {
 				row.Offline++
-				led, whole = false, false
-			}
-			_, said := s.disks[p.leader]
-			led = led && said
-			for _, id := range p.replicas {
-				_, said := s.disks[id]
-				whole = whole && said
+				unsaid = true
 			}
 		}
-		if led {
-			one := s.one[t.name]
-			row.Bytes = &one
+		said := s.rows[i]
+		if !unsaid && said.leaders == len(t.partitions) {
+			row.Bytes = &said.one
 		}
-		if whole {
-			all := s.all[t.name]
-			row.Disk = &all
+		if !unsaid && said.copies == copies {
+			row.Disk = &said.all
 		}
 		if d, ok := declared[t.name]; ok {
 			row.Declared = &d
 		}
-		out = append(out, row)
+		if row.Internal {
+			totals.Internal++
+		}
+		if row.Under > 0 {
+			totals.Under++
+		}
+		if row.Offline > 0 {
+			totals.Offline++
+		}
+		all = append(all, row)
 	}
-	return out
+	if len(all) <= maxTopics {
+		return all, totals
+	}
+	// What is left out is what has nothing to say.
+	calm := func(t Topic) bool { return t.Unread == nil && t.Under == 0 && t.Offline == 0 }
+	slices.SortStableFunc(all, func(a, b Topic) int {
+		if calm(a) == calm(b) {
+			return 0
+		}
+		if calm(b) {
+			return -1
+		}
+		return 1
+	})
+	out := slices.Clone(all[:maxTopics])
+	slices.SortFunc(out, func(a, b Topic) int { return cmp.Compare(a.Name, b.Name) })
+	return out, totals
 }
 
 // readDeclared is the KafkaTopic of each topic that has one.

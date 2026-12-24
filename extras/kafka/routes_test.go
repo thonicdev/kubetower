@@ -242,7 +242,7 @@ func TestTLSIsCheckedAgainstThePublishedAuthority(t *testing.T) {
 			g.host.objects["kafkas"][0] = kafkaDoc("shop", "demo", []any{listener("tls", 9093, true, "")},
 				map[string]any{"listeners": []any{map[string]any{"name": "tls", "certificates": c.published}}})
 			if c.refused {
-				refusedWith(t, serve(g.host, http.MethodPost, demo+"/brokers", ""), http.StatusBadGateway, CodeUnreachable)
+				refusedWith(t, serve(g.host, http.MethodPost, demo+"/brokers", ""), http.StatusBadGateway, CodeCertificate)
 				return
 			}
 			if via := readBrokers(t, g.host).Via; !via.TLS || via.Verified != c.verified || via.Listener != "tls" {

@@ -42,7 +42,10 @@ func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 			t.Errorf("a broker received %s %d times", kmsg.NameForKey(key), n)
 		}
 	}
-	for _, key := range []int16{2, 3, 32, 35} {
+	for key := range readOnly {
+		if key == int16(kmsg.DescribeQuorum) {
+			continue // the fake brokers say they do not know it
+		}
 		if seen[key] == 0 {
 			t.Errorf("no broker received %s: the recorder is not seeing the routes", kmsg.NameForKey(key))
 		}
@@ -121,13 +124,14 @@ func TestTheGuardTakesWholeReadsOnly(t *testing.T) {
 		bytes []byte
 		taken bool
 	}{
-		"a read":                          {request(9, 8, 10), true},
+		"a read":                          {request(35, 1, 10), true},
 		"metadata that may create topics": {request(3, 3, 10), false},
 		"a bare SASL handshake":           {request(17, 0, 10), false},
+		"fetch":                           {request(1, 12, 10), false},
 		"produce":                         {request(0, 9, 10), false},
 		"find coordinator":                {request(10, 4, 10), false},
-		"a request cut short":             {request(9, 8, 10)[:9], false},
-		"a second request behind a read":  {append(request(9, 8, 10), request(0, 9, 10)...), false},
+		"a request cut short":             {request(35, 1, 10)[:9], false},
+		"a second request behind a read":  {append(request(35, 1, 10), request(0, 9, 10)...), false},
 		"metadata that cannot be read":    {request(3, 12, 10), false},
 		"less than a header":              {[]byte{0, 0, 0, 2, 0, 3}, false},
 		"nothing":                         {nil, false},
@@ -161,9 +165,9 @@ func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 }
 
 // The allowlist is edited by hand: what a request is called says whether it
-// belongs there.
+// belongs there, and what the routes send says whether it is needed.
 func TestTheAllowlistNamesReadsOnly(t *testing.T) {
-	read := regexp.MustCompile(`^(ApiVersions|Metadata|Fetch|ListOffsets|OffsetFetch|ListGroups|SASLHandshake|SASLAuthenticate|ConsumerGroupDescribe|Describe[A-Za-z]+)$`)
+	read := regexp.MustCompile(`^(ApiVersions|Metadata|ListOffsets|Describe[A-Za-z]+)$`)
 	for key := range readOnly {
 		if name := kmsg.NameForKey(key); !read.MatchString(name) {
 			t.Errorf("%d is %s", key, name)
@@ -192,7 +196,7 @@ func TestNothingAsksABrokerRoundTheGuard(t *testing.T) {
 		text := string(raw)
 		made += strings.Count(text, "kgo.NewClient(")
 		asked += strings.Count(text, "kc.SeedBrokers()")
-		guards += strings.Count(text, "return guarded{")
+		guards += strings.Count(text, "&guarded{")
 		for _, call := range regexp.MustCompile(`\bkc\.\w+`).FindAllString(text, -1) {
 			if call != "kc.SeedBrokers" && call != "kc.Close" {
 				t.Errorf("%s calls %s", name, call)
@@ -368,20 +372,7 @@ func TestAPanicOnOneBrokerIsItsOwn(t *testing.T) {
 func TestASilentControllerIsNotASilentBroker(t *testing.T) {
 	g := openRig(t, 3)
 	g.fill(t)
-	g.fake.ControlKey(int16(kmsg.ApiVersions), func(r kmsg.Request) (kmsg.Response, error, bool) {
-		g.fake.KeepControl()
-		resp := r.ResponseKind().(*kmsg.ApiVersionsResponse)
-		for key := range readOnly {
-			k := kmsg.NewApiVersionsResponseApiKey()
-			k.ApiKey, k.MaxVersion = key, kmsg.RequestForKey(key).MaxVersion()
-			if key == metadataKey {
-				k.MinVersion = 4
-				k.MaxVersion = 12
-			}
-			resp.ApiKeys = append(resp.ApiKeys, k)
-		}
-		return resp, nil, true
-	})
+	g.fake.ControlKey(int16(kmsg.ApiVersions), everyRead(g))
 	release := make(chan struct{})
 	defer close(release)
 	held := 0
@@ -406,5 +397,24 @@ func TestASilentControllerIsNotASilentBroker(t *testing.T) {
 	}
 	if took := time.Since(began); took > quorumBudget+2*time.Second {
 		t.Errorf("it took %v", took)
+	}
+}
+
+// everyRead makes the fake brokers say they answer every read, the quorum's
+// among them.
+func everyRead(g *rig) func(kmsg.Request) (kmsg.Response, error, bool) {
+	return func(r kmsg.Request) (kmsg.Response, error, bool) {
+		g.fake.KeepControl()
+		resp := r.ResponseKind().(*kmsg.ApiVersionsResponse)
+		for key := range readOnly {
+			k := kmsg.NewApiVersionsResponseApiKey()
+			k.ApiKey, k.MaxVersion = key, kmsg.RequestForKey(key).MaxVersion()
+			if key == metadataKey {
+				k.MinVersion = 4
+				k.MaxVersion = 12
+			}
+			resp.ApiKeys = append(resp.ApiKeys, k)
+		}
+		return resp, nil, true
 	}
 }

@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -13,14 +14,18 @@ import (
 
 // partition is one partition as the brokers' metadata gives it.
 type partition struct {
-	id, leader             int
-	replicas, isr, offline []int
+	id, leader    int
+	replicas, isr []int
+	// unsaid is whether the broker gave it with an error.
+	unsaid bool
 }
 
 // topicMeta is one topic of the metadata.
 type topicMeta struct {
-	name       string
-	internal   bool
+	name     string
+	internal bool
+	// refused is the error the broker gave in place of its partitions.
+	refused    error
 	partitions []partition
 }
 
@@ -42,6 +47,9 @@ func ints(in []int32) []int {
 	return out
 }
 
+// replicaNotAvailable is no error of a partition: a replica of it is down.
+const replicaNotAvailable = 9
+
 // readMetadata always asks for every topic: naming one is how a broker that
 // creates topics automatically is made to create it. guard.go refuses the
 // versions of the request that cannot say not to.
@@ -54,6 +62,9 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 		return metadata{}, err
 	}
 	resp := raw.(*kmsg.MetadataResponse)
+	if len(resp.Topics) > maxNamedTopics || len(resp.Brokers) > maxNamedBrokers {
+		return metadata{}, fmt.Errorf("%w: %d topics on %d brokers", errTooLarge, len(resp.Topics), len(resp.Brokers))
+	}
 	m := metadata{hosts: map[int]string{}, racks: map[int]string{}}
 	if resp.ClusterID != nil {
 		m.clusterID = *resp.ClusterID
@@ -64,14 +75,22 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 			m.racks[int(x.NodeID)] = *x.Rack
 		}
 	}
+	holders := map[int32]bool{}
 	for _, t := range resp.Topics {
 		if t.Topic == nil {
 			continue
 		}
-		topic := topicMeta{name: *t.Topic, internal: t.IsInternal || strings.HasPrefix(*t.Topic, "__")}
+		topic := topicMeta{name: *t.Topic, internal: t.IsInternal || strings.HasPrefix(*t.Topic, "__"),
+			refused: refusedKafka(t.ErrorCode)}
 		for _, p := range t.Partitions {
+			for _, id := range p.Replicas {
+				holders[id] = true
+			}
+			if len(holders) > maxNamedBrokers {
+				return metadata{}, fmt.Errorf("%w: replicas on more than %d brokers", errTooLarge, maxNamedBrokers)
+			}
 			topic.partitions = append(topic.partitions, partition{id: int(p.Partition), leader: int(p.Leader),
-				replicas: ints(p.Replicas), isr: ints(p.ISR), offline: ints(p.OfflineReplicas)})
+				replicas: ints(p.Replicas), isr: ints(p.ISR), unsaid: p.ErrorCode != 0 && p.ErrorCode != replicaNotAvailable})
 		}
 		sort.Slice(topic.partitions, func(a, b int) bool { return topic.partitions[a].id < topic.partitions[b].id })
 		m.topics = append(m.topics, topic)
@@ -175,7 +194,7 @@ func podFor(t target, id int, host string) (Pod, *problem) {
 			continue
 		}
 		if strings.HasPrefix(rest, service) && first != n.Name {
-			break
+			continue
 		}
 		return n, nil
 	}
@@ -196,6 +215,9 @@ func (l *link) first(ctx context.Context, t target, then func(context.Context, P
 		err := l.with(ctx, node.Name, func(ctx context.Context, b broker) error {
 			var err error
 			if m, err = readMetadata(ctx, b); err != nil {
+				return err
+			}
+			if err := l.keep(ctx, b.in.weight()); err != nil {
 				return err
 			}
 			read = true
