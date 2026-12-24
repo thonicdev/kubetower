@@ -2928,7 +2928,7 @@ describe('the filter control', () => {
         label: 'Node',
         order: 3,
         filterable: true,
-        filterValues: ['kubeworker1', 'kubeworker2'],
+        filterValues: ['kubeserver1', 'kubeserver2'],
       },
       { ...column, key: 'cpu-4', label: 'CPU', order: 4, align: 'end' },
     ],
@@ -2941,7 +2941,7 @@ describe('the filter control', () => {
           'name-0': { text: 'storefront-web' },
           'namespace-1': { text: 'shop-prod' },
           'status-2': { text: 'Running' },
-          'node-3': { text: 'kubeworker1' },
+          'node-3': { text: 'kubeserver1' },
           'cpu-4': { text: '120m' },
         },
       },
@@ -3008,8 +3008,8 @@ describe('the filter control', () => {
     fireEvent.click(within(document.querySelector<HTMLElement>('[data-filter-column="Node"]')!).getByRole('button', { name: 'Node' }));
     const node = document.querySelector('[data-filter-column="Node"]');
     expect([...(node?.querySelectorAll('ul button') ?? [])].map((one) => one.textContent?.trim())).toEqual([
-      'kubeworker1',
-      'kubeworker2',
+      'kubeserver1',
+      'kubeserver2',
     ]);
   });
 
@@ -3085,57 +3085,57 @@ describe('the filter control', () => {
     await settled();
     fireEvent.click(funnel());
     fireEvent.click(within(document.querySelector<HTMLElement>('[data-filter-column="Node"]')!).getByRole('button', { name: 'Node' }));
-    fireEvent.click(screen.getByRole('button', { name: 'kubeworker2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'kubeserver2' }));
 
     // The parameter, in the address and in the request: server-side.
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker2']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver2']);
     });
     await waitFor(() => {
-      expect(lists(asked).some((one) => one.searchParams.getAll('filter').includes('Node:kubeworker2'))).toBe(true);
+      expect(lists(asked).some((one) => one.searchParams.getAll('filter').includes('Node:kubeserver2'))).toBe(true);
     });
     // The search is untouched: a filter is not a word in the box.
     expect(lists(asked).every((one) => !one.searchParams.has('search'))).toBe(true);
     // The chip.
-    const chip = await screen.findByRole('button', { name: 'Remove the filter Node: kubeworker2' });
+    const chip = await screen.findByRole('button', { name: 'Remove the filter Node: kubeserver2' });
 
     // A second value of the same column is either: the menu stays open and
-    // still offers kubeworker1, which is the server's `filterValues` - not a
+    // still offers kubeserver1, which is the server's `filterValues` - not a
     // list narrowed by its own column's filter.
-    fireEvent.click(screen.getByRole('button', { name: 'kubeworker1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'kubeserver1' }));
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker2', 'Node:kubeworker1']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver2', 'Node:kubeserver1']);
     });
 
     fireEvent.click(chip);
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver1']);
     });
-    expect(screen.queryByRole('button', { name: 'Remove the filter Node: kubeworker2' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove the filter Node: kubeserver2' })).toBeNull();
     await waitFor(() => {
       const last = lists(asked).at(-1);
-      expect(last?.searchParams.getAll('filter')).toEqual(['Node:kubeworker1']);
+      expect(last?.searchParams.getAll('filter')).toEqual(['Node:kubeserver1']);
     });
   });
 
   it("lands on the node panel's link filtered by Node, with a chip saying so", async () => {
     // The href `ObjectDetail.test.tsx` pins for "Show the pods running here".
-    const { asked, router } = mountFiltered('/c/prod/pods?filter=Node%3Akubeworker1');
+    const { asked, router } = mountFiltered('/c/prod/pods?filter=Node%3Akubeserver1');
     await settled();
-    expect(lists(asked)[0]?.searchParams.getAll('filter')).toEqual(['Node:kubeworker1']);
-    expect(screen.getByRole('button', { name: 'Remove the filter Node: kubeworker1' })).not.toBeNull();
+    expect(lists(asked)[0]?.searchParams.getAll('filter')).toEqual(['Node:kubeserver1']);
+    expect(screen.getByRole('button', { name: 'Remove the filter Node: kubeserver1' })).not.toBeNull();
     // The box is empty: the filter is not text in it.
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
-    expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+    expect(filterParams(router)).toEqual(['Node:kubeserver1']);
   });
 
   it('rewrites an old ?search=node: address into the filter it meant', async () => {
     // Exactly what the node panel's link wrote before the filter control existed.
-    const { asked, router } = mountFiltered('/c/prod/pods?search=node%3Akubeworker1');
+    const { asked, router } = mountFiltered('/c/prod/pods?search=node%3Akubeserver1');
     await settled();
 
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver1']);
     });
     // The search is gone with it, and the address is replaced, not pushed:
     // Back does not return to the address that found nothing.
@@ -3143,7 +3143,7 @@ describe('the filter control', () => {
     expect(router.state.historyAction).toBe('REPLACE');
     await waitFor(() => {
       const last = lists(asked).at(-1);
-      expect(last?.searchParams.getAll('filter')).toEqual(['Node:kubeworker1']);
+      expect(last?.searchParams.getAll('filter')).toEqual(['Node:kubeserver1']);
     });
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('');
   });
@@ -3162,7 +3162,7 @@ describe('the filter control', () => {
 
     // The same address arriving - a reload, a shared link: still the search.
     // It must not become the Status filter.
-    for (const address of ['/c/prod/pods?search=status%3Arunning', '/c/prod/pods?search=node%3Akubeworker1+nginx']) {
+    for (const address of ['/c/prod/pods?search=status%3Arunning', '/c/prod/pods?search=node%3Akubeserver1+nginx']) {
       const { router } = mountFiltered(address);
       await settled();
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -3184,26 +3184,26 @@ describe('the filter control', () => {
     );
   });
 
-  it('searches for node:kubeworker1 typed into the box, and never turns it into a filter', async () => {
+  it('searches for node:kubeserver1 typed into the box, and never turns it into a filter', async () => {
     const { asked, router } = mountFiltered('/c/prod/pods');
     await settled();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'node:kubeworker1 nginx' } });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'node:kubeserver1 nginx' } });
 
     await waitFor(() => {
-      expect(lists(asked).some((one) => one.searchParams.get('search') === 'node:kubeworker1 nginx')).toBe(true);
+      expect(lists(asked).some((one) => one.searchParams.get('search') === 'node:kubeserver1 nginx')).toBe(true);
     });
     await settled();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(filterParams(router)).toEqual([]);
     expect(lists(asked).every((one) => !one.searchParams.has('filter'))).toBe(true);
-    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('node:kubeworker1 nginx');
+    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('node:kubeserver1 nginx');
   });
 
   it('drops a filter the server did not apply, so no chip claims a narrowing that did not happen', async () => {
-    const { router } = mountFiltered('/c/prod/pods?filter=Colour%3Ablue&filter=Node%3Akubeworker1');
+    const { router } = mountFiltered('/c/prod/pods?filter=Colour%3Ablue&filter=Node%3Akubeserver1');
     await settled();
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver1']);
     });
     // Waited for, not read once: the router's state changes before React has
     // drawn from it, and on a loaded CI runner the chips read in between are
@@ -3211,27 +3211,27 @@ describe('the filter control', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: /Remove the filter Colour/ })).toBeNull();
     });
-    expect(screen.getByRole('button', { name: 'Remove the filter Node: kubeworker1' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove the filter Node: kubeserver1' })).not.toBeNull();
   });
 
   it('says a dropped filter was not applied, until dismissed: an old Controlled by link is not silent', async () => {
-    const { router } = mountFiltered('/c/prod/pods?filter=Controlled%20by%3AReplicaSet%2Fapi&filter=Node%3Akubeworker1');
+    const { router } = mountFiltered('/c/prod/pods?filter=Controlled%20by%3AReplicaSet%2Fapi&filter=Node%3Akubeserver1');
     await settled();
     await waitFor(() => {
-      expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+      expect(filterParams(router)).toEqual(['Node:kubeserver1']);
     });
     const notice = await screen.findByText(
       'Not a filter on this list: Controlled by: ReplicaSet/api. The list is not filtered by it.',
     );
     expect(notice.closest('[role="status"]')).not.toBeNull();
     // Only what was dropped: the Node filter is applied, and is a chip.
-    expect(notice.textContent).not.toContain('kubeworker1');
+    expect(notice.textContent).not.toContain('kubeserver1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => {
       expect(screen.queryByText(/Not a filter on this list/)).toBeNull();
     });
-    expect(filterParams(router)).toEqual(['Node:kubeworker1']);
+    expect(filterParams(router)).toEqual(['Node:kubeserver1']);
   });
 
   it('forgets a dropped filter once the list changes, so a clean return to it says nothing', async () => {
@@ -3254,10 +3254,10 @@ describe('the filter control', () => {
   });
 
   it('says nothing of the kind where every filter was applied', async () => {
-    const { router } = mountFiltered('/c/prod/pods?filter=Node%3Akubeworker1');
+    const { router } = mountFiltered('/c/prod/pods?filter=Node%3Akubeserver1');
     await settled();
-    expect(filterParams(router)).toEqual(['Node:kubeworker1']);
-    await screen.findByRole('button', { name: 'Remove the filter Node: kubeworker1' });
+    expect(filterParams(router)).toEqual(['Node:kubeserver1']);
+    await screen.findByRole('button', { name: 'Remove the filter Node: kubeserver1' });
     expect(screen.queryByText(/Not a filter on this list/)).toBeNull();
   });
 });

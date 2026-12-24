@@ -922,7 +922,7 @@ func TestEveryObjectQueryDeduplicatesBeforeSumming(t *testing.T) {
 	pod := &recordingMetrics{answer: matrix(t, [2]any{1.0, "1"}), probe: everyCounter(t)}
 	PodHistory(context.Background(), pod, "any", "ns", "pod", WindowFor("1h"), AllCharts...)
 	node := &recordingMetrics{answer: matrix(t, [2]any{1.0, "1"}), probe: everyCounter(t)}
-	NodeHistory(context.Background(), node, "any", "kubeworker2", WindowFor("1h"), AllCharts...)
+	NodeHistory(context.Background(), node, "any", "kubeserver2", WindowFor("1h"), AllCharts...)
 
 	queries := append(append([]string{}, pod.queries...), node.queries...)
 	if len(queries) != 10 {

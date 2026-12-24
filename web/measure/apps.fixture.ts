@@ -20,10 +20,10 @@ const deployedAt = (days: number) => new Date(Date.UTC(2026, 11, 12 - days, 9, 0
 
 const APPS: AppItem[] = [
   {
-    name: 'minecraft', origin: 'part-of', namespace: 'games', namespaces: ['games'], health: 'healthy',
+    name: 'minigames', origin: 'part-of', namespace: 'games', namespaces: ['games'], health: 'healthy',
     workloads: 2, ready: 2, desired: 2,
-    entry: { text: 'mc.home.lan:25565', kind: 'Service', name: 'mc' },
-    cpu: '1.2', memory: '3.1 GiB', deployedAt: deployedAt(3), deployedAge: '3d', deployedBy: 'Deployment/mc-server',
+    entry: { text: 'mg.home.lan:25565', kind: 'Service', name: 'mg' },
+    cpu: '1.2', memory: '3.1 GiB', deployedAt: deployedAt(3), deployedAge: '3d', deployedBy: 'Deployment/mg-server',
   },
   {
     name: 'valheim', origin: 'helm', namespace: 'games', namespaces: ['games'], health: 'stopped',
@@ -147,25 +147,25 @@ function appAt(at: number): AppItem {
   return app;
 }
 
-const MINECRAFT: AppDetail = {
+const MINIGAMES: AppDetail = {
   app: appAt(0),
   components: [
     {
-      kind: 'Deployment', namespace: 'games', name: 'mc-server', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
-      images: ['itzg/minecraft-server:2026.12'], chart: 'minecraft-4.26.1', check: check('Deployment', 'games', 'mc-server', 'ok'),
+      kind: 'Deployment', namespace: 'games', name: 'mg-server', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
+      images: ['example/minigames-server:2026.12'], chart: 'minigames-4.26.1', check: check('Deployment', 'games', 'mg-server', 'ok'),
     },
     {
-      kind: 'Deployment', namespace: 'games', name: 'mc-backup', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
-      images: ['itzg/mc-backup:1.6'], chart: 'minecraft-4.26.1', check: check('Deployment', 'games', 'mc-backup', 'ok'),
+      kind: 'Deployment', namespace: 'games', name: 'mg-backup', resource: 'deployments', via: 'claim', ready: 1, desired: 1,
+      images: ['example/mg-backup:1.6'], chart: 'minigames-4.26.1', check: check('Deployment', 'games', 'mg-backup', 'ok'),
     },
     {
-      kind: 'CronJob', namespace: 'games', name: 'mc-restart', resource: 'cronjobs', via: 'reference',
+      kind: 'CronJob', namespace: 'games', name: 'mg-restart', resource: 'cronjobs', via: 'reference',
       images: ['bitnami/kubectl:1.34'], state: '0 5 * * *',
     },
-    { kind: 'Service', namespace: 'games', name: 'mc', resource: 'services', via: 'selector', state: 'LoadBalancer' },
+    { kind: 'Service', namespace: 'games', name: 'mg', resource: 'services', via: 'selector', state: 'LoadBalancer' },
     { kind: 'Ingress', namespace: 'games', name: 'map', resource: 'ingresses', via: 'selector', hosts: ['map.home.lan'] },
-    { kind: 'PersistentVolumeClaim', namespace: 'games', name: 'mc-data', resource: 'persistentvolumeclaims', via: 'reference', state: 'Bound · 20Gi' },
-    { kind: 'Secret', namespace: 'games', name: 'mc-rcon', resource: 'secrets', via: 'reference' },
+    { kind: 'PersistentVolumeClaim', namespace: 'games', name: 'mg-data', resource: 'persistentvolumeclaims', via: 'reference', state: 'Bound · 20Gi' },
+    { kind: 'Secret', namespace: 'games', name: 'mg-rcon', resource: 'secrets', via: 'reference' },
     { kind: 'Secret', namespace: 'games', name: 'map-tls', resource: 'secrets', via: 'reference' },
     {
       kind: 'Certificate', namespace: 'games', name: 'map', resource: 'certificates.cert-manager.io', via: 'reference',
@@ -179,15 +179,15 @@ const MINECRAFT: AppDetail = {
   health: [
     {
       part: 'pods', health: 'healthy',
-      items: [check('Deployment', 'games', 'mc-server', 'ok', '1/1'), check('Deployment', 'games', 'mc-backup', 'ok', '1/1')],
+      items: [check('Deployment', 'games', 'mg-server', 'ok', '1/1'), check('Deployment', 'games', 'mg-backup', 'ok', '1/1')],
     },
-    { part: 'rollouts', items: [check('Deployment', 'games', 'mc-server', 'ok'), check('Deployment', 'games', 'mc-backup', 'ok')] },
+    { part: 'rollouts', items: [check('Deployment', 'games', 'mg-server', 'ok'), check('Deployment', 'games', 'mg-backup', 'ok')] },
     { part: 'certificates', items: [check('Certificate', 'games', 'map', 'ok', 'Ready')] },
     { part: 'databases', items: [] },
   ],
   entries: [
     { text: 'map.home.lan', href: 'https://map.home.lan', kind: 'Ingress', name: 'map' },
-    { text: 'mc.home.lan:25565', kind: 'Service', name: 'mc' },
+    { text: 'mg.home.lan:25565', kind: 'Service', name: 'mg' },
   ],
 };
 
@@ -269,12 +269,12 @@ function appPageAnswers(origin: string, namespace: string, name: string, detail:
   };
 }
 
-export const APP_HEALTHY = { at: appPagePath('part-of', 'games', 'minecraft'), answers: appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT) };
+export const APP_HEALTHY = { at: appPagePath('part-of', 'games', 'minigames'), answers: appPageAnswers('part-of', 'games', 'minigames', MINIGAMES) };
 export const APP_DEGRADED = { at: appPagePath('argo', 'shop', 'shop', ['shop-db']), answers: appPageAnswers('argo', 'shop', 'shop', SHOP) };
 export const APP_UNREADABLE = { at: appPagePath('instance', 'wiki', 'wiki'), answers: appPageAnswers('instance', 'wiki', 'wiki', WIKI) };
 // An address no application can have: an origin the server does not know.
-export const APP_BOGUS = { at: appPagePath('bogus', 'default', 'web'), answers: appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT) };
+export const APP_BOGUS = { at: appPagePath('bogus', 'default', 'web'), answers: appPageAnswers('part-of', 'games', 'minigames', MINIGAMES) };
 export const APP_OFF = {
-  at: appPagePath('part-of', 'games', 'minecraft'),
-  answers: { ...appPageAnswers('part-of', 'games', 'minecraft', MINECRAFT), ...appsSwitch(false) },
+  at: appPagePath('part-of', 'games', 'minigames'),
+  answers: { ...appPageAnswers('part-of', 'games', 'minigames', MINIGAMES), ...appsSwitch(false) },
 };

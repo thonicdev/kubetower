@@ -19,7 +19,7 @@ import (
 // operator to the cluster list with the rest of the name in a fragment.
 func TestAnEnabledExtraLinksToItsPageUnderTheCluster(t *testing.T) {
 	cases := map[string]string{
-		"mi-k3s": "/c/mi-k3s/x/" + fixtureKey,
+		"my-k3s": "/c/my-k3s/x/" + fixtureKey,
 		"arn:aws:eks:eu-west-1:1:cluster/prod one": "/c/arn:aws:eks:eu-west-1:1:cluster%2Fprod%20one/x/" + fixtureKey,
 		"team#1?prod%": "/c/team%231%3Fprod%25/x/" + fixtureKey,
 	}

@@ -65,7 +65,7 @@ func TestAnApplicationsStopIsRefusedWhereApplicationsIsOff(t *testing.T) {
 			if path == "act" {
 				body = `{"token":"x"}`
 			}
-			rec := postApp(mux, "/api/c/prod/apps/part-of/games/minecraft/"+path, body)
+			rec := postApp(mux, "/api/c/prod/apps/part-of/games/minigames/"+path, body)
 			var p Problem
 			_ = json.Unmarshal(rec.Body.Bytes(), &p)
 			if rec.Code != http.StatusNotFound || p.Code != ProblemNotEnabled {
@@ -83,7 +83,7 @@ func TestAnApplicationsPlanIsSpentOnlyOnThatApplication(t *testing.T) {
 	var ran AppActRequest
 	mux := appActMux(t, appsOnProd(), appActsCounted{previews: &previews, runs: &runs, ran: &ran})
 	plan := func() string {
-		rec := postApp(mux, "/api/c/prod/apps/part-of/games/minecraft/preview", `{"verb":"stop","namespaces":["games-db"]}`)
+		rec := postApp(mux, "/api/c/prod/apps/part-of/games/minigames/preview", `{"verb":"stop","namespaces":["games-db"]}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("preview answered %d: %s", rec.Code, rec.Body.String())
 		}
@@ -96,16 +96,16 @@ func TestAnApplicationsPlanIsSpentOnlyOnThatApplication(t *testing.T) {
 
 	rec := postApp(mux, "/api/c/prod/apps/part-of/games/other/act", `{"token":`+strconv.Quote(plan())+`}`)
 	if rec.Code != http.StatusConflict || runs != 0 {
-		t.Errorf("a plan for minecraft spent on other answered %d and acted %d times", rec.Code, runs)
+		t.Errorf("a plan for minigames spent on other answered %d and acted %d times", rec.Code, runs)
 	}
 
-	rec = postApp(mux, "/api/c/prod/apps/part-of/games/minecraft/act", `{"token":`+strconv.Quote(plan())+`}`)
+	rec = postApp(mux, "/api/c/prod/apps/part-of/games/minigames/act", `{"token":`+strconv.Quote(plan())+`}`)
 	if rec.Code != http.StatusOK || runs != 1 {
 		t.Fatalf("the act answered %d, acted %d times: %s", rec.Code, runs, rec.Body.String())
 	}
-	if ran.Key != (AppKey{Origin: "part-of", Namespace: "games", Name: "minecraft"}) || ran.Verb != "stop" ||
+	if ran.Key != (AppKey{Origin: "part-of", Namespace: "games", Name: "minigames"}) || ran.Verb != "stop" ||
 		ran.Precondition != "0123456789abcdef" || len(ran.Namespaces) != 1 {
-		t.Errorf("the act was handed %+v, want minecraft's stop with the plan's pin and namespaces", ran)
+		t.Errorf("the act was handed %+v, want minigames's stop with the plan's pin and namespaces", ran)
 	}
 }
 
@@ -114,7 +114,7 @@ func TestAnApplicationsPreviewRefusesAnotherVerb(t *testing.T) {
 	var ran AppActRequest
 	mux := appActMux(t, appsOnProd(), appActsCounted{previews: &previews, runs: &runs, ran: &ran})
 	for _, body := range []string{`{"verb":"delete"}`, `{"verb":"stop","extra":1}`, `{"verb":"stop","namespaces":["Not_A_Label"]}`} {
-		if rec := postApp(mux, "/api/c/prod/apps/part-of/games/minecraft/preview", body); rec.Code != http.StatusBadRequest {
+		if rec := postApp(mux, "/api/c/prod/apps/part-of/games/minigames/preview", body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s answered %d, want 400", body, rec.Code)
 		}
 	}

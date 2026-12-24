@@ -155,7 +155,7 @@ func topVector(t *testing.T) []byte {
 		"status": "success",
 		"data": map[string]any{"result": []any{
 			map[string]any{
-				"metric": map[string]string{"namespace": "jellyfin", "pod": "jellyfin-67d6d9d48d-hl8vz"},
+				"metric": map[string]string{"namespace": "jamboree", "pod": "jamboree-67d6d9d48d-hl8vz"},
 				"value":  []any{1.0, "5.356"},
 			},
 		}},
