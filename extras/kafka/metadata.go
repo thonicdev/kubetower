@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"sort"
 	"strings"
 
@@ -191,39 +190,4 @@ func podFor(t target, id int, host string) (Pod, *problem) {
 		return n, nil
 	}
 	return Pod{}, problemf(http.StatusNotFound, CodeNoBroker, "No broker pod you may read carries this broker's id.", nil)
-}
-
-// first is the metadata from the first broker that answers, and then's reads
-// of that same broker while its tunnel is open. Three are tried.
-func (l *link) first(ctx context.Context, t target, then func(context.Context, Pod, broker, metadata) error) (metadata, *problem) {
-	nodes := brokerNodes(t)
-	if len(nodes) == 0 {
-		return metadata{}, problemf(http.StatusConflict, CodeNoBroker, "No broker pod of this Kafka cluster is running, or you may read none.", nil)
-	}
-	var last *problem
-	for _, node := range nodes[:min(3, len(nodes))] {
-		var m metadata
-		read := false
-		err := l.with(ctx, node.Name, func(ctx context.Context, b broker) error {
-			var err error
-			if m, err = readMetadata(ctx, b); err != nil {
-				return err
-			}
-			read = true
-			return then(ctx, node, b, m)
-		})
-		var p *problem
-		if err != nil {
-			p = l.said(node.Name, err)
-		}
-		// A problem then hands up is the request's own answer (no such topic).
-		if read {
-			return m, p
-		}
-		last = p
-		if slices.Contains([]string{CodeReadOnly, CodeUnknownCluster}, p.Code) {
-			break
-		}
-	}
-	return metadata{}, last
 }

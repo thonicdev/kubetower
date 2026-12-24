@@ -104,6 +104,11 @@ func (b broker) ask(ctx context.Context, req kmsg.Request) (kmsg.Response, error
 	return resp, err
 }
 
+// inflate opens a batch, and refuses one that would be larger than maxBatch.
+func (b broker) inflate() kgo.Decompressor {
+	return b.kc.OptValue(kgo.WithDecompressor).(kgo.Decompressor)
+}
+
 // with opens a tunnel to pod, hands use its broker, and closes both. The
 // client is made with the tunnel and dies with it, so none of its connections
 // can outlive the tunnel it went through.
@@ -134,6 +139,7 @@ func (l *link) with(ctx context.Context, pod string, use func(context.Context, b
 		kgo.MaxVersions(versions()),
 		kgo.FetchMaxBytes(maxAnswer/2),
 		kgo.BrokerMaxReadBytes(maxAnswer),
+		kgo.MaxDecompressBatchBytes(maxBatch),
 	)
 	if err != nil {
 		return err

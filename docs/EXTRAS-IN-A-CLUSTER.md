@@ -140,11 +140,13 @@ admits, as that owner: grant the two as you would the password.
 | What | Whose rights | How the person is narrowed |
 |---|---|---|
 | Kafkas, KafkaNodePools, KafkaTopics, and the pods of each Kafka cluster | for the person | to the namespaces where they may `list` them |
-| Brokers, topics, partitions, offsets, sizes and settings | for the person | `create pods/portforward` on each broker pod, by name, recorded in the audit log; then fixed read requests on a listener that asks for no credentials |
+| Brokers, topics, partitions, offsets, sizes and settings, and messages where `KT_KAFKA_MESSAGES` is `on` | for the person | `create pods/portforward` on each broker pod, by name, recorded in the audit log; then fixed read requests on a listener that asks for no credentials |
 
 Nothing is read with the console's rights, and no Secret is read. A listener
 that asks for no credentials shows every topic to whoever reaches it: grant
-`create pods/portforward` on the broker pods with that in mind.
+`create pods/portforward` on the broker pods with that in mind. The same goes
+for messages once they are on: every topic's can be read by whoever may open
+that port-forward. The audit log names the pod, not the topic.
 
 A person needs `get` and `list` on `kafkas`, `kafkanodepools` and `kafkatopics`
 (`kafka.strimzi.io`): Kubernetes' own `view` role does not hold them. So does

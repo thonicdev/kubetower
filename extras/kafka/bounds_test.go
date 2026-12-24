@@ -266,11 +266,16 @@ func TestTheLargestAnswersTogetherStayBounded(t *testing.T) {
 // An answer of exactly its limit is taken, and one byte more is refused on its
 // first four, before room is made for it, and said as what it is.
 func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
-	for key, limit := range map[int16]int64{2: 1 << 20, 3: 4 << 20, 18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10} {
+	for key, limit := range map[int16]int64{1: 4 << 20, 2: 1 << 20, 3: 4 << 20, 18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10} {
 		for over := range int64(2) {
 			near, far := net.Pipe()
 			g := &guarded{Conn: near, no: &refusal{}, asked: []int16{key}}
-			go func() { _, _ = far.Write(binary.BigEndian.AppendUint32(nil, uint32(limit+over))) }()
+			go func() {
+				_, _ = far.Write(binary.BigEndian.AppendUint32(nil, uint32(limit+over)))
+				if over == 1 {
+					_ = far.Close() // nothing of it comes, a batch's header included
+				}
+			}()
 			_, err := io.ReadFull(g, make([]byte, 4))
 			if (err != nil) != (over == 1) || errors.Is(g.no.get(), errTooLarge) != (over == 1) {
 				t.Errorf("request %d, %d bytes: %v, %v", key, limit+over, err, g.no.get())
@@ -326,6 +331,9 @@ func TestWhatTheClientDecodesHasNoTags(t *testing.T) {
 		r.SetVersion(version)
 		if _, own := (logDirsRequest{DescribeLogDirsRequest: kmsg.NewPtrDescribeLogDirsRequest()}).ResponseKind().(*logDirs); key == 35 && own {
 			continue
+		}
+		if version > 11 && key == fetchKey {
+			t.Errorf("fetch goes out in version %d, which fetched does not read", version)
 		}
 		if r.IsFlexible() && answerLimit[key] > 64<<10 {
 			t.Errorf("%s version %d has tags, in up to %d bytes", kmsg.NameForKey(key), version, answerLimit[key])

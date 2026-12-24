@@ -20,6 +20,7 @@ import (
 
 // answerLimit is the largest answer taken to each request of readOnly.
 var answerLimit = map[int16]int64{
+	1:  4 << 20,   // Fetch: half of it is asked for
 	2:  1 << 20,   // ListOffsets: one topic, maxPartition partitions
 	3:  4 << 20,   // Metadata: about 95,000 partitions of three replicas
 	18: 64 << 10,  // ApiVersions
@@ -36,6 +37,7 @@ const maxAnswer = 4 << 20
 // in a map. DescribeLogDirs is needed in a later one, and is read by logDirs.
 func versions() *kversion.Versions {
 	v := kversion.Stable()
+	v.SetMaxKeyVersion(1, 11)
 	v.SetMaxKeyVersion(2, 5)
 	v.SetMaxKeyVersion(3, 8)
 	v.SetMaxKeyVersion(32, 3)
@@ -81,6 +83,8 @@ type guarded struct {
 	no *refusal
 
 	mu sync.Mutex
+	// fetch is the version Fetch was last asked in.
+	fetch int16
 	// asked are the requests still to be answered, in order.
 	asked []int16
 	// head is the size of the answer being read, as far as it came; left is
@@ -94,7 +98,11 @@ func (g *guarded) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	g.mu.Lock()
-	g.asked = append(g.asked, int16(binary.BigEndian.Uint16(p[4:])))
+	key := int16(binary.BigEndian.Uint16(p[4:]))
+	if key == fetchKey {
+		g.fetch = int16(binary.BigEndian.Uint16(p[6:]))
+	}
+	g.asked = append(g.asked, key)
 	g.mu.Unlock()
 	return g.Conn.Write(p)
 }
@@ -127,6 +135,9 @@ func (g *guarded) readHead(p []byte) (int, error) {
 	}
 	key := g.asked[0]
 	g.asked = g.asked[1:]
+	if size > answerLimit[key] && key == fetchKey {
+		return 0, g.no.set(startOf(g.Conn, g.fetch))
+	}
 	if size > answerLimit[key] {
 		return 0, g.no.set(fmt.Errorf("%w: %d bytes to request %d, of %d at most", errTooLarge, size, key, answerLimit[key]))
 	}

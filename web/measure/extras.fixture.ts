@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaAnswers, kafkaGoneAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -1839,6 +1839,9 @@ export const EXTRA_SCENES = {
   'extra-kafka-unread': { key: 'kafka', answers: kafkaUnreadAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-topic': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created' },
   'extra-kafka-gone': { key: 'kafka', answers: kafkaGoneAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
+  'extra-kafka-messages': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
+  'extra-kafka-search': { key: 'kafka', answers: kafkaSearchAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
+  'extra-kafka-closed': { key: 'kafka', answers: kafkaClosedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=messages' },
   'extra-kafka-config': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created?tab=config' },
   'extra-cnpg-tab': { key: 'cnpg', answers: CNPG_ANSWERS, tab: { kind: 'pods', namespace: 'shop', name: 'orders-2' } },
   'extra-certmanager': { key: 'certmanager', answers: { [base('certmanager')]: CERTMANAGER_OVERVIEW } },

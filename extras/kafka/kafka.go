@@ -14,6 +14,10 @@
 // client and its own tunnel (broker.go), both chosen from the pods the person
 // may read, and both gone when that broker has answered.
 //
+// **Messages are behind a setting**, off at first and read by the server
+// (settings.go). They are read by offset, with no consumer group, under
+// ceilings on what is sent, opened and looked at (query.go, decode.go).
+//
 // Nothing is kept between requests: no cache, no client, no watch.
 package kafka
 
@@ -83,7 +87,7 @@ func (Kafka) Label() string { return "Kafka Explorer" }
 // Summary is the catalog entry.
 func (Kafka) Summary() string {
 	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
-		"configuration. Read-only."
+		"configuration, and messages where a setting allows them. Read-only."
 }
 
 // Requires is Strimzi's Kafka kind (extension.Requirer).
@@ -99,7 +103,7 @@ func (Kafka) Needs() string {
 // Legacy is empty: the key has never been anything else.
 func (Kafka) Legacy() []string { return nil }
 
-// Routes are reads only. The two that open tunnels are POSTs, so that nothing
+// Routes are reads only. The three that open tunnels are POSTs, so that nothing
 // but the page itself can start one; the topic is named in the body.
 func (x Kafka) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
@@ -107,5 +111,6 @@ func (x Kafka) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}", Handler: x.cluster(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/brokers", Handler: x.brokers(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/topic", Handler: x.topic(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/messages", Handler: x.messages(h)},
 	}
 }

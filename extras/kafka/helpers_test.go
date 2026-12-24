@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,12 +53,16 @@ type fakeHost struct {
 	defErr  error
 	objects map[string][]map[string]any
 	listErr map[string]error
+	// setting is the Messages setting.
+	setting string
 
 	addrs map[string]string // pod -> broker address
 	// refuse is the error a tunnel to a pod answers.
 	refuse map[string]error
 	// astray changes what a tunnel says of itself.
 	astray func(*extension.Tunnel)
+	// fragile is a tunnel that ends with the first connection cut short.
+	fragile bool
 
 	mu           sync.Mutex
 	opened       []string
@@ -67,6 +72,13 @@ type fakeHost struct {
 
 func (h *fakeHost) Definitions(*http.Request, string) (extension.CRDRegistry, error) {
 	return h.reg, h.defErr
+}
+
+func (h *fakeHost) Setting(_ *http.Request, _, name string) string {
+	if name != SettingMessages {
+		return ""
+	}
+	return h.setting
 }
 
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
@@ -94,7 +106,7 @@ func (h *fakeHost) ForwardPod(_ *http.Request, _, namespace, pod string, port in
 	if err := h.refuse[pod]; err != nil {
 		return extension.Tunnel{}, err
 	}
-	addr, stop, err := relay(h.addrs[pod])
+	addr, stop, err := relay(h.addrs[pod], h.fragile)
 	if err != nil {
 		return extension.Tunnel{}, err
 	}
@@ -116,13 +128,21 @@ func (h *fakeHost) ForwardPod(_ *http.Request, _, namespace, pod string, port in
 }
 
 // relay stands for a port-forward: stopping it ends its connections.
-func relay(to string) (string, func(), error) {
+func relay(to string, fragile bool) (string, func(), error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", nil, err
 	}
 	var mu sync.Mutex
 	var conns []net.Conn
+	stop := func() {
+		_ = l.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	}
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -138,24 +158,24 @@ func relay(to string) (string, func(), error) {
 			conns = append(conns, c, up)
 			mu.Unlock()
 			go func() { _, _ = io.Copy(up, c); _ = up.Close() }()
-			go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+			go func() {
+				_, err := io.Copy(c, up)
+				_ = c.Close()
+				if err != nil && fragile {
+					stop()
+				}
+			}()
 		}
 	}()
-	return l.Addr().String(), func() {
-		_ = l.Close()
-		mu.Lock()
-		defer mu.Unlock()
-		for _, c := range conns {
-			_ = c.Close()
-		}
-	}, nil
+	return l.Addr().String(), stop, nil
 }
 
 // rig is a Kafka cluster of n brokers as Strimzi would run it, and what its
 // brokers received.
 type rig struct {
-	host *fakeHost
-	fake *kfake.Cluster
+	host    *fakeHost
+	fake    *kfake.Cluster
+	brokers int
 
 	mu   sync.Mutex
 	seen map[int16]int
@@ -177,7 +197,13 @@ func openRig(t *testing.T, n int, opts ...kfake.Opt) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(fake.Close)
-	g := &rig{fake: fake, seen: map[int16]int{}}
+	// Partition p is led by broker p modulo n.
+	for p := range int32(14) {
+		if err := fake.MoveTopicPartition("orders", p, p%int32(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g := &rig{fake: fake, brokers: n, seen: map[int16]int{}}
 	g.host = strimzi(n, fake.ListenAddrs())
 	return g
 }
@@ -199,6 +225,59 @@ func (g *rig) fill(t *testing.T) {
 	// Closed before the recording starts: what is recorded is the extra's.
 	cl.Close()
 	g.record()
+}
+
+// silence makes brokers take connections and answer nothing, or nothing to the
+// requests of one key where only is not negative.
+func (g *rig) silence(t *testing.T, only int16, brokers ...int) {
+	t.Helper()
+	for _, id := range brokers {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+		pod := fmt.Sprintf("demo-main-%d", id)
+		to := g.host.addrs[pod]
+		g.host.addrs[pod] = l.Addr().String()
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go mute(c, to, only)
+			}
+		}()
+	}
+}
+
+// mute hands on the requests of c to the broker at to, until the first it is
+// to say nothing to.
+func mute(c net.Conn, to string, only int16) {
+	defer func() { _ = c.Close() }()
+	up, err := net.Dial("tcp", to)
+	if err != nil {
+		return
+	}
+	defer func() { _ = up.Close() }()
+	go func() { _, _ = io.Copy(c, up); _ = c.Close() }()
+	for {
+		head := make([]byte, 6)
+		if _, err := io.ReadFull(c, head); err != nil {
+			return
+		}
+		if only < 0 || int16(binary.BigEndian.Uint16(head[4:])) == only {
+			_, _ = io.Copy(io.Discard, c)
+			return
+		}
+		if _, err := up.Write(head); err != nil {
+			return
+		}
+		if _, err := io.CopyN(up, c, int64(binary.BigEndian.Uint32(head))-2); err != nil {
+			return
+		}
+	}
 }
 
 func (g *rig) record() {

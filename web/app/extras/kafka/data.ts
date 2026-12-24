@@ -1,10 +1,10 @@
-import { queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
 
 /**
  * What the routes of `extras/kafka` answer, and what the pages make of it.
  * Every shape here is the Go side's (`model.go`, `overview.go`, `brokers.go`,
- * `topic.go`); a field renamed there is renamed here. A `null` is what a
+ * `topic.go`, `messages.go`); a field renamed there is renamed here. A `null` is what a
  * broker did not say: drawn as a dash, never as zero.
  */
 
@@ -159,12 +159,67 @@ export interface TopicDetail {
   unread: Record<string, Unread>;
 }
 
+export interface Header {
+  key: string | null;
+  keySize: number;
+  value: string | null;
+  size: number;
+}
+
+/** One message, its bytes as base64. A `null` value is a deletion. */
+export interface Message {
+  partition: number;
+  offset: number;
+  timestamp: number;
+  key: string | null;
+  keySize: number;
+  value: string | null;
+  valueSize: number;
+  headers: Header[];
+  moreHeaders: number;
+}
+
+/** Where to go on in one partition; -1 is one that was not reached. */
+export interface Place {
+  partition: number;
+  at: number;
+}
+
+/** A batch too large to open: its first and last offsets. */
+export interface Skipped {
+  partition: number;
+  first: number;
+  last: number;
+}
+
+export interface Messages {
+  via: Via;
+  topic: string;
+  messages: Message[];
+  looked: number;
+  stopped: string;
+  /** Where to go on, sent back as it is; empty at the end. */
+  next: Place[];
+  skipped: Skipped[];
+  unread: Record<string, Unread>;
+  partitions: Record<string, Unread>;
+}
+
+export interface Ask {
+  topic: string;
+  from: 'newest' | 'offset' | 'time';
+  partition?: number;
+  offset?: number;
+  time?: number;
+  search?: string;
+}
+
 /** How a problem is drawn: it is not there, the person may not read it, or
  *  the read failed. */
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
-const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel']);
+const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'messages_off', 'gate']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic']);
 
 export class KafkaProblem extends Error {
   readonly status: number;
@@ -251,5 +306,23 @@ export function topicQuery(cluster: string, namespace: string, name: string, top
     queryFn: ({ signal }) =>
       read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', { topic }),
     ...ONCE,
+  });
+}
+
+/** The messages asked for, page after page; `run` counts how often they were,
+ *  as asking again starts from the first page. Nothing of them is kept once the
+ *  page is left. */
+export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number) {
+  return infiniteQueryOptions({
+    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run] as const,
+    queryFn: ({ signal, pageParam }) =>
+      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', {
+        ...ask,
+        at: pageParam,
+      }),
+    initialPageParam: [] as Place[],
+    getNextPageParam: (last) => (last.next.length === 0 ? undefined : last.next),
+    ...ONCE,
+    gcTime: 0,
   });
 }
