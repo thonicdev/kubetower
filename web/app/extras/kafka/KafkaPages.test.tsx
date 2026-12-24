@@ -194,7 +194,7 @@ describe('what was not read', () => {
     const denied = { name: 'denied', internal: false, partitions: 0, replicas: 0, under: 0, offline: 0, bytes: null, disk: null, unread: { code: 'kafka_refused', message: 'The brokers did not describe this topic.' } };
     draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied], totals: { unread: 1, topics: 1, internal: 0, under: 0, offline: 0 } } });
     await drawn('[data-topic="denied"]');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/[a-z -]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
   });
 
@@ -241,7 +241,7 @@ describe('one topic', () => {
     expect(asked).toEqual([{ method: 'POST', path: `${EVENTS}/topic`, body: '{"topic":"invoice.created"}' }]);
     expect(all('[data-partition]')).toHaveLength(12);
     expect(all('[data-replica="leader"]')).toHaveLength(12);
-    expect(all('[data-replica="out of sync"]')).toHaveLength(2);
+    expect(all('[data-replica="not in sync"]')).toHaveLength(2);
   });
 
   it('draws its own settings first, and hides a sensitive one', async () => {

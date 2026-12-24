@@ -104,10 +104,10 @@ function PartitionRow({ p, brokers, largest }: { p: Partition; brokers: readonly
   );
 }
 
-/** One broker's copy of a partition: the leader filled, a follower outlined, one out of sync in amber. */
+/** One broker's copy of a partition: the leader filled, a follower outlined, one not in sync in amber. */
 function Replica({ id, p }: { id: number; p: Partition }): ReactNode {
   if (!p.replicas.includes(id)) return <span className="size-6" aria-hidden="true" />;
-  const state = p.leader === id ? 'leader' : p.inSync.includes(id) ? 'in sync' : 'out of sync';
+  const state = p.leader === id ? 'leader' : p.inSync.includes(id) ? 'in sync' : 'not in sync';
   const look = state === 'leader' ? 'border-accent bg-accent/25 text-fg' : state === 'in sync' ? 'border-line text-muted' : 'border-warn/60 bg-warn/10 text-warn';
   return (
     <span className={`flex size-6 items-center justify-center rounded border text-xs tabular-nums ${look}`} title={`Broker ${String(id)}: ${state}`} data-replica={state}>

@@ -150,7 +150,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
     <>
       <TileGrid density="compact" label="Filter the topics">
         {tile('all', 'Topics', undefined)}
-        {tile('under', 'Out of sync', 'warn')}
+        {tile('under', 'Under-replicated', 'warn')}
         {tile('offline', 'Offline', 'bad')}
         {tile('internal', 'Internal', undefined)}
       </TileGrid>
@@ -196,7 +196,7 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
             </Pill>
           )}
           {t.offline > 0 ? <Pill tone="bad">{t.offline} offline</Pill> : null}
-          {t.under > 0 ? <Pill tone="warn">{t.under} out of sync</Pill> : null}
+          {t.under > 0 ? <Pill tone="warn">{t.under} under-replicated</Pill> : null}
           {t.declared?.ready === false ? (
             <Pill tone="warn" title={`KafkaTopic ${t.declared.name}`}>
               KafkaTopic not ready
