@@ -87,9 +87,6 @@ func TestMessagesAreRefusedWithoutATunnelWhenOff(t *testing.T) {
 		g.host.setting = c.setting
 		t.Setenv(MessagesEnv, c.env)
 		refusedWith(t, serve(g.host, http.MethodPost, demo+"/messages", `{"topic":"orders","from":"newest"}`), http.StatusForbidden, CodeMessagesOff)
-		if decode[Cluster](t, serve(g.host, http.MethodGet, demo, "")).Messages {
-			t.Errorf("%+v: the page is told messages are on", c)
-		}
 	}
 	if len(g.host.opened) != 0 {
 		t.Errorf("tunnels opened: %v", g.host.opened)

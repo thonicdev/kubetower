@@ -4,6 +4,7 @@ import { useParams } from 'react-router';
 import { FilterBox, Pending, Pill, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
+import { Messages } from './Messages';
 import { Back, Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 
@@ -33,25 +34,33 @@ export function TopicPage(): ReactNode {
         </button>
       </header>
       <Stale query={query} />
-      {d !== undefined ? <View d={d} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
+      {d !== undefined ? <View d={d} cluster={cluster} namespace={namespace} name={name} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
     </div>
   );
 }
 
-function View({ d }: { d: TopicDetail }): ReactNode {
-  const [tab, setTab] = useUrlParameter('tab');
+function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string; namespace: string; name: string }): ReactNode {
+  const [raw, setTab] = useUrlParameter('tab');
+  const tab = raw === 'config' || (raw === 'messages' && !d.internal) ? raw : 'partitions';
   return (
     <>
       <Tabs
         label="This topic"
         tabs={[
-          { key: 'partitions', label: 'Partitions', count: d.partitionCount },
-          { key: 'config', label: 'Configuration', count: d.config.filter((c) => c.own).length },
+          { key: 'partitions' as const, label: 'Partitions', count: d.partitionCount },
+          ...(d.internal ? [] : [{ key: 'messages' as const, label: 'Messages' }]),
+          { key: 'config' as const, label: 'Configuration', count: d.config.filter((c) => c.own).length },
         ]}
-        value={tab === 'config' ? 'config' : 'partitions'}
+        value={tab}
         onPick={(t) => setTab(t === 'partitions' ? '' : t)}
       />
-      {tab === 'config' ? <Settings d={d} /> : <Partitions d={d} />}
+      {tab === 'config' ? (
+        <Settings d={d} />
+      ) : tab === 'messages' ? (
+        <Messages cluster={cluster} namespace={namespace} name={name} topic={d.name} partitions={d.partitions.map((p) => p.id)} />
+      ) : (
+        <Partitions d={d} />
+      )}
     </>
   );
 }

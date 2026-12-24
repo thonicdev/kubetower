@@ -1,4 +1,4 @@
-import type { Broker, Config, Detail, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
+import type { Broker, Config, Detail, Message, Messages, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
 
 /** The Kafka Explorer's answers: four invented Kafka clusters, one of them read
  *  on its three brokers. */
@@ -132,6 +132,47 @@ const TOPIC: TopicDetail = {
   unread: {},
 };
 
+const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const message = (partition: number, offset: number, ago: number, key: string | null, value: string | null, over: Partial<Message> = {}): Message => ({
+  partition,
+  offset,
+  timestamp: Date.UTC(2026, 9, 12, 14, 3, 41) - ago,
+  key: key === null ? null : b64(key),
+  keySize: key?.length ?? 0,
+  value: value === null ? null : b64(value),
+  valueSize: value === null ? 0 : new TextEncoder().encode(value).length,
+  headers: [],
+  moreHeaders: 0,
+  ...over,
+});
+const invoice = (n: number, total: string) =>
+  `{"id":"INV-${String(n)}","sequence":9007199254740993,"total":${total},"currency":"EUR","lines":[{"sku":"LAMP-01","quantity":2},{"sku":"BULB-E27","quantity":4}],"paid":false}`;
+
+const MESSAGES: Messages = {
+  via: STATE.via,
+  topic: 'invoice.created',
+  messages: [
+    message(4, 223_691, 0, 'INV-20418', invoice(20418, '128.40'), {
+      headers: [
+        { key: b64('trace-id'), value: b64('7d1f4c2a9be04b3c'), size: 16 },
+        { key: b64('source'), value: b64('billing'), size: 7 },
+      ],
+    }),
+    message(0, 223_500, 2_100, 'INV-20417', invoice(20417, '42.00')),
+    message(9, 232_031, 2_800, 'INV-19002', null),
+    message(4, 223_690, 9_400, 'INV-20416', invoice(20416, '1310.99')),
+    message(2, 225_396, 14_000, null, 'reprise du lot de septembre terminée'),
+    message(7, 228_213, 61_000, 'INV-20415', invoice(20415, '18.75'), { valueSize: 1_258_291 }),
+    message(1, 224_448, 93_000, 'batch', null, { value: btoa('\u0000\u0001\u0002\u00ff\u0010\u0080\u0007'), valueSize: 7 }),
+    message(11, 233_932, 120_500, 'INV-20414', ''),
+  ],
+  looked: 8,
+  stopped: '',
+  next: { 4: 223_690 },
+  unread: {},
+  partitions: {},
+};
+
 export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
   const base = `/x/${cluster}/kafka/`;
   return {
@@ -139,6 +180,7 @@ export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>>
     [`${base}clusters/shop/events`]: DETAIL,
     [`${base}clusters/shop/events/brokers`]: STATE,
     [`${base}clusters/shop/events/topic`]: TOPIC,
+    [`${base}clusters/shop/events/messages`]: MESSAGES,
   };
 };
 
@@ -170,4 +212,25 @@ export const kafkaGoneAnswers = (cluster: string): Readonly<Record<string, unkno
     totals: { ...STATE.totals, under: STATE.topics.filter((t) => t.replicas === 3).length },
     topics: STATE.topics.map((t) => (t.replicas === 3 ? { ...t, under: t.partitions, disk: null } : t)),
   } satisfies State,
+});
+
+/** A search that stopped early, on a cluster where one broker is refused. */
+export const kafkaSearchAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/messages`]: {
+    ...MESSAGES,
+    messages: MESSAGES.messages.slice(0, 2),
+    looked: 50_000,
+    stopped: 'messages',
+    unread: { 2: { code: 'tunnel_forbidden', message: 'You may not port-forward to shop/events-main-2.' } },
+  } satisfies Messages,
+});
+
+/** The Messages setting is off. */
+export const kafkaClosedAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/messages`]: new Response(JSON.stringify({ code: 'messages_off', message: 'Messages are off for this cluster.' }), {
+    status: 403,
+    headers: { 'Content-Type': 'application/json' },
+  }),
 });

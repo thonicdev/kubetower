@@ -30,8 +30,6 @@ type Cluster struct {
 	// Listener is the one the brokers would be asked through; nil when every
 	// listener asks for credentials.
 	Listener *Listener `json:"listener"`
-	// Messages is whether the setting that opens the messages is on.
-	Messages bool `json:"messages"`
 }
 
 var healthOrder = map[Health]int{HealthNotReady: 0, HealthUnknown: 1, HealthPaused: 2, HealthReady: 3}
@@ -135,7 +133,6 @@ func readTarget(r *http.Request, h extension.Host) (target, *problem) {
 	}
 	pools, source := readPools(r, h, cluster, registry, namespace, name)
 	t := target{registry: registry}
-	t.Messages = messagesOpen(r, h, cluster)
 	t.Pools = source
 	t.Cluster.Cluster = summarise(found, pools[key(namespace, name)], known(source))
 	t.Listener = openListener(t.Cluster.Cluster.Listeners)
