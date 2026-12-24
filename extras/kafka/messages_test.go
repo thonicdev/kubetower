@@ -339,6 +339,33 @@ func TestTheExpansionCeilingHoldsForTheWholeRequest(t *testing.T) {
 	}
 }
 
+// A message can be seven bytes: a batch within its limit then holds millions,
+// each of them an entry if they were all decoded before any was counted.
+func TestMessagesAreCountedAsTheyAreDecoded(t *testing.T) {
+	const tiny = 1_500_000
+	records := make([]*kgo.Record, tiny)
+	for i := range records {
+		records[i] = &kgo.Record{}
+	}
+	raw := batchOf(t, kgo.ZstdCompression(), records)
+	records = nil
+	g := openMessages(t)
+	logs := map[int32][]byte{}
+	for p := range int32(14) {
+		logs[p] = raw
+	}
+	g.answerWith(logs)
+	var got Messages
+	grew := heapDuring(func() { got = askMessages(t, g.host, messagesAsk{Topic: "orders", From: "offset", Search: "absent"}) })
+	t.Logf("%d bytes closed, %d messages in each of 14 partitions: %d looked at, the heap grew by %d MiB", len(raw), tiny, got.Looked, grew>>20)
+	if got.Stopped != stoppedMessages || got.Looked != maxLooked || len(got.Next) == 0 {
+		t.Errorf("stopped %q after %d messages, next %v", got.Stopped, got.Looked, got.Next)
+	}
+	if grew > 128<<20 {
+		t.Errorf("the heap grew by %d MiB", grew>>20)
+	}
+}
+
 // One batch that expands past maxBatch is refused by itself, in each format,
 // and the partition beside it is still read.
 func TestABatchThatExpandsTooMuchIsRefused(t *testing.T) {
