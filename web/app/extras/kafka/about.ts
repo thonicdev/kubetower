@@ -9,11 +9,12 @@ import screenshot from './assets/preview.png';
  */
 export const about: ExtensionAbout = {
   description:
-    'Shows the Kafka clusters the Strimzi operator runs: their brokers, topics, partitions, replicas in sync, sizes and settings, and the messages of a topic where the Messages setting is on. ' +
+    'Shows the Kafka clusters the Strimzi operator runs: their brokers, topics, partitions, replicas in sync, sizes and settings, their consumer groups and how far behind they are, and the messages of a topic where the Messages setting is on. ' +
     'The brokers are asked through a tunnel to each of their pods, on a listener that asks for no credentials. It changes nothing.',
   reads: [
     "Strimzi's Kafkas, KafkaNodePools and KafkaTopics, and the pods of each Kafka cluster",
     'From the brokers: their metadata, disk use, the offsets and the settings of a topic',
+    'The consumer groups: their members and the offsets they committed. None is changed',
     'The messages of a topic, on a cluster whose Messages setting is on. None is kept, and no consumer group is used',
   ],
   permissions: [

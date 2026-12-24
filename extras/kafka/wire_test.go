@@ -22,6 +22,7 @@ import (
 // What reaches a broker, recorded by the brokers, while every route runs.
 func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	g := openRig(t, 7)
+	g.commit(t, "billing", map[int32]int64{0: 1})
 	g.fill(t)
 	g.fake.ControlKey(3, func(r kmsg.Request) (kmsg.Response, error, bool) {
 		g.fake.KeepControl()
@@ -35,6 +36,9 @@ func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	serve(g.host, http.MethodPost, demo+"/topic", `{"topic":"nowhere"}`)
 	g.host.setting = "on"
 	askMessages(t, g.host, messagesAsk{Topic: "orders", From: "newest"})
+	allGroups(t, g.host, "")
+	readOneGroup(t, g.host, "billing")
+	serve(g.host, http.MethodPost, demo+"/group", `{"group":"nowhere"}`)
 
 	if len(state.Brokers) != 7 || len(state.Topics) != 3 {
 		t.Fatalf("read %d brokers and %d topics, want 7 and 3", len(state.Brokers), len(state.Topics))
@@ -71,7 +75,8 @@ func TestAWriteNeverReachesABroker(t *testing.T) {
 		metadata.SetVersion(3)
 		for _, req := range []kmsg.Request{
 			kmsg.NewPtrProduceRequest(), kmsg.NewPtrOffsetCommitRequest(), kmsg.NewPtrJoinGroupRequest(),
-			kmsg.NewPtrFindCoordinatorRequest(), kmsg.NewPtrInitProducerIDRequest(), kmsg.NewPtrCreateTopicsRequest(),
+			kmsg.NewPtrFindCoordinatorRequest(), kmsg.NewPtrSyncGroupRequest(), kmsg.NewPtrHeartbeatRequest(), kmsg.NewPtrLeaveGroupRequest(),
+			kmsg.NewPtrConsumerGroupHeartbeatRequest(), kmsg.NewPtrTxnOffsetCommitRequest(), kmsg.NewPtrInitProducerIDRequest(), kmsg.NewPtrCreateTopicsRequest(),
 			kmsg.NewPtrDeleteTopicsRequest(), kmsg.NewPtrDeleteRecordsRequest(), kmsg.NewPtrIncrementalAlterConfigsRequest(),
 			kmsg.NewPtrCreateACLsRequest(), kmsg.NewPtrDeleteGroupsRequest(), kmsg.NewPtrOffsetDeleteRequest(),
 		} {
@@ -88,6 +93,54 @@ func TestAWriteNeverReachesABroker(t *testing.T) {
 		if key != 18 {
 			t.Errorf("a broker received %s", kmsg.NameForKey(key))
 		}
+	}
+}
+
+// Before 2.8 a broker creates the topics Kafka keeps for itself where the
+// metadata names one, whatever the request says of creation. So none is named:
+// where groups were never kept, nor where a page's address names such a topic,
+// or one there is not.
+func TestNoTopicIsNamedToABroker(t *testing.T) {
+	fake, err := kfake.NewCluster(kfake.NumBrokers(1), kfake.SeedTopics(1, "orders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fake.Close)
+	g := &rig{fake: fake, brokers: 1, seen: map[int16]int{}, host: strimzi(1, fake.ListenAddrs())}
+	g.host.setting = "on"
+	placed := 0
+	g.fake.Control(func(r kmsg.Request) (kmsg.Response, error, bool) {
+		g.fake.KeepControl()
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		switch r := r.(type) {
+		case *kmsg.MetadataRequest:
+			if r.Topics != nil || r.AllowAutoTopicCreation {
+				t.Errorf("metadata names %d topics, creation allowed %v", len(r.Topics), r.AllowAutoTopicCreation)
+			}
+		case *kmsg.ListOffsetsRequest:
+			for _, x := range r.Topics {
+				if x.Topic == offsetsTopic {
+					placed++
+				}
+			}
+		}
+		return nil, nil, false
+	})
+	groups := allGroups(t, g.host, "")
+	if groups.Unplaced || !groups.Complete || placed != 1 {
+		t.Errorf("unplaced %v, complete %v, asked %d times", groups.Unplaced, groups.Complete, placed)
+	}
+	readBrokers(t, g.host)
+	for _, topic := range []string{offsetsTopic, "__transaction_state", "nowhere"} {
+		refusedWith(t, serve(g.host, http.MethodPost, demo+"/topic", `{"topic":"`+topic+`"}`), http.StatusNotFound, CodeNoSuchTopic)
+		refusedWith(t, serve(g.host, http.MethodPost, demo+"/messages", `{"topic":"`+topic+`","from":"newest"}`), http.StatusNotFound, CodeNoSuchTopic)
+		if rec := serve(g.host, http.MethodPost, demo+"/groups", `{"topic":"`+topic+`"}`); rec.Code != http.StatusOK {
+			t.Errorf("groups of %s answered %d %s", topic, rec.Code, rec.Body)
+		}
+	}
+	if got := readBrokers(t, g.host).Totals.Topics; got != 1 {
+		t.Errorf("%d topics now, of 1", got)
 	}
 }
 
@@ -147,21 +200,23 @@ func TestTheGuardTakesWholeReadsOnly(t *testing.T) {
 }
 
 // The bytes are the client's own, at every version the guard takes: a request
-// that lets the broker create a topic is refused, the same without the flag is
-// a read.
+// that names a topic is refused, with the flag that lets the broker create it
+// or without, and so is the flag alone. One for every topic is a read.
 func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 	topic := kmsg.NewMetadataRequestTopic()
 	topic.Topic = kmsg.StringPtr("orders")
 	for version := readOnly[metadataKey]; version <= kmsg.NewPtrMetadataRequest().MaxVersion(); version++ {
 		for _, id := range []string{"", "kubetower"} {
 			for _, create := range []bool{false, true} {
-				req := kmsg.NewPtrMetadataRequest()
-				req.SetVersion(version)
-				req.Topics = []kmsg.MetadataRequestTopic{topic}
-				req.AllowAutoTopicCreation = create
-				raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
-				if err := allowed(raw); (err != nil) != create {
-					t.Errorf("version %d, client %q, creation %v: %v", version, id, create, err)
+				for _, named := range [][]kmsg.MetadataRequestTopic{nil, {topic}} {
+					req := kmsg.NewPtrMetadataRequest()
+					req.SetVersion(version)
+					req.Topics = named
+					req.AllowAutoTopicCreation = create
+					raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
+					if err := allowed(raw); (err != nil) != (create || named != nil) {
+						t.Errorf("version %d, client %q, creation %v, %d named: %v", version, id, create, len(named), err)
+					}
 				}
 			}
 		}
@@ -171,7 +226,7 @@ func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 // The allowlist is edited by hand: what a request is called says whether it
 // belongs there, and what the routes send says whether it is needed.
 func TestTheAllowlistNamesReadsOnly(t *testing.T) {
-	read := regexp.MustCompile(`^(ApiVersions|Fetch|Metadata|ListOffsets|Describe[A-Za-z]+)$`)
+	read := regexp.MustCompile(`^(ApiVersions|Fetch|Metadata|ListOffsets|ListGroups|OffsetFetch|ConsumerGroupDescribe|Describe[A-Za-z]+)$`)
 	for key := range readOnly {
 		if name := kmsg.NameForKey(key); !read.MatchString(name) {
 			t.Errorf("%d is %s", key, name)

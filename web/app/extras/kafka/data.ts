@@ -4,7 +4,7 @@ import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
 /**
  * What the routes of `extras/kafka` answer, and what the pages make of it.
  * Every shape here is the Go side's (`model.go`, `overview.go`, `brokers.go`,
- * `topic.go`, `messages.go`); a field renamed there is renamed here. A `null` is what a
+ * `topic.go`, `messages.go`, `groups.go`); a field renamed there is renamed here. A `null` is what a
  * broker did not say: drawn as a dash, never as zero.
  */
 
@@ -214,11 +214,74 @@ export interface Ask {
   search?: string;
 }
 
+/** One consumer group. `lag` is the sum of what is known, `unknown` counts the
+ *  partitions whose lag is not. */
+export interface Group {
+  id: string;
+  broker: number;
+  /** Nothing below is known. */
+  unread?: Unread;
+  state?: string;
+  protocol?: 'classic' | 'consumer' | 'streams';
+  members: number;
+  /** A `streams` group: its state and members are not read, `members` is no count. */
+  membersUnread?: boolean;
+  topics: string[];
+  topicCount: number;
+  /** Those of its topics the brokers do not name: deleted, or hidden by an ACL. */
+  unseen: string[];
+  lag: number | null;
+  unknown: number;
+}
+
+export interface Groups {
+  via: Via;
+  groups: Group[];
+  total: number;
+  /** Those of them past what the console looks at. */
+  past: number;
+  /** The share groups, which are not listed. */
+  share: number;
+  /** These are all the groups there are: only then does none mean none. */
+  complete: boolean;
+  hidden: boolean;
+  offline: number;
+  /** The brokers did not say where groups are kept: `offline` is no count. */
+  unplaced: boolean;
+  unread: Record<string, Unread>;
+}
+
+export interface Member {
+  id: string;
+  instance?: string;
+  client: string;
+  host: string;
+  partitions: number | null;
+}
+
+export interface GroupPartition {
+  topic: string;
+  partition: number;
+  committed: number | null;
+  end: number | null;
+  lag: number | null;
+  member?: string;
+}
+
+export interface GroupDetail {
+  via: Via;
+  group: Group;
+  members: Member[];
+  partitions: GroupPartition[];
+  partitionCount: number;
+  unread: Record<string, Unread>;
+}
+
 /** How a problem is drawn: it is not there, the person may not read it, or
  *  the read failed. */
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
-const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'messages_off', 'gate']);
+const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'no_such_group', 'messages_off', 'gate']);
 const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic']);
 
 export class KafkaProblem extends Error {
@@ -258,6 +321,10 @@ export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `${listHref(cluster)}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 export const topicHref = (cluster: string, namespace: string, name: string, topic: string) =>
   `${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`;
+
+/** In the query: a group's name may be anything, a dot or a slash included. */
+export const groupHref = (cluster: string, namespace: string, name: string, group: string) =>
+  `${clusterHref(cluster, namespace, name)}/group?id=${encodeURIComponent(group)}`;
 
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
@@ -305,6 +372,25 @@ export function topicQuery(cluster: string, namespace: string, name: string, top
     queryKey: [KEY, 'topic', cluster, namespace, name, topic] as const,
     queryFn: ({ signal }) =>
       read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', { topic }),
+    ...ONCE,
+  });
+}
+
+/** Every group, or those that read one topic. */
+export function groupsQuery(cluster: string, namespace: string, name: string, topic?: string) {
+  return queryOptions({
+    queryKey: [KEY, 'groups', cluster, namespace, name, topic ?? ''] as const,
+    queryFn: ({ signal }) =>
+      read<Groups>(`${at(cluster, namespace, name)}/groups`, signal, (b) => Array.isArray(b.groups) && typeof b.complete === 'boolean', 'its groups', topic === undefined ? {} : { topic }),
+    ...ONCE,
+  });
+}
+
+export function groupQuery(cluster: string, namespace: string, name: string, group: string) {
+  return queryOptions({
+    queryKey: [KEY, 'group', cluster, namespace, name, group] as const,
+    queryFn: ({ signal }) =>
+      read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', { group }),
     ...ONCE,
   });
 }

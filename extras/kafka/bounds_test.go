@@ -174,6 +174,51 @@ var largest = map[string]struct {
 		configs.Resources = append(configs.Resources, res)
 		return map[int16]kmsg.Response{3: described(times*120_000, 0), 2: offsets, 32: configs, 35: dirsOf(1, times*170_000, "orders")}
 	}},
+	"groups, their members and their offsets": {"/groups", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		return groupsOf(times*36_000, times*13_000, times*47_000)
+	}},
+	"a group, its members and its offsets": {"/group", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		return groupsOf(times*36_000, times*13_000, times*47_000)
+	}},
+	"groups, one of as many topics":      {"/groups", http.StatusOK, manyTopics},
+	"a group of as many topics":          {"/group", http.StatusOK, manyTopics},
+	"a group of too many partitions":     {"/group", http.StatusBadGateway, manyAssigned},
+	"groups, one of too many partitions": {"/groups", http.StatusOK, manyAssigned},
+	"a group of the newer protocol":      {"/group", http.StatusBadGateway, manyAssignedNewly},
+	"groups, one of the newer protocol":  {"/groups", http.StatusOK, manyAssignedNewly},
+}
+
+// groupsOf is a broker that names groups, one of which has members, and has
+// offsets of each.
+func groupsOf(groups, members, offsets int) map[int16]kmsg.Response {
+	m := described(1, 0)
+	m.AuthorizedOperations = 1 << kmsg.ACLOperationDescribe
+	kept := described(1, 0).Topics[0]
+	kept.Topic = kmsg.StringPtr(offsetsTopic)
+	m.Topics = append(m.Topics, kept)
+	list := kmsg.NewPtrListGroupsResponse()
+	list.Groups = make([]kmsg.ListGroupsResponseGroup, groups)
+	for i := range list.Groups {
+		list.Groups[i].Group = fmt.Sprintf("g%d", i)
+	}
+	one := kmsg.NewDescribeGroupsResponseGroup()
+	one.Group, one.State, one.ProtocolType = "g0", "Stable", "consumer"
+	a := kmsg.NewConsumerMemberAssignment()
+	a.Topics = []kmsg.ConsumerMemberAssignmentTopic{{Topic: "orders", Partitions: make([]int32, 30)}}
+	one.Members = make([]kmsg.DescribeGroupsResponseGroupMember, members)
+	for i := range one.Members {
+		one.Members[i].MemberAssignment = a.AppendTo(nil)
+	}
+	describe := kmsg.NewPtrDescribeGroupsResponse()
+	describe.Groups = append(describe.Groups, one)
+	fetch, topic := kmsg.NewPtrOffsetFetchResponse(), kmsg.NewOffsetFetchResponseTopic()
+	topic.Topic = "orders"
+	topic.Partitions = make([]kmsg.OffsetFetchResponseTopicPartition, offsets)
+	for i := range topic.Partitions {
+		topic.Partitions[i].Partition = int32(i)
+	}
+	fetch.Topics = append(fetch.Topics, topic)
+	return map[int16]kmsg.Response{2: kmsg.NewPtrListOffsetsResponse(), 3: m, 9: fetch, 15: describe, 16: list}
 }
 
 // heapDuring is the most the heap grew by while f ran, and what f allocated.
@@ -206,9 +251,76 @@ func heapDuring(f func()) (peak, allocated uint64) {
 	return peak, now.TotalAlloc - before.TotalAlloc
 }
 
+// assigned makes the one member of g0 read these.
+func assigned(answers map[int16]kmsg.Response, topics []kmsg.ConsumerMemberAssignmentTopic) {
+	a := kmsg.NewConsumerMemberAssignment()
+	a.Topics = topics
+	g := &answers[15].(*kmsg.DescribeGroupsResponse).Groups[0]
+	g.Members = make([]kmsg.DescribeGroupsResponseGroupMember, 1)
+	g.Members[0].MemberAssignment = a.AppendTo(nil)
+}
+
+// manyTopics is a group whose one member reads a partition of as many topics
+// as an answer holds, and has committed to others.
+func manyTopics(times int) map[int16]kmsg.Response {
+	answers := groupsOf(1, 0, 0)
+	name := func(i int) string { return fmt.Sprintf("t%032d", i) }
+	m := answers[3].(*kmsg.MetadataResponse)
+	for i := range (maxNamedTopics - 2) / (times * times * times * times) { // past the limit, few are enough
+		topic := described(1, 0).Topics[0]
+		topic.Topic = kmsg.StringPtr(name(i))
+		m.Topics = append(m.Topics, topic)
+	}
+	topics := make([]kmsg.ConsumerMemberAssignmentTopic, times*47_000)
+	for i := range topics {
+		topics[i] = kmsg.ConsumerMemberAssignmentTopic{Topic: name(i), Partitions: []int32{0}}
+	}
+	assigned(answers, topics)
+	fetch, ends := answers[9].(*kmsg.OffsetFetchResponse), answers[2].(*kmsg.ListOffsetsResponse)
+	fetch.Topics = make([]kmsg.OffsetFetchResponseTopic, times*16_000)
+	for i := range fetch.Topics {
+		p := kmsg.NewOffsetFetchResponseTopicPartition()
+		p.Offset = 1
+		fetch.Topics[i].Topic, fetch.Topics[i].Partitions = name(maxNamedTopics+i), []kmsg.OffsetFetchResponseTopicPartition{p}
+	}
+	ends.Topics = make([]kmsg.ListOffsetsResponseTopic, 10_000)
+	for i := range ends.Topics {
+		ends.Topics[i].Topic, ends.Topics[i].Partitions = name(i), make([]kmsg.ListOffsetsResponseTopicPartition, 1)
+	}
+	return answers
+}
+
+// manyAssigned is a group whose one member says it reads more partitions than
+// are kept, as many as an answer holds.
+func manyAssigned(times int) map[int16]kmsg.Response {
+	answers := groupsOf(1, 0, 0)
+	assigned(answers, []kmsg.ConsumerMemberAssignmentTopic{{Topic: "orders", Partitions: upTo32(times * 520_000)}})
+	return answers
+}
+
+func manyAssignedNewly(times int) map[int16]kmsg.Response {
+	answers := groupsOf(1, 0, 0)
+	answers[15].(*kmsg.DescribeGroupsResponse).Groups[0].State = "Dead"
+	g := kmsg.NewConsumerGroupDescribeResponseGroup()
+	g.Group, g.State, g.Members = "g0", "Stable", make([]kmsg.ConsumerGroupDescribeResponseGroupMember, 1)
+	g.Members[0].Assignment.TopicPartitions = []kmsg.AssignmentTopicPartition{{Topic: "orders", Partitions: upTo32(times * 260_000)}}
+	describe := kmsg.NewPtrConsumerGroupDescribeResponse()
+	describe.Groups = append(describe.Groups, g)
+	answers[69] = describe
+	return answers
+}
+
+func upTo32(n int) []int32 {
+	out := make([]int32, n)
+	for i := range out {
+		out[i] = int32(i)
+	}
+	return out
+}
+
 // asked is serve for one sign-in of many.
 func asked(h *fakeHost, person int, path string) *httptest.ResponseRecorder {
-	return serve(h, http.MethodPost, demo+path, `{"topic":"orders"}`, func(r *http.Request) {
+	return serve(h, http.MethodPost, demo+path, `{"topic":"orders","group":"g0"}`, func(r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: "kubetower_session", Value: fmt.Sprint(person)})
 	})
 }
@@ -266,7 +378,8 @@ func TestTheLargestAnswersTogetherStayBounded(t *testing.T) {
 // An answer of exactly its limit is taken, and one byte more is refused on its
 // first four, before room is made for it, and said as what it is.
 func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
-	for key, limit := range map[int16]int64{1: 4 << 20, 2: 1 << 20, 3: 4 << 20, 18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10} {
+	for key, limit := range map[int16]int64{1: 4 << 20, 2: 1 << 20, 3: 4 << 20, 9: 1 << 20, 15: 2 << 20, 16: 512 << 10,
+		18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10, 69: 1 << 20} {
 		for over := range int64(2) {
 			near, far := net.Pipe()
 			g := &guarded{Conn: near, no: &refusal{}, asked: []int16{key}}
@@ -330,6 +443,9 @@ func TestWhatTheClientDecodesHasNoTags(t *testing.T) {
 		r := kmsg.ResponseForKey(key)
 		r.SetVersion(version)
 		if _, own := (logDirsRequest{DescribeLogDirsRequest: kmsg.NewPtrDescribeLogDirsRequest()}).ResponseKind().(*logDirs); key == 35 && own {
+			continue
+		}
+		if _, own := (newGroupRequest{kmsg.NewPtrConsumerGroupDescribeRequest()}).ResponseKind().(*newGroup); key == 69 && own {
 			continue
 		}
 		if version > 11 && key == fetchKey {

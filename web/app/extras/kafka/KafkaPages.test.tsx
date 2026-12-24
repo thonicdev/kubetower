@@ -3,12 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
+import { GroupPage } from './GroupPage';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
-import type { Detail, Messages as Page, Overview, State } from './data';
+import { groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type State } from './data';
 import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
@@ -36,6 +37,7 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
       { path: '/c/:cluster/x/kafka', Component: KafkaPage },
       { path: '/c/:cluster/x/kafka/clusters/:namespace/:name', Component: ClusterPage },
       { path: '/c/:cluster/x/kafka/clusters/:namespace/:name/topics/:topic', Component: TopicPage },
+      { path: '/c/:cluster/x/kafka/clusters/:namespace/:name/group', Component: GroupPage },
     ],
     { initialEntries: [`/c/demo/x/kafka${path}`] },
   );
@@ -503,6 +505,135 @@ describe('the messages of a topic', () => {
     draw(page, { ...kafkaAnswers('demo'), [`${EVENTS}/topic`]: { ...t, internal: true } });
     await drawn('[data-partition]');
     expect(document.querySelector('[data-tab="messages"]')).toBeNull();
+  });
+});
+
+const groups = () => all('[data-group]').map((e) => e.getAttribute('data-group'));
+const GROUPS = kafkaAnswers('demo')[`${EVENTS}/groups`] as Groups;
+const GROUP = kafkaAnswers('demo')[`${EVENTS}/group`] as GroupDetail;
+
+describe('the consumer groups', () => {
+  it('are not asked for until their tab is opened', async () => {
+    const asked = draw('/clusters/shop/events');
+    await drawn('[data-topic]');
+    expect(asked.some((a) => a.path.endsWith('/groups'))).toBe(false);
+    fireEvent.click(screen.getByRole('tab', { name: /Groups/ }));
+    await drawn('[data-group]');
+    expect(asked.filter((a) => a.path.endsWith('/groups')).map((a) => [a.method, a.body])).toEqual([['POST', '{}']]);
+  });
+
+  it('come with the furthest behind first, one of unknown lag last and with a dash', async () => {
+    draw('/clusters/shop/events?tab=groups');
+    await drawn('[data-group]');
+    expect(groups()).toEqual(['nightly-export', 'billing-service', 'search-indexer', 'mail-sender', 'stock-projection']);
+    const lag = (id: string) => document.querySelector(`[data-group="${id}"] [data-lag]`)?.textContent;
+    expect(lag('stock-projection')).toBe('—');
+    expect(lag('mail-sender')).toBe('0');
+    expect(lag('billing-service')).toContain('+2 ?');
+    fireEvent.click(document.querySelector('[data-sort]') as Element);
+    await waitFor(() => expect(groups()[0]).toBe('billing-service'));
+    fireEvent.click(document.querySelector('[data-filter="empty"] button') as Element);
+    await waitFor(() => expect(groups()).toEqual(['nightly-export']));
+  });
+
+  it('on a topic are asked for that topic', async () => {
+    const asked = draw('/clusters/shop/events/topics/invoice.created?tab=groups');
+    await drawn('[data-group]');
+    expect(asked.find((a) => a.path.endsWith('/groups'))?.body).toBe('{"topic":"invoice.created"}');
+  });
+
+  it('that were not all read say so, and name the one that was not', async () => {
+    draw('/clusters/shop/events?tab=groups', kafkaGroupsUnreadAnswers('demo'));
+    await drawn('[data-group]');
+    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 6');
+    expect(document.querySelector('[data-group="mail-sender"]')?.textContent).toContain('Not read');
+    expect(document.querySelector('[data-group="mail-sender"] [data-lag]')?.textContent).toBe('—');
+    expect(document.body.textContent).toContain('An ACL may hide some groups');
+    expect(document.body.textContent).toContain('1 group reads a topic not seen here: deleted, or hidden by an ACL');
+    expect(document.body.textContent).toContain('Broker 2');
+  });
+
+  it('are said to be none only where that is known', async () => {
+    draw('/clusters/shop/events?tab=groups', kafkaNoGroupAnswers('demo', true));
+    await drawn('[data-empty="none"]');
+    expect(document.body.textContent).toContain('No consumer group.');
+    cleanup();
+    draw('/clusters/shop/events?tab=groups', kafkaNoGroupAnswers('demo', false));
+    await drawn('[data-empty="unknown"]');
+    expect(document.body.textContent).not.toContain('No consumer group.');
+  });
+
+  it('are named when their members are not read, and share groups counted', async () => {
+    const streams = { ...GROUP.group, id: 'word-count', protocol: 'streams' as const, state: undefined, members: 0, membersUnread: true };
+    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, groups: [streams], total: 1, share: 2 } });
+    await drawn('[data-group="word-count"]');
+    expect(document.querySelector('[data-group]')?.textContent).toContain('Streams—');
+    expect(document.querySelector('[data-group]')?.textContent).not.toContain('0 members');
+    expect(document.querySelector('[data-filter="empty"]')?.textContent).toContain('0');
+    expect(document.body.textContent).toContain('2 share groups not listed');
+    cleanup();
+    draw('/clusters/shop/events/group?id=word-count&tab=members', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: { ...GROUP, group: streams, members: [] } });
+    await drawn('[data-empty]');
+    expect(document.body.textContent).toContain('Members not read');
+    expect(document.body.textContent).not.toContain('No member.');
+  });
+
+  it('count what is listed of them all', async () => {
+    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, total: 1200, past: 200, complete: false, offline: 3, unplaced: true } });
+    await drawn('[data-group]');
+    expect(document.body.textContent).toContain('Limit reached: 1,000 of 1,200 groups read');
+    expect(document.body.textContent).toContain('__consumer_offsets not seen here');
+    cleanup();
+    draw('/clusters/shop/events/topics/invoice.created?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, total: 1200, past: 200, complete: false, offline: 3 } });
+    await drawn('[data-group]');
+    expect(document.body.textContent).toContain('Limit reached: 1,000 of 1,200 groups read');
+    expect(document.body.textContent).toContain('3 partitions of __consumer_offsets have no leader');
+  });
+});
+
+describe('one consumer group', () => {
+  it('draws its lag by partition, a dash where nothing was committed', async () => {
+    const asked = draw('/clusters/shop/events/group?id=billing-service');
+    await drawn('[data-spot]');
+    expect(asked.map((a) => a.body)).toEqual(['{"group":"billing-service"}']);
+    const lag = (at: string) => document.querySelector(`[data-spot="${at}"] [data-lag]`)?.textContent;
+    expect([lag('invoice.created/3'), lag('invoice.created/1'), lag('order.confirmed/11')]).toEqual(['9,310', '0', '—']);
+    fireEvent.click(screen.getByRole('tab', { name: /Members/ }));
+    await waitFor(() => expect(all('[data-member]')).toHaveLength(3));
+  });
+
+  it('names a topic the brokers do not, and leads nowhere from it', async () => {
+    draw('/clusters/shop/events/group?id=billing-service', kafkaGroupsUnreadAnswers('demo'));
+    await drawn('[data-unseen]');
+    expect(document.querySelector('[data-unseen]')?.textContent).toBe('order.confirmedNot seen');
+    expect(screen.queryByRole('link', { name: 'order.confirmed' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'invoice.created' })).toBeTruthy();
+  });
+
+  it('says what a lag leaves out', async () => {
+    draw('/clusters/shop/events/group?id=billing-service');
+    await drawn('[data-spot]');
+    expect(screen.getByTitle('2 partitions not in this sum: never committed, or not read').textContent).toBe('+2 ?');
+  });
+
+  it('keeps a name that is no path', async () => {
+    const asked = draw(groupHref('demo', 'shop', 'events', '../a b/ü?&').replace('/c/demo/x/kafka', ''));
+    await drawn('[data-spot]');
+    expect(asked.map((a) => a.body)).toEqual(['{"group":"../a b/ü?&"}']);
+  });
+
+  it('with an assignment that is not a consumer\'s has no number of partitions', async () => {
+    const members = GROUP.members.slice(0, 1).map((m) => ({ ...m, partitions: null }));
+    draw('/clusters/shop/events/group?id=billing-service&tab=members', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: { ...GROUP, members } });
+    await drawn('[data-member]');
+    expect(document.querySelector('[data-member]')?.textContent).toContain('— partitions');
+    expect(document.body.textContent).toContain('1 of 3 members');
+  });
+
+  it('that does not exist is absent', async () => {
+    draw('/clusters/shop/events/group?id=gone', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: json({ code: 'no_such_group', message: 'There is no group gone.' }, 404) });
+    await drawn('[data-state]');
+    expect(document.body.textContent).toContain('There is no group gone.');
   });
 });
 

@@ -48,6 +48,11 @@ const (
 	// CodeKafkaRefused: a broker answered with an error of its own.
 	CodeKafkaRefused = "kafka_refused"
 	CodeNoSuchTopic  = "no_such_topic"
+	// CodeNoSuchGroup: no broker keeps a consumer group of that name.
+	CodeNoSuchGroup = "no_such_group"
+	// CodeGroupUnread: the broker that keeps the group could not be told, or
+	// was not reached in time.
+	CodeGroupUnread = "group_unread"
 	// CodeNotRegistered: a broker the cluster does not have at the moment.
 	CodeNotRegistered = "not_registered"
 	// CodeMessagesOff: the setting that opens the messages is off.

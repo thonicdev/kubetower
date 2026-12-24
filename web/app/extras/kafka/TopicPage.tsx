@@ -4,6 +4,7 @@ import { useParams } from 'react-router';
 import { FilterBox, Pending, Pill, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
+import { GroupsView } from './GroupsView';
 import { Messages } from './Messages';
 import { Back, Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
@@ -41,7 +42,7 @@ export function TopicPage(): ReactNode {
 
 function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string; namespace: string; name: string }): ReactNode {
   const [raw, setTab] = useUrlParameter('tab');
-  const tab = raw === 'config' || (raw === 'messages' && !d.internal) ? raw : 'partitions';
+  const tab = raw === 'config' || raw === 'groups' || (raw === 'messages' && !d.internal) ? raw : 'partitions';
   return (
     <>
       <Tabs
@@ -49,6 +50,7 @@ function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string
         tabs={[
           { key: 'partitions' as const, label: 'Partitions', count: d.partitionCount },
           ...(d.internal ? [] : [{ key: 'messages' as const, label: 'Messages' }]),
+          { key: 'groups' as const, label: 'Groups' },
           { key: 'config' as const, label: 'Configuration', count: d.config.filter((c) => c.own).length },
         ]}
         value={tab}
@@ -56,6 +58,8 @@ function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string
       />
       {tab === 'config' ? (
         <Settings d={d} />
+      ) : tab === 'groups' ? (
+        <GroupsView cluster={cluster} namespace={namespace} name={name} topic={d.name} />
       ) : tab === 'messages' ? (
         <Messages key={`${cluster}/${namespace}/${name}/${d.name}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} partitions={d.partitions.map((p) => p.id)} />
       ) : (

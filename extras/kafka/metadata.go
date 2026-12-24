@@ -37,6 +37,9 @@ type metadata struct {
 	hosts  map[int]string
 	racks  map[int]string
 	topics []topicMeta
+	// seesGroups is whether the broker says this listener is shown every group
+	// there is. False when it was not asked, or is too old to say.
+	seesGroups bool
 }
 
 // short is a name as it is sent: no longer than Kafka lets a topic's be.
@@ -53,12 +56,13 @@ func upTo(longest int, s string) string {
 const replicaNotAvailable = 9
 
 // readMetadata always asks for every topic: naming one is how a broker that
-// creates topics automatically is made to create it. guard.go refuses the
-// versions of the request that cannot say not to.
+// creates topics automatically is made to create it. guard.go refuses a request
+// that names any, and the versions that cannot say not to create.
 func readMetadata(ctx context.Context, b broker) (metadata, error) {
 	req := kmsg.NewPtrMetadataRequest()
 	req.Topics = nil
 	req.AllowAutoTopicCreation = false
+	req.IncludeClusterAuthorizedOperations = b.rights
 	raw, err := b.ask(ctx, req)
 	if err != nil {
 		return metadata{}, err
@@ -67,7 +71,8 @@ func readMetadata(ctx context.Context, b broker) (metadata, error) {
 	if len(resp.Topics) > maxNamedTopics || len(resp.Brokers) > maxNamedBrokers {
 		return metadata{}, fmt.Errorf("%w: %d topics on %d brokers", errTooLarge, len(resp.Topics), len(resp.Brokers))
 	}
-	m := metadata{hosts: map[int]string{}, racks: map[int]string{}}
+	m := metadata{hosts: map[int]string{}, racks: map[int]string{},
+		seesGroups: b.rights && resp.AuthorizedOperations > 0 && resp.AuthorizedOperations&(1<<kmsg.ACLOperationDescribe) != 0}
 	if resp.ClusterID != nil {
 		m.clusterID = short(*resp.ClusterID)
 	}
