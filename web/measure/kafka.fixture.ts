@@ -1,4 +1,4 @@
-import type { Broker, Config, Detail, Message, Messages, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
+import type { Broker, Config, Detail, Group, GroupDetail, GroupPartition, Groups, Member, Message, Messages, Overview, Partition, State, Summary, Topic, TopicDetail } from '../app/extras/kafka/data';
 import type { ExtensionInfo } from '../ui/src/api';
 
 /** The Kafka Explorer's answers: four invented Kafka clusters, one of them read
@@ -175,6 +175,99 @@ const MESSAGES: Messages = {
   partitions: {},
 };
 
+const group = (id: string, topics: string[], members: number, lag: number | null, over: Partial<Group> = {}): Group => ({
+  id,
+  broker: 1,
+  state: members === 0 ? 'Empty' : 'Stable',
+  protocol: 'classic',
+  members,
+  topics,
+  topicCount: topics.length,
+  unseen: [],
+  lag,
+  unknown: 0,
+  ...over,
+});
+
+const GROUPS: Groups = {
+  via: STATE.via,
+  groups: [
+    group('billing-service', ['invoice.created', 'order.confirmed'], 3, 18_442, { protocol: 'consumer', unknown: 2 }),
+    group('mail-sender', ['invoice.created'], 2, 0),
+    group('nightly-export', ['invoice.created', 'payment.authorized', 'stock.level'], 0, 1_204_310),
+    group('search-indexer', ['search.index-requests'], 4, 312, { state: 'PreparingRebalance' }),
+    group('stock-projection', ['stock.level'], 1, null, { unknown: 12 }),
+  ],
+  total: 5,
+  complete: true,
+  hidden: false,
+  offline: 0,
+  unread: {},
+};
+
+const MEMBERS: Member[] = [0, 1, 2].map((i) => ({ id: `billing-${String(i)}-5f0c9a7e-41d2-4b8f-9c55-0a6be1d7f3${String(i)}4`, client: `billing-${String(i)}`, host: `10.0.${String(i)}.17`, partitions: 8 }));
+
+const LAGS: GroupPartition[] = ['invoice.created', 'order.confirmed'].flatMap((name, t) =>
+  Array.from({ length: 12 }, (_, partition): GroupPartition => {
+    const end = 223_500 + partition * 948 + t * 51_000;
+    const behind = t === 0 ? [1204, 0, 87, 9310, 0, 12, 0, 6620, 0, 41, 0, 3][partition] ?? 0 : partition === 5 ? 1165 : 0;
+    const never = t === 1 && partition > 9;
+    return {
+      topic: name,
+      partition,
+      committed: never ? null : end - behind,
+      end,
+      lag: never ? null : behind,
+      ...(MEMBERS[partition % 3] === undefined ? {} : { member: MEMBERS[partition % 3]?.id ?? '' }),
+    };
+  }),
+);
+
+const GROUP: GroupDetail = {
+  via: STATE.via,
+  group: group('billing-service', ['invoice.created', 'order.confirmed'], 3, 18_442, { protocol: 'consumer', unknown: 2 }),
+  members: MEMBERS,
+  partitions: LAGS,
+  partitionCount: LAGS.length,
+  unread: {},
+};
+
+/** Broker 2 silent, and the console's rights unknown: the list is not all. */
+export const kafkaGroupsUnreadAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const why = { code: 'unreachable', message: 'events-main-2 did not answer in time.' };
+  return {
+    ...kafkaAnswers(cluster),
+    [`/x/${cluster}/kafka/clusters/shop/events/groups`]: {
+      ...GROUPS,
+      complete: false,
+      hidden: true,
+      unread: { 2: why },
+      groups: GROUPS.groups.map((g): Group => (g.id === 'mail-sender' ? { id: g.id, broker: 1, unread: why, members: 0, topics: [], topicCount: 0, unseen: [], lag: null, unknown: 0 } : g.id === 'nightly-export' ? { ...g, unseen: ['payment.authorized'], unknown: 24 } : g)),
+    } satisfies Groups,
+    [`/x/${cluster}/kafka/clusters/shop/events/group`]: {
+      ...GROUP,
+      group: { ...GROUP.group, unseen: ['order.confirmed'], unknown: 12 },
+      partitions: LAGS.map((p) => (p.topic === 'order.confirmed' ? { ...p, committed: null, end: null, lag: null } : p)),
+    } satisfies GroupDetail,
+  };
+};
+
+/** Those that read one topic, their lag on it alone. */
+export const kafkaTopicGroupsAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/groups`]: {
+    ...GROUPS,
+    groups: GROUPS.groups
+      .filter((g) => g.topics.includes('invoice.created'))
+      .map((g): Group => (g.id === 'billing-service' ? { ...g, lag: 17_277, unknown: 0 } : g.id === 'nightly-export' ? { ...g, lag: 402_118 } : g)),
+  } satisfies Groups,
+});
+
+export const kafkaNoGroupAnswers = (cluster: string, complete: boolean): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/clusters/shop/events/groups`]: { ...GROUPS, groups: [], total: 0, complete, hidden: !complete } satisfies Groups,
+});
+
 export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
   const base = `/x/${cluster}/kafka/`;
   return {
@@ -183,6 +276,8 @@ export const kafkaAnswers = (cluster: string): Readonly<Record<string, unknown>>
     [`${base}clusters/shop/events/brokers`]: STATE,
     [`${base}clusters/shop/events/topic`]: TOPIC,
     [`${base}clusters/shop/events/messages`]: MESSAGES,
+    [`${base}clusters/shop/events/groups`]: GROUPS,
+    [`${base}clusters/shop/events/group`]: GROUP,
   };
 };
 

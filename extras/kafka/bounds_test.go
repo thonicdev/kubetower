@@ -174,6 +174,39 @@ var largest = map[string]struct {
 		configs.Resources = append(configs.Resources, res)
 		return map[int16]kmsg.Response{3: described(times*120_000, 0), 2: offsets, 32: configs, 35: dirsOf(1, times*170_000, "orders")}
 	}},
+	"groups, their members and their offsets": {"/groups", http.StatusOK, func(times int) map[int16]kmsg.Response {
+		return groupsOf(times*36_000, times*13_000, times*47_000)
+	}},
+}
+
+// groupsOf is a broker that names groups, one of which has members, and has
+// offsets of each.
+func groupsOf(groups, members, offsets int) map[int16]kmsg.Response {
+	m := described(1, 0)
+	m.AuthorizedOperations = 1 << kmsg.ACLOperationDescribe
+	list := kmsg.NewPtrListGroupsResponse()
+	list.Groups = make([]kmsg.ListGroupsResponseGroup, groups)
+	for i := range list.Groups {
+		list.Groups[i].Group = fmt.Sprintf("g%d", i)
+	}
+	one := kmsg.NewDescribeGroupsResponseGroup()
+	one.Group, one.State, one.ProtocolType = "g0", "Stable", "consumer"
+	a := kmsg.NewConsumerMemberAssignment()
+	a.Topics = []kmsg.ConsumerMemberAssignmentTopic{{Topic: "orders", Partitions: make([]int32, 30)}}
+	one.Members = make([]kmsg.DescribeGroupsResponseGroupMember, members)
+	for i := range one.Members {
+		one.Members[i].MemberAssignment = a.AppendTo(nil)
+	}
+	describe := kmsg.NewPtrDescribeGroupsResponse()
+	describe.Groups = append(describe.Groups, one)
+	fetch, topic := kmsg.NewPtrOffsetFetchResponse(), kmsg.NewOffsetFetchResponseTopic()
+	topic.Topic = "orders"
+	topic.Partitions = make([]kmsg.OffsetFetchResponseTopicPartition, offsets)
+	for i := range topic.Partitions {
+		topic.Partitions[i].Partition = int32(i)
+	}
+	fetch.Topics = append(fetch.Topics, topic)
+	return map[int16]kmsg.Response{2: kmsg.NewPtrListOffsetsResponse(), 3: m, 9: fetch, 15: describe, 16: list}
 }
 
 // heapDuring is the most the heap grew by while f ran, and what f allocated.
@@ -266,7 +299,8 @@ func TestTheLargestAnswersTogetherStayBounded(t *testing.T) {
 // An answer of exactly its limit is taken, and one byte more is refused on its
 // first four, before room is made for it, and said as what it is.
 func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
-	for key, limit := range map[int16]int64{1: 4 << 20, 2: 1 << 20, 3: 4 << 20, 18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10} {
+	for key, limit := range map[int16]int64{1: 4 << 20, 2: 1 << 20, 3: 4 << 20, 9: 1 << 20, 15: 2 << 20, 16: 512 << 10,
+		18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10, 69: 1 << 20} {
 		for over := range int64(2) {
 			near, far := net.Pipe()
 			g := &guarded{Conn: near, no: &refusal{}, asked: []int16{key}}
@@ -330,6 +364,9 @@ func TestWhatTheClientDecodesHasNoTags(t *testing.T) {
 		r := kmsg.ResponseForKey(key)
 		r.SetVersion(version)
 		if _, own := (logDirsRequest{DescribeLogDirsRequest: kmsg.NewPtrDescribeLogDirsRequest()}).ResponseKind().(*logDirs); key == 35 && own {
+			continue
+		}
+		if _, own := (newGroupRequest{kmsg.NewPtrConsumerGroupDescribeRequest()}).ResponseKind().(*newGroup); key == 69 && own {
 			continue
 		}
 		if version > 11 && key == fetchKey {

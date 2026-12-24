@@ -43,6 +43,9 @@ type link struct {
 	cluster, namespace, kafkaName string
 	listener                      Listener
 	tls                           *tls.Config
+	// rights is whether the brokers are asked what this listener may do
+	// (metadata.seesGroups).
+	rights bool
 }
 
 // Via is the listener an answer came through, and whether its certificate was
@@ -85,8 +88,9 @@ func (l *link) via() Via {
 
 // broker is a connection to one broker, for as long as its tunnel is open.
 type broker struct {
-	kc *kgo.Client
-	no *refusal
+	kc     *kgo.Client
+	no     *refusal
+	rights bool
 }
 
 // ask is the one send of this package. The connection under it refuses what is
@@ -145,7 +149,7 @@ func (l *link) with(ctx context.Context, pod string, use func(context.Context, b
 		return err
 	}
 	defer kc.Close()
-	return use(ctx, broker{kc, no})
+	return use(ctx, broker{kc, no, l.rights})
 }
 
 func (l *link) dial(ctx context.Context, addr, pod string, no *refusal) (net.Conn, error) {

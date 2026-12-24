@@ -23,10 +23,14 @@ var answerLimit = map[int16]int64{
 	1:  4 << 20,   // Fetch: half of it is asked for
 	2:  1 << 20,   // ListOffsets: one topic, maxPartition partitions
 	3:  4 << 20,   // Metadata: about 95,000 partitions of three replicas
+	9:  1 << 20,   // OffsetFetch: one group, about 45,000 partitions
+	15: 2 << 20,   // DescribeGroups: a few groups, their members' own bytes included
+	16: 512 << 10, // ListGroups: about 15,000 groups on one broker
 	18: 64 << 10,  // ApiVersions
 	32: 256 << 10, // DescribeConfigs: one topic, a few kilobytes
 	35: 4 << 20,   // DescribeLogDirs: about 150,000 replicas on one broker
 	55: 64 << 10,  // DescribeQuorum
+	69: 1 << 20,   // ConsumerGroupDescribe: one group, about 5,000 members
 }
 
 // maxAnswer is the largest of them.
@@ -34,12 +38,16 @@ const maxAnswer = 4 << 20
 
 // versions are those the client speaks: the last without tags. With them a
 // broker may add to every entry fields nobody knows, and the client keeps each
-// in a map. DescribeLogDirs is needed in a later one, and is read by logDirs.
+// in a map. DescribeLogDirs is needed in a later one, and
+// ConsumerGroupDescribe has no other: logDirs and newGroup read those.
 func versions() *kversion.Versions {
 	v := kversion.Stable()
 	v.SetMaxKeyVersion(1, 11)
 	v.SetMaxKeyVersion(2, 5)
 	v.SetMaxKeyVersion(3, 8)
+	v.SetMaxKeyVersion(9, 5)
+	v.SetMaxKeyVersion(15, 4)
+	v.SetMaxKeyVersion(16, 2)
 	v.SetMaxKeyVersion(32, 3)
 	return v
 }

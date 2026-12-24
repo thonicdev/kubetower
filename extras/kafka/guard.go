@@ -18,16 +18,24 @@ var errNotARead = errors.New("is not a read this console may send")
 // goes out as a consumer's: as a replica's it would move what the partition's
 // leader takes for copied (`copies`).
 //
+// FindCoordinator is not here: a broker asked for a group's coordinator creates
+// the topic the groups are kept in when there is none. Each broker is asked for
+// the groups it keeps instead (groups.go).
+//
 // Metadata starts at 4: below it the request has no flag to keep a broker
 // from creating the topics it names. The flag itself is read too (`creates`).
 var readOnly = map[int16]int16{
 	1:  4, // Fetch
 	2:  0, // ListOffsets
 	3:  4, // Metadata
+	9:  2, // OffsetFetch: below it, no version asks for all a group committed
+	15: 0, // DescribeGroups
+	16: 0, // ListGroups
 	18: 0, // ApiVersions
 	32: 0, // DescribeConfigs
 	35: 0, // DescribeLogDirs
 	55: 0, // DescribeQuorum
+	69: 0, // ConsumerGroupDescribe
 }
 
 func allowed(p []byte) error {

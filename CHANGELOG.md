@@ -25,6 +25,11 @@ dialog draws it first, as a New extra line.
   hexadecimal, base64 or an integer. Behind a setting of its own, Messages, off
   until it is turned on for a cluster in Settings, Extra, or for all of them by
   `KT_KAFKA_MESSAGES`. No consumer group is used (#837).
+- **Kafka Explorer shows the consumer groups and their lag.** State, members and
+  topics of each group, how far behind it is in all and on each partition, and on
+  a topic, the groups that read it. Both group protocols are read. A lag nobody
+  can know is a dash, and groups an ACL may hide are said. Members and committed
+  offsets are left as they are (#838).
 
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 

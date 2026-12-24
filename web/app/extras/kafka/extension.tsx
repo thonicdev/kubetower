@@ -13,7 +13,7 @@ export function clusterShortcut({ cluster, namespace, name }: ExtensionTabProps)
 }
 
 /** The TypeScript half of the Kafka Explorer: the clusters, one cluster, one
- *  topic, and a tile on a Kafka resource. */
+ *  topic, one consumer group, and a tile on a Kafka resource. */
 export const kafka: Extension = {
   key: KEY,
   icon: 'stream',
@@ -34,6 +34,11 @@ export const kafka: Extension = {
       path: `${PAGE_PATH}/clusters/:namespace/:name/topics/:topic`,
       lazy: async () => ({ Component: (await import('./TopicPage')).TopicPage }),
       hydrateFallbackElement: <Pending what="this topic" />,
+    },
+    {
+      path: `${PAGE_PATH}/clusters/:namespace/:name/group`,
+      lazy: async () => ({ Component: (await import('./GroupPage')).GroupPage }),
+      hydrateFallbackElement: <Pending what="this consumer group" />,
     },
   ],
   shortcuts: [{ key: 'cluster', kinds: [CLUSTER_KIND], resolve: clusterShortcut }],

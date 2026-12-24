@@ -17,6 +17,7 @@ import {
 } from '@kubetower/ui';
 
 import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
+import { GroupsView } from './GroupsView';
 import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
@@ -92,9 +93,10 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
         label="This Kafka cluster"
         tabs={[
           { key: 'topics', label: 'Topics', count: totals.topics - totals.internal },
+          { key: 'groups', label: 'Groups' },
           { key: 'brokers', label: 'Brokers', count: state.brokers.length },
         ]}
-        value={tab === 'brokers' ? 'brokers' : 'topics'}
+        value={tab === 'brokers' || tab === 'groups' ? tab : 'topics'}
         onPick={(t) => setTab(t === 'topics' ? '' : t)}
       />
       <Notes
@@ -105,7 +107,13 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
           noteOf('KafkaTopics', state.declared),
         ]}
       />
-      {tab === 'brokers' ? <Brokers state={state} /> : <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t)} />}
+      {tab === 'brokers' ? (
+        <Brokers state={state} />
+      ) : tab === 'groups' ? (
+        <GroupsView cluster={cluster} namespace={namespace} name={name} />
+      ) : (
+        <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t)} />
+      )}
     </>
   );
 }

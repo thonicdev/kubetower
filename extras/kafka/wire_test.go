@@ -22,6 +22,7 @@ import (
 // What reaches a broker, recorded by the brokers, while every route runs.
 func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	g := openRig(t, 7)
+	g.commit(t, "billing", map[int32]int64{0: 1})
 	g.fill(t)
 	g.fake.ControlKey(3, func(r kmsg.Request) (kmsg.Response, error, bool) {
 		g.fake.KeepControl()
@@ -35,6 +36,9 @@ func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	serve(g.host, http.MethodPost, demo+"/topic", `{"topic":"nowhere"}`)
 	g.host.setting = "on"
 	askMessages(t, g.host, messagesAsk{Topic: "orders", From: "newest"})
+	allGroups(t, g.host, "")
+	readOneGroup(t, g.host, "billing")
+	serve(g.host, http.MethodPost, demo+"/group", `{"group":"nowhere"}`)
 
 	if len(state.Brokers) != 7 || len(state.Topics) != 3 {
 		t.Fatalf("read %d brokers and %d topics, want 7 and 3", len(state.Brokers), len(state.Topics))
@@ -71,7 +75,8 @@ func TestAWriteNeverReachesABroker(t *testing.T) {
 		metadata.SetVersion(3)
 		for _, req := range []kmsg.Request{
 			kmsg.NewPtrProduceRequest(), kmsg.NewPtrOffsetCommitRequest(), kmsg.NewPtrJoinGroupRequest(),
-			kmsg.NewPtrFindCoordinatorRequest(), kmsg.NewPtrInitProducerIDRequest(), kmsg.NewPtrCreateTopicsRequest(),
+			kmsg.NewPtrFindCoordinatorRequest(), kmsg.NewPtrSyncGroupRequest(), kmsg.NewPtrHeartbeatRequest(), kmsg.NewPtrLeaveGroupRequest(),
+			kmsg.NewPtrConsumerGroupHeartbeatRequest(), kmsg.NewPtrTxnOffsetCommitRequest(), kmsg.NewPtrInitProducerIDRequest(), kmsg.NewPtrCreateTopicsRequest(),
 			kmsg.NewPtrDeleteTopicsRequest(), kmsg.NewPtrDeleteRecordsRequest(), kmsg.NewPtrIncrementalAlterConfigsRequest(),
 			kmsg.NewPtrCreateACLsRequest(), kmsg.NewPtrDeleteGroupsRequest(), kmsg.NewPtrOffsetDeleteRequest(),
 		} {
@@ -171,7 +176,7 @@ func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 // The allowlist is edited by hand: what a request is called says whether it
 // belongs there, and what the routes send says whether it is needed.
 func TestTheAllowlistNamesReadsOnly(t *testing.T) {
-	read := regexp.MustCompile(`^(ApiVersions|Fetch|Metadata|ListOffsets|Describe[A-Za-z]+)$`)
+	read := regexp.MustCompile(`^(ApiVersions|Fetch|Metadata|ListOffsets|ListGroups|OffsetFetch|ConsumerGroupDescribe|Describe[A-Za-z]+)$`)
 	for key := range readOnly {
 		if name := kmsg.NameForKey(key); !read.MatchString(name) {
 			t.Errorf("%d is %s", key, name)

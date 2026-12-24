@@ -18,6 +18,10 @@
 // (settings.go). They are read by offset, with no consumer group, under
 // ceilings on what is sent, opened and looked at (query.go, decode.go).
 //
+// **Consumer groups are asked for where they are kept** (groups.go): no broker is
+// asked for a group's coordinator, which may create a topic, and no offset is
+// committed.
+//
 // Nothing is kept between requests: no cache, no client, no watch.
 package kafka
 
@@ -69,6 +73,14 @@ const (
 	maxListeners    = 20
 	maxCertificates = 10
 	maxWarnings     = 20
+	// maxGroups is how many groups are looked at, and maxHeld how many
+	// partitions of theirs are kept, committed and assigned.
+	maxGroups = 1000
+	maxHeld   = 100_000
+	// maxMembers is how many members of one group are sent, and
+	// maxGroupTopics how many topics of each in the list.
+	maxMembers     = 1000
+	maxGroupTopics = 50
 	// maxMessage is how much of a condition's message is sent.
 	maxMessage = 1000
 )
@@ -87,7 +99,7 @@ func (Kafka) Label() string { return "Kafka Explorer" }
 // Summary is the catalog entry.
 func (Kafka) Summary() string {
 	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
-		"configuration, and messages where a setting allows them. Read-only."
+		"configuration, consumer groups and their lag, and messages where a setting allows them. Read-only."
 }
 
 // Requires is Strimzi's Kafka kind (extension.Requirer).
@@ -103,8 +115,8 @@ func (Kafka) Needs() string {
 // Legacy is empty: the key has never been anything else.
 func (Kafka) Legacy() []string { return nil }
 
-// Routes are reads only. The three that open tunnels are POSTs, so that nothing
-// but the page itself can start one; the topic is named in the body.
+// Routes are reads only. Those that open tunnels are POSTs, so that nothing
+// but the page itself can start one; a topic or a group is named in the body.
 func (x Kafka) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
@@ -112,5 +124,7 @@ func (x Kafka) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/brokers", Handler: x.brokers(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/topic", Handler: x.topic(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/messages", Handler: x.messages(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/groups", Handler: x.groups(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/group", Handler: x.group(h)},
 	}
 }
