@@ -546,6 +546,14 @@ verb and the same held answers:
   per person. **The review says the person may exec in the pod, not that the
   command is harmless**: which commands a page runs is the extra's to hold to a
   fixed list, as the Redis viewer holds its own.
+- **An address a broker names.** A Kafka client reconnects to whatever its first
+  broker advertises, so a broker could send the console elsewhere. The Kafka
+  Explorer dials no advertised address: each broker is matched to a pod Strimzi
+  made, listed for the person, and reached through `ForwardPod` alone, reviewed
+  and recorded for each pod. Its client refuses any other address
+  (`extras/kafka/broker.go`), and the connection refuses any request that is not
+  on a list of reads (`extras/kafka/guard.go`). It sends no credential and reads
+  no Secret.
 - **A credential sent to a Service the cluster names.** No extra does this.
   The Delivery Center reads Argo CD's token through `Host.ConfiguredSecret`
   and sends it only to the Service `KT_ARGOCD_SERVER_SERVICE` names

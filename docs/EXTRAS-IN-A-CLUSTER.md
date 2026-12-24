@@ -135,6 +135,17 @@ above decide who may connect, not which tables they see. A group given
 `create pods/portforward` and `get` on an owner's Secret runs any read SQL
 admits, as that owner: grant the two as you would the password.
 
+### Kafka Explorer (`kafka`)
+
+| What | Whose rights | How the person is narrowed |
+|---|---|---|
+| Kafkas, KafkaNodePools, KafkaTopics, and the pods of each Kafka cluster | for the person | to the namespaces where they may `list` them |
+| Brokers, topics, partitions, offsets, sizes and settings | for the person | `create pods/portforward` on each broker pod, by name, recorded in the audit log; then fixed read requests on a listener that asks for no credentials |
+
+Nothing is read with the console's rights, and no Secret is read. A listener
+that asks for no credentials shows every topic to whoever reaches it: grant
+`create pods/portforward` on the broker pods with that in mind.
+
 ### Runtime Inspector (`runtime`, formerly `jvm`)
 
 | What | Whose rights | How the person is narrowed |
