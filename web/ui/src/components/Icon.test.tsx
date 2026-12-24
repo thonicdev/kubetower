@@ -101,6 +101,7 @@ const EVERY_GLYPH: readonly IconName[] = [
   'topology',
   'hourglass',
   'layers',
+  'stream',
   'shield',
   // About an extra.
   'info',

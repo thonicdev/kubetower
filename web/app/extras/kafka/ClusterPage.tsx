@@ -1,0 +1,265 @@
+import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useParams } from 'react-router';
+import {
+  FilterBox,
+  FilterTile,
+  Pending,
+  Pill,
+  Tile,
+  TileGrid,
+  Windowed,
+  btnSecondary,
+  focusRingInside,
+  trail,
+  useDeclarePageFacts,
+  useUrlParameter,
+} from '@kubetower/ui';
+
+import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
+import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
+import { Notes, Problem, noteOf, unreadHint } from './states';
+
+/** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
+ *  as the brokers say them. */
+export function ClusterPage(): ReactNode {
+  const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
+  useDeclarePageFacts(trail({ label: 'Kafka Explorer', to: listHref(cluster) }, { label: namespace }, { label: name }));
+  const query = useQuery(clusterQuery(cluster, namespace, name));
+  return (
+    <div className="flex flex-col gap-4 p-4" data-kafka-cluster="" aria-busy={query.isFetching}>
+      {query.data !== undefined ? (
+        <View detail={query.data} cluster={cluster} />
+      ) : query.isError ? (
+        <Problem error={query.error} onRetry={() => void query.refetch()} />
+      ) : (
+        <Pending what="this Kafka cluster" />
+      )}
+    </div>
+  );
+}
+
+function View({ detail: d, cluster }: { detail: Detail; cluster: string }): ReactNode {
+  const s = d.cluster;
+  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name), enabled: d.listener !== null });
+  return (
+    <>
+      <header className="flex items-start gap-3">
+        <Back to={listHref(cluster)} label="Back to Kafka Explorer" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <h1 className="truncate text-xl font-medium">{s.name}</h1>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+            <HealthPill health={s.health} reason={s.reason} />
+            {s.version === undefined ? null : <Pill neutral="muted">Kafka {s.version}</Pill>}
+            {state.data === undefined ? null : <ViaPill via={state.data.via} />}
+            <span>{s.namespace}</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {s.listeners.map((l) => (
+              <ListenerPill key={l.name} listener={l} used={l.name === d.listener?.name} />
+            ))}
+          </div>
+        </div>
+        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={d.listener === null || state.isFetching} data-refresh="">
+          Refresh
+        </button>
+      </header>
+      <Notes notes={[s.reason, ...s.warnings, noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
+      {d.listener === null ? (
+        <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state="no-listener">
+          Every listener asks for credentials.
+        </section>
+      ) : state.data !== undefined ? (
+        <Contents state={state.data} cluster={cluster} namespace={s.namespace} name={s.name} />
+      ) : state.isError ? (
+        <Problem error={state.error} onRetry={() => void state.refetch()} />
+      ) : (
+        <Pending what="the brokers" />
+      )}
+    </>
+  );
+}
+
+function Contents({ state, cluster, namespace, name }: { state: State; cluster: string; namespace: string; name: string }): ReactNode {
+  const [tab, setTab] = useUrlParameter('tab');
+  const unread = state.brokers.filter((b) => b.unread !== undefined);
+  return (
+    <>
+      <Tabs
+        label="This Kafka cluster"
+        tabs={[
+          { key: 'topics', label: 'Topics', count: state.topics.filter((t) => !t.internal).length },
+          { key: 'brokers', label: 'Brokers', count: state.brokers.length },
+        ]}
+        value={tab === 'brokers' ? 'brokers' : 'topics'}
+        onPick={(t) => setTab(t === 'topics' ? '' : t)}
+      />
+      <Notes
+        notes={[
+          unread.length === 0 ? undefined : `Not read: ${unread.map((b) => `broker ${String(b.id)}`).join(', ')}`,
+          state.topicCount > state.topics.length ? `${count(state.topics.length)} of ${count(state.topicCount)} topics` : undefined,
+          noteOf('KafkaTopics', state.declared),
+        ]}
+      />
+      {tab === 'brokers' ? <Brokers state={state} /> : <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t)} />}
+    </>
+  );
+}
+
+const SHOWS = ['all', 'under', 'offline', 'internal'] as const;
+type Show = (typeof SHOWS)[number];
+
+export function shows(t: Topic, f: Show): boolean {
+  switch (f) {
+    case 'under':
+      return t.under > 0;
+    case 'offline':
+      return t.offline > 0;
+    case 'internal':
+      return t.internal;
+    default:
+      return !t.internal;
+  }
+}
+
+function Topics({ state, href }: { state: State; href: (topic: string) => string }): ReactNode {
+  const [raw, setShow] = useUrlParameter('show');
+  const [filter, setFilter] = useUrlParameter('topic');
+  const [sort, setSort] = useUrlParameter('sort');
+  const show: Show = (SHOWS as readonly string[]).includes(raw) ? (raw as Show) : 'all';
+  const tile = (f: Show, label: string, tone: 'warn' | 'bad' | undefined) => {
+    const n = state.topics.filter((t) => shows(t, f)).length;
+    return (
+      <FilterTile key={f} data-filter={f} count={n} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
+    );
+  };
+  const wanted = filter.trim().toLowerCase();
+  const list = state.topics.filter((t) => shows(t, show) && t.name.toLowerCase().includes(wanted));
+  if (sort === 'size') list.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1));
+  // Worth a mark only where the KafkaTopics were all read and some topic has one.
+  const marked = state.declared.state === 'read' && state.declared.complete && state.topics.some((t) => t.declared !== undefined);
+  const largest = Math.max(0, ...list.map((t) => t.bytes ?? 0));
+  return (
+    <>
+      <TileGrid density="compact" label="Filter the topics">
+        {tile('all', 'Topics', undefined)}
+        {tile('under', 'Out of sync', 'warn')}
+        {tile('offline', 'Offline', 'bad')}
+        {tile('internal', 'Internal', undefined)}
+      </TileGrid>
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className={`${btnSecondary} whitespace-nowrap`} aria-pressed={sort === 'size'} onClick={() => setSort(sort === 'size' ? '' : 'size')} data-sort="">
+          Sort: {sort === 'size' ? 'size' : 'name'}
+        </button>
+        <FilterBox name="topic" value={filter} onChange={setFilter} label="Filter the topics by name" placeholder="Topic" />
+      </div>
+      {list.length === 0 ? (
+        <p className="text-sm text-muted">{state.topics.length === 0 ? 'No topic.' : 'No match.'}</p>
+      ) : (
+        <Windowed items={list} key={`${show}-${wanted}-${sort}`}>
+          {(shown) => (
+            <ul className="overflow-hidden rounded-lg border border-line bg-panel" aria-label="Topics">
+              {shown.map((t) => (
+                <TopicRow key={t.name} t={t} to={href(t.name)} largest={largest} marked={marked} />
+              ))}
+            </ul>
+          )}
+        </Windowed>
+      )}
+    </>
+  );
+}
+
+function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: number; marked: boolean }): ReactNode {
+  const undeclared = marked && t.declared === undefined && !t.internal;
+  const plain = t.offline === 0 && t.under === 0 && t.declared?.ready !== false && !undeclared;
+  return (
+    <li className="border-b border-line last:border-b-0" data-topic={t.name}>
+      <Link
+        to={to}
+        className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 md:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
+      >
+        <span className={`truncate font-medium ${plain ? 'col-span-2 md:col-span-1' : ''}`} title={t.name}>
+          {t.name}
+        </span>
+        <span className={`justify-end gap-1 md:flex md:justify-start ${plain ? 'hidden' : 'flex'}`}>
+          {t.offline > 0 ? <Pill tone="bad">{t.offline} offline</Pill> : null}
+          {t.under > 0 ? <Pill tone="warn">{t.under} out of sync</Pill> : null}
+          {t.declared?.ready === false ? (
+            <Pill tone="warn" title={`KafkaTopic ${t.declared.name}`}>
+              KafkaTopic not ready
+            </Pill>
+          ) : null}
+          {undeclared ? <Pill neutral="muted">No KafkaTopic</Pill> : null}
+        </span>
+        <span className="text-xs text-muted tabular-nums" title={`${String(t.partitions)} partitions, ${String(t.replicas)} replicas each`}>
+          {t.partitions} × {t.replicas}
+        </span>
+        <span className="flex w-36 items-center gap-2 justify-self-end md:w-auto md:justify-self-stretch" title={t.disk === null ? 'A broker that holds it was not read' : `${bytes(t.disk)} with its replicas`}>
+          <Bar part={t.bytes} whole={largest} />
+          <span className="w-16 text-right text-xs tabular-nums">{bytes(t.bytes)}</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function Brokers({ state }: { state: State }): ReactNode {
+  return (
+    <>
+      {state.controller === null || state.brokers.some((b) => b.id === state.controller) ? null : (
+        <div className="flex" data-controller={state.controller}>
+          <Pill>Controller: node {state.controller}</Pill>
+        </div>
+      )}
+      <TileGrid label="Brokers">
+        {state.brokers.map((b) => (
+          <BrokerCard key={b.id} b={b} controller={state.controller === b.id} />
+        ))}
+      </TileGrid>
+    </>
+  );
+}
+
+function BrokerCard({ b, controller }: { b: Broker; controller: boolean }): ReactNode {
+  const disk = b.disk;
+  const taken = disk === null || disk.total === null || disk.usable === null ? null : disk.total - disk.usable;
+  const share = taken === null || disk?.total === null || disk === null ? 0 : taken / disk.total;
+  return (
+    <Tile
+      data-broker={b.id}
+      title={`Broker ${String(b.id)}`}
+      tone={!b.registered ? 'bad' : b.unread !== undefined ? 'warn' : 'ok'}
+      badges={
+        <>
+          {b.registered ? null : <Pill tone="bad">Not registered</Pill>}
+          {b.unread === undefined || !b.registered ? null : (
+            <Pill tone="warn" title={unreadHint(b.unread)}>
+              Not read
+            </Pill>
+          )}
+          {controller ? <Pill>Controller</Pill> : null}
+          {b.rack === undefined ? null : <Pill neutral="muted">{b.rack}</Pill>}
+        </>
+      }
+      detail={b.pod ?? DASH}
+    >
+      <div className="flex flex-col gap-2 text-xs text-muted">
+        <div className="flex items-center gap-2" title="The disk of its log directories">
+          <Bar part={taken} whole={disk?.total ?? null} tone={share > 0.9 ? 'bg-bad' : share > 0.75 ? 'bg-warn' : 'bg-accent'} />
+          <span className="tabular-nums">
+            {taken === null ? bytes(disk?.used ?? null) : `${bytes(taken)} / ${bytes(disk?.total ?? null)}`}
+          </span>
+        </div>
+        <div className="flex gap-4">
+          <span>
+            <span className="text-sm font-medium text-fg tabular-nums">{count(b.leaders)}</span> leaders
+          </span>
+          <span>
+            <span className="text-sm font-medium text-fg tabular-nums">{count(b.replicas)}</span> replicas
+          </span>
+        </div>
+      </div>
+    </Tile>
+  );
+}

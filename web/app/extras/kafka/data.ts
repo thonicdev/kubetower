@@ -1,0 +1,247 @@
+import { queryOptions } from '@tanstack/react-query';
+import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
+
+/**
+ * What the routes of `extras/kafka` answer, and what the pages make of it.
+ * Every shape here is the Go side's (`model.go`, `overview.go`, `brokers.go`,
+ * `topic.go`); a field renamed there is renamed here. A `null` is what a
+ * broker did not say: drawn as a dash, never as zero.
+ */
+
+export const KEY = 'kafka';
+
+/** Where the pages live, relative to `/c/:cluster`. */
+export const PAGE_PATH = `x/${KEY}`;
+
+export type Health = 'ready' | 'notReady' | 'paused' | 'unknown';
+
+export interface Listener {
+  name: string;
+  port: number;
+  type: string;
+  tls: boolean;
+  auth?: string;
+}
+
+export interface Pool {
+  name: string;
+  roles: string[];
+  replicas: number;
+  nodeIds: number[];
+}
+
+export interface Summary {
+  namespace: string;
+  name: string;
+  health: Health;
+  reason?: string;
+  warnings: string[];
+  version?: string;
+  listeners: Listener[];
+  pools: Pool[];
+  brokers: number | null;
+  controllers: number | null;
+}
+
+/** A secondary read: read, not served here, refused, or failed. */
+export interface Source {
+  state: 'read' | 'absent' | 'refused' | 'failed';
+  note?: string;
+  complete: boolean;
+}
+
+export interface Overview {
+  complete: boolean;
+  note?: string;
+  clusters: Summary[];
+  pools: Source;
+}
+
+export interface Node {
+  name: string;
+  id: number;
+  pool: string;
+  broker: boolean;
+  controller: boolean;
+  ready: boolean;
+  node?: string;
+}
+
+export interface Detail {
+  cluster: Summary;
+  nodes: Node[];
+  nodeRead: Source;
+  pools: Source;
+  /** The listener the brokers are asked through; null when each asks for credentials. */
+  listener: Listener | null;
+}
+
+export interface Via {
+  listener: string;
+  tls: boolean;
+  verified: boolean;
+}
+
+export interface Unread {
+  code: string;
+  message: string;
+  detail?: string;
+}
+
+export interface Broker {
+  id: number;
+  pod?: string;
+  rack?: string;
+  ready: boolean;
+  registered: boolean;
+  leaders: number;
+  replicas: number;
+  disk: { used: number; total: number | null; usable: number | null } | null;
+  unread?: Unread;
+}
+
+export interface Topic {
+  name: string;
+  internal: boolean;
+  partitions: number;
+  replicas: number;
+  under: number;
+  offline: number;
+  bytes: number | null;
+  disk: number | null;
+  declared?: { name: string; ready: boolean };
+}
+
+export interface State {
+  via: Via;
+  clusterId?: string;
+  controller: number | null;
+  brokers: Broker[];
+  topics: Topic[];
+  topicCount: number;
+  declared: Source;
+}
+
+export interface Partition {
+  id: number;
+  leader: number | null;
+  replicas: number[];
+  inSync: number[];
+  begin: number | null;
+  end: number | null;
+  bytes: number | null;
+}
+
+export interface Config {
+  name: string;
+  value: string | null;
+  own: boolean;
+  source: string;
+  sensitive: boolean;
+}
+
+export interface TopicDetail {
+  via: Via;
+  name: string;
+  internal: boolean;
+  partitions: Partition[];
+  partitionCount: number;
+  config: Config[];
+  configUnread?: Unread;
+  unread: Record<string, Unread>;
+}
+
+/** How a problem is drawn: it is not there, the person may not read it, or
+ *  the read failed. */
+export type ProblemKind = 'absent' | 'refusal' | 'failure';
+
+const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'gate']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel']);
+
+export class KafkaProblem extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly kind: ProblemKind;
+  readonly detail: string | undefined;
+
+  constructor(status: number, code: string, message: string, detail?: string) {
+    super(message);
+    this.name = 'KafkaProblem';
+    this.status = status;
+    this.code = code;
+    this.kind = ABSENT.has(code) ? 'absent' : REFUSED.has(code) ? 'refusal' : 'failure';
+    this.detail = detail;
+  }
+}
+
+const GATE_REFUSED = 'Kafka Explorer is not enabled for this cluster. Turn it on in Settings > Extra.';
+
+/** An error as the pages draw it: the route's problem when there is one. */
+export function said(error: unknown): unknown {
+  // A plain-text 404 here is the console's gate: every answer of the routes is JSON.
+  if (error instanceof NotJsonError && error.status === 404) return new KafkaProblem(404, 'gate', error.excerpt ?? GATE_REFUSED);
+  if (!(error instanceof ApiError) || error instanceof NotJsonError || error instanceof EnvelopeError) return error;
+  const body = error.body as { code?: unknown; message?: unknown; detail?: unknown } | undefined;
+  if (typeof body?.code !== 'string' || typeof body.message !== 'string') return error;
+  return new KafkaProblem(error.status, body.code, body.message, typeof body.detail === 'string' && body.detail !== '' ? body.detail : undefined);
+}
+
+const base = (cluster: string) => `/x/${encodeURIComponent(cluster)}/${KEY}/`;
+const at = (cluster: string, namespace: string, name: string) => `${base(cluster)}clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+
+/** The console's address of a cluster's page, and of one of its topics. */
+export const listHref = (cluster: string) => `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`;
+export const clusterHref = (cluster: string, namespace: string, name: string) =>
+  `${listHref(cluster)}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
+export const topicHref = (cluster: string, namespace: string, name: string, topic: string) =>
+  `${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`;
+
+async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
+  let body: T;
+  try {
+    body = await request<T>(path, { ...(signal === undefined ? {} : { signal }), ...(post === undefined ? {} : { method: 'POST', body: post }) });
+  } catch (error) {
+    throw said(error);
+  }
+  if (!check(body)) throw new EnvelopeError(`Kafka Explorer answered ${what} in a shape this page does not know`, body);
+  return body;
+}
+
+/** The operator's resources are read again while a page is open. */
+const REFRESH = { refetchInterval: 30_000, refetchIntervalInBackground: false } as const;
+/** What opens tunnels is read once, and again when asked. */
+const ONCE = { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
+
+export function overviewQuery(cluster: string) {
+  return queryOptions({
+    queryKey: [KEY, 'overview', cluster] as const,
+    queryFn: ({ signal }) => read<Overview>(base(cluster), signal, (b) => Array.isArray(b.clusters), 'its overview'),
+    ...REFRESH,
+  });
+}
+
+export function clusterQuery(cluster: string, namespace: string, name: string) {
+  return queryOptions({
+    queryKey: [KEY, 'cluster', cluster, namespace, name] as const,
+    queryFn: ({ signal }) => read<Detail>(at(cluster, namespace, name), signal, (b) => Array.isArray(b.nodes) && typeof b.cluster === 'object', 'a cluster'),
+    ...REFRESH,
+  });
+}
+
+export function stateQuery(cluster: string, namespace: string, name: string) {
+  return queryOptions({
+    queryKey: [KEY, 'state', cluster, namespace, name] as const,
+    queryFn: ({ signal }) =>
+      read<State>(`${at(cluster, namespace, name)}/brokers`, signal, (b) => Array.isArray(b.brokers) && Array.isArray(b.topics), 'its brokers', {}),
+    ...ONCE,
+  });
+}
+
+export function topicQuery(cluster: string, namespace: string, name: string, topic: string) {
+  return queryOptions({
+    queryKey: [KEY, 'topic', cluster, namespace, name, topic] as const,
+    queryFn: ({ signal }) =>
+      read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', { topic }),
+    ...ONCE,
+  });
+}
