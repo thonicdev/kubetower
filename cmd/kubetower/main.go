@@ -18,6 +18,7 @@ import (
 	"github.com/thonicdev/kubetower/extras/cnpg"
 	"github.com/thonicdev/kubetower/extras/dns"
 	"github.com/thonicdev/kubetower/extras/events"
+	"github.com/thonicdev/kubetower/extras/kafka"
 	"github.com/thonicdev/kubetower/extras/kubeadjust"
 	"github.com/thonicdev/kubetower/extras/kubecron"
 	"github.com/thonicdev/kubetower/extras/netinspect"
@@ -43,6 +44,7 @@ func extras() []extension.Extension {
 		netinspect.New(),
 		pending.New(),
 		cnpg.New(),
+		kafka.New(),
 		redis.New(),
 		security.New(),
 		storage.New(),

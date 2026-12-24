@@ -73,6 +73,7 @@ module.exports = {
         'forward',
         'helm',
         'jvm',
+        'kafka',
         'kubeadjust',
         'kubecron',
         'launch',

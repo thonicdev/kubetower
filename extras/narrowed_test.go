@@ -34,6 +34,7 @@ import (
 	"github.com/thonicdev/kubetower/extras/certmanager"
 	"github.com/thonicdev/kubetower/extras/cnpg"
 	"github.com/thonicdev/kubetower/extras/events"
+	"github.com/thonicdev/kubetower/extras/kafka"
 	"github.com/thonicdev/kubetower/extras/kubeadjust"
 	"github.com/thonicdev/kubetower/extras/kubecron"
 	"github.com/thonicdev/kubetower/extras/netinspect"
@@ -394,6 +395,8 @@ var (
 	applications = extension.CRD{Group: "argoproj.io", Version: "v1alpha1", Plural: "applications", Singular: "application", Kind: "Application", Namespaced: true}
 	certificates = extension.CRD{Group: "cert-manager.io", Version: "v1", Plural: "certificates", Singular: "certificate", Kind: "Certificate", Namespaced: true}
 	pgClusters   = extension.CRD{Group: "postgresql.cnpg.io", Version: "v1", Plural: "clusters", Singular: "cluster", Kind: "Cluster", Namespaced: true}
+	kafkas       = extension.CRD{Group: "kafka.strimzi.io", Version: "v1", Plural: "kafkas", Singular: "kafka", Kind: "Kafka", Namespaced: true}
+	kafkaPools   = extension.CRD{Group: "kafka.strimzi.io", Version: "v1", Plural: "kafkanodepools", Singular: "kafkanodepool", Kind: "KafkaNodePool", Namespaced: true}
 	snapshots    = extension.CRD{Group: "snapshot.storage.k8s.io", Version: "v1", Plural: "volumesnapshots", Singular: "volumesnapshot", Kind: "VolumeSnapshot", Namespaced: true}
 )
 
@@ -501,6 +504,24 @@ func extraCases() []extraCase {
 		paths:   []string{"/"},
 		totals:  []string{"/pods"},
 		details: []string{"/clusters/{ns}/pg-{m}"},
+	}, {
+		name: "Kafka", ext: kafka.New(), crds: []extension.CRD{kafkas, kafkaPools},
+		objects: perNamespace(func(ns, m string) []object {
+			labels := map[string]string{"strimzi.io/cluster": "kafka-" + m, "strimzi.io/pool-name": "main", "strimzi.io/broker-role": "true"}
+			return []object{{"kafkas", map[string]any{"apiVersion": "kafka.strimzi.io/v1", "kind": "Kafka",
+				"metadata": meta(ns, "kafka-"+m, nil),
+				"spec":     map[string]any{"kafka": map[string]any{"listeners": []any{map[string]any{"name": "plain", "port": int64(9092), "type": "internal", "tls": false}}}}}},
+				{"kafkanodepools", map[string]any{"apiVersion": "kafka.strimzi.io/v1", "kind": "KafkaNodePool",
+					"metadata": meta(ns, "main-"+m, labels),
+					"spec":     map[string]any{"replicas": int64(1), "roles": []any{"broker"}}}},
+				pod(ns, "kafka-"+m+"-main-0", "Running", func(doc map[string]any) {
+					doc["metadata"] = meta(ns, "kafka-"+m+"-main-0", labels)
+				})}
+		}),
+		paths:   []string{"/"},
+		details: []string{"/clusters/{ns}/kafka-{m}"},
+		// Pools read in some namespaces only do not count a cluster's nodes.
+		saysNarrowed: []string{".clusters[*].brokers", ".clusters[*].controllers"},
 	}, {
 		name: "Cert Manager", ext: certmanager.New(), crds: []extension.CRD{certificates},
 		objects: perNamespace(func(ns, m string) []object {
