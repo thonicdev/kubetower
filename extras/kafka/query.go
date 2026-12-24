@@ -536,8 +536,6 @@ func (q *query) shrink(r *reader) {
 		q.budget.spend(-m.weight())
 	}
 	r.found, r.inside, r.narrow = nil, false, true
-	// What it went past is met again.
-	r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return s.First < r.at })
 	r.window = max(r.window/4, 1)
 }
 

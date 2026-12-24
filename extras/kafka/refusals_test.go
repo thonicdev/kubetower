@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"net/http"
@@ -272,5 +273,76 @@ func TestWhatIsOlderThanABrokenBatchIsNotNamed(t *testing.T) {
 	got := askMessages(t, g.host, messagesAsk{Topic: "orders", From: "newest"})
 	if len(got.Messages) != 2 || len(got.Skipped) != 0 || got.Partitions[0] == nil {
 		t.Errorf("%d messages, skipped %v, partitions %v", len(got.Messages), got.Skipped, got.Partitions)
+	}
+}
+
+// A page that fills up in the middle of a window leaves a batch gone past in it
+// to the page that reaches it.
+func TestASkippedBatchIsNamedByOnePage(t *testing.T) {
+	large := batchOf(t, kgo.NoCompression(), slices.Repeat([]*kgo.Record{{Value: make([]byte, 1<<20)}}, 5))
+	log := [][]byte{large}
+	for range 200 {
+		log = append(log, batchOf(t, kgo.NoCompression(), numbered(1, 0)))
+	}
+	g := openMessages(t)
+	g.holds(t, map[int32][][]byte{0: log})
+	ask, named, shown := messagesAsk{Topic: "orders", From: "newest"}, 0, 0
+	for range 6 {
+		got := askMessages(t, g.host, ask)
+		named, shown = named+len(got.Skipped), shown+len(got.Messages)
+		if ask.At = got.Next; len(ask.At) == 0 {
+			break
+		}
+	}
+	if named != 1 || shown != 200 || len(ask.At) != 0 {
+		t.Errorf("named %d times, %d messages, next %v", named, shown, ask.At)
+	}
+}
+
+func TestAPartitionThatIsNotThereIsSaid(t *testing.T) {
+	g := openMessages(t)
+	refusedWith(t, serve(g.host, http.MethodPost, demo+"/messages", `{"topic":"orders","from":"newest","partition":99}`), http.StatusNotFound, CodeNoSuchTopic)
+}
+
+// What a page took further comes after what it left alone.
+func TestWhatWentFurtherGoesLast(t *testing.T) {
+	q := newQuery(messagesAsk{Topic: "orders", From: "newest", At: []Place{{0, 10}, {1, 10}, {2, 10}}},
+		topicMeta{name: "orders", partitions: []partition{{id: 0}, {id: 1}, {id: 2}}})
+	q.led[0][0].at = 5
+	out := Messages{Partitions: map[int]*problem{}}
+	q.gather(&out)
+	if !slices.Equal(out.Next, []Place{{1, 10}, {2, 10}, {0, 5}}) {
+		t.Errorf("next %v", out.Next)
+	}
+}
+
+// What is kept of the messages is paid from the same budget as the batches.
+func TestWhatIsKeptIsCounted(t *testing.T) {
+	g := openRig(t, 1)
+	g.holds(t, map[int32][][]byte{0: {batchOf(t, kgo.NoCompression(), []*kgo.Record{{Value: make([]byte, 100<<10)}, {Key: []byte("k"), Value: []byte("v")}})}})
+	q := newQuery(messagesAsk{Topic: "orders", From: "offset"}, topicMeta{name: "orders", partitions: []partition{{id: 0}}})
+	if err := linkOf(t, g).with(t.Context(), "demo-main-0", func(ctx context.Context, b broker) error { return q.read(ctx, 0, b) }); err != nil {
+		t.Fatal(err)
+	}
+	kept, weight := q.led[0][0].kept, int64(0)
+	for _, m := range kept {
+		weight += m.weight()
+	}
+	// The batch is let go once it is read, and what it held is not given back.
+	batch := maxExpanded - q.budget.bytes - weight
+	if len(kept) != 2 || weight < maxValue || batch < 100<<10 || batch > 101<<10 {
+		t.Errorf("%d kept, weighing %d; %d counted beside them", len(kept), weight, batch)
+	}
+}
+
+// Brokers that say nothing are waited for two at a time, whatever is asked.
+func TestNoMoreThanTwoTunnelsLookForABroker(t *testing.T) {
+	hasten(t)
+	g := openRig(t, 5)
+	g.host.setting = "on"
+	g.silence(t, -1, 0, 1, 2, 3, 4)
+	serve(g.host, http.MethodPost, demo+"/messages", `{"topic":"orders","from":"newest"}`)
+	if g.host.peak != maxTunnels || len(g.host.opened) != maxFirst {
+		t.Errorf("%d tunnels at once, %d in all", g.host.peak, len(g.host.opened))
 	}
 }

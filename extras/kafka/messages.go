@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -160,6 +161,9 @@ func readMessages(r *http.Request, h extension.Host, ask messagesAsk) (Messages,
 		}
 		if found.refused != nil {
 			return found.refused
+		}
+		if p := ask.Partition; p != nil && !slices.ContainsFunc(found.partitions, func(x partition) bool { return x.id == *p }) {
+			return problemf(http.StatusNotFound, CodeNoSuchTopic, fmt.Sprintf("There is no partition %d in %s.", *p, ask.Topic), nil)
 		}
 		q, near = newQuery(ask, found), node.ID
 		if end, ok := r.Context().Deadline(); ok && end.Add(-toAnswer).Before(q.until) {
@@ -318,11 +322,11 @@ func (q *query) gather(out *Messages) {
 			if q.backwards() {
 				at++
 			}
-			// What lies past it was not reached by this page.
-			r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (s.First >= at) != q.backwards() })
 		} else if r.why != nil && !r.wait {
 			more = false
 		}
+		// A batch past where the partition goes on from is met again there.
+		r.skipped = slices.DeleteFunc(r.skipped, func(s Skipped) bool { return (s.First >= at) != q.backwards() })
 		if more {
 			out.Next = append(out.Next, Place{r.id, at})
 			switch {
