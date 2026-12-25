@@ -153,9 +153,9 @@ that port-forward. The audit log names the pod, not the topic.
 A person needs `get` and `list` on `kafkas`, `kafkanodepools`, `kafkatopics` and
 `kafkausers` (`kafka.strimzi.io`): Kubernetes' own `view` role does not hold
 them. The console's own account, which makes the list the person is then shown,
-needs `list` on the same four. The chart that grants it, when `extras` names
-`kafka`, is released after console 0.10.0. Until it is installed, bind that
-account to a ClusterRole that holds them.
+needs `list` on the same four. The chart grants it from its version 0.10.0, when
+`extras` names `kafka`; with an older chart, bind that account to a ClusterRole
+that holds them.
 
 ### Runtime Inspector (`runtime`, formerly `jvm`)
 

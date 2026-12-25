@@ -20,8 +20,8 @@ dialog draws it first, as a New extra line.
 - **Kafka Explorer shows the Kafka clusters Strimzi runs.** Brokers with their
   disk, the partitions they lead and the active controller; topics with their
   under-replicated partitions, size, offsets and settings. Off until it is
-  turned on in Settings, Extra. It never writes. In a cluster, the Helm chart
-  that grants its reads comes after this release (#836).
+  turned on in Settings, Extra. It never writes. In a cluster, it needs the
+  Helm chart 0.10.0 or later (#836).
   <!-- extra: kafka -->
 - **Kafka Explorer reads the messages of a topic.** The newest ones, from an
   offset or from a date, with a search in keys and values, shown as JSON, text,
