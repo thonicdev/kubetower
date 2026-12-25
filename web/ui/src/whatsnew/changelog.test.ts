@@ -244,6 +244,10 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.10.1: its one Fixed entry, marked.
+    expect(RELEASES.find((one) => one.version === '0.10.1')?.highlights).toEqual([
+      { title: "Kafka Explorer's names are read on a tablet or a small window", kind: 'fixed' },
+    ]);
     // 0.10.0: Kafka Explorer first, as a new extra, then its other three Added
     // entries and the one Fixed entry marked.
     expect(RELEASES.find((one) => one.version === '0.10.0')?.highlights).toEqual([
