@@ -13,12 +13,16 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.10.0 — Kafka Explorer, and old answers that say so
+
 ### Added
 
 - **Kafka Explorer shows the Kafka clusters Strimzi runs.** Brokers with their
   disk, the partitions they lead and the active controller; topics with their
-  under-replicated partitions, size, offsets and settings. Off until it is turned on in
-  Settings, Extra. It never writes (#836).
+  under-replicated partitions, size, offsets and settings. Off until it is
+  turned on in Settings, Extra. It never writes. In a cluster, the Helm chart
+  that grants its reads comes after this release (#836).
+  <!-- extra: kafka -->
 - **Kafka Explorer reads the messages of a topic.** The newest ones, from an
   offset or from a date, with a search in keys and values, shown as JSON, text,
   hexadecimal, base64 or an integer. Behind a setting of its own, Messages, off
@@ -39,9 +43,9 @@ dialog draws it first, as a New extra line.
 ### Fixed
 
 - **The macOS application says it needs macOS 13.** Its bundle still named
-  macOS 11, which its binary has not run on since Go 1.27.
+  macOS 11, which its binary has not run on since Go 1.27 (#847).
 - **A phone list no longer cuts a value in half.** The restarts and the usage
-  under a pod's status are drawn whole, or left to the panel a tap away.
+  under a pod's status are drawn whole, or left to the panel a tap away (#846).
 - **An extra's page says when its last answer is old.** Where a later read
   failed, Redis viewer, Storage Inspector, Cert Manager, KubeCron, Postgres
   (CNPG) and DNS kept their figures with nothing said; the failure and the time
