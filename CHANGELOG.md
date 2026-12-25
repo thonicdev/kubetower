@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.10.1 — Kafka Explorer's names on a tablet
+
 ### Fixed
 
 - **Kafka Explorer's names are read on a tablet or a small window.** From 768 px
