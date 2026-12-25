@@ -244,6 +244,15 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.10.0: Kafka Explorer first, as a new extra, then its other three Added
+    // entries and the one Fixed entry marked.
+    expect(RELEASES.find((one) => one.version === '0.10.0')?.highlights).toEqual([
+      { title: 'Kafka Explorer shows the Kafka clusters Strimzi runs', kind: 'added', extra: 'kafka' },
+      { title: 'Kafka Explorer reads the messages of a topic', kind: 'added' },
+      { title: 'Kafka Explorer shows the consumer groups and their lag', kind: 'added' },
+      { title: 'Kafka Explorer signs in as a KafkaUser, and lists the ACLs', kind: 'added' },
+      { title: "An extra's page says when its last answer is old", kind: 'fixed' },
+    ]);
     // 0.9.2: no Added entry, so the three Fixed entries marked.
     expect(RELEASES.find((one) => one.version === '0.9.2')?.highlights).toEqual([
       { title: 'Postgres (CNPG) opens the database an application declares', kind: 'fixed' },
