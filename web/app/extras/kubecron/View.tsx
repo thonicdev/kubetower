@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Failure, Pending, StateNotice, type ValueResult } from '@kubetower/ui';
+import { Failure, OldAnswer, Pending, StateNotice, type ValueResult } from '@kubetower/ui';
 
 /**
  * The core's `ValueView`, with one difference: an object that is not there is
@@ -28,7 +28,19 @@ export function View<T>({
     if (query.isError) return <Failure error={query.error} onRetry={() => void query.refetch()} />;
     return <Pending what={what} />;
   }
-  if (data.state === 'ok') return <>{children(data.data)}</>;
+  if (data.state === 'ok') {
+    return (
+      <>
+        <OldAnswer query={query} />
+        {children(data.data)}
+      </>
+    );
+  }
   const title = data.state === 'absent' && data.reason.code !== 'not_installed' ? 'Not found' : undefined;
-  return <StateNotice state={data.state} reason={data.reason} title={title} onRetry={() => void query.refetch()} />;
+  return (
+    <>
+      <OldAnswer query={query} />
+      <StateNotice state={data.state} reason={data.reason} title={title} onRetry={() => void query.refetch()} />
+    </>
+  );
 }

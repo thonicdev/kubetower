@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import {
   FilterTile,
   HEAD_ROW,
+  OldAnswer,
   Pending,
   Pill,
   ROW,
@@ -89,6 +90,7 @@ export function Storage(): ReactNode {
         </button>
       </header>
 
+      <OldAnswer query={overview} />
       {data === undefined ? (
         overview.isError ? (
           <ProblemNotice error={overview.error} onRetry={() => void overview.refetch()} />

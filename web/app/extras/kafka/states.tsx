@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { UseQueryResult } from '@tanstack/react-query';
-import { CopyButton, Failure, Pill, formatClock } from '@kubetower/ui';
+import { CopyButton, Failure } from '@kubetower/ui';
 
 import { KafkaProblem, type Source, type Summary, type Unread } from './data';
+
+export { OldAnswer as Stale } from '@kubetower/ui';
 
 /** What an administrator grants for a person to read the operator's
  *  resources: Kubernetes' own view role does not. */
@@ -40,19 +41,6 @@ export function Problem({ error, onRetry, action }: { error: unknown; onRetry?: 
       ) : null}
       {action === undefined ? null : <div className="flex">{action}</div>}
     </section>
-  );
-}
-
-/** A refresh that failed under data read before it: the data stays, marked with
- *  the time it was read at. */
-export function Stale({ query: q }: { query: UseQueryResult<unknown> }): ReactNode {
-  if (!q.isError || q.data === undefined) return null;
-  const hint = q.error instanceof KafkaProblem ? q.error.detail : undefined;
-  return (
-    <p className="flex flex-wrap items-center gap-2 text-xs text-warn" role="status" data-stale="" title={hint}>
-      <Pill tone="warn">Old: read at {formatClock(new Date(q.dataUpdatedAt))}</Pill>
-      <span>Refresh failed: {q.error.message}</span>
-    </p>
   );
 }
 
