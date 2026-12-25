@@ -553,7 +553,7 @@ describe('the consumer groups', () => {
     await drawn('[data-group]');
     expect(groups()).toEqual(['nightly-export', 'billing-service', 'search-indexer', 'mail-sender', 'stock-projection']);
     const lag = (id: string) => document.querySelector(`[data-group="${id}"] [data-lag]`)?.textContent;
-    expect(lag('stock-projection')).toBe('—');
+    expect(lag('stock-projection')).toBe('—+12 ?');
     expect(lag('mail-sender')).toBe('0');
     expect(lag('billing-service')).toContain('+2 ?');
     fireEvent.click(document.querySelector('[data-sort]') as Element);
@@ -640,6 +640,22 @@ describe('one consumer group', () => {
     draw('/clusters/shop/events/group?id=billing-service');
     await drawn('[data-spot]');
     expect(screen.getByTitle('2 partitions not in this sum: never committed, or not read').textContent).toBe('+2 ?');
+  });
+
+  it('says so too where no lag is known, and nothing where the group was not read', async () => {
+    const none = { ...GROUP.group, lag: null, unknown: 4 };
+    draw('/clusters/shop/events?tab=groups', { ...kafkaAnswers('demo'), [`${EVENTS}/groups`]: { ...GROUPS, groups: [none], total: 1 } });
+    await drawn('[data-group]');
+    expect(document.querySelector('[data-group] [data-lag]')?.textContent).toBe('—+4 ?');
+    expect(screen.getByTitle('4 partitions not in this sum: never committed, or not read').textContent).toBe('+4 ?');
+    cleanup();
+    draw('/clusters/shop/events/group?id=billing-service', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: { ...GROUP, group: none } });
+    await drawn('[data-spot]');
+    expect(document.querySelector('dd [data-lag]')?.textContent).toBe('—+4 ?');
+    cleanup();
+    draw('/clusters/shop/events?tab=groups', kafkaGroupsUnreadAnswers('demo'));
+    await drawn('[data-group="mail-sender"]');
+    expect(document.querySelector('[data-group="mail-sender"] [data-lag]')?.textContent).toBe('—');
   });
 
   it('keeps a name that is no path', async () => {

@@ -157,7 +157,7 @@ export function Lag({ g }: { g: Group }): ReactNode {
   return (
     <span className="flex items-baseline justify-end gap-1.5 tabular-nums" data-lag={g.lag ?? ''}>
       <span className="font-medium">{count(g.lag)}</span>
-      {g.unknown === 0 || g.lag === null ? null : (
+      {g.unknown === 0 ? null : (
         <span className="text-xs text-muted" title={`${count(g.unknown)} ${g.unknown === 1 ? 'partition' : 'partitions'} not in this sum: never committed, or not read`}>
           +{count(g.unknown)} ?
         </span>
