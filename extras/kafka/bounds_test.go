@@ -396,8 +396,8 @@ func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
 			_, _ = near.Close(), far.Close()
 		}
 	}
-	if len(answerLimit) != len(readOnly) {
-		t.Errorf("%d limits for %d reads", len(answerLimit), len(readOnly))
+	if len(answerLimit) != len(readOnly)+len(toSignIn) {
+		t.Errorf("%d limits for %d reads", len(answerLimit), len(readOnly)+len(toSignIn))
 	}
 	for name, c := range largest {
 		h := strimzi(1, []string{rawBroker(t, c.answers(2))})

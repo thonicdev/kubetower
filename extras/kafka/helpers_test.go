@@ -45,8 +45,8 @@ func (g registry) Lookup(_ context.Context, kind string) (extension.CRD, error) 
 }
 
 // fakeHost answers Definitions and List from what it holds, and ForwardPod
-// with a relay to a fake broker. Any other method of extension.Host is nil and
-// panics: this extra uses none, Reveal and Client included.
+// with a relay to a fake broker, and Reveal from secrets. Any other method of
+// extension.Host is nil and panics: this extra uses none, Client included.
 type fakeHost struct {
 	extension.Host
 	reg     registry
@@ -64,10 +64,17 @@ type fakeHost struct {
 	// fragile is a tunnel that ends with the first connection cut short.
 	fragile bool
 
-	mu           sync.Mutex
-	opened       []string
-	ports        map[int]bool
-	active, peak int
+	// secrets is what Reveal answers, by "namespace/name#key", and revealErr
+	// what it answers instead. revealed is what was asked for, and early what
+	// was before a tunnel had opened.
+	secrets   map[string]string
+	revealErr error
+
+	mu              sync.Mutex
+	revealed, early []string
+	opened          []string
+	ports           map[int]bool
+	active, peak    int
 }
 
 func (h *fakeHost) Definitions(*http.Request, string) (extension.CRDRegistry, error) {
@@ -79,6 +86,24 @@ func (h *fakeHost) Setting(_ *http.Request, _, name string) string {
 		return ""
 	}
 	return h.setting
+}
+
+func (h *fakeHost) Reveal(_ *http.Request, _, namespace, name, key string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	at := namespace + "/" + name + "#" + key
+	h.revealed = append(h.revealed, at)
+	if h.active == 0 {
+		h.early = append(h.early, at)
+	}
+	if h.revealErr != nil {
+		return "", h.revealErr
+	}
+	value, ok := h.secrets[at]
+	if !ok {
+		return "", extension.ErrNoSuchKey
+	}
+	return value, nil
 }
 
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
@@ -317,7 +342,7 @@ func brokerPod(ns, cluster string, id int) map[string]any {
 
 // strimzi is a host holding one Kafka cluster shop/demo of n brokers.
 func strimzi(n int, addrs []string) *fakeHost {
-	h := &fakeHost{reg: registry{served: []string{ClusterKind, PoolKind, TopicKind}}, listErr: map[string]error{},
+	h := &fakeHost{reg: registry{served: []string{ClusterKind, PoolKind, TopicKind, UserKind}}, listErr: map[string]error{},
 		addrs: map[string]string{}, refuse: map[string]error{}, ports: map[int]bool{}}
 	ids := []any{}
 	pods := []map[string]any{}

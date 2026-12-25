@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { Pending, Pill, Windowed, btnSecondary, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
-import { clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
+import { as, clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
 import { Lag, StatePill } from './GroupsView';
 import { Back, Bar, DASH, Tabs, ViaPill, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes } from './states';
@@ -12,9 +12,10 @@ import { Notes, Problem, Stale, brokerNotes } from './states';
 export function GroupPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   const [id] = useUrlParameter('id');
-  const up = `${clusterHref(cluster, namespace, name)}?tab=groups`;
+  const [user] = useUrlParameter('user');
+  const up = as(`${clusterHref(cluster, namespace, name)}?tab=groups`, user);
   useDeclarePageFacts(trail({ label: 'Kafka Explorer', to: listHref(cluster) }, { label: name, to: up }, { label: id }));
-  const query = useQuery(groupQuery(cluster, namespace, name, id));
+  const query = useQuery(groupQuery(cluster, namespace, name, id, user));
   const d = query.data;
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-group="" aria-busy={query.isFetching}>
@@ -31,7 +32,7 @@ export function GroupPage(): ReactNode {
                     {d.group.protocol}
                   </Pill>
                 )}
-                <ViaPill via={d.via} />
+                <ViaPill via={d.via} named />
               </>
             )}
             <span>
@@ -45,7 +46,7 @@ export function GroupPage(): ReactNode {
       </header>
       <Stale query={query} />
       {d !== undefined ? (
-        <View d={d} topic={(t) => topicHref(cluster, namespace, name, t)} />
+        <View d={d} topic={(t) => topicHref(cluster, namespace, name, t, user)} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (

@@ -3,6 +3,7 @@ package kafka
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -27,9 +28,14 @@ type Cluster struct {
 	Nodes    []Pod   `json:"nodes"`
 	NodeRead Source  `json:"nodeRead"`
 	Pools    Source  `json:"pools"`
-	// Listener is the one the brokers would be asked through; nil when every
-	// listener asks for credentials.
+	// Listener is the one the brokers are asked through without a user; nil when
+	// there is none.
 	Listener *Listener `json:"listener"`
+	// Users are the KafkaUsers that fit a listener, whether or not the person
+	// may read their Secret: nothing tells without reading it. UserRead is
+	// absent where no listener takes one.
+	Users    []User `json:"users"`
+	UserRead Source `json:"userRead"`
 }
 
 var healthOrder = map[Health]int{HealthNotReady: 0, HealthUnknown: 1, HealthPaused: 2, HealthReady: 3}
@@ -110,6 +116,13 @@ func readPools(r *http.Request, h extension.Host, cluster string, registry exten
 type target struct {
 	Cluster
 	registry extension.CRDRegistry
+	// What the resource says of who may do what (authorizationOf).
+	authorization string
+	superUsers    []string
+	supersCut     bool
+	openByDefault bool
+	// settled is whether the brokers run as the resource says (settled).
+	settled bool
 }
 
 func readTarget(r *http.Request, h extension.Host) (target, *problem) {
@@ -135,6 +148,9 @@ func readTarget(r *http.Request, h extension.Host) (target, *problem) {
 	t := target{registry: registry}
 	t.Pools = source
 	t.Cluster.Cluster = summarise(found, pools[key(namespace, name)], known(source))
+	t.authorization, t.superUsers, t.supersCut = authorizationOf(found.Object)
+	t.openByDefault = openByDefault(found.Object)
+	t.settled = settled(found, t.Cluster.Cluster.Health)
 	t.Listener = openListener(t.Cluster.Cluster.Listeners)
 
 	pods, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: namespace, LabelSelector: labelCluster + "=" + name, Limit: maxPods})
@@ -164,7 +180,7 @@ func openListener(list []Listener) *Listener {
 	}
 	var best *Listener
 	for i, l := range list {
-		if l.Auth == "" && l.Port > 0 && (best == nil || rank(l) < rank(*best)) {
+		if l.Auth == "" && l.Port > 0 && l.Refused == "" && (best == nil || rank(l) < rank(*best)) {
 			best = &list[i]
 		}
 	}
@@ -175,7 +191,15 @@ func (Kafka) cluster(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inPlace(w, r, listing, func(r *http.Request) (Cluster, *problem) {
 			t, p := readTarget(r, h)
-			return t.Cluster, p
+			if p != nil {
+				return Cluster{}, p
+			}
+			t.Users, t.UserRead = []User{}, Source{State: "absent"}
+			if needsUser(t.Cluster.Cluster.Listeners) {
+				t.Users, t.UserRead = readUsers(r, h, t)
+				t.Users = slices.DeleteFunc(t.Users, func(u User) bool { return u.Listener == "" })
+			}
+			return t.Cluster, nil
 		})
 	})
 }

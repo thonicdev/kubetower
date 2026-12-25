@@ -34,18 +34,31 @@ var readOnly = map[int16]int16{
 	15: 0, // DescribeGroups
 	16: 0, // ListGroups
 	18: 0, // ApiVersions
+	29: 0, // DescribeAcls
 	32: 0, // DescribeConfigs
 	35: 0, // DescribeLogDirs
 	55: 0, // DescribeQuorum
 	69: 0, // ConsumerGroupDescribe
 }
 
-func allowed(p []byte) error {
+// toSignIn are the requests of an authentication, taken on a connection that
+// has a password to prove and on no other. The first is 1: below it the
+// exchange has no header of Kafka's to read.
+var toSignIn = map[int16]int16{
+	17: 1, // SaslHandshake
+	36: 0, // SaslAuthenticate
+}
+
+func allowed(p []byte, signsIn bool) error {
 	if len(p) < 8 || int64(binary.BigEndian.Uint32(p)) != int64(len(p)-4) {
 		return fmt.Errorf("a write that is not one whole request %w", errNotARead)
 	}
 	key, version := int16(binary.BigEndian.Uint16(p[4:])), int16(binary.BigEndian.Uint16(p[6:]))
-	if lowest, ok := readOnly[key]; !ok || version < lowest {
+	lowest, ok := readOnly[key]
+	if !ok && signsIn {
+		lowest, ok = toSignIn[key]
+	}
+	if !ok || version < lowest {
 		return fmt.Errorf("request %d version %d %w", key, version, errNotARead)
 	}
 	if key == metadataKey && creates(p[8:], version) {

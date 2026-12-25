@@ -113,12 +113,13 @@ func (Kafka) groups(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ask struct {
 			Topic string `json:"topic"`
+			askedAs
 		}
-		if !asks(r, &ask) || (ask.Topic != "" && !topicName.MatchString(ask.Topic)) {
+		if !asks(r, &ask) || !ask.valid() || (ask.Topic != "" && !topicName.MatchString(ask.Topic)) {
 			answer(w, Groups{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request names something that is no topic.", nil))
 			return
 		}
-		inPlace(w, r, reading, func(r *http.Request) (Groups, *problem) { return readGroups(r, h, ask.Topic) })
+		inPlace(w, r, reading, func(r *http.Request) (Groups, *problem) { return readGroups(r, h, ask.Topic, ask.User) })
 	})
 }
 
@@ -126,12 +127,13 @@ func (Kafka) group(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ask struct {
 			Group string `json:"group"`
+			askedAs
 		}
-		if !asks(r, &ask) || ask.Group == "" {
+		if !asks(r, &ask) || !ask.valid() || ask.Group == "" {
 			answer(w, GroupDetail{}, problemf(http.StatusBadRequest, CodeBadRequest, "The request does not name a group.", nil))
 			return
 		}
-		inPlace(w, r, reading, func(r *http.Request) (GroupDetail, *problem) { return readGroup(r, h, ask.Group) })
+		inPlace(w, r, reading, func(r *http.Request) (GroupDetail, *problem) { return readGroup(r, h, ask.Group, ask.User) })
 	})
 }
 
@@ -144,12 +146,8 @@ func asks(r *http.Request, ask any) bool {
 // offsetsTopic is where Kafka keeps its groups.
 const offsetsTopic = "__consumer_offsets"
 
-func readGroups(r *http.Request, h extension.Host, topic string) (Groups, *problem) {
-	t, p := readTarget(r, h)
-	if p != nil {
-		return Groups{}, p
-	}
-	l, p := newLink(r, h, t)
+func readGroups(r *http.Request, h extension.Host, topic, as string) (Groups, *problem) {
+	t, l, p := reach(r, h, as)
 	if p != nil {
 		return Groups{}, p
 	}
@@ -221,12 +219,8 @@ func (k *keepers) list(by time.Time, topic string, all layout, ends map[spot]int
 	return out, true
 }
 
-func readGroup(r *http.Request, h extension.Host, id string) (GroupDetail, *problem) {
-	t, p := readTarget(r, h)
-	if p != nil {
-		return GroupDetail{}, p
-	}
-	l, p := newLink(r, h, t)
+func readGroup(r *http.Request, h extension.Host, id, as string) (GroupDetail, *problem) {
+	t, l, p := reach(r, h, as)
 	if p != nil {
 		return GroupDetail{}, p
 	}

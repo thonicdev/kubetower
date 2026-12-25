@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { FilterBox, Pending, Pill, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
-import { clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
+import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
 import { Messages } from './Messages';
 import { Back, Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
@@ -12,9 +12,10 @@ import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 /** One topic: where its partitions live, what they hold, and its settings. */
 export function TopicPage(): ReactNode {
   const { cluster = '', namespace = '', name = '', topic = '' } = useParams<{ cluster: string; namespace: string; name: string; topic: string }>();
-  const up = clusterHref(cluster, namespace, name);
+  const [user] = useUrlParameter('user');
+  const up = as(clusterHref(cluster, namespace, name), user);
   useDeclarePageFacts(trail({ label: 'Kafka Explorer', to: listHref(cluster) }, { label: name, to: up }, { label: topic }));
-  const query = useQuery(topicQuery(cluster, namespace, name, topic));
+  const query = useQuery(topicQuery(cluster, namespace, name, topic, user));
   const d = query.data;
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-topic="" aria-busy={query.isFetching}>
@@ -23,7 +24,7 @@ export function TopicPage(): ReactNode {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-xl font-medium break-all">{topic}</h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-            {d === undefined ? null : <ViaPill via={d.via} />}
+            {d === undefined ? null : <ViaPill via={d.via} named />}
             {d?.internal === true ? <Pill neutral="muted">Internal</Pill> : null}
             <span>
               {namespace}/{name}
@@ -35,12 +36,12 @@ export function TopicPage(): ReactNode {
         </button>
       </header>
       <Stale query={query} />
-      {d !== undefined ? <View d={d} cluster={cluster} namespace={namespace} name={name} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
+      {d !== undefined ? <View d={d} cluster={cluster} namespace={namespace} name={name} user={user} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
     </div>
   );
 }
 
-function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string; namespace: string; name: string }): ReactNode {
+function View({ d, cluster, namespace, name, user }: { d: TopicDetail; cluster: string; namespace: string; name: string; user: string }): ReactNode {
   const [raw, setTab] = useUrlParameter('tab');
   const tab = raw === 'config' || raw === 'groups' || (raw === 'messages' && !d.internal) ? raw : 'partitions';
   return (
@@ -59,9 +60,9 @@ function View({ d, cluster, namespace, name }: { d: TopicDetail; cluster: string
       {tab === 'config' ? (
         <Settings d={d} />
       ) : tab === 'groups' ? (
-        <GroupsView cluster={cluster} namespace={namespace} name={name} topic={d.name} />
+        <GroupsView cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} />
       ) : tab === 'messages' ? (
-        <Messages key={`${cluster}/${namespace}/${name}/${d.name}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} partitions={d.partitions.map((p) => p.id)} />
+        <Messages key={`${cluster}/${namespace}/${name}/${d.name}/${user}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} partitions={d.partitions.map((p) => p.id)} />
       ) : (
         <Partitions d={d} />
       )}

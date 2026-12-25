@@ -39,6 +39,7 @@ func TestTheBrokersReceiveNothingButReads(t *testing.T) {
 	allGroups(t, g.host, "")
 	readOneGroup(t, g.host, "billing")
 	serve(g.host, http.MethodPost, demo+"/group", `{"group":"nowhere"}`)
+	serve(g.host, http.MethodPost, demo+"/acls", "")
 
 	if len(state.Brokers) != 7 || len(state.Topics) != 3 {
 		t.Fatalf("read %d brokers and %d topics, want 7 and 3", len(state.Brokers), len(state.Topics))
@@ -151,7 +152,7 @@ func linkOf(t *testing.T, g *rig) *link {
 	if p != nil {
 		t.Fatal(p)
 	}
-	l, p := newLink(r, g.host, tg)
+	l, p := newLink(r, g.host, tg, "")
 	if p != nil {
 		t.Fatal(p)
 	}
@@ -193,7 +194,7 @@ func TestTheGuardTakesWholeReadsOnly(t *testing.T) {
 		"less than a header":              {[]byte{0, 0, 0, 2, 0, 3}, false},
 		"nothing":                         {nil, false},
 	} {
-		if err := allowed(c.bytes); (err == nil) != c.taken {
+		if err := allowed(c.bytes, false); (err == nil) != c.taken {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -214,7 +215,7 @@ func TestMetadataThatMayCreateATopicIsRefused(t *testing.T) {
 					req.Topics = named
 					req.AllowAutoTopicCreation = create
 					raw := kmsg.NewRequestFormatter(kmsg.FormatterClientID(id)).AppendRequest(nil, req, 7)
-					if err := allowed(raw); (err != nil) != (create || named != nil) {
+					if err := allowed(raw, false); (err != nil) != (create || named != nil) {
 						t.Errorf("version %d, client %q, creation %v, %d named: %v", version, id, create, len(named), err)
 					}
 				}

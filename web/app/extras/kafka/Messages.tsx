@@ -13,10 +13,10 @@ const STOPPED: Readonly<Record<string, string>> = { bytes: 'size limit', message
 
 /** The messages of one topic. What was asked stays out of the address: a text
  *  searched for can be somebody's name. */
-export function Messages({ cluster, namespace, name, topic, partitions }: { cluster: string; namespace: string; name: string; topic: string; partitions: readonly number[] }): ReactNode {
+export function Messages({ cluster, namespace, name, topic, user, partitions }: { cluster: string; namespace: string; name: string; topic: string; user: string; partitions: readonly number[] }): ReactNode {
   const [{ ask, run }, setAsked] = useState<{ ask: Ask; run: number }>({ ask: { topic, from: 'newest' }, run: 0 });
   const [format, setFormat] = useState<Format>('auto');
-  const query = useInfiniteQuery(messagesQuery(cluster, namespace, name, ask, run));
+  const query = useInfiniteQuery(messagesQuery(cluster, namespace, name, ask, run, user));
   const pages = query.data?.pages ?? [];
   const last = pages[pages.length - 1];
   // Nothing came of the last page, and a broker or a leader that moves is why: the next one asks again.

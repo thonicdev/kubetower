@@ -29,6 +29,8 @@ type Listener struct {
 	TLS  bool   `json:"tls"`
 	// Auth is the authentication it asks for, empty for none.
 	Auth string `json:"auth,omitempty"`
+	// Refused is why no credentials are sent to it (refusedFor).
+	Refused string `json:"refused,omitempty"`
 	// authorities are the certificates its status publishes to check it with.
 	authorities []string
 }
@@ -163,8 +165,10 @@ func listenersOf(o map[string]any) (out []Listener, cut []string) {
 	for _, l := range first(maxListeners, declared) {
 		tls, _ := l["tls"].(bool)
 		name := str(l, "name")
-		out = append(out, Listener{Name: short(name), Port: number(l["port"]), Type: short(str(l, "type")), TLS: tls,
-			Auth: short(str(l, "authentication", "type")), authorities: published[name]})
+		x := Listener{Name: short(name), Port: number(l["port"]), Type: short(str(l, "type")), TLS: tls,
+			Auth: short(str(l, "authentication", "type")), authorities: published[name]}
+		x.Refused = refusedFor(x)
+		out = append(out, x)
 	}
 	return out, cut
 }

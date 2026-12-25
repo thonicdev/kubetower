@@ -3,13 +3,12 @@ package kafka
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +45,10 @@ type link struct {
 	// rights is whether the brokers are asked what this listener may do
 	// (metadata.seesGroups).
 	rights bool
+	// host reads the Secret of as, the user the brokers are asked as; nil for
+	// a listener that asks for none.
+	host extension.Host
+	as   *credentials
 }
 
 // Via is the listener an answer came through, and whether its certificate was
@@ -56,34 +59,93 @@ type Via struct {
 	// Verified is whether the brokers' certificates were checked against the
 	// authorities the cluster's status publishes. False without TLS.
 	Verified bool `json:"verified"`
+	// User is the KafkaUser it was asked as, empty for none.
+	User string `json:"user,omitempty"`
 }
 
-func newLink(r *http.Request, h extension.Host, t target) (*link, *problem) {
-	if t.Listener == nil {
-		return nil, problemf(http.StatusConflict, CodeNoOpenListener, "Every listener of this Kafka cluster asks for credentials.", nil)
+// askedAs is the part of a request's body that names a KafkaUser; empty asks
+// through a listener that wants none.
+type askedAs struct {
+	User string `json:"user"`
+}
+
+// userName is what Kubernetes takes for a resource's name.
+var userName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+
+func (a askedAs) valid() bool { return a.User == "" || userName.MatchString(a.User) }
+
+func badUser() *problem {
+	return problemf(http.StatusBadRequest, CodeBadRequest, "The request names something that is no KafkaUser.", nil)
+}
+
+// reach is the Kafka cluster a request is about, and how its brokers are
+// reached as that user.
+func reach(r *http.Request, h extension.Host, as string) (target, *link, *problem) {
+	t, p := readTarget(r, h)
+	if p != nil {
+		return t, nil, p
+	}
+	l, p := newLink(r, h, t, as)
+	return t, l, p
+}
+
+// listenerAs is the listener asked through, and with whose credentials.
+func listenerAs(r *http.Request, h extension.Host, t target, as string) (*Listener, *credentials, *problem) {
+	list := t.Cluster.Cluster.Listeners
+	if as == "" {
+		switch {
+		case t.Listener != nil:
+			return t.Listener, nil, nil
+		case needsUser(list):
+			return nil, nil, problemf(http.StatusConflict, CodeUserNeeded, "This Kafka cluster is read as one of its KafkaUsers.", nil)
+		}
+		return nil, nil, noListener(list)
+	}
+	u, p := readUser(r, h, t, as)
+	if p != nil {
+		return nil, nil, p
+	}
+	l := listenerFor(list, u.Auth)
+	if l == nil {
+		p := noListener(list)
+		p.Message = "The KafkaUser " + u.Name + " fits no listener. " + p.Message
+		return nil, nil, p
+	}
+	return l, &credentials{user: u}, nil
+}
+
+func newLink(r *http.Request, h extension.Host, t target, as string) (*link, *problem) {
+	listener, user, p := listenerAs(r, h, t, as)
+	if p != nil {
+		return nil, p
 	}
 	pods, ok := h.(extension.PodForwarder)
 	if !ok {
 		return nil, problemf(http.StatusNotImplemented, CodeNoTunnel, "This console cannot open a tunnel to a pod.", nil)
 	}
 	c := t.Cluster.Cluster
-	l := &link{r: r, pods: pods, cluster: r.PathValue("cluster"), namespace: c.Namespace, kafkaName: c.Name, listener: *t.Listener}
+	l := &link{r: r, pods: pods, cluster: r.PathValue("cluster"), namespace: c.Namespace, kafkaName: c.Name, listener: *listener, host: h, as: user}
 	if l.listener.TLS {
 		l.tls = &tls.Config{MinVersion: tls.VersionTLS12}
-		roots := x509.NewCertPool()
-		if roots.AppendCertsFromPEM([]byte(strings.Join(l.listener.authorities, "\n"))) {
-			l.tls.RootCAs = roots
-		} else {
+		if l.tls.RootCAs = rootsOf(l.listener); l.tls.RootCAs == nil {
 			// Nothing to check it with: read all the same, and said (Via). No
-			// credential ever goes through such a connection.
+			// credential ever goes through such a connection: refusedFor, and
+			// here again.
 			l.tls.InsecureSkipVerify = true
 		}
+	}
+	if l.as != nil && !l.via().Verified {
+		return nil, noListener([]Listener{l.listener})
 	}
 	return l, nil
 }
 
 func (l *link) via() Via {
-	return Via{Listener: l.listener.Name, TLS: l.listener.TLS, Verified: l.tls != nil && !l.tls.InsecureSkipVerify}
+	v := Via{Listener: l.listener.Name, TLS: l.listener.TLS, Verified: l.tls != nil && !l.tls.InsecureSkipVerify}
+	if l.as != nil {
+		v.User = l.as.user.Name
+	}
+	return v
 }
 
 // broker is a connection to one broker, for as long as its tunnel is open.
@@ -103,6 +165,13 @@ func (b broker) ask(ctx context.Context, req kmsg.Request) (kmsg.Response, error
 	if err != nil {
 		if why := b.no.get(); why != nil {
 			return nil, why
+		}
+		// While signing in, the client puts the broker's own words before the
+		// error, and those can repeat what it was sent, the proof of the
+		// password included. The error alone is kept.
+		var refused *kerr.Error
+		if errors.As(err, &refused) {
+			return nil, refused
 		}
 	}
 	return resp, err
@@ -127,9 +196,20 @@ func (l *link) with(ctx context.Context, pod string, use func(context.Context, b
 	if !tunnel.PodKnown || tunnel.Pod != pod {
 		return &tunnelError{errors.New("the tunnel did not reach the pod it was opened for")}
 	}
-	at := net.JoinHostPort(pod, fmt.Sprint(l.listener.Port))
 	no := &refusal{}
+	signIn := kgo.SASL()
+	if l.as != nil {
+		// Now, and not before: the tunnel is open, to a broker of this cluster.
+		if p := l.as.load(l, l.host); p != nil {
+			return p
+		}
+		if l.as.password != "" {
+			signIn = kgo.SASL(l.as.mechanism(no))
+		}
+	}
+	at := net.JoinHostPort(pod, fmt.Sprint(l.listener.Port))
 	kc, err := kgo.NewClient(
+		signIn,
 		kgo.SeedBrokers(at),
 		kgo.Dialer(func(ctx context.Context, _, addr string) (net.Conn, error) {
 			if addr != at {
@@ -164,12 +244,18 @@ func (l *link) dial(ctx context.Context, addr, pod string, no *refusal) (net.Con
 	config := l.tls.Clone()
 	// The name every broker's certificate holds, whatever it advertises.
 	config.ServerName = pod + "." + l.kafkaName + "-kafka-brokers." + l.namespace + ".svc"
+	signsIn := false
+	if l.as != nil {
+		if signsIn = l.as.password != ""; l.as.certificate != nil {
+			config.Certificates = []tls.Certificate{*l.as.certificate}
+		}
+	}
 	secured := tls.Client(conn, config)
 	if err := secured.HandshakeContext(ctx); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &guarded{Conn: secured, no: no}, nil
+	return &guarded{Conn: secured, no: no, signsIn: signsIn}, nil
 }
 
 // tunnelError is a tunnel that did not open, as against a broker that did not
@@ -234,6 +320,17 @@ func (l *link) said(pod string, err error) *problem {
 				"The console could not ask the cluster whether you may port-forward to "+key(l.namespace, pod)+".", err)
 		}
 		return problemf(http.StatusBadGateway, CodeTunnelFailed, "No tunnel to "+key(l.namespace, pod)+" could be opened.", err)
+	case errors.Is(err, errUnproved):
+		return problemf(http.StatusBadGateway, CodeUserRefused, pod+" did not prove it knows the KafkaUser "+l.asName()+".", nil)
+	case errors.Is(err, errNotARead) && l.as != nil && l.as.password != "":
+		// What the client falls back on where a broker announces no SASL, or
+		// its first version alone. The guard sent none of it.
+		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" offers no way to sign in that this console uses.", nil)
+	case isAlert(err) && (l.as == nil || l.as.certificate == nil):
+		// Nothing of the user was sent yet.
+		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" refused the TLS connection.", err)
+	case errors.Is(err, kerr.SaslAuthenticationFailed), isAlert(err):
+		return problemf(http.StatusForbidden, CodeUserRefused, pod+" did not take the credentials of the KafkaUser "+l.asName()+".", nil)
 	case errors.Is(err, errTooLarge):
 		return problemf(http.StatusBadGateway, CodeTooLarge, pod+" answered more than this console reads.", err)
 	case errors.Is(err, errNotKafka):
@@ -244,6 +341,13 @@ func (l *link) said(pod string, err error) *problem {
 		return problemf(http.StatusBadGateway, CodeKafkaRefused, pod+" answered "+kafka.Message+".", err)
 	}
 	return problemf(http.StatusBadGateway, CodeUnreachable, pod+" did not answer on port "+fmt.Sprint(l.listener.Port)+".", err)
+}
+
+func (l *link) asName() string {
+	if l.as == nil {
+		return ""
+	}
+	return l.as.user.Name
 }
 
 // refusedKafka turns an error code of a broker's answer into an error, nil for

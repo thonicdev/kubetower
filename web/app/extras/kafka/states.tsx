@@ -12,7 +12,7 @@ metadata:
   name: kafka-reader
 rules:
   - apiGroups: [kafka.strimzi.io]
-    resources: [kafkas, kafkanodepools, kafkatopics]
+    resources: [kafkas, kafkanodepools, kafkatopics, kafkausers]
     verbs: [get, list]
   - apiGroups: [apiextensions.k8s.io]
     resources: [customresourcedefinitions]

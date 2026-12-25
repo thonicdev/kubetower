@@ -3,7 +3,6 @@ package kafka
 import (
 	"cmp"
 	"context"
-	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -75,16 +74,21 @@ type State struct {
 	Topics     []Topic `json:"topics"`
 	// Topics is at most maxTopics of them, those with a partition in trouble
 	// first; Totals counts every one.
-	Totals   Totals `json:"totals"`
+	Totals Totals `json:"totals"`
+	// Hidden is whether an ACL may keep some topics from who asked: every count
+	// is then of those it was shown.
+	Hidden   bool   `json:"hidden"`
 	Declared Source `json:"declared"`
 }
 
 func (Kafka) brokers(h extension.Host) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Nothing is asked in the body. Left unread, it would have the server
-		// reset a connection it closes, over an answer still on its way.
-		_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxAsk))
-		inPlace(w, r, reading, func(r *http.Request) (State, *problem) { return readState(r, h) })
+		var ask askedAs
+		if !asks(r, &ask) || !ask.valid() {
+			answer(w, State{}, badUser())
+			return
+		}
+		inPlace(w, r, reading, func(r *http.Request) (State, *problem) { return readState(r, h, ask.User) })
 	})
 }
 
@@ -156,12 +160,8 @@ func (s *sizes) read(ctx context.Context, id int, b broker) error {
 
 func idOf(p partition, id int) int { return p.id - id }
 
-func readState(r *http.Request, h extension.Host) (State, *problem) {
-	t, p := readTarget(r, h)
-	if p != nil {
-		return State{}, p
-	}
-	l, p := newLink(r, h, t)
+func readState(r *http.Request, h extension.Host, as string) (State, *problem) {
+	t, l, p := reach(r, h, as)
 	if p != nil {
 		return State{}, p
 	}
@@ -169,9 +169,10 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 	var s *sizes
 	var controller *int
 	failed := map[int]*problem{}
-	asked := -1
+	asked, sees := -1, false
 	m, p := l.first(ctx, t, func(ctx context.Context, node Pod, b broker, m metadata) error {
 		s, asked = sizesOf(m), node.ID
+		sees = seesTopics(ctx, b, t, l)
 		if err := s.read(ctx, node.ID, b); err != nil {
 			failed[node.ID] = l.said(node.Name, err)
 			return nil
@@ -196,7 +197,7 @@ func readState(r *http.Request, h extension.Host) (State, *problem) {
 		}
 		list[i].Unread = failed[list[i].ID]
 	}
-	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, BrokersCut: cut}
+	out := State{Via: l.via(), ClusterID: m.clusterID, Controller: living(controller, list), Brokers: list, BrokersCut: cut, Hidden: !sees}
 	var declared map[string]Declared
 	declared, out.Declared = readDeclared(r, h, t)
 	out.Topics, out.Totals = topicRows(m, s, declared)

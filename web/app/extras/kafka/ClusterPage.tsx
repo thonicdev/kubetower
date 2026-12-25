@@ -16,9 +16,10 @@ import {
   useUrlParameter,
 } from '@kubetower/ui';
 
-import { clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
+import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
+import { AclsView } from './AclsView';
 import { GroupsView } from './GroupsView';
-import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, ViaPill, bytes, count } from './parts';
+import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
@@ -42,7 +43,10 @@ export function ClusterPage(): ReactNode {
 
 function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; stale: ReactNode }): ReactNode {
   const s = d.cluster;
-  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name), enabled: d.listener !== null });
+  const [picked, setPicked] = useUrlParameter('user');
+  const user = askedAs(d, picked);
+  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name, user ?? ''), enabled: user !== null });
+  const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
       <header className="flex items-start gap-3">
@@ -57,23 +61,24 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
           </div>
           <div className="flex flex-wrap gap-1.5">
             {s.listeners.map((l) => (
-              <ListenerPill key={l.name} listener={l} used={l.name === d.listener?.name} />
+              <ListenerPill key={l.name} listener={l} used={l.name === used} />
             ))}
           </div>
+          <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={d.listener === null || state.isFetching} data-refresh="">
+        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={user === null || state.isFetching} data-refresh="">
           Refresh
         </button>
       </header>
       {stale}
       <Stale query={state} />
-      <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead)]} />
-      {d.listener === null ? (
-        <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state="no-listener">
-          Every listener asks for credentials.
+      <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead), noteOf('KafkaUsers', d.userRead)]} />
+      {user === null ? (
+        <section className="rounded-lg border border-warn/45 bg-warn/10 px-4 py-3 text-sm font-medium" data-state={d.users.length > 0 ? 'pick-user' : 'no-listener'}>
+          {d.users.length > 0 ? 'Pick a KafkaUser.' : d.userRead.state === 'absent' ? 'No listener can be used.' : d.userRead.state === 'read' ? 'No KafkaUser fits a listener.' : 'The KafkaUsers could not be read.'}
         </section>
       ) : state.data !== undefined ? (
-        <Contents state={state.data} cluster={cluster} namespace={s.namespace} name={s.name} />
+        <Contents state={state.data} cluster={cluster} namespace={s.namespace} name={s.name} user={user} />
       ) : state.isError ? (
         <Problem error={state.error} onRetry={() => void state.refetch()} />
       ) : (
@@ -83,20 +88,22 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
   );
 }
 
-function Contents({ state, cluster, namespace, name }: { state: State; cluster: string; namespace: string; name: string }): ReactNode {
+function Contents({ state, cluster, namespace, name, user }: { state: State; cluster: string; namespace: string; name: string; user: string }): ReactNode {
   const [tab, setTab] = useUrlParameter('tab');
   const unread = state.brokers.flatMap((b) => (b.unread === undefined ? [] : [{ id: b.id, why: b.unread }]));
   const { totals } = state;
+  const topics = totals.topics - totals.internal;
   return (
     <>
       <Tabs
         label="This Kafka cluster"
         tabs={[
-          { key: 'topics', label: 'Topics', count: totals.topics - totals.internal },
+          { key: 'topics', label: 'Topics', count: state.hidden ? `≥ ${count(topics)}` : topics },
           { key: 'groups', label: 'Groups' },
           { key: 'brokers', label: 'Brokers', count: state.brokers.length },
+          { key: 'acls', label: 'ACLs' },
         ]}
-        value={tab === 'brokers' || tab === 'groups' ? tab : 'topics'}
+        value={tab === 'brokers' || tab === 'groups' || tab === 'acls' ? tab : 'topics'}
         onPick={(t) => setTab(t === 'topics' ? '' : t)}
       />
       <Notes
@@ -104,15 +111,18 @@ function Contents({ state, cluster, namespace, name }: { state: State; cluster: 
           ...brokerNotes(unread),
           state.brokersCut === true ? `Only ${count(state.brokers.length)} brokers listed` : undefined,
           totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
+          state.hidden && tab !== 'groups' && tab !== 'acls' ? 'An ACL may hide some topics' : undefined,
           noteOf('KafkaTopics', state.declared),
         ]}
       />
       {tab === 'brokers' ? (
         <Brokers state={state} />
       ) : tab === 'groups' ? (
-        <GroupsView cluster={cluster} namespace={namespace} name={name} />
+        <GroupsView cluster={cluster} namespace={namespace} name={name} user={user} />
+      ) : tab === 'acls' ? (
+        <AclsView cluster={cluster} namespace={namespace} name={name} user={user} />
       ) : (
-        <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t)} />
+        <Topics state={state} href={(t) => topicHref(cluster, namespace, name, t, user)} />
       )}
     </>
   );
@@ -143,7 +153,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
   const counts: Readonly<Record<Show, number>> = { all: totals.topics - totals.internal, under: totals.under, offline: totals.offline, internal: totals.internal };
   const tile = (f: Show, label: string, tone: 'warn' | 'bad' | undefined) => {
     const n = counts[f];
-    const floor = totals.unread > 0 && (f === 'under' || f === 'offline') ? '≥ ' : '';
+    const floor = state.hidden || (totals.unread > 0 && (f === 'under' || f === 'offline')) ? '≥ ' : '';
     return (
       <FilterTile key={f} data-filter={f} count={`${floor}${String(n)}`} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
     );
@@ -169,7 +179,7 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
         <FilterBox name="topic" value={filter} onChange={setFilter} label="Filter the topics by name" placeholder="Topic" />
       </div>
       {list.length === 0 ? (
-        <p className="text-sm text-muted">{state.topics.length === 0 ? 'No topic.' : 'No match.'}</p>
+        <p className="text-sm text-muted">{state.topics.length > 0 ? 'No match.' : state.hidden ? 'No topic seen.' : 'No topic.'}</p>
       ) : (
         <Windowed items={list} key={`${show}-${wanted}-${sort}`}>
           {(shown) => (
@@ -234,14 +244,14 @@ function Brokers({ state }: { state: State }): ReactNode {
       )}
       <TileGrid label="Brokers">
         {state.brokers.map((b) => (
-          <BrokerCard key={b.id} b={b} controller={state.controller === b.id} />
+          <BrokerCard key={b.id} b={b} floor={state.hidden || state.totals.unread > 0 ? '≥ ' : ''} controller={state.controller === b.id} />
         ))}
       </TileGrid>
     </>
   );
 }
 
-function BrokerCard({ b, controller }: { b: Broker; controller: boolean }): ReactNode {
+function BrokerCard({ b, floor, controller }: { b: Broker; floor: string; controller: boolean }): ReactNode {
   const disk = b.disk;
   const taken = disk === null || disk.total === null || disk.usable === null ? null : disk.total - disk.usable;
   const share = taken === null || disk?.total === null || disk === null ? 0 : taken / disk.total;
@@ -268,15 +278,15 @@ function BrokerCard({ b, controller }: { b: Broker; controller: boolean }): Reac
         <div className="flex items-center gap-2" title="The disk of its log directories">
           <Bar part={taken} whole={disk?.total ?? null} tone={share > 0.9 ? 'bg-bad' : share > 0.75 ? 'bg-warn' : 'bg-accent'} />
           <span className="tabular-nums">
-            {taken === null ? bytes(disk?.used ?? null) : `${bytes(taken)} / ${bytes(disk?.total ?? null)}`}
+            {taken === null ? `${disk === null ? '' : floor}${bytes(disk?.used ?? null)}` : `${bytes(taken)} / ${bytes(disk?.total ?? null)}`}
           </span>
         </div>
         <div className="flex gap-4">
           <span>
-            <span className="text-sm font-medium text-fg tabular-nums">{count(b.leaders)}</span> leaders
+            <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.leaders)}`}</span> leaders
           </span>
           <span>
-            <span className="text-sm font-medium text-fg tabular-nums">{count(b.replicas)}</span> replicas
+            <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.replicas)}`}</span> replicas
           </span>
         </div>
       </div>

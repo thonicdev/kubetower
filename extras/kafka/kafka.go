@@ -22,6 +22,12 @@
 // asked for a group's coordinator, which may create a topic, and no offset is
 // committed.
 //
+// **A listener that asks for credentials gets those of a KafkaUser the person
+// names** (credentials.go): read for that person through Host.Reveal once the
+// tunnel is open, sent only to a broker whose certificate was checked, and in
+// no answer, log line or error. The cluster's ACLs are read, never changed
+// (acls.go).
+//
 // Nothing is kept between requests: no cache, no client, no watch.
 package kafka
 
@@ -44,6 +50,7 @@ const (
 	ClusterKind = "kafkas." + group
 	PoolKind    = "kafkanodepools." + group
 	TopicKind   = "kafkatopics." + group
+	UserKind    = "kafkausers." + group
 )
 
 // The labels Strimzi writes on what belongs to a Kafka cluster.
@@ -52,6 +59,13 @@ const (
 	labelPool       = "strimzi.io/pool-name"
 	labelBroker     = "strimzi.io/broker-role"
 	labelController = "strimzi.io/controller-role"
+)
+
+// The ports of Strimzi's control plane and of the replication between brokers.
+// Neither is a person's to reach.
+const (
+	controlPort     = 9090
+	replicationPort = 9091
 )
 
 // The ceilings on what one request reads and answers. A list cut short by one
@@ -84,6 +98,14 @@ const (
 	// maxGroupTopics how many topics of each in the list.
 	maxMembers     = 1000
 	maxGroupTopics = 50
+	// maxUsers is how many KafkaUsers of a cluster are looked at, and
+	// maxUserRules how many operations of the rules of each.
+	maxUsers     = 1000
+	maxUserRules = 200
+	maxSupers    = 100
+	// maxRules is how many rules of the brokers are sent, those of the same
+	// operations but one counted once.
+	maxRules = 5000
 	// maxMessage is how much of a condition's message is sent.
 	maxMessage = 1000
 )
@@ -102,7 +124,7 @@ func (Kafka) Label() string { return "Kafka Explorer" }
 // Summary is the catalog entry.
 func (Kafka) Summary() string {
 	return "See every Kafka cluster Strimzi runs: brokers, topics, partitions, replicas in sync, sizes and " +
-		"configuration, consumer groups and their lag, and messages where a setting allows them. Read-only."
+		"configuration, consumer groups and their lag, ACLs, and messages where a setting allows them. Read-only."
 }
 
 // Requires is Strimzi's Kafka kind (extension.Requirer).
@@ -112,7 +134,7 @@ func (Kafka) Requires() []extension.Requirement {
 
 // Needs names the operator and what the person must be able to do.
 func (Kafka) Needs() string {
-	return "the Strimzi operator; the right to list its resources (kafka.strimzi.io) and pods, and to port-forward to the broker pods"
+	return "the Strimzi operator; the right to list its resources (kafka.strimzi.io) and pods, and to port-forward to the broker pods; for a listener that asks for credentials, to read the Secret of one KafkaUser"
 }
 
 // Legacy is empty: the key has never been anything else.
@@ -129,5 +151,6 @@ func (x Kafka) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/messages", Handler: x.messages(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/groups", Handler: x.groups(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/group", Handler: x.group(h)},
+		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/acls", Handler: x.acls(h)},
 	}
 }

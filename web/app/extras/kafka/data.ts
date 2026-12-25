@@ -4,7 +4,7 @@ import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
 /**
  * What the routes of `extras/kafka` answer, and what the pages make of it.
  * Every shape here is the Go side's (`model.go`, `overview.go`, `brokers.go`,
- * `topic.go`, `messages.go`, `groups.go`); a field renamed there is renamed here. A `null` is what a
+ * `topic.go`, `messages.go`, `groups.go`, `acls.go`); a field renamed there is renamed here. A `null` is what a
  * broker did not say: drawn as a dash, never as zero.
  */
 
@@ -21,6 +21,8 @@ export interface Listener {
   type: string;
   tls: boolean;
   auth?: string;
+  /** Why no credentials are sent to it. */
+  refused?: 'unencrypted' | 'unverified' | 'unsupported' | 'reserved';
 }
 
 export interface Pool {
@@ -73,14 +75,35 @@ export interface Detail {
   nodes: Node[];
   nodeRead: Source;
   pools: Source;
-  /** The listener the brokers are asked through; null when each asks for credentials. */
+  /** The listener the brokers are asked through without a user; null for none. */
   listener: Listener | null;
+  /** The KafkaUsers that fit a listener, readable or not. */
+  users: User[];
+  userRead: Source;
+}
+
+export interface User {
+  name: string;
+  auth?: string;
+  ready: boolean;
+  listener?: string;
+}
+
+/** Who the brokers are asked as: the KafkaUser picked, nobody where a listener
+ *  asks for none, or the only one there is. Null while one must be picked. The
+ *  whole choice is made here. */
+export function askedAs(d: Pick<Detail, 'listener' | 'users' | 'userRead'>, picked: string): string | null {
+  if (picked !== '' || d.listener !== null) return picked;
+  const only = d.users[0];
+  return only !== undefined && d.users.length === 1 && d.userRead.state === 'read' && d.userRead.complete ? only.name : null;
 }
 
 export interface Via {
   listener: string;
   tls: boolean;
   verified: boolean;
+  /** The KafkaUser it was read as. */
+  user?: string;
 }
 
 export interface Unread {
@@ -125,6 +148,8 @@ export interface State {
   topics: Topic[];
   /** Every topic, where `topics` can be fewer. Those `unread` may be under-replicated or offline too. */
   totals: { unread: number; topics: number; internal: number; under: number; offline: number };
+  /** Whether an ACL may keep some topics from who asked. */
+  hidden: boolean;
   declared: Source;
 }
 
@@ -277,12 +302,45 @@ export interface GroupDetail {
   unread: Record<string, Unread>;
 }
 
+/** What one principal may or may not do on one resource, from one host. */
+export interface Rule {
+  resource: string;
+  name: string;
+  pattern: string;
+  host: string;
+  operations: string[];
+  allow: boolean;
+  /** A KafkaUser declares it; false says so only where `users` was all read. */
+  declared: boolean;
+}
+
+export interface Principal {
+  name: string;
+  user?: string;
+  super?: boolean;
+  rules: Rule[];
+}
+
+export interface Rules {
+  via: Via;
+  /** The brokers check something: false is no authorization at all, not no rule. */
+  configured: boolean;
+  authorization?: string;
+  superUsers: string[];
+  supersCut?: boolean;
+  principals: Principal[];
+  /** The brokers' rules, one an operation, and those of them left out. */
+  total: number;
+  past: number;
+  users: Source;
+}
+
 /** How a problem is drawn: it is not there, the person may not read it, or
  *  the read failed. */
 export type ProblemKind = 'absent' | 'refusal' | 'failure';
 
-const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'no_such_group', 'messages_off', 'gate']);
-const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic']);
+const ABSENT = new Set(['kind_unknown', 'kind_not_served', 'unknown_cluster', 'not_found', 'no_such_topic', 'no_such_group', 'no_such_user', 'messages_off', 'gate']);
+const REFUSED = new Set(['list_forbidden', 'list_unreviewed', 'tunnel_forbidden', 'read_only', 'no_open_listener', 'no_broker', 'no_tunnel', 'internal_topic', 'user_needed', 'users_forbidden', 'user_refused', 'secret_denied', 'secret_unreviewed', 'acls_forbidden']);
 
 export class KafkaProblem extends Error {
   readonly status: number;
@@ -315,16 +373,20 @@ export function said(error: unknown): unknown {
 const base = (cluster: string) => `/x/${encodeURIComponent(cluster)}/${KEY}/`;
 const at = (cluster: string, namespace: string, name: string) => `${base(cluster)}clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
 
+/** An address that keeps the KafkaUser the brokers are asked as. */
+export const as = (href: string, user: string) => (user === '' ? href : `${href}${href.includes('?') ? '&' : '?'}user=${encodeURIComponent(user)}`);
+const body = (user: string, ask: object = {}) => (user === '' ? ask : { ...ask, user });
+
 /** The console's address of a cluster's page, and of one of its topics. */
 export const listHref = (cluster: string) => `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`;
 export const clusterHref = (cluster: string, namespace: string, name: string) =>
   `${listHref(cluster)}/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`;
-export const topicHref = (cluster: string, namespace: string, name: string, topic: string) =>
-  `${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`;
+export const topicHref = (cluster: string, namespace: string, name: string, topic: string, user = '') =>
+  as(`${clusterHref(cluster, namespace, name)}/topics/${encodeURIComponent(topic)}`, user);
 
 /** In the query: a group's name may be anything, a dot or a slash included. */
-export const groupHref = (cluster: string, namespace: string, name: string, group: string) =>
-  `${clusterHref(cluster, namespace, name)}/group?id=${encodeURIComponent(group)}`;
+export const groupHref = (cluster: string, namespace: string, name: string, group: string, user = '') =>
+  as(`${clusterHref(cluster, namespace, name)}/group?id=${encodeURIComponent(group)}`, user);
 
 async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, post?: unknown): Promise<T> {
   let body: T;
@@ -358,39 +420,48 @@ export function clusterQuery(cluster: string, namespace: string, name: string) {
   });
 }
 
-export function stateQuery(cluster: string, namespace: string, name: string) {
+export function stateQuery(cluster: string, namespace: string, name: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'state', cluster, namespace, name] as const,
+    queryKey: [KEY, 'state', cluster, namespace, name, user] as const,
     queryFn: ({ signal }) =>
-      read<State>(`${at(cluster, namespace, name)}/brokers`, signal, (b) => Array.isArray(b.brokers) && Array.isArray(b.topics), 'its brokers', {}),
+      read<State>(`${at(cluster, namespace, name)}/brokers`, signal, (b) => Array.isArray(b.brokers) && Array.isArray(b.topics), 'its brokers', body(user)),
     ...ONCE,
   });
 }
 
-export function topicQuery(cluster: string, namespace: string, name: string, topic: string) {
+export function topicQuery(cluster: string, namespace: string, name: string, topic: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'topic', cluster, namespace, name, topic] as const,
+    queryKey: [KEY, 'topic', cluster, namespace, name, topic, user] as const,
     queryFn: ({ signal }) =>
-      read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', { topic }),
+      read<TopicDetail>(`${at(cluster, namespace, name)}/topic`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.config), 'a topic', body(user, { topic })),
     ...ONCE,
   });
 }
 
 /** Every group, or those that read one topic. */
-export function groupsQuery(cluster: string, namespace: string, name: string, topic?: string) {
+export function groupsQuery(cluster: string, namespace: string, name: string, topic?: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'groups', cluster, namespace, name, topic ?? ''] as const,
+    queryKey: [KEY, 'groups', cluster, namespace, name, topic ?? '', user] as const,
     queryFn: ({ signal }) =>
-      read<Groups>(`${at(cluster, namespace, name)}/groups`, signal, (b) => Array.isArray(b.groups) && typeof b.complete === 'boolean', 'its groups', topic === undefined ? {} : { topic }),
+      read<Groups>(`${at(cluster, namespace, name)}/groups`, signal, (b) => Array.isArray(b.groups) && typeof b.complete === 'boolean', 'its groups', body(user, topic === undefined ? {} : { topic })),
     ...ONCE,
   });
 }
 
-export function groupQuery(cluster: string, namespace: string, name: string, group: string) {
+export function groupQuery(cluster: string, namespace: string, name: string, group: string, user = '') {
   return queryOptions({
-    queryKey: [KEY, 'group', cluster, namespace, name, group] as const,
+    queryKey: [KEY, 'group', cluster, namespace, name, group, user] as const,
     queryFn: ({ signal }) =>
-      read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', { group }),
+      read<GroupDetail>(`${at(cluster, namespace, name)}/group`, signal, (b) => Array.isArray(b.partitions) && Array.isArray(b.members), 'a group', body(user, { group })),
+    ...ONCE,
+  });
+}
+
+export function aclsQuery(cluster: string, namespace: string, name: string, user = '') {
+  return queryOptions({
+    queryKey: [KEY, 'acls', cluster, namespace, name, user] as const,
+    queryFn: ({ signal }) =>
+      read<Rules>(`${at(cluster, namespace, name)}/acls`, signal, (b) => Array.isArray(b.principals) && typeof b.configured === 'boolean', 'its ACLs', body(user)),
     ...ONCE,
   });
 }
@@ -398,14 +469,11 @@ export function groupQuery(cluster: string, namespace: string, name: string, gro
 /** The messages asked for, page after page; `run` counts how often they were,
  *  as asking again starts from the first page. Nothing of them is kept once the
  *  page is left. */
-export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number) {
+export function messagesQuery(cluster: string, namespace: string, name: string, ask: Ask, run: number, user = '') {
   return infiniteQueryOptions({
-    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run] as const,
+    queryKey: [KEY, 'messages', cluster, namespace, name, ask, run, user] as const,
     queryFn: ({ signal, pageParam }) =>
-      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', {
-        ...ask,
-        at: pageParam,
-      }),
+      read<Messages>(`${at(cluster, namespace, name)}/messages`, signal, (b) => Array.isArray(b.messages) && Array.isArray(b.next) && Array.isArray(b.skipped), 'its messages', body(user, { ...ask, at: pageParam })),
     initialPageParam: [] as Place[],
     getNextPageParam: (last) => (last.next.length === 0 ? undefined : last.next),
     ...ONCE,

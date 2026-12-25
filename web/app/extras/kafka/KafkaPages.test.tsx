@@ -3,13 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
+import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaUnreadAnswers } from '../../../measure/kafka.fixture';
 import { ClusterPage } from './ClusterPage';
 import { clusterShortcut } from './extension';
 import { GroupPage } from './GroupPage';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
-import { groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type State } from './data';
+import { askedAs, groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type Rules, type State } from './data';
 import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
@@ -207,6 +207,32 @@ describe('what was not read', () => {
     await drawn('[data-topic="denied"]');
     expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
+  });
+
+  it('counts the topics an ACL may hide as a floor, on both pages', async () => {
+    draw('/clusters/shop/events', kafkaTopicsHiddenAnswers('demo', 2));
+    await drawn('[data-topic]');
+    expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');
+    expect(document.querySelector('[data-tab="topics"]')?.textContent).toBe('Topics ≥ 2');
+    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['≥2', '≥0', '≥0', '≥0']);
+    fireEvent.click(document.querySelector('[data-tab="brokers"]') as Element);
+    await drawn('[data-broker="1"]');
+    expect(document.querySelector('[data-broker="1"]')?.textContent).toMatch(/≥ 46 leaders≥ 137 replicas/);
+    expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');
+    fireEvent.click(document.querySelector('[data-tab="acls"]') as Element);
+    await drawn('[data-rule]');
+    expect(document.body.textContent).not.toContain('may hide some topics');
+  });
+
+  it('does not say there is no topic where one may be hidden', async () => {
+    draw('/clusters/shop/events', kafkaTopicsHiddenAnswers('demo', 0));
+    await drawn('[data-notes]');
+    expect(document.body.textContent).toContain('No topic seen.');
+    expect(document.body.textContent).not.toContain('No topic.');
+    cleanup();
+    draw('/clusters/shop/events', kafkaAnswers('demo'));
+    await drawn('[data-topic]');
+    expect(document.body.textContent).not.toMatch(/≥|may hide/);
   });
 
   it('says which lists are cut', async () => {
@@ -634,6 +660,128 @@ describe('one consumer group', () => {
     draw('/clusters/shop/events/group?id=gone', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: json({ code: 'no_such_group', message: 'There is no group gone.' }, 404) });
     await drawn('[data-state]');
     expect(document.body.textContent).toContain('There is no group gone.');
+  });
+});
+
+describe('a cluster whose listeners ask for credentials', () => {
+  const bodies = (asked: Asked[]) => asked.filter((a) => a.method === 'POST').map((a) => a.body);
+  const pick = () => document.querySelector<HTMLSelectElement>('[data-user]');
+
+  it('is read as its only KafkaUser, and so is what it leads to', async () => {
+    const asked = draw('/clusters/shop/events', kafkaLockedAnswers('demo', 1));
+    await drawn('[data-topic]');
+    expect(bodies(asked)).toEqual(['{"user":"billing-service"}']);
+    expect(pick()?.value).toBe('billing-service');
+    expect(document.querySelector('[data-listener="tls"]')?.hasAttribute('data-used')).toBe(true);
+    fireEvent.click(document.querySelector('[data-topic="invoice.created"] a') as Element);
+    await drawn('[data-partition]');
+    expect(bodies(asked)[1]).toBe('{"topic":"invoice.created","user":"billing-service"}');
+    fireEvent.click(document.querySelector('[data-tab="groups"]') as Element);
+    await drawn('[data-group]');
+    expect(bodies(asked)[2]).toBe('{"topic":"invoice.created","user":"billing-service"}');
+    fireEvent.click(document.querySelector('[data-group="billing-service"] a') as Element);
+    await drawn('[data-spot]');
+    expect(bodies(asked)[3]).toBe('{"group":"billing-service","user":"billing-service"}');
+  });
+
+  it('asks nothing until one of several is picked', async () => {
+    const asked = draw('/clusters/shop/events', kafkaLockedAnswers('demo', 3));
+    await drawn('[data-state="pick-user"]');
+    expect(bodies(asked)).toEqual([]);
+    expect(pick()?.textContent).toContain('platform-admin (tls), not ready');
+    fireEvent.change(pick() as Element, { target: { value: 'nightly-export' } });
+    await drawn('[data-topic]');
+    expect(bodies(asked)).toEqual(['{"user":"nightly-export"}']);
+  });
+
+  it('names the Secret that was refused, and leaves another to be picked', async () => {
+    draw('/clusters/shop/events?user=nightly-export', kafkaSecretRefusedAnswers('demo', (status, body) => json(body, status)));
+    await drawn('[data-code="secret_denied"]');
+    expect(document.querySelector('[data-state="refused"]')?.textContent).toContain('shop/nightly-export');
+    expect(pick()?.disabled).toBe(false);
+  });
+
+  it('says there is none where none fits', async () => {
+    draw('/clusters/shop/events', kafkaLockedAnswers('demo', 0));
+    await drawn('[data-state="no-listener"]');
+    expect(pick()).toBeNull();
+  });
+
+  it('takes the only one for the only one where the list was all read', () => {
+    const d = kafkaLockedAnswers('demo', 1)[EVENTS] as Detail;
+    expect(askedAs(d, '')).toBe('billing-service');
+    expect(askedAs({ ...d, userRead: { state: 'read', complete: false } }, '')).toBeNull();
+    expect(askedAs({ ...d, listener: d.cluster.listeners[0] ?? null }, '')).toBe('');
+    expect(askedAs(d, 'other')).toBe('other');
+  });
+});
+
+describe('the ACLs', () => {
+  const acls = `${EVENTS}/acls`;
+  const rules = () => all('[data-principal]').map((p) => [p.getAttribute('data-principal'), [...p.querySelectorAll('[data-rule]')].map((r) => r.getAttribute('data-rule'))]);
+
+  it('are not asked for until their tab is opened, then drawn by principal', async () => {
+    const asked = draw('/clusters/shop/events');
+    await drawn('[data-topic]');
+    expect(asked.some((a) => a.path === acls)).toBe(false);
+    fireEvent.click(document.querySelector('[data-tab="acls"]') as Element);
+    await drawn('[data-principal]');
+    expect(asked.filter((a) => a.path === acls)).toHaveLength(1);
+    expect(rules()).toHaveLength(4);
+    expect(document.querySelector('[data-supers]')?.textContent).toContain('User:CN=mirror-maker');
+    expect(document.querySelector('[data-principal="User:CN=platform-admin"]')?.textContent).toContain('Super user');
+    expect(document.querySelector('[data-rule="invoice."]')?.textContent).toContain('prefix');
+    expect(document.querySelector('[data-rule="stock.level"]')?.textContent).toContain('from 10.0.3.41');
+  });
+
+  it('are filtered by what they do, and by a principal or a resource', async () => {
+    draw('/clusters/shop/events?tab=acls');
+    await drawn('[data-principal]');
+    fireEvent.click(document.querySelector('[data-filter="denied"] button') as Element);
+    await waitFor(() => expect(rules()).toEqual([['User:CN=nightly-export', ['payment.authorized']]]));
+    expect(document.querySelector('[data-rule]')?.textContent).toContain('Denied');
+    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    await waitFor(() => expect(rules()).toEqual([['User:old-importer', ['stock.level']]]));
+    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'ORDER.' } });
+    await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['order.confirmed']]]));
+    fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'billing-service' } });
+    await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['billing-service', 'invoice.', 'order.confirmed', 'billing-']]]));
+  });
+
+  it('say nothing of what declares them where the KafkaUsers were not read, and what was left out', async () => {
+    draw('/clusters/shop/events?tab=acls', kafkaAclsCutAnswers('demo'));
+    await drawn('[data-principal]');
+    expect(document.body.textContent).not.toContain('Not declared');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('KafkaUsers: You may not list');
+    expect(document.body.textContent).toContain('Limit reached: 5,010 of 6,320 rules listed');
+    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 9');
+  });
+
+  it('without a rule, without authorization and refused are three answers', async () => {
+    draw('/clusters/shop/events?tab=acls', kafkaNoAclAnswers('demo', true));
+    await drawn('[data-empty="no-rule"]');
+    expect(document.querySelector('[data-supers]')).not.toBeNull();
+    cleanup();
+    draw('/clusters/shop/events?tab=acls', kafkaNoAclAnswers('demo', false));
+    await drawn('[data-empty="no-authorization"]');
+    expect(document.querySelector('[data-supers]')).toBeNull();
+    cleanup();
+    draw('/clusters/shop/events?tab=acls', kafkaAclsRefusedAnswers('demo', (status, body) => json(body, status)));
+    await drawn('[data-code="acls_forbidden"]');
+    expect(document.querySelector('[data-state="refused"]')).not.toBeNull();
+    expect(document.querySelector('[data-empty]')).toBeNull();
+  });
+
+  it('of a principal with many are drawn in part, the rest when asked', async () => {
+    const many = kafkaAnswers('demo')[acls] as Rules;
+    const p = { name: 'User:many', rules: Array.from({ length: 120 }, (_, i) => ({ resource: 'topic', name: `t${String(i)}`, pattern: 'literal', host: '*', operations: ['Read'], allow: true, declared: false })) };
+    draw('/clusters/shop/events?tab=acls', { ...kafkaAnswers('demo'), [acls]: { ...many, principals: [p], total: 120 } });
+    await drawn('[data-rule]');
+    expect(all('[data-rule]')).toHaveLength(50);
+    expect(document.querySelector('[data-more]')?.textContent).toBe('70 more');
+    fireEvent.click(document.querySelector('[data-more]') as Element);
+    await waitFor(() => expect(all('[data-rule]')).toHaveLength(120));
   });
 });
 

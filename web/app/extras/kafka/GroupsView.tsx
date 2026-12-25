@@ -9,13 +9,13 @@ import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 
 /** The consumer groups of a Kafka cluster, or those that read one topic, the
  *  furthest behind first. They are asked for when this is drawn, not before. */
-export function GroupsView({ cluster, namespace, name, topic }: { cluster: string; namespace: string; name: string; topic?: string }): ReactNode {
-  const query = useQuery(groupsQuery(cluster, namespace, name, topic));
+export function GroupsView({ cluster, namespace, name, topic, user }: { cluster: string; namespace: string; name: string; topic?: string; user: string }): ReactNode {
+  const query = useQuery(groupsQuery(cluster, namespace, name, topic, user));
   return (
     <>
       <Stale query={query} />
       {query.data !== undefined ? (
-        <List d={query.data} href={(id) => groupHref(cluster, namespace, name, id)} reread={() => void query.refetch()} reading={query.isFetching} />
+        <List d={query.data} href={(id) => groupHref(cluster, namespace, name, id, user)} reread={() => void query.refetch()} reading={query.isFetching} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (

@@ -17,6 +17,9 @@ const maxFirst = 4
 // A variable for the tests.
 var nextBroker = 2500 * time.Millisecond
 
+// final are the answers another broker would only repeat.
+var final = []string{CodeReadOnly, CodeUnknownCluster, CodeSecretDenied, CodeSecretUnsure, CodeSecretFailed, CodeSecretBad, CodeUserRefused}
+
 // first is the metadata from the first broker that answers, and then's reads
 // of that same broker while its tunnel is open. A broker that says nothing does
 // not keep the others from being asked: maxTunnels are waited for at a time,
@@ -109,7 +112,7 @@ func (l *link) first(ctx context.Context, t target, then func(context.Context, P
 				continue
 			}
 			last = l.said(a.node.Name, a.err)
-			if slices.Contains([]string{CodeReadOnly, CodeUnknownCluster}, last.Code) {
+			if slices.Contains(final, last.Code) {
 				over = true
 				giveUp(-1)
 			}
