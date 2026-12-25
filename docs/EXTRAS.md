@@ -890,8 +890,9 @@ the brokers themselves: an application may create its topics without a
   log line or error. What Kafka lets that user see is what the page shows.
 - **Topics an ACL hides** are left out by the brokers without a word. The page
   says that some may be, and shows its counts as floors, unless it knows
-  better: no authorization, a super user, or rules that let who asks describe
-  every topic, where they may be read.
+  better: brokers that check nothing, a super user, or rules that let who asks
+  describe every topic, where they may be read. A `Kafka` resource the operator
+  has not carried out yet, or whose reconciliation is paused, is not believed.
 - **Credentials that are not sent**: to a listener without TLS, or whose status
   publishes no certificate to check the brokers with, and to one that asks for
   OAuth or a custom authentication. The page names which. The operator's own

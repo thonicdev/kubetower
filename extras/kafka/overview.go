@@ -121,6 +121,8 @@ type target struct {
 	superUsers    []string
 	supersCut     bool
 	openByDefault bool
+	// settled is whether the brokers run as the resource says (settled).
+	settled bool
 }
 
 func readTarget(r *http.Request, h extension.Host) (target, *problem) {
@@ -148,6 +150,7 @@ func readTarget(r *http.Request, h extension.Host) (target, *problem) {
 	t.Cluster.Cluster = summarise(found, pools[key(namespace, name)], known(source))
 	t.authorization, t.superUsers, t.supersCut = authorizationOf(found.Object)
 	t.openByDefault = openByDefault(found.Object)
+	t.settled = settled(found, t.Cluster.Cluster.Health)
 	t.Listener = openListener(t.Cluster.Cluster.Listeners)
 
 	pods, err := h.List(r, cluster, extension.ListQuery{GVR: podsGVR, Namespace: namespace, LabelSelector: labelCluster + "=" + name, Limit: maxPods})

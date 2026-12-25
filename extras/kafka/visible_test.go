@@ -16,22 +16,30 @@ func TestTopicsAnACLMayHide(t *testing.T) {
 	one := kfake.ACL{Resource: topic, Name: "orders", Operation: read, Allow: true}
 	every := kfake.ACL{Resource: topic, Name: "*", Operation: read, Allow: true}
 	never := kfake.ACL{Resource: topic, Name: "orders", Operation: kmsg.ACLOperationDescribe}
-	simple := map[string]any{"type": "simple"}
+	simple, super := map[string]any{"type": "simple"}, map[string]any{"type": "simple", "superUsers": []any{"guest"}}
 	for name, c := range map[string]struct {
 		authorization map[string]any
 		rules         []kfake.ACL
 		hidden, asked bool
 		topics        int
+		change        func(kafka map[string]any)
 	}{
-		"one topic":                 {simple, []kfake.ACL{one}, true, true, 1},
-		"one, and the rules":        {simple, []kfake.ACL{one, cluster}, true, true, 1},
-		"every topic":               {simple, []kfake.ACL{every, cluster}, false, true, 3},
-		"every one, rules unread":   {simple, []kfake.ACL{every}, true, true, 3},
-		"every one but one":         {simple, []kfake.ACL{every, never, cluster}, true, true, 2},
-		"no topic":                  {simple, nil, true, true, 0},
-		"a super user":              {map[string]any{"type": "simple", "superUsers": []any{"guest"}}, []kfake.ACL{every}, false, false, 3},
-		"another authorizer":        {map[string]any{"type": "custom", "superUsers": []any{"guest"}}, []kfake.ACL{every, cluster}, true, false, 3},
-		"no authorization declared": {nil, []kfake.ACL{every}, false, false, 3},
+		"one topic":               {simple, []kfake.ACL{one}, true, true, 1, nil},
+		"one, and the rules":      {simple, []kfake.ACL{one, cluster}, true, true, 1, nil},
+		"every topic":             {simple, []kfake.ACL{every, cluster}, false, true, 3, nil},
+		"every one, rules unread": {simple, []kfake.ACL{every}, true, true, 3, nil},
+		"every one but one":       {simple, []kfake.ACL{every, never, cluster}, true, true, 2, nil},
+		"no topic":                {simple, nil, true, true, 0, nil},
+		"a super user":            {super, []kfake.ACL{every}, false, false, 3, nil},
+		"another authorizer":      {map[string]any{"type": "custom", "superUsers": []any{"guest"}}, []kfake.ACL{every, cluster}, true, false, 3, nil},
+		// The brokers check all the same: the resource is not what they run with.
+		"none declared":          {nil, []kfake.ACL{every, cluster}, true, true, 3, nil},
+		"super, not carried out": {super, []kfake.ACL{every}, true, true, 3, func(k map[string]any) { k["metadata"].(map[string]any)["generation"] = int64(8) }},
+		"super, paused": {super, []kfake.ACL{every}, true, true, 3, func(k map[string]any) {
+			k["metadata"].(map[string]any)["annotations"] = map[string]any{"strimzi.io/pause-reconciliation": "true"}
+		}},
+		"super, failed":                {super, []kfake.ACL{every}, true, true, 3, func(k map[string]any) { delete(k["status"].(map[string]any), "conditions") }},
+		"every topic, not carried out": {simple, []kfake.ACL{every, cluster}, true, true, 3, func(k map[string]any) { k["metadata"].(map[string]any)["generation"] = int64(8) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := openScram(t, 1, kfake.EnableACLs(), kfake.User("SCRAM-SHA-512", "guest", marker, c.rules...))
@@ -39,6 +47,13 @@ func TestTopicsAnACLMayHide(t *testing.T) {
 			g.host.secrets = map[string]string{"shop/guest#password": marker}
 			if c.authorization != nil {
 				g.host.objects["kafkas"][0]["spec"].(map[string]any)["kafka"].(map[string]any)["authorization"] = c.authorization
+			}
+			k := g.host.objects["kafkas"][0]
+			k["metadata"].(map[string]any)["generation"] = int64(7)
+			k["status"].(map[string]any)["observedGeneration"] = int64(7)
+			k["status"].(map[string]any)["conditions"] = []any{condition("Ready")}
+			if c.change != nil {
+				c.change(k)
 			}
 			got := decode[State](t, serve(g.host, http.MethodPost, demo+"/brokers", `{"user":"guest"}`))
 			if got.Hidden != c.hidden || len(got.Topics) != c.topics || got.Topics == nil {
@@ -48,6 +63,21 @@ func TestTopicsAnACLMayHide(t *testing.T) {
 				t.Errorf("the rules were asked for: %v", asked)
 			}
 		})
+	}
+}
+
+// Brokers that check nothing hide nothing, whatever the resource says and
+// however old it is.
+func TestBrokersThatCheckNothing(t *testing.T) {
+	g := openScram(t, 1)
+	for _, authorization := range []map[string]any{nil, {"type": "simple"}} {
+		g.host.objects["kafkas"][0]["metadata"].(map[string]any)["generation"] = int64(8)
+		if authorization != nil {
+			g.host.objects["kafkas"][0]["spec"].(map[string]any)["kafka"].(map[string]any)["authorization"] = authorization
+		}
+		if got := decode[State](t, serve(g.host, http.MethodPost, demo+"/brokers", asReader)); got.Hidden || len(got.Topics) != 3 {
+			t.Errorf("%v: hidden %v, %d topics", authorization, got.Hidden, len(got.Topics))
+		}
 	}
 }
 
