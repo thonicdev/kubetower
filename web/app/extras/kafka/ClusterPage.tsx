@@ -195,19 +195,22 @@ function Topics({ state, href }: { state: State; href: (topic: string) => string
   );
 }
 
+/** One line where the row has room for it, as `GroupRow` does. With less, what
+ *  is wrong with the topic goes under its name. */
 function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: number; marked: boolean }): ReactNode {
   const undeclared = marked && t.declared === undefined && !t.internal;
   const plain = t.unread === undefined && t.offline === 0 && t.under === 0 && t.declared?.ready !== false && !undeclared;
+  const two = plain ? '' : '@2xl:row-span-2 @4xl:row-span-1';
   return (
-    <li className="border-b border-line last:border-b-0" data-topic={t.name}>
+    <li className="@container border-b border-line last:border-b-0" data-topic={t.name}>
       <Link
         to={to}
-        className={`grid grid-cols-[minmax(0,1fr)_fit-content(60%)] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 md:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
+        className={`grid grid-cols-[minmax(0,1fr)_fit-content(60%)] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 @2xl:grid-cols-[minmax(0,1fr)_6rem_12rem] @4xl:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
       >
-        <span className={`truncate font-medium ${plain ? 'col-span-2 md:col-span-1' : ''}`} title={t.name}>
+        <span className={`truncate font-medium ${plain ? 'col-span-2 @2xl:col-span-1' : ''}`} title={t.name} data-name="">
           {t.name}
         </span>
-        <span className={`flex-wrap justify-end gap-1 md:flex md:justify-start ${plain ? 'hidden' : 'flex'}`}>
+        <span className={`flex-wrap justify-end gap-1 @2xl:col-start-1 @2xl:row-start-2 @2xl:justify-start @4xl:col-start-auto @4xl:row-start-auto @4xl:flex ${plain ? 'hidden' : 'flex'}`}>
           {t.unread === undefined ? null : (
             <Pill tone="warn" title={unreadHint(t.unread)}>
               Not read
@@ -222,10 +225,10 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
           ) : null}
           {undeclared ? <Pill neutral="muted">No KafkaTopic</Pill> : null}
         </span>
-        <span className="text-xs text-muted tabular-nums" title={t.unread === undefined ? `${String(t.partitions)} partitions, ${String(t.replicas)} replicas each` : undefined}>
+        <span className={`text-xs text-muted tabular-nums ${two}`} title={t.unread === undefined ? `${String(t.partitions)} partitions, ${String(t.replicas)} replicas each` : undefined}>
           {t.unread === undefined ? `${String(t.partitions)} × ${String(t.replicas)}` : DASH}
         </span>
-        <span className="flex w-36 items-center gap-2 justify-self-end md:w-auto md:justify-self-stretch" title={t.disk === null ? 'Not given by every broker that holds it' : `${bytes(t.disk)} with its replicas`}>
+        <span className={`flex w-36 items-center gap-2 justify-self-end @2xl:w-auto @2xl:justify-self-stretch ${two}`} title={t.disk === null ? 'Not given by every broker that holds it' : `${bytes(t.disk)} with its replicas`}>
           <Bar part={t.bytes} whole={largest} />
           <span className="w-16 text-right text-xs tabular-nums">{bytes(t.bytes)}</span>
         </span>

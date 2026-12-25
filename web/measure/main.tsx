@@ -1825,7 +1825,21 @@ const CONSOLES: Readonly<
     extra: { [`/x/${OVERVIEW_CLUSTER}/pending/cells?kind=deployments`]: pendingDeploymentCells(OVERVIEW_CLUSTER) },
   },
 };
-const consoleScene = CONSOLES[scene];
+/** `?scene=console-extra-<page>`: an extra's page of `extras.fixture.ts` in the
+ *  whole console, its rail and menu taking their room beside it. */
+function extraInConsole(name: string): (typeof CONSOLES)[string] | undefined {
+  const page = (EXTRA_SCENES as Readonly<Record<string, { key: string; answers: Readonly<Record<string, ExtraAnswer>>; at?: string; tab?: unknown; shortcut?: unknown }>>)[name.replace(/^console-/, '')];
+  const extension = extras.find((each) => each.key === page?.key);
+  if (!name.startsWith('console-extra-') || page === undefined || extension === undefined || page.tab !== undefined || page.shortcut !== undefined) return undefined;
+  return {
+    at: `/c/${OVERVIEW_CLUSTER}/${page.at ?? extension.nav.path}`,
+    answers: withExtraOn(OVERVIEW_ANSWERS, extension.key, extension.nav.label),
+    extensions: [extension],
+    extra: Object.fromEntries(Object.entries(page.answers).map(([path, answer]) => [path.replace(`/x/${EXTRA_CLUSTER}/`, `/x/${OVERVIEW_CLUSTER}/`), answer])),
+  };
+}
+
+const consoleScene = CONSOLES[scene] ?? extraInConsole(scene);
 // Opened for its picture, the shell's own reads are answered too: a miss stops the picture.
 if (consoleScene !== undefined) answerFromFixture(parameters.has('pictured') ? { ...shellReads([OVERVIEW_CLUSTER]), ...consoleScene.answers } : consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);

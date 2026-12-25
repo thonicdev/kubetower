@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **Kafka Explorer's names are read on a tablet or a small window.** From 768 px
+  of window, and again beside the menu, the names of the groups vanished and
+  those of the topics were cut. The other columns now give way first (#861).
+  <!-- highlight -->
+
 ## 0.10.0 — Kafka Explorer, and old answers that say so
 
 ### Added
