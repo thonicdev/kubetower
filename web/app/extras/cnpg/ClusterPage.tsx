@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { BackArrow, CopyButton, Pending, Pill, trail, useDeclarePageFacts } from '@kubetower/ui';
+import { BackArrow, CopyButton, OldAnswer, Pending, Pill, trail, useDeclarePageFacts } from '@kubetower/ui';
 
 import { PAGE_PATH, clusterQuery, lagQuery, type Command, type Detail, type Member } from './data';
 import {
@@ -35,6 +35,7 @@ export function ClusterPage(): ReactNode {
   const query = useQuery(clusterQuery(cluster, namespace, name));
   return (
     <div className="flex flex-col gap-4 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
+      <OldAnswer query={query} />
       {query.data !== undefined ? (
         <ClusterView detail={query.data} cluster={cluster} back={<Back cluster={cluster} />} />
       ) : query.isError ? (

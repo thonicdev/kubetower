@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { FilterTile, Pending, Pill, Tile, TileGrid, focusRing, useDeclarePageFacts, type TileTone } from '@kubetower/ui';
+import { FilterTile, OldAnswer, Pending, Pill, Tile, TileGrid, focusRing, useDeclarePageFacts, type TileTone } from '@kubetower/ui';
 
 import { ReadyRing, Topology } from '../cnpg/parts';
 import type { Instance } from '../cnpg/data';
@@ -85,6 +85,7 @@ export function RedisViewer(): ReactNode {
           </>
         )}
       </header>
+      <OldAnswer query={inventory} />
       {inventory.data !== undefined ? (
         <Board cluster={cluster} data={inventory.data} />
       ) : inventory.isError ? (

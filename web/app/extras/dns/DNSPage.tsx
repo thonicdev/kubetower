@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
+import { OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
 
 import { DEFAULT_SPAN, SPANS, isRefused, statsQuery, type Span, type Stats } from './data';
 import { EnableMetrics } from './EnableMetrics';
@@ -84,6 +84,7 @@ export function DNSPage(): ReactNode {
           </div>
         ) : null}
       </header>
+      <OldAnswer query={query} />
       {stats === undefined ? (
         query.isError ? (
           <State

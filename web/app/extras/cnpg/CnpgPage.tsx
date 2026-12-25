@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router';
-import { FilterTile, Pending, Pill, Tile, TileGrid, btnSecondary, useDeclarePageFacts } from '@kubetower/ui';
+import { FilterTile, OldAnswer, Pending, Pill, Tile, TileGrid, btnSecondary, useDeclarePageFacts } from '@kubetower/ui';
 
 import { clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { ArchivePill, BackupPill, CertPill, HEALTH_LABEL, HEALTH_TONE, ReadyRing, Topology, healthPill, major } from './parts';
@@ -48,6 +48,7 @@ export function CnpgPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-cnpg-page="" aria-busy={query.isFetching}>
       <h1 className="text-xl font-medium">Postgres (CNPG)</h1>
+      <OldAnswer query={query} />
       {query.data !== undefined ? (
         <Board overview={query.data} cluster={cluster} />
       ) : query.isError ? (

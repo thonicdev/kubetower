@@ -42,6 +42,11 @@ dialog draws it first, as a New extra line.
   macOS 11, which its binary has not run on since Go 1.27.
 - **A phone list no longer cuts a value in half.** The restarts and the usage
   under a pod's status are drawn whole, or left to the panel a tap away.
+- **An extra's page says when its last answer is old.** Where a later read
+  failed, Redis viewer, Storage Inspector, Cert Manager, KubeCron, Postgres
+  (CNPG) and DNS kept their figures with nothing said; the failure and the time
+  they were read are now above them. A Redis instance that stopped answering no
+  longer reads `reachable` (#855). <!-- highlight -->
 
 ## 0.9.2 — Screens that follow a press, and files that stay yours
 

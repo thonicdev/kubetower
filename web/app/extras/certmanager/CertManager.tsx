@@ -8,6 +8,7 @@ import {
   bodyCell,
   headCell,
   FilterTile,
+  OldAnswer,
   Pending,
   Pill,
   Tile,
@@ -90,6 +91,7 @@ export function CertManager(): ReactNode {
         </button>
       </header>
 
+      <OldAnswer query={overview} />
       {data === undefined ? (
         overview.isError ? (
           <ProblemNotice error={overview.error} onRetry={() => void overview.refetch()} />

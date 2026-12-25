@@ -7,6 +7,7 @@ import {
   OverflowMenu,
   OverflowMenuItem,
   Windowed,
+  OldAnswer,
   Pending,
   Pill,
   copyText,
@@ -139,21 +140,25 @@ export function InstancePage(): ReactNode {
             <Pill neutral="muted" title="The server's own mode and replication role.">
               {data.server.role === undefined ? data.server.mode : `${data.server.mode} · ${data.server.role}`}
             </Pill>
-            <Pill tone={data.server.mode === 'standalone' ? 'ok' : 'warn'}>
-              {data.server.mode === 'standalone' ? 'reachable' : 'not handled'}
-            </Pill>
           </>
-        ) : gone ? (
+        ) : null}
+        {/* What the last read found, never what the one before it did. */}
+        {gone ? (
           <Pill tone="neutral">not here any more</Pill>
         ) : instance.isError ? (
           <Pill tone="bad">could not open</Pill>
-        ) : null}
+        ) : data === undefined ? null : (
+          <Pill tone={data.server.mode === 'standalone' ? 'ok' : 'warn'}>
+            {data.server.mode === 'standalone' ? 'reachable' : 'not handled'}
+          </Pill>
+        )}
         <span className="flex-1" />
         {data?.scan === undefined ? null : <PatternBox key={match} match={match} onSend={(m) => go({ match: m })} />}
       </header>
 
       <Members cluster={cluster} door={door} scope={scope} />
 
+      <OldAnswer query={instance} />
       {data === undefined ? (
         instance.isError ? (
           gone ? (
@@ -831,6 +836,7 @@ function KeyPanel({
         <CopyButton value={row.name} label="Copy the key's name" selectRef={name} />
         <CloseButton onClick={onClose} label="Close the key" />
       </header>
+      <OldAnswer query={key} />
       {detail === undefined ? (
         key.isError ? (
           <ProblemNotice error={key.error} onRetry={() => void key.refetch()} />
