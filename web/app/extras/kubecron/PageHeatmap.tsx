@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { Failure, Pending, Pill, focusRing, focusRingTight, TABLE, ROW, bodyCell } from '@kubetower/ui';
+import { Failure, OldAnswer, Pending, Pill, focusRing, focusRingTight, TABLE, ROW, bodyCell } from '@kubetower/ui';
 
 import { backHere, cronJobPagePath, dayQuery, heatmapQuery, type DayRun, type DayScope, type HeatmapAnswer } from './data';
 import { bytes, duration, momentOn } from './format';
@@ -91,17 +91,20 @@ export function PageHeatmap({
   // No collector, or one that cannot be read: the summary and the install
   // block already say so, and there is no history to draw.
   if (answer.collector.state !== 'ok') return null;
-  return <Board cluster={cluster} answer={answer} filters={filters} onChange={onChange} />;
+  return <Board cluster={cluster} answer={answer} old={<OldAnswer query={heat} />} filters={filters} onChange={onChange} />;
 }
 
 function Board({
   cluster,
   answer,
+  old,
   filters,
   onChange,
 }: {
   cluster: string;
   answer: HeatmapAnswer;
+  /** The mark of an answer whose later read failed. */
+  old: ReactNode;
   filters: Filters;
   onChange: (changes: Partial<Record<keyof Filters, string | undefined>>) => void;
 }): ReactNode {
@@ -142,6 +145,7 @@ function Board({
         <span className="flex-1" />
         <RunTotal grid={g} />
       </div>
+      {old}
 
       {answer.cronJobs.length === 0 && answer.unread.length === 0 ? (
         <p className="text-sm text-muted">No CronJob on this cluster that this console may read.</p>
@@ -293,6 +297,7 @@ function DayRuns({
     const runs = query.data.runs.filter(STATE_OF[state]);
     body = (
       <>
+        <OldAnswer query={query} />
         <table className={`${TABLE} w-full`}>
           <tbody>
             {runs.map((r) => (

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Pending, Pill, btnSecondary, focusRing } from '@kubetower/ui';
+import { OldAnswer, Pending, Pill, btnSecondary, focusRing } from '@kubetower/ui';
 
 import { statsQuery, tablesQuery, type Openable, type Source, type Stats } from './data';
 import { bytes } from './parts';
@@ -96,6 +96,7 @@ export function Database({
                 {stats.isFetching ? 'Reading…' : 'Read again'}
               </button>
             </h2>
+            <OldAnswer query={stats} />
             {stats.data !== undefined ? (
               <StatsView stats={stats.data} />
             ) : stats.isError ? (

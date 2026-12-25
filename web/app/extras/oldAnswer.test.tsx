@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CNPG_ANSWERS, EXTRA_CLUSTER, EXTRA_SCENES, REDIS_ANSWERS, REDIS_INSTANCE_ANSWERS } from '../../measure/extras.fixture';
+import { CNPG_ANSWERS, EXTRA_CLUSTER, EXTRA_SCENES, KUBECRON_ANSWERS, REDIS_ANSWERS, REDIS_INSTANCE_ANSWERS } from '../../measure/extras.fixture';
 import { certmanager } from './certmanager';
 import { cnpg } from './cnpg';
 import { dns } from './dns';
@@ -89,6 +89,55 @@ describe('a read that fails under an answer already drawn', () => {
     await again(button);
     await waitFor(() => expect(mark()).toBeNull());
     expect(document.querySelector(kept)).not.toBeNull();
+  });
+
+  const DAY_RUN = { id: 'r1', namespace: 'shop', cronJob: 'sitemap-generator', pod: 'sitemap-generator-1', trigger: 'scheduled', startedAt: `${TODAY}T00:00:00Z`, status: 'succeeded', retryCount: 0, logSizeBytes: 40, durationMs: 5000, exitCode: 0 };
+  const CART = `/x/${EXTRA_CLUSTER}/redis/instances/shop/cart-redis-master/6379`;
+  const press = (selector: string) => async () => {
+    await drawn(selector);
+    fireEvent.click(document.querySelector(selector) as Element);
+  };
+
+  // The parts of those pages that are read apart, each under its own mark.
+  it.each([
+    ["Postgres' statistics", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-connect]'), '[data-stats]', '[data-figure]'],
+    ["Postgres' replication lag", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-lag-read]'), '[data-lag]', '[data-lag-table]'],
+    ["KubeCron's calendar", kubecron.routes, 'x/kubecron', KUBECRON_ANSWERS, undefined, '[aria-label="Heatmap"]', '[data-square]'],
+    [
+      "one day of KubeCron's calendar",
+      kubecron.routes,
+      `x/kubecron?day=${TODAY}`,
+      { ...KUBECRON_ANSWERS, [`/x/${EXTRA_CLUSTER}/kubecron/days/${TODAY}`]: { day: TODAY, collector: { state: 'ok' }, runs: [DAY_RUN], partial: [], unread: [] } },
+      undefined,
+      '[data-log-layout]',
+      '[data-run="r1"]',
+    ],
+    [
+      'a Redis key',
+      redis.routes,
+      'x/redis/shop/cart-redis-master/6379',
+      { ...REDIS_INSTANCE_ANSWERS, [`${CART}/key`]: { ...(REDIS_INSTANCE_ANSWERS[CART] as object), key: { name: 'session:ab12', type: 'string', ttl: '29m', length: 2, entries: [{ value: 'ab' }] } } },
+      async () => {
+        await drawn('[data-key="session:ab12"]');
+        fireEvent.click(document.querySelector('[data-key="session:ab12"] button') as Element);
+      },
+      '[data-key-panel]',
+      '[data-string]',
+    ],
+  ] as const)('is said on %s', async (_, routes, at, answers, open, part, kept) => {
+    const { reads, again } = draw(routes, at, answers);
+    await open?.();
+    await drawn(`${part} ${kept}`);
+    expect(document.querySelector(`${part} [data-stale]`)).toBeNull();
+    reads.fail = true;
+    await again(false);
+    await drawn(`${part} [data-stale]`);
+    expect(document.querySelector(`${part} [data-stale]`)?.textContent).toContain(SAID);
+    expect(document.querySelector(`${part} ${kept}`)).not.toBeNull();
+    reads.fail = false;
+    await again(false);
+    await waitFor(() => expect(mark()).toBeNull());
+    expect(document.querySelector(`${part} ${kept}`)).not.toBeNull();
   });
 
   it.each([

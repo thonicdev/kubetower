@@ -836,6 +836,7 @@ function KeyPanel({
         <CopyButton value={row.name} label="Copy the key's name" selectRef={name} />
         <CloseButton onClick={onClose} label="Close the key" />
       </header>
+      <OldAnswer query={key} />
       {detail === undefined ? (
         key.isError ? (
           <ProblemNotice error={key.error} onRetry={() => void key.refetch()} />

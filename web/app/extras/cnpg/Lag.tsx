@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, headCell } from '@kubetower/ui';
+import { HEAD_ROW, OldAnswer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, headCell } from '@kubetower/ui';
 
 import { CnpgProblem, type Lag, type ReplicaLag } from './data';
 import { seconds } from './parts';
@@ -33,6 +33,7 @@ export function LagBar({ lag, started, onRead }: { lag: UseQueryResult<Lag>; sta
           </Pill>
         ) : null}
       </div>
+      <OldAnswer query={lag} />
       {lag.data === undefined ? (
         lag.isError ? (
           <LagProblem error={lag.error} />
