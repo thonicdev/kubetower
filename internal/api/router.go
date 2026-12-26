@@ -179,15 +179,6 @@ func (a *API) routes() {
 		m.HandleFunc("PUT /api/c/{cluster}/extensions/{key}", a.guard(a.setExtensionEnabled))
 		m.HandleFunc("PUT /api/c/{cluster}/extensions/{key}/settings/{setting}", a.guard(a.setExtensionSetting))
 	}
-	// The Applications switch, per cluster: read on every profile, written
-	// where an extension's switch is (the same profile rule, the same review
-	// and record under the server profile).
-	if a.deps.Apps != nil {
-		m.HandleFunc("GET /api/c/{cluster}/settings/apps", a.getAppsSetting)
-		if extras.ProfileOf(a.deps.InCluster, a.deps.Replicated, a.deps.StateEphemeral).Switchable() {
-			m.HandleFunc("PUT /api/c/{cluster}/settings/apps", a.guard(a.setAppsSetting))
-		}
-	}
 
 	// Settings.
 	m.HandleFunc("GET /api/settings", a.getSettings)
@@ -277,8 +268,6 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{name}", a.getClusterScopedResource)
 	m.HandleFunc("GET /api/c/{cluster}/r/{kind}/{namespace}/{name}", a.getNamespacedResource)
 	m.HandleFunc("GET /api/c/{cluster}/helm", a.listHelmReleases)
-	m.HandleFunc("GET /api/c/{cluster}/apps", a.listApplications)
-	m.HandleFunc("GET /api/c/{cluster}/apps/{origin}/{namespace}/{name}", a.getApplication)
 	m.HandleFunc("GET /api/c/{cluster}/helm/{namespace}/{name}", a.getHelmRelease)
 	// The reveals are recorded in the person's audit trail, so a GET another
 	// site started is refused like a write (sameSite): the Lax cookie rides it.
@@ -307,8 +296,6 @@ func (a *API) routes() {
 	m.HandleFunc("POST /api/c/{cluster}/actions", a.guard(a.runAction))
 	m.HandleFunc("POST /api/c/{cluster}/bulk/preview", a.guard(a.previewBulk))
 	m.HandleFunc("POST /api/c/{cluster}/bulk", a.guard(a.runBulk))
-	m.HandleFunc("POST /api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview", a.guard(a.previewApp))
-	m.HandleFunc("POST /api/c/{cluster}/apps/{origin}/{namespace}/{name}/act", a.guard(a.runApp))
 	if a.offersNodeShell() {
 		m.HandleFunc("POST /api/c/{cluster}/nodeshell/preview", a.guard(a.previewNodeShell))
 	}

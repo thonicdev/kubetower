@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
-	"github.com/thonicdev/kubetower/internal/extras"
 )
 
 // The menu's first entry is the dashboard, and the API says so.
@@ -28,22 +27,9 @@ func TestOverviewIsTheFirstItemOfTheClusterMenu(t *testing.T) {
 		t.Fatal("the menu has no groups at all; there is nothing to measure")
 	}
 
-	// Applications ahead of it, a top-level entry of its own.
-	if apps := menu.Groups[0]; apps.Key != "apps" || !apps.Entry || len(apps.Items) != 1 ||
-		apps.Items[0].Href != "/c/prod/apps" || !apps.Items[0].Namespaced {
-		t.Fatalf("the first group is %+v, want Applications as a top-level entry", apps)
-	}
-	if len(menu.Groups) < 2 {
-		t.Fatal("the menu has no Cluster group")
-	}
-	first := menu.Groups[1]
+	first := menu.Groups[0]
 	if first.Key != "cluster" {
-		t.Fatalf("the group after Applications is %q, want cluster", first.Key)
-	}
-	for _, item := range first.Items {
-		if item.Href == "/c/prod/apps" {
-			t.Errorf("Applications is under Cluster too: %+v", item)
-		}
+		t.Fatalf("the first group is %q, want cluster", first.Key)
 	}
 	if len(first.Items) < 2 {
 		t.Fatalf("the cluster group holds %d items; want Overview and at least one kind", len(first.Items))
@@ -74,11 +60,8 @@ func TestTheOverviewHrefSpellsTheClusterAsTheKindsDo(t *testing.T) {
 	if fail != nil {
 		t.Fatalf("the menu failed: %+v", fail.Reason)
 	}
-	items := menu.Groups[1].Items
+	items := menu.Groups[0].Items
 	overview, kind := items[0].Href, items[1].Href
-	if apps := menu.Groups[0].Items[0].Href; apps != overview+"/apps" {
-		t.Errorf("Applications links to %q, want %q", apps, overview+"/apps")
-	}
 	if overview+"/" != kind[:len(overview)+1] {
 		t.Errorf("Overview links to %q and the next item to %q; the cluster segment differs", overview, kind)
 	}
@@ -115,11 +98,6 @@ users:
 	server, err := New(Options{Clusters: manager})
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	// Applications on, so the menu's head is the one measured; off, it has
-	// no entry (appsswitch_test.go).
-	if err := server.extras.SetPage(context, extras.PageApplications, true); err != nil {
-		t.Fatalf("SetPage: %v", err)
 	}
 	return server
 }

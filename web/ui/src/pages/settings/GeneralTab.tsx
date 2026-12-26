@@ -14,7 +14,6 @@ import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { btnDanger, btnPrimary } from '../../components/buttons';
 import { focusRing, focusRingTight } from '../../focus';
-import { ApplicationsTile } from './ApplicationsTile';
 import { MonitoringTile } from './MonitoringTile';
 import { McpTile } from './McpTile';
 import { KubeconfigContexts } from './KubeconfigContexts';
@@ -64,7 +63,6 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
         <NothingKept />
         {keeps ? <NodeShellForm settings={settings} /> : null}
         <MonitoringTile />
-        <ApplicationsTile />
       </div>
     );
   }
@@ -98,7 +96,6 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
         </section>
         <ArchiveFacts settings={settings} canEmpty={false} />
         <MonitoringTile />
-        <ApplicationsTile />
       </div>
     );
   }
@@ -109,7 +106,6 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
       <ArchiveFacts settings={settings} canEmpty />
       <NodeShellForm settings={settings} />
       <MonitoringTile />
-      <ApplicationsTile />
       {mode === 'shared' ? null : <McpTile />}
     </div>
   );

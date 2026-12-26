@@ -137,8 +137,6 @@ describe('the pages arrive as chunks of their own', () => {
     expect(lazy).toEqual([
       '/settings/:tab',
       '/c/:cluster/ (index)',
-      '/c/:cluster/apps',
-      '/c/:cluster/apps/:origin/:namespace/:name',
       '/c/:cluster/helm',
       '/c/:cluster/helm/:namespace/:name',
       '/c/:cluster/port-forwards',
@@ -156,10 +154,11 @@ describe('the pages arrive as chunks of their own', () => {
     // The second layout is the one over `/` that opens an in-cluster console
     // on its cluster: it decides before any page is drawn, so it cannot wait
     // on a chunk either. `/health` is a redirect to `/`, and a redirect has
-    // nothing to load. The third is the pages' own error boundary under the
+    // nothing to load; so are the Applications page's old addresses. The
+    // third is the pages' own error boundary under the
     // Shell (#202), which renders nothing of its own. `/w/c/:cluster` is where
     // the extensions' windows are mounted: no element, nothing to load.
-    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster']);
+    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster', '/c/:cluster/apps/*', '/c/:cluster/apps/:origin/:name']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -647,4 +646,24 @@ describe('a terminal across a page that fails to render', () => {
     expect(liveHandleKeys()).toEqual(keys);
     silence.mockRestore();
   });
+
+  it.each([
+    '/c/prod/apps',
+    '/c/prod/apps/shop',
+    '/c/prod/apps/part-of/shop',
+    '/c/prod/apps/part-of/shop/team%2Fshop',
+    '/c/prod/apps/part-of/shop/team/more',
+  ])(
+    'opens the overview for %s, an address of the page that is gone',
+    async (address) => {
+      stubFetch({
+        '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
+        '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
+      });
+      const { router } = mountApp(address);
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/c/prod');
+      });
+    },
+  );
 });
