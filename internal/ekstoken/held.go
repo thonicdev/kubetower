@@ -1,0 +1,151 @@
+package ekstoken
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/thonicdev/kubetower/safego"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+)
+
+const (
+	// renewBefore is how long before their end credentials are renewed, while
+	// they still sign.
+	renewBefore = 5 * time.Minute
+
+	// renewAgain is how long a renewal that failed waits before the next one,
+	// while the credentials held are still good.
+	renewAgain = time.Minute
+
+	// askLimit bounds one exchange. Nobody waits that long for it: a request
+	// leaves at its own deadline. It is above the minute the SDK gives a
+	// `credential_process`.
+	askLimit = 90 * time.Second
+)
+
+var errExpired = errors.New("the AWS credentials have expired and could not be renewed")
+
+// held keeps credentials until they end, and asks for new ones once for
+// everybody who waits.
+//
+// The SDK has caches of its own, and they also keep failures: a lapsed SSO
+// session's for a few seconds, and expired credentials, returned with no error,
+// for a minute or more after a renewal that did not go through. Some cannot be
+// reached from here (a profile's `source_profile` has its own). So each
+// exchange starts from a provider open has just made, with nothing kept from
+// the last one, and what is good is kept here.
+type held struct {
+	open func(context.Context) (aws.CredentialsProvider, error)
+
+	mu    sync.Mutex
+	creds aws.Credentials
+	// again is when a renewal may next be tried ahead of time.
+	again time.Time
+	// asking is the exchange under way, nil when there is none.
+	asking *exchange
+}
+
+// exchange is one attempt. creds and err are written before done is closed.
+type exchange struct {
+	done  chan struct{}
+	creds aws.Credentials
+	err   error
+}
+
+// Retrieve never answers expired credentials, and never waits past ctx.
+func (h *held) Retrieve(ctx context.Context) (aws.Credentials, error) {
+	creds, asking := h.ready(ctx)
+	if asking == nil {
+		return creds, nil
+	}
+	select {
+	case <-asking.done:
+		return asking.creds, asking.err
+	case <-ctx.Done():
+		return aws.Credentials{}, fmt.Errorf("waiting for the AWS credentials: %w", ctx.Err())
+	}
+}
+
+// ready is the credentials to use now, or the exchange to wait for.
+func (h *held) ready(ctx context.Context) (aws.Credentials, *exchange) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	left := h.left(now)
+	if left > renewBefore || left > 0 && now.Before(h.again) {
+		return h.creds, nil
+	}
+	if h.asking == nil {
+		h.ask(ctx)
+	}
+	// Good for longer than a token is reused: they sign while the others come.
+	if left > mintInterval {
+		return h.creds, nil
+	}
+	return aws.Credentials{}, h.asking
+}
+
+// left is how long the credentials are still good, under h.mu.
+func (h *held) left(now time.Time) time.Duration {
+	switch {
+	case !h.creds.HasKeys():
+		return 0
+	case !h.creds.CanExpire:
+		return renewBefore + time.Second
+	}
+	return h.creds.Expires.Sub(now)
+}
+
+// ask starts an exchange, under h.mu. It outlives the request that started it:
+// the next one finds its answer.
+func (h *held) ask(ctx context.Context) {
+	asking := &exchange{done: make(chan struct{})}
+	h.asking = asking
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askLimit)
+	var creds aws.Credentials
+	safego.Go("eks token: asking for AWS credentials", func() error {
+		provider, err := h.open(ctx)
+		if err != nil {
+			return err
+		}
+		if creds, err = provider.Retrieve(ctx); err == nil && creds.Expired() {
+			err = errExpired
+		}
+		return err
+	}, func(err error) {
+		cancel()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.asking = nil
+		now := time.Now()
+		switch {
+		case err == nil:
+			h.creds = creds
+			// Credentials that live less than renewBefore are not asked for at
+			// each request either.
+			h.again = now.Add(renewAgain)
+		case h.left(now) > 0:
+			// Not renewed yet, and still good.
+			creds, err = h.creds, nil
+			h.again = now.Add(renewAgain)
+		default:
+			creds = aws.Credentials{}
+		}
+		asking.creds, asking.err = creds, err
+		close(asking.done)
+	})
+}
+
+// source is where the credentials held came from, asking nothing.
+func (h *held) source() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.creds.Source
+}

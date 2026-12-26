@@ -58,9 +58,7 @@ func provider(t *testing.T, ids *stubIdentities, source string) *Provider {
 	p := &Provider{
 		spec:       Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
 		identities: ids,
-		credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{Source: source}, nil
-		}),
+		signer:     aws.Credentials{AccessKeyID: fakeKeyID, Source: source},
 		// Pre-minted so RoundTrip does not reach a presign client. The token is
 		// deliberately a real-looking one: the test below greps the report for
 		// it.
@@ -221,8 +219,8 @@ func TestKnownIdentityNeverAsks(t *testing.T) {
 	if got := p.KnownIdentity(); !strings.Contains(got, ids.arn) {
 		t.Errorf("KnownIdentity() = %q after one was established, want it to carry %q", got, ids.arn)
 	}
-	// And a second read costs nothing: the answer does not change for the life
-	// of the process, and the health page reads it on every render.
+	// And a second read costs nothing: the answer stands for as long as the key
+	// signs, and the health page reads it on every render.
 	_ = p.KnownIdentity()
 	if n := ids.calls.Load(); n != 1 {
 		t.Errorf("STS was asked %d times, want 1", n)

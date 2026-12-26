@@ -19,7 +19,7 @@ import (
 // cluster's access entries or aws-auth ConfigMap did not map: the answer is
 // `Unauthorized` with no word about who was asking. A profile name does not
 // tell: the same profile can resolve to different roles on two machines. So
-// after a refusal this asks STS, once per context per process, and reports
+// after a refusal this asks STS, once for each key that signs, and reports
 // the ARN the API server will have seen.
 //
 // The token and its presigned URL are never in here: that URL is the
@@ -73,68 +73,50 @@ func (i Identity) Sentence() string {
 	return out
 }
 
-// Identity resolves who this provider signs as, by asking STS.
+// Identity resolves who signed the last token, by asking STS as them.
 //
-// Cached on success and not on failure: the commonest failure is an expired
-// SSO session, fixed in a shell a minute later, which a cached "could not
-// tell" would outlive.
+// Kept for as long as the same key signs, and a failure is not kept: the
+// commonest one is an expired SSO session, fixed in a shell a minute later,
+// which a cached "could not tell" would outlive.
 func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	p.mu.Lock()
-	held := p.identity
+	signer, known := p.signer, p.identity
+	if p.identified != signer.AccessKeyID {
+		known = Identity{}
+	}
 	p.mu.Unlock()
-	if held.ARN != "" {
-		return held, nil
+	if known.ARN != "" {
+		return known, nil
 	}
 
 	// Outside the lock: Token takes the same mutex on every request, and an
 	// STS round trip under it would stall every request to this cluster.
-	source, under := credentialSource(ctx, p.credentials), credentialSource(ctx, p.base)
-	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}, as(signer))
 	if err != nil {
 		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
 	}
-
-	found := Identity{Source: source, Base: under}
-	if out.Arn != nil {
-		found.ARN = *out.Arn
-	}
-	if out.Account != nil {
-		found.Account = *out.Account
-	}
+	found := Identity{ARN: aws.ToString(out.Arn), Account: aws.ToString(out.Account),
+		Source: signer.Source, Base: p.base.source()}
 
 	p.mu.Lock()
-	p.identity = found
+	p.identity, p.identified = found, signer.AccessKeyID
 	p.mu.Unlock()
 	return found, nil
 }
 
-// credentialSource asks a provider where it found what it holds.
-//
-// A failure is the empty string, never an error: the label is wanted after
-// the credential was already used and refused, and failing to name it must
-// not replace the diagnosis. Only the Source field is read; everything else
-// Retrieve returns is the credential.
-func credentialSource(ctx context.Context, provider aws.CredentialsProvider) string {
-	if provider == nil {
-		return ""
-	}
-	creds, err := provider.Retrieve(ctx)
-	if err != nil {
-		return ""
-	}
-	return creds.Source
-}
-
-// KnownIdentity is the answer if one has already been established, and the
-// empty string otherwise. It never asks: its callers are a health row and a
-// page render, where a network call would be invisible.
+// KnownIdentity is who signed the last token if that has already been
+// established, and the empty string otherwise. It never asks: its callers are a
+// health row and a page render, where a network call would be invisible.
 func (p *Provider) KnownIdentity() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.identified != p.signer.AccessKeyID {
+		return ""
+	}
 	return p.identity.Sentence()
 }
 
-// OnRefusal sets what to say the first time this cluster refuses a token.
+// OnRefusal sets what to say when this cluster refuses a token.
 //
 // A callback, because the context name lives in internal/cluster, and so
 // that what this credential-holding package says is composed where it can
@@ -147,18 +129,20 @@ func (p *Provider) OnRefusal(report func(string)) {
 
 // refused is what the RoundTripper calls when the API server answers 401.
 //
-// Once per provider, on a goroutine, with a context of its own:
+// Once for each key that signs, on a goroutine, with a context of its own:
 //
-//   - once, because a refused cluster refuses every request, and a line per
-//     refusal would repeat until the disk fills;
+//   - once, because a refused cluster refuses every request. A renewed key may
+//     be another account, so it is asked again, and said again only when the
+//     answer changed: a line per refusal would repeat until the disk fills;
 //   - on a goroutine, because this is inside RoundTrip, and an STS round trip
 //     would be added to every failing request;
 //   - its own context, because the refused request's is usually canceled as
 //     soon as its answer is read, which would cancel the diagnosis too.
 func (p *Provider) refused() {
 	p.mu.Lock()
-	report, already := p.report, p.reported
-	p.reported = true
+	report, key := p.report, p.signer.AccessKeyID
+	already := p.diagnosed != nil && *p.diagnosed == key
+	p.diagnosed = &key
 	p.mu.Unlock()
 
 	if report == nil || already {
@@ -173,8 +157,15 @@ func (p *Provider) refused() {
 
 		found, err := p.Identity(ctx)
 		if err != nil {
-			report("the cluster refused this token, and STS would not say who signed it " +
-				"either: " + err.Error())
+			// Only as the first word: after a line that names who signed, or
+			// another failure, it says nothing new.
+			if p.says("no answer", true) {
+				report("the cluster refused this token, and STS would not say who signed it " +
+					"either: " + err.Error())
+			}
+			return nil
+		}
+		if !p.says(found.Sentence(), false) {
 			return nil
 		}
 		// A hyphen, not an em dash: a log line, and on code page 850 an em dash
@@ -186,4 +177,16 @@ func (p *Provider) refused() {
 			"and compare the two")
 		return nil
 	}, nil)
+}
+
+// says is whether what is about to be reported differs from the last line, and
+// remembers it. With first, only when nothing was reported yet.
+func (p *Provider) says(what string, first bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.said == what || first && p.said != "" {
+		return false
+	}
+	p.said = what
+	return true
 }

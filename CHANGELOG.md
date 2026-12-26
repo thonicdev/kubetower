@@ -13,6 +13,22 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **The AWS SDK's credentials modules are up to date.** After an
+  `aws sso login`, the next refresh of an EKS cluster uses the new session.
+  Expired credentials never sign, and those still good go on signing while new
+  ones are asked for (#817).
+
+### Fixed
+
+- **An EKS cluster that refuses the console names the account that signed.**
+  After a renewal of the credentials, the account shown could be the one
+  before (#817).
+- **A page no longer waits for another one's AWS credentials.** While AWS did
+  not answer, each request waited for those before it, past its own deadline
+  (#817).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

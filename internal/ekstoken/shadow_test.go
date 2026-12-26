@@ -57,6 +57,12 @@ func awsFiles(t *testing.T, config, credentials string) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 	t.Setenv("AWS_SESSION_TOKEN", "")
+	// These send a request to AWS's own hosts rather than to a test's server,
+	// or fail before any.
+	for _, name := range []string{"AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "AWS_USE_FIPS_ENDPOINT",
+		"AWS_USE_DUALSTACK_ENDPOINT", "AWS_CA_BUNDLE"} {
+		t.Setenv(name, "")
+	}
 }
 
 const ssoSessionProfile = `[profile prod-devops]
