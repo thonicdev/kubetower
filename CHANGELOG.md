@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **The errors of an AWS profile are short.** When a profile's
+  `credential_process` gives no usable credentials, the console says so in one
+  sentence.
+  <!-- highlight -->
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

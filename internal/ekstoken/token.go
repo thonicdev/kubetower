@@ -180,7 +180,7 @@ func (p *Provider) Token(ctx context.Context) (string, error) {
 			})
 		})
 	if err != nil {
-		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
+		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, profileError(err))
 	}
 
 	token, err := composeToken(signed.URL, p.spec.Cluster)

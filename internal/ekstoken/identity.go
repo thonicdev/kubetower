@@ -91,7 +91,7 @@ func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	source, under := credentialSource(ctx, p.credentials), credentialSource(ctx, p.base)
 	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
-		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
+		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, profileError(err))
 	}
 
 	found := Identity{Source: source, Base: under}
