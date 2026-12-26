@@ -27,7 +27,9 @@ dialog draws it first, as a New extra line.
   that is stopped stays stopped: start it before upgrading, or afterwards with
   Scale on each Deployment and StatefulSet and Resume on each CronJob. On a
   CronJob, `kubetower.dev/stopped-replicas: "true"` says that it was suspended
-  before the Stop too. The Events column of the lists stays (#865).
+  before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
+  at zero. A count over 1000 is not offered, and Scale does not take it: set it
+  in the manifest editor. The Events column of the lists stays (#865).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 

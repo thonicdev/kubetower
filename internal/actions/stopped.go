@@ -16,7 +16,14 @@ const StoppedAnnotation = "kubetower.dev/stopped-replicas"
 // StoppedCount is the count object ran before it was stopped, or nil: only on
 // an object at zero, and only a count a Scale would take. "0" is an object
 // that was at zero already, which has nothing to put back.
+//
+// Only on the two kinds that were stopped. Kubernetes copies a Deployment's
+// annotations to its ReplicaSets and leaves them there, so an old revision at
+// zero still carries the count its Deployment was put back to long ago.
 func StoppedCount(object *unstructured.Unstructured) *int64 {
+	if kind := object.GetKind(); kind != "Deployment" && kind != "StatefulSet" {
+		return nil
+	}
 	if now, found, err := unstructured.NestedInt64(object.Object, "spec", "replicas"); err != nil || !found || now != 0 {
 		return nil
 	}
@@ -33,7 +40,7 @@ func StoppedCount(object *unstructured.Unstructured) *int64 {
 // patch as the field, so the two never part.
 func withoutStopped(body map[string]any, req Request, object *unstructured.Unstructured) map[string]any {
 	starts := req.Verb == Resume || (req.Verb == Scale && req.Replicas != nil && *req.Replicas > 0)
-	if _, stopped := object.GetAnnotations()[StoppedAnnotation]; !starts || !stopped {
+	if !starts || !keepsStopped(object) {
 		return body
 	}
 	out := make(map[string]any, len(body)+1)
@@ -42,4 +49,20 @@ func withoutStopped(body map[string]any, req Request, object *unstructured.Unstr
 	}
 	out["metadata"] = map[string]any{"annotations": map[string]any{StoppedAnnotation: nil}}
 	return out
+}
+
+// stoppedNote is what the plan of a Scale or a Resume says of the annotation
+// the act removes with the field, or nothing where it removes none. A Scale is
+// planned before its count is typed: only a stated zero keeps the annotation.
+func stoppedNote(req Request, object *unstructured.Unstructured) string {
+	starts := req.Verb == Resume || (req.Verb == Scale && (req.Replicas == nil || *req.Replicas > 0))
+	if !starts || !keepsStopped(object) {
+		return ""
+	}
+	return "Removes the annotation " + StoppedAnnotation + " too."
+}
+
+func keepsStopped(object *unstructured.Unstructured) bool {
+	_, kept := object.GetAnnotations()[StoppedAnnotation]
+	return kept
 }

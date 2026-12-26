@@ -41,7 +41,8 @@ type Recap struct {
 	// Unchanged is true when before and after are the same value, so a no-op
 	// (uncordoning a schedulable node) is said rather than reported as done.
 	Unchanged bool
-	// Note is why there is no before/after. Set only when Field is empty.
+	// Note is why there is no before/after, or what the act changes beside the
+	// field (stoppedNote).
 	Note string
 	// ResourceVersion is the version this recap was read from, filled for
 	// every verb. The act is bound to the plan drawn from this preview, so what
@@ -123,6 +124,7 @@ func (r *Runner) Preview(ctx context.Context, req Request) (Recap, error) {
 		Pin:             pin,
 		Subject:         subject,
 		Stopped:         stopped,
+		Note:            stoppedNote(req, object),
 	}, nil
 }
 

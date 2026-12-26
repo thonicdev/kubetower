@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -45,6 +46,22 @@ func TestAStoppedObjectOffersTheCountItRan(t *testing.T) {
 	}
 }
 
+// Kubernetes copies a Deployment's annotations to its ReplicaSets and does not
+// take them back: an old revision at zero keeps the count long after its
+// Deployment was started again, and one click would run that revision.
+func TestAReplicaSetIsNeverOfferedACount(t *testing.T) {
+	old := stoppedAt(deployment("prod", "api-7d9f8b6c4"), 0, "3")
+	old.SetKind("ReplicaSet")
+	h := newHarness(t, nil, old)
+	recap, err := h.runner.Preview(context.Background(), Request{Target: target("replicasets", "prod", "api-7d9f8b6c4"), Verb: Scale})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recap.Stopped != nil {
+		t.Errorf("offered %d on a ReplicaSet, want nothing", *recap.Stopped)
+	}
+}
+
 // Starting the object again removes the kept value in the same patch; scaling
 // to zero, suspending, or acting on an object that keeps nothing leaves the
 // metadata alone.
@@ -81,6 +98,40 @@ func TestStartingAgainRemovesTheKeptValue(t *testing.T) {
 			writes := h.writes()
 			if len(writes) != 2 || writes[0].Body != c.want || writes[1].Body != c.want {
 				t.Errorf("sent %+v, want twice %s", writes, c.want)
+			}
+		})
+	}
+}
+
+// The plan says the kept value goes with the change, where the act removes it.
+func TestThePlanSaysTheKeptValueGoes(t *testing.T) {
+	three, zero := int64(3), int64(0)
+	kept := cronJob("prod", "billing")
+	kept.SetAnnotations(map[string]string{StoppedAnnotation: "false"})
+	for name, c := range map[string]struct {
+		object   *unstructured.Unstructured
+		kind     string
+		verb     Verb
+		replicas *int64
+		says     bool
+	}{
+		"a scale, no count yet": {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, nil, true},
+		"a scale up":            {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, &three, true},
+		"a scale to zero":       {stoppedAt(deployment("prod", "api"), 2, "3"), "deployments", Scale, &zero, false},
+		"nothing kept":          {deployment("prod", "api"), "deployments", Scale, &three, false},
+		"a resume":              {kept.DeepCopy(), "cronjobs", Resume, nil, true},
+		"a suspend":             {kept.DeepCopy(), "cronjobs", Suspend, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, nil, c.object)
+			recap, err := h.runner.Preview(context.Background(), Request{
+				Target: target(c.kind, "prod", c.object.GetName()), Verb: c.verb, Replicas: c.replicas,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(recap.Note, StoppedAnnotation); got != c.says {
+				t.Errorf("the note is %q; naming the annotation: %v, want %v", recap.Note, got, c.says)
 			}
 		})
 	}

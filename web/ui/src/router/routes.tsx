@@ -171,7 +171,9 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // `helm` would be shadowed by this, which is the ordinary hazard the
             // comment above records and not a new one.
             // The Applications page is gone; its saved addresses open the overview.
+            // The second route is for the depth `:kind/:namespace/:name` would win.
             { path: `${APPS}/*`, element: <AppsGone /> },
+            { path: `${APPS}/:origin/:name`, element: <AppsGone /> },
             { path: HELM, ...page('helmList') },
             { path: `${HELM}/:namespace/:name`, ...page('helmRelease') },
             // **The open port-forwards**: process state,

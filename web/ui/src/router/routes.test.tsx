@@ -158,7 +158,7 @@ describe('the pages arrive as chunks of their own', () => {
     // third is the pages' own error boundary under the
     // Shell (#202), which renders nothing of its own. `/w/c/:cluster` is where
     // the extensions' windows are mounted: no element, nothing to load.
-    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster', '/c/:cluster/apps/*']);
+    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster', '/c/:cluster/apps/*', '/c/:cluster/apps/:origin/:name']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -647,7 +647,13 @@ describe('a terminal across a page that fails to render', () => {
     silence.mockRestore();
   });
 
-  it.each(['/c/prod/apps', '/c/prod/apps/part-of/shop/team%2Fshop'])(
+  it.each([
+    '/c/prod/apps',
+    '/c/prod/apps/shop',
+    '/c/prod/apps/part-of/shop',
+    '/c/prod/apps/part-of/shop/team%2Fshop',
+    '/c/prod/apps/part-of/shop/team/more',
+  ])(
     'opens the overview for %s, an address of the page that is gone',
     async (address) => {
       stubFetch({
