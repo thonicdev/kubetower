@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -228,9 +229,9 @@ func TestAnExchangeThatDoesNotStopIsLeftBehind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stuck := deaf{until: make(chan struct{})}
 		good := &service{life: time.Hour}
-		opened := 0
+		var opened atomic.Int32
 		h := &held{open: func(context.Context) (aws.CredentialsProvider, error) {
-			if opened++; opened == 1 {
+			if opened.Add(1) == 1 {
 				return stuck, nil
 			}
 			return good, nil
