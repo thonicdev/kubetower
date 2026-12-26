@@ -293,7 +293,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
         </Link>
         <span className="text-muted max-sm:block sm:ml-1.5">{c.namespace}</span>
       </td>
-      <td className={`${bodyCell()} @max-3xs:min-w-28 @max-3xs:whitespace-normal`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
+      <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <DaysBar c={c} />
       </td>
       <td className={bodyCell()}>

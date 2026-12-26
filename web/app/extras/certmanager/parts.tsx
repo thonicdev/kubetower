@@ -195,7 +195,7 @@ export function DaysBar({ c }: { c: Pick<Certificate, 'daysLeft' | 'band'> }): R
           <div className={`absolute inset-y-0 left-0 rounded-full ${BAND_FILL[c.band]}`} style={{ width: `${String(pct)}%` }} />
         )}
       </div>
-      <span className={`truncate text-xs ${BAND_TEXT[c.band]}`}>{daysWord(c)}</span>
+      <span className={`truncate text-xs @max-3xs:whitespace-normal ${BAND_TEXT[c.band]}`}>{daysWord(c)}</span>
     </div>
   );
 }
