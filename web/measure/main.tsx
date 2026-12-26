@@ -6,6 +6,7 @@ import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 
 import '../app/theme.css';
 
 import type { Cell, Column, EnvVar, PodContainer } from '../ui/src/api';
+import { StateHead } from '../ui/src/figures/StateHead';
 import { DataGrid, type GridColumn } from '../ui/src/components/DataGrid';
 import { Dialog } from '../ui/src/components/Dialog';
 import { IconSprite } from '../ui/src/components/Icon';
@@ -772,6 +773,30 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
   };
 }
 
+function StateHeadScene() {
+  const [picked, setPicked] = useState('archiving');
+  const long = 'ContinuousArchivingOfTheWriteAheadLogIsFailingOnEveryReplica';
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <StateHead
+        title="Postgres"
+        noun={`clusters.postgresql.example.${long.toLowerCase()}`}
+        parts={[
+          { key: 'failing', level: 'bad', label: long, count: 3 },
+          { key: 'archiving', level: 'bad', label: 'WAL archiving failing', count: 0 },
+          { key: 'unread', level: 'unknown', label: 'Not read', count: 2 },
+          { key: 'paused', level: 'off', label: 'Paused', count: 2 },
+          { key: 'healthy', level: 'ok', label: 'Healthy', count: 12 },
+        ]}
+        extra={[{ key: 'late', level: 'warn', label: `Backup${long}`, count: 1 }]}
+        picked={picked}
+        onPick={setPicked}
+      />
+      <span className="text-accent" data-link="">Link</span>
+    </div>
+  );
+}
+
 function ConsoleScene({ at, extensions = [] }: { at: string; extensions?: readonly Extension[] }): ReactNode {
   const [router] = useState(() => createMemoryRouter(buildRoutes(extensions), { initialEntries: [at] }));
   return (
@@ -1212,6 +1237,9 @@ function Scene(): ReactNode {
     case 'settings-extra-columns':
     case 'settings-extra-suggested':
       return <SettingsExtraScene />;
+    // The head of an extra's page, with names longer than a phone is wide.
+    case 'state-head':
+      return <StateHeadScene />;
     default:
       return <p data-unknown-scene={scene}>No such scene: {scene === '' ? '(none given)' : scene}</p>;
   }

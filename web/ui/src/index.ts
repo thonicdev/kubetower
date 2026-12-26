@@ -190,6 +190,8 @@ export { PlanDialog } from './components/PlanDialog';
 // copies calls, so a copy from a menu falls back exactly as the button does.
 export { OverflowMenu, OverflowMenuItem, type OverflowMenuProps } from './components/OverflowMenu';
 export { LIST_PAGE, Windowed } from './components/Windowed';
+// A state as a color and a shape, and the head of a page that counts them.
+export * from './figures';
 
 // The focus ring, as five utility strings.
 //
