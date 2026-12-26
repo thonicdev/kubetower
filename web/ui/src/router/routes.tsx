@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation, type RouteObject } from 'react-router';
+import { Navigate, useLocation, useParams, type RouteObject } from 'react-router';
 
 import { SIGN_IN_PATH } from '../auth/next';
 import { SignIn } from '../auth/SignIn';
@@ -170,12 +170,8 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // React Router v7 ranks by specificity - but a *kind* literally named
             // `helm` would be shadowed by this, which is the ordinary hazard the
             // comment above records and not a new one.
-            // **The applications**: workloads grouped by what deployed them,
-            // a page of its own with Helm's hazard.
-            { path: APPS, ...page('appsList') },
-            // One application: its origin, the namespace scoping its name, and
-            // its name as one percent-encoded segment.
-            { path: `${APPS}/:origin/:namespace/:name`, ...page('appPage') },
+            // The Applications page is gone; its saved addresses open the overview.
+            { path: `${APPS}/*`, element: <AppsGone /> },
             { path: HELM, ...page('helmList') },
             { path: `${HELM}/:namespace/:name`, ...page('helmRelease') },
             // **The open port-forwards**: process state,
@@ -367,6 +363,12 @@ function page(key: PageKey): Pick<RouteObject, 'lazy' | 'hydrateFallbackElement'
     lazy: async () => ({ Component: await loadPage(key) }),
     hydrateFallbackElement: <Pending what="this page" />,
   };
+}
+
+/** An address of the Applications page, removed in 0.11.0: the cluster's overview. */
+function AppsGone(): ReactNode {
+  const { cluster } = useParams<{ cluster: string }>();
+  return <Navigate to={`/c/${encodeURIComponent(cluster ?? '')}`} replace />;
 }
 
 /** `/settings` leads to General, keeping the `?cluster=` it was opened with
