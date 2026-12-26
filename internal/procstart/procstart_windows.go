@@ -1,6 +1,6 @@
 //go:build windows
 
-package terminal
+package procstart
 
 import (
 	"errors"
@@ -12,10 +12,10 @@ import (
 // stillActive is GetExitCodeProcess's answer for a process that has not exited.
 const stillActive = 259
 
-// processStart reports whether pid is a running process and, when it can tell,
+// Of reports whether pid is a running process and, when it can tell,
 // its creation time as a string. A process this account may not open is
 // reported alive with no start: not proof that it is gone.
-func processStart(pid int) (alive bool, start string) {
+func Of(pid int) (alive bool, start string) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
@@ -35,5 +35,5 @@ func processStart(pid int) (alive bool, start string) {
 	return true, strconv.FormatInt(created.Nanoseconds(), 10)
 }
 
-// pidNamespace is empty on Windows: a process ID means one process there.
-func pidNamespace() string { return "" }
+// Namespace is empty on Windows: a process ID means one process there.
+func Namespace() string { return "" }

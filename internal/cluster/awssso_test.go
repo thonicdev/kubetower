@@ -17,6 +17,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster/execenv"
+	"github.com/thonicdev/kubetower/internal/procstart"
 )
 
 func TestWhetherAProfileUsesSSO(t *testing.T) {
@@ -341,6 +342,51 @@ func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
 	}
 }
 
+// takenOver checks, for a running process, that a marker with another start
+// time is no console's, and that one with its own, or with none, is.
+func takenOver(t *testing.T, pid int) {
+	t.Helper()
+	_, start := procstart.Of(pid)
+	if start == "" {
+		t.Skipf("no start time can be read for process %d here", pid)
+	}
+	for text, swept := range map[string]bool{"0": true, start: false, "": false} {
+		base := privateTempDir(t)
+		old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
+		if err := os.Mkdir(old, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		marker := liveMarker(base, pid)
+		if err := os.WriteFile(marker, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sweepAWSHomes(base, time.Now().Add(30*24*time.Hour), pid+1, processAlive); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{old, marker} {
+			if _, err := os.Stat(path); (err != nil) != swept {
+				t.Errorf("a marker holding %q for a process started at %q: %s removed=%v, want %v",
+					text, start, filepath.Base(path), err != nil, swept)
+			}
+		}
+	}
+}
+
+// The marker a console writes is read back as its own.
+func TestAConsolesMarkerHoldsWhenItStarted(t *testing.T) {
+	base := privateTempDir(t)
+	if err := markLive(base, os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(liveMarker(base, os.Getpid()))
+	if _, start := procstart.Of(os.Getpid()); err != nil || string(written) != start {
+		t.Errorf("the marker holds %q (%v), want %q", written, err, start)
+	}
+	if !sameStart(liveMarker(base, os.Getpid()), os.Getpid()) {
+		t.Error("this console's own marker reads as another program's")
+	}
+}
+
 // A home handed out again is touched, so the sweep reads it as in use.
 func TestAHomeHandedOutIsTouched(t *testing.T) {
 	home, _ := awsHomeForTest(t)
@@ -560,6 +606,7 @@ func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 	if !processAlive(pid) {
 		t.Errorf("child %d, running, reads as gone", pid)
 	}
+	t.Run("its pid taken over", func(t *testing.T) { takenOver(t, pid) })
 	if err := input.Close(); err != nil {
 		t.Errorf("closing the child's input: %v", err)
 	}

@@ -13,6 +13,11 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **Old AWS homes are cleaned up after a crash.** A console that was killed no
+  longer stops the clean-up when another program gets its process ID (#874).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

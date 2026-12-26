@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/procstart"
 )
 
 // TestABackgroundJobDoesNotOutliveItsShell: a shell with job control puts
@@ -39,7 +41,7 @@ func TestABackgroundJobDoesNotOutliveItsShell(t *testing.T) {
 	}
 	pid := readJobPID(t, session)
 
-	if alive, _ := processStart(pid); !alive {
+	if alive, _ := procstart.Of(pid); !alive {
 		t.Fatalf("the background job %d was not running before the session closed", pid)
 	}
 	_ = session.Close()
