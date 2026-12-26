@@ -198,7 +198,7 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 
 	signer, err := p.credentials.Retrieve(ctx)
 	if err != nil {
-		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
+		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, profileError(err))
 	}
 	// Not held when it fails: a token the authenticator will refuse is not one
 	// to keep, and an error here is a sentence internal/health can classify.
@@ -234,7 +234,7 @@ func (p *Provider) sign(ctx context.Context, signer aws.Credentials) (string, er
 			})
 		})
 	if err != nil {
-		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
+		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, profileError(err))
 	}
 
 	return composeToken(signed.URL, p.spec.Cluster)

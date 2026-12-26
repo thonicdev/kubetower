@@ -101,7 +101,7 @@ func (p *Provider) identify(ctx context.Context, signer aws.Credentials) (Identi
 	// STS round trip under it would stall every request to this cluster.
 	out, err := p.identities.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{}, as(signer))
 	if err != nil {
-		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, err)
+		return Identity{}, fmt.Errorf("asking STS who signs for %q: %w", p.spec.Cluster, profileError(err))
 	}
 	found := Identity{ARN: aws.ToString(out.Arn), Account: aws.ToString(out.Account),
 		Source: signer.Source, Base: p.base.source()}

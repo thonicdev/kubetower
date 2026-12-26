@@ -46,6 +46,10 @@ dialog draws it first, as a New extra line.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **The errors of an AWS profile are short.** When a profile's
+  `credential_process` gives no usable credentials, the console says so in one
+  sentence.
+  <!-- highlight -->
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
