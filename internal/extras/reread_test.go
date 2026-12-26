@@ -132,7 +132,7 @@ func TestAChoiceNotSavedStandsOverAnUnchangedFile(t *testing.T) {
 			var said []string
 			s := New(dir, threeClusters(), logTo(&said))
 			if c.saves {
-				if err := s.SetPage(alpha, PageApplications, true); err != nil {
+				if err := s.SetSetting(alpha, Echo, echoCompact, true); err != nil {
 					t.Fatal(err)
 				}
 			}

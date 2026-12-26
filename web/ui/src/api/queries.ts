@@ -93,8 +93,6 @@ export const queryKeys = {
   /** What the extensions are on one cluster: on or off, and their settings.
    *  The console's own file, so a switch invalidates it and nothing polls it. */
   extensions: (cluster: string) => ['extensions', cluster] as const,
-  /** The Applications switch on one cluster, kept in the same file. */
-  appsSwitch: (cluster: string) => ['apps-switch', cluster] as const,
   /** Which extensions that are off one cluster gives a reason to turn on
    *  Under `extensions`, so a switch invalidates it. */
   extensionSuggestions: (cluster: string) => ['extensions', cluster, 'suggestions'] as const,
@@ -705,14 +703,14 @@ export function useNav(cluster: string | undefined, enabled = true): UseQueryRes
 
 /**
  * Reads again everything that draws what the console's extras file holds: the
- * extensions, the Applications switch and the menus, of every cluster. After
+ * extensions and the menus, of every cluster. After
  * any write to it: the file is one for all of them, and one write can bring
  * back every choice it holds. What is on screen is read now, the rest when it
  * is next drawn.
  */
 export function rereadSwitches(cache: QueryClient): Promise<unknown> {
   return Promise.all(
-    [queryKeys.extensions(''), queryKeys.appsSwitch(''), queryKeys.nav('')].map(([every]) =>
+    [queryKeys.extensions(''), queryKeys.nav('')].map(([every]) =>
       cache.invalidateQueries({ queryKey: [every] }),
     ),
   );
